@@ -1,0 +1,846 @@
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use rikka_nt_kernel::subsystem::current_thread_id;
+use rikka_nt_measures::scroll::Bar;
+use rustc_hash::FxHashMap;
+
+use crate::atoms::Atoms;
+use crate::attention::{Attention, Attentions};
+use crate::classes::{ClassId, Classes};
+use crate::composed::{Composition, EXTENDED_NO_BITMAP, Glass};
+use crate::display::Part;
+use crate::frame;
+use crate::gdi::region::RegionObject;
+use crate::geometry::{Point, Rect, Region};
+use crate::handles::{HandleKind, Handles};
+use crate::heap::Heap;
+use crate::layout::{server_info, window as field};
+use crate::menus::Menus;
+use crate::metrics::Dots;
+use crate::procedures::{Procedure, Procedures};
+use crate::session::DESKTOP_IDENTITY;
+use crate::worlds::{self, Fineness, World, Worlds};
+
+pub(crate) const STYLE_CHILD: u32 = 0x4000_0000;
+pub(crate) const STYLE_POPUP: u32 = 0x8000_0000;
+pub(crate) const STYLE_MINIMIZED: u32 = 0x2000_0000;
+pub(crate) const STYLE_VISIBLE: u32 = 0x1000_0000;
+pub(crate) const STYLE_DISABLED: u32 = 0x0800_0000;
+pub(crate) const STYLE_CLIP_SIBLINGS: u32 = 0x0400_0000;
+pub(crate) const STYLE_CLIP_CHILDREN: u32 = 0x0200_0000;
+pub(crate) const STYLE_MAXIMIZED: u32 = 0x0100_0000;
+pub(crate) const STYLE_CAPTION: u32 = 0x00c0_0000;
+pub(crate) const STYLE_BORDER: u32 = 0x0080_0000;
+pub(crate) const STYLE_DIALOG_FRAME: u32 = 0x0040_0000;
+pub(crate) const STYLE_VERTICAL_SCROLL: u32 = 0x0020_0000;
+pub(crate) const STYLE_HORIZONTAL_SCROLL: u32 = 0x0010_0000;
+pub(crate) const STYLE_THICK_FRAME: u32 = 0x0004_0000;
+
+pub(crate) const EXTENDED_DIALOG_FRAME: u32 = 0x0000_0001;
+pub(crate) const EXTENDED_WINDOW_EDGE: u32 = 0x0000_0100;
+pub(crate) const EXTENDED_CLIENT_EDGE: u32 = 0x0000_0200;
+pub(crate) const EXTENDED_STATIC_EDGE: u32 = 0x0002_0000;
+pub(crate) const EXTENDED_TOOL_WINDOW: u32 = 0x0000_0080;
+pub(crate) const EXTENDED_NO_ACTIVATE: u32 = 0x0800_0000;
+pub(crate) const EXTENDED_TOPMOST: u32 = 0x0000_0008;
+pub(crate) const EXTENDED_LEFT_SCROLL_BAR: u32 = 0x0000_4000;
+pub(crate) const EXTENDED_TRANSPARENT: u32 = 0x0000_0020;
+pub(crate) const EXTENDED_LAYERED: u32 = 0x0008_0000;
+pub(crate) const EXTENDED_MDI_CHILD: u32 = 0x0000_0040;
+
+#[derive(Clone, Debug)]
+pub(crate) struct Window {
+    pub(crate) handle: u32,
+    pub(crate) thread: u32,
+    pub(crate) process: u32,
+    pub(crate) class: ClassId,
+    pub(crate) class_at: usize,
+    pub(crate) style: u32,
+    pub(crate) extended_style: u32,
+    pub(crate) instance: u64,
+    pub(crate) procedure: u64,
+    pub(crate) is_ansi: bool,
+    pub(crate) is_dialog: bool,
+    state: u64,
+    pub(crate) system_menu: u32,
+    pub(crate) own_dc: u32,
+    pub(crate) function: u16,
+    pub(crate) parent: u32,
+    pub(crate) owner: u32,
+    pub(crate) children: Vec<u32>,
+    pub(crate) rect: Rect,
+    pub(crate) client: Rect,
+    pub(crate) normal: Rect,
+    pub(crate) returns_to_maximized: bool,
+    pub(crate) identifier: u64,
+    pub(crate) user_data: u64,
+    pub(crate) theme: u64,
+    pub(crate) title: String,
+    title_at: Option<usize>,
+    pub(crate) extra: u64,
+    pub(crate) extra_len: u32,
+    pub(crate) update: Region,
+    pub(crate) needs_erase: bool,
+    pub(crate) needs_frame: bool,
+    pub(crate) needs_paint_message: bool,
+    pub(crate) stands_for: Option<(u32, u32)>,
+    pub(crate) scroll_bars: [ScrollState; 2],
+    pub(crate) pixel_format: Option<i32>,
+    pub(crate) blocks_end: Option<String>,
+    pub(crate) input_context: u64,
+    pub(crate) touch: Option<u32>,
+    pub(crate) gestures: Vec<[u32; 3]>,
+    pub(crate) properties: HashMap<u16, u64>,
+    pub(crate) is_destroyed: bool,
+    pub(crate) small_icon: u64,
+    pub(crate) icon: u64,
+    pub(crate) look: Look,
+    pub(crate) composition: Composition,
+    pub(crate) shown_shape: Option<(u32, Arc<RegionObject>)>,
+    pub(crate) help: u32,
+    pub(crate) affinity: u32,
+    pub(crate) is_hidden_by_owner: bool,
+    pub(crate) awaits_size: bool,
+    pub(crate) world: World,
+    pub(crate) dots: Dots,
+    scaling: u32,
+    pub(crate) at: usize,
+}
+
+impl Window {
+    pub(crate) fn shape(&self) -> Region {
+        match &self.look.region {
+            Some(region) => {
+                let mut region = region.clone();
+                region.offset(self.rect.origin());
+                region.clip(&self.rect);
+                region
+            }
+            None => self.rect.into(),
+        }
+    }
+
+    pub(crate) fn contains(&self, point: Point) -> bool {
+        let inside = Point {
+            x: point.x - self.rect.left,
+            y: point.y - self.rect.top,
+        };
+        self.rect.contains(point)
+            && self
+                .look
+                .region
+                .as_ref()
+                .is_none_or(|region| region.contains(inside))
+    }
+
+    pub(crate) fn change_state(&mut self, bits: u32, is_set: bool) {
+        let mask = |first: u32| (bits & 0xff) << (((bits >> 8) - first) * 8);
+        let change = |marks: &mut u32, mask: u32| {
+            if is_set {
+                *marks |= mask;
+            } else {
+                *marks &= !mask;
+            }
+        };
+        match bits >> 8 & 0xf {
+            byte @ 0..8 => {
+                let mask = u64::from(bits & 0xff) << (byte * 8);
+                if is_set {
+                    self.state |= mask;
+                } else {
+                    self.state &= !mask;
+                }
+            }
+            8..12 => change(&mut self.extended_style, mask(8)),
+            _ => change(&mut self.style, mask(12)),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct ScrollState {
+    pub(crate) bar: Bar,
+    pub(crate) disabled: u32,
+}
+
+impl ScrollState {
+    pub(crate) const BOTH_ARROWS: u32 = 3;
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Look {
+    pub(crate) region: Option<Region>,
+    pub(crate) opacity: u8,
+    pub(crate) key: Option<u32>,
+    pub(crate) glass: Option<Glass>,
+    pub(crate) has_alpha: bool,
+    pub(crate) is_untouchable: bool,
+}
+
+impl Default for Look {
+    fn default() -> Self {
+        Self {
+            region: None,
+            opacity: u8::MAX,
+            key: None,
+            glass: None,
+            has_alpha: false,
+            is_untouchable: false,
+        }
+    }
+}
+
+impl Look {
+    pub(crate) fn is_translucent(&self) -> bool {
+        self.has_alpha || !self.is_copied()
+    }
+
+    pub(crate) fn is_copied(&self) -> bool {
+        self.region.is_none()
+            && self.opacity == u8::MAX
+            && self.key.is_none()
+            && self.glass.is_none()
+    }
+
+    pub(crate) fn shade(&self, pixel: u32, at: Point) -> u32 {
+        const OPAQUE: u32 = 0xff00_0000;
+        let is_outside = || {
+            self.region
+                .as_ref()
+                .is_some_and(|region| !region.contains(at))
+        };
+        if self.key == Some(pixel & !OPAQUE) || is_outside() {
+            return 0;
+        }
+        let pixel = match &self.glass {
+            Some(glass) => glass.shade(pixel, at),
+            None if self.has_alpha => pixel,
+            None => pixel | OPAQUE,
+        };
+        let opacity = u32::from(self.opacity);
+        let channels = pixel.to_le_bytes();
+        u32::from_le_bytes(
+            channels.map(|channel| ((u32::from(channel) * opacity + 127) / 255) as u8),
+        )
+    }
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct NewWindow {
+    pub(crate) thread: u32,
+    pub(crate) process: u32,
+    pub(crate) class: ClassId,
+    pub(crate) style: u32,
+    pub(crate) extended_style: u32,
+    pub(crate) instance: u64,
+    pub(crate) parent: u32,
+    pub(crate) owner: u32,
+    pub(crate) rect: Rect,
+    pub(crate) identifier: u64,
+    pub(crate) title: String,
+}
+
+#[derive(Debug)]
+pub(crate) struct Windows {
+    all: FxHashMap<u32, Window>,
+    pub(crate) classes: Classes,
+    pub(crate) atoms: Atoms,
+    pub(crate) handles: Handles,
+    pub(crate) heap: Heap,
+    pub(crate) menus: Menus,
+    pub(crate) root: u32,
+    pub(crate) attentions: Attentions,
+    pub(crate) procedures: Procedures,
+    pub(crate) foreground: u32,
+    pub(crate) fineness: Fineness,
+}
+
+impl Windows {
+    pub(crate) fn new(heap: Heap) -> Self {
+        Self {
+            all: FxHashMap::default(),
+            classes: Classes::default(),
+            atoms: Atoms::default(),
+            handles: Handles::new(),
+            heap,
+            menus: Menus::default(),
+            root: 0,
+            attentions: Attentions::default(),
+            procedures: Procedures::default(),
+            foreground: 0,
+            fineness: Fineness::default(),
+        }
+    }
+
+    pub(crate) fn resolve(&self, handle: u32) -> Option<u32> {
+        if handle >> 16 != 0 {
+            return self.all.contains_key(&handle).then_some(handle);
+        }
+        self.all
+            .keys()
+            .copied()
+            .find(|known| known & 0xffff == handle)
+    }
+
+    pub(crate) fn create_menu(
+        &mut self,
+        shared: &Worlds,
+        desktop: &Worlds,
+        is_popup: bool,
+    ) -> Option<u32> {
+        self.menus.create(
+            (shared, desktop),
+            &mut self.handles,
+            &mut self.heap,
+            is_popup,
+        )
+    }
+
+    pub(crate) fn destroy_menu(&mut self, shared: &Worlds, menu: u32) -> bool {
+        self.menus
+            .destroy(shared, &mut self.handles, &mut self.heap, menu)
+    }
+
+    pub(crate) fn publish_menu(&mut self, desktop: &Worlds, menu: u32) {
+        self.menus.publish(desktop, &mut self.heap, menu);
+    }
+
+    pub(crate) fn get(&self, handle: u32) -> Option<&Window> {
+        self.all.get(&handle)
+    }
+
+    pub(crate) fn get_mut(&mut self, handle: u32) -> Option<&mut Window> {
+        self.all.get_mut(&handle)
+    }
+
+    pub(crate) fn attention(&self) -> Attention {
+        self.attentions.of(current_thread_id())
+    }
+
+    pub(crate) fn change_attention<R>(&mut self, change: impl FnOnce(&mut Attention) -> R) -> R {
+        self.attentions.change(current_thread_id(), change)
+    }
+
+    pub(crate) fn attention_around(&self, handle: u32) -> Attention {
+        self.all
+            .get(&handle)
+            .map(|window| self.attentions.of(window.thread))
+            .unwrap_or_default()
+    }
+
+    pub(crate) fn has_active(&self, process: u32) -> bool {
+        self.attentions.iter().any(|attention| {
+            self.all
+                .get(&attention.active)
+                .is_some_and(|window| window.process == process)
+        })
+    }
+
+    pub(crate) fn told_procedure(
+        &mut self,
+        shared: &Worlds,
+        desktop: &Worlds,
+        procedure: Procedure,
+        is_ansi: bool,
+    ) -> u64 {
+        let tables = (&mut self.handles, &mut self.heap);
+        self.procedures
+            .told((shared, desktop), tables, procedure, is_ansi)
+    }
+
+    pub(crate) fn share_input(&mut self, one: u32, other: u32) {
+        if other == self.root {
+            return;
+        }
+        if let (Some(one), Some(other)) = (self.all.get(&one), self.all.get(&other)) {
+            self.attentions.attach(one.thread, other.thread);
+        }
+    }
+
+    pub(crate) fn forget_process(&mut self, shared: &Worlds, desktop: &Worlds, process: u32) {
+        self.classes.forget_process(&mut self.heap, process);
+        self.procedures.forget_process(&mut self.heap, process);
+        for menu in self.handles.of_process(process, HandleKind::Menu) {
+            self.destroy_menu(shared, menu);
+        }
+        for left in self.handles.all_of_process(process) {
+            self.handles.remove(shared, left);
+        }
+        if let Some(root) = self.all.get(&self.root) {
+            self.publish(desktop, root.handle);
+        }
+    }
+
+    pub(crate) fn iter(&self) -> impl Iterator<Item = &Window> {
+        self.all.values()
+    }
+
+    pub(crate) fn insert(
+        &mut self,
+        shared: &Worlds,
+        desktop: &Worlds,
+        new: NewWindow,
+    ) -> Option<u32> {
+        let class = self.classes.get(new.class)?.clone();
+        let at = self.heap.allocate(field::LEN)?;
+        desktop.clear(at, field::LEN);
+        let handle = self.handles.insert(
+            shared,
+            HandleKind::Window,
+            at as u64,
+            new.thread,
+            DESKTOP_IDENTITY,
+        )?;
+        let window = Window {
+            handle,
+            thread: new.thread,
+            process: new.process,
+            class: new.class,
+            class_at: class.at,
+            style: new.style,
+            extended_style: new.extended_style,
+            instance: new.instance,
+            procedure: class.procedure,
+            is_ansi: class.is_ansi,
+            is_dialog: false,
+            state: 0,
+            system_menu: 0,
+            own_dc: 0,
+            function: 0,
+            parent: new.parent,
+            owner: new.owner,
+            children: Vec::new(),
+            rect: new.rect,
+            client: new.rect,
+            normal: new.rect,
+            returns_to_maximized: false,
+            identifier: new.identifier,
+            user_data: 0,
+            theme: 0,
+            title: new.title,
+            title_at: None,
+            extra: 0,
+            extra_len: class.window_extra,
+            update: Region::default(),
+            needs_erase: false,
+            needs_frame: false,
+            needs_paint_message: false,
+            stands_for: None,
+            scroll_bars: Default::default(),
+            pixel_format: None,
+            blocks_end: None,
+            input_context: 0,
+            touch: None,
+            gestures: Vec::new(),
+            properties: HashMap::new(),
+            is_destroyed: false,
+            small_icon: 0,
+            icon: 0,
+            look: Look::default(),
+            composition: Composition::default(),
+            shown_shape: None,
+            help: 0,
+            affinity: 0,
+            is_hidden_by_owner: false,
+            awaits_size: false,
+            world: World::current(),
+            dots: self.fineness.dots(World::current()),
+            scaling: worlds::context_of_process(self.fineness),
+            at,
+        };
+        self.all.insert(handle, window);
+        if let Some(class) = self.classes.get_mut(new.class) {
+            class.windows += 1;
+        }
+        if let Some(parent) = self.all.get_mut(&new.parent) {
+            if new.style & STYLE_CHILD != 0 {
+                parent.children.push(handle);
+            } else {
+                parent.children.insert(0, handle);
+            }
+        }
+        self.publish_family(desktop, new.parent);
+        self.publish_title(desktop, handle);
+        Some(handle)
+    }
+
+    pub(crate) fn remove(
+        &mut self,
+        shared: &Worlds,
+        desktop: &Worlds,
+        handle: u32,
+    ) -> Option<Window> {
+        let window = self.all.remove(&handle)?;
+        if let Some(parent) = self.all.get_mut(&window.parent) {
+            parent.children.retain(|&child| child != handle);
+        }
+        self.publish_family(desktop, window.parent);
+        if let Some(class) = self.classes.get_mut(window.class) {
+            class.windows -= 1;
+        }
+        if let Some(title) = window.title_at {
+            self.heap.free(title);
+        }
+        self.handles.remove(shared, handle);
+        self.heap.free(window.at);
+        if self.foreground == handle {
+            self.foreground = 0;
+            shared.put(server_info::FOREGROUND, 0u64);
+        }
+        self.attentions.forget_window(handle);
+        Some(window)
+    }
+
+    fn publish_family(&self, desktop: &Worlds, parent: u32) {
+        let Some(parent) = self.all.get(&parent) else {
+            return;
+        };
+        self.publish(desktop, parent.handle);
+        for &child in &parent.children {
+            self.publish(desktop, child);
+        }
+    }
+
+    fn offset_of(&self, handle: u32) -> u64 {
+        self.all.get(&handle).map_or(0, |window| window.at as u64)
+    }
+
+    pub(crate) fn publish(&self, desktop: &Worlds, handle: u32) {
+        let Some(window) = self.all.get(&handle) else {
+            return;
+        };
+        let at = window.at;
+        let word = |offset: usize, value: u64| desktop.put(at + offset, value);
+        let half = |offset: usize, value: u32| desktop.put(at + offset, value);
+        let siblings = self
+            .all
+            .get(&window.parent)
+            .map_or(&[][..], |parent| &parent.children);
+        let position = siblings.iter().position(|&sibling| sibling == handle);
+        let sibling = |index: Option<usize>| {
+            index
+                .and_then(|index| siblings.get(index))
+                .map_or(0, |&sibling| self.offset_of(sibling))
+        };
+        let mut state = window.state;
+        let [has_vertical, has_horizontal] = frame::scroll_bars(window, window.rect);
+        let has_caption = window.style & STYLE_CAPTION == STYLE_CAPTION;
+        for (flag, bit) in [
+            (has_vertical, field::STATE_VERTICAL_BAR),
+            (has_horizontal, field::STATE_HORIZONTAL_BAR),
+            (has_caption, field::STATE_CAPTION),
+            (window.is_ansi, field::STATE_ANSI),
+            (window.is_dialog, field::STATE_DIALOG),
+            (handle == self.root, field::STATE_SERVER_PROCEDURE),
+        ] {
+            if flag {
+                state |= u64::from(bit);
+            }
+        }
+        word(field::HANDLE, handle.into());
+        word(field::SELF, at as u64);
+        word(field::STATE, state);
+        half(field::EXTENDED_STYLE, window.extended_style);
+        half(field::STYLE, window.style);
+        word(field::INSTANCE, window.instance);
+        desktop.put(at + field::FUNCTION, window.function);
+        word(field::PARENT, self.offset_of(window.parent));
+        let child = window.children.first().copied().unwrap_or_default();
+        word(field::CHILD, self.offset_of(child));
+        word(field::OWNER, self.offset_of(window.owner));
+        word(field::NEXT, sibling(position.map(|index| index + 1)));
+        word(
+            field::PREVIOUS,
+            sibling(position.and_then(|index| index.checked_sub(1))),
+        );
+        for world in World::ALL {
+            let desktop = desktop.of(world);
+            let carried = |rect| self.fineness.rect(rect, window.world, world);
+            desktop.put(at + field::RECT, carried(window.rect));
+            desktop.put(at + field::CLIENT, carried(window.client));
+            let Dots(dots) = self.fineness.dots(world);
+            desktop.put(at + field::DPI, [dots; 2]);
+        }
+        word(field::PROCEDURE, window.procedure);
+        word(field::CLASS, window.class_at as u64);
+        word(field::UPDATE, u64::from(!window.update.is_empty()));
+        half(field::EXTRA_LEN, window.extra_len);
+        word(field::INPUT_CONTEXT, window.input_context);
+        word(field::USER_DATA, window.user_data);
+        word(field::THEME, window.theme);
+        half(field::DPI_CONTEXT, window.scaling);
+        word(field::EXTRA, window.extra);
+        word(field::IDENTIFIER, window.identifier);
+        half(field::BAND, field::BAND_DESKTOP);
+        half(field::PROCESS_ID, window.process);
+        half(field::THREAD_ID, window.thread);
+        let shape = window.shown_shape.as_ref().map_or(0, |(handle, shape)| {
+            shape.set(window.shape());
+            *handle
+        });
+        word(field::REGION, shape.into());
+        word(field::LAST_ACTIVE, at as u64);
+        if window.style & STYLE_CHILD == 0 {
+            let menu = self.menus.get(window.identifier as u32);
+            word(field::MENU, menu.map_or(0, |menu| menu.at as u64));
+        }
+        let menu = self.menus.get(window.system_menu);
+        word(field::SYSTEM_MENU, menu.map_or(0, |menu| menu.at as u64));
+    }
+
+    pub(crate) fn publish_title(&mut self, desktop: &Worlds, handle: u32) {
+        let Some(window) = self.all.get_mut(&handle) else {
+            return;
+        };
+        if let Some(old) = window.title_at.take() {
+            self.heap.free(old);
+        }
+        let units: Vec<u16> = window.title.encode_utf16().chain([0]).collect();
+        let len = units.len() as u32 * 2;
+        let at = window.at;
+        window.title_at = self.heap.allocate(len as usize);
+        let Some(title_at) = window.title_at else {
+            return;
+        };
+        for (index, unit) in units.into_iter().enumerate() {
+            desktop.put(title_at + index * 2, unit);
+        }
+        desktop.put(at + field::TITLE_LEN, len - 2);
+        desktop.put(at + field::TITLE_CAPACITY, len);
+        desktop.put(at + field::TITLE, title_at as u64);
+    }
+
+    pub(crate) fn top_level(&self, handle: u32) -> u32 {
+        let mut at = handle;
+        while let Some(window) = self.all.get(&at) {
+            if window.parent == self.root || window.parent == 0 {
+                return at;
+            }
+            at = window.parent;
+        }
+        at
+    }
+
+    pub(crate) fn is_visible(&self, handle: u32) -> bool {
+        let mut at = handle;
+        while at != self.root {
+            match self.all.get(&at) {
+                Some(window) if window.style & STYLE_VISIBLE != 0 => at = window.parent,
+                _ => return false,
+            }
+        }
+        true
+    }
+
+    pub(crate) fn is_within(&self, handle: u32, ancestor: u32) -> bool {
+        let mut at = handle;
+        while let Some(window) = self.all.get(&at) {
+            if at == ancestor {
+                return true;
+            }
+            at = window.parent;
+        }
+        false
+    }
+
+    pub(crate) fn family(&self, handle: u32) -> Vec<(u32, u32)> {
+        let mut found = Vec::new();
+        let mut waiting = vec![handle];
+        while let Some(handle) = waiting.pop() {
+            if let Some(window) = self.all.get(&handle) {
+                found.push((handle, window.thread));
+                waiting.extend(&window.children);
+            }
+        }
+        found
+    }
+
+    pub(crate) fn parts(&self, top: u32) -> Vec<Part> {
+        let mut parts = Vec::new();
+        let Some(corner) = self.shown_origin(top).map(Point::negated) else {
+            return parts;
+        };
+        let everywhere = Rect::new(i32::MIN, i32::MIN, i32::MAX, i32::MAX);
+        let mut waiting = vec![(top, everywhere, true)];
+        while let Some((handle, around, is_shown)) = waiting.pop() {
+            let Some(window) = self.all.get(&handle) else {
+                continue;
+            };
+            let client = window.client.offset(corner);
+            let clip = client.intersection(&around);
+            let is_visible = is_shown && window.style & STYLE_VISIBLE != 0;
+            parts.push(Part {
+                window: handle,
+                client,
+                clip,
+                is_visible,
+            });
+            let children = window.children.iter();
+            waiting.extend(children.map(|child| (*child, clip, is_visible)));
+        }
+        parts
+    }
+
+    pub(crate) fn translate(&mut self, desktop: &Worlds, handle: u32, by: Point) {
+        let Some(window) = self.all.get_mut(&handle) else {
+            return;
+        };
+        window.rect = window.rect.offset(by);
+        window.client = window.client.offset(by);
+        window.normal = window.normal.offset(by);
+        window.update.offset(by);
+        let children = window.children.clone();
+        self.publish(desktop, handle);
+        for child in children {
+            self.translate(desktop, child, by);
+        }
+    }
+
+    pub(crate) fn reparent(&mut self, desktop: &Worlds, handle: u32, parent: u32) {
+        let Some(window) = self.all.get_mut(&handle) else {
+            return;
+        };
+        let before = std::mem::replace(&mut window.parent, parent);
+        if let Some(before) = self.all.get_mut(&before) {
+            before.children.retain(|&child| child != handle);
+        }
+        if let Some(parent) = self.all.get_mut(&parent) {
+            parent.children.insert(0, handle);
+        }
+        self.publish_family(desktop, before);
+        self.publish_family(desktop, parent);
+    }
+
+    pub(crate) fn restack(&mut self, desktop: &Worlds, handle: u32, place: Place) {
+        let Some(parent) = self.all.get(&handle).map(|window| window.parent) else {
+            return;
+        };
+        let Some(siblings) = self.all.get_mut(&parent).map(|parent| &mut parent.children) else {
+            return;
+        };
+        siblings.retain(|&sibling| sibling != handle);
+        let index = match place {
+            Place::Top => 0,
+            Place::Bottom => siblings.len(),
+            Place::Behind(after) => siblings
+                .iter()
+                .position(|&sibling| sibling == after)
+                .map_or(0, |index| index + 1),
+        };
+        siblings.insert(index, handle);
+        self.publish_family(desktop, parent);
+    }
+
+    pub(crate) fn visible_region(&self, handle: u32, area: Area) -> Region {
+        if !self.is_visible(handle) {
+            return Region::default();
+        }
+        let Some(window) = self.all.get(&handle) else {
+            return Region::default();
+        };
+        let mut region = Region::from(match area {
+            Area::Window => window.rect,
+            Area::Client | Area::ClientWithoutChildren => window.client,
+        });
+        if window.look.region.is_some() {
+            region.intersect_region(&window.shape());
+        }
+        if area == Area::ClientWithoutChildren {
+            for &child in &window.children {
+                if let Some(child) = self.all.get(&child)
+                    && child.style & STYLE_VISIBLE != 0
+                {
+                    region.subtract_region(&child.shape());
+                }
+            }
+        }
+        let mut at = window;
+        while at.parent != self.root {
+            let Some(parent) = self.all.get(&at.parent) else {
+                break;
+            };
+            region.clip(&parent.client);
+            if parent.look.region.is_some() {
+                region.intersect_region(&parent.shape());
+            }
+            if at.style & STYLE_CLIP_SIBLINGS != 0 {
+                for &sibling in &parent.children {
+                    if sibling == at.handle {
+                        break;
+                    }
+                    if let Some(sibling) = self.all.get(&sibling)
+                        && sibling.style & STYLE_VISIBLE != 0
+                    {
+                        region.subtract_region(&sibling.shape());
+                    }
+                }
+            }
+            at = parent;
+        }
+        if at.extended_style & EXTENDED_NO_BITMAP != 0 {
+            return Region::default();
+        }
+        region
+    }
+
+    pub(crate) fn top_levels(&self) -> Vec<u32> {
+        self.all
+            .get(&self.root)
+            .map(|root| root.children.clone())
+            .unwrap_or_default()
+    }
+
+    pub(crate) fn shown_origin(&self, handle: u32) -> Option<Point> {
+        let window = self.all.get(&handle)?;
+        let part = frame::shown_part(window);
+        Some(Point {
+            x: window.rect.left + part.left,
+            y: window.rect.top + part.top,
+        })
+    }
+
+    pub(crate) fn under(&self, point: Point) -> Option<u32> {
+        let is_hit = |top: &u32| {
+            let window = self.all.get(top);
+            window.is_some_and(|window| window.style & STYLE_VISIBLE != 0 && window.contains(point))
+        };
+        let top = self.top_levels().into_iter().find(is_hit)?;
+        self.window_at(top, point, &[]).or(Some(top))
+    }
+
+    pub(crate) fn window_at(&self, from: u32, point: Point, skipped: &[u32]) -> Option<u32> {
+        let mut at = self.all.get(&from)?;
+        if at.style & STYLE_DISABLED != 0 {
+            return None;
+        }
+        while at.client.contains(point) {
+            let below = at.children.iter().find_map(|child| {
+                let child = self.all.get(child)?;
+                let is_hit = child.style & (STYLE_VISIBLE | STYLE_DISABLED) == STYLE_VISIBLE
+                    && child.contains(point)
+                    && !skipped.contains(&child.handle);
+                is_hit.then_some(child)
+            });
+            match below {
+                Some(child) => at = child,
+                None => break,
+            }
+        }
+        (!skipped.contains(&at.handle)).then_some(at.handle)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Place {
+    Top,
+    Bottom,
+    Behind(u32),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Area {
+    Window,
+    Client,
+    ClientWithoutChildren,
+}

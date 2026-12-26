@@ -233,6 +233,13 @@ in
 
         systemd.user.services.xdg-user-dirs.wantedBy = [ "graphical-session-pre.target" ];
 
+        users.users.rikka-windows = {
+          isSystemUser = true;
+          group = "rikka-windows";
+          description = "Rikka's keeper of the files Windows applications need";
+        };
+        users.groups.rikka-windows = { };
+
         xdg.portal = {
           enable = true;
           extraPortals =
@@ -264,10 +271,8 @@ in
         boot.kernelModules = [
           "i2c-dev"
         ]
-        ++ lib.optional (
-          lib.elem "wine" chosen && lib.versionAtLeast config.boot.kernelPackages.kernel.version "6.14"
-        ) "ntsync";
-        security.pam.loginLimits = lib.optionals (lib.elem "wine" chosen) [
+        ++ lib.optional (lib.versionAtLeast config.boot.kernelPackages.kernel.version "6.14") "ntsync";
+        security.pam.loginLimits = [
           {
             domain = "@users";
             type = "-";

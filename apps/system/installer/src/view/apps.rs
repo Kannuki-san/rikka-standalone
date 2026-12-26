@@ -49,6 +49,13 @@ pub(super) fn page(installer: &Installer) -> impl View {
                 )
             });
             column_of(offered).gap(Space::TIGHT).fill_width();
+            rule();
+            fields::toggle(
+                tr!("installer.apps.windows"),
+                Some(tr!("installer.apps.windows-detail")),
+                answers.windows,
+                Installer::windows,
+            );
             text(tr!("installer.apps.later")).caption().muted();
         }
         .gap(Space::NORMAL)

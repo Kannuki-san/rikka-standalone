@@ -1,6 +1,6 @@
-use rikka_compositor_desktop::{Target, WindowKind};
-use rikka_compositor_geometry::{Point, Rect, Size};
-use rikka_compositor_shell::{ShellRole, shell_role};
+use rikka_compositor_desktop::{Target, WindowId, WindowKind, centred};
+use rikka_compositor_geometry::{Logical, Point, Rect, Size};
+use rikka_compositor_shell::{ShellRole, ToplevelId, ToplevelStates, shell_role};
 use rikka_compositor_surface::SurfaceId;
 
 use crate::context::WindowsCtx;
@@ -23,8 +23,11 @@ impl WindowsCtx<'_> {
                 let Some(committed) = committed else {
                     return;
                 };
+                let filled = self.display_filled_by(window, toplevel);
                 if let Some(record) = self.windows.desktop.window_mut(window) {
-                    let at = record.geometry().loc;
+                    let at = filled.map_or(record.geometry().loc, |area| {
+                        centred(area, committed.size).loc
+                    });
                     let size = record.frame().outer_size(committed.size);
                     record.set_geometry(Rect::new(at, size));
                     record.set_inset(committed.loc);
@@ -34,6 +37,19 @@ impl WindowsCtx<'_> {
             (Target::Popup(popup), _) => self.popup_committed(popup),
             _ => {}
         }
+    }
+
+    fn display_filled_by(
+        &self,
+        window: WindowId,
+        toplevel: ToplevelId,
+    ) -> Option<Rect<i32, Logical>> {
+        let configure = self.shell.toplevel(toplevel)?.current()?;
+        let output = self.windows.output_of(window)?;
+        configure
+            .states
+            .contains(ToplevelStates::FULLSCREEN)
+            .then(|| self.windows.full_area(output))
     }
 
     fn x11_surface_committed(&mut self, root: SurfaceId) {

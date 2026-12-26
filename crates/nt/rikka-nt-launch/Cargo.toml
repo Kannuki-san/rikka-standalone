@@ -1,0 +1,43 @@
+[package]
+name = "rikka-nt-launch"
+version.workspace = true
+edition.workspace = true
+autotests = false
+
+[package.metadata.rikka]
+visibility = [
+    "apps/system/settings/**",
+    "apps/system/windows/**",
+    "crates/**",
+    "system/rikka-cli/**",
+]
+platforms = ["linux"]
+
+[lints]
+workspace = true
+
+[lib]
+test = false
+doctest = false
+
+[[test]]
+name = "main"
+path = "tests/main.rs"
+
+[dependencies]
+jiff.workspace = true
+rikka-dirs.workspace = true
+rikka-file-format.workspace = true
+rikka-fs.workspace = true
+rikka-mime.workspace = true
+rikka-net.workspace = true
+rikka-nt-home.workspace = true
+rikka-nt-shortcut.workspace = true
+rikka-open.workspace = true
+rikka-power-profiles.workspace = true
+rikka-xdg.workspace = true
+rustix.workspace = true
+serde.workspace = true
+tempfile.workspace = true
+thiserror.workspace = true
+tracing.workspace = true

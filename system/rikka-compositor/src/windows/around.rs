@@ -50,11 +50,14 @@ fn scene_layers(
     else {
         return SceneLayers::ALL;
     };
+    let Some(shown) = window.geometry().intersection(area) else {
+        return SceneLayers::ALL;
+    };
     let hides = window.surface().is_some_and(|surface| {
         surfaces.get(surface).is_some_and(|state| {
             let corner = window.surface_location();
             state.opaque().iter().any(|region| {
-                Rect::<i32, Logical>::new(region.loc + corner, region.size).contains_rect(area)
+                Rect::<i32, Logical>::new(region.loc + corner, region.size).contains_rect(shown)
             })
         })
     });

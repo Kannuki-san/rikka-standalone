@@ -1,0 +1,1227 @@
+VkAccelerationStructureBuildGeometryInfoKHR 64 0 4 8 12 16 24 32 40 44 48 56 | 80 0 8 16 20 24 32 40 48 56 64 72
+VkAccelerationStructureBuildSizesInfoKHR 32 0 4 8 16 24 | 40 0 8 16 24 32
+VkAccelerationStructureCaptureDescriptorDataInfoEXT 24 0 4 8 16 | 32 0 8 16 24
+VkAccelerationStructureCreateInfo2KHR 40 0 4 8 16 32 36 | 48 0 8 16 24 40 44
+VkAccelerationStructureCreateInfoKHR 56 0 4 8 16 24 32 40 48 | 64 0 8 16 24 32 40 48 56
+VkAccelerationStructureCreateInfoNV 48 0 4 8 16 | 64 0 8 16 24
+VkAccelerationStructureDenseGeometryFormatTrianglesDataAMDX 48 0 4 8 16 24 28 32 36 40 | 56 0 8 16 24 32 36 40 44 48
+VkAccelerationStructureDeviceAddressInfoKHR 16 0 4 8 | 24 0 8 16
+VkAccelerationStructureGeometryAabbsDataKHR 24 0 4 8 16 | 32 0 8 16 24
+VkAccelerationStructureGeometryInstancesDataKHR 24 0 4 8 16 | 32 0 8 16 24
+VkAccelerationStructureGeometryKHR 80 0 4 8 16 72 | 96 0 8 16 24 88
+VkAccelerationStructureGeometryLinearSweptSpheresDataNV 88 0 4 8 16 24 32 40 48 56 64 72 80 84 | 96 0 8 16 24 32 40 48 56 64 72 80 88 92
+VkAccelerationStructureGeometryMicromapDataKHR 48 0 4 8 12 16 24 32 40 | 64 0 8 16 24 32 40 48 56
+VkAccelerationStructureGeometryMotionTrianglesDataNV 16 0 4 8 | 24 0 8 16
+VkAccelerationStructureGeometrySpheresDataNV 80 0 4 8 16 24 32 40 48 56 64 72 | 88 0 8 16 24 32 40 48 56 64 72 80
+VkAccelerationStructureGeometryTrianglesDataKHR 56 0 4 8 16 24 32 36 40 48 | 64 0 8 16 24 32 40 44 48 56
+VkAccelerationStructureInfoNV 28 0 4 8 12 16 20 24 | 40 0 8 16 20 24 28 32
+VkAccelerationStructureMemoryRequirementsInfoNV 24 0 4 8 16 | 32 0 8 16 24
+VkAccelerationStructureMotionInfoNV 16 0 4 8 12 | 24 0 8 16 20
+VkAccelerationStructureTrianglesDisplacementMicromapNV 112 0 4 8 12 16 24 32 40 48 56 64 72 80 88 92 96 100 104 | 128 0 8 16 20 24 32 40 48 56 64 72 80 88 96 100 104 112 120
+VkAccelerationStructureTrianglesOpacityMicromapEXT 56 0 4 8 16 24 32 36 40 44 48 | 72 0 8 16 24 32 40 44 48 56 64
+VkAccelerationStructureTrianglesOpacityMicromapKHR 48 0 4 8 16 24 32 40 | 56 0 8 16 24 32 40 48
+VkAccelerationStructureVersionInfoKHR 12 0 4 8 | 24 0 8 16
+VkAcquireNextImageInfoKHR 48 0 4 8 16 24 32 40 | 56 0 8 16 24 32 40 48
+VkAcquireProfilingLockInfoKHR 24 0 4 8 16 | 32 0 8 16 24
+VkAmigoProfilingSubmitInfoSEC 24 0 4 8 16 | 32 0 8 16 24
+VkAntiLagDataAMD 20 0 4 8 12 16 | 32 0 8 16 20 24
+VkAntiLagPresentationInfoAMD 24 0 4 8 16 | 32 0 8 16 24
+VkApplicationInfo 28 0 4 8 12 16 20 24 | 48 0 8 16 24 32 40 44
+VkAttachmentDescription2 44 0 4 8 12 16 20 24 28 32 36 40 | 56 0 8 16 20 24 28 32 36 40 44 48
+VkAttachmentDescriptionStencilLayout 16 0 4 8 12 | 24 0 8 16 20
+VkAttachmentFeedbackLoopInfoEXT 12 0 4 8 | 24 0 8 16
+VkAttachmentReference2 20 0 4 8 12 16 | 32 0 8 16 20 24
+VkAttachmentReferenceStencilLayout 12 0 4 8 | 24 0 8 16
+VkAttachmentSampleCountInfoAMD 20 0 4 8 12 16 | 40 0 8 16 24 32
+VkAttachmentSampleLocationsEXT 32 0 4 | 48 0 8
+VkBaseInStructure 8 0 4 | 16 0 8
+VkBaseOutStructure 8 0 4 | 16 0 8
+VkBeginCustomResolveInfoEXT 8 0 4 | 16 0 8
+VkBindAccelerationStructureMemoryInfoNV 40 0 4 8 16 24 32 36 | 56 0 8 16 24 32 40 48
+VkBindBufferMemoryDeviceGroupInfo 16 0 4 8 12 | 32 0 8 16 24
+VkBindBufferMemoryInfo 32 0 4 8 16 24 | 40 0 8 16 24 32
+VkBindDataGraphPipelineSessionMemoryInfoARM 40 0 4 8 16 20 24 32 | 48 0 8 16 24 28 32 40
+VkBindDescriptorBufferEmbeddedSamplersInfoEXT 32 0 4 8 16 24 | 40 0 8 16 24 32
+VkBindDescriptorSetsInfo 48 0 4 8 16 24 28 32 36 40 | 64 0 8 16 24 32 36 40 48 56
+VkBindHeapInfoEXT 40 0 4 8 24 32 | 48 0 8 16 32 40
+VkBindImageMemoryDeviceGroupInfo 24 0 4 8 12 16 20 | 48 0 8 16 24 32 40
+VkBindImageMemoryInfo 32 0 4 8 16 24 | 40 0 8 16 24 32
+VkBindImageMemorySwapchainInfoKHR 24 0 4 8 16 | 32 0 8 16 24
+VkBindImagePlaneMemoryInfo 12 0 4 8 | 24 0 8 16
+VkBindIndexBuffer3InfoKHR 32 0 4 8 24 28 | 40 0 8 16 32 36
+VkBindMemoryStatus 12 0 4 8 | 24 0 8 16
+VkBindSparseInfo 48 0 4 8 12 16 20 24 28 32 36 40 44 | 96 0 8 16 24 32 40 48 56 64 72 80 88
+VkBindTensorMemoryInfoARM 32 0 4 8 16 24 | 40 0 8 16 24 32
+VkBindTransformFeedbackBuffer2InfoEXT 32 0 4 8 24 | 40 0 8 16 32
+VkBindVertexBuffer3InfoKHR 48 0 4 8 16 40 | 56 0 8 16 24 48
+VkBindVideoSessionMemoryInfoKHR 40 0 4 8 16 24 32 | 48 0 8 16 24 32 40
+VkBlitImageCubicWeightsInfoQCOM 12 0 4 8 | 24 0 8 16
+VkBlitImageInfo2 48 0 4 8 16 24 32 36 40 44 | 64 0 8 16 24 32 40 44 48 56
+VkBufferCaptureDescriptorDataInfoEXT 16 0 4 8 | 24 0 8 16
+VkBufferCopy2 32 0 4 8 16 24 | 40 0 8 16 24 32
+VkBufferCreateInfo 40 0 4 8 16 24 28 32 36 | 56 0 8 16 24 32 36 40 48
+VkBufferDeviceAddressAlignmentAllocateInfoVALVE 12 0 4 8 | 24 0 8 16
+VkBufferDeviceAddressCreateInfoEXT 16 0 4 8 | 24 0 8 16
+VkBufferDeviceAddressInfo 16 0 4 8 | 24 0 8 16
+VkBufferImageCopy2 64 0 4 8 16 20 24 40 52 | 72 0 8 16 24 28 32 48 60
+VkBufferMemoryBarrier 48 0 4 8 12 16 20 24 32 40 | 56 0 8 16 20 24 28 32 40 48
+VkBufferMemoryBarrier2 72 0 4 8 16 24 32 40 44 48 56 64 | 80 0 8 16 24 32 40 48 52 56 64 72
+VkBufferMemoryRequirementsInfo2 16 0 4 8 | 24 0 8 16
+VkBufferOpaqueCaptureAddressCreateInfo 16 0 4 8 | 24 0 8 16
+VkBufferUsageFlags2CreateInfo 16 0 4 8 | 24 0 8 16
+VkBufferViewCreateInfo 48 0 4 8 16 24 32 40 | 56 0 8 16 24 32 40 48
+VkBuildPartitionedAccelerationStructureInfoNV 80 0 4 8 40 48 56 64 72 | 96 0 8 16 56 64 72 80 88
+VkCalibratedTimestampInfoKHR 12 0 4 8 | 24 0 8 16
+VkCheckpointData2NV 24 0 4 8 16 | 32 0 8 16 24
+VkCheckpointDataNV 16 0 4 8 12 | 32 0 8 16 24
+VkClusterAccelerationStructureClustersBottomLevelInputNV 16 0 4 8 12 | 24 0 8 16 20
+VkClusterAccelerationStructureCommandsInfoNV 144 0 4 8 40 48 56 80 104 128 136 | 160 0 8 16 56 64 72 96 120 144 152
+VkClusterAccelerationStructureInputInfoNV 28 0 4 8 12 16 20 24 | 40 0 8 16 20 24 28 32
+VkClusterAccelerationStructureMoveObjectsInputNV 24 0 4 8 12 16 | 32 0 8 16 20 24
+VkClusterAccelerationStructureTriangleClusterInputNV 40 0 4 8 12 16 20 24 28 32 36 | 48 0 8 16 20 24 28 32 36 40 44
+VkCoarseSampleOrderCustomNV 16 0 4 8 12 | 24 0 4 8 16
+VkCommandBufferAllocateInfo 24 0 4 8 16 20 | 32 0 8 16 24 28
+VkCommandBufferBeginInfo 16 0 4 8 12 | 32 0 8 16 24
+VkCommandBufferInheritanceConditionalRenderingInfoEXT 12 0 4 8 | 24 0 8 16
+VkCommandBufferInheritanceDescriptorHeapInfoEXT 16 0 4 8 12 | 32 0 8 16 24
+VkCommandBufferInheritanceInfo 48 0 4 8 16 24 32 36 40 | 56 0 8 16 24 32 40 44 48
+VkCommandBufferInheritanceRenderPassTransformInfoQCOM 28 0 4 8 12 | 40 0 8 16 20
+VkCommandBufferInheritanceRenderingInfo 36 0 4 8 12 16 20 24 28 32 | 56 0 8 16 20 24 32 40 44 48
+VkCommandBufferInheritanceViewportScissorInfoNV 20 0 4 8 12 16 | 32 0 8 16 20 24
+VkCommandBufferSubmitInfo 16 0 4 8 12 | 32 0 8 16 24
+VkCommandPoolCreateInfo 16 0 4 8 12 | 24 0 8 16 20
+VkComputeOccupancyPriorityParametersNV 16 0 4 8 12 | 24 0 8 16 20
+VkComputePipelineCreateInfo 72 0 4 8 16 48 56 64 | 96 0 8 16 24 72 80 88
+VkComputePipelineIndirectBufferInfoNV 32 0 4 8 16 24 | 40 0 8 16 24 32
+VkConditionalRenderingBeginInfo2EXT 32 0 4 8 24 28 | 40 0 8 16 32 36
+VkConditionalRenderingBeginInfoEXT 32 0 4 8 16 24 | 40 0 8 16 24 32
+VkConvertCooperativeVectorMatrixInfoNV 72 0 4 8 16 24 32 40 44 48 52 56 60 64 68 | 96 0 8 16 24 32 40 48 52 56 60 64 72 80 88
+VkCooperativeMatrixFlexibleDimensionsPropertiesNV 48 0 4 8 12 16 20 24 28 32 36 40 44 | 56 0 8 16 20 24 28 32 36 40 44 48 52
+VkCooperativeMatrixProperties2EXT 36 0 4 8 12 16 20 24 28 32 | 48 0 8 16 20 24 28 32 36 40
+VkCooperativeMatrixPropertiesKHR 44 0 4 8 12 16 20 24 28 32 36 40 | 56 0 8 16 20 24 28 32 36 40 44 48
+VkCooperativeMatrixPropertiesNV 40 0 4 8 12 16 20 24 28 32 36 | 48 0 8 16 20 24 28 32 36 40 44
+VkCooperativeVectorPropertiesNV 32 0 4 8 12 16 20 24 28 | 40 0 8 16 20 24 28 32 36
+VkCopyAccelerationStructureInfoKHR 32 0 4 8 16 24 | 40 0 8 16 24 32
+VkCopyAccelerationStructureToMemoryInfoKHR 32 0 4 8 16 24 | 40 0 8 16 24 32
+VkCopyBufferInfo2 32 0 4 8 16 24 28 | 48 0 8 16 24 32 40
+VkCopyBufferToImageInfo2 40 0 4 8 16 24 28 32 | 48 0 8 16 24 32 36 40
+VkCopyCommandTransformInfoQCOM 12 0 4 8 | 24 0 8 16
+VkCopyDescriptorSet 48 0 4 8 16 20 24 32 36 40 | 56 0 8 16 24 28 32 40 44 48
+VkCopyDeviceMemoryImageInfoKHR 24 0 4 8 16 20 | 40 0 8 16 24 32
+VkCopyDeviceMemoryInfoKHR 16 0 4 8 12 | 32 0 8 16 24
+VkCopyImageInfo2 48 0 4 8 16 24 32 36 40 | 56 0 8 16 24 32 40 44 48
+VkCopyImageToBufferInfo2 40 0 4 8 16 24 32 36 | 56 0 8 16 24 32 40 48
+VkCopyImageToImageInfo 56 0 4 8 16 24 32 40 44 48 | 64 0 8 16 24 32 40 48 52 56
+VkCopyImageToMemoryInfo 40 0 4 8 16 24 28 32 | 48 0 8 16 24 32 36 40
+VkCopyMemoryIndirectInfoKHR 48 0 4 8 12 16 24 | 56 0 8 16 20 24 32
+VkCopyMemoryToAccelerationStructureInfoKHR 32 0 4 8 16 24 | 40 0 8 16 24 32
+VkCopyMemoryToImageIndirectInfoKHR 56 0 4 8 12 16 40 48 52 | 72 0 8 16 20 24 48 56 64
+VkCopyMemoryToImageInfo 40 0 4 8 16 24 28 32 | 48 0 8 16 24 32 36 40
+VkCopyMemoryToMicromapInfoEXT 32 0 4 8 16 24 | 40 0 8 16 24 32
+VkCopyMicromapInfoEXT 32 0 4 8 16 24 | 40 0 8 16 24 32
+VkCopyMicromapToMemoryInfoEXT 32 0 4 8 16 24 | 40 0 8 16 24 32
+VkCopyTensorInfoARM 32 0 4 8 16 24 28 | 48 0 8 16 24 32 40
+VkCuFunctionCreateInfoNVX 24 0 4 8 16 | 32 0 8 16 24
+VkCuLaunchInfoNVX 64 0 4 8 16 20 24 28 32 36 40 44 48 52 56 | 88 0 8 16 24 28 32 36 40 44 48 56 64 72 80
+VkCuModuleCreateInfoNVX 16 0 4 8 12 | 32 0 8 16 24
+VkCuModuleTexturingModeCreateInfoNVX 12 0 4 8 | 24 0 8 16
+VkCudaFunctionCreateInfoNV 24 0 4 8 16 | 32 0 8 16 24
+VkCudaLaunchInfoNV 64 0 4 8 16 20 24 28 32 36 40 44 48 52 56 | 88 0 8 16 24 28 32 36 40 44 48 56 64 72 80
+VkCudaModuleCreateInfoNV 16 0 4 8 12 | 32 0 8 16 24
+VkCustomResolveCreateInfoEXT 28 0 4 8 12 16 20 24 | 40 0 8 16 20 24 32 36
+VkD3D12FenceSubmitInfoKHR 24 0 4 8 12 16 20 | 48 0 8 16 24 32 40
+VkDataGraphOpticalFlowImageFormatInfoARM 12 0 4 8 | 24 0 8 16
+VkDataGraphOpticalFlowImageFormatPropertiesARM 12 0 4 8 | 24 0 8 16
+VkDataGraphPipelineBuiltinModelCreateInfoQCOM 12 0 4 8 | 24 0 8 16
+VkDataGraphPipelineCompilerControlCreateInfoARM 12 0 4 8 | 24 0 8 16
+VkDataGraphPipelineConstantARM 16 0 4 8 12 | 32 0 8 16 24
+VkDataGraphPipelineConstantTensorSemiStructuredSparsityInfoARM 20 0 4 8 12 16 | 32 0 8 16 20 24
+VkDataGraphPipelineCreateInfoARM 32 0 4 8 16 24 28 | 48 0 8 16 24 32 40
+VkDataGraphPipelineDispatchInfoARM 16 0 4 8 | 24 0 8 16
+VkDataGraphPipelineIdentifierCreateInfoARM 16 0 4 8 12 | 32 0 8 16 24
+VkDataGraphPipelineInfoARM 16 0 4 8 | 24 0 8 16
+VkDataGraphPipelineNeuralStatisticsCreateInfoARM 12 0 4 8 | 24 0 8 16
+VkDataGraphPipelineOpticalFlowCreateInfoARM 44 0 4 8 12 16 20 24 28 32 36 40 | 56 0 8 16 20 24 28 32 36 40 44 48
+VkDataGraphPipelineOpticalFlowDispatchInfoARM 16 0 4 8 12 | 24 0 8 16 20
+VkDataGraphPipelinePropertyQueryResultARM 24 0 4 8 12 16 20 | 40 0 8 16 20 24 32
+VkDataGraphPipelineResourceInfoARM 20 0 4 8 12 16 | 32 0 8 16 20 24
+VkDataGraphPipelineResourceInfoImageLayoutARM 12 0 4 8 | 24 0 8 16
+VkDataGraphPipelineSessionBindPointRequirementARM 20 0 4 8 12 16 | 32 0 8 16 20 24
+VkDataGraphPipelineSessionBindPointRequirementsInfoARM 16 0 4 8 | 24 0 8 16
+VkDataGraphPipelineSessionCreateInfoARM 24 0 4 8 16 | 32 0 8 16 24
+VkDataGraphPipelineSessionMemoryRequirementsInfoARM 24 0 4 8 16 20 | 32 0 8 16 24 28
+VkDataGraphPipelineSessionNeuralStatisticsCreateInfoARM 12 0 4 8 | 24 0 8 16
+VkDataGraphPipelineShaderModuleCreateInfoARM 32 0 4 8 16 20 24 28 | 56 0 8 16 24 32 40 48
+VkDataGraphPipelineSingleNodeConnectionARM 20 0 4 8 12 16 | 32 0 8 16 20 24
+VkDataGraphPipelineSingleNodeCreateInfoARM 20 0 4 8 12 16 | 32 0 8 16 20 24
+VkDataGraphProcessingEngineCreateInfoARM 16 0 4 8 12 | 32 0 8 16 24
+VkDebugMarkerMarkerInfoEXT 28 0 4 8 12 | 40 0 8 16 24
+VkDebugMarkerObjectNameInfoEXT 32 0 4 8 16 24 | 40 0 8 16 24 32
+VkDebugMarkerObjectTagInfoEXT 40 0 4 8 16 24 32 36 | 56 0 8 16 24 32 40 48
+VkDebugReportCallbackCreateInfoEXT 20 0 4 8 12 16 | 40 0 8 16 24 32
+VkDebugUtilsLabelEXT 28 0 4 8 12 | 40 0 8 16 24
+VkDebugUtilsMessengerCallbackDataEXT 48 0 4 8 12 16 20 24 28 32 36 40 44 | 96 0 8 16 24 32 40 48 56 64 72 80 88
+VkDebugUtilsMessengerCreateInfoEXT 28 0 4 8 12 16 20 24 | 48 0 8 16 20 24 32 40
+VkDebugUtilsObjectNameInfoEXT 32 0 4 8 16 24 | 40 0 8 16 24 32
+VkDebugUtilsObjectTagInfoEXT 40 0 4 8 16 24 32 36 | 56 0 8 16 24 32 40 48
+VkDecompressMemoryInfoEXT 24 0 4 8 16 20 | 40 0 8 16 24 32
+VkDedicatedAllocationBufferCreateInfoNV 12 0 4 8 | 24 0 8 16
+VkDedicatedAllocationImageCreateInfoNV 12 0 4 8 | 24 0 8 16
+VkDedicatedAllocationMemoryAllocateInfoNV 24 0 4 8 16 | 32 0 8 16 24
+VkDependencyInfo 36 0 4 8 12 16 20 24 28 32 | 64 0 8 16 20 24 32 40 48 56
+VkDepthBiasInfoEXT 20 0 4 8 12 16 | 32 0 8 16 20 24
+VkDepthBiasRepresentationInfoEXT 16 0 4 8 12 | 24 0 8 16 20
+VkDescriptorAddressInfoEXT 32 0 4 8 16 24 | 40 0 8 16 24 32
+VkDescriptorBufferBindingInfoEXT 24 0 4 8 16 | 32 0 8 16 24
+VkDescriptorBufferBindingPushDescriptorBufferHandleEXT 16 0 4 8 | 24 0 8 16
+VkDescriptorGetInfoEXT 24 0 4 8 16 | 32 0 8 16 24
+VkDescriptorGetTensorInfoARM 16 0 4 8 | 24 0 8 16
+VkDescriptorMappingSourceConstantOffsetEXT 20 0 4 8 12 16 | 24 0 4 8 16 20
+VkDescriptorMappingSourceIndirectIndexArrayEXT 40 0 4 8 12 16 20 24 28 32 36 | 48 0 4 8 12 16 24 28 32 36 40
+VkDescriptorMappingSourceIndirectIndexEXT 48 0 4 8 12 16 20 24 28 32 36 40 44 | 56 0 4 8 12 16 24 32 36 40 44 48 52
+VkDescriptorMappingSourcePushIndexEXT 40 0 4 8 12 16 20 24 28 32 36 | 48 0 4 8 12 16 24 28 32 36 40
+VkDescriptorMappingSourceShaderRecordIndexEXT 40 0 4 8 12 16 20 24 28 32 36 | 48 0 4 8 12 16 24 28 32 36 40
+VkDescriptorPoolCreateInfo 24 0 4 8 12 16 20 | 40 0 8 16 20 24 32
+VkDescriptorPoolInlineUniformBlockCreateInfo 12 0 4 8 | 24 0 8 16
+VkDescriptorSetAllocateInfo 24 0 4 8 16 20 | 40 0 8 16 24 32
+VkDescriptorSetAndBindingMappingEXT 76 0 4 8 12 16 20 24 28 | 96 0 8 16 20 24 28 32 40
+VkDescriptorSetBindingReferenceVALVE 24 0 4 8 16 | 32 0 8 16 24
+VkDescriptorSetLayoutBinding 20 0 4 8 12 16 | 24 0 4 8 12 16
+VkDescriptorSetLayoutBindingFlagsCreateInfo 16 0 4 8 12 | 32 0 8 16 24
+VkDescriptorSetLayoutCreateInfo 20 0 4 8 12 16 | 32 0 8 16 20 24
+VkDescriptorSetLayoutHostMappingInfoVALVE 16 0 4 8 12 | 32 0 8 16 24
+VkDescriptorSetLayoutSupport 12 0 4 8 | 24 0 8 16
+VkDescriptorSetVariableDescriptorCountAllocateInfo 16 0 4 8 12 | 32 0 8 16 24
+VkDescriptorSetVariableDescriptorCountLayoutSupport 12 0 4 8 | 24 0 8 16
+VkDescriptorUpdateTemplateCreateInfo 56 0 4 8 12 16 20 24 32 40 48 | 72 0 8 16 20 24 32 40 48 56 64
+VkDescriptorUpdateTemplateEntry 24 0 4 8 12 16 20 | 32 0 4 8 12 16 24
+VkDeviceAddressBindingCallbackDataEXT 40 0 4 8 16 24 32 | 48 0 8 16 24 32 40
+VkDeviceBufferMemoryRequirements 12 0 4 8 | 24 0 8 16
+VkDeviceCreateInfo 40 0 4 8 12 16 20 24 28 32 36 | 72 0 8 16 20 24 32 40 48 56 64
+VkDeviceDeviceMemoryReportCreateInfoEXT 20 0 4 8 12 16 | 40 0 8 16 24 32
+VkDeviceDiagnosticsConfigCreateInfoNV 12 0 4 8 | 24 0 8 16
+VkDeviceEventInfoEXT 12 0 4 8 | 24 0 8 16
+VkDeviceFaultCountsEXT 24 0 4 8 12 16 | 32 0 8 16 20 24
+VkDeviceFaultDebugInfoKHR 16 0 4 8 12 | 32 0 8 16 24
+VkDeviceFaultInfoEXT 276 0 4 8 264 268 272 | 296 0 8 16 272 280 288
+VkDeviceFaultInfoKHR 600 0 4 8 16 24 280 304 328 | 608 0 8 16 24 32 288 312 336
+VkDeviceFaultShaderAbortMessageInfoKHR 24 0 4 8 16 | 32 0 8 16 24
+VkDeviceGroupBindSparseInfo 16 0 4 8 12 | 24 0 8 16 20
+VkDeviceGroupCommandBufferBeginInfo 12 0 4 8 | 24 0 8 16
+VkDeviceGroupDeviceCreateInfo 16 0 4 8 12 | 32 0 8 16 24
+VkDeviceGroupPresentCapabilitiesKHR 140 0 4 8 136 | 152 0 8 16 144
+VkDeviceGroupPresentInfoKHR 20 0 4 8 12 16 | 40 0 8 16 24 32
+VkDeviceGroupRenderPassBeginInfo 20 0 4 8 12 16 | 32 0 8 16 20 24
+VkDeviceGroupSubmitInfo 32 0 4 8 12 16 20 24 28 | 64 0 8 16 24 32 40 48 56
+VkDeviceGroupSwapchainCreateInfoKHR 12 0 4 8 | 24 0 8 16
+VkDeviceImageMemoryRequirements 16 0 4 8 12 | 32 0 8 16 24
+VkDeviceImageSubresourceInfo 16 0 4 8 12 | 32 0 8 16 24
+VkDeviceMemoryCopyKHR 56 0 4 8 24 32 48 | 64 0 8 16 32 40 56
+VkDeviceMemoryImageCopyKHR 80 0 4 8 24 28 32 36 52 56 68 | 88 0 8 16 32 36 40 44 60 64 76
+VkDeviceMemoryOpaqueCaptureAddressInfo 16 0 4 8 | 24 0 8 16
+VkDeviceMemoryOverallocationCreateInfoAMD 12 0 4 8 | 24 0 8 16
+VkDeviceMemoryReportCallbackDataEXT 56 0 4 8 12 16 24 32 40 48 | 64 0 8 16 20 24 32 40 48 56
+VkDevicePipelineBinaryInternalCacheControlKHR 12 0 4 8 | 24 0 8 16
+VkDevicePrivateDataCreateInfo 12 0 4 8 | 24 0 8 16
+VkDeviceQueueCreateInfo 24 0 4 8 12 16 20 | 40 0 8 16 20 24 32
+VkDeviceQueueGlobalPriorityCreateInfo 12 0 4 8 | 24 0 8 16
+VkDeviceQueueInfo2 20 0 4 8 12 16 | 32 0 8 16 20 24
+VkDeviceQueueShaderCoreControlCreateInfoARM 12 0 4 8 | 24 0 8 16
+VkDeviceTensorMemoryRequirementsARM 12 0 4 8 | 24 0 8 16
+VkDirectDriverLoadingInfoLUNARG 16 0 4 8 12 | 32 0 8 16 24
+VkDirectDriverLoadingListLUNARG 20 0 4 8 12 16 | 32 0 8 16 20 24
+VkDispatchGraphCountInfoAMDX 24 0 8 16 | 24 0 8 16
+VkDispatchGraphInfoAMDX 24 0 4 8 16 | 24 0 4 8 16
+VkDispatchIndirect2InfoKHR 32 0 4 8 24 | 40 0 8 16 32
+VkDispatchParametersARM 20 0 4 8 12 16 | 32 0 8 16 20 24
+VkDispatchTileInfoQCOM 8 0 4 | 16 0 8
+VkDisplayEventInfoEXT 12 0 4 8 | 24 0 8 16
+VkDisplayModeCreateInfoKHR 24 0 4 8 12 | 32 0 8 16 20
+VkDisplayModeProperties2KHR 32 0 4 8 | 40 0 8 16
+VkDisplayModeStereoPropertiesNV 12 0 4 8 | 24 0 8 16
+VkDisplayNativeHdrSurfaceCapabilitiesAMD 12 0 4 8 | 24 0 8 16
+VkDisplayPlaneCapabilities2KHR 76 0 4 8 | 88 0 8 16
+VkDisplayPlaneInfo2KHR 24 0 4 8 16 | 32 0 8 16 24
+VkDisplayPlaneProperties2KHR 24 0 4 8 | 32 0 8 16
+VkDisplayPowerInfoEXT 12 0 4 8 | 24 0 8 16
+VkDisplayPresentInfoKHR 44 0 4 8 24 40 | 56 0 8 16 32 48
+VkDisplayProperties2KHR 48 0 4 8 | 64 0 8 16
+VkDisplayPropertiesKHR 40 0 8 12 20 28 32 36 | 48 0 8 16 24 32 36 40
+VkDisplaySurfaceCreateInfoKHR 56 0 4 8 16 24 28 32 36 40 44 | 64 0 8 16 24 32 36 40 44 48 52
+VkDisplaySurfaceStereoCreateInfoNV 12 0 4 8 | 24 0 8 16
+VkDrawIndirect2InfoKHR 40 0 4 8 32 36 | 48 0 8 16 40 44
+VkDrawIndirectCount2InfoKHR 64 0 4 8 32 40 56 60 | 72 0 8 16 40 48 64 68
+VkDrmFormatModifierPropertiesList2EXT 16 0 4 8 12 | 32 0 8 16 24
+VkDrmFormatModifierPropertiesListEXT 16 0 4 8 12 | 32 0 8 16 24
+VkEventCreateInfo 12 0 4 8 | 24 0 8 16
+VkExecutionGraphPipelineCreateInfoAMDX 48 0 4 8 12 16 20 24 32 40 | 64 0 8 16 20 24 32 40 48 56
+VkExecutionGraphPipelineScratchSizeAMDX 32 0 4 8 16 24 | 40 0 8 16 24 32
+VkExportFenceCreateInfo 12 0 4 8 | 24 0 8 16
+VkExportFenceWin32HandleInfoKHR 20 0 4 8 12 16 | 40 0 8 16 24 32
+VkExportMemoryAllocateInfo 12 0 4 8 | 24 0 8 16
+VkExportMemoryAllocateInfoNV 12 0 4 8 | 24 0 8 16
+VkExportMemoryWin32HandleInfoKHR 20 0 4 8 12 16 | 40 0 8 16 24 32
+VkExportMemoryWin32HandleInfoNV 16 0 4 8 12 | 32 0 8 16 24
+VkExportSemaphoreCreateInfo 12 0 4 8 | 24 0 8 16
+VkExportSemaphoreWin32HandleInfoKHR 20 0 4 8 12 16 | 40 0 8 16 24 32
+VkExternalBufferProperties 20 0 4 8 | 32 0 8 16
+VkExternalComputeQueueCreateInfoNV 12 0 4 8 | 24 0 8 16
+VkExternalComputeQueueDataParamsNV 12 0 4 8 | 24 0 8 16
+VkExternalComputeQueueDeviceCreateInfoNV 12 0 4 8 | 24 0 8 16
+VkExternalFenceProperties 20 0 4 8 12 16 | 32 0 8 16 20 24
+VkExternalImageFormatProperties 20 0 4 8 | 32 0 8 16
+VkExternalMemoryAcquireUnmodifiedEXT 12 0 4 8 | 24 0 8 16
+VkExternalMemoryBufferCreateInfo 12 0 4 8 | 24 0 8 16
+VkExternalMemoryImageCreateInfo 12 0 4 8 | 24 0 8 16
+VkExternalMemoryImageCreateInfoNV 12 0 4 8 | 24 0 8 16
+VkExternalMemoryTensorCreateInfoARM 12 0 4 8 | 24 0 8 16
+VkExternalSemaphoreProperties 20 0 4 8 12 16 | 32 0 8 16 20 24
+VkExternalTensorPropertiesARM 20 0 4 8 | 32 0 8 16
+VkFenceCreateInfo 12 0 4 8 | 24 0 8 16
+VkFenceGetFdInfoKHR 24 0 4 8 16 | 32 0 8 16 24
+VkFenceGetWin32HandleInfoKHR 24 0 4 8 16 | 32 0 8 16 24
+VkFilterCubicImageViewImageFormatPropertiesEXT 16 0 4 8 12 | 24 0 8 16 20
+VkFormatProperties2 20 0 4 8 | 32 0 8 16
+VkFormatProperties3 32 0 4 8 16 24 | 40 0 8 16 24 32
+VkFormatProperties4KHR 32 0 4 8 16 24 | 40 0 8 16 24 32
+VkFragmentShadingRateAttachmentInfoKHR 20 0 4 8 12 | 32 0 8 16 24
+VkFrameBoundaryEXT 56 0 4 8 16 24 28 32 36 40 48 52 | 88 0 8 16 24 32 40 48 56 64 72 80
+VkFrameBoundaryTensorsARM 16 0 4 8 12 | 32 0 8 16 24
+VkFramebufferAttachmentImageInfo 36 0 4 8 12 16 20 24 28 32 | 48 0 8 16 20 24 28 32 36 40
+VkFramebufferAttachmentsCreateInfo 16 0 4 8 12 | 32 0 8 16 24
+VkFramebufferCreateInfo 48 0 4 8 16 24 28 32 36 40 | 64 0 8 16 24 32 40 48 52 56
+VkFramebufferMixedSamplesCombinationNV 24 0 4 8 12 16 20 | 32 0 8 16 20 24 28
+VkGeneratedCommandsInfoEXT 88 0 4 8 16 24 32 40 48 56 64 72 80 | 96 0 8 16 24 32 40 48 56 64 72 80 88
+VkGeneratedCommandsInfoNV 104 0 4 8 16 24 32 36 40 48 56 64 72 80 88 96 | 120 0 8 16 24 32 40 48 56 64 72 80 88 96 104 112
+VkGeneratedCommandsMemoryRequirementsInfoEXT 32 0 4 8 16 24 28 | 40 0 8 16 24 32 36
+VkGeneratedCommandsMemoryRequirementsInfoNV 40 0 4 8 16 24 32 | 48 0 8 16 24 32 40
+VkGeneratedCommandsPipelineInfoEXT 16 0 4 8 | 24 0 8 16
+VkGeneratedCommandsShaderInfoEXT 16 0 4 8 12 | 32 0 8 16 24
+VkGeometryAABBNV 32 0 4 8 16 20 24 | 40 0 8 16 24 28 32
+VkGeometryDataNV 120 0 88 | 136 0 96
+VkGeometryNV 144 0 4 8 16 136 | 168 0 8 16 24 160
+VkGeometryTrianglesNV 88 0 4 8 16 24 32 40 48 56 64 68 72 80 | 96 0 8 16 24 32 40 48 56 64 72 76 80 88
+VkGetLatencyMarkerInfoNV 16 0 4 8 12 | 32 0 8 16 24
+VkGpaDeviceClockModeInfoAMD 20 0 4 8 12 16 | 32 0 8 16 20 24
+VkGpaDeviceGetClockInfoAMD 24 0 4 8 12 16 20 | 32 0 8 16 20 24 28
+VkGpaSampleBeginInfoAMD 72 0 4 8 12 16 20 24 28 32 36 40 48 52 56 64 68 | 88 0 8 16 20 24 28 32 36 40 48 56 64 68 72 80 84
+VkGpaSessionCreateInfoAMD 16 0 4 8 | 24 0 8 16
+VkGraphicsPipelineCreateInfo 96 0 4 8 12 16 20 24 28 32 36 40 44 48 52 56 64 72 80 88 | 144 0 8 16 20 24 32 40 48 56 64 72 80 88 96 104 112 120 128 136
+VkGraphicsPipelineLibraryCreateInfoEXT 12 0 4 8 | 24 0 8 16
+VkGraphicsPipelineShaderGroupsCreateInfoNV 24 0 4 8 12 16 20 | 48 0 8 16 24 32 40
+VkGraphicsShaderGroupCreateInfoNV 24 0 4 8 12 16 20 | 48 0 8 16 24 32 40
+VkHdrMetadataEXT 56 0 4 8 16 24 32 40 44 48 52 | 64 0 8 16 24 32 40 48 52 56 60
+VkHdrVividDynamicMetadataHUAWEI 16 0 4 8 12 | 32 0 8 16 24
+VkHeadlessSurfaceCreateInfoEXT 12 0 4 8 | 24 0 8 16
+VkHostAddressRangeConstEXT 8 0 4 | 16 0 8
+VkHostAddressRangeEXT 8 0 4 | 16 0 8
+VkHostImageCopyDevicePerformanceQuery 16 0 4 8 12 | 24 0 8 16 20
+VkHostImageLayoutTransitionInfo 48 0 4 8 16 20 24 | 56 0 8 16 24 28 32
+VkImageAlignmentControlCreateInfoMESA 12 0 4 8 | 24 0 8 16
+VkImageBlit2 88 0 4 8 24 48 64 | 96 0 8 16 32 56 72
+VkImageCaptureDescriptorDataInfoEXT 16 0 4 8 | 24 0 8 16
+VkImageCompressionControlEXT 20 0 4 8 12 16 | 32 0 8 16 20 24
+VkImageCompressionPropertiesEXT 16 0 4 8 12 | 24 0 8 16 20
+VkImageCopy2 76 0 4 8 24 36 52 64 | 88 0 8 16 32 44 60 72
+VkImageCreateFlags2CreateInfoKHR 16 0 4 8 | 24 0 8 16
+VkImageCreateInfo 68 0 4 8 12 16 20 32 36 40 44 48 52 56 60 64 | 88 0 8 16 20 24 28 40 44 48 52 56 60 64 72 80
+VkImageDescriptorInfoEXT 16 0 4 8 12 | 32 0 8 16 24
+VkImageDrmFormatModifierExplicitCreateInfoEXT 24 0 4 8 16 20 | 40 0 8 16 24 32
+VkImageDrmFormatModifierListCreateInfoEXT 16 0 4 8 12 | 32 0 8 16 24
+VkImageDrmFormatModifierPropertiesEXT 16 0 4 8 | 24 0 8 16
+VkImageFormatListCreateInfo 16 0 4 8 12 | 32 0 8 16 24
+VkImageFormatProperties2 40 0 4 8 | 48 0 8 16
+VkImageMemoryBarrier 64 0 4 8 12 16 20 24 28 32 40 | 72 0 8 16 20 24 28 32 36 40 48
+VkImageMemoryBarrier2 88 0 4 8 16 24 32 40 44 48 52 56 64 | 96 0 8 16 24 32 40 48 52 56 60 64 72
+VkImageMemoryRequirementsInfo2 16 0 4 8 | 24 0 8 16
+VkImagePlaneMemoryRequirementsInfo 12 0 4 8 | 24 0 8 16
+VkImageResolve2 76 0 4 8 24 36 52 64 | 88 0 8 16 32 44 60 72
+VkImageSparseMemoryRequirementsInfo2 16 0 4 8 | 24 0 8 16
+VkImageStencilUsage2CreateInfoKHR 16 0 4 8 | 24 0 8 16
+VkImageStencilUsageCreateInfo 12 0 4 8 | 24 0 8 16
+VkImageSubresource2 20 0 4 8 | 32 0 8 16
+VkImageSwapchainCreateInfoKHR 16 0 4 8 | 24 0 8 16
+VkImageTilingControlCreateInfoEXT 12 0 4 8 | 24 0 8 16
+VkImageToMemoryCopy 60 0 4 8 12 16 20 36 48 | 72 0 8 16 24 28 32 48 60
+VkImageUsageFlags2CreateInfoKHR 16 0 4 8 | 24 0 8 16
+VkImageViewASTCDecodeModeEXT 12 0 4 8 | 24 0 8 16
+VkImageViewAddressPropertiesNVX 24 0 4 8 16 | 32 0 8 16 24
+VkImageViewCaptureDescriptorDataInfoEXT 16 0 4 8 | 24 0 8 16
+VkImageViewCreateInfo 72 0 4 8 16 24 28 32 48 | 80 0 8 16 24 32 36 40 56
+VkImageViewHandleInfoNVX 32 0 4 8 16 24 | 40 0 8 16 24 32
+VkImageViewMinLodCreateInfoEXT 12 0 4 8 | 24 0 8 16
+VkImageViewSampleWeightCreateInfoQCOM 28 0 4 8 16 24 | 40 0 8 16 24 32
+VkImageViewSlicedCreateInfoEXT 16 0 4 8 12 | 24 0 8 16 20
+VkImageViewUsage2CreateInfoKHR 16 0 4 8 | 24 0 8 16
+VkImageViewUsageCreateInfo 12 0 4 8 | 24 0 8 16
+VkImportFenceFdInfoKHR 32 0 4 8 16 20 24 | 40 0 8 16 24 28 32
+VkImportFenceWin32HandleInfoKHR 32 0 4 8 16 20 24 28 | 48 0 8 16 24 28 32 40
+VkImportMemoryFdInfoKHR 16 0 4 8 12 | 24 0 8 16 20
+VkImportMemoryHostPointerInfoEXT 16 0 4 8 12 | 32 0 8 16 24
+VkImportMemoryWin32HandleInfoKHR 20 0 4 8 12 16 | 40 0 8 16 24 32
+VkImportMemoryWin32HandleInfoNV 16 0 4 8 12 | 32 0 8 16 24
+VkImportSemaphoreFdInfoKHR 32 0 4 8 16 20 24 | 40 0 8 16 24 28 32
+VkImportSemaphoreWin32HandleInfoKHR 32 0 4 8 16 20 24 28 | 48 0 8 16 24 28 32 40
+VkIndirectCommandsLayoutCreateInfoEXT 40 0 4 8 12 16 24 32 36 | 56 0 8 16 20 24 32 40 48
+VkIndirectCommandsLayoutCreateInfoNV 32 0 4 8 12 16 20 24 28 | 56 0 8 16 20 24 32 40 48
+VkIndirectCommandsLayoutPushDataTokenNV 16 0 4 8 12 | 24 0 8 16 20
+VkIndirectCommandsLayoutTokenEXT 20 0 4 8 12 16 | 40 0 8 16 24 32
+VkIndirectCommandsLayoutTokenNV 72 0 4 8 12 16 20 24 32 40 44 48 52 56 60 64 | 88 0 8 16 20 24 28 32 40 48 52 56 60 64 72 80
+VkIndirectExecutionSetCreateInfoEXT 16 0 4 8 12 | 32 0 8 16 24
+VkIndirectExecutionSetPipelineInfoEXT 24 0 4 8 16 | 32 0 8 16 24
+VkIndirectExecutionSetShaderInfoEXT 32 0 4 8 12 16 20 24 28 | 56 0 8 16 24 32 40 44 48
+VkIndirectExecutionSetShaderLayoutInfoEXT 16 0 4 8 12 | 32 0 8 16 24
+VkInitializePerformanceApiInfoINTEL 12 0 4 8 | 24 0 8 16
+VkInstanceCreateInfo 32 0 4 8 12 16 20 24 28 | 64 0 8 16 24 32 40 48 56
+VkLatencySleepInfoNV 24 0 4 8 16 | 32 0 8 16 24
+VkLatencySleepModeInfoNV 20 0 4 8 12 16 | 32 0 8 16 20 24
+VkLatencySubmissionPresentIdNV 16 0 4 8 | 24 0 8 16
+VkLatencySurfaceCapabilitiesNV 16 0 4 8 12 | 32 0 8 16 24
+VkLatencyTimingsFrameReportNV 120 0 4 8 16 24 32 40 48 56 64 72 80 88 96 104 112 | 128 0 8 16 24 32 40 48 56 64 72 80 88 96 104 112 120
+VkLayerSettingEXT 20 0 4 8 12 16 | 32 0 8 16 20 24
+VkLayerSettingsCreateInfoEXT 16 0 4 8 12 | 32 0 8 16 24
+VkMappedMemoryRange 32 0 4 8 16 24 | 40 0 8 16 24 32
+VkMemoryAllocateFlagsInfo 16 0 4 8 12 | 24 0 8 16 20
+VkMemoryAllocateInfo 24 0 4 8 16 | 32 0 8 16 24
+VkMemoryBarrier 16 0 4 8 12 | 24 0 8 16 20
+VkMemoryBarrier2 40 0 4 8 16 24 32 | 48 0 8 16 24 32 40
+VkMemoryBarrierAccessFlags3KHR 24 0 4 8 16 | 32 0 8 16 24
+VkMemoryDedicatedAllocateInfo 24 0 4 8 16 | 32 0 8 16 24
+VkMemoryDedicatedAllocateInfoTensorARM 16 0 4 8 | 24 0 8 16
+VkMemoryDedicatedRequirements 16 0 4 8 12 | 24 0 8 16 20
+VkMemoryFdPropertiesKHR 12 0 4 8 | 24 0 8 16
+VkMemoryGetFdInfoKHR 24 0 4 8 16 | 32 0 8 16 24
+VkMemoryGetRemoteAddressInfoNV 24 0 4 8 16 | 32 0 8 16 24
+VkMemoryGetWin32HandleInfoKHR 24 0 4 8 16 | 32 0 8 16 24
+VkMemoryHostPointerPropertiesEXT 12 0 4 8 | 24 0 8 16
+VkMemoryMapInfo 40 0 4 8 16 24 32 | 48 0 8 16 24 32 40
+VkMemoryMapPlacedInfoEXT 12 0 4 8 | 24 0 8 16
+VkMemoryMarkerInfoAMD 40 0 4 8 16 32 36 | 48 0 8 16 24 40 44
+VkMemoryOpaqueCaptureAddressAllocateInfo 16 0 4 8 | 24 0 8 16
+VkMemoryPriorityAllocateInfoEXT 12 0 4 8 | 24 0 8 16
+VkMemoryRangeBarrierKHR 72 0 4 8 16 24 32 40 44 48 64 | 80 0 8 16 24 32 40 48 52 56 72
+VkMemoryRangeBarriersInfoKHR 16 0 4 8 12 | 32 0 8 16 24
+VkMemoryRequirements2 32 0 4 8 | 40 0 8 16
+VkMemoryToImageCopy 60 0 4 8 12 16 20 36 48 | 72 0 8 16 24 28 32 48 60
+VkMemoryUnmapInfo 24 0 4 8 16 | 32 0 8 16 24
+VkMemoryWin32HandlePropertiesKHR 12 0 4 8 | 24 0 8 16
+VkMicromapBuildInfoEXT 80 0 4 8 12 16 24 32 36 40 48 56 64 72 | 96 0 8 16 20 24 32 40 48 56 64 72 80 88
+VkMicromapBuildSizesInfoEXT 32 0 4 8 16 24 | 40 0 8 16 24 32
+VkMicromapCreateInfoEXT 56 0 4 8 16 24 32 40 48 | 64 0 8 16 24 32 40 48 56
+VkMicromapVersionInfoEXT 12 0 4 8 | 24 0 8 16
+VkMultisamplePropertiesEXT 16 0 4 8 | 24 0 8 16
+VkMultisampledRenderToSingleSampledInfoEXT 16 0 4 8 12 | 24 0 8 16 20
+VkMultiviewPerViewAttributesInfoNVX 16 0 4 8 12 | 24 0 8 16 20
+VkMultiviewPerViewRenderAreasRenderPassBeginInfoQCOM 16 0 4 8 12 | 32 0 8 16 24
+VkMutableDescriptorTypeCreateInfoEXT 16 0 4 8 12 | 32 0 8 16 24
+VkMutableDescriptorTypeListEXT 8 0 4 | 16 0 8
+VkOpaqueCaptureDataCreateInfoEXT 12 0 4 8 | 24 0 8 16
+VkOpaqueCaptureDescriptorDataCreateInfoEXT 12 0 4 8 | 24 0 8 16
+VkOpticalFlowExecuteInfoNV 20 0 4 8 12 16 | 32 0 8 16 20 24
+VkOpticalFlowImageFormatInfoNV 12 0 4 8 | 24 0 8 16
+VkOpticalFlowImageFormatPropertiesNV 12 0 4 8 | 24 0 8 16
+VkOpticalFlowSessionCreateInfoNV 44 0 4 8 12 16 20 24 28 32 36 40 | 56 0 8 16 20 24 28 32 36 40 44 48
+VkOpticalFlowSessionCreatePrivateDataInfoNV 20 0 4 8 12 16 | 32 0 8 16 20 24
+VkOutOfBandQueueTypeInfoNV 12 0 4 8 | 24 0 8 16
+VkPartitionedAccelerationStructureFlagsNV 12 0 4 8 | 24 0 8 16
+VkPartitionedAccelerationStructureInstancesInputNV 28 0 4 8 12 16 20 24 | 40 0 8 16 20 24 28 32
+VkPastPresentationTimingEXT 56 0 4 8 16 24 28 32 40 48 | 72 0 8 16 24 32 40 48 56 64
+VkPastPresentationTimingInfoEXT 24 0 4 8 16 | 32 0 8 16 24
+VkPastPresentationTimingPropertiesEXT 32 0 4 8 16 24 28 | 48 0 8 16 24 32 40
+VkPerTileBeginInfoQCOM 8 0 4 | 16 0 8
+VkPerTileEndInfoQCOM 8 0 4 | 16 0 8
+VkPerfHintInfoQCOM 16 0 4 8 12 | 24 0 8 16 20
+VkPerformanceConfigurationAcquireInfoINTEL 12 0 4 8 | 24 0 8 16
+VkPerformanceCounterARM 12 0 4 8 | 24 0 8 16
+VkPerformanceCounterDescriptionARM 268 0 4 8 12 | 280 0 8 16 20
+VkPerformanceCounterDescriptionKHR 780 0 4 8 12 268 524 | 792 0 8 16 20 276 532
+VkPerformanceCounterKHR 36 0 4 8 12 16 20 | 48 0 8 16 20 24 28
+VkPerformanceMarkerInfoINTEL 16 0 4 8 | 24 0 8 16
+VkPerformanceOverrideInfoINTEL 24 0 4 8 12 16 | 32 0 8 16 20 24
+VkPerformanceQuerySubmitInfoKHR 12 0 4 8 | 24 0 8 16
+VkPerformanceStreamMarkerInfoINTEL 12 0 4 8 | 24 0 8 16
+VkPerformanceValueINTEL 16 0 8 | 16 0 8
+VkPhysicalDevice16BitStorageFeatures 24 0 4 8 12 16 20 | 32 0 8 16 20 24 28
+VkPhysicalDevice4444FormatsFeaturesEXT 16 0 4 8 12 | 24 0 8 16 20
+VkPhysicalDevice8BitStorageFeatures 20 0 4 8 12 16 | 32 0 8 16 20 24
+VkPhysicalDeviceASTCDecodeFeaturesEXT 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceAccelerationStructureFeaturesKHR 28 0 4 8 12 16 20 24 | 40 0 8 16 20 24 28 32
+VkPhysicalDeviceAccelerationStructurePropertiesKHR 56 0 4 8 16 24 32 36 40 44 48 | 64 0 8 16 24 32 40 44 48 52 56
+VkPhysicalDeviceAddressBindingReportFeaturesEXT 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceAmigoProfilingFeaturesSEC 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceAntiLagFeaturesAMD 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceAttachmentFeedbackLoopDynamicStateFeaturesEXT 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceAttachmentFeedbackLoopLayoutFeaturesEXT 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceBlendOperationAdvancedFeaturesEXT 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceBlendOperationAdvancedPropertiesEXT 32 0 4 8 12 16 20 24 28 | 40 0 8 16 20 24 28 32 36
+VkPhysicalDeviceBorderColorSwizzleFeaturesEXT 16 0 4 8 12 | 24 0 8 16 20
+VkPhysicalDeviceBufferDeviceAddressAllocationAlignmentFeaturesVALVE 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceBufferDeviceAddressAllocationAlignmentPropertiesVALVE 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceBufferDeviceAddressFeatures 20 0 4 8 12 16 | 32 0 8 16 20 24
+VkPhysicalDeviceBufferDeviceAddressFeaturesEXT 20 0 4 8 12 16 | 32 0 8 16 20 24
+VkPhysicalDeviceClusterAccelerationStructureFeaturesNV 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceClusterAccelerationStructurePropertiesNV 40 0 4 8 12 16 20 24 28 32 36 | 48 0 8 16 20 24 28 32 36 40 44
+VkPhysicalDeviceClusterCullingShaderFeaturesHUAWEI 16 0 4 8 12 | 24 0 8 16 20
+VkPhysicalDeviceClusterCullingShaderPropertiesHUAWEI 48 0 4 8 20 32 40 | 56 0 8 16 28 40 48
+VkPhysicalDeviceClusterCullingShaderVrsFeaturesHUAWEI 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceCoherentMemoryFeaturesAMD 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceColorWriteEnableFeaturesEXT 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceCommandBufferInheritanceFeaturesNV 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceComputeOccupancyPriorityFeaturesNV 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceComputeShaderDerivativesFeaturesKHR 16 0 4 8 12 | 24 0 8 16 20
+VkPhysicalDeviceComputeShaderDerivativesPropertiesKHR 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceConditionalRenderingFeaturesEXT 16 0 4 8 12 | 24 0 8 16 20
+VkPhysicalDeviceConservativeRasterizationPropertiesEXT 44 0 4 8 12 16 20 24 28 32 36 40 | 56 0 8 16 20 24 28 32 36 40 44 48
+VkPhysicalDeviceCooperativeMatrix2FeaturesNV 36 0 4 8 12 16 20 24 28 32 | 48 0 8 16 20 24 28 32 36 40
+VkPhysicalDeviceCooperativeMatrix2PropertiesNV 20 0 4 8 12 16 | 32 0 8 16 20 24
+VkPhysicalDeviceCooperativeMatrixConversionFeaturesQCOM 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceCooperativeMatrixDecodeVectorFeaturesNV 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceCooperativeMatrixFeaturesKHR 16 0 4 8 12 | 24 0 8 16 20
+VkPhysicalDeviceCooperativeMatrixFeaturesNV 16 0 4 8 12 | 24 0 8 16 20
+VkPhysicalDeviceCooperativeMatrixInfo2EXT 24 0 4 8 12 16 20 | 32 0 8 16 20 24 28
+VkPhysicalDeviceCooperativeMatrixMaintenance1FeaturesEXT 28 0 4 8 12 16 20 24 | 40 0 8 16 20 24 28 32
+VkPhysicalDeviceCooperativeMatrixPropertiesKHR 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceCooperativeMatrixPropertiesNV 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceCooperativeVectorFeaturesNV 16 0 4 8 12 | 24 0 8 16 20
+VkPhysicalDeviceCooperativeVectorPropertiesNV 24 0 4 8 12 16 20 | 32 0 8 16 20 24 28
+VkPhysicalDeviceCopyMemoryIndirectFeaturesKHR 16 0 4 8 12 | 24 0 8 16 20
+VkPhysicalDeviceCopyMemoryIndirectFeaturesNV 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceCopyMemoryIndirectPropertiesKHR 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceCornerSampledImageFeaturesNV 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceCoverageReductionModeFeaturesNV 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceCubicClampFeaturesQCOM 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceCubicWeightsFeaturesQCOM 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceCudaKernelLaunchFeaturesNV 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceCudaKernelLaunchPropertiesNV 16 0 4 8 12 | 24 0 8 16 20
+VkPhysicalDeviceCustomBorderColorFeaturesEXT 16 0 4 8 12 | 24 0 8 16 20
+VkPhysicalDeviceCustomBorderColorPropertiesEXT 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceCustomResolveFeaturesEXT 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceDataGraphFeaturesARM 28 0 4 8 12 16 20 24 | 40 0 8 16 20 24 28 32
+VkPhysicalDeviceDataGraphModelFeaturesQCOM 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceDataGraphNeuralAcceleratorStatisticsFeaturesARM 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceDataGraphOpticalFlowFeaturesARM 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceDedicatedAllocationImageAliasingFeaturesNV 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceDenseGeometryFormatFeaturesAMDX 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceDepthBiasControlFeaturesEXT 24 0 4 8 12 16 20 | 32 0 8 16 20 24 28
+VkPhysicalDeviceDepthClampControlFeaturesEXT 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceDepthClampZeroOneFeaturesKHR 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceDepthClipControlFeaturesEXT 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceDepthClipEnableFeaturesEXT 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceDepthStencilResolveProperties 24 0 4 8 12 16 20 | 32 0 8 16 20 24 28
+VkPhysicalDeviceDescriptorBufferDensityMapPropertiesEXT 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceDescriptorBufferFeaturesEXT 24 0 4 8 12 16 20 | 32 0 8 16 20 24 28
+VkPhysicalDeviceDescriptorBufferPropertiesEXT 168 0 4 8 12 16 24 32 36 40 44 48 52 56 60 64 68 72 76 80 84 88 92 96 100 104 108 112 116 120 124 128 136 144 152 160 | 256 0 8 16 20 24 32 40 44 48 52 56 64 72 80 88 96 104 112 120 128 136 144 152 160 168 176 184 192 200 208 216 224 232 240 248
+VkPhysicalDeviceDescriptorBufferTensorFeaturesARM 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceDescriptorBufferTensorPropertiesARM 20 0 4 8 12 16 | 40 0 8 16 24 32
+VkPhysicalDeviceDescriptorHeapFeaturesEXT 16 0 4 8 12 | 24 0 8 16 20
+VkPhysicalDeviceDescriptorHeapPropertiesEXT 144 0 4 8 16 24 32 40 48 56 64 72 80 88 96 104 112 120 124 128 132 136 | 152 0 8 16 24 32 40 48 56 64 72 80 88 96 104 112 120 128 136 140 144 148
+VkPhysicalDeviceDescriptorHeapTensorPropertiesARM 32 0 4 8 16 24 | 40 0 8 16 24 32
+VkPhysicalDeviceDescriptorIndexingFeatures 88 0 4 8 12 16 20 24 28 32 36 40 44 48 52 56 60 64 68 72 76 80 84 | 96 0 8 16 20 24 28 32 36 40 44 48 52 56 60 64 68 72 76 80 84 88 92
+VkPhysicalDeviceDescriptorIndexingProperties 100 0 4 8 12 16 20 24 28 32 36 40 44 48 52 56 60 64 68 72 76 80 84 88 92 96 | 112 0 8 16 20 24 28 32 36 40 44 48 52 56 60 64 68 72 76 80 84 88 92 96 100 104
+VkPhysicalDeviceDescriptorPoolOverallocationFeaturesNV 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceDescriptorSetHostMappingFeaturesVALVE 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceDeviceAddressCommandsFeaturesKHR 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceDeviceGeneratedCommandsComputeFeaturesNV 20 0 4 8 12 16 | 32 0 8 16 20 24
+VkPhysicalDeviceDeviceGeneratedCommandsFeaturesEXT 16 0 4 8 12 | 24 0 8 16 20
+VkPhysicalDeviceDeviceGeneratedCommandsFeaturesNV 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceDeviceGeneratedCommandsPropertiesEXT 56 0 4 8 12 16 20 24 28 32 36 40 44 48 52 | 64 0 8 16 20 24 28 32 36 40 44 48 52 56 60
+VkPhysicalDeviceDeviceGeneratedCommandsPropertiesNV 44 0 4 8 12 16 20 24 28 32 36 40 | 56 0 8 16 20 24 28 32 36 40 44 48
+VkPhysicalDeviceDeviceMemoryReportFeaturesEXT 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceDiagnosticsConfigFeaturesNV 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceDiscardRectanglePropertiesEXT 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceDisplacementMicromapFeaturesNV 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceDisplacementMicromapPropertiesNV 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceDriverProperties 528 0 4 8 12 268 524 | 536 0 8 16 20 276 532
+VkPhysicalDeviceDrmPropertiesEXT 48 0 4 8 12 16 24 32 40 | 56 0 8 16 20 24 32 40 48
+VkPhysicalDeviceDynamicRenderingFeatures 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceDynamicRenderingLocalReadFeatures 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceDynamicRenderingUnusedAttachmentsFeaturesEXT 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceElapsedTimerQueryFeaturesQCOM 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceExclusiveScissorFeaturesNV 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceExtendedDynamicState2FeaturesEXT 20 0 4 8 12 16 | 32 0 8 16 20 24
+VkPhysicalDeviceExtendedDynamicState3FeaturesEXT 132 0 4 8 12 16 20 24 28 32 36 40 44 48 52 56 60 64 68 72 76 80 84 88 92 96 100 104 108 112 116 120 124 128 | 144 0 8 16 20 24 28 32 36 40 44 48 52 56 60 64 68 72 76 80 84 88 92 96 100 104 108 112 116 120 124 128 132 136
+VkPhysicalDeviceExtendedDynamicState3PropertiesEXT 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceExtendedDynamicStateFeaturesEXT 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceExtendedFlagsFeaturesKHR 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceExtendedSparseAddressSpaceFeaturesNV 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceExtendedSparseAddressSpacePropertiesNV 24 0 4 8 16 20 | 32 0 8 16 24 28
+VkPhysicalDeviceExternalBufferInfo 20 0 4 8 12 16 | 32 0 8 16 20 24
+VkPhysicalDeviceExternalComputeQueuePropertiesNV 16 0 4 8 12 | 24 0 8 16 20
+VkPhysicalDeviceExternalFenceInfo 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceExternalImageFormatInfo 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceExternalMemoryHostPropertiesEXT 16 0 4 8 | 24 0 8 16
+VkPhysicalDeviceExternalMemoryRDMAFeaturesNV 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceExternalSemaphoreInfo 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceExternalTensorInfoARM 24 0 4 8 16 20 | 40 0 8 16 24 32
+VkPhysicalDeviceFaultFeaturesEXT 16 0 4 8 12 | 24 0 8 16 20
+VkPhysicalDeviceFaultFeaturesKHR 24 0 4 8 12 16 20 | 32 0 8 16 20 24 28
+VkPhysicalDeviceFaultPropertiesKHR 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceFeatures2 228 0 4 8 | 240 0 8 16
+VkPhysicalDeviceFloatControlsProperties 76 0 4 8 12 16 20 24 28 32 36 40 44 48 52 56 60 64 68 72 | 88 0 8 16 20 24 28 32 36 40 44 48 52 56 60 64 68 72 76 80
+VkPhysicalDeviceFormatPackFeaturesARM 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceFragmentDensityMap2FeaturesEXT 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceFragmentDensityMap2PropertiesEXT 24 0 4 8 12 16 20 | 32 0 8 16 20 24 28
+VkPhysicalDeviceFragmentDensityMapFeaturesEXT 20 0 4 8 12 16 | 32 0 8 16 20 24
+VkPhysicalDeviceFragmentDensityMapLayeredFeaturesVALVE 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceFragmentDensityMapLayeredPropertiesVALVE 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceFragmentDensityMapOffsetFeaturesEXT 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceFragmentDensityMapOffsetPropertiesEXT 16 0 4 8 | 24 0 8 16
+VkPhysicalDeviceFragmentDensityMapPropertiesEXT 28 0 4 8 16 24 | 40 0 8 16 24 32
+VkPhysicalDeviceFragmentShaderBarycentricFeaturesKHR 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceFragmentShaderBarycentricPropertiesKHR 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceFragmentShaderInterlockFeaturesEXT 20 0 4 8 12 16 | 32 0 8 16 20 24
+VkPhysicalDeviceFragmentShadingRateEnumsFeaturesNV 20 0 4 8 12 16 | 32 0 8 16 20 24
+VkPhysicalDeviceFragmentShadingRateEnumsPropertiesNV 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceFragmentShadingRateFeaturesKHR 20 0 4 8 12 16 | 32 0 8 16 20 24
+VkPhysicalDeviceFragmentShadingRateKHR 20 0 4 8 12 | 32 0 8 16 20
+VkPhysicalDeviceFragmentShadingRatePropertiesKHR 88 0 4 8 16 24 28 32 36 40 48 52 56 60 64 68 72 76 80 84 | 96 0 8 16 24 32 36 40 44 48 56 60 64 68 72 76 80 84 88 92
+VkPhysicalDeviceFrameBoundaryFeaturesEXT 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceGlobalPriorityQueryFeatures 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceGpaFeaturesAMD 24 0 4 8 12 16 20 | 32 0 8 16 20 24 28
+VkPhysicalDeviceGpaProperties2AMD 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceGpaPropertiesAMD 40 0 4 8 16 24 28 32 | 48 0 8 16 24 32 36 40
+VkPhysicalDeviceGraphicsPipelineLibraryFeaturesEXT 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceGraphicsPipelineLibraryPropertiesEXT 16 0 4 8 12 | 24 0 8 16 20
+VkPhysicalDeviceGroupProperties 144 0 4 8 12 140 | 288 0 8 16 24 280
+VkPhysicalDeviceHdrVividFeaturesHUAWEI 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceHostImageCopyFeatures 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceHostImageCopyProperties 44 0 4 8 12 16 20 24 40 | 72 0 8 16 24 32 40 48 64
+VkPhysicalDeviceHostQueryResetFeatures 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceIDProperties 56 0 4 8 24 40 48 52 | 64 0 8 16 32 48 56 60
+VkPhysicalDeviceImage2DViewOf3DFeaturesEXT 16 0 4 8 12 | 24 0 8 16 20
+VkPhysicalDeviceImageAlignmentControlFeaturesMESA 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceImageAlignmentControlPropertiesMESA 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceImageCompressionControlFeaturesEXT 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceImageCompressionControlSwapchainFeaturesEXT 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceImageDrmFormatModifierInfoEXT 32 0 4 8 16 20 24 | 40 0 8 16 24 28 32
+VkPhysicalDeviceImageFormatInfo2 28 0 4 8 12 16 20 24 | 40 0 8 16 20 24 28 32
+VkPhysicalDeviceImageProcessing2FeaturesQCOM 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceImageProcessing2PropertiesQCOM 16 0 4 8 | 24 0 8 16
+VkPhysicalDeviceImageProcessing3FeaturesQCOM 20 0 4 8 12 16 | 32 0 8 16 20 24
+VkPhysicalDeviceImageProcessingFeaturesQCOM 20 0 4 8 12 16 | 32 0 8 16 20 24
+VkPhysicalDeviceImageProcessingPropertiesQCOM 36 0 4 8 12 20 28 | 48 0 8 16 20 28 36
+VkPhysicalDeviceImageRobustnessFeatures 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceImageSlicedViewOf3DFeaturesEXT 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceImageTilingControlFeaturesEXT 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceImageViewImageFormatInfoEXT 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceImageViewMinLodFeaturesEXT 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceImagelessFramebufferFeatures 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceIndexTypeUint8Features 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceInfoPropertiesINTEL 20 0 4 8 12 16 | 32 0 8 16 20 24
+VkPhysicalDeviceInheritedViewportScissorFeaturesNV 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceInlineUniformBlockFeatures 16 0 4 8 12 | 24 0 8 16 20
+VkPhysicalDeviceInlineUniformBlockProperties 28 0 4 8 12 16 20 24 | 40 0 8 16 20 24 28 32
+VkPhysicalDeviceInternallySynchronizedQueuesFeaturesKHR 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceInvocationMaskFeaturesHUAWEI 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceLayeredApiPropertiesKHR 276 0 4 8 12 16 20 | 288 0 8 16 20 24 28
+VkPhysicalDeviceLayeredApiPropertiesListKHR 16 0 4 8 12 | 32 0 8 16 24
+VkPhysicalDeviceLayeredApiVulkanPropertiesKHR 832 0 4 8 | 856 0 8 16
+VkPhysicalDeviceLayeredDriverPropertiesMSFT 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceLegacyDitheringFeaturesEXT 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceLegacyVertexAttributesFeaturesEXT 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceLegacyVertexAttributesPropertiesEXT 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceLimits 496 0 4 8 12 16 20 24 28 32 36 40 48 56 64 68 72 76 80 84 88 92 96 100 104 108 112 116 120 124 128 132 136 140 144 148 152 156 160 164 168 172 176 180 184 188 192 196 200 204 208 212 216 220 232 236 248 252 256 260 264 268 272 276 280 288 296 300 304 312 320 328 332 336 340 344 348 352 356 360 364 368 372 376 380 384 388 392 396 400 404 408 412 416 420 424 428 432 436 444 452 456 460 464 472 480 488 | 504 0 4 8 12 16 20 24 28 32 36 40 48 56 64 68 72 76 80 84 88 92 96 100 104 108 112 116 120 124 128 132 136 140 144 148 152 156 160 164 168 172 176 180 184 188 192 196 200 204 208 212 216 220 232 236 248 252 256 260 264 268 272 276 280 288 296 304 312 320 328 336 340 344 348 352 356 360 364 368 372 376 380 384 388 392 396 400 404 408 412 416 420 424 428 432 436 440 444 452 460 464 468 472 480 488 496
+VkPhysicalDeviceLineRasterizationFeatures 32 0 4 8 12 16 20 24 28 | 40 0 8 16 20 24 28 32 36
+VkPhysicalDeviceLineRasterizationProperties 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceLinearColorAttachmentFeaturesNV 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceMaintenance10FeaturesKHR 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceMaintenance10PropertiesKHR 20 0 4 8 12 16 | 32 0 8 16 20 24
+VkPhysicalDeviceMaintenance11FeaturesKHR 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceMaintenance3Properties 24 0 4 8 16 | 32 0 8 16 24
+VkPhysicalDeviceMaintenance4Features 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceMaintenance4Properties 16 0 4 8 | 24 0 8 16
+VkPhysicalDeviceMaintenance5Features 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceMaintenance5Properties 32 0 4 8 12 16 20 24 28 | 40 0 8 16 20 24 28 32 36
+VkPhysicalDeviceMaintenance6Features 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceMaintenance6Properties 20 0 4 8 12 16 | 32 0 8 16 20 24
+VkPhysicalDeviceMaintenance7FeaturesKHR 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceMaintenance7PropertiesKHR 40 0 4 8 12 16 20 24 28 32 36 | 48 0 8 16 20 24 28 32 36 40 44
+VkPhysicalDeviceMaintenance8FeaturesKHR 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceMaintenance9FeaturesKHR 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceMaintenance9PropertiesKHR 16 0 4 8 12 | 24 0 8 16 20
+VkPhysicalDeviceMapMemoryPlacedFeaturesEXT 20 0 4 8 12 16 | 32 0 8 16 20 24
+VkPhysicalDeviceMapMemoryPlacedPropertiesEXT 16 0 4 8 | 24 0 8 16
+VkPhysicalDeviceMemoryBudgetPropertiesEXT 264 0 4 8 136 | 272 0 8 16 144
+VkPhysicalDeviceMemoryDecompressionFeaturesEXT 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceMemoryDecompressionPropertiesEXT 24 0 4 8 16 | 32 0 8 16 24
+VkPhysicalDeviceMemoryPriorityFeaturesEXT 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceMemoryProperties2 528 0 4 8 | 536 0 8 16
+VkPhysicalDeviceMeshShaderFeaturesEXT 28 0 4 8 12 16 20 24 | 40 0 8 16 20 24 28 32
+VkPhysicalDeviceMeshShaderFeaturesNV 16 0 4 8 12 | 24 0 8 16 20
+VkPhysicalDeviceMeshShaderPropertiesEXT 152 0 4 8 12 24 28 40 44 48 52 56 68 72 84 88 92 96 100 104 108 112 116 120 124 128 132 136 140 144 148 | 160 0 8 16 20 32 36 48 52 56 60 64 76 80 92 96 100 104 108 112 116 120 124 128 132 136 140 144 148 152 156
+VkPhysicalDeviceMeshShaderPropertiesNV 76 0 4 8 12 16 28 32 36 40 52 56 60 64 68 72 | 88 0 8 16 20 24 36 40 44 48 60 64 68 72 76 80
+VkPhysicalDeviceMultiDrawFeaturesEXT 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceMultiDrawPropertiesEXT 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceMultisampledRenderToSingleSampledFeaturesEXT 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceMultisampledRenderToSwapchainFeaturesEXT 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceMultiviewFeatures 20 0 4 8 12 16 | 32 0 8 16 20 24
+VkPhysicalDeviceMultiviewPerViewAttributesPropertiesNVX 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceMultiviewPerViewRenderAreasFeaturesQCOM 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceMultiviewPerViewViewportsFeaturesQCOM 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceMultiviewProperties 16 0 4 8 12 | 24 0 8 16 20
+VkPhysicalDeviceMutableDescriptorTypeFeaturesEXT 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceNestedCommandBufferFeaturesEXT 20 0 4 8 12 16 | 32 0 8 16 20 24
+VkPhysicalDeviceNestedCommandBufferPropertiesEXT 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceNonSeamlessCubeMapFeaturesEXT 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceOpacityMicromapFeaturesEXT 20 0 4 8 12 16 | 32 0 8 16 20 24
+VkPhysicalDeviceOpacityMicromapFeaturesKHR 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceOpacityMicromapPropertiesEXT 16 0 4 8 12 | 24 0 8 16 20
+VkPhysicalDeviceOpacityMicromapPropertiesKHR 32 0 4 8 12 16 24 | 40 0 8 16 20 24 32
+VkPhysicalDeviceOpticalFlowFeaturesNV 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceOpticalFlowPropertiesNV 52 0 4 8 12 16 20 24 28 32 36 40 44 48 | 64 0 8 16 20 24 28 32 36 40 44 48 52 56
+VkPhysicalDevicePCIBusInfoPropertiesEXT 24 0 4 8 12 16 20 | 32 0 8 16 20 24 28
+VkPhysicalDevicePageableDeviceLocalMemoryFeaturesEXT 12 0 4 8 | 24 0 8 16
+VkPhysicalDevicePartitionedAccelerationStructureFeaturesNV 12 0 4 8 | 24 0 8 16
+VkPhysicalDevicePartitionedAccelerationStructurePropertiesNV 12 0 4 8 | 24 0 8 16
+VkPhysicalDevicePerStageDescriptorSetFeaturesNV 16 0 4 8 12 | 24 0 8 16 20
+VkPhysicalDevicePerformanceCountersByRegionFeaturesARM 12 0 4 8 | 24 0 8 16
+VkPhysicalDevicePerformanceCountersByRegionPropertiesARM 32 0 4 8 12 20 24 28 | 40 0 8 16 20 28 32 36
+VkPhysicalDevicePerformanceQueryFeaturesKHR 16 0 4 8 12 | 24 0 8 16 20
+VkPhysicalDevicePerformanceQueryPropertiesKHR 12 0 4 8 | 24 0 8 16
+VkPhysicalDevicePipelineBinaryFeaturesKHR 12 0 4 8 | 24 0 8 16
+VkPhysicalDevicePipelineBinaryPropertiesKHR 28 0 4 8 12 16 20 24 | 40 0 8 16 20 24 28 32
+VkPhysicalDevicePipelineCacheIncrementalModeFeaturesSEC 12 0 4 8 | 24 0 8 16
+VkPhysicalDevicePipelineCreationCacheControlFeatures 12 0 4 8 | 24 0 8 16
+VkPhysicalDevicePipelineExecutablePropertiesFeaturesKHR 12 0 4 8 | 24 0 8 16
+VkPhysicalDevicePipelineLibraryGroupHandlesFeaturesKHR 12 0 4 8 | 24 0 8 16
+VkPhysicalDevicePipelineOpacityMicromapFeaturesARM 12 0 4 8 | 24 0 8 16
+VkPhysicalDevicePipelinePropertiesFeaturesEXT 12 0 4 8 | 24 0 8 16
+VkPhysicalDevicePipelineProtectedAccessFeatures 12 0 4 8 | 24 0 8 16
+VkPhysicalDevicePipelineRobustnessFeatures 12 0 4 8 | 24 0 8 16
+VkPhysicalDevicePipelineRobustnessProperties 24 0 4 8 12 16 20 | 32 0 8 16 20 24 28
+VkPhysicalDevicePointClippingProperties 12 0 4 8 | 24 0 8 16
+VkPhysicalDevicePortabilitySubsetFeaturesKHR 68 0 4 8 12 16 20 24 28 32 36 40 44 48 52 56 60 64 | 80 0 8 16 20 24 28 32 36 40 44 48 52 56 60 64 68 72
+VkPhysicalDevicePortabilitySubsetPropertiesKHR 12 0 4 8 | 24 0 8 16
+VkPhysicalDevicePresentBarrierFeaturesNV 12 0 4 8 | 24 0 8 16
+VkPhysicalDevicePresentId2FeaturesKHR 12 0 4 8 | 24 0 8 16
+VkPhysicalDevicePresentIdFeaturesKHR 12 0 4 8 | 24 0 8 16
+VkPhysicalDevicePresentMeteringFeaturesNV 12 0 4 8 | 24 0 8 16
+VkPhysicalDevicePresentModeFifoLatestReadyFeaturesKHR 12 0 4 8 | 24 0 8 16
+VkPhysicalDevicePresentTimingFeaturesEXT 20 0 4 8 12 16 | 32 0 8 16 20 24
+VkPhysicalDevicePresentWait2FeaturesKHR 12 0 4 8 | 24 0 8 16
+VkPhysicalDevicePresentWaitFeaturesKHR 12 0 4 8 | 24 0 8 16
+VkPhysicalDevicePrimitiveRestartIndexFeaturesEXT 12 0 4 8 | 24 0 8 16
+VkPhysicalDevicePrimitiveTopologyListRestartFeaturesEXT 16 0 4 8 12 | 24 0 8 16 20
+VkPhysicalDevicePrimitivesGeneratedQueryFeaturesEXT 20 0 4 8 12 16 | 32 0 8 16 20 24
+VkPhysicalDevicePrivateDataBaseHandleFeaturesNV 12 0 4 8 | 24 0 8 16
+VkPhysicalDevicePrivateDataFeatures 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceProperties 816 0 4 8 12 16 20 276 296 792 | 824 0 4 8 12 16 20 276 296 800
+VkPhysicalDeviceProperties2 824 0 4 8 | 840 0 8 16
+VkPhysicalDeviceProtectedMemoryFeatures 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceProtectedMemoryProperties 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceProvokingVertexFeaturesEXT 16 0 4 8 12 | 24 0 8 16 20
+VkPhysicalDeviceProvokingVertexPropertiesEXT 16 0 4 8 12 | 24 0 8 16 20
+VkPhysicalDevicePushConstantBankFeaturesNV 12 0 4 8 | 24 0 8 16
+VkPhysicalDevicePushConstantBankPropertiesNV 24 0 4 8 12 16 20 | 32 0 8 16 20 24 28
+VkPhysicalDevicePushDescriptorProperties 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceQueueFamilyDataGraphProcessingEngineInfoARM 16 0 4 8 12 | 24 0 8 16 20
+VkPhysicalDeviceQueuePerfHintFeaturesQCOM 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceQueuePerfHintPropertiesQCOM 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceRGBA10X6FormatsFeaturesEXT 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceRasterizationOrderAttachmentAccessFeaturesEXT 20 0 4 8 12 16 | 32 0 8 16 20 24
+VkPhysicalDeviceRawAccessChainsFeaturesNV 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceRayQueryFeaturesKHR 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceRayTracingInvocationReorderFeaturesEXT 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceRayTracingInvocationReorderFeaturesNV 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceRayTracingInvocationReorderPropertiesEXT 16 0 4 8 12 | 24 0 8 16 20
+VkPhysicalDeviceRayTracingInvocationReorderPropertiesNV 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceRayTracingLinearSweptSpheresFeaturesNV 16 0 4 8 12 | 24 0 8 16 20
+VkPhysicalDeviceRayTracingMaintenance1FeaturesKHR 16 0 4 8 12 | 24 0 8 16 20
+VkPhysicalDeviceRayTracingMotionBlurFeaturesNV 16 0 4 8 12 | 24 0 8 16 20
+VkPhysicalDeviceRayTracingPipelineFeaturesKHR 28 0 4 8 12 16 20 24 | 40 0 8 16 20 24 28 32
+VkPhysicalDeviceRayTracingPipelinePropertiesKHR 40 0 4 8 12 16 20 24 28 32 36 | 48 0 8 16 20 24 28 32 36 40 44
+VkPhysicalDeviceRayTracingPositionFetchFeaturesKHR 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceRayTracingPropertiesNV 56 0 4 8 12 16 20 24 32 40 48 | 64 0 8 16 20 24 28 32 40 48 56
+VkPhysicalDeviceRayTracingValidationFeaturesNV 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceRelaxedLineRasterizationFeaturesIMG 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceRenderPassStripedFeaturesARM 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceRenderPassStripedPropertiesARM 20 0 4 8 16 | 32 0 8 16 24
+VkPhysicalDeviceRepresentativeFragmentTestFeaturesNV 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceRobustness2FeaturesKHR 20 0 4 8 12 16 | 32 0 8 16 20 24
+VkPhysicalDeviceRobustness2PropertiesKHR 24 0 4 8 16 | 32 0 8 16 24
+VkPhysicalDeviceSampleLocationsPropertiesEXT 36 0 4 8 12 20 28 32 | 48 0 8 16 20 28 36 40
+VkPhysicalDeviceSamplerFilterMinmaxProperties 16 0 4 8 12 | 24 0 8 16 20
+VkPhysicalDeviceSamplerYcbcrConversionFeatures 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceScalarBlockLayoutFeatures 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceSchedulingControlsDispatchParametersPropertiesARM 20 0 4 8 12 16 | 32 0 8 16 20 24
+VkPhysicalDeviceSchedulingControlsFeaturesARM 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceSchedulingControlsPropertiesARM 16 0 4 8 | 24 0 8 16
+VkPhysicalDeviceSeparateDepthStencilLayoutsFeatures 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceShader64BitIndexingFeaturesEXT 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceShaderAbortFeaturesKHR 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceShaderAbortPropertiesKHR 16 0 4 8 | 24 0 8 16
+VkPhysicalDeviceShaderAtomicFloat16VectorFeaturesNV 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceShaderAtomicFloat2FeaturesEXT 56 0 4 8 12 16 20 24 28 32 36 40 44 48 52 | 64 0 8 16 20 24 28 32 36 40 44 48 52 56 60
+VkPhysicalDeviceShaderAtomicFloatFeaturesEXT 56 0 4 8 12 16 20 24 28 32 36 40 44 48 52 | 64 0 8 16 20 24 28 32 36 40 44 48 52 56 60
+VkPhysicalDeviceShaderAtomicInt64Features 16 0 4 8 12 | 24 0 8 16 20
+VkPhysicalDeviceShaderBfloat16FeaturesKHR 20 0 4 8 12 16 | 32 0 8 16 20 24
+VkPhysicalDeviceShaderClockFeaturesKHR 16 0 4 8 12 | 24 0 8 16 20
+VkPhysicalDeviceShaderConstantDataFeaturesKHR 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceShaderCoreBuiltinsFeaturesARM 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceShaderCoreBuiltinsPropertiesARM 24 0 4 8 16 20 | 32 0 8 16 24 28
+VkPhysicalDeviceShaderCoreProperties2AMD 16 0 4 8 12 | 24 0 8 16 20
+VkPhysicalDeviceShaderCorePropertiesAMD 64 0 4 8 12 16 20 24 28 32 36 40 44 48 52 56 60 | 72 0 8 16 20 24 28 32 36 40 44 48 52 56 60 64 68
+VkPhysicalDeviceShaderCorePropertiesARM 20 0 4 8 12 16 | 32 0 8 16 20 24
+VkPhysicalDeviceShaderDemoteToHelperInvocationFeatures 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceShaderDrawParametersFeatures 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceShaderEarlyAndLateFragmentTestsFeaturesAMD 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceShaderEnqueueFeaturesAMDX 16 0 4 8 12 | 24 0 8 16 20
+VkPhysicalDeviceShaderEnqueuePropertiesAMDX 44 0 4 8 12 16 20 24 28 40 | 56 0 8 16 20 24 28 32 36 48
+VkPhysicalDeviceShaderExpectAssumeFeatures 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceShaderFloat16Int8Features 16 0 4 8 12 | 24 0 8 16 20
+VkPhysicalDeviceShaderFloat8FeaturesEXT 16 0 4 8 12 | 24 0 8 16 20
+VkPhysicalDeviceShaderFloatControls2Features 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceShaderFmaFeaturesKHR 20 0 4 8 12 16 | 32 0 8 16 20 24
+VkPhysicalDeviceShaderImageAtomicInt64FeaturesEXT 16 0 4 8 12 | 24 0 8 16 20
+VkPhysicalDeviceShaderImageFootprintFeaturesNV 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceShaderInstrumentationFeaturesARM 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceShaderInstrumentationPropertiesARM 16 0 4 8 12 | 24 0 8 16 20
+VkPhysicalDeviceShaderIntegerDotProductFeatures 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceShaderIntegerDotProductProperties 128 0 4 8 12 16 20 24 28 32 36 40 44 48 52 56 60 64 68 72 76 80 84 88 92 96 100 104 108 112 116 120 124 | 136 0 8 16 20 24 28 32 36 40 44 48 52 56 60 64 68 72 76 80 84 88 92 96 100 104 108 112 116 120 124 128 132
+VkPhysicalDeviceShaderIntegerFunctions2FeaturesINTEL 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceShaderLongVectorFeaturesEXT 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceShaderLongVectorPropertiesEXT 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceShaderMaximalReconvergenceFeaturesKHR 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceShaderMixedFloatDotProductFeaturesVALVE 24 0 4 8 12 16 20 | 32 0 8 16 20 24 28
+VkPhysicalDeviceShaderModuleIdentifierFeaturesEXT 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceShaderModuleIdentifierPropertiesEXT 24 0 4 8 | 32 0 8 16
+VkPhysicalDeviceShaderMultipleWaitQueuesFeaturesQCOM 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceShaderMultipleWaitQueuesPropertiesQCOM 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceShaderOCPMicroscalingTypesFeaturesEXT 24 0 4 8 12 16 20 | 32 0 8 16 20 24 28
+VkPhysicalDeviceShaderObjectFeaturesEXT 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceShaderObjectPropertiesEXT 28 0 4 8 24 | 40 0 8 16 32
+VkPhysicalDeviceShaderQuadControlFeaturesKHR 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceShaderRelaxedExtendedInstructionFeaturesKHR 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceShaderReplicatedCompositesFeaturesEXT 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceShaderSMBuiltinsFeaturesNV 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceShaderSMBuiltinsPropertiesNV 16 0 4 8 12 | 24 0 8 16 20
+VkPhysicalDeviceShaderSplitBarrierFeaturesEXT 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceShaderSplitBarrierPropertiesEXT 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceShaderSubgroupExtendedTypesFeatures 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceShaderSubgroupPartitionedFeaturesEXT 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceShaderSubgroupRotateFeatures 16 0 4 8 12 | 24 0 8 16 20
+VkPhysicalDeviceShaderSubgroupUniformControlFlowFeaturesKHR 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceShaderTerminateInvocationFeatures 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceShaderTileImageFeaturesEXT 20 0 4 8 12 16 | 32 0 8 16 20 24
+VkPhysicalDeviceShaderTileImagePropertiesEXT 20 0 4 8 12 16 | 32 0 8 16 20 24
+VkPhysicalDeviceShaderUniformBufferUnsizedArrayFeaturesEXT 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceShaderUntypedPointersFeaturesKHR 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceShadingRateImageFeaturesNV 16 0 4 8 12 | 24 0 8 16 20
+VkPhysicalDeviceShadingRateImagePropertiesNV 24 0 4 8 16 20 | 32 0 8 16 24 28
+VkPhysicalDeviceSparseImageFormatInfo2 28 0 4 8 12 16 20 24 | 40 0 8 16 20 24 28 32
+VkPhysicalDeviceSubgroupProperties 24 0 4 8 12 16 20 | 32 0 8 16 20 24 28
+VkPhysicalDeviceSubgroupSizeControlFeatures 16 0 4 8 12 | 24 0 8 16 20
+VkPhysicalDeviceSubgroupSizeControlProperties 24 0 4 8 12 16 20 | 32 0 8 16 20 24 28
+VkPhysicalDeviceSubpassMergeFeedbackFeaturesEXT 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceSubpassShadingFeaturesHUAWEI 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceSubpassShadingPropertiesHUAWEI 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceSurfaceInfo2KHR 16 0 4 8 | 24 0 8 16
+VkPhysicalDeviceSwapchainMaintenance1FeaturesKHR 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceSynchronization2Features 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceTensorFeaturesARM 32 0 4 8 12 16 20 24 28 | 40 0 8 16 20 24 28 32 36
+VkPhysicalDeviceTensorPropertiesARM 80 0 4 8 16 24 32 40 48 52 56 60 64 68 72 76 | 88 0 8 16 24 32 40 48 56 60 64 68 72 76 80 84
+VkPhysicalDeviceTexelBufferAlignmentFeaturesEXT 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceTexelBufferAlignmentProperties 40 0 4 8 16 24 32 | 48 0 8 16 24 32 40
+VkPhysicalDeviceTextureCompressionASTC3DFeaturesEXT 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceTextureCompressionASTCHDRFeatures 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceThrottleHintFeaturesSEC 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceTileMemoryHeapFeaturesQCOM 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceTileMemoryHeapPropertiesQCOM 16 0 4 8 12 | 24 0 8 16 20
+VkPhysicalDeviceTilePropertiesFeaturesQCOM 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceTileShadingFeaturesQCOM 64 0 4 8 12 16 20 24 28 32 36 40 44 48 52 56 60 | 72 0 8 16 20 24 28 32 36 40 44 48 52 56 60 64 68
+VkPhysicalDeviceTileShadingPropertiesQCOM 32 0 4 8 12 16 24 | 40 0 8 16 20 24 32
+VkPhysicalDeviceTimelineSemaphoreFeatures 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceTimelineSemaphoreProperties 16 0 4 8 | 24 0 8 16
+VkPhysicalDeviceToolProperties 1036 0 4 8 264 520 524 780 | 1048 0 8 16 272 528 532 788
+VkPhysicalDeviceTransformFeedbackFeaturesEXT 16 0 4 8 12 | 24 0 8 16 20
+VkPhysicalDeviceTransformFeedbackPropertiesEXT 56 0 4 8 12 16 24 28 32 36 40 44 48 | 64 0 8 16 20 24 32 36 40 44 48 52 56
+VkPhysicalDeviceUnifiedImageLayoutsFeaturesKHR 16 0 4 8 12 | 24 0 8 16 20
+VkPhysicalDeviceUniformBufferStandardLayoutFeatures 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceVariablePointersFeatures 16 0 4 8 12 | 24 0 8 16 20
+VkPhysicalDeviceVertexAttributeDivisorFeatures 16 0 4 8 12 | 24 0 8 16 20
+VkPhysicalDeviceVertexAttributeDivisorProperties 16 0 4 8 12 | 24 0 8 16 20
+VkPhysicalDeviceVertexAttributeDivisorPropertiesEXT 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceVertexAttributeRobustnessFeaturesEXT 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceVertexInputDynamicStateFeaturesEXT 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceVideoDecodeVP9FeaturesKHR 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceVideoEncodeAV1FeaturesKHR 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceVideoEncodeFeedback2FeaturesKHR 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceVideoEncodeIntraRefreshFeaturesKHR 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceVideoEncodeQualityLevelInfoKHR 16 0 4 8 12 | 32 0 8 16 24
+VkPhysicalDeviceVideoEncodeQuantizationMapFeaturesKHR 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceVideoEncodeRgbConversionFeaturesVALVE 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceVideoFormatInfoKHR 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceVideoMaintenance1FeaturesKHR 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceVideoMaintenance2FeaturesKHR 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceVulkan11Features 56 0 4 8 12 16 20 24 28 32 36 40 44 48 52 | 64 0 8 16 20 24 28 32 36 40 44 48 52 56 60
+VkPhysicalDeviceVulkan11Properties 104 0 4 8 24 40 48 52 56 60 64 68 72 76 80 84 88 96 | 112 0 8 16 32 48 56 60 64 68 72 76 80 84 88 92 96 104
+VkPhysicalDeviceVulkan12Features 196 0 4 8 12 16 20 24 28 32 36 40 44 48 52 56 60 64 68 72 76 80 84 88 92 96 100 104 108 112 116 120 124 128 132 136 140 144 148 152 156 160 164 168 172 176 180 184 188 192 | 208 0 8 16 20 24 28 32 36 40 44 48 52 56 60 64 68 72 76 80 84 88 92 96 100 104 108 112 116 120 124 128 132 136 140 144 148 152 156 160 164 168 172 176 180 184 188 192 196 200
+VkPhysicalDeviceVulkan12Properties 728 0 4 8 12 268 524 528 532 536 540 544 548 552 556 560 564 568 572 576 580 584 588 592 596 600 604 608 612 616 620 624 628 632 636 640 644 648 652 656 660 664 668 672 676 680 684 688 692 696 700 704 708 712 720 | 736 0 8 16 20 276 532 536 540 544 548 552 556 560 564 568 572 576 580 584 588 592 596 600 604 608 612 616 620 624 628 632 636 640 644 648 652 656 660 664 668 672 676 680 684 688 692 696 700 704 708 712 716 720 728
+VkPhysicalDeviceVulkan13Features 68 0 4 8 12 16 20 24 28 32 36 40 44 48 52 56 60 64 | 80 0 8 16 20 24 28 32 36 40 44 48 52 56 60 64 68 72
+VkPhysicalDeviceVulkan13Properties 208 0 4 8 12 16 20 24 28 32 36 40 44 48 52 56 60 64 68 72 76 80 84 88 92 96 100 104 108 112 116 120 124 128 132 136 140 144 148 152 156 160 164 168 176 184 192 200 | 216 0 8 16 20 24 28 32 36 40 44 48 52 56 60 64 68 72 76 80 84 88 92 96 100 104 108 112 116 120 124 128 132 136 140 144 148 152 156 160 164 168 172 176 184 192 200 208
+VkPhysicalDeviceVulkan14Features 92 0 4 8 12 16 20 24 28 32 36 40 44 48 52 56 60 64 68 72 76 80 84 88 | 104 0 8 16 20 24 28 32 36 40 44 48 52 56 60 64 68 72 76 80 84 88 92 96
+VkPhysicalDeviceVulkan14Properties 120 0 4 8 12 16 20 24 28 32 36 40 44 48 52 56 60 64 68 72 76 80 84 88 92 96 100 116 | 144 0 8 16 20 24 28 32 36 40 44 48 52 56 60 64 68 72 76 80 84 88 92 96 104 112 120 136
+VkPhysicalDeviceVulkanMemoryModelFeatures 20 0 4 8 12 16 | 32 0 8 16 20 24
+VkPhysicalDeviceWorkgroupMemoryExplicitLayoutFeaturesKHR 24 0 4 8 12 16 20 | 32 0 8 16 20 24 28
+VkPhysicalDeviceYcbcr2Plane444FormatsFeaturesEXT 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceYcbcrDegammaFeaturesQCOM 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceYcbcrImageArraysFeaturesEXT 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceZeroInitializeDeviceMemoryFeaturesEXT 12 0 4 8 | 24 0 8 16
+VkPhysicalDeviceZeroInitializeWorkgroupMemoryFeatures 12 0 4 8 | 24 0 8 16
+VkPipelineBinaryCreateInfoKHR 32 0 4 8 16 24 | 40 0 8 16 24 32
+VkPipelineBinaryDataInfoKHR 16 0 4 8 | 24 0 8 16
+VkPipelineBinaryDataKHR 8 0 4 | 16 0 8
+VkPipelineBinaryHandlesInfoKHR 16 0 4 8 12 | 32 0 8 16 24
+VkPipelineBinaryInfoKHR 16 0 4 8 12 | 32 0 8 16 24
+VkPipelineBinaryKeyKHR 44 0 4 8 12 | 56 0 8 16 20
+VkPipelineBinaryKeysAndDataKHR 12 0 4 8 | 24 0 8 16
+VkPipelineCacheCreateInfo 20 0 4 8 12 16 | 40 0 8 16 24 32
+VkPipelineColorBlendAdvancedStateCreateInfoEXT 20 0 4 8 12 16 | 32 0 8 16 20 24
+VkPipelineColorBlendStateCreateInfo 44 0 4 8 12 16 20 24 28 | 56 0 8 16 20 24 28 32 40
+VkPipelineColorWriteCreateInfoEXT 16 0 4 8 12 | 32 0 8 16 24
+VkPipelineCompilerControlCreateInfoAMD 12 0 4 8 | 24 0 8 16
+VkPipelineCoverageModulationStateCreateInfoNV 28 0 4 8 12 16 20 24 | 40 0 8 16 20 24 28 32
+VkPipelineCoverageReductionStateCreateInfoNV 16 0 4 8 12 | 24 0 8 16 20
+VkPipelineCoverageToColorStateCreateInfoNV 20 0 4 8 12 16 | 32 0 8 16 20 24
+VkPipelineCreateFlags2CreateInfo 16 0 4 8 | 24 0 8 16
+VkPipelineCreateInfoKHR 8 0 4 | 16 0 8
+VkPipelineCreationFeedbackCreateInfo 20 0 4 8 12 16 | 40 0 8 16 24 32
+VkPipelineDepthStencilStateCreateInfo 96 0 4 8 12 16 20 24 28 32 60 88 92 | 104 0 8 16 20 24 28 32 36 40 68 96 100
+VkPipelineDiscardRectangleStateCreateInfoEXT 24 0 4 8 12 16 20 | 40 0 8 16 20 24 32
+VkPipelineDynamicStateCreateInfo 20 0 4 8 12 16 | 32 0 8 16 20 24
+VkPipelineExecutableInfoKHR 24 0 4 8 16 | 32 0 8 16 24
+VkPipelineExecutableInternalRepresentationKHR 532 0 4 8 264 520 524 528 | 552 0 8 16 272 528 536 544
+VkPipelineExecutablePropertiesKHR 528 0 4 8 12 268 524 | 536 0 8 16 20 276 532
+VkPipelineExecutableStatisticKHR 536 0 4 8 264 520 528 | 544 0 8 16 272 528 536
+VkPipelineFragmentDensityMapLayeredCreateInfoVALVE 12 0 4 8 | 24 0 8 16
+VkPipelineFragmentShadingRateEnumStateCreateInfoNV 24 0 4 8 12 16 | 32 0 8 16 20 24
+VkPipelineFragmentShadingRateStateCreateInfoKHR 24 0 4 8 16 | 32 0 8 16 24
+VkPipelineIndirectDeviceAddressInfoNV 24 0 4 8 16 | 32 0 8 16 24
+VkPipelineInfoKHR 16 0 4 8 | 24 0 8 16
+VkPipelineInputAssemblyStateCreateInfo 20 0 4 8 12 16 | 32 0 8 16 20 24
+VkPipelineLayoutCreateInfo 28 0 4 8 12 16 20 24 | 48 0 8 16 20 24 32 40
+VkPipelineLibraryCreateInfoKHR 16 0 4 8 12 | 32 0 8 16 24
+VkPipelineMultisampleStateCreateInfo 36 0 4 8 12 16 20 24 28 32 | 48 0 8 16 20 24 28 32 40 44
+VkPipelinePropertiesIdentifierEXT 24 0 4 8 | 32 0 8 16
+VkPipelineRasterizationConservativeStateCreateInfoEXT 20 0 4 8 12 16 | 32 0 8 16 20 24
+VkPipelineRasterizationDepthClipStateCreateInfoEXT 16 0 4 8 12 | 24 0 8 16 20
+VkPipelineRasterizationLineStateCreateInfo 24 0 4 8 12 16 20 | 32 0 8 16 20 24 28
+VkPipelineRasterizationProvokingVertexStateCreateInfoEXT 12 0 4 8 | 24 0 8 16
+VkPipelineRasterizationStateCreateInfo 52 0 4 8 12 16 20 24 28 32 36 40 44 48 | 64 0 8 16 20 24 28 32 36 40 44 48 52 56
+VkPipelineRasterizationStateRasterizationOrderAMD 12 0 4 8 | 24 0 8 16
+VkPipelineRasterizationStateStreamCreateInfoEXT 16 0 4 8 12 | 24 0 8 16 20
+VkPipelineRenderingCreateInfo 28 0 4 8 12 16 20 24 | 40 0 8 16 20 24 32 36
+VkPipelineRepresentativeFragmentTestStateCreateInfoNV 12 0 4 8 | 24 0 8 16
+VkPipelineRobustnessCreateInfo 24 0 4 8 12 16 20 | 32 0 8 16 20 24 28
+VkPipelineSampleLocationsStateCreateInfoEXT 40 0 4 8 12 | 64 0 8 16 24
+VkPipelineShaderStageCreateInfo 32 0 4 8 12 16 24 28 | 48 0 8 16 20 24 32 40
+VkPipelineShaderStageModuleIdentifierCreateInfoEXT 16 0 4 8 12 | 32 0 8 16 24
+VkPipelineShaderStageNodeCreateInfoAMDX 16 0 4 8 12 | 32 0 8 16 24
+VkPipelineShaderStageRequiredSubgroupSizeCreateInfo 12 0 4 8 | 24 0 8 16
+VkPipelineTessellationDomainOriginStateCreateInfo 12 0 4 8 | 24 0 8 16
+VkPipelineTessellationStateCreateInfo 16 0 4 8 12 | 24 0 8 16 20
+VkPipelineVertexInputDivisorStateCreateInfo 16 0 4 8 12 | 32 0 8 16 24
+VkPipelineVertexInputStateCreateInfo 28 0 4 8 12 16 20 24 | 48 0 8 16 20 24 32 40
+VkPipelineViewportCoarseSampleOrderStateCreateInfoNV 20 0 4 8 12 16 | 32 0 8 16 20 24
+VkPipelineViewportDepthClampControlCreateInfoEXT 16 0 4 8 12 | 32 0 8 16 24
+VkPipelineViewportDepthClipControlCreateInfoEXT 12 0 4 8 | 24 0 8 16
+VkPipelineViewportExclusiveScissorStateCreateInfoNV 16 0 4 8 12 | 32 0 8 16 24
+VkPipelineViewportShadingRateImageStateCreateInfoNV 20 0 4 8 12 16 | 32 0 8 16 20 24
+VkPipelineViewportStateCreateInfo 28 0 4 8 12 16 20 24 | 48 0 8 16 20 24 32 40
+VkPipelineViewportSwizzleStateCreateInfoNV 20 0 4 8 12 16 | 32 0 8 16 20 24
+VkPipelineViewportWScalingStateCreateInfoNV 20 0 4 8 12 16 | 32 0 8 16 20 24
+VkPresentId2KHR 16 0 4 8 12 | 32 0 8 16 24
+VkPresentIdKHR 16 0 4 8 12 | 32 0 8 16 24
+VkPresentInfoKHR 32 0 4 8 12 16 20 24 28 | 64 0 8 16 24 32 40 48 56
+VkPresentRegionKHR 8 0 4 | 16 0 8
+VkPresentRegionsKHR 16 0 4 8 12 | 32 0 8 16 24
+VkPresentTimesInfoGOOGLE 16 0 4 8 12 | 32 0 8 16 24
+VkPresentTimingInfoEXT 40 0 4 8 16 24 32 36 | 48 0 8 16 24 32 40 44
+VkPresentTimingSurfaceCapabilitiesEXT 24 0 4 8 12 16 20 | 32 0 8 16 20 24 28
+VkPresentTimingsInfoEXT 16 0 4 8 12 | 32 0 8 16 24
+VkPresentWait2InfoKHR 24 0 4 8 16 | 32 0 8 16 24
+VkPrivateDataSlotCreateInfo 12 0 4 8 | 24 0 8 16
+VkProtectedSubmitInfo 12 0 4 8 | 24 0 8 16
+VkPushConstantBankInfoNV 12 0 4 8 | 24 0 8 16
+VkPushConstantsInfo 32 0 4 8 16 20 24 28 | 48 0 8 16 24 28 32 40
+VkPushDataInfoEXT 20 0 4 8 12 | 40 0 8 16 24
+VkPushDescriptorSetInfo 40 0 4 8 16 24 28 32 | 48 0 8 16 24 32 36 40
+VkPushDescriptorSetWithTemplateInfo 32 0 4 8 16 24 28 | 48 0 8 16 24 32 40
+VkQueryLowLatencySupportNV 12 0 4 8 | 24 0 8 16
+VkQueryPoolCreateInfo 24 0 4 8 12 16 20 | 32 0 8 16 20 24 28
+VkQueryPoolPerformanceCreateInfoKHR 20 0 4 8 12 16 | 32 0 8 16 20 24
+VkQueryPoolPerformanceQueryCreateInfoINTEL 12 0 4 8 | 24 0 8 16
+VkQueryPoolVideoEncodeFeedbackCreateInfoKHR 12 0 4 8 | 24 0 8 16
+VkQueryPoolVideoEncodePerPartitionFeedbackCreateInfoKHR 16 0 4 8 12 | 24 0 8 16 20
+VkQueueFamilyCheckpointProperties2NV 16 0 4 8 | 24 0 8 16
+VkQueueFamilyCheckpointPropertiesNV 12 0 4 8 | 24 0 8 16
+VkQueueFamilyDataGraphOpticalFlowPropertiesARM 40 0 4 8 12 16 20 24 28 32 36 | 48 0 8 16 20 24 28 32 36 40 44
+VkQueueFamilyDataGraphProcessingEnginePropertiesARM 16 0 4 8 12 | 24 0 8 16 20
+VkQueueFamilyDataGraphPropertiesARM 152 0 4 8 16 | 160 0 8 16 24
+VkQueueFamilyDataGraphTOSAPropertiesARM 28 0 4 8 12 16 20 24 | 56 0 8 16 24 32 40 48
+VkQueueFamilyGlobalPriorityProperties 76 0 4 8 12 | 88 0 8 16 20
+VkQueueFamilyOptimalImageTransferGranularityPropertiesKHR 20 0 4 8 | 32 0 8 16
+VkQueueFamilyOwnershipTransferPropertiesKHR 12 0 4 8 | 24 0 8 16
+VkQueueFamilyProperties2 32 0 4 8 | 40 0 8 16
+VkQueueFamilyQueryResultStatusPropertiesKHR 12 0 4 8 | 24 0 8 16
+VkQueueFamilyVideoPropertiesKHR 12 0 4 8 | 24 0 8 16
+VkRayTracingPipelineClusterAccelerationStructureCreateInfoNV 12 0 4 8 | 24 0 8 16
+VkRayTracingPipelineCreateInfoKHR 72 0 4 8 12 16 20 24 28 32 36 40 48 56 64 | 104 0 8 16 20 24 32 40 48 56 64 72 80 88 96
+VkRayTracingPipelineCreateInfoNV 56 0 4 8 12 16 20 24 28 32 40 48 | 80 0 8 16 20 24 32 40 48 56 64 72
+VkRayTracingPipelineInterfaceCreateInfoKHR 16 0 4 8 12 | 24 0 8 16 20
+VkRayTracingShaderGroupCreateInfoKHR 32 0 4 8 12 16 20 24 28 | 48 0 8 16 20 24 28 32 40
+VkRayTracingShaderGroupCreateInfoNV 28 0 4 8 12 16 20 24 | 40 0 8 16 20 24 28 32
+VkReleaseCapturedPipelineDataInfoKHR 16 0 4 8 | 24 0 8 16
+VkReleaseSwapchainImagesInfoKHR 24 0 4 8 16 20 | 40 0 8 16 24 32
+VkRenderPassAttachmentBeginInfo 16 0 4 8 12 | 32 0 8 16 24
+VkRenderPassBeginInfo 48 0 4 8 16 24 40 44 | 64 0 8 16 24 32 48 56
+VkRenderPassCreateInfo 36 0 4 8 12 16 20 24 28 32 | 64 0 8 16 20 24 32 40 48 56
+VkRenderPassCreateInfo2 44 0 4 8 12 16 20 24 28 32 36 40 | 80 0 8 16 20 24 32 40 48 56 64 72
+VkRenderPassCreationControlEXT 12 0 4 8 | 24 0 8 16
+VkRenderPassCreationFeedbackCreateInfoEXT 12 0 4 8 | 24 0 8 16
+VkRenderPassFragmentDensityMapCreateInfoEXT 16 0 4 8 | 24 0 8 16
+VkRenderPassFragmentDensityMapOffsetEndInfoEXT 16 0 4 8 12 | 32 0 8 16 24
+VkRenderPassInputAttachmentAspectCreateInfo 16 0 4 8 12 | 32 0 8 16 24
+VkRenderPassMultiviewCreateInfo 32 0 4 8 12 16 20 24 28 | 64 0 8 16 24 32 40 48 56
+VkRenderPassPerformanceCountersByRegionBeginInfoARM 28 0 4 8 12 16 20 24 | 48 0 8 16 24 32 36 40
+VkRenderPassSampleLocationsBeginInfoEXT 24 0 4 8 12 16 20 | 48 0 8 16 24 32 40
+VkRenderPassStripeBeginInfoARM 16 0 4 8 12 | 32 0 8 16 24
+VkRenderPassStripeInfoARM 24 0 4 8 | 32 0 8 16
+VkRenderPassStripeSubmitInfoARM 16 0 4 8 12 | 32 0 8 16 24
+VkRenderPassSubpassFeedbackCreateInfoEXT 12 0 4 8 | 24 0 8 16
+VkRenderPassTileShadingCreateInfoQCOM 20 0 4 8 12 | 32 0 8 16 20
+VkRenderPassTransformBeginInfoQCOM 12 0 4 8 | 24 0 8 16
+VkRenderingAreaInfo 28 0 4 8 12 16 20 24 | 40 0 8 16 20 24 32 36
+VkRenderingAttachmentFlagsInfoKHR 12 0 4 8 | 24 0 8 16
+VkRenderingAttachmentInfo 64 0 4 8 16 20 24 32 36 40 44 | 72 0 8 16 24 28 32 40 44 48 52
+VkRenderingAttachmentLocationInfo 16 0 4 8 12 | 32 0 8 16 24
+VkRenderingEndInfoKHR 8 0 4 | 16 0 8
+VkRenderingFragmentDensityMapAttachmentInfoEXT 24 0 4 8 16 | 32 0 8 16 24
+VkRenderingFragmentShadingRateAttachmentInfoKHR 32 0 4 8 16 20 | 40 0 8 16 24 28
+VkRenderingInfo 52 0 4 8 12 28 32 36 40 44 48 | 72 0 8 16 20 36 40 44 48 56 64
+VkRenderingInputAttachmentIndexInfo 24 0 4 8 12 16 20 | 48 0 8 16 24 32 40
+VkResolveImageInfo2 48 0 4 8 16 24 32 36 40 | 56 0 8 16 24 32 40 44 48
+VkResolveImageModeInfoKHR 20 0 4 8 12 16 | 32 0 8 16 20 24
+VkResourceDescriptorInfoEXT 16 0 4 8 12 | 32 0 8 16 24
+VkSampleLocationsInfoEXT 28 0 4 8 12 20 24 | 40 0 8 16 20 28 32
+VkSamplerBlockMatchWindowCreateInfoQCOM 20 0 4 8 16 | 32 0 8 16 24
+VkSamplerBorderColorComponentMappingCreateInfoEXT 28 0 4 8 24 | 40 0 8 16 32
+VkSamplerCaptureDescriptorDataInfoEXT 16 0 4 8 | 24 0 8 16
+VkSamplerCreateInfo 72 0 4 8 12 16 20 24 28 32 36 40 44 48 52 56 60 64 68 | 80 0 8 16 20 24 28 32 36 40 44 48 52 56 60 64 68 72 76
+VkSamplerCubicWeightsCreateInfoQCOM 12 0 4 8 | 24 0 8 16
+VkSamplerCustomBorderColorCreateInfoEXT 28 0 4 8 24 | 40 0 8 16 32
+VkSamplerCustomBorderColorIndexCreateInfoEXT 12 0 4 8 | 24 0 8 16
+VkSamplerReductionModeCreateInfo 12 0 4 8 | 24 0 8 16
+VkSamplerYcbcrConversionCreateInfo 52 0 4 8 12 16 20 36 40 44 48 | 64 0 8 16 20 24 28 44 48 52 56
+VkSamplerYcbcrConversionImageFormatProperties 12 0 4 8 | 24 0 8 16
+VkSamplerYcbcrConversionInfo 16 0 4 8 | 24 0 8 16
+VkSamplerYcbcrConversionYcbcrDegammaCreateInfoQCOM 16 0 4 8 12 | 24 0 8 16 20
+VkSemaphoreCreateInfo 12 0 4 8 | 24 0 8 16
+VkSemaphoreGetFdInfoKHR 24 0 4 8 16 | 32 0 8 16 24
+VkSemaphoreGetWin32HandleInfoKHR 24 0 4 8 16 | 32 0 8 16 24
+VkSemaphoreSignalInfo 24 0 4 8 16 | 32 0 8 16 24
+VkSemaphoreSubmitInfo 40 0 4 8 16 24 32 | 48 0 8 16 24 32 40
+VkSemaphoreTypeCreateInfo 24 0 4 8 16 | 32 0 8 16 24
+VkSemaphoreWaitInfo 24 0 4 8 12 16 20 | 40 0 8 16 20 24 32
+VkSetDescriptorBufferOffsetsInfoEXT 40 0 4 8 16 24 28 32 36 | 56 0 8 16 24 32 36 40 48
+VkSetLatencyMarkerInfoNV 24 0 4 8 16 | 32 0 8 16 24
+VkSetPresentConfigNV 16 0 4 8 12 | 24 0 8 16 20
+VkShaderCreateInfoEXT 56 0 4 8 12 16 20 24 28 32 36 40 44 48 52 | 96 0 8 16 20 24 28 32 40 48 56 64 72 80 88
+VkShaderDescriptorSetAndBindingMappingInfoEXT 16 0 4 8 12 | 32 0 8 16 24
+VkShaderInstrumentationCreateInfoARM 8 0 4 | 16 0 8
+VkShaderInstrumentationMetricDescriptionARM 520 0 4 8 264 | 528 0 8 16 272
+VkShaderModuleCreateInfo 20 0 4 8 12 16 | 40 0 8 16 24 32
+VkShaderModuleIdentifierEXT 44 0 4 8 12 | 56 0 8 16 20
+VkShaderModuleValidationCacheCreateInfoEXT 16 0 4 8 | 24 0 8 16
+VkShaderResourceUsageAMD 20 0 4 8 12 16 | 32 0 4 8 16 24
+VkShaderStatisticsInfoAMD 52 0 4 24 28 32 36 40 | 72 0 8 40 44 48 52 56
+VkShadingRatePaletteNV 8 0 4 | 16 0 8
+VkSharedPresentSurfaceCapabilities2KHR 16 0 4 8 | 24 0 8 16
+VkSharedPresentSurfaceCapabilitiesKHR 12 0 4 8 | 24 0 8 16
+VkSparseBufferMemoryBindInfo 16 0 8 12 | 24 0 8 16
+VkSparseImageFormatProperties2 28 0 4 8 | 40 0 8 16
+VkSparseImageMemoryBindInfo 16 0 8 12 | 24 0 8 16
+VkSparseImageMemoryRequirements2 56 0 4 8 | 64 0 8 16
+VkSparseImageOpaqueMemoryBindInfo 16 0 8 12 | 24 0 8 16
+VkSpecializationInfo 16 0 4 8 12 | 32 0 8 16 24
+VkSpecializationMapEntry 12 0 4 8 | 16 0 4 8
+VkSubmitInfo 36 0 4 8 12 16 20 24 28 32 | 72 0 8 16 24 32 40 48 56 64
+VkSubmitInfo2 36 0 4 8 12 16 20 24 28 32 | 64 0 8 16 20 24 32 40 48 56
+VkSubpassBeginInfo 12 0 4 8 | 24 0 8 16
+VkSubpassDependency2 40 0 4 8 12 16 20 24 28 32 36 | 48 0 8 16 20 24 28 32 36 40 44
+VkSubpassDescription 40 0 4 8 12 16 20 24 28 32 36 | 72 0 4 8 16 24 32 40 48 56 64
+VkSubpassDescription2 52 0 4 8 12 16 20 24 28 32 36 40 44 48 | 88 0 8 16 20 24 28 32 40 48 56 64 72 80
+VkSubpassDescriptionDepthStencilResolve 20 0 4 8 12 16 | 32 0 8 16 20 24
+VkSubpassEndInfo 8 0 4 | 16 0 8
+VkSubpassResolvePerformanceQueryEXT 12 0 4 8 | 24 0 8 16
+VkSubpassSampleLocationsEXT 32 0 4 | 48 0 8
+VkSubpassShadingPipelineCreateInfoHUAWEI 24 0 4 8 16 | 32 0 8 16 24
+VkSubresourceHostMemcpySize 16 0 4 8 | 24 0 8 16
+VkSubresourceLayout2 48 0 4 8 | 56 0 8 16
+VkSubsampledImageFormatPropertiesEXT 12 0 4 8 | 24 0 8 16
+VkSurfaceCapabilities2EXT 64 0 4 8 12 16 24 32 40 44 48 52 56 60 | 72 0 8 16 20 24 32 40 48 52 56 60 64 68
+VkSurfaceCapabilities2KHR 60 0 4 8 | 72 0 8 16
+VkSurfaceCapabilitiesFullScreenExclusiveEXT 12 0 4 8 | 24 0 8 16
+VkSurfaceCapabilitiesPresentBarrierNV 12 0 4 8 | 24 0 8 16
+VkSurfaceCapabilitiesPresentId2KHR 12 0 4 8 | 24 0 8 16
+VkSurfaceCapabilitiesPresentWait2KHR 12 0 4 8 | 24 0 8 16
+VkSurfaceFormat2KHR 16 0 4 8 | 24 0 8 16
+VkSurfaceFullScreenExclusiveInfoEXT 12 0 4 8 | 24 0 8 16
+VkSurfaceFullScreenExclusiveWin32InfoEXT 12 0 4 8 | 24 0 8 16
+VkSurfacePresentModeCompatibilityKHR 16 0 4 8 12 | 32 0 8 16 24
+VkSurfacePresentModeKHR 12 0 4 8 | 24 0 8 16
+VkSurfacePresentScalingCapabilitiesKHR 36 0 4 8 12 16 20 28 | 48 0 8 16 20 24 28 36
+VkSurfaceProtectedCapabilitiesKHR 12 0 4 8 | 24 0 8 16
+VkSwapchainCalibratedTimestampInfoEXT 32 0 4 8 16 24 | 40 0 8 16 24 32
+VkSwapchainCounterCreateInfoEXT 12 0 4 8 | 24 0 8 16
+VkSwapchainCreateInfoKHR 88 0 4 8 16 24 28 32 36 44 48 52 56 60 64 68 72 76 80 | 104 0 8 16 24 32 36 40 44 52 56 60 64 72 80 84 88 92 96
+VkSwapchainDisplayNativeHdrCreateInfoAMD 12 0 4 8 | 24 0 8 16
+VkSwapchainFlagsSurfaceCapabilitiesEXT 12 0 4 8 | 24 0 8 16
+VkSwapchainLatencyCreateInfoNV 12 0 4 8 | 24 0 8 16
+VkSwapchainPresentBarrierCreateInfoNV 12 0 4 8 | 24 0 8 16
+VkSwapchainPresentFenceInfoKHR 16 0 4 8 12 | 32 0 8 16 24
+VkSwapchainPresentModeInfoKHR 16 0 4 8 12 | 32 0 8 16 24
+VkSwapchainPresentModesCreateInfoKHR 16 0 4 8 12 | 32 0 8 16 24
+VkSwapchainPresentScalingCreateInfoKHR 20 0 4 8 12 16 | 32 0 8 16 20 24
+VkSwapchainTimeDomainPropertiesEXT 20 0 4 8 12 16 | 40 0 8 16 24 32
+VkSwapchainTimingPropertiesEXT 24 0 4 8 16 | 32 0 8 16 24
+VkTensorCaptureDescriptorDataInfoARM 16 0 4 8 | 24 0 8 16
+VkTensorCopyARM 24 0 4 8 12 16 20 | 48 0 8 16 24 32 40
+VkTensorCreateInfoARM 32 0 4 8 16 20 24 28 | 48 0 8 16 24 32 36 40
+VkTensorDependencyInfoARM 16 0 4 8 12 | 32 0 8 16 24
+VkTensorDescriptionARM 40 0 4 8 12 16 20 24 32 | 56 0 8 16 20 24 32 40 48
+VkTensorExplicitTilingFormatPropertiesARM 48 0 4 8 16 24 32 40 | 56 0 8 16 24 32 40 48
+VkTensorFormatPropertiesARM 24 0 4 8 16 | 32 0 8 16 24
+VkTensorMemoryBarrierARM 56 0 4 8 16 24 32 40 44 48 | 64 0 8 16 24 32 40 48 52 56
+VkTensorMemoryRequirementsInfoARM 16 0 4 8 | 24 0 8 16
+VkTensorRollingBackingCreateInfoARM 24 0 4 8 | 32 0 8 16
+VkTensorViewCaptureDescriptorDataInfoARM 16 0 4 8 | 24 0 8 16
+VkTensorViewCreateInfoARM 32 0 4 8 16 24 | 40 0 8 16 24 32
+VkTexelBufferDescriptorInfoEXT 32 0 4 8 16 | 40 0 8 16 24
+VkTextureLODGatherFormatPropertiesAMD 12 0 4 8 | 24 0 8 16
+VkThrottleHintSubmitInfoSEC 12 0 4 8 | 24 0 8 16
+VkTileMemoryBindInfoQCOM 16 0 4 8 | 24 0 8 16
+VkTileMemoryRequirementsQCOM 24 0 4 8 16 | 32 0 8 16 24
+VkTileMemorySizeInfoQCOM 16 0 4 8 | 24 0 8 16
+VkTilePropertiesQCOM 36 0 4 8 20 28 | 48 0 8 16 28 36
+VkTimelineSemaphoreSubmitInfo 24 0 4 8 12 16 20 | 48 0 8 16 24 32 40
+VkValidationCacheCreateInfoEXT 20 0 4 8 12 16 | 40 0 8 16 24 32
+VkValidationFeaturesEXT 24 0 4 8 12 16 20 | 48 0 8 16 24 32 40
+VkValidationFlagsEXT 16 0 4 8 12 | 32 0 8 16 24
+VkVertexInputAttributeDescription2EXT 24 0 4 8 12 16 20 | 32 0 8 16 20 24 28
+VkVertexInputBindingDescription2EXT 24 0 4 8 12 16 20 | 32 0 8 16 20 24 28
+VkVideoBeginCodingInfoKHR 40 0 4 8 16 24 32 36 | 56 0 8 16 24 32 40 48
+VkVideoCapabilitiesKHR 328 0 4 8 16 24 32 40 48 56 60 64 | 336 0 8 16 24 32 40 48 56 64 68 72
+VkVideoCodingControlInfoKHR 12 0 4 8 | 24 0 8 16
+VkVideoDecodeAV1CapabilitiesKHR 12 0 4 8 | 24 0 8 16
+VkVideoDecodeAV1DpbSlotInfoKHR 12 0 4 8 | 24 0 8 16
+VkVideoDecodeAV1InlineSessionParametersInfoKHR 12 0 4 8 | 24 0 8 16
+VkVideoDecodeAV1PictureInfoKHR 56 0 4 8 12 40 44 48 52 | 80 0 8 16 24 52 56 64 72
+VkVideoDecodeAV1ProfileInfoKHR 16 0 4 8 12 | 24 0 8 16 20
+VkVideoDecodeAV1SessionParametersCreateInfoKHR 12 0 4 8 | 24 0 8 16
+VkVideoDecodeCapabilitiesKHR 12 0 4 8 | 24 0 8 16
+VkVideoDecodeH264CapabilitiesKHR 20 0 4 8 12 | 32 0 8 16 20
+VkVideoDecodeH264DpbSlotInfoKHR 12 0 4 8 | 24 0 8 16
+VkVideoDecodeH264InlineSessionParametersInfoKHR 16 0 4 8 12 | 32 0 8 16 24
+VkVideoDecodeH264PictureInfoKHR 20 0 4 8 12 16 | 40 0 8 16 24 32
+VkVideoDecodeH264ProfileInfoKHR 16 0 4 8 12 | 24 0 8 16 20
+VkVideoDecodeH264SessionParametersAddInfoKHR 24 0 4 8 12 16 20 | 48 0 8 16 24 32 40
+VkVideoDecodeH264SessionParametersCreateInfoKHR 20 0 4 8 12 16 | 32 0 8 16 20 24
+VkVideoDecodeH265CapabilitiesKHR 12 0 4 8 | 24 0 8 16
+VkVideoDecodeH265DpbSlotInfoKHR 12 0 4 8 | 24 0 8 16
+VkVideoDecodeH265InlineSessionParametersInfoKHR 20 0 4 8 12 16 | 40 0 8 16 24 32
+VkVideoDecodeH265PictureInfoKHR 20 0 4 8 12 16 | 40 0 8 16 24 32
+VkVideoDecodeH265ProfileInfoKHR 12 0 4 8 | 24 0 8 16
+VkVideoDecodeH265SessionParametersAddInfoKHR 32 0 4 8 12 16 20 24 28 | 64 0 8 16 24 32 40 48 56
+VkVideoDecodeH265SessionParametersCreateInfoKHR 24 0 4 8 12 16 20 | 40 0 8 16 20 24 32
+VkVideoDecodeInfoKHR 96 0 4 8 16 24 32 40 80 84 88 | 120 0 8 16 24 32 40 48 96 104 112
+VkVideoDecodeUsageInfoKHR 12 0 4 8 | 24 0 8 16
+VkVideoDecodeVP9CapabilitiesKHR 12 0 4 8 | 24 0 8 16
+VkVideoDecodeVP9PictureInfoKHR 36 0 4 8 12 24 28 32 | 48 0 8 16 24 36 40 44
+VkVideoDecodeVP9ProfileInfoKHR 12 0 4 8 | 24 0 8 16
+VkVideoEncodeAV1CapabilitiesKHR 120 0 4 8 12 16 24 32 40 48 52 56 60 64 68 72 76 80 84 88 92 96 100 104 108 112 116 | 128 0 8 16 20 24 32 40 48 56 60 64 68 72 76 80 84 88 92 96 100 104 108 112 116 120 124
+VkVideoEncodeAV1DpbSlotInfoKHR 12 0 4 8 | 24 0 8 16
+VkVideoEncodeAV1GopRemainingFrameInfoKHR 24 0 4 8 12 16 20 | 32 0 8 16 20 24 28
+VkVideoEncodeAV1PictureInfoKHR 60 0 4 8 12 16 20 24 52 56 | 80 0 8 16 20 24 32 40 68 72
+VkVideoEncodeAV1ProfileInfoKHR 12 0 4 8 | 24 0 8 16
+VkVideoEncodeAV1QualityLevelPropertiesKHR 76 0 4 8 12 16 20 24 28 40 44 48 52 56 60 64 68 72 | 88 0 8 16 20 24 28 32 36 48 52 56 60 64 68 72 76 80
+VkVideoEncodeAV1QuantizationMapCapabilitiesKHR 16 0 4 8 12 | 24 0 8 16 20
+VkVideoEncodeAV1RateControlInfoKHR 28 0 4 8 12 16 20 24 | 40 0 8 16 20 24 28 32
+VkVideoEncodeAV1RateControlLayerInfoKHR 56 0 4 8 12 24 28 40 44 | 64 0 8 16 20 32 36 48 52
+VkVideoEncodeAV1SessionCreateInfoKHR 16 0 4 8 12 | 24 0 8 16 20
+VkVideoEncodeAV1SessionParametersCreateInfoKHR 24 0 4 8 12 16 20 | 48 0 8 16 24 32 40
+VkVideoEncodeCapabilitiesKHR 48 0 4 8 12 16 24 32 36 44 | 56 0 8 16 20 24 32 40 44 52
+VkVideoEncodeFeedback2CapabilitiesKHR 16 0 4 8 12 | 24 0 8 16 20
+VkVideoEncodeH264CapabilitiesKHR 60 0 4 8 12 16 20 24 28 32 36 40 44 48 52 56 | 72 0 8 16 20 24 28 32 36 40 44 48 52 56 60 64
+VkVideoEncodeH264DpbSlotInfoKHR 12 0 4 8 | 24 0 8 16
+VkVideoEncodeH264GopRemainingFrameInfoKHR 24 0 4 8 12 16 20 | 32 0 8 16 20 24 28
+VkVideoEncodeH264NaluSliceInfoKHR 16 0 4 8 12 | 32 0 8 16 24
+VkVideoEncodeH264PictureInfoKHR 24 0 4 8 12 16 20 | 48 0 8 16 24 32 40
+VkVideoEncodeH264ProfileInfoKHR 12 0 4 8 | 24 0 8 16
+VkVideoEncodeH264QualityLevelPropertiesKHR 52 0 4 8 12 16 20 24 28 40 44 48 | 64 0 8 16 20 24 28 32 36 48 52 56
+VkVideoEncodeH264QuantizationMapCapabilitiesKHR 16 0 4 8 12 | 24 0 8 16 20
+VkVideoEncodeH264RateControlInfoKHR 28 0 4 8 12 16 20 24 | 40 0 8 16 20 24 28 32
+VkVideoEncodeH264RateControlLayerInfoKHR 56 0 4 8 12 24 28 40 44 | 64 0 8 16 20 32 36 48 52
+VkVideoEncodeH264SessionCreateInfoKHR 16 0 4 8 12 | 24 0 8 16 20
+VkVideoEncodeH264SessionParametersAddInfoKHR 24 0 4 8 12 16 20 | 48 0 8 16 24 32 40
+VkVideoEncodeH264SessionParametersCreateInfoKHR 20 0 4 8 12 16 | 32 0 8 16 20 24
+VkVideoEncodeH264SessionParametersFeedbackInfoKHR 16 0 4 8 12 | 24 0 8 16 20
+VkVideoEncodeH264SessionParametersGetInfoKHR 24 0 4 8 12 16 20 | 32 0 8 16 20 24 28
+VkVideoEncodeH265CapabilitiesKHR 76 0 4 8 12 16 20 28 32 36 40 44 48 52 56 60 64 68 72 | 88 0 8 16 20 24 28 36 40 44 48 52 56 60 64 68 72 76 80
+VkVideoEncodeH265DpbSlotInfoKHR 12 0 4 8 | 24 0 8 16
+VkVideoEncodeH265GopRemainingFrameInfoKHR 24 0 4 8 12 16 20 | 32 0 8 16 20 24 28
+VkVideoEncodeH265NaluSliceSegmentInfoKHR 16 0 4 8 12 | 32 0 8 16 24
+VkVideoEncodeH265PictureInfoKHR 20 0 4 8 12 16 | 40 0 8 16 24 32
+VkVideoEncodeH265ProfileInfoKHR 12 0 4 8 | 24 0 8 16
+VkVideoEncodeH265QualityLevelPropertiesKHR 48 0 4 8 12 16 20 24 28 40 44 | 56 0 8 16 20 24 28 32 36 48 52
+VkVideoEncodeH265QuantizationMapCapabilitiesKHR 16 0 4 8 12 | 24 0 8 16 20
+VkVideoEncodeH265RateControlInfoKHR 28 0 4 8 12 16 20 24 | 40 0 8 16 20 24 28 32
+VkVideoEncodeH265RateControlLayerInfoKHR 56 0 4 8 12 24 28 40 44 | 64 0 8 16 20 32 36 48 52
+VkVideoEncodeH265SessionCreateInfoKHR 16 0 4 8 12 | 24 0 8 16 20
+VkVideoEncodeH265SessionParametersAddInfoKHR 32 0 4 8 12 16 20 24 28 | 64 0 8 16 24 32 40 48 56
+VkVideoEncodeH265SessionParametersCreateInfoKHR 24 0 4 8 12 16 20 | 40 0 8 16 20 24 32
+VkVideoEncodeH265SessionParametersFeedbackInfoKHR 20 0 4 8 12 16 | 32 0 8 16 20 24
+VkVideoEncodeH265SessionParametersGetInfoKHR 32 0 4 8 12 16 20 24 28 | 40 0 8 16 20 24 28 32 36
+VkVideoEncodeInfoKHR 96 0 4 8 16 24 32 40 80 84 88 92 | 128 0 8 16 24 32 40 48 96 104 112 120
+VkVideoEncodeIntraRefreshCapabilitiesKHR 28 0 4 8 12 16 20 24 | 40 0 8 16 20 24 28 32
+VkVideoEncodeIntraRefreshInfoKHR 16 0 4 8 12 | 24 0 8 16 20
+VkVideoEncodeProfileRgbConversionInfoVALVE 12 0 4 8 | 24 0 8 16
+VkVideoEncodeQualityLevelInfoKHR 12 0 4 8 | 24 0 8 16
+VkVideoEncodeQualityLevelPropertiesKHR 16 0 4 8 12 | 24 0 8 16 20
+VkVideoEncodeQuantizationMapCapabilitiesKHR 16 0 4 8 | 24 0 8 16
+VkVideoEncodeQuantizationMapInfoKHR 24 0 4 8 16 | 32 0 8 16 24
+VkVideoEncodeQuantizationMapSessionParametersCreateInfoKHR 16 0 4 8 | 24 0 8 16
+VkVideoEncodeRateControlInfoKHR 32 0 4 8 12 16 20 24 28 | 48 0 8 16 20 24 32 40 44
+VkVideoEncodeRateControlLayerInfoKHR 32 0 4 8 16 24 28 | 40 0 8 16 24 32 36
+VkVideoEncodeRgbConversionCapabilitiesVALVE 24 0 4 8 12 16 20 | 32 0 8 16 20 24 28
+VkVideoEncodeSessionIntraRefreshCreateInfoKHR 12 0 4 8 | 24 0 8 16
+VkVideoEncodeSessionParametersFeedbackInfoKHR 12 0 4 8 | 24 0 8 16
+VkVideoEncodeSessionParametersGetInfoKHR 16 0 4 8 | 24 0 8 16
+VkVideoEncodeSessionRgbConversionCreateInfoVALVE 24 0 4 8 12 16 20 | 32 0 8 16 20 24 28
+VkVideoEncodeUsageInfoKHR 20 0 4 8 12 16 | 32 0 8 16 20 24
+VkVideoEndCodingInfoKHR 12 0 4 8 | 24 0 8 16
+VkVideoFormatAV1QuantizationMapPropertiesKHR 12 0 4 8 | 24 0 8 16
+VkVideoFormatH265QuantizationMapPropertiesKHR 12 0 4 8 | 24 0 8 16
+VkVideoFormatPropertiesKHR 44 0 4 8 12 28 32 36 40 | 56 0 8 16 20 36 40 44 48
+VkVideoFormatQuantizationMapPropertiesKHR 16 0 4 8 | 24 0 8 16
+VkVideoInlineQueryInfoKHR 24 0 4 8 16 20 | 32 0 8 16 24 28
+VkVideoPictureResourceInfoKHR 40 0 4 8 16 24 32 | 48 0 8 16 24 32 40
+VkVideoProfileInfoKHR 24 0 4 8 12 16 20 | 32 0 8 16 20 24 28
+VkVideoProfileListInfoKHR 16 0 4 8 12 | 32 0 8 16 24
+VkVideoReferenceIntraRefreshInfoKHR 12 0 4 8 | 24 0 8 16
+VkVideoReferenceSlotInfoKHR 16 0 4 8 12 | 32 0 8 16 24
+VkVideoSessionCreateInfoKHR 48 0 4 8 12 16 20 24 32 36 40 44 | 64 0 8 16 20 24 32 36 44 48 52 56
+VkVideoSessionMemoryRequirementsKHR 40 0 4 8 16 | 48 0 8 16 24
+VkVideoSessionParametersCreateInfoKHR 32 0 4 8 16 24 | 40 0 8 16 24 32
+VkVideoSessionParametersUpdateInfoKHR 12 0 4 8 | 24 0 8 16
+VkWin32KeyedMutexAcquireReleaseInfoKHR 36 0 4 8 12 16 20 24 28 32 | 72 0 8 16 24 32 40 48 56 64
+VkWin32KeyedMutexAcquireReleaseInfoNV 36 0 4 8 12 16 20 24 28 32 | 72 0 8 16 24 32 40 48 56 64
+VkWin32SurfaceCreateInfoKHR 20 0 4 8 12 16 | 40 0 8 16 24 32
+VkWriteDescriptorSet 48 0 4 8 16 20 24 28 32 36 40 | 64 0 8 16 24 28 32 36 40 48 56
+VkWriteDescriptorSetAccelerationStructureKHR 16 0 4 8 12 | 32 0 8 16 24
+VkWriteDescriptorSetAccelerationStructureNV 16 0 4 8 12 | 32 0 8 16 24
+VkWriteDescriptorSetInlineUniformBlock 16 0 4 8 12 | 32 0 8 16 24
+VkWriteDescriptorSetPartitionedAccelerationStructureNV 16 0 4 8 12 | 32 0 8 16 24
+VkWriteDescriptorSetTensorARM 16 0 4 8 12 | 32 0 8 16 24
+VkWriteIndirectExecutionSetPipelineEXT 24 0 4 8 16 | 32 0 8 16 24
+VkWriteIndirectExecutionSetShaderEXT 24 0 4 8 16 | 32 0 8 16 24

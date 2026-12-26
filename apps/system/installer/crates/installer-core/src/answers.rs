@@ -53,6 +53,8 @@ pub struct Answers {
 
     pub catalog: Catalog,
     pub apps: BTreeSet<String>,
+    /// Whether to get the files Windows applications need right away.
+    pub windows: bool,
 
     pub release: String,
     pub lock: Option<String>,
@@ -96,6 +98,7 @@ impl Default for Answers {
 
             catalog: Catalog::default(),
             apps: BTreeSet::new(),
+            windows: false,
 
             release: FALLBACK_RELEASE.to_owned(),
             lock: None,

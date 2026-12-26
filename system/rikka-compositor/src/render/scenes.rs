@@ -30,7 +30,7 @@ use crate::state::Compositor;
 
 const BACKGROUND: Color = Color::rgba(0.06, 0.06, 0.08, 1.0);
 
-const LOCKED_BACKGROUND: Color = Color::rgba(0.0, 0.0, 0.0, 1.0);
+const BARE_BACKGROUND: Color = Color::rgba(0.0, 0.0, 0.0, 1.0);
 
 const MAX_RECYCLED: usize = 4;
 
@@ -57,7 +57,7 @@ pub(crate) struct Stage<'a> {
     pub(crate) staging: Staging,
     pub(crate) icon: Option<DragIcon>,
     pub(crate) corners: bool,
-    pub(crate) locked: bool,
+    pub(crate) bare: bool,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -109,7 +109,7 @@ impl Scenes {
             .by_output
             .entry(output.id())
             .or_insert_with(Composition::new);
-        composition.scene.set_background(backdrop(stage.locked));
+        composition.scene.set_background(backdrop(stage.bare));
         let composed = Composed {
             drawn: stage.drawn,
             staging: stage.staging,
@@ -168,7 +168,7 @@ impl Scenes {
                     Framing::Screen { .. } => stage.icon,
                     _ => None,
                 };
-                composition.scene.set_background(backdrop(stage.locked));
+                composition.scene.set_background(backdrop(stage.bare));
                 let composed = Composed {
                     drawn: stage.drawn,
                     staging: stage.staging,
@@ -502,9 +502,9 @@ impl Scenes {
     }
 }
 
-fn backdrop(locked: bool) -> Color {
-    match locked {
-        true => LOCKED_BACKGROUND,
+fn backdrop(bare: bool) -> Color {
+    match bare {
+        true => BARE_BACKGROUND,
         false => BACKGROUND,
     }
 }

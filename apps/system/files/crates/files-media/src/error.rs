@@ -29,3 +29,13 @@ pub enum Error {
     #[error("failed to start the job: {0}")]
     Start(String),
 }
+
+impl From<rikka_wim::Error> for Error {
+    fn from(error: rikka_wim::Error) -> Error {
+        match error {
+            rikka_wim::Error::Read(error) => Error::Read(error.to_string()),
+            rikka_wim::Error::Write(error) => Error::Write(error.to_string()),
+            error => Error::Wim(error.to_string()),
+        }
+    }
+}

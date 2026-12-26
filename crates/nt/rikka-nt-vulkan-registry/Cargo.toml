@@ -1,0 +1,29 @@
+[package]
+name = "rikka-nt-vulkan-registry"
+version.workspace = true
+edition.workspace = true
+autotests = false
+
+[package.metadata.rikka]
+visibility = [
+    "crates/nt/**",
+]
+platforms = ["linux"]
+
+[lints]
+workspace = true
+
+[lib]
+test = false
+doctest = false
+
+[[test]]
+name = "main"
+path = "tests/main.rs"
+
+[dependencies]
+tracing.workspace = true
+
+[dev-dependencies]
+ash.workspace = true
+rustix.workspace = true

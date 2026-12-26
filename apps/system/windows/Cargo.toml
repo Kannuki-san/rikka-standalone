@@ -1,0 +1,26 @@
+[package]
+name = "rikka-windows"
+version.workspace = true
+edition.workspace = true
+
+[package.metadata.rikka]
+platforms = ["linux"]
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "rikka-windows"
+path = "src/main.rs"
+test = false
+
+[dependencies]
+rikka-app.workspace = true
+rikka-format.workspace = true
+rikka-i18n.workspace = true
+rikka-nt-home.workspace = true
+rikka-nt-launch.workspace = true
+rikka-nt-provision.workspace = true
+rikka-open.workspace = true
+rikka-ui.workspace = true
+rikka-widgets.workspace = true

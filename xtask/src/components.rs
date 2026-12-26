@@ -67,16 +67,6 @@ pub(crate) const COMPONENTS: &[Component] = &[
         &[icon("rikka-notepad", "edit_note")],
     ),
     application(
-        "wine",
-        Offer::Offered,
-        &[named("rikka-wine", "rikka-wine")],
-        &[data_file(
-            "apps/system/wine/rikka-wine.desktop",
-            APPLICATIONS_DIRECTORY,
-        )],
-        &[icon("rikka-wine", "wine_bar")],
-    ),
-    application(
         "task-manager",
         Offer::Selected,
         &[named("rikka-task-manager", "rikka-task-manager")],
@@ -229,9 +219,15 @@ const BASE: Component = Component {
             named("rikka-cli", "rikka"),
             named("rikka-compositor", "rikka-compositor"),
             named("rikka-keyring", "rikka-keyring"),
+            named("rikka-nt", "rikka-nt"),
             named("rikka-shell", "rikka-shell"),
+            named("rikka-windows", "rikka-windows"),
         ],
         data: &[
+            data_file(
+                "apps/system/windows/rikka-windows.desktop",
+                APPLICATIONS_DIRECTORY,
+            ),
             data_file("system/rikka-cast/rikka-cast.portal", PORTALS),
             data_file(
                 "system/rikka-compositor/mimeapps.list",
@@ -284,7 +280,7 @@ const BASE: Component = Component {
                 into: "share/zsh/site-functions",
             },
         ],
-        ..Contents::EMPTY
+        icons: &[icon("rikka-windows", "window")],
     },
     system: Contents {
         programs: &[
@@ -292,6 +288,7 @@ const BASE: Component = Component {
             named("rikka-file-admin", "rikka-file-admin"),
             named("rikka-nixctl", "rikka-nixctl"),
             named("rikka-pam-helper", "rikka-pam-helper"),
+            named("rikka-windows-setup", "rikka-windows-setup"),
         ],
         data: &[
             data_file(
@@ -314,6 +311,14 @@ const BASE: Component = Component {
                 "system/rikka-nixctl/os.rikka.nix.policy",
                 "share/polkit-1/actions",
             ),
+            data_file(
+                "system/rikka-windows-setup/os.rikka.WindowsSetup1.conf",
+                SYSTEM_BUS_POLICIES,
+            ),
+            data_file(
+                "system/rikka-windows-setup/os.rikka.windows-setup.policy",
+                "share/polkit-1/actions",
+            ),
         ],
         templates: &[
             data_file(
@@ -334,6 +339,14 @@ const BASE: Component = Component {
                 SYSTEM_BUS_SERVICES,
             ),
             data_file("system/rikka-nixctl/rikka-nixctl.service.in", SYSTEM_UNITS),
+            data_file(
+                "system/rikka-windows-setup/os.rikka.WindowsSetup1.service.in",
+                SYSTEM_BUS_SERVICES,
+            ),
+            data_file(
+                "system/rikka-windows-setup/rikka-windows-setup.service.in",
+                SYSTEM_UNITS,
+            ),
         ],
         ..Contents::EMPTY
     },

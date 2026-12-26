@@ -15,7 +15,7 @@ fn reparsed(file: &DesktopFile) -> DesktopEntry {
 #[test]
 fn written_entry_round_trips_through_the_parser() {
     let argv = [
-        "/opt/rikka/bin/rikka-wine",
+        "/opt/rikka/bin/rikka-windows",
         "run",
         "My Bottle",
         "--program",
@@ -27,7 +27,7 @@ fn written_entry_round_trips_through_the_parser() {
         .comment("line one\nline two")
         .icon("/home/me/icons/game.png")
         .categories(&["Game", "Semi;colon"])
-        .keywords(&["wine", "proton"])
+        .keywords(&["windows", "games"])
         .startup_wm_class("game.exe");
     let entry = reparsed(&file);
 
@@ -36,7 +36,7 @@ fn written_entry_round_trips_through_the_parser() {
     assert_eq!(entry.comment.as_deref(), Some("line one\nline two"));
     assert_eq!(entry.icon.as_deref(), Some("/home/me/icons/game.png"));
     assert_eq!(entry.categories, ["Game", "Semi;colon"]);
-    assert_eq!(entry.keywords, ["wine", "proton"]);
+    assert_eq!(entry.keywords, ["windows", "games"]);
     assert_eq!(entry.startup_wm_class.as_deref(), Some("game.exe"));
 }
 

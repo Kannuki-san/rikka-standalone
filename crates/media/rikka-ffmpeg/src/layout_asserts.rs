@@ -270,6 +270,7 @@ const _: () = assert!(crate::avcodec::AV_CODEC_ID_H264 as i64 == 27);
 const _: () = assert!(crate::avcodec::AV_CODEC_ID_VP8 as i64 == 139);
 const _: () = assert!(crate::avcodec::AV_CODEC_ID_VP9 as i64 == 166);
 const _: () = assert!(crate::avcodec::AV_CODEC_ID_HEVC as i64 == 172);
+const _: () = assert!(crate::avcodec::AV_CODEC_ID_AAC as i64 == 86018);
 const _: () = assert!(crate::avcodec::AV_CODEC_ID_AV1 as i64 == 222);
 const _: () = assert!(crate::avcodec::AV_CODEC_ID_JPEG2000 as i64 == 88);
 const _: () = assert!(crate::avcodec::AV_CODEC_ID_TIFF as i64 == 96);

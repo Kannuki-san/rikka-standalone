@@ -18,7 +18,6 @@ members = [
     "apps/system/settings/crates/*",
     "apps/system/social/crates/*/*",
     "apps/system/task-manager/crates/*",
-    "apps/system/wine/crates/*",
     "crates/*/*/shaders",
     "crates/ai/providers/*",
     "crates/ai/rikka-*",
@@ -30,6 +29,7 @@ members = [
     "crates/media/*",
     "crates/model/*",
     "crates/nix/*",
+    "crates/nt/*",
     "crates/physics/*",
     "crates/proton/*",
     "crates/remote/*",
@@ -181,6 +181,7 @@ fluid_kernels = { path = "crates/physics/rikka-physics-fluid/shaders" }
 installer-core = { path = "apps/system/installer/crates/installer-core" }
 installer-sys = { path = "apps/system/installer/crates/installer-sys" }
 kernels = { path = "crates/graphics/rikka-image-edit/shaders" }
+nt_kernels = { path = "crates/nt/rikka-nt-graphics/shaders" }
 music-blend = { path = "apps/system/music/crates/music-blend" }
 music-core = { path = "apps/system/music/crates/music-core" }
 music-library = { path = "apps/system/music/crates/music-library" }
@@ -381,6 +382,42 @@ rikka-nix-protocol = { path = "crates/nix/rikka-nix-protocol" }
 rikka-nixos-layout = { path = "crates/nix/rikka-nixos-layout" }
 rikka-notifications = { path = "crates/daemons/rikka-notifications" }
 rikka-notify = { path = "crates/desktop/rikka-notify" }
+rikka-nt-abi = { path = "crates/nt/rikka-nt-abi" }
+rikka-nt-assembly = { path = "crates/nt/rikka-nt-assembly" }
+rikka-nt-audio = { path = "crates/nt/rikka-nt-audio" }
+rikka-nt-com = { path = "crates/nt/rikka-nt-com" }
+rikka-nt-files = { path = "crates/nt/rikka-nt-files" }
+rikka-nt-hid = { path = "crates/nt/rikka-nt-hid" }
+rikka-nt-drag = { path = "crates/nt/rikka-nt-drag" }
+rikka-nt-journal = { path = "crates/nt/rikka-nt-journal" }
+rikka-nt-etl = { path = "crates/nt/rikka-nt-etl" }
+rikka-nt-graphics = { path = "crates/nt/rikka-nt-graphics" }
+rikka-nt-hive = { path = "crates/nt/rikka-nt-hive" }
+rikka-nt-names = { path = "crates/nt/rikka-nt-names" }
+rikka-nt-home = { path = "crates/nt/rikka-nt-home" }
+rikka-nt-image = { path = "crates/nt/rikka-nt-image" }
+rikka-nt-provision = { path = "crates/nt/rikka-nt-provision" }
+rikka-nt-restart = { path = "crates/nt/rikka-nt-restart" }
+rikka-nt-setup = { path = "crates/nt/rikka-nt-setup" }
+rikka-nt-layers = { path = "crates/nt/rikka-nt-layers" }
+rikka-nt-launch = { path = "crates/nt/rikka-nt-launch" }
+rikka-nt-program = { path = "crates/nt/rikka-nt-program" }
+rikka-nt-shortcut = { path = "crates/nt/rikka-nt-shortcut" }
+rikka-nt-shared = { path = "crates/nt/rikka-nt-shared" }
+rikka-nt-kernel = { path = "crates/nt/rikka-nt-kernel" }
+rikka-nt-ime = { path = "crates/nt/rikka-nt-ime" }
+rikka-nt-measures = { path = "crates/nt/rikka-nt-measures" }
+rikka-nt-media = { path = "crates/nt/rikka-nt-media" }
+rikka-nt-motion = { path = "crates/nt/rikka-nt-motion" }
+rikka-nt-nvapi = { path = "crates/nt/rikka-nt-nvapi" }
+rikka-nt-opengl = { path = "crates/nt/rikka-nt-opengl" }
+rikka-nt-shader = { path = "crates/nt/rikka-nt-shader" }
+rikka-nt-taskbar = { path = "crates/nt/rikka-nt-taskbar" }
+rikka-nt-toast = { path = "crates/nt/rikka-nt-toast" }
+rikka-nt-video = { path = "crates/nt/rikka-nt-video" }
+rikka-nt-vulkan = { path = "crates/nt/rikka-nt-vulkan" }
+rikka-nt-vulkan-registry = { path = "crates/nt/rikka-nt-vulkan-registry" }
+rikka-nt-win32k = { path = "crates/nt/rikka-nt-win32k" }
 rikka-nvml = { path = "crates/status/rikka-nvml" }
 rikka-oauth = { path = "crates/foundation/rikka-oauth" }
 rikka-omnibox = { path = "crates/web/rikka-omnibox" }
@@ -477,6 +514,7 @@ rikka-switcheroo = { path = "crates/daemons/rikka-switcheroo" }
 rikka-symbols = { path = "crates/graphics/rikka-symbols" }
 rikka-symbols-scanner = { path = "crates/graphics/rikka-symbols-scanner" }
 rikka-sync = { path = "crates/foundation/rikka-sync" }
+rikka-syncobj = { path = "crates/foundation/rikka-syncobj" }
 rikka-syntax = { path = "crates/ui/rikka-syntax" }
 rikka-sysmon = { path = "crates/status/rikka-sysmon" }
 rikka-terminal = { path = "crates/ui/rikka-terminal" }
@@ -546,6 +584,7 @@ rikka-web = { path = "crates/web/rikka-web" }
 rikka-widgets = { path = "crates/ui/rikka-widgets" }
 rikka-win32-identity = { path = "crates/win32/rikka-win32-identity" }
 rikka-window-view = { path = "crates/session/rikka-window-view" }
+rikka-wim = { path = "crates/foundation/rikka-wim" }
 rikka-worker = { path = "crates/foundation/rikka-worker" }
 rikka-windows-resource = { path = "crates/win32/rikka-windows-resource" }
 rikka-xcursor = { path = "crates/desktop/rikka-xcursor" }
@@ -612,15 +651,6 @@ video-editor-render = { path = "apps/general/video-editor/crates/video-editor-re
 video_kernels = { path = "crates/media/rikka-video/shaders" }
 viewer-hosts = { path = "apps/general/remote/crates/viewer-hosts" }
 viewer-pacing = { path = "apps/general/remote/crates/viewer-pacing" }
-wine-bottles = { path = "apps/system/wine/crates/wine-bottles" }
-wine-install = { path = "apps/system/wine/crates/wine-install" }
-wine-launch = { path = "apps/system/wine/crates/wine-launch" }
-wine-pe = { path = "apps/system/wine/crates/wine-pe" }
-wine-registry = { path = "apps/system/wine/crates/wine-registry" }
-wine-runners = { path = "apps/system/wine/crates/wine-runners" }
-wine-runtime = { path = "apps/system/wine/crates/wine-runtime" }
-wine-shell-link = { path = "apps/system/wine/crates/wine-shell-link" }
-wine-vdf = { path = "apps/system/wine/crates/wine-vdf" }
 youtube-api = { path = "apps/system/social/crates/youtube/youtube-api" }
 youtube-download = { path = "apps/system/social/crates/youtube/youtube-download" }
 youtube-library = { path = "apps/system/social/crates/youtube/youtube-library" }
@@ -832,6 +862,15 @@ codegen-backend = "llvm"
 [profile.dev.package.rikka-material-color]
 codegen-backend = "llvm"
 
+[profile.dev.package.rikka-nt-kernel]
+codegen-backend = "llvm"
+
+[profile.dev.package.rikka-nt-media]
+codegen-backend = "llvm"
+
+[profile.dev.package.rikka-nt-win32k]
+codegen-backend = "llvm"
+
 [profile.dev.package.rikka-mesh-bevel]
 codegen-backend = "llvm"
 
@@ -935,6 +974,9 @@ codegen-backend = "llvm"
 codegen-backend = "llvm"
 
 [profile.dev.package.rikka-vector]
+codegen-backend = "llvm"
+
+[profile.dev.package.rikka-wim]
 codegen-backend = "llvm"
 
 [profile.dev.package.twitter-chat]

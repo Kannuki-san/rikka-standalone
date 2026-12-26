@@ -1,0 +1,35 @@
+[package]
+name = "rikka-nt"
+version.workspace = true
+edition.workspace = true
+
+[package.metadata.rikka]
+platforms = ["linux"]
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "rikka-nt"
+path = "src/main.rs"
+test = false
+
+[dependencies]
+rikka-dirs.workspace = true
+rikka-log.workspace = true
+rikka-nt-audio.workspace = true
+rikka-nt-drag.workspace = true
+rikka-nt-home.workspace = true
+rikka-nt-graphics.workspace = true
+rikka-nt-kernel.workspace = true
+rikka-nt-ime.workspace = true
+rikka-nt-media.workspace = true
+rikka-nt-nvapi.workspace = true
+rikka-nt-opengl.workspace = true
+rikka-nt-restart.workspace = true
+rikka-nt-shared.workspace = true
+rikka-nt-taskbar.workspace = true
+rikka-nt-toast.workspace = true
+rikka-nt-vulkan.workspace = true
+rikka-nt-win32k.workspace = true
+tracing.workspace = true

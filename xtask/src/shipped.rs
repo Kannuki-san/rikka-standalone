@@ -147,13 +147,6 @@ pub(crate) const SHARED: &[Shared] = &[
         found_by: "RIKKA_MESA_PATH",
         into: "lib/rikka-mesa",
     },
-    Shared {
-        name: "wine",
-        library: "wine-launch",
-        provision: Provision::Flake,
-        found_by: "RIKKA_WINE_PATH",
-        into: "lib/rikka-wine",
-    },
 ];
 
 pub(crate) const MATERIAL_LISTING: Supplied = Supplied {

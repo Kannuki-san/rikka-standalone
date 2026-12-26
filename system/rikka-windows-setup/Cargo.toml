@@ -1,0 +1,37 @@
+[package]
+name = "rikka-windows-setup"
+version.workspace = true
+edition.workspace = true
+autotests = false
+
+[package.metadata.rikka]
+platforms = ["linux"]
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "rikka-windows-setup"
+path = "src/main.rs"
+test = false
+
+[[test]]
+name = "main"
+path = "tests/main.rs"
+
+[dependencies]
+async-io.workspace = true
+futures-channel.workspace = true
+futures-util.workspace = true
+rikka-bus.workspace = true
+rikka-log.workspace = true
+rikka-nt-home.workspace = true
+rikka-nt-provision.workspace = true
+rikka-nt-setup.workspace = true
+rikka-sync.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+zbus.workspace = true
+
+[dev-dependencies]
+rikka-xml.workspace = true

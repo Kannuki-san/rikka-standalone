@@ -235,6 +235,8 @@ reserved = "“{name}” is reserved by the system."
 title = "Apps"
 required = "Always installed: {apps}"
 later = "You can change these later in Packages."
+windows = "Make Windows apps ready now"
+windows-detail = "Downloads the files they need (about 2.5 GiB) from Microsoft. By turning this on, you accept the license terms of Windows. When off, this happens the first time you use one."
 
 [installer.system]
 title = "System"
@@ -294,6 +296,7 @@ mount = "Mounting"
 scan = "Detecting hardware"
 configure = "Writing the configuration"
 install = "Installing the system"
+windows = "Setting up Windows apps"
 handover = "Copying the backup"
 finish = "Finishing"
 

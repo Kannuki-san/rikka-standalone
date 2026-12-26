@@ -1,6 +1,7 @@
 use std::io::IsTerminal as _;
 
 use tracing_subscriber::EnvFilter;
+use tracing_subscriber::util::SubscriberInitExt as _;
 
 #[cfg(windows)]
 mod detached;
@@ -15,13 +16,25 @@ pub fn keep_beside_program() {
     detached::keep_beside_program();
 }
 
+fn filter(default_filter: &str) -> EnvFilter {
+    EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new(default_filter))
+}
+
+/// What [`install`] makes the default on Linux, for programs that have to wrap
+/// it first.
+pub fn to_stderr(default_filter: &str) -> impl tracing::Subscriber + Send + Sync + 'static {
+    tracing_subscriber::fmt()
+        .with_env_filter(filter(default_filter))
+        .with_writer(std::io::stderr)
+        .with_ansi(std::io::stderr().is_terminal())
+        .finish()
+}
+
 pub fn install(default_filter: &str) {
-    let filter =
-        EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new(default_filter));
-    let subscriber = tracing_subscriber::fmt().with_env_filter(filter);
     #[cfg(windows)]
     if let Some(log) = detached::log_file() {
-        let installed = subscriber
+        let installed = tracing_subscriber::fmt()
+            .with_env_filter(filter(default_filter))
             .with_writer(std::sync::Mutex::new(log.file))
             .with_ansi(false)
             .try_init();
@@ -32,9 +45,6 @@ pub fn install(default_filter: &str) {
         }
         return;
     }
-    let already_installed = subscriber
-        .with_writer(std::io::stderr)
-        .with_ansi(std::io::stderr().is_terminal())
-        .try_init();
+    let already_installed = to_stderr(default_filter).try_init();
     drop(already_installed);
 }

@@ -1,0 +1,5 @@
+[D-BUS Service]
+Name=os.rikka.WindowsSetup1
+Exec=@BINDIR@/rikka-windows-setup
+User=root
+SystemdService=rikka-windows-setup.service

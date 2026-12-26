@@ -241,6 +241,7 @@ pub(crate) fn stage(stage: Stage) -> Label {
         Stage::Scan => tr!("installer.stage.scan"),
         Stage::Configure => tr!("installer.stage.configure"),
         Stage::Install => tr!("installer.stage.install"),
+        Stage::Windows => tr!("installer.stage.windows"),
         Stage::Handover => tr!("installer.stage.handover"),
         Stage::Finish => tr!("installer.stage.finish"),
     }

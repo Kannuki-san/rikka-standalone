@@ -530,7 +530,7 @@ impl CaptureCtx<'_> {
                 staging: composed.staging,
                 icon,
                 corners: false,
-                locked: windows.desktop.locked(),
+                bare: windows.desktop.locked(),
             },
             renderer,
         );

@@ -262,3 +262,22 @@ fn reads_the_installed_catalog() {
     assert_eq!(environment.blockers(), []);
     assert_eq!(environment.lock, None);
 }
+
+#[test]
+fn windows_comes_after_the_system_and_may_fail() {
+    let setup = "rikka-windows-setup --into /mnt/var/lib/rikka/windows en-US";
+    let (journal, _) = run(&DemoHost::default(), &answers());
+    assert!(!journal.iter().any(|entry| entry == setup), "{journal:#?}");
+
+    let wanted = Answers {
+        windows: true,
+        ..answers()
+    };
+    let host = FailingHost::new("rikka-windows-setup");
+    let (journal, events) = run(&host, &wanted);
+    assert!(finished(&events), "{events:?}");
+    let system = journal
+        .iter()
+        .position(|entry| entry.starts_with("nixos-install"));
+    assert!(system < Some(position(&journal, setup)), "{journal:#?}");
+}

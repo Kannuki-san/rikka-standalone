@@ -1,0 +1,154 @@
+use std::sync::OnceLock;
+
+use ash::vk;
+use rikka_spirv::Shader;
+
+use super::{Device, Error, words};
+
+#[derive(Debug)]
+struct Kernel {
+    pipeline: vk::Pipeline,
+    layout: vk::PipelineLayout,
+}
+
+impl Kernel {
+    fn new(device: &Device, shader: &Shader) -> Result<Self, Error> {
+        let ranges = [vk::PushConstantRange::default()
+            .stage_flags(vk::ShaderStageFlags::COMPUTE)
+            .size(shader.push_bytes.next_multiple_of(4))];
+        let information = vk::PipelineLayoutCreateInfo::default().push_constant_ranges(&ranges);
+        let layout = unsafe { device.raw.create_pipeline_layout(&information, None)? };
+        Ok(Self {
+            pipeline: device.compute_pipeline(&words(shader.spirv), layout, None)?,
+            layout,
+        })
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum FeedbackWay {
+    Finest,
+    Level(u32),
+    FromFinest,
+    FromLevel(u32),
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct Kernels {
+    any_samples: OnceLock<Option<Kernel>>,
+    counted_rays: OnceLock<Option<Kernel>>,
+    feedback: OnceLock<Option<Kernel>>,
+}
+
+fn dispatch(
+    device: &Device,
+    commands: vk::CommandBuffer,
+    kernel: &'static OnceLock<Option<Kernel>>,
+    shader: &Shader,
+    push: &[u32],
+    groups: [u32; 2],
+) {
+    let kernel = kernel.get_or_init(|| {
+        Kernel::new(device, shader)
+            .inspect_err(|error| tracing::error!("failed to make kernel: {error}"))
+            .ok()
+    });
+    let Some(kernel) = kernel else {
+        return;
+    };
+    let raw = &device.raw;
+    let bytes: Vec<u8> = push.iter().flat_map(|word| word.to_le_bytes()).collect();
+    unsafe {
+        raw.cmd_bind_pipeline(commands, vk::PipelineBindPoint::COMPUTE, kernel.pipeline);
+        raw.cmd_push_constants(
+            commands,
+            kernel.layout,
+            vk::ShaderStageFlags::COMPUTE,
+            0,
+            &bytes,
+        );
+        let [across, down] = groups;
+        raw.cmd_dispatch(commands, across, down, 1);
+    }
+}
+
+impl Device {
+    pub(crate) fn turn_feedback(
+        &'static self,
+        commands: vk::CommandBuffer,
+        addresses: [u64; 2],
+        [width, height]: [u32; 2],
+        row_lens: [u32; 2],
+        way: FeedbackWay,
+    ) {
+        const TEXELS_OF_GROUP: [u32; 2] = [32, 8];
+        let words = |address: u64| [address as u32, (address >> 32) as u32];
+        let addresses = addresses.map(words).concat();
+        let (way, level) = match way {
+            FeedbackWay::Finest => (0, 0),
+            FeedbackWay::Level(level) => (1, level),
+            FeedbackWay::FromFinest => (2, 0),
+            FeedbackWay::FromLevel(level) => (3, level),
+        };
+        let push = [&addresses[..], &[width, height], &row_lens, &[way, level]].concat();
+        dispatch(
+            self,
+            commands,
+            &self.kernels.feedback,
+            &nt_kernels::FEEDBACK_COMP,
+            &push,
+            [
+                width.div_ceil(TEXELS_OF_GROUP[0]),
+                height.div_ceil(TEXELS_OF_GROUP[1]),
+            ],
+        );
+    }
+
+    pub(crate) fn count_rays(
+        &'static self,
+        commands: vk::CommandBuffer,
+        count: u64,
+        arguments: (u64, u32),
+        to: u64,
+        most: u32,
+    ) {
+        const WORD_LEN: u32 = 4;
+        let words = |address: u64| [address as u32, (address >> 32) as u32];
+        let (from, stride) = arguments;
+        let addresses = [count, from, to].map(words).concat();
+        let push = [&addresses[..], &[stride / WORD_LEN, most]].concat();
+        dispatch(
+            self,
+            commands,
+            &self.kernels.counted_rays,
+            &nt_kernels::COUNTED_RAYS_COMP,
+            &push,
+            [most, 1],
+        );
+    }
+
+    pub(crate) fn tell_any_samples(
+        &'static self,
+        commands: vk::CommandBuffer,
+        counts: u64,
+        answers: u64,
+        count: u32,
+    ) {
+        const GROUP_LEN: u32 = 64;
+        let push = [
+            counts as u32,
+            (counts >> 32) as u32,
+            answers as u32,
+            (answers >> 32) as u32,
+            count,
+        ];
+        dispatch(
+            self,
+            commands,
+            &self.kernels.any_samples,
+            &nt_kernels::ANY_SAMPLES_COMP,
+            &push,
+            [count.div_ceil(GROUP_LEN), 1],
+        );
+    }
+}

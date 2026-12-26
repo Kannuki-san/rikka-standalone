@@ -1,5 +1,6 @@
 use rikka_encoding::{
     SHIFT_JIS, UTF_8, UTF_16BE, UTF_16LE, Unencodable, WINDOWS_1252, decode, encode,
+    from_utf16_bytes_lossy, to_utf16_bytes,
 };
 
 #[test]
@@ -40,4 +41,17 @@ fn unmappable_character_is_refused() {
             character: '☕',
         })
     );
+}
+
+#[test]
+fn utf_16_bytes_are_text_with_the_low_byte_first() {
+    for (text, bytes) in [
+        ("a\0", &b"a\0\0\0"[..]),
+        ("猫", b"\x2b\x73"),
+        ("😀", b"\x3d\xd8\x00\xde"),
+    ] {
+        assert_eq!(to_utf16_bytes(text), bytes);
+        assert_eq!(from_utf16_bytes_lossy(bytes), text);
+    }
+    assert_eq!(from_utf16_bytes_lossy(b"a\0\x3d\xd8b"), "a\u{fffd}");
 }

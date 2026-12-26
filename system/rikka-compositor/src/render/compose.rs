@@ -81,7 +81,7 @@ impl Parts<'_> {
             staging,
             icon: self.selection.icon(self.input.seat),
             corners,
-            locked,
+            bare: locked || layers.is_some_and(|(_, layers)| !layers.backdrop),
         };
         Some(self.scenes.compose(output, stage, renderer))
     }

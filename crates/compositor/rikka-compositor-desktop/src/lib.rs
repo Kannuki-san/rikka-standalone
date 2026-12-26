@@ -41,6 +41,7 @@ pub use new_window::NewWindow;
 pub use output::Output;
 pub use outputs::OutputRemoved;
 pub use popup::{Parent, Popup};
+pub use scene::centred;
 pub use scene_layers::SceneLayers;
 pub use stacking::Stack;
 pub use tags::Tags;

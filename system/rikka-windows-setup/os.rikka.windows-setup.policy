@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD polkit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/software/polkit/policyconfig-1.dtd">
+<!--
+  Getting the files of Windows for all people of the machine. What is installed is only ever
+  one of the releases Rikka knows by their digests, so whoever sits at the machine may.
+-->
+<policyconfig>
+  <vendor>Rikka</vendor>
+
+  <action id="os.rikka.windows-setup">
+    <description>Set up Windows applications</description>
+    <description xml:lang="ja">Windows アプリの準備</description>
+    <description xml:lang="zh-Hans">设置 Windows 应用</description>
+    <message>Authentication is required to set up Windows applications</message>
+    <message xml:lang="ja">Windows アプリを準備するには認証が必要です</message>
+    <message xml:lang="zh-Hans">设置 Windows 应用需要身份验证</message>
+    <icon_name>rikka-windows</icon_name>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+  </action>
+</policyconfig>

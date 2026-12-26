@@ -24,6 +24,7 @@ rikka-ltc.workspace = true
 rikka-net.workspace = true
 rikka-symbols-scanner.workspace = true
 rikka-types.workspace = true
+rikka-xml.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true

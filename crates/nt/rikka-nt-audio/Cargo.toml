@@ -1,0 +1,31 @@
+[package]
+name = "rikka-nt-audio"
+version.workspace = true
+edition.workspace = true
+
+[package.metadata.rikka]
+visibility = [
+    "crates/**",
+    "system/rikka-nt/**",
+]
+platforms = ["linux"]
+
+[lints]
+workspace = true
+
+[lib]
+test = false
+doctest = false
+
+[dependencies]
+async-io.workspace = true
+futures-util.workspace = true
+libspa.workspace = true
+pipewire.workspace = true
+rikka-nt-abi.workspace = true
+rikka-nt-com.workspace = true
+rikka-nt-kernel.workspace = true
+rikka-nt-shared.workspace = true
+rikka-pipewire.workspace = true
+rikka-sound.workspace = true
+tracing.workspace = true

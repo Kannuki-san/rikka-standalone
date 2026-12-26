@@ -109,6 +109,7 @@ macro_rules! symbols {
         }
 
         $(
+            #[allow(clippy::too_many_arguments)]
             pub unsafe fn $name($($arg: $ty),*) $(-> $ret)? {
                 unsafe { (resolved().$name)($($arg),*) }
             }

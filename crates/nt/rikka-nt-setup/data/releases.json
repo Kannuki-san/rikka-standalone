@@ -1,0 +1,306 @@
+[
+  {
+    "language": "en-US",
+    "len": 4680320173,
+    "index": "7fb090a62938471ef783962e0b169002306fadbb5c02a03a7d571cf48ed3462a",
+    "sources": [
+      "http://dl.delivery.mp.microsoft.com/filestreamingservice/files/009d9a0d-8e1a-45ce-9540-21377534803e/26100.4349.250607-1500.ge_release_svc_refresh_CLIENTCONSUMER_RET_x64FRE_en-us.esd"
+    ]
+  },
+  {
+    "language": "ar-SA",
+    "len": 4516314888,
+    "index": "e5c5af82c1f6046be8a96c65e5dafb1dd235c04e61e4a29a5873ed2aa0e9abed",
+    "sources": [
+      "http://dl.delivery.mp.microsoft.com/filestreamingservice/files/f78643f1-0518-4afd-8286-dd27dc4d7df3/26100.4349.250607-1500.ge_release_svc_refresh_CLIENTCONSUMER_RET_x64FRE_ar-sa.esd"
+    ]
+  },
+  {
+    "language": "bg-BG",
+    "len": 4552429833,
+    "index": "40ea60f2e6651193bcf08575e3b9f4185509e23a9c34e42f799104a1598ed15c",
+    "sources": [
+      "http://dl.delivery.mp.microsoft.com/filestreamingservice/files/8d8df315-30dd-4688-bc73-8e787f26a271/26100.4349.250607-1500.ge_release_svc_refresh_CLIENTCONSUMER_RET_x64FRE_bg-bg.esd"
+    ]
+  },
+  {
+    "language": "cs-CZ",
+    "len": 4553561846,
+    "index": "124caa67225ae20289cbea8eacc424c1a296318a76f7876e4feb15f23866b571",
+    "sources": [
+      "http://dl.delivery.mp.microsoft.com/filestreamingservice/files/fa0ec28b-e6ce-423f-b331-c45d9bdfece7/26100.4349.250607-1500.ge_release_svc_refresh_CLIENTCONSUMER_RET_x64FRE_cs-cz.esd"
+    ]
+  },
+  {
+    "language": "da-DK",
+    "len": 4588765692,
+    "index": "41512436bf1e124398e6cd15fa36805988e50f7594f75322e28e65238f916f29",
+    "sources": [
+      "http://dl.delivery.mp.microsoft.com/filestreamingservice/files/383337f0-a87a-45e7-ade5-11bea5d64c32/26100.4349.250607-1500.ge_release_svc_refresh_CLIENTCONSUMER_RET_x64FRE_da-dk.esd"
+    ]
+  },
+  {
+    "language": "de-DE",
+    "len": 4685348140,
+    "index": "fa4dbaaaf46d064a28b958b40f3dce7ca5c836ad982033849e601734e31a8bf5",
+    "sources": [
+      "http://dl.delivery.mp.microsoft.com/filestreamingservice/files/1094408c-5ad0-4d3c-aaa0-db1e353ec0d2/26100.4349.250607-1500.ge_release_svc_refresh_CLIENTCONSUMER_RET_x64FRE_de-de.esd"
+    ]
+  },
+  {
+    "language": "el-GR",
+    "len": 4595557325,
+    "index": "ad9dbcea1eb149da7ecbd13216d0d85666685c4b6702da261b185b0826cf4789",
+    "sources": [
+      "http://dl.delivery.mp.microsoft.com/filestreamingservice/files/dd6ed623-5b82-4e48-8257-e45d3f80f1b7/26100.4349.250607-1500.ge_release_svc_refresh_CLIENTCONSUMER_RET_x64FRE_el-gr.esd"
+    ]
+  },
+  {
+    "language": "en-GB",
+    "len": 4698705828,
+    "index": "79e5a4d8d559a8f9cb25daf96107cf2885d4e670bf011e109ddf2565523368c1",
+    "sources": [
+      "http://dl.delivery.mp.microsoft.com/filestreamingservice/files/590d545a-fe7d-4885-9ae0-2f59b379f417/26100.4349.250607-1500.ge_release_svc_refresh_CLIENTCONSUMER_RET_x64FRE_en-gb.esd"
+    ]
+  },
+  {
+    "language": "es-ES",
+    "len": 4680692940,
+    "index": "309a04789d04b01b0625febb1f8efaf367cb0e63161ea1d90f972a79261fbabd",
+    "sources": [
+      "http://dl.delivery.mp.microsoft.com/filestreamingservice/files/ce1c4ba7-fef5-490b-808d-2765a0cdc8bf/26100.4349.250607-1500.ge_release_svc_refresh_CLIENTCONSUMER_RET_x64FRE_es-es.esd"
+    ]
+  },
+  {
+    "language": "es-MX",
+    "len": 4528001255,
+    "index": "65a196fe2b3a18bf66e3d17107d4e61639a824bd2a2109d63adfd360c9985525",
+    "sources": [
+      "http://dl.delivery.mp.microsoft.com/filestreamingservice/files/783fb93c-103d-4033-bc42-754200a1809a/26100.4349.250607-1500.ge_release_svc_refresh_CLIENTCONSUMER_RET_x64FRE_es-mx.esd"
+    ]
+  },
+  {
+    "language": "et-EE",
+    "len": 4537408963,
+    "index": "f3a2a663d07811e63b6dea8e131c2327dd86f6fa20670772e2219b0f140bdf93",
+    "sources": [
+      "http://dl.delivery.mp.microsoft.com/filestreamingservice/files/c8fe1b0b-96e4-4b48-8f06-65fe5cb44db2/26100.4349.250607-1500.ge_release_svc_refresh_CLIENTCONSUMER_RET_x64FRE_et-ee.esd"
+    ]
+  },
+  {
+    "language": "fi-FI",
+    "len": 4556725555,
+    "index": "6d64c1fe792a35751089c13c1f4384108241a21cbfdb6c9c2a2a196a46110b73",
+    "sources": [
+      "http://dl.delivery.mp.microsoft.com/filestreamingservice/files/eadac907-8bd3-449b-8739-422740c109ef/26100.4349.250607-1500.ge_release_svc_refresh_CLIENTCONSUMER_RET_x64FRE_fi-fi.esd"
+    ]
+  },
+  {
+    "language": "fr-CA",
+    "len": 4521636748,
+    "index": "dc938c0d4f59680aef92f7d95d44b85f5d14f979b191db0a5706d2a21eecfa2d",
+    "sources": [
+      "http://dl.delivery.mp.microsoft.com/filestreamingservice/files/4cf2aec8-3e5f-4c69-a1e2-6e0ad6c891d9/26100.4349.250607-1500.ge_release_svc_refresh_CLIENTCONSUMER_RET_x64FRE_fr-ca.esd"
+    ]
+  },
+  {
+    "language": "fr-FR",
+    "len": 4688329913,
+    "index": "155d58d73ea000f3eb81b449127ac2a30b7ad6fa1f742fa796de7fa2d6accaf5",
+    "sources": [
+      "http://dl.delivery.mp.microsoft.com/filestreamingservice/files/b5241abf-858c-4996-a2cb-7e95dbbcb46b/26100.4349.250607-1500.ge_release_svc_refresh_CLIENTCONSUMER_RET_x64FRE_fr-fr.esd"
+    ]
+  },
+  {
+    "language": "he-IL",
+    "len": 4484127340,
+    "index": "88cd81905e6b95a555ebd8de85e7766d93ef38604bc21a1c0e87ed6922efdf10",
+    "sources": [
+      "http://dl.delivery.mp.microsoft.com/filestreamingservice/files/7ebf6192-27bf-426e-b568-2fb914331b1a/26100.4349.250607-1500.ge_release_svc_refresh_CLIENTCONSUMER_RET_x64FRE_he-il.esd"
+    ]
+  },
+  {
+    "language": "hr-HR",
+    "len": 4547136402,
+    "index": "6e20be8a249d1da793a4a28d0c5c4c8a00d32f9213e1a4c4eb6ce852be66a1c1",
+    "sources": [
+      "http://dl.delivery.mp.microsoft.com/filestreamingservice/files/d4572ef6-e14d-4d66-9573-055ee48c1563/26100.4349.250607-1500.ge_release_svc_refresh_CLIENTCONSUMER_RET_x64FRE_hr-hr.esd"
+    ]
+  },
+  {
+    "language": "hu-HU",
+    "len": 4544966536,
+    "index": "37d27add1e4d0ae7a147ea7b61618e69be8559f085525971a6f93a58916e46b8",
+    "sources": [
+      "http://dl.delivery.mp.microsoft.com/filestreamingservice/files/f8e41d62-d02f-4aa5-b99d-c8996fcfe907/26100.4349.250607-1500.ge_release_svc_refresh_CLIENTCONSUMER_RET_x64FRE_hu-hu.esd"
+    ]
+  },
+  {
+    "language": "it-IT",
+    "len": 4600046957,
+    "index": "e2c7924fb9e1b3f00e323e5e0529d3864f6d98b278bdf120038fc2901b3580e8",
+    "sources": [
+      "http://dl.delivery.mp.microsoft.com/filestreamingservice/files/8e2a73a4-df3e-4b27-bc6c-7a3d8af1eb86/26100.4349.250607-1500.ge_release_svc_refresh_CLIENTCONSUMER_RET_x64FRE_it-it.esd"
+    ]
+  },
+  {
+    "language": "ja-JP",
+    "len": 4683011485,
+    "index": "f12db7778dc92b0e298f7a38f1f6ab29c36d11bda9d12214fa82b585ce3fcf34",
+    "sources": [
+      "http://dl.delivery.mp.microsoft.com/filestreamingservice/files/cedda5b0-753d-4395-821a-edb03ead2eaf/26100.4349.250607-1500.ge_release_svc_refresh_CLIENTCONSUMER_RET_x64FRE_ja-jp.esd"
+    ]
+  },
+  {
+    "language": "ko-KR",
+    "len": 4516705975,
+    "index": "5743feef6abd164bd4f6e102e6bf9e0ffd652758c6c5ad963a9e224f12f35002",
+    "sources": [
+      "http://dl.delivery.mp.microsoft.com/filestreamingservice/files/68319007-ebd8-401b-bece-299f3cb76357/26100.4349.250607-1500.ge_release_svc_refresh_CLIENTCONSUMER_RET_x64FRE_ko-kr.esd"
+    ]
+  },
+  {
+    "language": "lt-LT",
+    "len": 4535231977,
+    "index": "5d65b5114012a5914492be73f59670d8fb4e289ee0f281642303b8e2a61dd305",
+    "sources": [
+      "http://dl.delivery.mp.microsoft.com/filestreamingservice/files/8b3b958f-c31b-4435-af01-963c071fd6bd/26100.4349.250607-1500.ge_release_svc_refresh_CLIENTCONSUMER_RET_x64FRE_lt-lt.esd"
+    ]
+  },
+  {
+    "language": "lv-LV",
+    "len": 4542690161,
+    "index": "14b826792f961cc6502b6905b038e4e79424df0648253ba9b577b229a7f3ba0e",
+    "sources": [
+      "http://dl.delivery.mp.microsoft.com/filestreamingservice/files/62c42b97-629e-42df-b47f-7adc6846e7f6/26100.4349.250607-1500.ge_release_svc_refresh_CLIENTCONSUMER_RET_x64FRE_lv-lv.esd"
+    ]
+  },
+  {
+    "language": "nb-NO",
+    "len": 4544169847,
+    "index": "25aabe0d9c094b4aa9345e4af2f93572d892724f28c3aca3bde2ee9b353229f0",
+    "sources": [
+      "http://dl.delivery.mp.microsoft.com/filestreamingservice/files/5ebb6cfc-a6eb-4568-812c-b1ac1db6b4c1/26100.4349.250607-1500.ge_release_svc_refresh_CLIENTCONSUMER_RET_x64FRE_nb-no.esd"
+    ]
+  },
+  {
+    "language": "nl-NL",
+    "len": 4548735969,
+    "index": "a10f2eada8cb8563beffe8ef1f69c96c1546b3825d7e34a589dd70eb5f071fc6",
+    "sources": [
+      "http://dl.delivery.mp.microsoft.com/filestreamingservice/files/04ed27df-b0ec-4456-8a0e-ca593db09103/26100.4349.250607-1500.ge_release_svc_refresh_CLIENTCONSUMER_RET_x64FRE_nl-nl.esd"
+    ]
+  },
+  {
+    "language": "pl-PL",
+    "len": 4575471579,
+    "index": "e7d106c91f1a8baa39cf17d83d9b039c4040307f2c98e14b58bdf1a90d64a9f8",
+    "sources": [
+      "http://dl.delivery.mp.microsoft.com/filestreamingservice/files/719abf63-1358-4af8-b408-161f072a8845/26100.4349.250607-1500.ge_release_svc_refresh_CLIENTCONSUMER_RET_x64FRE_pl-pl.esd"
+    ]
+  },
+  {
+    "language": "pt-BR",
+    "len": 4515044747,
+    "index": "797da09fc86f8f989f727405db9f85196424032431cd20594042506e056b6ef6",
+    "sources": [
+      "http://dl.delivery.mp.microsoft.com/filestreamingservice/files/bf2f496f-a3ad-477b-9fe9-bbbdd699e8dd/26100.4349.250607-1500.ge_release_svc_refresh_CLIENTCONSUMER_RET_x64FRE_pt-br.esd"
+    ]
+  },
+  {
+    "language": "pt-PT",
+    "len": 4587151460,
+    "index": "328b56f928fe5e39f9672b7dda7bcdd66f349e0aa022e214510f494cb2a5f05a",
+    "sources": [
+      "http://dl.delivery.mp.microsoft.com/filestreamingservice/files/6312650c-46ad-4d91-b387-4f6bcc7562c1/26100.4349.250607-1500.ge_release_svc_refresh_CLIENTCONSUMER_RET_x64FRE_pt-pt.esd"
+    ]
+  },
+  {
+    "language": "ro-RO",
+    "len": 4548393029,
+    "index": "8c9658d31df82e817639b0e778871cd69950f285fa030a9c8dc4fdcce5fda9da",
+    "sources": [
+      "http://dl.delivery.mp.microsoft.com/filestreamingservice/files/81ce81da-9ad4-4c95-a64c-5e92b70261bf/26100.4349.250607-1500.ge_release_svc_refresh_CLIENTCONSUMER_RET_x64FRE_ro-ro.esd"
+    ]
+  },
+  {
+    "language": "ru-RU",
+    "len": 4529505309,
+    "index": "b906e9dfb1449959afd18fae23890aa6683fc1beab191f4f8069c7986ea2a778",
+    "sources": [
+      "http://dl.delivery.mp.microsoft.com/filestreamingservice/files/bada9969-a477-48c5-8b21-fd03bb5013b4/26100.4349.250607-1500.ge_release_svc_refresh_CLIENTCONSUMER_RET_x64FRE_ru-ru.esd"
+    ]
+  },
+  {
+    "language": "sk-SK",
+    "len": 4568838895,
+    "index": "688ff4366b0f5c34b2093ecf287679a460e05fad5b97dafda4aa083fdb1176c7",
+    "sources": [
+      "http://dl.delivery.mp.microsoft.com/filestreamingservice/files/886141c5-6ae2-47be-9340-8c1b7991b818/26100.4349.250607-1500.ge_release_svc_refresh_CLIENTCONSUMER_RET_x64FRE_sk-sk.esd"
+    ]
+  },
+  {
+    "language": "sl-SI",
+    "len": 4547711766,
+    "index": "d7849229943e3ca22739ec3ff51a572fffcfe43013039b9d36c864595c3e0444",
+    "sources": [
+      "http://dl.delivery.mp.microsoft.com/filestreamingservice/files/2eb5919a-5176-469c-a686-2418530d0348/26100.4349.250607-1500.ge_release_svc_refresh_CLIENTCONSUMER_RET_x64FRE_sl-si.esd"
+    ]
+  },
+  {
+    "language": "sr-Latn-RS",
+    "len": 4479965500,
+    "index": "5b85748b187a4772fbad07aa4dd7557860df5de297262350543802dbc73e6a20",
+    "sources": [
+      "http://dl.delivery.mp.microsoft.com/filestreamingservice/files/29f638e9-8555-474e-948f-87623348fb58/26100.4349.250607-1500.ge_release_svc_refresh_CLIENTCONSUMER_RET_x64FRE_sr-latn-rs.esd"
+    ]
+  },
+  {
+    "language": "sv-SE",
+    "len": 4553892106,
+    "index": "1703966b131dc1a3adf295e9a4ef7e00e2520e340c826f262243b8de8347a918",
+    "sources": [
+      "http://dl.delivery.mp.microsoft.com/filestreamingservice/files/4859199d-d5af-4f5a-9bcf-b0919c1aec85/26100.4349.250607-1500.ge_release_svc_refresh_CLIENTCONSUMER_RET_x64FRE_sv-se.esd"
+    ]
+  },
+  {
+    "language": "th-TH",
+    "len": 4468054050,
+    "index": "a4ff1f1246511b00c8400e8eda0ddfe0d30a68472287e01c2493382095406a03",
+    "sources": [
+      "http://dl.delivery.mp.microsoft.com/filestreamingservice/files/b67b4d5f-cde5-47f8-a5d9-0c8f607c6a4b/26100.4349.250607-1500.ge_release_svc_refresh_CLIENTCONSUMER_RET_x64FRE_th-th.esd"
+    ]
+  },
+  {
+    "language": "tr-TR",
+    "len": 4462266026,
+    "index": "becc46b9ed2a3454d49cb5108367e903f065cc2fd5b123cba45ec06ee77acf40",
+    "sources": [
+      "http://dl.delivery.mp.microsoft.com/filestreamingservice/files/0dd02215-cd12-4418-9ad7-59dd29b7f20c/26100.4349.250607-1500.ge_release_svc_refresh_CLIENTCONSUMER_RET_x64FRE_tr-tr.esd"
+    ]
+  },
+  {
+    "language": "uk-UA",
+    "len": 4475952391,
+    "index": "2a326fee93f819712505e8b820149decd5923690edd319895e6769bb8259dca2",
+    "sources": [
+      "http://dl.delivery.mp.microsoft.com/filestreamingservice/files/f9fee423-8435-4f8a-8f0f-4bc2f24e56f6/26100.4349.250607-1500.ge_release_svc_refresh_CLIENTCONSUMER_RET_x64FRE_uk-ua.esd"
+    ]
+  },
+  {
+    "language": "zh-CN",
+    "len": 4782416969,
+    "index": "c9d3d88d2ccd7ad0846222a8f12ca8d4b1d15de1e4613475c3fc1f88e1f5724e",
+    "sources": [
+      "http://dl.delivery.mp.microsoft.com/filestreamingservice/files/288a1e95-e381-478d-98a6-f40b24da3e15/26100.4349.250607-1500.ge_release_svc_refresh_CLIENTCONSUMER_RET_x64FRE_zh-cn.esd"
+    ]
+  },
+  {
+    "language": "zh-TW",
+    "len": 4704931407,
+    "index": "753b0d39bbba9307ae922da2402650ba6586b9366e50b5c508754f2bf74c33ed",
+    "sources": [
+      "http://dl.delivery.mp.microsoft.com/filestreamingservice/files/eb17f97e-38f8-47ba-bd4a-f3c7f52bcded/26100.4349.250607-1500.ge_release_svc_refresh_CLIENTCONSUMER_RET_x64FRE_zh-tw.esd"
+    ]
+  }
+]

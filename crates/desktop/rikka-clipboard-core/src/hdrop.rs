@@ -20,9 +20,9 @@ const ESCAPED: &AsciiSet = &CONTROLS
     .add(b'|')
     .add(b'}');
 
+/// Writes a `DROPFILES` with the paths of files, unless there are none.
 #[must_use]
-pub fn encode(uris: &[String]) -> Option<Vec<u8>> {
-    let paths: Vec<String> = uris.iter().filter_map(|uri| path_of(uri)).collect();
+pub fn from_paths(paths: &[String]) -> Option<Vec<u8>> {
     if paths.is_empty() {
         return None;
     }
@@ -30,7 +30,7 @@ pub fn encode(uris: &[String]) -> Option<Vec<u8>> {
     out.extend_from_slice(&(HEADER as u32).to_le_bytes());
     out.extend_from_slice(&[0; 12]);
     out.extend_from_slice(&1u32.to_le_bytes());
-    for path in &paths {
+    for path in paths {
         for unit in path.encode_utf16().chain([0]) {
             out.extend_from_slice(&unit.to_le_bytes());
         }
@@ -39,8 +39,9 @@ pub fn encode(uris: &[String]) -> Option<Vec<u8>> {
     Some(out)
 }
 
+/// Reads the paths of files in a `DROPFILES`.
 #[must_use]
-pub fn decode(bytes: &[u8]) -> Vec<String> {
+pub fn to_paths(bytes: &[u8]) -> Vec<String> {
     let Some(start) = bytes
         .get(..4)
         .and_then(|raw| raw.try_into().ok())
@@ -55,7 +56,7 @@ pub fn decode(bytes: &[u8]) -> Vec<String> {
     let Some(list) = bytes.get(start..) else {
         return Vec::new();
     };
-    let names: Vec<String> = match wide {
+    match wide {
         true => {
             let units: Vec<u16> = list
                 .as_chunks::<2>()
@@ -74,8 +75,18 @@ pub fn decode(bytes: &[u8]) -> Vec<String> {
             .take_while(|name| !name.is_empty())
             .map(|name| String::from_utf8_lossy(name).into_owned())
             .collect(),
-    };
-    names.iter().map(|path| uri_of(path)).collect()
+    }
+}
+
+#[must_use]
+pub fn encode(uris: &[String]) -> Option<Vec<u8>> {
+    let paths: Vec<String> = uris.iter().filter_map(|uri| path_of(uri)).collect();
+    from_paths(&paths)
+}
+
+#[must_use]
+pub fn decode(bytes: &[u8]) -> Vec<String> {
+    to_paths(bytes).iter().map(|path| uri_of(path)).collect()
 }
 
 #[must_use]

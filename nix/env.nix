@@ -108,15 +108,12 @@ rec {
 
   hrtf = callPackage ./packages/hrtf.nix { };
 
-  wineHost = callPackage ./dist/wine-host.nix { };
-
   shipped = {
     icon-fonts = "${iconFonts}/share/rikka/fonts";
     icon-listings = "${iconFonts}/share/rikka/listings";
     grammars = "${grammars}/lib/rikka/grammars";
     hrtf = "${hrtf}/share/rikka/hrtf";
     mesa = "${mesa}";
-    wine = "${wineHost}/lib/rikka-wine";
   };
 
   runtimeTools = [

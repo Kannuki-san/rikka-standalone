@@ -235,6 +235,8 @@ reserved = "「{name}」はシステムで予約されています。"
 title = "アプリ"
 required = "常にインストール: {apps}"
 later = "あとから「パッケージ」で変更できます。"
+windows = "Windows アプリを今すぐ使えるようにする"
+windows-detail = "必要なファイル（約 2.5 GiB）を Microsoft からダウンロードします。オンにすると、Windows の使用条件に同意したことになります。オフの場合は、初めて使うときに準備します。"
 
 [installer.system]
 title = "システム"
@@ -294,6 +296,7 @@ mount = "マウント中"
 scan = "ハードウェアを検出中"
 configure = "設定を書き込み中"
 install = "システムをインストール中"
+windows = "Windows アプリを準備中"
 handover = "バックアップをコピー中"
 finish = "仕上げ中"
 

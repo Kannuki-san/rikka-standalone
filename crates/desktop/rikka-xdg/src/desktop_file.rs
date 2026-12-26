@@ -42,6 +42,12 @@ impl DesktopFile {
         self.list("Keywords", keywords)
     }
 
+    /// Offers to open files of these types, whose paths follow the command.
+    pub fn opens(mut self, mime_types: &[impl AsRef<str>]) -> DesktopFile {
+        self.exec.push_str(" %F");
+        self.list("MimeType", mime_types)
+    }
+
     pub fn startup_notify(self, notify: bool) -> DesktopFile {
         self.raw("StartupNotify", notify.to_string())
     }

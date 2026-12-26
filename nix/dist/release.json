@@ -679,38 +679,6 @@
         "name": "rikka-viewer-0.5.8-portable",
         "hash": "sha256-1KyqF1fM4yccfQyQC3LhrLK2yK6JP008pbrj38C5EII="
       }
-    },
-    "wine": {
-      "name": "Wine",
-      "summary": "Run Windows games and programs with Proton",
-      "offer": "offered",
-      "version": "0.5.8",
-      "revision": "00fca3207567d376fe2ebcaf721bcc2da4e6df82",
-      "pam": [],
-      "portal": false,
-      "templates": [],
-      "links": {
-        "lib/rikka-mesa": {
-          "flake": "mesa"
-        },
-        "lib/rikka-wine": {
-          "flake": "wine"
-        },
-        "lib/rikka/grammars": {
-          "asset": {
-            "id": "grammars",
-            "name": "rikka-grammars-portable",
-            "hash": "sha256-buO+nocfQecvCnNI414lrnCPnbYs6B+RTL2AhjdUwnU="
-          }
-        },
-        "share/rikka/fonts": {
-          "flake": "icon-fonts"
-        }
-      },
-      "source": {
-        "name": "rikka-wine-0.5.8-portable",
-        "hash": "sha256-90xAT3sUcGWPtxI3lykR7D1h60nlpfHE2V/3Dge6yKs="
-      }
     }
   }
 }
