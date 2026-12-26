@@ -226,6 +226,12 @@ impl Workbench {
         config.set_hides_sidebar(!config.hides_sidebar());
     }
 
+    pub(crate) fn keep_work_share(&mut self) {
+        let setup = self.core.setup.nested_mut();
+        setup.config.set_work_share(setup.work_share.get());
+        skip_view();
+    }
+
     pub(crate) fn shows_tool_details(&self) -> bool {
         self.setup().config.shows_tool_details()
     }

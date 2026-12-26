@@ -39,10 +39,10 @@ decline = "取消"
 outside = "在默认浏览器中打开"
 
 [ade.screens]
-fold = "收起屏幕"
-unfold = "显示屏幕"
+show = "显示屏幕"
+hide = "隐藏屏幕"
 widen = "放大"
-narrow = "在输入框上方显示"
+narrow = "在会话旁显示"
 close = "关闭 {app}"
 opening = "正在打开 {app}…"
 outside = "在独立窗口中打开"

@@ -6,6 +6,7 @@ use rikka_types::{Key, Modifiers};
 use rikka_ui::search::{Action, Step};
 use rikka_widgets::{column, find_bar, find_mark, row};
 
+use crate::caption_button::caption_button;
 use crate::labels;
 use crate::project::act::act;
 use crate::project::chat::AdeChat;
@@ -21,10 +22,10 @@ const PALETTE: &str = "ade-palette-mark";
 const PALETTE_SHOWN: &str = "ade-palette";
 const PALETTE_INSET: f32 = 24.0;
 const PALETTE_DROP: f32 = 72.0;
-const TOGGLE: f32 = 17.0;
 const TOOL_DETAILS: Key = Key::Char('o');
 
 pub(crate) fn view(frame: FrameId) -> impl View {
+    let screens_shortcut = screens::shortcut();
     let body = column! {
         row! {
             spacer()
@@ -61,6 +62,11 @@ pub(crate) fn view(frame: FrameId) -> impl View {
             |workbench: &mut Workbench| workbench.toggle_sidebar(),
         )
         .on_chord(
+            screens_shortcut.key(),
+            screens_shortcut.modifiers(),
+            act(Project::toggle_screens),
+        )
+        .on_chord(
             TOOL_DETAILS,
             Modifiers::CONTROL,
             |workbench: &mut Workbench| workbench.toggle_tool_details(),
@@ -83,12 +89,11 @@ pub(crate) fn tool_details_toggle(workbench: &Workbench) -> impl View {
         true => (MaterialSymbol::UNFOLD_LESS, tr!("ade.tool-details.hide")),
         false => (MaterialSymbol::UNFOLD_MORE, tr!("ade.tool-details.show")),
     };
-    button(motion::mark(shown, icon(symbol).extent(Length::px(TOGGLE))))
-        .icon_only()
-        .ghost()
-        .small()
-        .on_press(|workbench: &mut Workbench| workbench.toggle_tool_details())
-        .tooltip(Tooltip::new(label).shortcut(Chord::new(Modifiers::CONTROL, TOOL_DETAILS)))
+    caption_button(
+        symbol,
+        Tooltip::new(label).shortcut(Chord::new(Modifiers::CONTROL, TOOL_DETAILS)),
+        |workbench: &mut Workbench| workbench.toggle_tool_details(),
+    )
 }
 
 pub(crate) fn heading() -> Element {
@@ -124,14 +129,21 @@ pub(crate) fn place() -> Element {
 }
 
 fn desk(project: &Project) -> impl View {
-    let (page, pane) = match screens::is_whole(project) {
-        true => (
+    let (page, pane) = match screens::enlarged(project) {
+        Some(exhibit) => (
             1usize,
-            component(|project: &Project| project, screens::whole),
+            component_with(|project: &Project| project, exhibit, screens::whole),
         ),
-        false => (0, component(|project: &Project| project, work)),
+        None => (
+            0,
+            component(|project: &Project| project, work_beside_screens),
+        ),
     };
     page_stack(page, pane).grow(1.0).fill_height()
+}
+
+fn work_beside_screens(project: &Project) -> Element {
+    screens::beside(project, component(|project: &Project| project, work))
 }
 
 fn work(project: &Project) -> impl View {
@@ -290,7 +302,6 @@ fn composing(workbench: &Workbench) -> Element {
         waiting: runner.map(Runner::waiting).unwrap_or_default(),
         naming: project.naming(),
         panels,
-        screen: screens::dock(project),
         terminal: project.shell(),
     })
     .any()

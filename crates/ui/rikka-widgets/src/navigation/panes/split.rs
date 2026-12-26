@@ -22,12 +22,18 @@ const SHARE: f32 = 0.02;
 pub struct Split {
     axis: Axis,
     ratio: SplitRatios,
-    least_first: f32,
+    least: Least,
     folded: bool,
     first: Option<Element>,
     second: Option<Element>,
     on_resize: Action<(f32,)>,
     style: Style,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Least {
+    first: f32,
+    second: f32,
 }
 
 pub fn split(
@@ -39,7 +45,7 @@ pub fn split(
     Split {
         axis,
         ratio: ratio.into(),
-        least_first: 0.0,
+        least: Least::default(),
         folded: false,
         first: Some(first.build()),
         second: Some(second.build()),
@@ -60,7 +66,12 @@ impl Split {
     }
 
     pub fn min_first(mut self, length: f32) -> Self {
-        self.least_first = length.max(0.0);
+        self.least.first = length.max(0.0);
+        self
+    }
+
+    pub fn min_second(mut self, length: f32) -> Self {
+        self.least.second = length.max(0.0);
         self
     }
 
@@ -69,7 +80,8 @@ impl Split {
     }
 
     fn first_length(&self, room: f32) -> f32 {
-        (room * self.ratio()).max(self.least_first)
+        let Least { first, second } = self.least;
+        (room * self.ratio()).min(room - second).max(first)
     }
 
     fn along(&self, bounds: Rect) -> (f32, f32) {
@@ -103,8 +115,8 @@ impl Split {
         }
         let travelled = self.reached(point) - start - SPLIT_GUTTER / 2.0;
         let least = LEAST.min(room / 2.0);
-        let lower = self.least_first.max(least);
-        let upper = room - least;
+        let lower = self.least.first.max(least);
+        let upper = room - self.least.second.max(least);
         if lower > upper {
             return self.ratio();
         }
@@ -264,9 +276,10 @@ impl Part {
         Part {
             share: split.ratio.clone(),
             axis: split.axis,
-            least: match first {
-                true => split.least_first,
-                false => 0.0,
+            least: match (first, split.folded) {
+                (true, _) => split.least.first,
+                (false, false) => split.least.second,
+                (false, true) => 0.0,
             },
             first,
             folded: split.folded,

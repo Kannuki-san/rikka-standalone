@@ -45,6 +45,18 @@
           "default": false,
           "summary": "Whether conversations show every tool call unfolded",
           "role": "state"
+        },
+        {
+          "name": "work-share",
+          "default": 0.5,
+          "summary": "Share of the width the conversation keeps beside the agent's screens",
+          "constraint": {
+            "range": {
+              "min": 0.0,
+              "max": 1.0
+            }
+          },
+          "role": "state"
         }
       ]
     },

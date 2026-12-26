@@ -11,6 +11,9 @@ const LAST: &str = "last";
 const TRUSTED: &str = "trusted";
 const SIDEBAR_HIDDEN: &str = "sidebar-hidden";
 const TOOL_DETAILS: &str = "tool-details";
+const WORK_SHARE: &str = "work-share";
+
+const EVEN_SHARE: f32 = 0.5;
 
 const WORKTREES: &str = ".rikka/worktrees";
 
@@ -94,6 +97,12 @@ impl Config {
             .key(
                 Key::bool(TOOL_DETAILS, false)
                     .summary("Whether conversations show every tool call unfolded")
+                    .role(Role::State),
+            )
+            .key(
+                Key::float(WORK_SHARE, f64::from(EVEN_SHARE))
+                    .range(0.0..=1.0)
+                    .summary("Share of the width the conversation keeps beside the agent's screens")
                     .role(Role::State),
             )
     }
@@ -253,6 +262,17 @@ impl Config {
     pub fn set_shows_tool_details(&mut self, shown: bool) {
         self.tool_details = shown;
         write_setting(self.settings.as_mut(), TOOL_DETAILS, &shown);
+    }
+
+    #[must_use]
+    pub fn work_share(&self) -> f32 {
+        self.settings.as_ref().map_or(EVEN_SHARE, |settings| {
+            settings.read_or(WORK_SHARE, EVEN_SHARE)
+        })
+    }
+
+    pub fn set_work_share(&mut self, share: f32) {
+        write_setting(self.settings.as_mut(), WORK_SHARE, &share);
     }
 
     #[must_use]

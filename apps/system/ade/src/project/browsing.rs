@@ -5,11 +5,13 @@ use rikka_web::web_view;
 use rikka_widgets::{column, row};
 
 use crate::project::act::act;
-use crate::project::screens::{CANVAS, Closable, Room, closable, tool, tool_when};
+use crate::project::screens::{CANVAS, frame, tool, tool_when};
 use crate::project::state::Project;
 
 const DIALOG: &str = "ade-browser-dialog";
 const TABS: &str = "ade-browser-tabs";
+const TAB: f32 = 28.0;
+const WIDEST_TITLE: f32 = 160.0;
 
 #[derive(Debug, Default)]
 pub(crate) struct Browsing {
@@ -27,10 +29,7 @@ impl Browsing {
         self.tabs == tabs
     }
 
-    pub(crate) fn follow(&mut self, tabs: Vec<ShownTab>) -> bool {
-        let opened = tabs
-            .iter()
-            .any(|tab| !self.tabs.iter().any(|known| known.id == tab.id));
+    pub(crate) fn follow(&mut self, tabs: Vec<ShownTab>) {
         self.tabs = tabs;
         let place = self.active().map(|tab| (tab.id, tab.uri.clone()));
         if place != self.addressed {
@@ -38,7 +37,6 @@ impl Browsing {
             self.address.reset(uri);
             self.addressed = place;
         }
-        opened
     }
 
     fn active(&self) -> Option<&ShownTab> {
@@ -56,7 +54,7 @@ fn touch(event: &Event) -> Option<Touch> {
     }
 }
 
-pub(super) fn view(browsing: &Browsing, turns: &Turns, room: Room) -> Element {
+pub(super) fn view(browsing: &Browsing, turns: &Turns) -> Element {
     let Some(tab) = browsing.active() else {
         return Element::empty();
     };
@@ -69,7 +67,7 @@ pub(super) fn view(browsing: &Browsing, turns: &Turns, room: Room) -> Element {
             }
         })
         .fill();
-    room.column(column! {
+    column! {
         if browsing.tabs.len() > 1 {
             motion::unfold(TABS, strip(&browsing.tabs)).shrink(0.0);
         }
@@ -77,33 +75,16 @@ pub(super) fn view(browsing: &Browsing, turns: &Turns, room: Room) -> Element {
         if let Some(dialog) = &tab.dialog {
             motion::unfold(DIALOG, asked(tab.id, dialog)).shrink(0.0);
         }
-        room.frame(page).any().keyed(tab.id);
-    })
+        frame(page).any().keyed(tab.id);
+    }
+    .fill_width()
     .any()
 }
 
 fn strip(tabs: &[ShownTab]) -> Element {
     let shown: Vec<Element> = tabs
         .iter()
-        .map(|tab| {
-            let id = tab.id;
-            let title = match tab.title.is_empty() {
-                true => &tab.uri,
-                false => &tab.title,
-            };
-            closable(
-                Closable {
-                    symbol: None,
-                    title: Label::from(title.clone()),
-                    closing: tr!("ade.screens.close", app = title),
-                    shown: tab.active,
-                },
-                move |project| project.browse(move |browser| browser.select(id)),
-                move |project| project.browse(move |browser| browser.close(id)),
-            )
-            .keyed(id)
-            .transition(fade())
-        })
+        .map(|shown| tab(shown).keyed(shown.id).transition(fade()))
         .collect();
     row! {
         for tab in shown {
@@ -114,6 +95,37 @@ fn strip(tabs: &[ShownTab]) -> Element {
     .padding(Inset::xy(6.0, 0.0))
     .clipped()
     .fill_width()
+    .any()
+}
+
+fn tab(tab: &ShownTab) -> Element {
+    let id = tab.id;
+    let title = match tab.title.is_empty() {
+        true => &tab.uri,
+        false => &tab.title,
+    };
+    let palette = palette();
+    let (ink, background) = match tab.active {
+        true => (palette.text, palette.surface_variant),
+        false => (palette.text_muted, Color::TRANSPARENT),
+    };
+    container(
+        row! {
+            button(text(title.clone()).label().color(ink).no_wrap().max_width(WIDEST_TITLE))
+                .ghost()
+                .small()
+                .on_press(act(move |project| project.browse(move |browser| browser.select(id))));
+            tool(
+                MaterialSymbol::CLOSE,
+                tr!("ade.screens.close", app = title),
+                move |project| project.browse(move |browser| browser.close(id)),
+            );
+        }
+        .align_items(Align::Center),
+    )
+    .background(background)
+    .radius(Corner::Item)
+    .height(TAB)
     .any()
 }
 

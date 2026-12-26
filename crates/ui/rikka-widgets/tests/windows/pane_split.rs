@@ -22,6 +22,8 @@ const STRIP: f32 = 30.0;
 
 const LEAST_FIRST: f32 = 200.0;
 
+const LEAST_SECOND: f32 = 180.0;
+
 type Watch = Rc<Cell<Rect>>;
 
 struct Body {
@@ -44,7 +46,8 @@ impl Widget for Body {
 struct Window {
     divided: bool,
     ratio: f32,
-    least: f32,
+    least: (f32, f32),
+    folded: bool,
     landings: Vec<(u8, DropTarget)>,
     shown: [Watch; 2],
 }
@@ -54,7 +57,8 @@ impl Window {
         Self {
             divided: false,
             ratio: 0.5,
-            least: 0.0,
+            least: (0.0, 0.0),
+            folded: false,
             landings: Vec::new(),
             shown: [Watch::default(), Watch::default()],
         }
@@ -95,7 +99,9 @@ fn windowed(window: &Window) -> impl View {
         window.pane_of(0),
         window.pane_of(1),
     )
-    .min_first(window.least)
+    .min_first(window.least.0)
+    .min_second(window.least.1)
+    .fold_second(window.folded)
     .on_resize(|window: &mut Window, ratio: f32| window.ratio = ratio)
     .build()
 }
@@ -112,6 +118,15 @@ fn settle(ui: &mut TypedUi<Window>, scene: &mut Scene) {
     let now = Instant::now();
     ui.render(Rendering::new(scene).with_time(now));
     ui.render(Rendering::new(scene).with_time(now + SETTLED));
+}
+
+fn edges(ui: &TypedUi<Window>) -> (f32, f32, f32) {
+    let [first, second] = &ui.state().shown;
+    (
+        first.get().max_x(),
+        second.get().min_x(),
+        second.get().max_x(),
+    )
 }
 
 fn mime() -> String {
@@ -165,17 +180,9 @@ fn split_holds_first_pane_minimum_and_gutter_at_its_edge() {
     let (mut ui, mut scene) = window(Window {
         divided: true,
         ratio: (LEAST_FIRST - 3.0) / (VIEW.width - SPLIT_GUTTER),
-        least: LEAST_FIRST,
+        least: (LEAST_FIRST, 0.0),
         ..Window::whole()
     });
-    let edges = |ui: &TypedUi<Window>| {
-        let [first, second] = &ui.state().shown;
-        (
-            first.get().max_x(),
-            second.get().min_x(),
-            second.get().max_x(),
-        )
-    };
     let held = (
         LEAST_FIRST - RIM,
         LEAST_FIRST + SPLIT_GUTTER + RIM,
@@ -196,6 +203,35 @@ fn split_holds_first_pane_minimum_and_gutter_at_its_edge() {
         edges(&ui),
         (300.0 - RIM, 300.0 + SPLIT_GUTTER + RIM, VIEW.width - RIM)
     );
+}
+
+#[test]
+fn split_holds_second_pane_minimum_until_it_folds() {
+    let least = (LEAST_FIRST, LEAST_SECOND);
+    let room = VIEW.width - SPLIT_GUTTER;
+    let first = room - LEAST_SECOND;
+    let held = (first - RIM, first + SPLIT_GUTTER + RIM, VIEW.width - RIM);
+    let (mut ui, mut scene) = window(Window {
+        divided: true,
+        ratio: 0.9,
+        least,
+        ..Window::whole()
+    });
+    assert_eq!(edges(&ui), held);
+
+    let gutter = Point::new(first + SPLIT_GUTTER / 2.0, 100.0);
+    drag(&mut ui, &mut scene, gutter, Point::new(470.0, 100.0));
+    assert!((ui.state().ratio * room - first).abs() < 0.5);
+    assert_eq!(edges(&ui), held);
+
+    let (folded, _) = window(Window {
+        divided: true,
+        least,
+        folded: true,
+        ..Window::whole()
+    });
+    let second_rims = 2.0 * RIM;
+    assert_eq!(edges(&folded).0, VIEW.width - second_rims - RIM);
 }
 
 #[test]

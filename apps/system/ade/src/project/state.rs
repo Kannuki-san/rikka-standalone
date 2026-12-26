@@ -28,6 +28,7 @@ use rikka_llm::Trouble;
 use rikka_llm_accounts::Selection;
 use rikka_terminal::Report;
 use rikka_ui::search::Action;
+use rikka_widgets::Ratio;
 
 use crate::project::act::given_with_setup;
 use crate::project::file::Viewer;
@@ -119,6 +120,8 @@ pub(crate) struct Project {
     #[untracked]
     places: Places,
     screens: Tracked<Screens>,
+    #[untracked]
+    work_share: Ratio,
     sending: Tracked<bool>,
     #[untracked]
     handle: ProjectHandle,
@@ -168,6 +171,7 @@ impl Project {
             models: RefCell::default(),
             places: Places::default(),
             screens: Tracked::default(),
+            work_share: setup.work_share.clone(),
             sending: Tracked::new(false),
             handle: handle.clone(),
             terminals: Terminals::new(handle),
@@ -264,7 +268,7 @@ impl Project {
 
     fn uncover(&mut self) {
         if self.screens.is_whole() {
-            self.screens.dock();
+            self.screens.stand_beside();
         }
     }
 
@@ -301,6 +305,10 @@ impl Project {
 
     pub(super) fn screens_mut(&mut self) -> &mut Screens {
         &mut self.screens
+    }
+
+    pub(super) fn work_share(&self) -> &Ratio {
+        &self.work_share
     }
 
     pub(super) fn with_open_runner(&mut self, act: impl FnOnce(&mut Runner)) {
@@ -441,6 +449,7 @@ impl Project {
         self.stash_draft();
         self.settle_selection(&id, setup);
         self.open.set(id);
+        self.screens.leave_thread();
         self.restore_draft();
         self.transcript.forget();
         self.put_away();

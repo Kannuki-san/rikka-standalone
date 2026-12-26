@@ -665,6 +665,7 @@ impl Project {
             let first = self.threads.first();
             self.open.set(first);
             self.uncover();
+            self.screens.leave_thread();
             self.restore_draft();
             self.transcript.forget();
             self.read_history();

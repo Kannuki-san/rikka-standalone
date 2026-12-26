@@ -41,7 +41,7 @@ pub(crate) const QUIET: Duration = Duration::from_millis(400);
 
 pub(crate) use handle::ProjectHandle;
 pub(crate) use hub::{hub, titled};
-pub(crate) use screens::CANVAS;
+pub(crate) use screens::{CANVAS, toggle as screens_toggle};
 pub(crate) use sidebar::toggle as sidebar_toggle;
 pub(crate) use state::{Project, glance};
 pub(crate) use view::{heading, place, tool_details_toggle, view};
