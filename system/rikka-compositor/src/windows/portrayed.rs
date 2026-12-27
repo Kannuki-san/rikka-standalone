@@ -4,7 +4,7 @@ use rikka_compositor_surface::{SurfaceId, Surfaces};
 use rikka_types::{Point as ScenePoint, RoundedRect};
 use rustc_hash::FxHashMap;
 
-use super::{ButtonLight, Windows, window_shape};
+use super::{ButtonLight, Windows};
 use crate::policy::CaptionLook;
 use crate::render::{Moved, Portrayed, Visual, WindowShape};
 use crate::wayland::{Portal, portals};
@@ -14,7 +14,7 @@ pub(crate) fn portrayed(
     surfaces: &Surfaces,
     drawn: &[Drawn],
     look: CaptionLook,
-    rounding: impl Fn(WindowId) -> Option<f32>,
+    shape: impl Fn(WindowId) -> Option<WindowShape>,
     portrayals: &mut FxHashMap<SurfaceId, Vec<Portrayed>>,
 ) {
     for item in drawn {
@@ -29,7 +29,7 @@ pub(crate) fn portrayed(
         let portrayed: Vec<Portrayed> = portals
             .iter()
             .filter_map(|portal| {
-                view_portrayal(windows, portal, look, &rounding, location.to_f64(), at)
+                view_portrayal(windows, portal, look, &shape, location.to_f64(), at)
             })
             .collect();
         portrayals.insert(root, portrayed);
@@ -40,7 +40,7 @@ fn view_portrayal(
     windows: &Windows,
     portal: &Portal,
     look: CaptionLook,
-    rounding: impl Fn(WindowId) -> Option<f32>,
+    shape: impl Fn(WindowId) -> Option<WindowShape>,
     origin: Point<f64, Logical>,
     at: ScenePoint,
 ) -> Option<Portrayed> {
@@ -69,10 +69,7 @@ fn view_portrayal(
             .look
             .clip
             .map(|clip| RoundedRect::new(clip.rect.translate(at), clip.radii)),
-        shape: window_shape(record).map(|shape| WindowShape {
-            rounding: rounding(window).unwrap_or(shape.rounding),
-            ..shape
-        }),
+        shape: shape(window),
         caption: windows.caption_paint(window, look, focus, |_| ButtonLight::default()),
     })
 }

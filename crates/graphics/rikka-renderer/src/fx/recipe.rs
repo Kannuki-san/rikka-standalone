@@ -58,6 +58,7 @@ impl<'a> Recipe<'a> {
         );
         Optics {
             pane,
+            tapped: bending.map_or(pane, |refraction| refraction.tapped()),
             region,
             confined: bending.is_some(),
             softened,
@@ -69,6 +70,7 @@ impl<'a> Recipe<'a> {
 
 pub(crate) struct Optics {
     pub(crate) pane: Rect,
+    pub(crate) tapped: Rect,
     pub(crate) region: Rect,
     pub(crate) softened: f32,
     pub(crate) rim: Option<Rim>,

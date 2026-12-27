@@ -11,6 +11,7 @@ use super::clock::monotonic;
 use super::presenting::Presenting;
 use super::scenes::Stage;
 use super::throttle::HIDDEN_FRAME_INTERVAL;
+use super::window_shape::WindowShape;
 use crate::animation::{Fader, Scrim, StageContext};
 use crate::state::Parts;
 use crate::windows::{around_shown, portrayed};
@@ -48,6 +49,7 @@ impl Parts<'_> {
                     snap: &mut *self.snap,
                     windows: self.windows,
                     palette: self.policy.palette(),
+                    translucent: self.policy.translucent(),
                     caption: self.policy.caption(),
                     shadows: self.policy.shadows(),
                     see_through: self
@@ -60,13 +62,20 @@ impl Parts<'_> {
             }
             None => (staging, false),
         };
-        let animations = &*self.animations;
+        let (windows, animations) = (self.windows, &*self.animations);
+        let translucent = self.policy.translucent();
         portrayed(
-            self.windows,
+            windows,
             self.surfaces,
             &drawn,
             self.policy.caption(),
-            |window| animations.rounding(window),
+            |window| {
+                let shape = windows.shape(window, translucent)?;
+                Some(WindowShape {
+                    contour: animations.contour(window).unwrap_or(shape.contour),
+                    ..shape
+                })
+            },
             &mut staging.portrayed,
         );
         self.animations.composed(output, running);

@@ -38,9 +38,7 @@ use std::fmt;
 use std::num::NonZeroUsize;
 use std::time::Instant;
 
-use rikka_compositor_desktop::{
-    Desktop, Placement, Target, Window, WindowId, WindowKind, Workspace,
-};
+use rikka_compositor_desktop::{Desktop, Placement, Target, WindowId, WindowKind, Workspace};
 use rikka_compositor_geometry::{Logical, Point, Rect, Size};
 use rikka_compositor_reactor::Token;
 use rikka_compositor_recency::Recency;
@@ -68,21 +66,13 @@ pub(crate) use stretch::{Anchor, gripped};
 pub(crate) use tiling::{Dimension, Resize};
 
 use crate::policy::{LayoutMode, WindowRules};
-use crate::render::WindowShape;
+use crate::render::{Contour, WindowShape};
 use caption_pointer::CaptionPointer;
 use focus_loans::FocusLoans;
 use tiling::{Kind, Tiling};
 
 fn fallback_area() -> Rect<i32, Logical> {
     Rect::from_size(Size::new(800, 600))
-}
-
-fn window_shape(record: &Window) -> Option<WindowShape> {
-    let rounded = match record.placement() {
-        Placement::Floating | Placement::Tiled => true,
-        Placement::Maximized | Placement::Fullscreen => false,
-    };
-    (!record.unmanaged()).then(|| WindowShape::at_rest(record.geometry(), rounded))
 }
 
 pub(crate) struct Windows {
@@ -263,8 +253,27 @@ impl Windows {
         (shown && self.is_tiled(window) && !self.enlargements(window).any()).then_some(window)
     }
 
-    pub(crate) fn shape(&self, window: WindowId) -> Option<WindowShape> {
-        window_shape(self.desktop.window(window)?)
+    pub(crate) fn shape(&self, window: WindowId, translucent: bool) -> Option<WindowShape> {
+        let record = self.desktop.window(window)?;
+        if record.unmanaged() {
+            return None;
+        }
+        let contour = match record.placement() {
+            Placement::Floating | Placement::Tiled => Contour::FREE,
+            Placement::Maximized if translucent && self.is_framed(window) => Contour::FRAMED,
+            Placement::Maximized | Placement::Fullscreen => Contour::FLUSH,
+        };
+        Some(WindowShape {
+            geometry: record.geometry(),
+            contour,
+        })
+    }
+
+    fn is_framed(&self, window: WindowId) -> bool {
+        self.output_of(window).is_some_and(|output| {
+            let (work, full) = (self.usable_area(output), self.full_area(output));
+            full.contains_rect(work.grown(1))
+        })
     }
 
     pub(crate) fn is_x11(&self, window: WindowId) -> bool {

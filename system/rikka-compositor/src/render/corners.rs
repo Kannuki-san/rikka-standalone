@@ -41,7 +41,7 @@ impl Corners {
                     Rect::new(0.0, 0.0, shape.width as f32, shape.height as f32),
                     CornerRadii::uniform(radius as f32),
                 );
-                let nodes = squares(shape).map(|square| {
+                let nodes = screen.corner_squares().map(|square| {
                     scene.insert(
                         Node::rect(square)
                             .fill(Color::BLACK)
@@ -60,12 +60,4 @@ impl Corners {
             scene.remove(node);
         }
     }
-}
-
-fn squares(shape: Shape) -> [Rect; 4] {
-    let reach = (shape.radius as f32 * RoundedRect::CORNER_REACH).ceil() as i32;
-    let side = reach.min(shape.width / 2).min(shape.height / 2);
-    let (right, bottom) = ((shape.width - side) as f32, (shape.height - side) as f32);
-    [(0.0, 0.0), (right, 0.0), (right, bottom), (0.0, bottom)]
-        .map(|(x, y)| Rect::new(x, y, side as f32, side as f32))
 }

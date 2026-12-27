@@ -12,25 +12,41 @@ const RADIUS: f32 = Corner::Window.radius();
 const EDGE_WIDTH: f32 = 1.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Contour {
+    pub(crate) rounding: f32,
+    pub(crate) relief: f32,
+}
+
+impl Contour {
+    pub(crate) const FREE: Contour = Contour {
+        rounding: 1.0,
+        relief: 1.0,
+    };
+
+    pub(crate) const FRAMED: Contour = Contour {
+        rounding: 1.0,
+        relief: 0.0,
+    };
+
+    pub(crate) const FLUSH: Contour = Contour {
+        rounding: 0.0,
+        relief: 0.0,
+    };
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct WindowShape {
     pub(crate) geometry: Rect<i32, Logical>,
-    pub(crate) rounding: f32,
+    pub(crate) contour: Contour,
 }
 
 impl WindowShape {
-    pub(crate) fn at_rest(geometry: Rect<i32, Logical>, rounded: bool) -> Self {
-        Self {
-            geometry,
-            rounding: if rounded { 1.0 } else { 0.0 },
-        }
-    }
-
-    fn rounding(self) -> f32 {
-        self.rounding.clamp(0.0, 1.0)
+    fn relief(self) -> f32 {
+        self.contour.relief.clamp(0.0, 1.0)
     }
 
     pub(crate) fn radius(self) -> f32 {
-        RADIUS * self.rounding()
+        RADIUS * self.contour.rounding.clamp(0.0, 1.0)
     }
 
     pub(crate) fn place(self, placement: &Placement, drawn_at: Point<i32, Logical>) -> Shaped {
@@ -66,11 +82,11 @@ impl Shaped {
     }
 
     pub(crate) fn cast(&self, shading: &Shading, focus: f32, alpha: f32) -> Option<Cast> {
-        shading.cast(self.area, self.zoom, focus, alpha * self.shape.rounding())
+        shading.cast(self.area, self.zoom, focus, alpha * self.shape.relief())
     }
 
     pub(crate) fn edge(&self, colour: Color, alpha: f32) -> Option<Edge> {
-        let shown = colour.scale_alpha(self.shape.rounding() * alpha);
+        let shown = colour.scale_alpha(self.shape.relief() * alpha);
         (shown.a > 0.0).then(|| Edge {
             shape: self.area,
             fill: Color::TRANSPARENT,

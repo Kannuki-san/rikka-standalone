@@ -12,6 +12,8 @@ pub const BORDER: f32 = 10.0;
 
 pub const CORNER: f32 = Corner::Window.radius();
 
+pub const OVERHANG: f32 = (CORNER * RoundedRect::CORNER_REACH).ceil();
+
 const HANG: f32 = 300.0;
 
 const SIDE_HANG: f32 = 360.0;

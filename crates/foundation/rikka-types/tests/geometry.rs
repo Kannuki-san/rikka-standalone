@@ -60,6 +60,26 @@ fn clip_squares_only_reached_corners() {
 }
 
 #[test]
+fn corner_squares_hold_each_whole_curve() {
+    let shape = RoundedRect::new(
+        Rect::new(10.0, 40.0, 300.0, 200.0),
+        CornerRadii::new(16.0, 0.0, 16.0, 10.0),
+    );
+    assert_eq!(
+        shape.corner_squares(),
+        [
+            Rect::new(10.0, 40.0, 26.0, 26.0),
+            Rect::new(310.0, 40.0, 0.0, 0.0),
+            Rect::new(284.0, 214.0, 26.0, 26.0),
+            Rect::new(10.0, 224.0, 16.0, 16.0),
+        ]
+    );
+
+    let tight = RoundedRect::new(Rect::new(0.0, 0.0, 40.0, 90.0), 16.0);
+    assert_eq!(tight.corner_squares()[0], Rect::new(0.0, 0.0, 20.0, 20.0));
+}
+
+#[test]
 fn inset_corners_stay_concentric() {
     let inset = RoundedRect::rect(Rect::new(11.0, 13.0, 50.0, 30.0));
     let clipped = inset.intersect(SHAPE).unwrap();

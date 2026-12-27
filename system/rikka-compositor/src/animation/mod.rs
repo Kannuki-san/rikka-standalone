@@ -1,11 +1,11 @@
 mod animations;
 mod closing;
+mod contours;
 mod exits;
 mod fades;
 mod flight;
 mod lock_transition;
 mod motion;
-mod rounding;
 mod scrim;
 mod settle;
 mod shadow;
