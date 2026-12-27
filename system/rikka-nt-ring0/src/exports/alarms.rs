@@ -158,6 +158,10 @@ impl Records {
 static CRASHES: Spin<Records> = Spin::new(Records::new());
 static DUMPS: Spin<Records> = Spin::new(Records::new());
 
+pub(crate) fn crash_callbacks() -> *const ListEntry {
+    CRASHES.lock().head()
+}
+
 fn checksum(parts: [u64; 3], component: *const u8) -> u64 {
     parts.into_iter().fold(component as u64, u64::wrapping_add)
 }

@@ -433,6 +433,10 @@ pub(crate) fn reconsider() {
             let own = (*current).priority();
             is_idle || highest > own || is_over && highest == own
         });
+        if !is_idle && !processor::is_among((*current).affinity) {
+            dispatcher.ready(current);
+            return swap(dispatcher);
+        }
         if !gives_way {
             if dispatcher.highest() == Some((*current).priority()) {
                 processor::alarm((*current).quantum_end);
@@ -715,22 +719,36 @@ pub(crate) unsafe fn cancel_timer(timer: *mut Timer) -> bool {
 }
 
 pub(crate) fn set_affinity(affinity: u64) -> u64 {
-    let thread = Thread::current();
+    let old = unsafe { set_affinity_of(Thread::current(), affinity) };
+    if old == thread::ANYWHERE { 0 } else { old }
+}
+
+pub(crate) unsafe fn set_affinity_of(thread: *mut Thread, affinity: u64) -> u64 {
     let before = level::raise(DISPATCH);
     let old = {
         let dispatcher = DISPATCHER.lock();
         unsafe {
             let old = (*thread).affinity;
             (*thread).affinity = affinity;
-            if affinity & 1 << processor::number() == 0 {
-                dispatcher.ready(thread);
-                swap(dispatcher);
+            match (*thread).state {
+                State::Ready => {
+                    dispatcher.leave_line(thread);
+                    dispatcher.ready(thread);
+                }
+                State::Running if ptr::eq(thread, Thread::current()) => {
+                    if !processor::is_among(affinity) {
+                        dispatcher.ready(thread);
+                        swap(dispatcher);
+                    }
+                }
+                State::Running => processor::ask_for_dispatch_on((*thread).processor),
+                State::Waiting | State::Terminated => {}
             }
             old
         }
     };
     unsafe { level::lower(before) };
-    if old == thread::ANYWHERE { 0 } else { old }
+    old
 }
 
 pub(crate) unsafe fn set_priority(thread: *mut Thread, priority: i8) -> i8 {

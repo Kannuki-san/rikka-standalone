@@ -11179,6 +11179,7 @@ dependencies = [
  "kvm-bindings",
  "kvm-ioctls",
  "rikka-nt-executive",
+ "rikka-nt-image",
  "rikka-nt-ring0-abi",
  "rustix 1.1.6",
  "thiserror 2.0.21",

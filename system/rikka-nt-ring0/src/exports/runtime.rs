@@ -12,7 +12,7 @@ use crate::status::{
     BUFFER_TOO_SMALL, INFO_LENGTH_MISMATCH, INSUFFICIENT_RESOURCES, INVALID_DEVICE_REQUEST,
     INVALID_HANDLE, INVALID_PARAMETER, NOT_FOUND, NOT_SUPPORTED, SUCCESS,
 };
-use crate::{exports, log, machine, memory, nls, time};
+use crate::{exports, image, log, machine, memory, nls, time};
 
 const TAG: Tag = Tag(u32::from_le_bytes(*b"Runt"));
 
@@ -25,6 +25,10 @@ pub(super) static BUG_CHECK_DATA: [AtomicU64; 5] = [const { AtomicU64::new(0) };
 pub(super) static IS_DEBUGGED: u8 = 0;
 pub(super) static IS_NOT_DEBUGGED: u8 = 1;
 
+pub(crate) fn crash_data() -> *const u8 {
+    BUG_CHECK_DATA.as_ptr().cast()
+}
+
 static BUILD: AtomicU16 = AtomicU16::new(0);
 
 pub(crate) fn set_build(build: u16) {
@@ -33,7 +37,7 @@ pub(crate) fn set_build(build: u16) {
     BUILD_NUMBER.store(IS_RELEASE | u32::from(build), Ordering::Relaxed);
 }
 
-fn build() -> u32 {
+pub(super) fn build() -> u32 {
     BUILD.load(Ordering::Relaxed).into()
 }
 
@@ -100,15 +104,7 @@ pub(super) unsafe extern "win64" fn has_version(major: u8, minor: u8) -> u8 {
 pub(super) unsafe extern "win64" fn find_routine(name: *const UnicodeString) -> *const () {
     let UnicodeString { len, letters, .. } = unsafe { name.read() };
     let wanted = unsafe { slice::from_raw_parts(letters, usize::from(len / 2)) };
-    let found = exports::TABLE.iter().find(|export| {
-        let name = unsafe { slice::from_raw_parts(export.name, export.name_len) };
-        name.len() == wanted.len()
-            && name
-                .iter()
-                .zip(wanted)
-                .all(|(&own, &other)| u16::from(own) == other)
-    });
-    found.map_or(ptr::null(), |export| export.address)
+    image::export(wanted).map_or(ptr::null(), |address| address as *const ())
 }
 
 pub(super) unsafe extern "win64" fn precise_time(to: *mut u64) {

@@ -26,6 +26,7 @@ path = "tests/main.rs"
 kvm-bindings.workspace = true
 kvm-ioctls.workspace = true
 rikka-nt-executive.workspace = true
+rikka-nt-image.workspace = true
 rikka-nt-ring0-abi.workspace = true
 rustix.workspace = true
 thiserror.workspace = true

@@ -12,9 +12,11 @@ mod memory;
 mod orders;
 mod paging;
 mod processor;
+mod program;
 
 pub use error::{Error, Result};
-pub use kernel::{KernelImage, Segment};
+pub use kernel::KernelImage;
 pub use machine::{Ending, Host, Machine, Processor, Size, Start};
 pub use memory::Memory;
 pub use orders::Refusal;
+pub use program::Segment;

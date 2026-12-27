@@ -503,18 +503,37 @@ fn reserve_stack(process: &Process, wish: User<u8>, len: u32) -> Reply {
     DONE
 }
 
-fn instrument(process: &Process, from: User<u8>, len: u32) -> Reply {
+fn instrumentation(from: User<u8>, len: u32) -> Result<u64, NtStatus> {
     const FOR_WIDE_CODE: u32 = 0;
+    const BARE_LEN: u32 = 8;
     const LEN: u32 = 0x10;
-    const CALLBACK_AT: usize = 8;
-    if len != LEN {
-        return Err(NtStatus::INFO_LENGTH_MISMATCH);
-    }
-    let [version, reserved] = from.cast::<[u32; 2]>().read()?;
-    let callback = from.byte_offset(CALLBACK_AT).cast::<u64>().read()?;
-    if version != FOR_WIDE_CODE || reserved != 0 {
+    let callback = match len {
+        BARE_LEN => from.cast::<u64>().read()?,
+        LEN => {
+            let [version, reserved] = from.cast::<[u32; 2]>().read()?;
+            if reserved != 0 {
+                return Err(NtStatus::INVALID_PARAMETER);
+            }
+            if version != FOR_WIDE_CODE {
+                return Err(NtStatus::REVISION_MISMATCH);
+            }
+            from.byte_offset(BARE_LEN as usize).cast::<u64>().read()?
+        }
+        _ => return Err(NtStatus::INFO_LENGTH_MISMATCH),
+    };
+    if !is_canonical(callback) {
         return Err(NtStatus::INVALID_PARAMETER);
     }
+    Ok(callback)
+}
+
+fn is_canonical(address: u64) -> bool {
+    const UNUSED_BITS: u32 = 16;
+    ((address << UNUSED_BITS) as i64 >> UNUSED_BITS) as u64 == address
+}
+
+fn instrument(process: &Process, from: User<u8>, len: u32) -> Reply {
+    let callback = instrumentation(from, len)?;
     if !process.is_current() || process.narrow.is_some() {
         return Err(NtStatus::NOT_SUPPORTED);
     }

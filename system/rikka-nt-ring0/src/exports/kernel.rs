@@ -259,6 +259,14 @@ pub(super) unsafe extern "win64" fn set_affinity(affinity: u64) -> u64 {
     dispatcher::set_affinity(affinity & processor::all_mask())
 }
 
+pub(super) unsafe extern "win64" fn set_affinity_of(thread: *mut Thread, affinity: u64) -> u64 {
+    let all = processor::all_mask();
+    match affinity & all {
+        0 => 0,
+        wanted => unsafe { dispatcher::set_affinity_of(thread, wanted) & all },
+    }
+}
+
 pub(super) unsafe extern "win64" fn revert_affinity() {
     dispatcher::set_affinity(thread::ANYWHERE);
 }

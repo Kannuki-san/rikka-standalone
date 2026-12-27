@@ -1,11 +1,11 @@
 use std::collections::HashMap;
 
 use rikka_nt_abi::NtStatus;
-use rikka_nt_image::{Directory, FlatImage};
+use rikka_nt_image::{Directory, FlatImage, Image};
 use rikka_nt_machine::Machine;
 
 use super::host::failed;
-use super::loader::{damaged, word};
+use super::loader::{damaged, exports, installed, is_variable, read, word};
 
 pub(super) const FILE: &str = "ntoskrnl.exe";
 
@@ -856,4 +856,27 @@ pub(super) fn offered(exports: &HashMap<String, u64>) -> HashMap<String, u64> {
         Some(((*name).to_owned(), *address))
     });
     offered.collect()
+}
+
+fn installed_functions() -> Result<HashMap<String, u64>, NtStatus> {
+    let bytes = read(&installed(FILE)?)?;
+    let image = Image::parse(&bytes).and_then(|file| file.flatten());
+    Ok(offered(&exports(&image.map_err(damaged)?, 0)?))
+}
+
+pub(super) fn lent() -> Vec<String> {
+    let found = installed_functions().unwrap_or_default();
+    found.into_keys().collect()
+}
+
+pub(super) fn lend(machine: &Machine, offered: &HashMap<String, u64>) -> Result<(), NtStatus> {
+    for (name, &address) in offered {
+        let loan = if is_variable(name) {
+            machine.read(address, size_of::<u64>()).map_err(failed)?
+        } else {
+            jump_to(address).to_vec()
+        };
+        machine.lend(name, &loan).map_err(failed)?;
+    }
+    Ok(())
 }

@@ -12,6 +12,8 @@ mod relocations;
 mod resources;
 mod stubs;
 mod version;
+mod wrapper;
+mod writer;
 
 pub use error::{Error, Result};
 pub use exports::{Export, Exports};
@@ -24,3 +26,4 @@ pub use resources::Resources;
 pub use stubs::{
     STUB_LEN, STUB_RETURN_AT, SystemCall, redirected_stub, redirected_stubs, restored_stubs,
 };
+pub use wrapper::{WrappedSection, Wrapper, WrapperBuilder};

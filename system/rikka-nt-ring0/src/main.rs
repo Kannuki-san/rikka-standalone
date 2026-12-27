@@ -9,6 +9,7 @@ mod attributes;
 mod broadcast;
 mod client;
 mod cpu;
+mod debugger;
 mod deferred;
 mod dispatcher;
 mod driver;
@@ -16,6 +17,7 @@ mod exception;
 mod exports;
 mod foreign;
 mod gate;
+mod image;
 mod io;
 mod keys;
 mod leaf;
@@ -41,6 +43,7 @@ mod thread;
 mod time;
 mod trace;
 mod traps;
+mod unloaded;
 mod user;
 
 use core::hint::spin_loop;
@@ -83,11 +86,10 @@ unsafe extern "C" fn _start(boot: &'static Boot, number: u32) -> ! {
         processor::note_count(boot.processor_count as u8);
         thread::begin_burial();
         exports::set_build(boot.build as u16);
+        debugger::begin();
         exports::begin_workers();
         orders::begin(boot);
-        let exports = exports::TABLE;
-        let table = [exports.as_ptr() as u64, exports.len() as u64, 0, 0, 0, 0];
-        machine::ask(Call::Ready, table);
+        machine::ask(Call::Ready, [0; 6]);
     }
     machine::rest()
 }

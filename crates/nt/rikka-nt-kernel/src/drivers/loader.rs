@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use rikka_nt_abi::NtStatus;
@@ -197,7 +197,7 @@ fn set_cookie(image: &mut FlatImage, base: u64) -> Result<(), NtStatus> {
         .map_err(damaged)
 }
 
-fn exports(image: &FlatImage, base: u64) -> Result<HashMap<String, u64>, NtStatus> {
+pub(super) fn exports(image: &FlatImage, base: u64) -> Result<HashMap<String, u64>, NtStatus> {
     let mut found = HashMap::new();
     if image.headers().directory(Directory::Export).is_none() {
         return Ok(found);
@@ -236,7 +236,7 @@ fn stamp_of(image: &FlatImage) -> Stamp {
     }
 }
 
-fn is_variable(name: &str) -> bool {
+pub(super) fn is_variable(name: &str) -> bool {
     const SUFFIXES: [&str; 3] = ["Type", "Address", "Table"];
     const NAMES: [&str; 15] = [
         "FsRtlLegalAnsiCharacterArray",
@@ -268,6 +268,26 @@ fn is_variable(name: &str) -> bool {
     NAMES.contains(&name)
         || name.starts_with("__")
         || has_suffix && !MISTAKEN.contains(&name) && !name.starts_with("Rtl")
+}
+
+pub(super) fn installed(name: &str) -> Result<PathBuf, NtStatus> {
+    let volume = &Session::current().volume;
+    ["drivers\\", ""]
+        .map(|folder| volume.resolve(&format!("Windows\\System32\\{folder}{name}")))
+        .into_iter()
+        .map(|path| volume.layers().actual(&path).into_owned())
+        .find(|path| path.is_file())
+        .ok_or_else(|| {
+            tracing::warn!(name, "library of a driver is missing");
+            NtStatus::OBJECT_NAME_NOT_FOUND
+        })
+}
+
+pub(super) fn read(path: &Path) -> Result<Vec<u8>, NtStatus> {
+    fs::read(path).map_err(|error| {
+        tracing::warn!("failed to read {}: {error}", path.display());
+        NtStatus::OBJECT_NAME_NOT_FOUND
+    })
 }
 
 fn path_in_windows(path: &Path) -> String {
@@ -327,20 +347,11 @@ impl Loader {
     }
 
     fn load_library(&self, name: &str) -> Result<Exports, NtStatus> {
-        let volume = &Session::current().volume;
-        let path = ["drivers\\", ""]
-            .map(|folder| volume.resolve(&format!("Windows\\System32\\{folder}{name}")))
-            .into_iter()
-            .map(|path| volume.layers().actual(&path).into_owned())
-            .find(|path| path.is_file())
-            .ok_or_else(|| {
-                tracing::warn!(name, "library of a driver is missing");
-                NtStatus::OBJECT_NAME_NOT_FOUND
-            })?;
+        let path = installed(name)?;
         if name == library::FILE {
             return self.load_kernel_library(name, &path);
         }
-        let (mut image, base) = self.lay_out(&Self::read(&path)?)?;
+        let (mut image, base) = self.lay_out(&read(&path)?)?;
         let exports = self.publish(name, exports(&image, base)?);
         let entry = exports.get(PREPARES_LIBRARY).copied().unwrap_or(0);
         let brought = self.finish(&mut image, base, &path, Role::Library)?;
@@ -405,7 +416,7 @@ impl Loader {
         let files = Process::current()
             .nls
             .files_of_letters(&Session::current().volume);
-        let files = files.map(|path| Self::read(&path));
+        let files = files.map(|path| read(&path));
         let mut told = Vec::new();
         let mut letters = Vec::new();
         for file in files {
@@ -429,7 +440,7 @@ impl Loader {
 
     fn load_kernel_library(&self, name: &str, path: &Path) -> Result<Exports, NtStatus> {
         self.place_letters()?;
-        let (mut image, base) = self.lay_out(&Self::read(path)?)?;
+        let (mut image, base) = self.lay_out(&read(path)?)?;
         let preferred = image.headers().preferred_base;
         library::prepare(&mut image, preferred).inspect_err(|_| self.release(base))?;
         self.place(&mut image, base, |image| {
@@ -453,7 +464,9 @@ impl Loader {
         if let Some(locks) = library::locks(&image) {
             self.order(OrderKind::PlaceLocks, base + u64::from(locks))?;
         }
-        Ok(self.publish(name, library::offered(&found)))
+        let offered = library::offered(&found);
+        library::lend(&self.machine, &offered)?;
+        Ok(self.publish(name, offered))
     }
 
     fn find(&self, import: &Import) -> Result<Option<u64>, NtStatus> {
@@ -488,13 +501,6 @@ impl Loader {
             .write(place, &registrar.to_le_bytes())
             .map_err(failed)?;
         Ok(Some(own))
-    }
-
-    fn read(path: &Path) -> Result<Vec<u8>, NtStatus> {
-        fs::read(path).map_err(|error| {
-            tracing::warn!("failed to read {}: {error}", path.display());
-            NtStatus::OBJECT_NAME_NOT_FOUND
-        })
     }
 
     fn lay_out(&self, bytes: &[u8]) -> Result<(FlatImage, u64), NtStatus> {
@@ -732,7 +738,7 @@ impl Loader {
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner);
             self.library(library::FILE)?;
-            let file = Self::read(&service.image)?;
+            let file = read(&service.image)?;
             if service.is_added {
                 signatures::check(&service.image, &file)?;
             }

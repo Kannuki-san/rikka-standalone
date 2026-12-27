@@ -263,6 +263,15 @@ pub(super) unsafe extern "win64" fn unmap_view(address: u64) -> u32 {
     done.err().unwrap_or(SUCCESS)
 }
 
+pub(crate) fn address_limits() -> [u64; 3] {
+    let limits = [
+        &raw const HIGHEST_USER_ADDRESS,
+        &raw const SYSTEM_RANGE_START,
+        &raw const USER_PROBE_ADDRESS,
+    ];
+    limits.map(|limit| limit as u64)
+}
+
 pub(super) static HIGHEST_USER_ADDRESS: u64 = user::HIGHEST_ADDRESS;
 pub(super) static USER_PROBE_ADDRESS: u64 = 0x7fff_ffff_0000;
 pub(super) static SYSTEM_RANGE_START: u64 = 0xffff_8000_0000_0000;

@@ -2,6 +2,7 @@
 //! can be tested outside of it.
 #![no_std]
 
+pub mod dump;
 mod format;
 mod letters;
 mod page_map;

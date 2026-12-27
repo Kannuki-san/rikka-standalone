@@ -4,6 +4,7 @@ use core::ptr::{self, NonNull};
 use core::sync::atomic::{AtomicBool, AtomicI32, AtomicPtr, Ordering};
 
 use rikka_nt_executive::Tag;
+use rikka_nt_executive::dump::ProcessShape;
 use rikka_nt_ring0_abi::{ProcessFacts, Service, ThreadFacts};
 
 use crate::dispatcher::{self, Header, kind};
@@ -143,6 +144,15 @@ unsafe fn thread_in(entry: *mut ListEntry) -> *mut Thread {
 }
 
 impl Process {
+    pub(crate) fn shape() -> ProcessShape {
+        ProcessShape {
+            len: size_of::<Self>() as u16,
+            peb_at: offset_of!(Self, peb) as u16,
+            parent_at: offset_of!(Self, parent) as u16,
+            tables_at: offset_of!(Self, tables) as u16,
+        }
+    }
+
     pub(crate) unsafe fn id(this: *const Self) -> u64 {
         unsafe { (*this).id }
     }
@@ -226,6 +236,10 @@ pub(crate) fn begin() {
         INITIAL.store(process, Ordering::Release);
         processor::adopt_idle_threads(process);
     }
+}
+
+pub(crate) fn all() -> *mut ListEntry {
+    KNOWN.lock().processes()
 }
 
 pub(crate) fn system() -> *mut Process {

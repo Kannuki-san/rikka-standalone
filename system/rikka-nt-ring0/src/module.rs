@@ -3,16 +3,21 @@ use core::mem::{offset_of, size_of};
 use core::ptr;
 use core::slice;
 
+use rikka_nt_executive::dump::{Dump, DumpedModule};
 use rikka_nt_executive::unwind::{Function, find_function};
-use rikka_nt_ring0_abi::Loading;
+use rikka_nt_ring0_abi::{KERNEL_BASE, KERNEL_PATH, Loading};
 
 use crate::driver::UnicodeString;
+use crate::image::{self, HEADERS_AT};
 use crate::level::Spin;
 use crate::list::ListEntry;
+use crate::unloaded;
 
 const MOST: usize = 256;
+const OWN: usize = MOST;
 const PATH_ROOM: usize = 260;
-const HEADERS_AT: u64 = 0x3c;
+const LOADED: u32 = 0x4000;
+const SIGNED: u32 = 0x20;
 const EXCEPTIONS_AT: u64 = 0xa0;
 const TIME_AT: u64 = 8;
 const CHECKSUM_AT: u64 = 0x58;
@@ -59,7 +64,7 @@ pub(crate) struct Module {
 
 struct Known([Option<Module>; MOST]);
 
-struct Entries(UnsafeCell<[Entry; MOST]>);
+struct Entries(UnsafeCell<[Entry; MOST + 1]>);
 
 unsafe impl Sync for Entries {}
 
@@ -75,17 +80,46 @@ pub(crate) static HEAD: Head = Head(UnsafeCell::new(ListEntry::NONE));
 
 static MODULES: Spin<Known> = Spin::new(Known([None; MOST]));
 
+const fn widened<const LEN: usize>(text: &str) -> [u16; LEN] {
+    let bytes = text.as_bytes();
+    let mut letters = [0; LEN];
+    let mut at = 0;
+    while at < LEN {
+        letters[at] = bytes[at] as u16;
+        at += 1;
+    }
+    letters
+}
+
+pub(crate) fn base_at(address: u64) -> u64 {
+    if address.wrapping_sub(KERNEL_BASE) < image::len() {
+        return KERNEL_BASE;
+    }
+    containing(address).map_or(0, |module| module.base)
+}
+
 pub(crate) fn begin() {
-    unsafe { ListEntry::begin(HEAD.0.get()) };
+    static PATH: [u16; KERNEL_PATH.len()] = widened(KERNEL_PATH);
+    let own = Loading {
+        base: KERNEL_BASE,
+        len: image::len(),
+        entry: image::start(),
+        path: [PATH.as_ptr() as u64, size_of_val(&PATH) as u64],
+        ..Loading::default()
+    };
+    unsafe {
+        ListEntry::begin(HEAD.0.get());
+        let entry = entry_at(OWN);
+        describe(entry, &Module::at(own.base, own.len), &own, LOADED);
+        ListEntry::insert_before(HEAD.0.get(), &raw mut (*entry).line);
+    }
 }
 
 fn entry_at(index: usize) -> *mut Entry {
     unsafe { ENTRIES.0.get().cast::<Entry>().add(index) }
 }
 
-unsafe fn describe(entry: *mut Entry, module: &Module, loading: &Loading) {
-    const LOADED: u32 = 0x4000;
-    const SIGNED: u32 = 0x20;
+unsafe fn describe(entry: *mut Entry, module: &Module, loading: &Loading, flags: u32) {
     unsafe {
         let half = |at: u64| ((module.base + at) as *const u32).read_unaligned();
         let headers = u64::from(half(HEADERS_AT));
@@ -96,7 +130,7 @@ unsafe fn describe(entry: *mut Entry, module: &Module, loading: &Loading) {
         (*entry).start = loading.entry;
         (*entry).len = loading.len as u32;
         (*entry).exact_len = loading.len as u32;
-        (*entry).flags = LOADED | SIGNED;
+        (*entry).flags = flags;
         (*entry).references = 1;
         (*entry).time = half(headers + TIME_AT);
         (*entry).checksum = half(headers + CHECKSUM_AT);
@@ -153,7 +187,7 @@ pub(crate) unsafe fn note(loading: &Loading) -> bool {
     modules.0[index] = Some(module);
     unsafe {
         let entry = entry_at(index);
-        describe(entry, &module, loading);
+        describe(entry, &module, loading, LOADED | SIGNED);
         ListEntry::insert_before(HEAD.0.get(), &raw mut (*entry).line);
     }
     true
@@ -164,9 +198,27 @@ pub(crate) fn forget(base: u64) {
     for (index, module) in modules.0.iter_mut().enumerate() {
         if module.is_some_and(|known| known.base == base) {
             *module = None;
-            unsafe { ListEntry::remove(&raw mut (*entry_at(index)).line) };
+            unsafe {
+                let entry = entry_at(index);
+                let end = (*entry).base + u64::from((*entry).len);
+                unloaded::remember(&(*entry).name, (*entry).base..end);
+                ListEntry::remove(&raw mut (*entry).line);
+            }
         }
     }
+}
+
+pub(crate) fn dump(to: &mut Dump<'_>) {
+    let _modules = MODULES.lock();
+    let lines = unsafe { ListEntry::iterate(HEAD.0.get()) };
+    to.add_modules(lines.map(|line| unsafe {
+        let entry = line.cast::<Entry>();
+        let UnicodeString { len, letters, .. } = (*entry).name;
+        DumpedModule {
+            entry: &*entry.cast(),
+            name: slice::from_raw_parts(letters, usize::from(len / 2)),
+        }
+    }));
 }
 
 pub(crate) fn entry(base: u64) -> u64 {

@@ -1,5 +1,6 @@
 use rikka_nt_image::{
-    Directory, FlatImage, Image, LibraryBuilder, LibraryExport, Machine, Resources,
+    Directory, FlatImage, Image, LibraryBuilder, LibraryExport, Machine, Protection, Resources,
+    Subsystem, WrappedSection, WrapperBuilder,
 };
 
 #[test]
@@ -73,4 +74,57 @@ fn exports_go_to_other_libraries() {
             );
         }
     }
+}
+
+#[test]
+fn a_wrapped_program_is_an_image() {
+    const BASE: u64 = 0xffff_f800_0000_0000;
+    let code = WrappedSection {
+        name: ".text",
+        address: 0x1000,
+        len: 0x1800,
+        protection: Protection {
+            read: true,
+            execute: true,
+            write: false,
+        },
+    };
+    let data = WrappedSection {
+        name: ".data",
+        address: 0x3000,
+        len: 0x1000,
+        protection: Protection {
+            read: true,
+            write: true,
+            execute: false,
+        },
+    };
+    let exports = [("Zulu", 0x1010), ("Alpha", 0x3008), ("Mike", 0x1020)];
+    let wrapper = WrapperBuilder::new("own-kernel", [1, 2, 3, 4], BASE, 0x1004)
+        .sections([code, data])
+        .exports(exports.map(|(name, at)| (name.to_owned(), at)))
+        .build();
+    let mut bytes = wrapper.headers;
+    assert_eq!(bytes.len(), WrapperBuilder::HEADERS_LEN as usize);
+    bytes.resize(0x4000, 0);
+    bytes.extend(&wrapper.tables);
+    let image = FlatImage::from_bytes(bytes).unwrap();
+    let headers = image.headers();
+    assert_eq!(headers.image_size as usize, image.bytes().len());
+    assert_eq!(
+        (headers.preferred_base, headers.entry_point),
+        (BASE, 0x1004)
+    );
+    assert_eq!(headers.subsystem, Subsystem::Native);
+    let sections: Vec<_> = headers.sections.iter().collect();
+    assert_eq!(sections.len(), 3);
+    assert_eq!(sections[0].protection, code.protection);
+    assert_eq!(sections[1].protection, data.protection);
+    assert!(!sections[2].protection.write && !sections[2].protection.execute);
+    for (name, at) in exports {
+        assert_eq!(image.exports().unwrap().find(name).unwrap(), Some(at));
+    }
+    assert_eq!(image.exports().unwrap().find("November").unwrap(), None);
+    let resources = Resources::of(image.bytes(), headers).unwrap();
+    assert!(resources.find(16, Some(1)).is_some());
 }

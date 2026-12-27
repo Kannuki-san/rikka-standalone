@@ -9,6 +9,15 @@ pub const PAGE_LEN: u64 = 0x1000;
 /// Where the kernel is in the address space.
 pub const KERNEL_BASE: u64 = 0xffff_f800_0000_0000;
 
+/// What the kernel calls itself.
+pub const KERNEL_NAME: &str = "rikka-nt-ring0";
+
+/// Where its file is, as Windows writes paths.
+pub const KERNEL_PATH: &str = "\\SystemRoot\\System32\\rikka-nt-ring0";
+
+/// The section of the kernel's file that is made of its [`Export`]s.
+pub const EXPORTS_SECTION: &str = "rikka_exports";
+
 /// Where all memory of the machine is in the address space, from its first
 /// byte on.
 pub const MEMORY_BASE: u64 = 0xffff_a000_0000_0000;
@@ -150,8 +159,7 @@ pub struct Mailbox {
 pub enum Call {
     /// Writes a text, given by its physical address and length, to the log.
     Print = 1,
-    /// Tells that the kernel is ready, and where its table of [`Export`]s is
-    /// and how many there are.
+    /// Tells that the kernel is ready.
     Ready = 2,
     /// Ends the machine because of an error, given by the code of the stop and
     /// its four parameters.

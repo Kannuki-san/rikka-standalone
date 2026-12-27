@@ -1,3 +1,4 @@
+mod dump;
 mod format;
 mod letters;
 mod page_map;

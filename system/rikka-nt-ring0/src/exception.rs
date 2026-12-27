@@ -595,7 +595,7 @@ pub(crate) unsafe extern "win64" fn unwind_one(
 }
 
 pub(crate) unsafe extern "win64" fn image_at(address: u64, base: *mut u64) -> u64 {
-    let found = module::containing(address).map_or(0, |module| module.base);
+    let found = module::base_at(address);
     unsafe { base.write(found) };
     found
 }

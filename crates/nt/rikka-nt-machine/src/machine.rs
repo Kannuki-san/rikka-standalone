@@ -1,12 +1,12 @@
 use std::collections::HashMap;
 use std::fmt;
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 use kvm_bindings::{KVM_MAX_CPUID_ENTRIES, KVM_MEM_READONLY, kvm_msi, kvm_userspace_memory_region};
 use kvm_ioctls::{Kvm, VcpuExit, VcpuFd, VmFd};
 use rikka_nt_ring0_abi::{
-    Boot, CALL_PORT, Call, EXPORT_LEN, Flat, KERNEL_BASE, MEMORY_BASE, Mailbox, ORDER_COUNT,
-    ORDER_VECTOR, Order, OrderKind, PAGE_LEN, PageRights, SHARED_PAGE, SYSTEM_CALL_WAITS, Service,
+    Boot, CALL_PORT, Call, Flat, KERNEL_BASE, MEMORY_BASE, Mailbox, ORDER_COUNT, ORDER_VECTOR,
+    Order, OrderKind, PAGE_LEN, PageRights, SHARED_PAGE, SYSTEM_CALL_WAITS, Service,
 };
 
 use crate::attached::Attached;
@@ -103,7 +103,8 @@ pub struct Machine {
     orders: Orders,
     exchange: Exchange,
     attached: Attached,
-    exports: OnceLock<HashMap<String, u64>>,
+    exports: HashMap<String, u64>,
+    loans: HashMap<String, u64>,
     kernel_len: u64,
 }
 
@@ -156,13 +157,19 @@ fn lay_out(memory: &mut Memory, image: &KernelImage) -> Result<Tables> {
 
 impl Machine {
     /// Makes a machine that is about to start the kernel of a file on all its
-    /// processors.
+    /// processors. Drivers also find in it what is lent to it under these names,
+    /// which [`Machine::lend`] provides.
     ///
     /// # Errors
     ///
     /// Fails without access to KVM, and when the file is no kernel.
-    pub fn new(kernel: &[u8], size: Size, start: Start) -> Result<(Arc<Self>, Vec<Processor>)> {
-        let image = KernelImage::load(kernel, KERNEL_BASE)?;
+    pub fn new(
+        kernel: &[u8],
+        lent: &[String],
+        size: Size,
+        start: Start,
+    ) -> Result<(Arc<Self>, Vec<Processor>)> {
+        let image = KernelImage::load(kernel, KERNEL_BASE, lent)?;
         let count = size.processors.clamp(1, MOST_PROCESSORS);
         let kvm = Kvm::new().map_err(failed_to("open KVM"))?;
         let vm = kvm.create_vm().map_err(failed_to("make a machine"))?;
@@ -239,7 +246,8 @@ impl Machine {
             orders: Orders::new(orders),
             exchange,
             attached: Attached::new(),
-            exports: OnceLock::new(),
+            exports: image.exports,
+            loans: image.loans,
             kernel_len: image.bytes.len() as u64,
         });
         let processors = (0..count)
@@ -361,7 +369,21 @@ impl Machine {
     /// The address of what the kernel has for drivers under a name.
     #[must_use]
     pub fn export(&self, name: &str) -> Option<u64> {
-        self.exports.get()?.get(name).copied()
+        self.exports.get(name).copied()
+    }
+
+    /// Provides what is lent to the kernel under a name: code that jumps to it,
+    /// or its value.
+    ///
+    /// # Errors
+    ///
+    /// Fails when it is longer than the room for it.
+    pub fn lend(&self, name: &str, bytes: &[u8]) -> Result<()> {
+        if bytes.len() > KernelImage::LOAN_LEN {
+            return Err(Error::Kernel("loan too long"));
+        }
+        let place = self.loans.get(name);
+        place.map_or(Ok(()), |&place| self.write(place, bytes))
     }
 
     /// Has the kernel do something and waits until it is done.
@@ -414,21 +436,6 @@ impl Machine {
         self.exchange.give_back(address);
     }
 
-    fn learn_exports(&self, table: u64, count: u64) -> Result<()> {
-        let table = self.read(table, count as usize * EXPORT_LEN)?;
-        let mut exports = HashMap::new();
-        for entry in table.as_chunks::<EXPORT_LEN>().0 {
-            let word = |index: usize| {
-                let bytes = entry[index * 8..].first_chunk();
-                bytes.map_or(0, |bytes| u64::from_le_bytes(*bytes))
-            };
-            let name = self.read(word(0), word(1) as usize)?;
-            exports.insert(String::from_utf8_lossy(&name).into_owned(), word(2));
-        }
-        let _ = self.exports.set(exports);
-        Ok(())
-    }
-
     fn answer(&self, processor: u8, host: &dyn Host) -> Result<Option<Ending>> {
         let at = self.mailboxes + u64::from(processor) * size_of::<Mailbox>() as u64;
         let word = |index: u64| self.memory.read_word(at + index * 8);
@@ -441,10 +448,7 @@ impl Machine {
                 tracing::info!(target: "rikka_nt::ring0", "{}", String::from_utf8_lossy(&text));
                 Ok(None)
             }
-            Some(Call::Ready) => {
-                self.learn_exports(first, second)?;
-                Ok(Some(Ending::Ready))
-            }
+            Some(Call::Ready) => Ok(Some(Ending::Ready)),
             Some(Call::Answered) => {
                 let number = first as usize % ORDER_COUNT;
                 let was_posted = self.orders.note_done(number, self.place_of_order(number)?);

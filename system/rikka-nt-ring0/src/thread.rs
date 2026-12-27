@@ -5,6 +5,7 @@ use core::ptr::{self, NonNull};
 use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use rikka_nt_executive::Tag;
+use rikka_nt_executive::dump::{ThreadShape, ThreadStackShape};
 use rikka_nt_ring0_abi::{PAGE_LEN, ThreadFacts};
 
 use crate::dispatcher::{self, Header, Semaphore, Timer, WaitBlock, kind};
@@ -161,6 +162,24 @@ const _: () = {
 static NEXT_ID: AtomicU64 = AtomicU64::new(FIRST_ID);
 
 impl Thread {
+    pub(crate) fn shape() -> (ThreadShape, ThreadStackShape) {
+        let shape = ThreadShape {
+            processor_at: offset_of!(Self, processor) as u16,
+            teb_at: offset_of!(Self, teb) as u16,
+            kernel_stack_at: offset_of!(Self, saved_stack) as u16,
+            initial_stack_at: offset_of!(Self, initial_stack) as u16,
+            apc_process_at: (offset_of!(Self, apc_state) + offset_of!(ApcState, process)) as u16,
+            state_at: offset_of!(Self, state) as u16,
+            ..ThreadShape::default()
+        };
+        let stack = ThreadStackShape {
+            limit_at: offset_of!(Self, stack_limit) as u32,
+            base_at: offset_of!(Self, stack_base) as u32,
+            ..ThreadStackShape::default()
+        };
+        (shape, stack)
+    }
+
     pub(crate) unsafe fn stack(this: *mut Self) -> (u64, u64) {
         unsafe { ((*this).stack_limit, (*this).stack_base) }
     }

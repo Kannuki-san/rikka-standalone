@@ -13,7 +13,7 @@ use rikka_sync::WorkQueue;
 
 use super::loader::Loader;
 use super::system_calls::{self, Answer};
-use super::{Module, State, current, device, objects, pages, plug, supply, traces};
+use super::{Module, State, current, device, library, objects, pages, plug, supply, traces};
 use crate::process::Process;
 use crate::session::Session;
 use crate::shared_data::{interrupt_time, set_seed_version, system_time};
@@ -210,7 +210,7 @@ fn start() -> Option<Receiver<Result<Ending>>> {
         memory: MEMORY_LEN,
         processors: Topology::current().processor_count() as u8,
     };
-    let (machine, processors) = Machine::new(&kernel, size, start)
+    let (machine, processors) = Machine::new(&kernel, &library::lent(), size, start)
         .inspect_err(|error| tracing::error!("failed to start machine of drivers: {error}"))
         .ok()?;
     let _ = MACHINE.set(machine.clone());

@@ -18,7 +18,7 @@ use std::sync::atomic::AtomicU64;
 
 use rikka_nt_abi::NtStatus;
 use rikka_nt_abi::memory::PAGE_SIZE;
-use rikka_nt_ring0_abi::KERNEL_BASE;
+use rikka_nt_ring0_abi::{KERNEL_BASE, KERNEL_PATH};
 use rikka_nt_shared::{Condvar, Mutex, Private};
 
 use self::device::Names;
@@ -29,7 +29,6 @@ use crate::process::Process;
 use crate::session::{Session, run_in_session};
 
 const SYSTEM_SESSION: u32 = 0;
-const KERNEL_PATH: &str = "\\SystemRoot\\System32\\rikka-nt-ring0";
 
 #[derive(Debug, Default)]
 enum State {

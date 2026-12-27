@@ -44,7 +44,7 @@ impl ListEntry {
         unsafe { ptr::eq((*head).next, head) }
     }
 
-    pub(crate) unsafe fn iterate(head: *mut Self) -> impl Iterator<Item = *mut Self> {
+    pub(crate) unsafe fn iterate(head: *mut Self) -> impl Iterator<Item = *mut Self> + Clone {
         let mut at = unsafe { (*head).next };
         core::iter::from_fn(move || {
             let found = (!ptr::eq(at, head)).then_some(at)?;

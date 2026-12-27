@@ -3,6 +3,7 @@ use core::mem::{offset_of, size_of};
 use core::ptr;
 use core::sync::atomic::{AtomicBool, AtomicPtr, AtomicU8, AtomicU32, AtomicU64, Ordering};
 
+use rikka_nt_executive::dump::{ControlBlockShape, ControlRegionShape};
 use rikka_nt_ring0_abi::{NUMBERED_LOCK_STEP, NUMBERED_LOCKS, PAGE_LEN};
 
 use crate::cpu::{Uninterrupted, model_register, write_register};
@@ -88,6 +89,33 @@ const MOST: usize = 64;
 
 static ONLINE: AtomicU32 = AtomicU32::new(0);
 static PROCESSORS: [AtomicPtr<Processor>; MOST] = [const { AtomicPtr::new(ptr::null_mut()) }; MOST];
+static BLOCKS: [AtomicPtr<ControlBlock>; MOST] = [const { AtomicPtr::new(ptr::null_mut()) }; MOST];
+
+pub(crate) const IDLE_THREAD_AT: usize = offset_of!(ControlBlock, idle);
+
+pub(crate) fn blocks() -> *const u8 {
+    BLOCKS.as_ptr().cast()
+}
+
+pub(crate) fn shape() -> (ControlRegionShape, ControlBlockShape) {
+    let region = ControlRegionShape {
+        len: (CONTROL_LEN + CONTROL_BLOCK_LEN) as u16,
+        this_at: offset_of!(ControlRegion, this) as u16,
+        block_pointer_at: offset_of!(ControlRegion, block) as u16,
+        block_at: offset_of!(Processor, block) as u16,
+    };
+    let block = ControlBlockShape {
+        len: CONTROL_BLOCK_LEN as u16,
+        current_thread_at: offset_of!(ControlBlock, current) as u16,
+        number_at: offset_of!(ControlBlock, number) as u16,
+        ..ControlBlockShape::default()
+    };
+    (region, block)
+}
+
+pub(crate) fn own_block() -> &'static [u8; CONTROL_BLOCK_LEN] {
+    unsafe { &*(&raw const (*this()).block).cast() }
+}
 
 pub(crate) fn online() -> u32 {
     ONLINE.load(Ordering::Acquire)
@@ -95,6 +123,10 @@ pub(crate) fn online() -> u32 {
 
 pub(crate) fn all_mask() -> u64 {
     u64::MAX >> (u64::BITS - online())
+}
+
+pub(crate) fn is_among(affinity: u64) -> bool {
+    affinity & 1 << number() != 0
 }
 
 pub(crate) fn number() -> u32 {
@@ -134,6 +166,7 @@ pub(crate) fn begin(number: u32) {
         write_register(model_register::GS_BASE, this as u64);
         let idle = begin_idle();
         ((*this).block.idle, (*this).block.current) = (idle, idle);
+        BLOCKS[number as usize].store(region.block, Ordering::Release);
         PROCESSORS[number as usize].store(this, Ordering::Release);
     }
 }

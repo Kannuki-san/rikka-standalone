@@ -5,6 +5,7 @@ mod completions;
 mod debug;
 mod demands;
 mod devices;
+mod dump;
 mod executive;
 mod expressions;
 mod filesystem;
@@ -42,27 +43,33 @@ use rikka_nt_ring0_abi::Export;
 
 use crate::{driver, exception, leaf, nls};
 
-pub(crate) use alarms::{on_unmaskable, tell_of_crash};
+pub(crate) use alarms::{crash_callbacks, on_unmaskable, tell_of_crash};
 pub(crate) use devices::forget_timer;
 pub(crate) use executive::begin_workers;
 pub(crate) use framework::{forget_callback, free_extensions};
+pub(crate) use memory::address_limits;
 pub(crate) use notices::{tell, tell_wanted};
-pub(crate) use runtime::set_build;
+pub(crate) use runtime::{crash_data, set_build};
 pub(crate) use security::Descriptor;
 pub(crate) use system::{SystemCallNumber, finish as finish_system_call, invoke, zw};
 pub(crate) use tokens::may_open;
 
 macro_rules! exports {
     ($($name:literal => $item:expr,)*) => {
-        &[$(Export {
+        const LIST: &[Export] = &[$(Export {
             name: $name.as_ptr(),
             name_len: $name.len(),
             address: $item as *const (),
-        },)*]
+        },)*];
+
+        #[used]
+        #[unsafe(no_mangle)]
+        #[unsafe(link_section = "rikka_exports")]
+        static RIKKA_EXPORTS: [Export; LIST.len()] = *LIST.first_chunk().unwrap();
     };
 }
 
-pub(crate) static TABLE: &[Export] = exports! {
+exports! {
     "CmCallbackGetKeyObjectID" => notices::key_name_as_is,
     "CmCallbackGetKeyObjectIDEx" => notices::key_name,
     "CmCallbackReleaseKeyObjectIDEx" => notices::keep_name,
@@ -499,7 +506,7 @@ pub(crate) static TABLE: &[Export] = exports! {
     "KeBugCheck" => executive::bug_check_plainly,
     "KeBugCheckEx" => executive::bug_check,
     "KeCancelTimer" => kernel::cancel_timer,
-    "KeCapturePersistentThreadState" => runtime::nothing,
+    "KeCapturePersistentThreadState" => dump::capture_state,
     "KeCheckProcessorAffinityEx" => affinity::has,
     "KeCheckProcessorGroupAffinity" => affinity::group_has,
     "KeClearEvent" => kernel::clear_event,
@@ -622,6 +629,7 @@ pub(crate) static TABLE: &[Export] = exports! {
     "KeSaveExtendedProcessorState" => runtime::succeed,
     "KeSaveFloatingPointState" => runtime::succeed,
     "KeSetActualBasePriorityThread" => processors::set_priority_as_is,
+    "KeSetAffinityThread" => kernel::set_affinity_of,
     "KeSetBasePriorityThread" => processors::set_priority_as_is,
     "KeSetCoalescableTimer" => framework::set_coalescable_timer,
     "KeSetEvent" => kernel::set_event,
@@ -1439,4 +1447,4 @@ pub(crate) static TABLE: &[Export] = exports! {
     "wcsncmp" => text::compare_some::<u16>,
     "wcsnlen" => text::len_within::<u16>,
     "wcsrchr" => text::find_last_letter::<u16>,
-};
+}
