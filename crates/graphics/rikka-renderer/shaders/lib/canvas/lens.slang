@@ -88,7 +88,7 @@ Border around(float2 p, float2 centre, float2 half_size, float4 radii, float lim
 Border cove(float2 p, float from, float to, float seam, float4 rounded) {
     float2 half_size = float2(max((to - from) * 0.5, 0.0), LENS_FAR);
     float2 centre = float2((from + to) * 0.5, seam + LENS_FAR);
-    return around(p, centre, half_size, rounded, min(pc.cove_radius, half_size.x));
+    return around(p, centre, half_size, rounded, half_size.x);
 }
 
 Border lens_lone(float2 p, float4 radii, float roundest) {
@@ -144,7 +144,8 @@ Border lens_joint(float2 p, float roundest) {
 
 Border lens_border(float2 p, float roundest) {
     if (lens_is(FORM_RING)) {
-        return around(p, float2(0.0), pc.host.zw * 0.5, pc.radii, pc.radii.x);
+        float2 half_size = pc.host.zw * 0.5;
+        return around(p, float2(0.0), half_size, pc.radii, min(half_size.x, half_size.y));
     }
     if (lens_is(FORM_JOINED)) {
         return lens_joint(p, roundest);

@@ -96,22 +96,8 @@ impl Framed {
 
     #[must_use]
     pub fn fillets(&self) -> [(Rect, RoundedRect); 4] {
-        let (opening, radius) = (self.opening, self.radius);
-        let (left, top) = (opening.min_x(), opening.min_y());
-        let (right, bottom) = (opening.max_x(), opening.max_y());
-        [
-            (left, top, 1.0, 1.0),
-            (right, top, -1.0, 1.0),
-            (right, bottom, -1.0, -1.0),
-            (left, bottom, 1.0, -1.0),
-        ]
-        .map(|(x, y, across, down)| {
-            let centre = Point::new(x + across * radius, y + down * radius);
-            (
-                Rect::new(x.min(centre.x), y.min(centre.y), radius, radius),
-                RoundedRect::circle(centre, radius),
-            )
-        })
+        let hollow = RoundedRect::new(self.opening, self.radius);
+        hollow.corner_squares().map(|square| (square, hollow))
     }
 
     pub(crate) fn opening(&self) -> Rect {

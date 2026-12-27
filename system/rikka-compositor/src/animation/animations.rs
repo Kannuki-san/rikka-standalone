@@ -10,14 +10,14 @@ use rikka_theme::Shadows;
 use slotmap::SecondaryMap;
 
 use super::closing::Closing;
+use super::contours::{Contours, ShownContour};
 use super::fades::{Fade, Fades};
 use super::lock_transition::LockTransition;
 use super::motion::WindowMotion;
-use super::rounding::{Rounding, Roundings};
 use super::scrim::{Fader, Scrim};
 use super::shadow::ShadowPresence;
 use super::slide::{Slide, SlidePosition};
-use crate::render::{Leaving, Shading, Visual};
+use crate::render::{Contour, Leaving, Shading, Visual};
 
 const OUTLINE_FADE: Curve = Curve::Tween {
     easing: Easing::Standard,
@@ -46,7 +46,7 @@ pub(crate) struct Animations {
     slides: Vec<Slide>,
     outlines: Fades<WindowId>,
     preselections: Fades<(WindowId, Direction)>,
-    roundings: Roundings,
+    contours: Contours,
     scrims: Fades<LayerId>,
     caption_buttons: Fades<(WindowId, Button)>,
     focus: Fades<WindowId>,
@@ -65,7 +65,7 @@ impl Default for Animations {
             closing: Vec::new(),
             outlines: Fades::new(OUTLINE_FADE),
             preselections: Fades::new(OUTLINE_FADE),
-            roundings: Roundings::default(),
+            contours: Contours::default(),
             scrims: Fades::new(SCRIM_FADE),
             caption_buttons: Fades::new(tokens::HOVER),
             focus: Fades::new(tokens::COLOR),
@@ -109,7 +109,7 @@ impl Animations {
             return;
         }
         self.motions.clear();
-        self.roundings = Roundings::default();
+        self.contours = Contours::default();
         let closing = std::mem::take(&mut self.closing);
         let slides = std::mem::take(&mut self.slides);
         self.done.extend(closing.into_iter().map(closed));
@@ -162,7 +162,7 @@ impl Animations {
         self.outlines.forget(window);
         self.preselections.retain(|(marked, _)| marked != window);
         self.focus.forget(window);
-        self.roundings.forget(window);
+        self.contours.forget(window);
     }
 
     fn start(&mut self, window: WindowId, begin: impl FnOnce(&mut WindowMotion, Instant)) {
@@ -226,7 +226,7 @@ impl Animations {
         self.caption_buttons.advance(now);
         self.focus.advance(now);
         self.shadows.advance(now);
-        self.roundings.advance(now);
+        self.contours.advance(now);
         self.scrims.advance(now);
         let (finished, closing): (Vec<Closing>, Vec<Closing>) = std::mem::take(&mut self.closing)
             .into_iter()
@@ -292,12 +292,12 @@ impl Animations {
         self.preselections.fades()
     }
 
-    pub(crate) fn round(&mut self, window: WindowId, target: f32) -> Rounding {
-        self.roundings.follow(window, target, self.enabled)
+    pub(crate) fn follow_contour(&mut self, window: WindowId, target: Contour) -> ShownContour {
+        self.contours.follow(window, target, self.enabled)
     }
 
-    pub(crate) fn rounding(&self, window: WindowId) -> Option<f32> {
-        self.roundings.current(window)
+    pub(crate) fn contour(&self, window: WindowId) -> Option<Contour> {
+        self.contours.current(window)
     }
 
     pub(crate) fn scrims(&mut self, scrims: &[Scrim]) -> impl Iterator<Item = Fade<LayerId>> + '_ {

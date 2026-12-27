@@ -24,6 +24,7 @@ pub(crate) struct StageContext<'a> {
     pub(crate) snap: &'a mut Snapping,
     pub(crate) windows: &'a Windows,
     pub(crate) palette: Palette,
+    pub(crate) translucent: bool,
     pub(crate) caption: CaptionLook,
     pub(crate) shadows: Option<Shadows>,
     pub(crate) see_through: Option<WindowId>,
@@ -153,15 +154,15 @@ impl StageContext<'_> {
             else {
                 continue;
             };
-            let Some(shape) = self.windows.shape(window) else {
+            let Some(shape) = self.windows.shape(window, self.translucent) else {
                 continue;
             };
-            let rounding = self.animations.round(window, shape.rounding);
-            running |= !rounding.settled;
+            let shown = self.animations.follow_contour(window, shape.contour);
+            running |= !shown.settled;
             staging.shapes.insert(
                 window,
                 WindowShape {
-                    rounding: rounding.value,
+                    contour: shown.contour,
                     ..shape
                 },
             );

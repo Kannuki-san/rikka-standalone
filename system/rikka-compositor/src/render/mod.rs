@@ -54,4 +54,4 @@ pub(crate) use throttle::{HIDDEN_FRAME_INTERVAL, Throttle};
 pub(crate) use timeline::TimelineWatch;
 pub(crate) use tree::placed_shape;
 pub(crate) use view::View;
-pub(crate) use window_shape::WindowShape;
+pub(crate) use window_shape::{Contour, WindowShape};

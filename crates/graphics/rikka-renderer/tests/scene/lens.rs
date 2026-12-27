@@ -178,6 +178,35 @@ fn framing_glass_lights_only_its_opening() {
     }
 }
 
+#[test]
+fn framing_corners_meet_a_rounded_rect_in_the_opening() {
+    const LEAST_COVERED: u8 = 185;
+    let [top, right, bottom, left] = bands();
+    let framed = Framed::new([top, right, bottom, left], RADIUS).expect("bands close");
+    let opening = Rect::new(
+        left.max_x(),
+        top.max_y(),
+        right.min_x() - left.max_x(),
+        bottom.min_y() - top.max_y(),
+    );
+    let mut scene = Scene::new();
+    scene.set_background(Color::BLACK);
+    scene.insert(Node::rounded_rect(opening, RADIUS).fill(Color::WHITE));
+    for (square, hollow) in framed.fillets() {
+        scene.insert(Node::rect(square).fill(Color::WHITE).cut_out(hollow));
+    }
+    let pixels = drawn(&mut renderer(), &mut scene);
+    for y in opening.min_y() as usize..opening.max_y() as usize {
+        for x in opening.min_x() as usize..opening.max_x() as usize {
+            let seen = at(&pixels, x, y)[0];
+            assert!(
+                seen >= LEAST_COVERED,
+                "the ground shows at ({x}, {y}): {seen}"
+            );
+        }
+    }
+}
+
 fn bands() -> [Rect; 4] {
     const SIDE: f32 = 10.0;
     let (width, height) = (WIDTH as f32, HEIGHT as f32);
@@ -225,6 +254,37 @@ fn framing_glass_bends_on_past_its_seams() {
             "glass is cut at the seam at {x}: {above} above, {below} below"
         );
     }
+}
+
+#[test]
+fn framing_glass_follows_all_it_bends_into_view() {
+    let whole = Rect::new(0.0, 0.0, WIDTH as f32, HEIGHT as f32);
+    let bands = bands();
+    let framed = Framed::new(bands, RADIUS).expect("bands close around an opening");
+    let desktop = |ground: Color| {
+        let mut scene = Scene::new();
+        let ground = scene.insert(Node::rect(whole).fill(ground));
+        for band in bands {
+            scene.insert(glass(RoundedRect::rect(band)).body(framed));
+        }
+        for (square, hollow) in framed.fillets() {
+            scene.insert(
+                glass(RoundedRect::rect(square))
+                    .body(framed)
+                    .cut_out(hollow),
+            );
+        }
+        (scene, ground)
+    };
+    let mut renderer = renderer();
+    let mut target = renderer.create_target(WIDTH as u32, HEIGHT as u32).unwrap();
+    let (mut kept, ground) = desktop(Color::BLACK);
+    renderer.draw(&mut kept, &mut target).unwrap();
+    kept.edit(ground).fill(Color::WHITE);
+    renderer.draw(&mut kept, &mut target).unwrap();
+    let got = renderer.read_pixels(&mut target).unwrap();
+    let want = drawn(&mut renderer, &mut desktop(Color::WHITE).0);
+    assert_same("ground turned white", whole, &got, &want);
 }
 
 struct Desk {

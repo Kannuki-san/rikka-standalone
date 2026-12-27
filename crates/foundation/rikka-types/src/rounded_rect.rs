@@ -111,12 +111,11 @@ impl RoundedRect {
 
     pub fn cores(&self) -> [Rect; 2] {
         let rect = self.rect;
-        let limit = rect.size.min_side() * 0.5;
         let [tl, tr, br, bl] = self
             .radii
             .clamp_for_size(rect.size)
             .to_array()
-            .map(|radius| (radius * Self::CORNER_REACH).min(limit));
+            .map(|radius| self.curve_of(radius));
         let (top, bottom, left, right) = (tl.max(tr), br.max(bl), tl.max(bl), tr.max(br));
         [
             Rect::new(
@@ -134,9 +133,21 @@ impl RoundedRect {
         ]
     }
 
-    fn reach_of(&self, radius: f32) -> f32 {
+    pub fn corner_squares(&self) -> [Rect; 4] {
         let limit = self.rect.size.min_side() * 0.5;
-        (radius * Self::CORNER_REACH).min(limit) + EDGE
+        let radii = self.radii.clamp_for_size(self.rect.size).to_array();
+        std::array::from_fn(|corner| {
+            self.corner_square(corner, self.curve_of(radii[corner]).ceil().min(limit))
+        })
+    }
+
+    fn curve_of(&self, radius: f32) -> f32 {
+        let limit = self.rect.size.min_side() * 0.5;
+        (radius * Self::CORNER_REACH).min(limit)
+    }
+
+    fn reach_of(&self, radius: f32) -> f32 {
+        self.curve_of(radius) + EDGE
     }
 
     fn corner_square(&self, corner: usize, side: f32) -> Rect {

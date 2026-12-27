@@ -65,6 +65,10 @@ impl Refraction {
             .inward(self.shape.rect, softened + self.bevel.displacement)
     }
 
+    pub(crate) fn tapped(&self) -> Rect {
+        self.body.inward(self.shape.rect, self.bevel.displacement)
+    }
+
     pub(crate) fn rim(&self) -> Option<Rim> {
         let LensBevel {
             width,

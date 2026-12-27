@@ -74,6 +74,10 @@ impl Policy {
         self.palette
     }
 
+    pub(crate) fn translucent(&self) -> bool {
+        self.palette.background.a < 1.0
+    }
+
     pub(crate) fn caption(&self) -> CaptionLook {
         self.caption
     }

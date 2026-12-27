@@ -1,6 +1,6 @@
 use rikka_types::{CornerRadii, Rect, RoundedRect};
 use rikka_ui::{DurationToken, PaintCtx, Quad, Transition, motion, offset, theme};
-use shell_kit::taskbar::{BORDER, CORNER, Edge};
+use shell_kit::taskbar::{BORDER, CORNER, Edge, OVERHANG};
 
 pub(crate) const EXIT_DURATION: DurationToken = DurationToken::Short4;
 
@@ -24,9 +24,9 @@ pub(crate) fn paint(ctx: &mut PaintCtx<'_>, edge: Edge, depth: f32, corners: Cor
         return;
     }
     let inner = (length - BORDER * 2.0).max(0.0);
-    let hang = edge.place(bounds, Rect::new(BORDER, depth, inner, CORNER));
+    let hang = edge.place(bounds, Rect::new(BORDER, depth, inner, OVERHANG));
     let desktop = RoundedRect::new(
-        edge.place(bounds, Rect::new(BORDER, depth, inner, CORNER * 2.0)),
+        edge.place(bounds, Rect::new(BORDER, depth, inner, OVERHANG * 2.0)),
         edge.radii(CornerRadii::new(CORNER, CORNER, 0.0, 0.0)),
     );
     ctx.draw_quad(Quad::new(hang).fill(fill).cut_out(desktop));

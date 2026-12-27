@@ -9,8 +9,8 @@ use crate::fx::refraction::Rim;
 pub struct Spread {
     pane: Rect,
     region: Rect,
+    tapped: Rect,
     softened: f32,
-    edge: f32,
     rim: Option<Rim>,
 }
 
@@ -45,7 +45,6 @@ impl Spread {
         let Some(seen) = changed.intersection(&self.region) else {
             return;
         };
-        let shown = self.pane.inflate(self.edge);
         let softened = seen.inflate(self.softened);
         let start = stale.len();
         stale.push(softened);
@@ -54,7 +53,7 @@ impl Spread {
         }
         let mut count = start;
         for index in start..stale.len() {
-            if let Some(reached) = stale[index].intersection(&shown) {
+            if let Some(reached) = stale[index].intersection(&self.tapped) {
                 stale[count] = reached;
                 count += 1;
             }
@@ -65,11 +64,12 @@ impl Spread {
 
 impl From<&Optics> for Spread {
     fn from(optics: &Optics) -> Spread {
+        let edge = optics.passes.last().map_or(0.0, |pass| 2.0 / pass.scale) + 2.0;
         Spread {
             pane: optics.pane,
             region: optics.region,
+            tapped: optics.tapped.inflate(edge),
             softened: optics.softened,
-            edge: optics.passes.last().map_or(0.0, |pass| 2.0 / pass.scale) + 2.0,
             rim: optics.rim,
         }
     }

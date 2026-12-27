@@ -1,7 +1,7 @@
 use rikka_settings::session::appearance::TaskbarPosition;
 use rikka_ui::{Element, Layout, Length, PaintCtx, State, Styled, View, Widget, is_exiting};
 use rikka_widgets::column;
-use shell_kit::taskbar::{BORDER, CORNER, Edge};
+use shell_kit::taskbar::{BORDER, Edge, OVERHANG};
 use shell_kit::{ExclusiveZone, Layer, PointerMode, SurfaceDesc};
 
 use crate::rim::{self, Corners};
@@ -43,7 +43,7 @@ fn surface(edge: Edge, corners: Corners) -> SurfaceDesc<Frame> {
 
 fn depth(corners: Corners) -> f32 {
     match corners {
-        Corners::Rounded => BORDER + CORNER,
+        Corners::Rounded => BORDER + OVERHANG,
         Corners::Square => BORDER,
     }
 }

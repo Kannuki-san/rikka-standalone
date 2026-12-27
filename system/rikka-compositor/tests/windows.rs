@@ -4,6 +4,7 @@ use rikka_seam::Request;
 use rikka_session::lock::{self, LockState};
 use rikka_session::toplevels::{self, ToplevelRef};
 use rikka_theme::Theme;
+use rikka_wayland_client::zwlr_layer_surface_v1::Anchor;
 use x11rb::connection::Connection as _;
 use x11rb::protocol::Event;
 use x11rb::protocol::xproto::{
@@ -124,6 +125,55 @@ fn toplevels_seam_maximizes_and_restores_window() {
     let listed: toplevels::State =
         harness.ask(Request::new(toplevels::CAPABILITY, toplevels::STATE));
     assert!(!listed.toplevels[0].maximized);
+}
+
+#[test]
+fn maximized_window_rounds_only_behind_a_translucent_frame() {
+    const BORDER: i32 = 10;
+    const CORNER: u32 = BORDER as u32 + 1;
+    for (background, rounds) in [("solid", false), ("glass", true), ("liquid", true)] {
+        let settings = format!("background = \"{background}\"\n");
+        let harness = Harness::full(EXTENT, &[("rikka.appearance", &settings)]);
+        let mut client = harness.client();
+        let sides = [
+            (Anchor::TOP | Anchor::LEFT | Anchor::RIGHT, (0, 10)),
+            (Anchor::BOTTOM | Anchor::LEFT | Anchor::RIGHT, (0, 10)),
+            (Anchor::LEFT | Anchor::TOP | Anchor::BOTTOM, (10, 0)),
+            (Anchor::RIGHT | Anchor::TOP | Anchor::BOTTOM, (10, 0)),
+        ];
+        let _frame: Vec<_> = (10..)
+            .zip(sides)
+            .map(|(tag, (anchor, size))| {
+                let band = client.layer(tag, anchor, size, BORDER);
+                let clear = client.pixels(BORDER, BORDER, tag);
+                clear.fill(0..BORDER, [0; 4]);
+                client.show(&band.0, &clear);
+                band
+            })
+            .collect();
+
+        let window = client.toplevel(1);
+        window.toplevel.set_maximized();
+        let inside = (
+            EXTENT.width as i32 - BORDER * 2,
+            EXTENT.height as i32 - BORDER * 2,
+        );
+        client.until("window configured inside the frame", |recorded| {
+            recorded.shell.last_configure(1).is_some_and(|configure| {
+                configure.states.contains(&MAXIMIZED)
+                    && (configure.width, configure.height) == inside
+            })
+        });
+        client.ack(&window.xdg, 1);
+        let pixels = client.pixels(inside.0, inside.1, 1);
+        pixels.fill(0..inside.1, GREEN);
+        client.show(&window.surface, &pixels);
+        harness.frame_where(move |snapshot| {
+            shows(snapshot, 160, 120, SHOWN_GREEN)
+                && shows(snapshot, CORNER, 120, SHOWN_GREEN)
+                && shows(snapshot, CORNER, CORNER, SHOWN_GREEN) != rounds
+        });
+    }
 }
 
 #[test]

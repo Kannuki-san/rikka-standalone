@@ -1,6 +1,6 @@
 use rikka_ui::{Align, Element, Layout, Length, PaintCtx, Space, Styled, View, Widget, is_exiting};
 use rikka_widgets::{column, spacer};
-use shell_kit::taskbar::{CORNER, DEPTH, Edge};
+use shell_kit::taskbar::{DEPTH, Edge, OVERHANG};
 
 use crate::axis;
 use crate::island;
@@ -15,7 +15,7 @@ pub(crate) fn view(bar: &Bar) -> Element {
     let edge = bar.dock().edge();
     column! {
         if !is_exiting() {
-            strip(bar).transition(rim::docking(edge, DEPTH + CORNER));
+            strip(bar).transition(rim::docking(edge, DEPTH + OVERHANG));
         }
     }
     .fill()
