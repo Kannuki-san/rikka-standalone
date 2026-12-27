@@ -75,17 +75,17 @@ impl Panes {
         &mut self,
         surfaces: &Surfaces,
         view: View,
-        layers: impl Iterator<Item = (SurfaceId, Point<i32, Logical>)>,
+        shift: f64,
+        layers: impl Iterator<Item = (SurfaceId, Point<f64, Logical>)>,
     ) {
         self.docked.clear();
-        for (root, location) in layers {
+        for (root, origin) in layers {
             let (Some(region), Some(size)) = (
                 blur_region(surfaces, root),
                 surfaces.get(root).and_then(|surface| surface.size()),
             ) else {
                 continue;
             };
-            let origin = (location - view.area.loc).to_f64();
             let shapes = self.pane_shapes.entry((root, None)).or_default();
             self.docked.extend(
                 shapes
@@ -93,8 +93,9 @@ impl Panes {
                     .map(|(_, shape)| placed_shape(origin, view.scale.into(), shape)),
             );
         }
+        let shifted = rikka_types::Point::new((shift * view.scale) as f32, 0.0);
         self.ring = Ring::around(
-            SceneRect::from(view.screen()),
+            SceneRect::from(view.screen()).translate(shifted),
             &self.docked,
             Corner::Window.radius() * view.scale as f32,
         );

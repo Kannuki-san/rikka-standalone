@@ -2,7 +2,7 @@ use std::collections::HashSet;
 
 use crate::common::{World, drawn_hit, rect, under};
 use rikka_compositor_desktop::{
-    Drawn, Error, SceneLayers, SnapshotId, Stack, Visibility, WindowId, Workspace,
+    Drawn, Error, Frame, Placement, SceneLayers, SnapshotId, Stack, Visibility, WindowId, Workspace,
 };
 use rikka_compositor_geometry::{Logical, Rect};
 use rikka_compositor_shell::PopupParent;
@@ -387,19 +387,62 @@ fn minimized_window_is_hidden() {
 }
 
 #[test]
-fn topmost_fullscreen_window_owns_output() {
+fn fullscreen_window_owns_output_until_a_large_one_covers_it() {
     let mut world = World::new(10);
     let output = world.output(rect(0, 0, 1920, 1080));
-    let player = world.window(rect(0, 0, 1920, 1080));
-    world
-        .desktop
-        .window_mut(player)
-        .expect("the window")
-        .set_placement(rikka_compositor_desktop::Placement::Fullscreen);
+    let player = world.window(rect(0, 0, 1920, 1079));
+    assert_eq!(world.desktop.fullscreen_on(output), None);
+    place(&mut world, player, Placement::Fullscreen);
     assert_eq!(world.desktop.fullscreen_on(output), Some(player));
 
-    let dialog = world.window(rect(100, 100, 300, 200));
-    assert_eq!(world.desktop.fullscreen_on(output), None);
-    world.desktop.minimize(dialog).expect("minimized");
+    let other = world.window(rect(0, 30, 1920, 1050));
+    for (placement, owner) in [
+        (Placement::Floating, Some(player)),
+        (Placement::Tiled, None),
+        (Placement::Maximized, None),
+    ] {
+        place(&mut world, other, placement);
+        assert_eq!(
+            world.desktop.fullscreen_on(output),
+            owner,
+            "{placement:?} window over a fullscreen one"
+        );
+    }
+    world.desktop.minimize(other).expect("minimized");
     assert_eq!(world.desktop.fullscreen_on(output), Some(player));
+}
+
+#[test]
+fn undecorated_window_as_large_as_the_output_owns_it() {
+    let mut world = World::new(10);
+    let output = world.output(rect(0, 0, 1920, 1080));
+    let game = world.window(rect(0, 0, 1920, 1080));
+    assert_eq!(world.desktop.fullscreen_on(output), Some(game));
+
+    world
+        .desktop
+        .window_mut(game)
+        .expect("the window")
+        .set_frame(Frame {
+            title: 30,
+            reach: 0,
+        });
+    assert_eq!(world.desktop.fullscreen_on(output), None);
+}
+
+#[test]
+fn fullscreen_window_scrolled_away_leaves_output() {
+    let mut world = World::new(10);
+    let output = world.output(rect(0, 0, 1920, 1080));
+    let player = world.window(rect(-960, 0, 1920, 1080));
+    place(&mut world, player, Placement::Fullscreen);
+    assert_eq!(world.desktop.fullscreen_on(output), None);
+}
+
+fn place(world: &mut World, window: WindowId, placement: Placement) {
+    world
+        .desktop
+        .window_mut(window)
+        .expect("the window")
+        .set_placement(placement);
 }

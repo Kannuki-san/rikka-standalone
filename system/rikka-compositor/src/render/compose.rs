@@ -11,9 +11,9 @@ use super::clock::monotonic;
 use super::presenting::Presenting;
 use super::scenes::Stage;
 use super::throttle::HIDDEN_FRAME_INTERVAL;
-use crate::animation::{Fader, Scrim, StageContext};
+use crate::animation::{Bars, Fader, Scrim, StageContext};
 use crate::state::Parts;
-use crate::windows::{around_shown, portrayed};
+use crate::windows::{Around, around_shown, portrayed};
 
 impl Parts<'_> {
     pub(crate) fn compose(
@@ -24,14 +24,15 @@ impl Parts<'_> {
         let published = Some(output).filter(|output| self.outputs.wayland().is_published(*output));
         let now = Instant::now();
         self.animations.advance(now);
-        let layers = published.map(|published| {
+        let around = published.map(|published| {
             (
                 published,
                 around_shown(self.windows, self.surfaces, self.animations, published),
             )
         });
+        let bars = around.map_or(Bars::Hidden, |(_, around)| around.bars);
         let mut drawn = self.scenes.spare_drawn();
-        if let Some((published, layers)) = layers {
+        if let Some((published, Around { layers, .. })) = around {
             self.windows
                 .desktop
                 .drawn_into(self.surfaces, published, layers, &mut drawn);
@@ -55,6 +56,7 @@ impl Parts<'_> {
                         .drag_drop_target(self.input.seat)
                         .and_then(|toplevel| self.windows.desktop.window_for_toplevel(toplevel)),
                     scrims: &scrims,
+                    bars,
                 }
                 .stage(published, &drawn, staging, now)
             }
@@ -71,8 +73,11 @@ impl Parts<'_> {
         );
         self.animations.composed(output, running);
         let locked = self.windows.desktop.locked();
-        let corners =
-            self.core.profile.is_full() && (locked || layers.is_some_and(|(_, layers)| layers.top));
+        let corners = match (self.core.profile.is_full(), locked) {
+            (false, _) => 0.0,
+            (true, true) => 1.0,
+            (true, false) => bars.presence(),
+        };
         let output = self.outputs.get(output)?;
         let stage = Stage {
             cursor: self.cursor,

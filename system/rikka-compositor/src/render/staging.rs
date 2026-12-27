@@ -168,6 +168,10 @@ pub(crate) struct Moved {
 }
 
 impl Moved {
+    pub(crate) fn is_only_shifted(self) -> bool {
+        self.shown.alpha == 1.0 && self.shown.rect.size == self.geometry.to_f64().size
+    }
+
     pub(crate) fn placement(
         self,
         drawn_at: Point<i32, Logical>,
@@ -208,6 +212,7 @@ pub(crate) struct Portrayed {
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Staging {
     pub(crate) moved: FxHashMap<Target, Moved>,
+    pub(crate) bars_shift: f64,
     pub(crate) hidden: Vec<Target>,
     pub(crate) exiting: FxHashMap<SnapshotId, Visual>,
     pub(crate) leaving: Vec<Leaving>,
@@ -230,6 +235,7 @@ impl Staging {
     pub(crate) fn clear(&mut self) {
         let Staging {
             moved,
+            bars_shift,
             hidden,
             exiting,
             leaving,
@@ -248,6 +254,7 @@ impl Staging {
             focus,
         } = self;
         moved.clear();
+        *bars_shift = 0.0;
         hidden.clear();
         exiting.clear();
         leaving.clear();

@@ -83,8 +83,9 @@ impl WindowsCtx<'_> {
             true => 0.0,
         };
         let leaving = self.freeze_leaving(&switch.leaving);
+        let fullscreen = self.windows.desktop.fullscreen_on(output);
         self.animations
-            .switch(output, apart, leaving, switch.arriving);
+            .switch(output, apart, leaving, switch.arriving, fullscreen);
         self.relayout(output);
     }
 

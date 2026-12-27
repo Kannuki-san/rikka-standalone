@@ -3,10 +3,12 @@ use std::time::Instant;
 use rikka_compositor_caption::Button;
 use rikka_compositor_desktop::{Desktop, Drawn, Target, WindowId};
 use rikka_compositor_geometry::{Logical, Rect};
+use rikka_compositor_protocols::zwlr_layer_shell_v1::Layer as Level;
 use rikka_compositor_types::OutputId;
 use rikka_theme::{Palette, Shadows};
 
 use super::animations::Animations;
+use super::bars::Bars;
 use super::fades::Fade;
 use super::lock_transition::{LockTransitionView, recedes};
 use super::scrim::{Fader, Scrim};
@@ -28,6 +30,7 @@ pub(crate) struct StageContext<'a> {
     pub(crate) shadows: Option<Shadows>,
     pub(crate) see_through: Option<WindowId>,
     pub(crate) scrims: &'a [Scrim],
+    pub(crate) bars: Bars,
 }
 
 impl StageContext<'_> {
@@ -90,6 +93,7 @@ impl StageContext<'_> {
                 staging.moved.insert(target, Moved { geometry, shown });
             }
         }
+        self.stage_bars(display.scale(), drawn, &mut staging);
         for (leaving, window) in self.animations.exiting(now) {
             running |= leaving.geometry.overlaps(area);
             match window {
@@ -141,6 +145,34 @@ impl StageContext<'_> {
             }
         }
         (staging, running)
+    }
+
+    fn stage_bars(&self, scale: f64, drawn: &[Drawn], staging: &mut Staging) {
+        let Bars::Riding { shift, .. } = self.bars else {
+            return;
+        };
+        let whole_pixels = (shift * scale).round() / scale;
+        staging.bars_shift = whole_pixels;
+        for item in drawn {
+            let Drawn::Surface {
+                target: target @ Target::Layer(layer),
+                ..
+            } = *item
+            else {
+                continue;
+            };
+            let Some(bar) = self
+                .windows
+                .desktop
+                .layer(layer)
+                .filter(|layer| layer.level() == Level::Top)
+            else {
+                continue;
+            };
+            let geometry = bar.geometry();
+            let shown = Visual::opaque(geometry).shifted(whole_pixels);
+            staging.moved.insert(target, Moved { geometry, shown });
+        }
     }
 
     fn stage_shapes(&mut self, drawn: &[Drawn], staging: &mut Staging) -> bool {

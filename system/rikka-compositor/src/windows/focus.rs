@@ -17,9 +17,9 @@ impl Windows {
             .stacking()
             .rev()
             .filter(|window| {
-                self.desktop
-                    .window(*window)
-                    .is_some_and(|record| record.visibility().shown() && record.surface().is_some())
+                self.desktop.window(*window).is_some_and(|record| {
+                    !record.unmanaged() && record.visibility().shown() && record.surface().is_some()
+                })
             })
             .find(|window| on.is_none_or(|on| self.output_of(*window) == Some(on)))
             .map(|window| self.tiling.tiled_representative(window))

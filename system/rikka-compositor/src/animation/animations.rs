@@ -9,6 +9,7 @@ use rikka_compositor_types::OutputId;
 use rikka_theme::Shadows;
 use slotmap::SecondaryMap;
 
+use super::bars::{Bars, Ride};
 use super::closing::Closing;
 use super::fades::{Fade, Fades};
 use super::lock_transition::LockTransition;
@@ -44,6 +45,7 @@ pub(crate) struct Animations {
     motions: SecondaryMap<WindowId, WindowMotion>,
     closing: Vec<Closing>,
     slides: Vec<Slide>,
+    bars_hidden: SecondaryMap<OutputId, bool>,
     outlines: Fades<WindowId>,
     preselections: Fades<(WindowId, Direction)>,
     roundings: Roundings,
@@ -71,6 +73,7 @@ impl Default for Animations {
             focus: Fades::new(tokens::COLOR),
             shadows: ShadowPresence::default(),
             slides: Vec::new(),
+            bars_hidden: SecondaryMap::new(),
             minted: 0,
             done: Vec::new(),
             frames_needed: Vec::new(),
@@ -201,6 +204,7 @@ impl Animations {
         apart: f32,
         leaving: Vec<(SnapshotId, Rect<i32, Logical>)>,
         arriving: Vec<WindowId>,
+        fullscreen: Option<WindowId>,
     ) {
         let (replaced, remaining): (Vec<Slide>, Vec<Slide>) = std::mem::take(&mut self.slides)
             .into_iter()
@@ -215,8 +219,38 @@ impl Animations {
             );
             return;
         }
-        self.slides
-            .push(Slide::new(output, apart, leaving, arriving, Instant::now()));
+        let ride = Ride::between(self.hides_bars(output), fullscreen.is_some());
+        self.slides.push(Slide::new(
+            output,
+            apart,
+            leaving,
+            arriving,
+            ride,
+            Instant::now(),
+        ));
+    }
+
+    fn hides_bars(&self, output: OutputId) -> bool {
+        self.bars_hidden.get(output).copied().unwrap_or(false)
+    }
+
+    pub(crate) fn bars(&mut self, output: OutputId, fullscreen: Option<WindowId>) -> Bars {
+        let slide = self.slides.iter().find(|slide| slide.output == output);
+        let were_hidden = self.hides_bars(output);
+        let (bars, hidden) = match slide {
+            Some(slide) => (slide.bars(), slide.ride.ends_hidden()),
+            None => match fullscreen {
+                Some(window) if were_hidden || !self.motions.contains_key(window) => {
+                    (Bars::Hidden, true)
+                }
+                _ => (Bars::Still, false),
+            },
+        };
+        if hidden != were_hidden {
+            tracing::debug!(?output, ?fullscreen, hidden, "bar visibility changed");
+            self.bars_hidden.insert(output, hidden);
+        }
+        bars
     }
 
     pub(crate) fn advance(&mut self, now: Instant) {

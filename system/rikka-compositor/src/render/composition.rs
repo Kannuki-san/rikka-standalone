@@ -4,6 +4,7 @@ use rikka_compositor_output::shadow_region;
 use rikka_compositor_planes::Surface as Candidate;
 use rikka_compositor_surface::{SurfaceId, Surfaces};
 use rikka_renderer::{Renderer, Scene, TextureId};
+use rikka_theme::Corner;
 use rikka_types::RoundedRect;
 
 use super::DragIcon;
@@ -168,18 +169,30 @@ impl Composition {
         self.preselections.begin();
         if let Some(view) = view {
             self.staged.mark_seen(view);
-            let layers = composed.drawn.iter().filter_map(|item| match *item {
-                Drawn::Surface {
+            let layers = composed.drawn.iter().filter_map(|item| {
+                let Drawn::Surface {
                     target: target @ Target::Layer(_),
                     root,
                     location,
-                } if !staging.hidden.contains(&target) && !staging.moved.contains_key(&target) => {
-                    Some((root, location))
+                } = *item
+                else {
+                    return None;
+                };
+                if staging.hidden.contains(&target) {
+                    return None;
                 }
-                _ => None,
+                match staging.moved.get(&target) {
+                    None => Some((root, (location - view.area.loc).to_f64())),
+                    Some(moved) if moved.is_only_shifted() => {
+                        let placement = moved.placement(location, view.area.loc, view.scale);
+                        Some((root, placement.origin))
+                    }
+                    Some(_) => None,
+                }
             });
             if decor.glass.draws() {
-                self.panes.enclose(surfaces, view, layers);
+                self.panes
+                    .enclose(surfaces, view, staging.bars_shift, layers);
             }
             let mut brush = Brush {
                 view,
@@ -823,15 +836,14 @@ impl Composition {
         self.icon = Some(tree);
     }
 
-    pub(super) fn draw_corners(&mut self, output: &Output, shown: bool) {
+    pub(super) fn draw_corners(&mut self, output: &Output, presence: f32) {
         let previous_corners = self.corners.take();
-        let size = output.physical_size().filter(|_| shown);
-        self.corners = match size {
+        self.corners = match output.physical_size() {
             Some(size) => Corners::show(
                 previous_corners,
                 &mut self.scene,
                 (size.w, size.h),
-                output.scale(),
+                Corner::Window.radius() * output.scale() as f32 * presence,
                 CURSOR_Z - 1,
             ),
             None => {
