@@ -86,16 +86,22 @@ impl<P> Desktop<P> {
         })
     }
 
+    /// The window that has the whole output to itself: the topmost shown one that
+    /// is fullscreen, or undecorated and as large as the output, unless a tiled
+    /// or maximized window lies over it. Floating windows over it change nothing.
     pub fn fullscreen_on(&self, output: OutputId) -> Option<WindowId> {
         let area = self.output_record(output)?.geometry();
-        let topmost = self.stack.iter().rev().copied().find(|id| {
-            self.windows.get(*id).is_some_and(|window| {
-                window.visibility == Visibility::Shown && window.output() == Some(output)
+        self.stack
+            .iter()
+            .rev()
+            .filter_map(|id| Some((*id, self.windows.get(*id)?)))
+            .filter(|(_, window)| window.visibility.shown() && window.output() == Some(output))
+            .find(|(_, window)| {
+                window.fills(area)
+                    || matches!(window.placement, Placement::Tiled | Placement::Maximized)
             })
-        })?;
-        let window = self.windows.get(topmost)?;
-        (window.placement == Placement::Fullscreen && window.geometry.contains_rect(area))
-            .then_some(topmost)
+            .filter(|(_, window)| window.fills(area))
+            .map(|(id, _)| id)
     }
 
     pub(crate) fn drawn_on(

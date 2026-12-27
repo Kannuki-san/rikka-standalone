@@ -1,4 +1,5 @@
 mod animations;
+mod bars;
 mod closing;
 mod contours;
 mod exits;
@@ -15,6 +16,7 @@ mod stepper;
 mod track;
 
 pub(crate) use animations::Animations;
+pub(crate) use bars::Bars;
 pub(crate) use flight::Flight;
 pub(crate) use lock_transition::{Lowered, recedes};
 pub(crate) use scrim::{Fader, Scrim};

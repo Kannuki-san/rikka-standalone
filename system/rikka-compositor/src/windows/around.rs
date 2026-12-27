@@ -4,7 +4,30 @@ use rikka_compositor_surface::{SurfaceId, Surfaces};
 use rikka_compositor_types::OutputId;
 
 use super::Windows;
-use crate::animation::Animations;
+use crate::animation::{Animations, Bars};
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Around {
+    pub(crate) layers: SceneLayers,
+    pub(crate) bars: Bars,
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Owner {
+    Overview,
+    Fullscreen(WindowId),
+    Desktop,
+}
+
+fn owner(windows: &Windows, output: OutputId) -> Owner {
+    if overviewed(windows, output) {
+        return Owner::Overview;
+    }
+    windows
+        .desktop
+        .fullscreen_on(output)
+        .map_or(Owner::Desktop, Owner::Fullscreen)
+}
 
 pub(crate) fn drawn_on(
     windows: &Windows,
@@ -17,39 +40,56 @@ pub(crate) fn drawn_on(
         .drawn_into(surfaces, output, around(windows, surfaces, output), drawn);
 }
 
-pub(crate) fn around(windows: &Windows, surfaces: &Surfaces, output: OutputId) -> SceneLayers {
-    scene_layers(windows, surfaces, output, |_| false)
-}
-
 pub(crate) fn around_shown(
     windows: &Windows,
     surfaces: &Surfaces,
-    animations: &Animations,
+    animations: &mut Animations,
     output: OutputId,
-) -> SceneLayers {
-    scene_layers(windows, surfaces, output, |window| animations.moves(window))
+) -> Around {
+    let owner = owner(windows, output);
+    let rest = layers_around(windows, surfaces, output, owner);
+    let fullscreen = match owner {
+        Owner::Overview => {
+            return Around {
+                layers: rest,
+                bars: Bars::Still,
+            };
+        }
+        Owner::Fullscreen(window) => Some(window),
+        Owner::Desktop => None,
+    };
+    let bars = animations.bars(output, fullscreen);
+    let moving = fullscreen.is_some_and(|window| animations.moves(window));
+    Around {
+        layers: SceneLayers {
+            top: bars.drawn(),
+            backdrop: rest.backdrop || moving,
+            ..rest
+        },
+        bars,
+    }
 }
 
-fn scene_layers(
+pub(crate) fn around(windows: &Windows, surfaces: &Surfaces, output: OutputId) -> SceneLayers {
+    layers_around(windows, surfaces, output, owner(windows, output))
+}
+
+fn layers_around(
     windows: &Windows,
     surfaces: &Surfaces,
     output: OutputId,
-    moving: impl Fn(WindowId) -> bool,
+    owner: Owner,
 ) -> SceneLayers {
+    let window = match owner {
+        Owner::Overview => return SceneLayers::WITHOUT_WINDOWS,
+        Owner::Desktop => return SceneLayers::ALL,
+        Owner::Fullscreen(window) => window,
+    };
     let desktop = &windows.desktop;
-    let Some(area) = desktop.output(output).map(|output| output.geometry()) else {
+    let (Some(display), Some(window)) = (desktop.output(output), desktop.window(window)) else {
         return SceneLayers::ALL;
     };
-    if overviewed(windows, output) {
-        return SceneLayers::WITHOUT_WINDOWS;
-    }
-    let Some(window) = desktop
-        .fullscreen_on(output)
-        .filter(|id| !moving(*id))
-        .and_then(|id| desktop.window(id))
-    else {
-        return SceneLayers::ALL;
-    };
+    let area = display.geometry();
     let hides = window.surface().is_some_and(|surface| {
         surfaces.get(surface).is_some_and(|state| {
             let corner = window.surface_location();
@@ -66,14 +106,10 @@ fn scene_layers(
 }
 
 pub(crate) fn fullscreen_surface(windows: &Windows, output: OutputId) -> Option<SurfaceId> {
-    if overviewed(windows, output) {
-        return None;
+    match owner(windows, output) {
+        Owner::Fullscreen(window) => windows.desktop.window(window)?.surface(),
+        Owner::Overview | Owner::Desktop => None,
     }
-    let desktop = &windows.desktop;
-    desktop
-        .fullscreen_on(output)
-        .and_then(|id| desktop.window(id))
-        .and_then(|window| window.surface())
 }
 
 pub(crate) fn overviewed(windows: &Windows, output: OutputId) -> bool {

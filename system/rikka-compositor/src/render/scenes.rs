@@ -56,7 +56,7 @@ pub(crate) struct Stage<'a> {
     pub(crate) drawn: Vec<Drawn>,
     pub(crate) staging: Staging,
     pub(crate) icon: Option<DragIcon>,
-    pub(crate) corners: bool,
+    pub(crate) corners: f32,
     pub(crate) locked: bool,
 }
 

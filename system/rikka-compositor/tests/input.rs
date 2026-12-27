@@ -273,6 +273,29 @@ fn show_workspace(harness: &Harness, number: usize) {
 }
 
 #[test]
+fn shown_workspace_focuses_its_window_under_an_x11_popup() {
+    let harness = Harness::full(EXTENT, &[]);
+    let mut client = harness.client();
+    let _devices = client.devices();
+    let first = mapped(&mut client, 1, (60, 60), GREEN).surface.id();
+    let (x11, screen) = harness.x11();
+    let _popup = x11_window(&x11, screen, (200, 20), (80, 60), X11_BLUE, true);
+    harness.frame_where(|snapshot| shows(snapshot, 240, 50, SHOWN_BLUE));
+    show_workspace(&harness, 2);
+    let second = mapped(&mut client, 2, (60, 60), GREEN).surface.id();
+    client.until("keyboard focus on the new window", |recorded| {
+        recorded.shell.keyboard_on == Some(second)
+    });
+
+    show_workspace(&harness, 1);
+
+    client.until(
+        "keyboard focus on the shown workspace's window",
+        |recorded| recorded.shell.keyboard_on == Some(first),
+    );
+}
+
+#[test]
 fn hovered_tile_takes_keyboard_focus() {
     for composing in [false, true] {
         let harness = Harness::full(EXTENT, &TILING);

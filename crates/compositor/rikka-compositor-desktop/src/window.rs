@@ -139,6 +139,14 @@ impl Window {
         self.confined = confined;
     }
 
+    pub(crate) fn fills(&self, display: Rect<i32, Logical>) -> bool {
+        match self.placement {
+            Placement::Fullscreen => self.geometry.loc == display.loc,
+            Placement::Floating => self.frame.is_none() && self.geometry.contains_rect(display),
+            Placement::Tiled | Placement::Maximized => false,
+        }
+    }
+
     pub(crate) fn drawable(&self) -> bool {
         matches!(self.visibility, Visibility::Shown | Visibility::Exiting(_))
     }

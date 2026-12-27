@@ -5,6 +5,7 @@ use rikka_compositor_desktop::{SnapshotId, WindowId};
 use rikka_compositor_geometry::{Logical, Rect};
 use rikka_compositor_types::OutputId;
 
+use super::bars::{Bars, Ride};
 use super::track::Track;
 use crate::render::{Leaving, Visual};
 
@@ -63,6 +64,7 @@ pub(crate) struct Slide {
     apart: f32,
     pub(crate) leaving: Vec<(SnapshotId, Rect<i32, Logical>)>,
     arriving: Vec<WindowId>,
+    pub(super) ride: Ride,
 }
 
 impl Slide {
@@ -71,6 +73,7 @@ impl Slide {
         apart: f32,
         leaving: Vec<(SnapshotId, Rect<i32, Logical>)>,
         arriving: Vec<WindowId>,
+        ride: Ride,
         now: Instant,
     ) -> Self {
         let mut travel = Track::new(apart, SWITCH);
@@ -82,6 +85,7 @@ impl Slide {
             apart,
             leaving,
             arriving,
+            ride,
         }
     }
 
@@ -103,8 +107,28 @@ impl Slide {
         f64::from(self.travel.value())
     }
 
+    fn departed(&self) -> f64 {
+        f64::from(self.travel.value() - self.apart)
+    }
+
+    pub(crate) fn bars(&self) -> Bars {
+        let remaining = (self.travel.value() / self.apart).clamp(0.0, 1.0);
+        match self.ride {
+            Ride::Stay => Bars::Still,
+            Ride::Away => Bars::Hidden,
+            Ride::Leave => Bars::Riding {
+                shift: self.departed(),
+                presence: remaining,
+            },
+            Ride::Arrive => Bars::Riding {
+                shift: self.arriving(),
+                presence: 1.0 - remaining,
+            },
+        }
+    }
+
     pub(crate) fn leaving(&self) -> impl Iterator<Item = Leaving> + '_ {
-        let offset = f64::from(self.travel.value() - self.apart);
+        let offset = self.departed();
         self.leaving
             .iter()
             .map(move |(snapshot, geometry)| Leaving {
