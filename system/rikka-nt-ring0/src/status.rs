@@ -1,0 +1,19 @@
+use rikka_nt_abi::NtStatus;
+
+pub(crate) const ACCESS_VIOLATION: u32 = NtStatus::ACCESS_VIOLATION.0;
+pub(crate) const BUFFER_OVERFLOW: u32 = NtStatus::BUFFER_OVERFLOW.0;
+pub(crate) const BUFFER_TOO_SMALL: u32 = NtStatus::BUFFER_TOO_SMALL.0;
+pub(crate) const INFO_LENGTH_MISMATCH: u32 = NtStatus::INFO_LENGTH_MISMATCH.0;
+pub(crate) const INSUFFICIENT_RESOURCES: u32 = NtStatus::INSUFFICIENT_RESOURCES.0;
+pub(crate) const INVALID_DEVICE_REQUEST: u32 = NtStatus::INVALID_DEVICE_REQUEST.0;
+pub(crate) const INVALID_HANDLE: u32 = NtStatus::INVALID_HANDLE.0;
+pub(crate) const INVALID_PARAMETER: u32 = NtStatus::INVALID_PARAMETER.0;
+pub(crate) const NOT_FOUND: u32 = NtStatus::NOT_FOUND.0;
+pub(crate) const NOT_SUPPORTED: u32 = NtStatus::NOT_SUPPORTED.0;
+pub(crate) const NO_MEMORY: u32 = NtStatus::NO_MEMORY.0;
+pub(crate) const NO_TOKEN: u32 = NtStatus::NO_TOKEN.0;
+pub(crate) const OBJECT_NAME_COLLISION: u32 = NtStatus::OBJECT_NAME_COLLISION.0;
+pub(crate) const OBJECT_NAME_NOT_FOUND: u32 = NtStatus::OBJECT_NAME_NOT_FOUND.0;
+pub(crate) const PENDING: u32 = NtStatus::PENDING.0;
+pub(crate) const SUCCESS: u32 = NtStatus::SUCCESS.0;
+pub(crate) const TIMEOUT: u32 = NtStatus::TIMEOUT.0;

@@ -3,6 +3,7 @@ use rikka_nt_abi::{Handle, IoStatusBlock, NtStatus, UnicodeString};
 use super::super::arguments::{Flag, Reply};
 use super::super::fields::Fields;
 use crate::cpu::User;
+use crate::drivers::{self, FileDeed};
 use crate::files::{Attributes, File, FileKind, Listing};
 use crate::io::{BlockForm, Progress, Target, Watch};
 use crate::objects::read_text;
@@ -273,6 +274,12 @@ pub(in crate::services) fn query_directory_extended(
         return finish(block, NtStatus::NO_MORE_FILES, 0);
     }
     to.write_all(&output)?;
+    let deed = FileDeed::List {
+        to: to.address(),
+        len: output.len() as u64,
+        class,
+    };
+    drivers::file_used(object.expect::<File>()?, deed)?;
     signal(event)?;
     finish(block, NtStatus::SUCCESS, output.len() as u64)
 }

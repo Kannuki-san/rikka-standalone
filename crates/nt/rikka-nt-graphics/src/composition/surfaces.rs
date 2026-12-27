@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use ash::vk;
 use rikka_nt_abi::{Handle, NtStatus};
 use rikka_nt_kernel::subsystem::{
-    DONE, ObjectRef, Reply, User, performance_counter_at, process_id,
+    DONE, ObjectRef, Reply, User, performance_counter_at, process_id, windows_build,
 };
 use rikka_nt_motion::Way;
 use rikka_sync::Mutex;
@@ -373,16 +373,24 @@ pub(crate) struct Statistics {
     gpu_time: i64,
     flip: u32,
     end_padding: u32,
+}
+
+#[derive(Clone, Copy, Debug)]
+#[repr(C)]
+struct Composed {
     composition: u64,
-    composed_present: u32,
-    last_padding: u32,
+    present: u32,
+    padding: u32,
 }
 
 unsafe impl rikka_nt_abi::Plain for Statistics {}
+unsafe impl rikka_nt_abi::Plain for Composed {}
 
-const _: () = assert!(size_of::<Statistics>() == 0x50);
+const _: () = assert!(size_of::<Statistics>() == 0x40);
+const _: () = assert!(size_of::<Composed>() == 0x10);
 
 pub(crate) fn statistics(surface: Handle, to: User<Statistics>) -> Reply {
+    const FIRST_WITH_COMPOSED: u16 = 26300;
     let (present_count, last) = surface_behind(surface)?.history.latest();
     to.write(Statistics {
         unknown: 0,
@@ -397,10 +405,19 @@ pub(crate) fn statistics(surface: Handle, to: User<Statistics>) -> Reply {
         gpu_time: 0,
         flip: 0,
         end_padding: 0,
-        composition: 0,
-        composed_present: 0,
-        last_padding: 0,
     })?;
+    if windows_build() >= FIRST_WITH_COMPOSED {
+        to.at(1).cast().write(Composed {
+            composition: 0,
+            present: 0,
+            padding: 0,
+        })?;
+    }
+    DONE
+}
+
+pub(crate) fn note_present(surface: Handle, _present: u64) -> Reply {
+    surface_behind(surface)?;
     DONE
 }
 

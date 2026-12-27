@@ -14,9 +14,12 @@ use rikka_nt_abi::{NtStatus, UnicodeString};
 
 use super::arguments::{DONE, Reply};
 use super::fields::Fields;
+use super::room;
 use crate::counter;
 use crate::cpu::User;
+use crate::devices::fill_random;
 use crate::devices::network::physical_address;
+use crate::drivers::{self, Module};
 use crate::hardware::Processor;
 use crate::security::unique_id;
 use crate::session::Session;
@@ -24,6 +27,7 @@ use crate::shared_data::{COUNTER_PAGE, interrupt_time, system_time};
 use crate::time_zone::{Season, TimeZone};
 use crate::topology::Topology;
 pub(crate) use features::CHANGE_STAMP;
+pub(super) use firmware::environment_value;
 pub(crate) use firmware::smbios;
 pub(crate) use memory::available_memory;
 pub(super) use memory::partition as partition_memory;
@@ -71,6 +75,7 @@ mod class {
     pub(super) const OBJECT_SECURITY_MODE: u32 = 70;
     pub(super) const LOGICAL_PROCESSORS: u32 = 73;
     pub(super) const FIRMWARE_TABLES: u32 = 76;
+    pub(super) const EXTENDED_MODULES: u32 = 77;
     pub(super) const FILE_CACHE_EXTENDED: u32 = 81;
     pub(super) const PROCESSOR_IDLE_CYCLES: u32 = 83;
     pub(super) const PROCESS_NAME: u32 = 88;
@@ -83,6 +88,7 @@ mod class {
     pub(super) const PROCESSOR_BRAND: u32 = 105;
     pub(super) const PROCESSOR_CYCLES: u32 = 108;
     pub(super) const NATIVE_BASIC: u32 = 114;
+    pub(super) const BOOT_ENTROPY: u32 = 117;
     pub(super) const BASIC_PERFORMANCE: u32 = 123;
     pub(super) const COUNTER_BIAS: u32 = 124;
     pub(super) const LICENSED_POLICY: u32 = 134;
@@ -201,7 +207,8 @@ fn no_debugger() -> Fields {
 fn code_integrity() -> Fields {
     const LEN: u32 = 8;
     const ENABLED: u32 = 1;
-    Fields::default().half(LEN).half(ENABLED)
+    let options = if drivers::are_checked() { ENABLED } else { 0 };
+    Fields::default().half(LEN).half(options)
 }
 
 fn speculation_control() -> Fields {
@@ -263,6 +270,7 @@ pub(super) fn query_extended(
     const LOGICAL_PROCESSOR_AND_GROUP: u32 = 107;
     const FEATURE: u32 = 210;
     const FEATURE_SECTIONS: u32 = 211;
+    touch(class, to, len, returned)?;
     match class {
         LOGICAL_PROCESSOR_AND_GROUP => processors::query(from, from_len, to, len, returned),
         FEATURE => features::query(from, from_len, to, len, returned),
@@ -282,7 +290,20 @@ pub(super) fn query_extended(
     }
 }
 
+fn touch(class: u32, to: User<u8>, len: u32, returned: User<u32>) -> Result<(), NtStatus> {
+    const BYTES: [u32; 9] = [35, 145, 147, 149, 158, 163, 169, 202, 227];
+    const CALL_TIMES: u32 = 12;
+    let alignment = match class {
+        CALL_TIMES => 8,
+        class if BYTES.contains(&class) => 1,
+        _ => 4,
+    };
+    room::touch(to, len.into(), alignment)?;
+    room::touch_len(returned)
+}
+
 pub(super) fn query(class: u32, to: User<u8>, len: u32, returned: User<u32>) -> Reply {
+    touch(class, to, len, returned)?;
     let at = to.address();
     let fields = match class {
         class::BASIC | class::EMULATION_BASIC | class::NATIVE_BASIC => basic(),
@@ -328,7 +349,9 @@ pub(super) fn query(class: u32, to: User<u8>, len: u32, returned: User<u32>) -> 
         class::PROCESSOR_PERFORMANCE => processors::performance(),
         class::FLAGS => Fields::default().half(0),
         class::FLAGS_EXTENDED | class::PROCESSOR_IDLE_MASK => Fields::default().word(0),
-        class::MODULES => Fields::default().half(0),
+        class::MODULES => modules(),
+        class::EXTENDED_MODULES => extended_modules(),
+        class::BOOT_ENTROPY if drivers::is_host() => boot_entropy()?,
         class::HANDLES => processes::handles(false),
         class::EXTENDED_HANDLES => processes::handles(true),
         class::PAGE_FILES => match memory::page_file(at) {
@@ -391,7 +414,7 @@ pub(super) fn query(class: u32, to: User<u8>, len: u32, returned: User<u32>) -> 
         class::PROCESSOR_BRAND => return processors::brand(to, len, returned),
         class::BASIC_PERFORMANCE => memory::basic_performance(),
         class::COUNTER_BIAS => Fields::default().half(1).half(1).word(0),
-        class::SECURE_BOOT => Fields::default().byte(1).byte(1),
+        class::SECURE_BOOT => firmware::secure_boot(),
         class::PROCESSOR_FEATURES => {
             let features = Fields::default().word(0);
             (0..3).fold(features, |fields, _| fields.word(0))
@@ -563,12 +586,65 @@ pub(super) fn load_driver(service: User<UnicodeString>) -> Reply {
     if crate::devices::is_built_in(driver) {
         return Err(ALREADY_LOADED);
     }
-    tracing::debug!(driver, "no such driver");
-    Err(NtStatus::OBJECT_NAME_NOT_FOUND)
+    crate::drivers::current().load(&service)?;
+    Ok(NtStatus::SUCCESS)
 }
 
 const ALREADY_LOADED: NtStatus = NtStatus(0xc000_010e);
 
-pub(super) fn unload_driver(_service: User<UnicodeString>) -> Reply {
-    Err(NtStatus::NOT_SUPPORTED)
+pub(super) fn unload_driver(service: User<UnicodeString>) -> Reply {
+    let service = crate::objects::read_text(service)?;
+    crate::drivers::current().unload(&service)?;
+    Ok(NtStatus::SUCCESS)
+}
+
+fn module(fields: Fields, index: usize, module: &Module) -> Fields {
+    const NAME_ROOM: usize = 256;
+    let name_at = module.path.rfind('\\').map_or(0, |at| at + 1);
+    let mut name = module.path.clone().into_bytes();
+    name.resize(NAME_ROOM, 0);
+    name[NAME_ROOM - 1] = 0;
+    let index = index as u32;
+    fields
+        .word(0)
+        .word(module.base)
+        .word(module.base)
+        .half(module.len as u32)
+        .half(0)
+        .half(index | index << 16)
+        .half(1 | (name_at as u32) << 16)
+        .bytes(&name)
+}
+
+fn modules() -> Fields {
+    let modules = drivers::modules();
+    let fields = Fields::default().half(modules.len() as u32).half(0);
+    let numbered = modules.iter().enumerate();
+    numbered.fold(fields, |fields, (index, known)| {
+        module(fields, index, known)
+    })
+}
+
+fn extended_modules() -> Fields {
+    const LEN: u64 = 0x140;
+    let modules = drivers::modules();
+    let numbered = modules.iter().enumerate();
+    let fields = numbered.fold(Fields::default(), |fields, (index, known)| {
+        let stamp = known.stamp;
+        module(fields.word(LEN), index, known)
+            .half(stamp.checksum)
+            .half(stamp.time)
+            .word(stamp.preferred_base)
+    });
+    fields.word(0)
+}
+
+fn boot_entropy() -> Result<Fields, NtStatus> {
+    const SOURCES_LEN: usize = 0x418;
+    const SEED_LEN: usize = 48;
+    const SOURCE_COUNT: u32 = 10;
+    let mut seed = [0; SEED_LEN];
+    fill_random(&mut seed)?;
+    let sources = Fields::default().half(SOURCE_COUNT).until(SOURCES_LEN);
+    Ok(sources.bytes(&seed))
 }

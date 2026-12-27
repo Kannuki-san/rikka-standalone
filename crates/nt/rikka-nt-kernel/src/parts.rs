@@ -98,6 +98,7 @@ fn gate_of(name: &str) -> Option<&'static Gate> {
 pub(crate) struct Parts {
     are_started: [AtomicBool; PARTS.len()],
     are_late: [AtomicBool; PARTS.len()],
+    are_whole: [AtomicBool; PARTS.len()],
     made: Mutex<u64>,
     is_made: Condvar,
 }
@@ -144,28 +145,45 @@ impl Parts {
         }
     }
 
+    fn awaits(&self, index: usize) -> bool {
+        let process = Process::current();
+        let part = &PARTS[index];
+        part.is_personal
+            && process.session() != 0
+            && !self.are_late[index].load(Ordering::Relaxed)
+            && Session::current().volume.resolve(part.program) != process.program.path()
+    }
+
+    pub(crate) fn are_settled(&self) -> bool {
+        PARTS
+            .iter()
+            .enumerate()
+            .all(|(index, part)| !part.is_personal || self.are_whole[index].load(Ordering::Acquire))
+    }
+
+    pub(crate) fn hides(&self, name: &str, is_there: impl Fn(&str) -> bool) -> bool {
+        let Some(index) = Self::index_for(name).filter(|index| self.awaits(*index)) else {
+            return false;
+        };
+        let is_whole = &self.are_whole[index];
+        if !is_whole.load(Ordering::Acquire) && PARTS[index].names.iter().all(|name| is_there(name))
+        {
+            is_whole.store(true, Ordering::Release);
+        }
+        !is_whole.load(Ordering::Acquire)
+    }
+
     pub(crate) fn wait_for_personal<T>(
         &self,
         name: &str,
         find: impl Fn() -> Option<T>,
     ) -> Option<T> {
-        let index = Self::index_for(name)?;
-        let process = Process::current();
-        let part = &PARTS[index];
-        let is_itself =
-            || Session::current().volume.resolve(part.program) == process.program.path();
-        let is_late = &self.are_late[index];
-        if !part.is_personal
-            || process.session() == 0
-            || is_late.load(Ordering::Relaxed)
-            || is_itself()
-        {
-            return None;
-        }
+        let index = Self::index_for(name).filter(|index| self.awaits(*index))?;
         let found = self.wait_for(find);
         if found.is_none() {
-            tracing::error!(program = part.program, name, "part of the system is late");
-            is_late.store(true, Ordering::Relaxed);
+            let program = PARTS[index].program;
+            tracing::error!(program, name, "part of the system is late");
+            self.are_late[index].store(true, Ordering::Relaxed);
         }
         found
     }

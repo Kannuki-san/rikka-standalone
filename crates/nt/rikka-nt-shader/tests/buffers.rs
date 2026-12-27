@@ -1,5 +1,7 @@
 use rikka_nt_shader::{Adaptation, Interface, Processor, compile};
 
+use crate::instructions;
+
 fn copying_shader(stride: u32) -> Vec<u32> {
     let mut code = vec![0x0005_0050, 0];
     code.extend([0x0100_086a]);
@@ -15,18 +17,6 @@ fn copying_shader(stride: u32) -> Vec<u32> {
     code.extend([0x0100_003e]);
     code[1] = code.len() as u32;
     code
-}
-
-fn instructions(spirv: &[u32]) -> Vec<(u32, &[u32])> {
-    const HEADER_LEN: usize = 5;
-    let mut rest = &spirv[HEADER_LEN..];
-    let mut all = Vec::new();
-    while let Some(first) = rest.first() {
-        let len = (first >> 16) as usize;
-        all.push((first & 0xffff, &rest[1..len]));
-        rest = &rest[len..];
-    }
-    all
 }
 
 const LOAD: u32 = 61;

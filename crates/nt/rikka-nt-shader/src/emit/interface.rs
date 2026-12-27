@@ -112,6 +112,15 @@ fn distances(elements: &[Element], wanted: u32) -> Vec<(u32, usize)> {
 }
 
 impl Emitter<'_> {
+    pub(crate) fn inner_coverage(&mut self) -> Id {
+        self.build.capability(capability::FULLY_COVERED);
+        let variable = self.built_in_input(built_in::FULLY_COVERED, Kind::Bool, 1);
+        let is_covered = self.load_pointer(variable, Kind::Bool, 1).id;
+        let (one, zero) = (self.number(1), self.number(0));
+        self.compute(op::SELECT, Kind::Unsigned, 1, &[is_covered, one, zero])
+            .id
+    }
+
     pub(crate) fn built_in_input(&mut self, name: u32, kind: Kind, count: usize) -> Id {
         let kind = self.kind(kind, count);
         self.built_in(name, kind, storage::INPUT)

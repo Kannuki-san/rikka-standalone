@@ -1,3 +1,5 @@
+use std::time::{Duration, Instant};
+
 use ash::vk;
 use rikka_nt_shader::Stage;
 use smallvec::SmallVec;
@@ -5,14 +7,17 @@ use smallvec::SmallVec;
 use super::bound::{Constants, Dirty, GRAPHICS_STAGES, STAGES, STREAMS};
 use super::context::{Clear, Context, Garbage};
 use super::joined::Stages;
+use super::program::{Made, Program};
 use super::resource::{LONGEST_CONSTANTS, Resource};
-use super::shader::{Made, Program, Shader};
+use super::shader::Shader;
 use super::view::{Range, Seen, ShaderView, TargetView};
 use crate::driver::stage_flags;
 use crate::driver::state::{
     Blend, DepthRequest, RasterRequest, StencilSide, TARGETS, compare, stencil, topology,
 };
 use crate::gpu::{Attachments, Draft, Error};
+
+const LONG_LINK: Duration = Duration::from_millis(1);
 
 impl Context {
     pub(in crate::driver) fn clear_parts(
@@ -67,6 +72,7 @@ impl Context {
                 .bound
                 .depth
                 .is_some_and(|depth| std::ptr::eq(depth, clear.target));
+        self.admit_fresh()?;
         if self.is_drawing && is_attached && !self.dirty.has(Dirty::TARGETS) {
             let commands = self.commands()?;
             let attachments = [vk::ClearAttachment {
@@ -560,6 +566,17 @@ impl Context {
             dynamic.cmd_set_depth_clip_enable(commands, raster.clips_depth != 0);
             dynamic.cmd_set_rasterization_samples(commands, samples);
             dynamic.cmd_set_sample_mask(commands, samples, &[self.bound.sample_mask]);
+            if self.device.abilities.has_conservative_raster {
+                dynamic.cmd_set_conservative_rasterization_mode(
+                    commands,
+                    if raster.is_conservative != 0 {
+                        vk::ConservativeRasterizationModeEXT::OVERESTIMATE
+                    } else {
+                        vk::ConservativeRasterizationModeEXT::DISABLED
+                    },
+                );
+                dynamic.cmd_set_extra_primitive_overestimation_size(commands, 0.0);
+            }
         }
     }
 
@@ -630,15 +647,20 @@ impl Context {
 
     fn bind_shaders(&mut self, commands: vk::CommandBuffer) -> Result<(), Error> {
         let shaders: Stages = std::array::from_fn(|index| self.bound.shader(STAGES[index]));
-        let made = shaders.map(|shader| shader?.made());
-        let needs_pipeline = !self.device.gpu.has_texels_in_objects
-            && made.iter().flatten().any(|made| made.uses.has_texels);
-        if needs_pipeline {
+        if self.device.gpu.links_shaders {
+            let begun = tracing::enabled!(tracing::Level::DEBUG).then(Instant::now);
             let pipeline = self.pipelines.of(self.device, &shaders)?;
+            if let Some(took) = begun
+                .map(|begun| begun.elapsed())
+                .filter(|took| *took > LONG_LINK)
+            {
+                tracing::debug!(?took, "draw waited for linking");
+            }
             let point = vk::PipelineBindPoint::GRAPHICS;
             unsafe { self.device.raw.cmd_bind_pipeline(commands, point, pipeline) };
             return Ok(());
         }
+        let made = shaders.map(|shader| shader?.made());
         let stages: [vk::ShaderStageFlags; GRAPHICS_STAGES] =
             std::array::from_fn(|index| stage_flags(STAGES[index]));
         let shaders = made.map(|made| match made.map(|made| made.program) {
@@ -724,6 +746,7 @@ impl Context {
     }
 
     fn prepare(&mut self, is_indexed: bool) -> Result<Option<vk::CommandBuffer>, Error> {
+        self.admit_fresh()?;
         let deciding = Dirty::SHADERS.and(Dirty::TARGETS).and(Dirty::BLEND);
         if self.dirty.has(deciding) && self.bound.settle_shaders() {
             self.dirty |= Dirty::SHADERS;
@@ -1017,7 +1040,7 @@ impl Context {
         self.guard_stage(Stage::Compute)?;
         let commands = self.commands()?;
         let point = vk::PipelineBindPoint::COMPUTE;
-        if let Program::Pipeline(pipeline) = shader.program {
+        if let Program::Computation(pipeline) = shader.program {
             unsafe { self.device.raw.cmd_bind_pipeline(commands, point, pipeline) };
         }
         if self.wants_counters {

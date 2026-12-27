@@ -1,13 +1,17 @@
 mod abilities;
 mod adapter;
+pub(crate) mod binaries;
 mod blank;
+mod budget;
 mod clear;
 pub(crate) mod cuda;
 mod descriptors;
 mod device;
 mod format;
 pub(crate) mod generated;
+mod kept;
 mod kernels;
+mod libraries;
 mod memory;
 mod pipelines;
 mod reachable;
@@ -25,8 +29,9 @@ pub(crate) use descriptors::{Descriptor, Descriptors, HEAP_SETS, ShortDescriptor
 pub(crate) use device::{Device, Queue, RayCommands, Work};
 pub(crate) use format::{Format, Layout, Numbers, Plane};
 pub(crate) use kernels::FeedbackWay;
+pub(crate) use libraries::{Attachments, Code, Part};
 pub(crate) use memory::{Buffer, Image, Shown};
-pub(crate) use pipelines::{Attachments, words};
+pub(crate) use pipelines::words;
 pub(crate) use resolving::{Resolve, Way, Written};
 pub(crate) use ring::{Draft, Ring, Slice};
 pub(crate) use samplers::{SamplerKey, compare};

@@ -409,22 +409,34 @@ impl Namespace {
             return Ok(parent);
         }
         let folder = directory(&parent)?;
-        if let Some(found) = folder.child(&last) {
+        let session = Session::current();
+        let is_there = |path: &str| self.peek(path).is_some();
+        if let Some(found) = folder.child(&last)
+            && (session.parts.are_settled()
+                || !session.parts.hides(&folder.child_path(&last), is_there))
+        {
             return Ok(found);
         }
         let path = folder.child_path(&last);
         if let Some(image) = self.known_image(&path) {
             return image;
         }
-        let session = Session::current();
         session.parts.start_for(&path);
-        let find = || folder.child(&last);
-        let found = session.parts.wait_for_personal(&path, find);
+        let find = || {
+            let found = folder.child(&last);
+            found.filter(|_| !session.parts.hides(&path, is_there))
+        };
+        let found = session.parts.wait_for_personal(&path, find).or_else(find);
         if let Some(found) = found.or_else(|| session.demands.meet(&path, find)) {
             return Ok(found);
         }
         tracing::trace!(path, "no such object");
         Err(NtStatus::OBJECT_NAME_NOT_FOUND)
+    }
+
+    fn peek(&self, path: &str) -> Option<Arc<Object>> {
+        let (parent, last) = self.parent(&Name::absolute(path)).ok()?;
+        directory(&parent).ok()?.child(&last)
     }
 
     pub(crate) fn keep_all(&self, path: &str) -> Result<(), NtStatus> {

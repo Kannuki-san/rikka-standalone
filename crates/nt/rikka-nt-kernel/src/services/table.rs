@@ -7,7 +7,7 @@ use rikka_nt_shared::RwLock;
 
 use super::arguments::Service;
 use super::{
-    access, atom, completion, debug, directory, file, job, license, memory, nls, notification,
+    access, atom, completion, debug, directory, file, job, license, lpc, memory, nls, notification,
     object, partition, port, power, process, registry, section, session, sync, system, thread,
     timer, token, trace,
 };
@@ -24,19 +24,34 @@ struct Named {
     name: String,
     entry: Option<Entry>,
     returns_status: bool,
+    address: u32,
+}
+
+pub(crate) struct Stub {
+    pub(crate) address: u32,
+    pub(crate) is_of_subsystem: bool,
+}
+
+pub(crate) fn stub_of(number: u32) -> Option<Stub> {
+    let named = *NAMES.read().get(&number)?;
+    Some(Stub {
+        address: named.address,
+        is_of_subsystem: !named.returns_status,
+    })
 }
 
 static NAMES: RwLock<BTreeMap<u32, &'static Named>> = RwLock::new(BTreeMap::new());
 
 macro_rules! table {
     ($($name:ident => $service:path,)*) => {
-        fn implemented() -> HashMap<&'static str, Entry> {
+        pub(crate) fn implemented() -> HashMap<&'static str, Entry> {
             HashMap::from([$((stringify!($name), $service.entry()),)*])
         }
     };
 }
 
 table! {
+    NtAcceptConnectPort => lpc::accept,
     NtAccessCheck => access::check,
     NtAccessCheckAndAuditAlarm => access::check_and_audit,
     NtAccessCheckByType => access::check_by_type,
@@ -100,8 +115,9 @@ table! {
     NtCompactKeys => registry::compact_keys,
     NtCompareObjects => object::compare,
     NtCompareTokens => token::compare,
+    NtCompleteConnectPort => lpc::complete_connection,
     NtCompressKey => registry::compress_key,
-    NtConnectPort => port::connect,
+    NtConnectPort => lpc::connect,
     NtContinue => process::resume_context,
     NtContinueEx => process::resume_context_extended,
     NtCopyFileChunk => file::copy_chunk,
@@ -120,6 +136,7 @@ table! {
     NtCreateMailslotFile => file::create_mailslot,
     NtCreateMutant => sync::create_mutant,
     NtCreateNamedPipeFile => file::create_pipe,
+    NtCreatePort => lpc::create_port,
     NtCreatePrivateNamespace => directory::create_private,
     NtCreateProcessStateChange => process::create_holding,
     NtCreateRegistryTransaction => registry::create_transaction,
@@ -136,6 +153,7 @@ table! {
     NtCreateTransaction => registry::create_transaction,
     NtCreateUserProcess => process::create,
     NtCreateWaitCompletionPacket => completion::create_wait_packet,
+    NtCreateWaitablePort => lpc::create_waitable_port,
     NtCreateWnfStateName => notification::create_name,
     NtCreateWorkerFactory => completion::create_factory,
     NtDebugActiveProcess => debug::attach,
@@ -164,8 +182,18 @@ table! {
     NtFlushBuffersFileEx => file::flush_extended,
     NtFlushInstructionCache => memory::flush_instructions,
     NtFlushKey => registry::flush_key,
+    NtImpersonateClientOfPort => lpc::impersonate,
+    NtListenPort => lpc::listen,
     NtManagePartition => partition::manage,
     NtOpenPartition => partition::open_partition,
+    NtQueryInformationPort => lpc::query,
+    NtReadRequestData => lpc::read_request_data,
+    NtReplyPort => lpc::reply,
+    NtReplyWaitReceivePort => lpc::reply_and_receive,
+    NtReplyWaitReceivePortEx => lpc::reply_and_receive_until,
+    NtReplyWaitReplyPort => lpc::reply_and_wait,
+    NtRequestPort => lpc::request,
+    NtRequestWaitReplyPort => lpc::request_and_wait,
     NtSaveKey => registry::save_key,
     NtSaveKeyEx => registry::save_key_extended,
     NtRestoreKey => registry::restore_key,
@@ -273,6 +301,7 @@ table! {
     NtQuerySecurityObject => object::query_security,
     NtQuerySemaphore => sync::query_semaphore,
     NtQuerySymbolicLinkObject => directory::query_symbolic_link,
+    NtQuerySystemEnvironmentValueEx => system::environment_value,
     NtQuerySystemInformation => system::query,
     NtQuerySystemInformationEx => system::query_extended,
     NtQuerySystemTime => system::query_time,
@@ -306,6 +335,7 @@ table! {
     NtResumeThread => thread::resume,
     NtRollbackRegistryTransaction => registry::roll_back_transaction,
     NtRollbackTransaction => registry::roll_back_transaction,
+    NtSecureConnectPort => lpc::connect_to_owner,
     NtSerializeBoot => system::count_boot,
     NtSetContextThread => thread::set_context,
     NtSetDebugFilterState => system::set_debug_filter,
@@ -370,6 +400,7 @@ table! {
     NtWorkerFactoryWorkerReady => completion::worker_ready,
     NtWriteFile => file::write_file,
     NtWriteFileGather => file::write_pages,
+    NtWriteRequestData => lpc::write_request_data,
     NtWriteVirtualMemory => memory::write,
     NtYieldExecution => thread::yield_execution,
 }
@@ -423,6 +454,7 @@ pub(crate) fn connect(
                 name: call.name.to_owned(),
                 entry,
                 returns_status,
+                address: call.address,
             })),
         );
     }
@@ -464,6 +496,7 @@ unsafe extern "sysv64" fn traced(frame: &mut Frame) -> u64 {
         name,
         entry: Some(Entry(entry)),
         returns_status,
+        ..
     }) = named(frame)
     else {
         return NtStatus::INVALID_SYSTEM_SERVICE.0.into();

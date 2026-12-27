@@ -7,6 +7,7 @@ use rikka_nt_abi::{Context, NtStatus};
 use super::User;
 use super::block::{KERNEL, ThreadBlock, USER};
 use super::entry::{Frame, block_field, current_frame};
+use super::instrumentation::redirected;
 use crate::session::Session;
 
 const ARGUMENTS_AT: u64 = 0x20;
@@ -19,7 +20,7 @@ thread_local! {
 }
 
 #[unsafe(naked)]
-pub(super) unsafe extern "sysv64" fn enter_callback(stack: u64, routine: u64) -> u32 {
+pub(super) unsafe extern "sysv64" fn enter_callback(stack: u64, routine: u64, target: u64) -> u32 {
     naked_asm!(
         "push rbx",
         "push rbp",
@@ -39,7 +40,8 @@ pub(super) unsafe extern "sysv64" fn enter_callback(stack: u64, routine: u64) ->
         "2:",
         "mov byte ptr gs:[{selector}], {user}",
         "mov rsp, rdi",
-        "jmp rsi",
+        "mov r10, rsi",
+        "jmp rdx",
         kernel_stack = const block_field(offset_of!(ThreadBlock, kernel_stack)),
         frame = const block_field(offset_of!(ThreadBlock, frame)),
         callback = const block_field(offset_of!(ThreadBlock, callback)),
@@ -115,8 +117,8 @@ pub fn call_user(
         interrupted,
         Context::DATA_SELECTOR.into(),
     ])?;
-    let status =
-        NtStatus(unsafe { enter_callback(stack, Session::current().dispatchers.callback) });
+    let dispatcher = Session::current().dispatchers.callback;
+    let status = NtStatus(unsafe { enter_callback(stack, dispatcher, redirected(dispatcher)) });
     let answer = take_answer();
     if status.is_success() {
         Ok(answer)

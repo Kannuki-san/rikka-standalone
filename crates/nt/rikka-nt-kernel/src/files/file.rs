@@ -57,6 +57,7 @@ pub(crate) struct File {
     pub(crate) position: AtomicU64,
     pub(crate) completion: Arc<Completion>,
     handle_count: AtomicU32,
+    pub(crate) known_to_filters: AtomicU64,
 }
 
 impl File {
@@ -85,6 +86,7 @@ impl File {
             position: AtomicU64::new(0),
             completion: Arc::default(),
             handle_count: AtomicU32::new(0),
+            known_to_filters: AtomicU64::new(0),
         }
     }
 
@@ -123,6 +125,10 @@ impl File {
             device.close();
         }
         self.completion.cancel(|_| true);
+        let known = self.known_to_filters.swap(0, Ordering::AcqRel);
+        if known != 0 {
+            crate::drivers::file_closed(known);
+        }
     }
 }
 

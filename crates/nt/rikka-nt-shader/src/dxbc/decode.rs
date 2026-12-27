@@ -36,6 +36,7 @@ pub(crate) enum Register {
     GeometryInstanceId,
     DepthGreaterEqual,
     DepthLessEqual,
+    InnerCoverage,
 }
 
 impl Register {
@@ -74,6 +75,7 @@ impl Register {
             37 => Self::GeometryInstanceId,
             38 => Self::DepthGreaterEqual,
             39 => Self::DepthLessEqual,
+            42 => Self::InnerCoverage,
             number => return Err(Error::UnsupportedOperand(number.to_string())),
         })
     }

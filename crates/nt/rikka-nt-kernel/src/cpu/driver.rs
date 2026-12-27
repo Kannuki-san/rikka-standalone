@@ -238,7 +238,9 @@ pub fn call_function(function: u64, arguments: &[u64]) -> Result<u64, NtStatus> 
         words.extend(rest);
     }
     User::new(stack).write_all(&words)?;
-    answered(NtStatus(unsafe { enter_callback(stack, trampoline) }))
+    answered(NtStatus(unsafe {
+        enter_callback(stack, trampoline, trampoline)
+    }))
 }
 
 fn answered(status: NtStatus) -> Result<u64, NtStatus> {

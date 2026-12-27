@@ -40,17 +40,28 @@ impl Fields {
     }
 
     pub(crate) fn reply(self, to: User<u8>, len: u32, returned: User<u32>) -> Reply {
+        let needed = self.0.len() as u32;
+        let written = self.write(to, len as usize);
         if let Some(returned) = returned.given() {
-            returned.write(self.0.len() as u32)?;
+            returned.write(needed)?;
         }
-        self.write(to, len as usize)
+        written
+    }
+
+    pub(crate) fn reply_exactly(self, to: User<u8>, len: u32, returned: User<u32>) -> Reply {
+        if self.0.len() != len as usize {
+            return Err(NtStatus::INFO_LENGTH_MISMATCH);
+        }
+        self.reply(to, len, returned)
     }
 
     pub(crate) fn reply_wide(self, to: User<u8>, len: u64, returned: User<u64>) -> Reply {
+        let needed = self.0.len() as u64;
+        let written = self.write(to, len as usize);
         if let Some(returned) = returned.given() {
-            returned.write(self.0.len() as u64)?;
+            returned.write(needed)?;
         }
-        self.write(to, len as usize)
+        written
     }
 
     pub(crate) fn reply_partly(

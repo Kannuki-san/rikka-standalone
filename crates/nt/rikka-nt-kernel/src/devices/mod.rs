@@ -12,6 +12,7 @@ mod sharing;
 mod socket;
 pub(crate) mod storage;
 
+pub(crate) use cng::fill_random;
 use std::any::Any;
 use std::fmt;
 use std::sync::Arc;
@@ -28,6 +29,7 @@ pub(crate) struct Control {
     pub(crate) code: u32,
     pub(crate) input: Vec<u8>,
     pub(crate) raw_input: u64,
+    pub(crate) input_len: usize,
     pub(crate) capacity: usize,
 }
 
@@ -50,6 +52,10 @@ pub(crate) trait Device: Any + fmt::Debug + Send + Sync {
     fn kind(&self) -> u32 {
         const UNKNOWN: u32 = 0x22;
         UNKNOWN
+    }
+
+    fn driver_file(&self) -> Option<u64> {
+        None
     }
 
     fn control(&self, _call: Control, _request: &Arc<Request>) -> Result<Progress, NtStatus> {
@@ -111,6 +117,9 @@ pub(crate) fn open(name: &str, opening: &Opening) -> Result<Arc<dyn Device>, NtS
         "conout$" => console::open("currentout", opening),
         "con" => console::open("console", opening),
         path => {
+            if let Some(opened) = crate::drivers::current().open(name, opening) {
+                return opened;
+            }
             if let Some(name) = path.strip_prefix("mailslot\\") {
                 return mailslot::open(name, opening);
             }
@@ -142,8 +151,8 @@ pub(crate) const BUILT_IN_DRIVERS: [(&str, &[&str]); 2] = [
     (
         "\\Driver",
         &[
-            "AFD", "Beep", "CNG", "condrv", "KSecDD", "KSecPkg", "MMCSS", "NDIS", "NetBT",
-            "nsiproxy", "Null", "Tcpip", "Tcpip6", "tdx",
+            "AFD", "Beep", "CNG", "condrv", "KSecDD", "KSecPkg", "MMCSS", "NDIS", "NetBIOS",
+            "NetBT", "nsiproxy", "Null", "Tcpip", "Tcpip6", "tdx",
         ],
     ),
     (

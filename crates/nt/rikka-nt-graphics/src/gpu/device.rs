@@ -11,11 +11,12 @@ use rikka_nt_shader::Processor;
 use rikka_sync::Mutex;
 
 use super::abilities::Optional;
+use super::binaries::{self, PipelineBinaries};
 use super::generated::{self, Generated};
 use super::kernels::Kernels;
 use super::resolving::Resolving;
 use super::samplers::Samplers;
-use super::{Abilities, Descriptors, Error, Gpu, cuda, reachable};
+use super::{Abilities, Descriptors, Error, Gpu, budget, cuda, reachable};
 use crate::shared::SharedSignal;
 use crate::video::{self, Engine};
 
@@ -100,6 +101,7 @@ pub(crate) struct Device {
     pub(crate) gpu: &'static Gpu,
     pub(crate) raw: ash::Device,
     pub(crate) shaders: ext::shader_object::Device,
+    pub(crate) binaries: Option<PipelineBinaries>,
     pub(crate) descriptor_buffers: ext::descriptor_buffer::Device,
     pub(crate) dynamic: ext::extended_dynamic_state3::Device,
     pub(crate) vertex_input: ext::vertex_input_dynamic_state::Device,
@@ -214,6 +216,10 @@ impl Device {
         let needs_reachable = reachable::is_needed(gpu);
         if needs_reachable {
             names.extend(reachable::EXTENSIONS.map(CStr::as_ptr));
+        }
+        let has_binaries = gpu.links_shaders && gpu.has_extension(binaries::EXTENSION);
+        if has_binaries {
+            names.push(binaries::EXTENSION.as_ptr());
         }
         let has_calibration = gpu.has_extension(ext::calibrated_timestamps::NAME);
         if has_calibration {
@@ -332,6 +338,11 @@ impl Device {
             commands.next = features.p_next;
             features.p_next = (&raw mut commands).cast();
         }
+        let mut captures = binaries::Features::new();
+        if has_binaries {
+            captures.next = features.p_next;
+            features.p_next = (&raw mut captures).cast();
+        }
         let mut placed = reachable::features();
         if needs_reachable {
             placed.p_next = features.p_next;
@@ -342,10 +353,15 @@ impl Device {
             features.p_next = (&raw mut decodes_vp9).cast();
         }
         (features.p_next, _) = optional.link(gpu, features.p_next);
-        let information = vk::DeviceCreateInfo::default()
+        let mut information = vk::DeviceCreateInfo::default()
             .queue_create_infos(&queues)
             .enabled_extension_names(&names)
             .push_next(&mut features);
+        let mut own_cache = binaries::OwnCache::turned_off(gpu);
+        if has_binaries {
+            own_cache.next = information.p_next;
+            information.p_next = (&raw const own_cache).cast();
+        }
         let raw = unsafe { instance.create_device(gpu.physical, &information, None)? };
 
         let allocator = |device: ash::Device, sizes: AllocationSizes| {
@@ -367,11 +383,14 @@ impl Device {
         let reachable = if needs_reachable {
             const BLOCK_LEN: u64 = 16 << 20;
             let sizes = AllocationSizes::new(BLOCK_LEN, BLOCK_LEN);
-            Some(allocator(mapping.clone(), sizes)?)
+            let limited = budget::limited::<{ budget::REACHABLE }>(gpu, &mapping);
+            Some(allocator(limited, sizes)?)
         } else {
             None
         };
-        let allocator = allocator(raw.clone(), AllocationSizes::default())?;
+        const BLOCK_LEN: u64 = 64 << 20;
+        let limited = budget::limited::<{ budget::PLAIN }>(gpu, &raw);
+        let allocator = allocator(limited, AllocationSizes::new(BLOCK_LEN, BLOCK_LEN))?;
         let descriptor_buffers = ext::descriptor_buffer::Device::new(instance, &raw);
         let families: Vec<u32> = used.iter().map(|(family, _)| *family).collect();
         let video = decoding
@@ -388,6 +407,11 @@ impl Device {
         Ok(Self {
             video,
             shaders: ext::shader_object::Device::new(instance, &raw),
+            binaries: if has_binaries {
+                PipelineBinaries::load(instance, &raw)
+            } else {
+                None
+            },
             dynamic: ext::extended_dynamic_state3::Device::new(instance, &raw),
             vertex_input: ext::vertex_input_dynamic_state::Device::new(instance, &raw),
             dynamic2: ext::extended_dynamic_state2::Device::new(instance, &raw),

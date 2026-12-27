@@ -39,6 +39,7 @@ optional_features! {
     group_handles: PhysicalDevicePipelineLibraryGroupHandlesFeaturesEXT = ext::pipeline_library_group_handles::NAME,
     byte_pointers: PhysicalDeviceRawAccessChainsFeaturesNV = ash::nv::raw_access_chains::NAME,
     linear_targets: PhysicalDeviceLinearColorAttachmentFeaturesNV = ash::nv::linear_color_attachment::NAME,
+    libraries: PhysicalDeviceGraphicsPipelineLibraryFeaturesEXT = ext::graphics_pipeline_library::NAME,
     shading_rates: PhysicalDeviceFragmentShadingRateFeaturesKHR = khr::fragment_shading_rate::NAME,
 }
 
@@ -121,6 +122,16 @@ const fn is_on(value: vk::Bool32) -> bool {
 }
 
 impl Abilities {
+    pub(crate) fn conservative_tier(&self) -> u32 {
+        const WITHOUT_INNER_COVERAGE: u32 = 1;
+        const WITH_INNER_COVERAGE: u32 = 3;
+        match (self.has_conservative_raster, self.has_full_coverage) {
+            (true, true) => WITH_INNER_COVERAGE,
+            (true, false) => WITHOUT_INNER_COVERAGE,
+            _ => 0,
+        }
+    }
+
     pub(super) fn query(gpu: &Gpu, optional: &mut Optional) -> (Self, Vec<&'static CStr>) {
         let mut versions = Versions::default();
         versions.first.p_next = (&raw mut versions.second).cast();

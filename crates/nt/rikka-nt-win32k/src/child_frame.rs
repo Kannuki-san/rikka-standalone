@@ -136,8 +136,9 @@ pub(crate) fn drag(session: &Session, handle: u32, edge: Edge, start: Point) {
 }
 
 pub(crate) fn is_clicked(session: &Session, handle: u32, hit: u32) -> bool {
-    follow(session, |_| {})
-        .is_some_and(|point| send(session, handle, WM_NCHITTEST, 0, packed(point)) == hit.into())
+    follow(session, |_| {}).is_some_and(|point| {
+        send(session, handle, WM_NCHITTEST, 0, packed(point)) == u64::from(hit)
+    })
 }
 
 const MINIMIZED: u32 = STYLE_MINIMIZED | STYLE_VISIBLE;

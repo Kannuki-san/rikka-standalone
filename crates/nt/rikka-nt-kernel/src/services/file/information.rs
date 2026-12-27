@@ -10,6 +10,7 @@ use super::super::arguments::Reply;
 use super::super::fields::Fields;
 use crate::cpu::{User, copy_in};
 use crate::devices::pipe;
+use crate::drivers::{self, FileDeed};
 use crate::files::{
     Attributes, Disk, File, FileKind, Location, entries, flag, locate, mark, missing, refused,
     streams,
@@ -599,7 +600,13 @@ pub(in crate::services) fn set_information(
                 }
                 disk.set_pipe_modes(&given_bytes(from, len)?)?;
             }
-            None => change_disk(file.disk()?, class, from)?,
+            None => {
+                if file.known_to_filters.load(Ordering::Acquire) != 0 {
+                    let data = &given_bytes(from, len)?;
+                    drivers::file_used(file, FileDeed::Change { class, data })?;
+                }
+                change_disk(file.disk()?, class, from)?;
+            }
         },
     }
     finish(block, NtStatus::SUCCESS, 0)

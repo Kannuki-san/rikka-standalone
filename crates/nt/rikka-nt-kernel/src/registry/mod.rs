@@ -652,7 +652,7 @@ impl Registry {
             if !first.eq_ignore_ascii_case("REGISTRY") {
                 return Err(NtStatus::OBJECT_PATH_SYNTAX_BAD);
             }
-            rest = after.to_owned();
+            rest = after.trim_start_matches('\\').to_owned();
         }
         let mut links = 0;
         while !rest.is_empty() {
@@ -660,7 +660,7 @@ impl Registry {
             let Some(found) = at.subkey(first)? else {
                 break;
             };
-            let after = after.to_owned();
+            let after = after.trim_start_matches('\\').to_owned();
             if let Some(target) = &found.link {
                 links += 1;
                 if links > LINK_LIMIT {
@@ -781,7 +781,7 @@ impl Registry {
         Ok(())
     }
 
-    fn delete_tree(&self, key: &Arc<Key>) -> Result<(), NtStatus> {
+    pub(crate) fn delete_tree(&self, key: &Arc<Key>) -> Result<(), NtStatus> {
         for name in key.subkey_names()?.iter() {
             if let Some(below) = key.subkey(name)? {
                 self.delete_tree(&below)?;

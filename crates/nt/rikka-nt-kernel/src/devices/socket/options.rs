@@ -1,4 +1,5 @@
 use std::os::fd::RawFd;
+use std::time::Duration;
 
 use rikka_nt_abi::NtStatus;
 
@@ -78,6 +79,12 @@ fn set_raw<T>(socket: RawFd, level: i32, name: i32, value: &T, len: usize) -> Re
     let at = std::ptr::from_ref(value).cast();
     let set = unsafe { libc::setsockopt(socket, level, name, at, len as libc::socklen_t) };
     if set == 0 { Ok(()) } else { Err(failed()) }
+}
+
+pub(super) fn limit_unanswered(socket: RawFd, limit: Option<Duration>) -> Result<(), NtStatus> {
+    let limit = limit.map_or(0, |limit| limit.as_millis() as u32);
+    let name = libc::TCP_USER_TIMEOUT;
+    set_raw(socket, libc::IPPROTO_TCP, name, &limit, size_of::<u32>())
 }
 
 pub(super) fn set(socket: RawFd, level: u32, name: u32, bytes: &[u8]) -> Result<(), NtStatus> {

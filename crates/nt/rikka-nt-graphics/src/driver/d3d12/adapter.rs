@@ -231,7 +231,6 @@ unsafe impl rikka_nt_abi::Plain for Options {}
 impl Options {
     fn new(abilities: &Abilities) -> Self {
         const YES: u32 = 1;
-        const TIER_1: u32 = 1;
         const TIER_2: u32 = 2;
         const TIER_3: u32 = 3;
         const ALL_QUEUES: u32 = 7;
@@ -240,14 +239,7 @@ impl Options {
         const FEEDBACK_TIER_0_9: u32 = 90;
         Self {
             binding: TIER_3,
-            conservative_raster: match (
-                abilities.has_conservative_raster,
-                abilities.has_full_coverage,
-            ) {
-                (true, true) => TIER_3,
-                (true, false) => TIER_1,
-                _ => 0,
-            },
+            conservative_raster: abilities.conservative_tier(),
             tiled_resources: match (abilities.has_sparse_images, abilities.has_sparse_volumes) {
                 (true, true) => TIER_3,
                 (true, false) => TIER_2,

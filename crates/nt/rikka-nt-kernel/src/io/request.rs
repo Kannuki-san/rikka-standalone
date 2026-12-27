@@ -121,7 +121,7 @@ impl Progress {
 #[derive(Debug)]
 pub(crate) struct Request {
     process: Arc<Process>,
-    pub(crate) thread: Arc<Thread>,
+    thread: Option<Arc<Thread>>,
     target: Target,
     report: Report,
     event: Option<Arc<Object>>,
@@ -131,6 +131,15 @@ pub(crate) struct Request {
     is_deferred: AtomicBool,
     completion: Arc<Completion>,
     kept: Mutex<Option<Kept>>,
+    recall: Mutex<Option<Recall>>,
+}
+
+struct Recall(Box<dyn FnOnce() + Send>);
+
+impl std::fmt::Debug for Recall {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("Recall")
+    }
 }
 
 struct Kept(#[allow(dead_code)] Arc<dyn Any + Send + Sync>);
@@ -235,7 +244,7 @@ impl Request {
         };
         let port = completion.port.get().cloned();
         Ok(Arc::new(Self {
-            thread: process.threads.current()?,
+            thread: process.threads.current().ok(),
             report: Report::of(&target, &process, waits),
             process,
             target,
@@ -246,7 +255,12 @@ impl Request {
             is_deferred: AtomicBool::new(false),
             completion: completion.clone(),
             kept: Mutex::default(),
+            recall: Mutex::default(),
         }))
+    }
+
+    pub(crate) fn is_of_thread(&self, id: u32) -> bool {
+        self.thread.as_ref().is_some_and(|thread| thread.id() == id)
     }
 
     pub(crate) fn capacity(&self) -> usize {
@@ -291,6 +305,12 @@ impl Request {
             match self.turn(PENDING, CLAIMED) {
                 Ok(_) => return self.complete(NtStatus::CANCELLED, &[]),
                 Err(TRIED) if self.turn(TRIED, RECALLED).is_err() => {}
+                Err(TRIED) => {
+                    if let Some(Recall(recall)) = self.recall.lock().take() {
+                        recall();
+                    }
+                    return;
+                }
                 Err(_) => return,
             }
         }
@@ -336,8 +356,8 @@ impl Request {
         if let Some(event) = &self.event {
             let _ = event.expect::<Event>().and_then(Event::set);
         }
-        if self.target.routine != 0 {
-            let _ = self.thread.queue_apc(Apc::new(
+        if let Some(thread) = self.thread.as_ref().filter(|_| self.target.routine != 0) {
+            let _ = thread.queue_apc(Apc::new(
                 self.target.routine,
                 [self.target.context, self.block(), 0],
             ));
@@ -384,6 +404,16 @@ impl Request {
             }
             Ok(Progress::Pending) => {}
             Err(status) => self.complete(status, &[]),
+        }
+    }
+
+    pub(crate) fn when_recalled(&self, recall: impl FnOnce() + Send + 'static) {
+        let _shared = rikka_nt_shared::Private::leave();
+        *self.recall.lock() = Some(Recall(Box::new(recall)));
+        if self.state.load(Ordering::Acquire) == RECALLED
+            && let Some(Recall(recall)) = self.recall.lock().take()
+        {
+            recall();
         }
     }
 

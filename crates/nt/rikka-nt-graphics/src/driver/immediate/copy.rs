@@ -242,7 +242,7 @@ impl Context {
                 }
             }
         }
-        Ok(())
+        self.note_upload(staged.upload.slice_len())
     }
 
     pub(in crate::driver) fn copy(

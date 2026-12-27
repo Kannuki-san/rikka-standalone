@@ -71,7 +71,7 @@ thread_local! {
 
 pub(in crate::driver) fn present<T>(pictures: Vec<Picture>, call: impl FnOnce() -> T) -> T {
     PRESENTED.set(pictures);
-    let answer = call();
+    let answer = crate::pace::measured(call);
     PRESENTED.take();
     answer
 }

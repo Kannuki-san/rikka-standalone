@@ -3,14 +3,16 @@ use std::path::Path;
 
 use rikka_nt_abi::NtStatus;
 
-use super::machine::{Description, MACHINE, NETWORK, PCI_ROOT, interface, plain};
+use super::machine::{Description, MACHINE, NETWORK, PCI_ROOT, interface};
 use super::property::{Value, key};
-use super::tree::{Device, ROOT};
+use super::tree::{Device, Interface, ROOT};
 use crate::devices::network::{Adapter, adapters};
 use crate::registry::Registry;
 use crate::text::to_utf16_bytes;
 
 const SERVICE: &str = "rikkanet";
+const CARDS: &str =
+    "\\REGISTRY\\MACHINE\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\NetworkCards";
 
 struct Place {
     at: [u32; 3],
@@ -69,7 +71,7 @@ fn device(number: usize, adapter: &Adapter) -> Device {
         service: SERVICE,
         hardware_ids: vec![hardware_id],
     }
-    .device(vec![plain(interface::NETWORK)]);
+    .device(vec![Interface::plain(interface::NETWORK)]);
     let driver = Value::text(driver_key(number));
     device.properties.set(key::DRIVER_KEY, driver);
     if let Some(Place {
@@ -107,7 +109,7 @@ fn describe_adapter(registry: &Registry, number: usize, adapter: &Adapter) -> Re
     let texts = |text: &str| (TEXTS, to_utf16_bytes(&format!("{text}\0\0")));
     let half = |value: u32| (NUMBER, value.to_le_bytes().to_vec());
     let device = device(number, adapter);
-    let identifier = adapter.identifier.braced().to_uppercase();
+    let identifier = adapter.identifier.braced().to_string().to_uppercase();
     let is_physical = device.parent.as_deref() == Some(PCI_ROOT);
     let characteristics = if is_physical { PHYSICAL } else { VIRTUAL };
     let path = format!("{MACHINE}\\Control\\Class\\{}", driver_key(number));
@@ -145,6 +147,13 @@ fn describe_adapter(registry: &Registry, number: usize, adapter: &Adapter) -> Re
         ("DefaultNameIndex", half(number as u32)),
     ] {
         connection.set_value(name.to_owned(), kind, data);
+    }
+    let card = registry.ensure(&format!("{CARDS}\\{}", number + 1))?;
+    for (name, (kind, data)) in [
+        ("ServiceName", text(&identifier)),
+        ("Description", text(&adapter.description)),
+    ] {
+        card.set_value(name.to_owned(), kind, data);
     }
     Ok(())
 }

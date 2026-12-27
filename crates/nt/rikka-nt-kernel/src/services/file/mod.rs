@@ -7,6 +7,7 @@ mod volume;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 
 use rikka_nt_abi::{Handle, IoStatusBlock, NtStatus, ObjectAttributes, UnicodeString};
 use rustix::fs::{Mode, OFlags};
@@ -15,6 +16,7 @@ use super::arguments::{Flag, Reply};
 use crate::access::Mapping;
 use crate::cpu::User;
 use crate::devices::{self, Opening, pipe};
+use crate::drivers::{self, FileWish};
 use crate::files::streams::Named;
 use crate::files::{
     self, CREATE, CREATED, File, Location, OPEN, OPENED, OVERWRITE_IF, Wish, entries, locate,
@@ -163,7 +165,23 @@ fn open_named(
                 flags,
                 wants_directory,
             };
-            files::open(&path, &named, &wish)
+            let known = drivers::file_asked(
+                &path,
+                FileWish {
+                    access,
+                    sharing,
+                    disposition,
+                    options,
+                    attributes: flags,
+                },
+            )?;
+            let opened = files::open(&path, &named, &wish);
+            match &opened {
+                Ok((file, _)) => file.known_to_filters.store(known, Ordering::Release),
+                Err(_) if known != 0 => drivers::file_closed(known),
+                Err(_) => {}
+            }
+            opened
         }
         Location::Null => open_null(access, options),
         Location::Device(device) => devices::open(&device, &opening)
@@ -172,6 +190,7 @@ fn open_named(
     };
     let (file, information) =
         opened.inspect_err(|status| tracing::trace!(path = name.path, %status, "not opened"))?;
+    tracing::trace!(path = name.path, "opened");
     if options & DELETE_ON_CLOSE != 0 {
         file.disk()?.delete_on_close(true);
     }
@@ -261,7 +280,7 @@ pub(in crate::services) fn cancel(handle: Handle, block: User<IoStatusBlock>) ->
     let object = file_object(handle)?;
     let own = current_thread_id();
     let file = object.expect::<File>()?;
-    file.completion.cancel(|request| request.thread.id() == own);
+    file.completion.cancel(|request| request.is_of_thread(own));
     finish(block, NtStatus::SUCCESS, 0)
 }
 
@@ -430,7 +449,7 @@ pub(in crate::services) fn cancel_of_thread(
     let files = Process::current().handles.list();
     let was_any = files.iter().any(|(_, object, ..)| {
         let file = object.expect::<File>();
-        file.is_ok_and(|file| file.completion.cancel(|request| request.thread.id() == id))
+        file.is_ok_and(|file| file.completion.cancel(|request| request.is_of_thread(id)))
     });
     let status = if was_any {
         NtStatus::SUCCESS

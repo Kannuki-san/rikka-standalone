@@ -419,14 +419,7 @@ pub(super) fn event(handle: u64, flags: u32, len: u32, fields: User<u8>) -> Repl
 fn write_event(handle: Handle, written: Written) -> Reply {
     const MOST_PIECES: u32 = 128;
     const LONGEST: usize = 0x1_0000;
-    const DESCRIBES_EVENT: u32 = 1;
-    const DESCRIBES_PROVIDER: u32 = 2;
-    let registration = Process::current().handles.get(handle)?;
-    let Object::Foreign(registration) = &*registration else {
-        return Err(NtStatus::OBJECT_TYPE_MISMATCH);
-    };
-    let registration = registration.data.downcast_ref::<Registration>();
-    let provider = registration.ok_or(NtStatus::OBJECT_TYPE_MISMATCH)?.provider;
+    let provider = provider_of(handle)?;
     if written.count > MOST_PIECES {
         return Err(NtStatus::INVALID_PARAMETER);
     }
@@ -434,11 +427,56 @@ fn write_event(handle: Handle, written: Written) -> Reply {
     if pieces.iter().map(|piece| piece.len as usize).sum::<usize>() >= LONGEST {
         return Err(NtStatus::BUFFER_OVERFLOW);
     }
+    let pieces = pieces.into_iter().map(|piece| {
+        let bytes = User::<u8>::new(piece.at).read_all(piece.len as usize)?;
+        Ok((piece.kind, bytes))
+    });
+    let related = (written.has_related != 0).then_some(written.related);
+    let pieces = pieces.collect::<Result<Vec<_>, NtStatus>>()?;
+    record(provider, written.head, writer(), related, pieces)
+}
+
+fn provider_of(handle: Handle) -> Result<[u8; 16], NtStatus> {
+    let registration = Process::current().handles.get(handle)?;
+    let Object::Foreign(registration) = &*registration else {
+        return Err(NtStatus::OBJECT_TYPE_MISMATCH);
+    };
+    let registration = registration.data.downcast_ref::<Registration>();
+    Ok(registration.ok_or(NtStatus::OBJECT_TYPE_MISMATCH)?.provider)
+}
+
+pub(crate) struct DriverEvent {
+    pub(crate) provider: Handle,
+    pub(crate) process: u32,
+    pub(crate) thread: u32,
+    pub(crate) head: [u8; HEAD_LEN],
+    pub(crate) related: Option<[u8; 16]>,
+    pub(crate) pieces: Vec<(u32, Vec<u8>)>,
+}
+
+pub(crate) fn write_for_driver(event: DriverEvent) -> Reply {
+    let writer = Writer {
+        process: event.process,
+        thread: event.thread,
+        is_narrow: false,
+    };
+    let provider = provider_of(event.provider)?;
+    record(provider, event.head, writer, event.related, event.pieces)
+}
+
+fn record(
+    provider: [u8; 16],
+    head: [u8; HEAD_LEN],
+    writer: Writer,
+    related: Option<[u8; 16]>,
+    pieces: Vec<(u32, Vec<u8>)>,
+) -> Reply {
+    const DESCRIBES_EVENT: u32 = 1;
+    const DESCRIBES_PROVIDER: u32 = 2;
     let mut data = Vec::new();
     let mut described = Vec::new();
-    for piece in pieces {
-        let bytes = User::<u8>::new(piece.at).read_all(piece.len as usize)?;
-        match piece.kind {
+    for (kind, bytes) in pieces {
+        match kind {
             DESCRIBES_EVENT => described.push((Extra::Schema, bytes)),
             DESCRIBES_PROVIDER => described.push((Extra::Traits, bytes)),
             _ => {
@@ -449,14 +487,16 @@ fn write_event(handle: Handle, written: Written) -> Reply {
             }
         }
     }
-    let related = (written.has_related != 0).then_some((Extra::RelatedActivity, &written.related));
+    let related = related
+        .as_ref()
+        .map(|related| (Extra::RelatedActivity, related));
     let extras: Vec<(Extra, &[u8])> = related
         .into_iter()
         .map(|(kind, bytes)| (kind, bytes.as_slice()))
         .chain(described.iter().map(|(kind, bytes)| (*kind, &**bytes)))
         .collect();
-    let event = Event::new(written.head, provider, writer(), &extras, &data)
-        .ok_or(NtStatus::BUFFER_OVERFLOW)?;
+    let event =
+        Event::new(head, provider, writer, &extras, &data).ok_or(NtStatus::BUFFER_OVERFLOW)?;
     Session::current().tracing.write(&event, provider);
     DONE
 }

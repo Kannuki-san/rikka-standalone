@@ -47,32 +47,30 @@ pub(super) fn current() -> Result<&'static Reactor, NtStatus> {
 }
 
 impl Reactor {
-    pub(super) fn arm(&self, socket: &Arc<Socket>, wanted: EventFlags) {
-        let Ok(file) = socket.file.get() else {
-            return;
-        };
-        let data = EventData::new_u64(socket.number);
-        let flags = wanted | EventFlags::ONESHOT;
+    pub(super) fn watch(&self, socket: &Arc<Socket>) -> Result<(), NtStatus> {
+        let changes =
+            EventFlags::IN | EventFlags::OUT | EventFlags::PRI | EventFlags::RDHUP | EventFlags::ET;
         let mut watched = self.watched.lock();
-        let is_known = watched
-            .sockets
-            .insert(socket.number, Arc::downgrade(socket))
-            .is_some();
-        let armed = if is_known {
-            epoll::modify(&self.events, file, data, flags)
-                .or_else(|_| epoll::add(&self.events, file, data, flags))
-        } else {
-            epoll::add(&self.events, file, data, flags)
-                .or_else(|_| epoll::modify(&self.events, file, data, flags))
-        };
-        if let Err(error) = armed {
-            tracing::warn!("failed to watch socket: {error}");
+        if watched.sockets.contains_key(&socket.number) {
+            return Ok(());
         }
+        let file = socket
+            .file
+            .get()
+            .map_err(|_| NtStatus::INSUFFICIENT_RESOURCES)?;
+        let data = EventData::new_u64(socket.number);
+        epoll::add(&self.events, file, data, changes).map_err(|error| {
+            tracing::warn!("failed to watch socket: {error}");
+            NtStatus::INSUFFICIENT_RESOURCES
+        })?;
+        let known = Arc::downgrade(socket);
+        watched.sockets.insert(socket.number, known);
+        Ok(())
     }
 
     pub(super) fn forget(&self, socket: &Socket) {
-        self.watched.lock().sockets.remove(&socket.number);
-        if let Ok(file) = socket.file.get() {
+        let was_watched = { self.watched.lock().sockets.remove(&socket.number) }.is_some();
+        if was_watched && let Ok(file) = socket.file.get() {
             let _ = epoll::delete(&self.events, file);
         }
     }

@@ -183,17 +183,25 @@ fn library_section(members: &[Member<'_>]) -> Option<Bytes> {
     const LEN: usize = 0x14;
     const SEGMENT_LEN: usize = 8;
     const INCLUDES_NAME: u32 = 1;
-    let files: Vec<(u32, String, String)> = members
+    const HAS_VARIABLES: u32 = 4;
+    let files: Vec<(u32, String, String, u32)> = members
         .iter()
         .enumerate()
         .flat_map(|(index, member)| {
             member.manifest.files.iter().map(move |file| {
-                let path = match &file.load_from {
-                    Some(path) if path.ends_with('\\') => format!("{path}{}", file.name),
-                    Some(path) => path.clone(),
-                    None => format!("{}{}", member.directory, file.name),
+                let Some(path) = &file.load_from else {
+                    let path = format!("{}{}", member.directory, file.name);
+                    return (roster_index(index), file.name.clone(), path, INCLUDES_NAME);
                 };
-                (roster_index(index), file.name.clone(), path)
+                let mut flags = 0;
+                if path.contains('%') {
+                    flags |= HAS_VARIABLES;
+                }
+                if !path.ends_with('\\') {
+                    flags |= INCLUDES_NAME;
+                }
+                let path = path.clone();
+                (roster_index(index), file.name.clone(), path, flags)
             })
         })
         .collect();
@@ -202,7 +210,7 @@ fn library_section(members: &[Member<'_>]) -> Option<Bytes> {
     }
     let entries: Vec<Entry> = files
         .iter()
-        .map(|(assembly, name, _)| Entry {
+        .map(|(assembly, name, ..)| Entry {
             key: name.clone(),
             assembly: *assembly,
         })
@@ -214,7 +222,7 @@ fn library_section(members: &[Member<'_>]) -> Option<Bytes> {
         bytes.put_all(segment, &[path_len, path_at]);
         bytes.put_all(
             at,
-            &[LEN as u32, INCLUDES_NAME, path_len, 1, segment as u32],
+            &[LEN as u32, files[index].3, path_len, 1, segment as u32],
         );
         at
     }))

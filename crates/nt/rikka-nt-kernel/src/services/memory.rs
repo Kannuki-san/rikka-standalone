@@ -552,22 +552,9 @@ fn transfer(from: u64, to: u64, len: u64, done: User<u64>) -> Reply {
 }
 
 pub(crate) fn copy_from(process: &Process, from: u64, to: &mut [u8]) -> Result<(), NtStatus> {
-    if process.is_current() {
-        return copy_in(from, to).map_err(|_| NtStatus::PARTIAL_COPY);
-    }
-    let len = to.len();
-    let part = |at: u64| libc::iovec {
-        iov_base: at as *mut _,
-        iov_len: len,
-    };
-    let (own, other) = (part(to.as_mut_ptr() as u64), part(from));
-    let id = process.host_id();
-    let read = unsafe { libc::process_vm_readv(id, &raw const own, 1, &raw const other, 1, 0) };
-    if read == len as isize {
-        Ok(())
-    } else {
-        Err(NtStatus::PARTIAL_COPY)
-    }
+    process
+        .read_memory(from, to)
+        .map_err(|_| NtStatus::PARTIAL_COPY)
 }
 
 fn transfer_beyond(
@@ -639,22 +626,26 @@ fn translate_stubs(
     Ok(())
 }
 
-pub(super) fn read(process: Handle, from: u64, to: u64, len: u64, done: User<u64>) -> Reply {
-    let process = process_of(process)?;
-    if process.is_current() {
-        transfer(from, to, len, done)
-    } else {
-        transfer_beyond(&process, (to, from), len, done, false)
+pub(super) fn exchange(
+    process: &Process,
+    (own, other): (u64, u64),
+    len: u64,
+    done: User<u64>,
+    writes: bool,
+) -> Reply {
+    match (process.is_current(), writes) {
+        (true, true) => transfer(own, other, len, done),
+        (true, false) => transfer(other, own, len, done),
+        (false, _) => transfer_beyond(process, (own, other), len, done, writes),
     }
 }
 
+pub(super) fn read(process: Handle, from: u64, to: u64, len: u64, done: User<u64>) -> Reply {
+    exchange(&*process_of(process)?, (to, from), len, done, false)
+}
+
 pub(super) fn write(process: Handle, to: u64, from: u64, len: u64, done: User<u64>) -> Reply {
-    let process = process_of(process)?;
-    if process.is_current() {
-        transfer(from, to, len, done)
-    } else {
-        transfer_beyond(&process, (from, to), len, done, true)
-    }
+    exchange(&*process_of(process)?, (from, to), len, done, true)
 }
 
 pub(super) fn read_extended(

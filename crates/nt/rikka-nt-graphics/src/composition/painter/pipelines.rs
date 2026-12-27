@@ -149,7 +149,7 @@ fn pipeline(
     let formats = [IMAGE_FORMAT];
     let mut rendering =
         vk::PipelineRenderingCreateInfo::default().color_attachment_formats(&formats);
-    let information = [vk::GraphicsPipelineCreateInfo::default()
+    let information = vk::GraphicsPipelineCreateInfo::default()
         .stages(&stages)
         .vertex_input_state(&vertices)
         .input_assembly_state(&assembly)
@@ -159,11 +159,10 @@ fn pipeline(
         .color_blend_state(&blend)
         .dynamic_state(&dynamic)
         .layout(layout)
-        .push_next(&mut rendering)];
-    let cache = vk::PipelineCache::null();
-    let made = unsafe { raw.create_graphics_pipelines(cache, &information, None) };
+        .push_next(&mut rendering);
+    let made = device.pipeline(information);
     for module in modules {
         unsafe { raw.destroy_shader_module(module, None) };
     }
-    Ok(made.map_err(|(_, error)| error)?[0])
+    made
 }

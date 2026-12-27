@@ -19,10 +19,15 @@ struct Block {
 #[derive(Debug)]
 pub(crate) struct Upload {
     pub(crate) slice: Slice,
+    len: u64,
     block: Arc<Block>,
 }
 
 impl Upload {
+    pub(crate) fn slice_len(&self) -> u64 {
+        self.len
+    }
+
     pub(crate) fn use_in(&self, submission: u64) {
         self.block.used.fetch_max(submission, Ordering::Relaxed);
     }
@@ -47,21 +52,22 @@ impl Uploads {
     }
 
     fn reuse(&mut self, device: &Device) -> Option<Arc<Block>> {
+        const MOST_SPARE: usize = 4;
         let mut found = None;
+        let mut spare = 0;
         for _ in 0..self.others.len() {
             let mut block = self.others.pop_front()?;
             let is_free = Arc::get_mut(&mut block)
                 .is_some_and(|block| self.timeline.is_finished(*block.used.get_mut()));
             if !is_free {
                 self.others.push_back(block);
-            } else if block.buffer.len > BLOCK_LEN {
-                if let Some(block) = Arc::into_inner(block) {
-                    block.buffer.destroy(device);
-                }
-            } else if found.is_none() {
+            } else if found.is_none() && block.buffer.len <= BLOCK_LEN {
                 found = Some(block);
-            } else {
+            } else if spare < MOST_SPARE && block.buffer.len <= BLOCK_LEN {
+                spare += 1;
                 self.others.push_back(block);
+            } else if let Some(block) = Arc::into_inner(block) {
+                block.buffer.destroy(device);
             }
         }
         found
@@ -108,6 +114,7 @@ impl Uploads {
                 address: block.buffer.address + at,
                 mapped: (mapped + at) as *mut u8,
             },
+            len,
             block,
         })
     }

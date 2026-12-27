@@ -81,6 +81,7 @@ impl Launch {
                 files: Vec::new(),
                 values: Vec::new(),
                 folders: Vec::new(),
+                driver_kernel: None,
             },
             arguments: Vec::new(),
             is_alone: false,
@@ -117,6 +118,13 @@ impl Launch {
     /// written.
     pub fn host_files(mut self, files: impl IntoIterator<Item = HostFile>) -> Self {
         self.place.files.extend(files);
+        self
+    }
+
+    /// Has drivers of Windows run on the kernel of a file, in a virtual machine
+    /// that starts with the first of them. Without it none is loaded.
+    pub fn driver_kernel(mut self, file: Option<PathBuf>) -> Self {
+        self.place.driver_kernel = file;
         self
     }
 

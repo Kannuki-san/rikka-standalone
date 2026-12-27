@@ -1,4 +1,4 @@
-use std::fmt;
+use core::fmt;
 
 use crate::Plain;
 
@@ -59,8 +59,16 @@ impl Guid {
 
     /// The identifier in braces, as the registry and names of devices have it.
     #[must_use]
-    pub fn braced(&self) -> String {
-        format!("{{{self}}}")
+    pub const fn braced(self) -> impl fmt::Display {
+        Braced(self)
+    }
+}
+
+struct Braced(Guid);
+
+impl fmt::Display for Braced {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "{{{}}}", self.0)
     }
 }
 

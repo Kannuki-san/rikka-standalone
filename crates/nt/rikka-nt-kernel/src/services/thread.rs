@@ -8,10 +8,12 @@ use rustix::time::Timespec;
 use super::arguments::{DONE, Flag, Reply};
 use super::fields::Fields;
 use super::process::NtStatusArgument;
+use super::room;
 use super::sync::{deadline, wait_for};
 use super::system::processes::Counters;
 use crate::cpu::{User, Vectors, blocked, leave_guest};
 use crate::debugging;
+use crate::drivers::{self, Subject};
 use crate::narrow;
 use crate::objects::{Deadline, Held, Holding, Name, Object, read_text};
 use crate::process::Process;
@@ -38,7 +40,6 @@ const IS_TERMINATED: u32 = 20;
 const STORAGE_ADDRESS: u32 = 15;
 const NARROW_REGISTERS: u32 = 29;
 const TEB_CONTENTS: u32 = 26;
-const NORMAL_PRIORITY: u32 = 8;
 
 pub(super) fn thread_of(handle: Handle) -> Result<Arc<Thread>, NtStatus> {
     let process = Process::current();
@@ -63,6 +64,7 @@ pub(super) fn open(
     let thread = Session::current()
         .thread(client.thread as u32)
         .ok_or(NtStatus::INVALID_CID)?;
+    let access = drivers::handle_opened(Subject::Thread(thread.id()), access);
     let object = Arc::new(Object::Thread(thread));
     handle.write(process.handles.insert(object, access, name.is_inherited()))?;
     DONE
@@ -109,9 +111,15 @@ pub(super) fn create(
         start: Start { routine, argument },
         stack_reserve: or_default(stack_reserve, headers.stack_reserve, DEFAULT_STACK_RESERVE),
         stack_commit: or_default(stack_commit, headers.stack_commit, DEFAULT_STACK_COMMIT),
-        is_suspended: flags & CREATE_SUSPENDED != 0,
+        is_suspended: flags & CREATE_SUSPENDED != 0 || drivers::wants_threads(),
     };
     let thread = process.within(move |_| Process::current().threads.spawn(new))?;
+    if drivers::wants_threads() {
+        drivers::thread_begins(process.id(), thread.id());
+        if flags & CREATE_SUSPENDED == 0 {
+            thread.resume();
+        }
+    }
     if flags & HIDE_FROM_DEBUGGER != 0 {
         thread.hide_from_debugger();
     }
@@ -411,6 +419,8 @@ pub(super) fn query(
     len: u32,
     returned: User<u32>,
 ) -> Reply {
+    room::check(to, len.into(), alignment_of_answer(class, len))?;
+    room::touch_len(returned)?;
     let thread = thread_of(handle)?;
     if class == TEB_CONTENTS {
         return read_teb(&thread, to.cast());
@@ -422,7 +432,7 @@ pub(super) fn query(
     let status = thread.exit_status();
     let settings = thread.settings();
     let all = Topology::current().processors;
-    let priority = NORMAL_PRIORITY.saturating_add_signed(settings.priority);
+    let priority = (thread.process_priority() + settings.priority).max(0) as u32;
     let fields = match class {
         BASIC => Fields::default()
             .half(status)
@@ -485,7 +495,10 @@ pub(super) fn query(
             return Err(NtStatus::INVALID_INFO_CLASS);
         }
     };
-    fields.reply(to, len, returned)
+    if matches!(class, DESCRIPTION | SELECTED_CPU_SETS) {
+        return fields.reply(to, len, returned);
+    }
+    fields.reply_exactly(to, len, returned)
 }
 
 const TIMES: u32 = 1;
@@ -523,7 +536,47 @@ const LOCK_OWNERSHIP: u32 = 56;
 const NORMAL_IO_PRIORITY: u32 = 2;
 const NORMAL_PAGE_PRIORITY: u32 = 5;
 
-pub(super) fn set(handle: Handle, class: u32, from: User<u32>, _len: u32) -> Reply {
+fn len_to_set(class: u32) -> Option<u32> {
+    Some(match class {
+        HIDDEN => 0,
+        PRIORITY
+        | BASE_PRIORITY
+        | IDEAL_PROCESSOR
+        | IO_PRIORITY
+        | PAGE_PRIORITY
+        | ACTUAL_BASE_PRIORITY
+        | BREAKS_ON_TERMINATION
+        | IDEAL_PROCESSOR_EXTENDED
+        | ZERO_SLOT => 4,
+        AFFINITY | IMPERSONATION_TOKEN | SET_START_ADDRESS => 8,
+        GROUP_AFFINITY => 16,
+        _ => return None,
+    })
+}
+
+fn alignment_of_answer(class: u32, len: u32) -> u64 {
+    match class {
+        DESCRIPTION => 8,
+        _ if len < 4 => 1,
+        _ => 4,
+    }
+}
+
+fn alignment_of_setting(class: u32) -> u64 {
+    const POINTERS: [u32; 6] = [4, 30, 34, DESCRIPTION, 48, 56];
+    const BYTES: [u32; 2] = [7, 32];
+    match class {
+        class if POINTERS.contains(&class) => 8,
+        class if BYTES.contains(&class) => 1,
+        _ => 4,
+    }
+}
+
+pub(super) fn set(handle: Handle, class: u32, from: User<u32>, len: u32) -> Reply {
+    room::check(from.cast(), len.into(), alignment_of_setting(class))?;
+    if len_to_set(class).is_some_and(|wanted| wanted != len) {
+        return Err(NtStatus::INFO_LENGTH_MISMATCH);
+    }
     let thread = thread_of(handle)?;
     match class {
         HIDDEN => thread.hide_from_debugger(),
@@ -552,7 +605,7 @@ pub(super) fn set(handle: Handle, class: u32, from: User<u32>, _len: u32) -> Rep
         }
         PRIORITY => {
             let priority = from.cast::<i32>().read()?;
-            thread.set_priority(priority - NORMAL_PRIORITY as i32);
+            thread.set_priority(priority - thread.process_priority());
         }
         BASE_PRIORITY => thread.set_priority(from.cast().read()?),
         AFFINITY => {

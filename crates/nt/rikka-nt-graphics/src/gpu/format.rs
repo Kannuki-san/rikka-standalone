@@ -348,6 +348,7 @@ impl Gpu {
         const IS_IN_BUFFERS: u32 = 0x400;
         const HAS_LOGIC: u32 = 0x2000;
         const HAS_TILES: u32 = 0x1_0000;
+        const IS_READ_WHEN_WRITABLE: u32 = 0x2_0000;
         const GATHERS: u32 = 0x4000;
         const NOTHING: u32 = 0x8000_0000;
         const RENDERS_ALL: u32 = RENDERS | RENDERS_SAMPLES | LOADS_SAMPLES;
@@ -373,7 +374,10 @@ impl Gpu {
                 ),
                 (images.contains(F::COLOR_ATTACHMENT_BLEND), BLENDS),
                 (images.contains(F::DEPTH_STENCIL_ATTACHMENT), RENDERS_ALL),
-                (images.contains(F::STORAGE_IMAGE), IS_WRITABLE),
+                (
+                    images.contains(F::STORAGE_IMAGE),
+                    IS_WRITABLE | IS_READ_WHEN_WRITABLE,
+                ),
                 (buffers.contains(F::VERTEX_BUFFER), HOLDS_VERTICES),
                 (buffers.contains(F::UNIFORM_TEXEL_BUFFER), IS_IN_BUFFERS),
             ]

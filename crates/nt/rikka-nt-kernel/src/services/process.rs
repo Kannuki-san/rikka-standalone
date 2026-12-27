@@ -13,17 +13,21 @@ use super::birth::{Report, program_at};
 use super::debug::debugger_of;
 use super::fields::Fields;
 use super::job::job_of;
+use super::memory::highest_for;
 use super::object::process_of;
+use super::room;
 use super::section::image_information;
 use super::system::processes::{Counters, transfers};
 use super::thread::thread_of;
 use crate::cpu::{Delivery, User, Vectors, copy_in, dispatch_exception, resume};
 use crate::debugging::{self, Debugged};
+use crate::drivers::{self, Subject};
 use crate::files::{Location, locate};
+use crate::memory::{Bounds, Placement, Protect, Reservation};
 use crate::narrow::{self, Width};
 use crate::objects::{HandleTable, Held, Holding, Name, Object};
 use crate::parts::Parts;
-use crate::process::{Arrival, Birth, Born, Parameters, Process, begin};
+use crate::process::{Arrival, Birth, Born, PRIORITY_CLASS, Parameters, Process, begin};
 use crate::security::{Token, TokenKind};
 use crate::session::Session;
 use crate::shared_data::{interrupt_time, system_time};
@@ -36,9 +40,9 @@ const JOB_MEMORY: u32 = 69;
 const QUOTA_LIMITS: u32 = 1;
 const IO_COUNTERS: u32 = 2;
 const MEMORY_COUNTERS: u32 = 3;
-const PRIORITY_CLASS: u32 = 18;
 const AFFINITY: u32 = 21;
 const PRIORITY_BOOST: u32 = 22;
+const PRIORITY_CLASS_EXTENDED: u32 = 108;
 const BREAKS_ON_TERMINATION: u32 = 29;
 const IO_PRIORITY: u32 = 33;
 const EXECUTE_FLAGS: u32 = 34;
@@ -75,7 +79,6 @@ const DEBUG_OBJECT: u32 = 30;
 const DEBUG_FLAGS: u32 = 31;
 const COOKIE: u32 = 36;
 const IMAGE: u32 = 37;
-const NORMAL_PRIORITY: u32 = 8;
 const NORMAL_PRIORITY_CLASS: u8 = 2;
 const NORMAL_IO_PRIORITY: u32 = 2;
 const NORMAL_PAGE_PRIORITY: u32 = 5;
@@ -91,6 +94,8 @@ const IMAGE_NAME: u32 = 27;
 const WIN32_IMAGE_NAME: u32 = 43;
 const COMMAND_LINE: u32 = 60;
 const THREAD_STORAGE: u32 = 35;
+const INSTRUMENTATION_CALLBACK: u32 = 40;
+const THREAD_STACK: u32 = 41;
 const REPLACE_INDEX: u32 = 0;
 const REPLACE_VECTOR: u32 = 1;
 const STORAGE_ASSIGNED: u64 = 2;
@@ -98,20 +103,13 @@ const STORAGE_ASSIGNED: u64 = 2;
 const SCHEDULER_SHARED_DATA: u32 = 112;
 
 mod hint {
+    use super::{EXECUTE_FLAGS, QUOTA_LIMITS};
+
     const BASE_PRIORITY: u32 = 5;
     const RAISED_PRIORITY: u32 = 6;
-    const HARD_ERROR_MODE: u32 = 12;
-    const PRIORITY_CLASS: u32 = 18;
-    const AFFINITY: u32 = 21;
-    const PRIORITY_BOOST: u32 = 22;
     const FOREGROUND: u32 = 25;
-    const BREAKS_ON_TERMINATION: u32 = 29;
     const HANDLE_TRACING: u32 = 32;
-    const IO_PRIORITY: u32 = 33;
-    const EXECUTE_FLAGS: u32 = 34;
-    const PAGE_PRIORITY: u32 = 39;
     const AFFINITY_UPDATE: u32 = 45;
-    const ALLOCATION_MODE: u32 = 46;
     const MITIGATION_POLICY: u32 = 52;
     const FUNCTION_TABLES: u32 = 53;
     const HANDLE_CHECKING: u32 = 54;
@@ -122,29 +120,20 @@ mod hint {
     const ALLOWED_PROCESSORS: u32 = 67;
     const RAISES_ON_BAD_CLOSE: u32 = 71;
     const HIGH_GRAPHICS_PRIORITY: u32 = 74;
-    const POWER_THROTTLING: u32 = 77;
     const ACTIVITY_THROTTLING: u32 = 78;
     const RESOURCE_MANAGEMENT: u32 = 91;
-    const PRIORITY_CLASS_EXTENDED: u32 = 108;
     const ENERGY_TRACKING: u32 = 82;
 
     pub(super) const ALL: &[u32] = &[
+        QUOTA_LIMITS,
+        EXECUTE_FLAGS,
         BASE_PRIORITY,
         FUNCTION_TABLES,
         ENERGY_TRACKING,
         RAISED_PRIORITY,
-        HARD_ERROR_MODE,
-        PRIORITY_CLASS,
-        AFFINITY,
-        PRIORITY_BOOST,
         FOREGROUND,
-        BREAKS_ON_TERMINATION,
         HANDLE_TRACING,
-        IO_PRIORITY,
-        EXECUTE_FLAGS,
-        PAGE_PRIORITY,
         AFFINITY_UPDATE,
-        ALLOCATION_MODE,
         MITIGATION_POLICY,
         HANDLE_CHECKING,
         WORKING_SET_CONTROL,
@@ -154,11 +143,60 @@ mod hint {
         ALLOWED_PROCESSORS,
         RAISES_ON_BAD_CLOSE,
         HIGH_GRAPHICS_PRIORITY,
-        POWER_THROTTLING,
         ACTIVITY_THROTTLING,
         RESOURCE_MANAGEMENT,
-        PRIORITY_CLASS_EXTENDED,
     ];
+}
+
+fn alignment_of_answer(class: u32) -> u64 {
+    const BYTES: [u32; 5] = [PRIORITY_CLASS, 61, 70, 74, 87];
+    const POINTERS: [u32; 4] = [65, SEQUENCE_NUMBER, SECURITY_DOMAIN, 115];
+    match class {
+        GROUPS => 2,
+        class if BYTES.contains(&class) => 1,
+        class if POINTERS.contains(&class) => 8,
+        _ => 4,
+    }
+}
+
+fn processors_of(process: &Process) -> u64 {
+    let chosen = process.settings.remembered(AFFINITY);
+    let chosen = chosen.and_then(|mask| Some(u64::from_le_bytes(mask.try_into().ok()?)));
+    chosen.unwrap_or(Topology::current().processors)
+}
+
+fn exact_lens(class: u32) -> Option<&'static [u32]> {
+    Some(match class {
+        IS_PRIVATE | PROTECTION => &[1],
+        PRIORITY_CLASS => &[2],
+        CHILD_POLICY => &[3],
+        ALLOCATION_MODE
+        | BREAKS_ON_TERMINATION
+        | COOKIE
+        | DEBUG_FLAGS
+        | EFFECTIVE_IO_PRIORITY
+        | EFFECTIVE_PAGE_PRIORITY
+        | EXECUTE_FLAGS
+        | HARD_ERROR_MODE
+        | IO_PRIORITY
+        | PAGE_PRIORITY
+        | PRIORITY_BOOST
+        | SESSION
+        | SUBSYSTEM
+        | VIRTUAL_MACHINE => &[4],
+        HANDLE_COUNT => &[4, 8],
+        CALL_FILTER | CONSOLE_HOST | DEBUG_OBJECT | DEBUG_PORT | KEEP_ALIVE | LEAP_SECONDS
+        | MITIGATION_POLICY | SECURITY_DOMAIN | SEQUENCE_NUMBER | WOW64 => &[8],
+        POWER_THROTTLING => &[0xc],
+        CYCLES => &[0x10],
+        TIMES => &[0x20],
+        JOB_MEMORY => &[0x28],
+        BASIC => &[0x30, 0x40],
+        IO_COUNTERS => &[0x30],
+        AFFINITY => &[8],
+        IMAGE => &[0x40],
+        _ => return None,
+    })
 }
 
 pub(super) fn query(
@@ -168,7 +206,16 @@ pub(super) fn query(
     len: u32,
     returned: User<u32>,
 ) -> Reply {
+    room::check(to, len.into(), alignment_of_answer(class))?;
+    room::touch_len(returned)?;
+    if exact_lens(class).is_some_and(|lens| !lens.contains(&len)) {
+        return Err(NtStatus::INFO_LENGTH_MISMATCH);
+    }
     let process = process_of(process)?;
+    let remembered = process.settings.remembered(class);
+    if let Some(value) = remembered.filter(|_| REMEMBERED.contains(&class)) {
+        return Fields::default().bytes(&value).reply(to, len, returned);
+    }
     let fields = match class {
         BASIC => {
             const EXTENDED_LEN: u64 = 0x40;
@@ -180,8 +227,8 @@ pub(super) fn query(
             let basic = start
                 .half(process.exit_status())
                 .word(process.peb)
-                .word(Topology::current().processors)
-                .half(NORMAL_PRIORITY)
+                .word(processors_of(&process))
+                .half(process.settings.base_priority() as u32)
                 .word(process.id().into())
                 .word(process.parent.into());
             if u64::from(len) == EXTENDED_LEN {
@@ -218,13 +265,10 @@ pub(super) fn query(
             Fields::default().bytes(&bytes)
         }
         PRIORITY_CLASS => Fields::default().byte(0).byte(NORMAL_PRIORITY_CLASS),
-        AFFINITY => Fields::default().word(Topology::current().processors),
-        PRIORITY_BOOST
-        | BREAKS_ON_TERMINATION
-        | ALLOCATION_MODE
-        | IS_PRIVATE
-        | SUBSYSTEM
-        | WRITABLE_CODE => Fields::default().half(0),
+        AFFINITY => Fields::default().word(processors_of(&process)),
+        PRIORITY_BOOST | BREAKS_ON_TERMINATION | ALLOCATION_MODE | SUBSYSTEM | WRITABLE_CODE => {
+            Fields::default().half(0)
+        }
         IO_PRIORITY | EFFECTIVE_IO_PRIORITY => Fields::default().half(NORMAL_IO_PRIORITY),
         PAGE_PRIORITY | EFFECTIVE_PAGE_PRIORITY => Fields::default().half(NORMAL_PAGE_PRIORITY),
         EXECUTE_FLAGS => Fields::default().half(EXECUTES_ONLY_CODE),
@@ -262,7 +306,7 @@ pub(super) fn query(
                         .half(0)
                 })
         }
-        PROTECTION => Fields::default().byte(0),
+        IS_PRIVATE | PROTECTION => Fields::default().byte(0),
         TELEMETRY => telemetry(&process),
         CPU_SETS | ALLOWED_CPU_SETS => Fields::default(),
         CHILD_POLICY => Fields::default().byte(0).byte(0).byte(0),
@@ -324,8 +368,11 @@ pub(super) fn query(
         }
         WOW64 => Fields::default().word(process.narrow.map_or(0, |narrow| narrow.peb)),
         DEBUG_OBJECT => {
-            let debugger = process.debugged.debugger();
-            let object = Object::Debugger(debugger.ok_or(NtStatus::PORT_NOT_SET)?);
+            let Some(debugger) = process.debugged.debugger() else {
+                Fields::default().word(0).reply(to, len, returned)?;
+                return Err(NtStatus::PORT_NOT_SET);
+            };
+            let object = Object::Debugger(debugger);
             let handles = &Process::current().handles;
             let handle = handles.insert(Arc::new(object), ALL_ACCESS, false);
             Fields::default().word(handle.0)
@@ -417,7 +464,75 @@ fn primary_token(handle: Handle) -> Result<Arc<Object>, NtStatus> {
     }
 }
 
-pub(super) fn set(process: Handle, class: u32, from: User<u8>, _len: u32) -> Reply {
+const REMEMBERED: [u32; 9] = [
+    HARD_ERROR_MODE,
+    PRIORITY_CLASS,
+    AFFINITY,
+    PRIORITY_BOOST,
+    BREAKS_ON_TERMINATION,
+    IO_PRIORITY,
+    PAGE_PRIORITY,
+    ALLOCATION_MODE,
+    POWER_THROTTLING,
+];
+
+fn reserve_stack(process: &Process, wish: User<u8>, len: u32) -> Reply {
+    const PLAIN_LEN: u32 = 0x18;
+    const EXTENDED_LEN: u32 = 0x28;
+    let wish = match len {
+        PLAIN_LEN => wish,
+        EXTENDED_LEN => wish.byte_offset((EXTENDED_LEN - PLAIN_LEN) as usize),
+        _ => return Err(NtStatus::INFO_LENGTH_MISMATCH),
+    };
+    if !process.is_current() {
+        return Err(NtStatus::INVALID_PARAMETER);
+    }
+    let wish = wish.cast::<u64>();
+    let (stack_len, zero_bits) = (wish.read()?, wish.at(1).read()?);
+    let placement = Placement::Anywhere {
+        bounds: Bounds::up_to(highest_for(zero_bits)?),
+        top_down: false,
+    };
+    let stack = process.memory.reserve(
+        stack_len as usize,
+        placement,
+        Protect::READ_WRITE,
+        Reservation::Memory,
+    )?;
+    wish.at(2).write(stack.start as u64)?;
+    DONE
+}
+
+fn instrument(process: &Process, from: User<u8>, len: u32) -> Reply {
+    const FOR_WIDE_CODE: u32 = 0;
+    const LEN: u32 = 0x10;
+    const CALLBACK_AT: usize = 8;
+    if len != LEN {
+        return Err(NtStatus::INFO_LENGTH_MISMATCH);
+    }
+    let [version, reserved] = from.cast::<[u32; 2]>().read()?;
+    let callback = from.byte_offset(CALLBACK_AT).cast::<u64>().read()?;
+    if version != FOR_WIDE_CODE || reserved != 0 {
+        return Err(NtStatus::INVALID_PARAMETER);
+    }
+    if !process.is_current() || process.narrow.is_some() {
+        return Err(NtStatus::NOT_SUPPORTED);
+    }
+    crate::cpu::instrument(callback);
+    DONE
+}
+
+fn set_priority_class(process: &Process, class: Vec<u8>) {
+    process.settings.remember(PRIORITY_CLASS, class);
+    let threads = process.threads.all();
+    threads.iter().for_each(|thread| thread.apply_priority());
+}
+
+pub(super) fn set(process: Handle, class: u32, from: User<u8>, len: u32) -> Reply {
+    let is_wrong = |lens: &[u32]| !lens.contains(&len);
+    if REMEMBERED.contains(&class) && exact_lens(class).is_some_and(is_wrong) {
+        return Err(NtStatus::INFO_LENGTH_MISMATCH);
+    }
     let process = process_of(process)?;
     match class {
         ACCESS_TOKEN => {
@@ -426,6 +541,7 @@ pub(super) fn set(process: Handle, class: u32, from: User<u8>, _len: u32) -> Rep
             DONE
         }
         THREAD_STORAGE => replace_thread_storage(from),
+        THREAD_STACK => reserve_stack(&process, from, len),
         DEBUG_FLAGS => {
             let is_inherited = from.cast::<u32>().read()? != 0;
             process.debugged.set_inherited(is_inherited);
@@ -436,7 +552,39 @@ pub(super) fn set(process: Handle, class: u32, from: User<u8>, _len: u32) -> Rep
             process.console_host.store(host, Ordering::Release);
             DONE
         }
+        AFFINITY => {
+            let processors = from.cast::<u64>().read()? & Topology::current().processors;
+            if processors == 0 {
+                return Err(NtStatus::INVALID_PARAMETER);
+            }
+            for thread in process.threads.all() {
+                thread.set_processors(processors)?;
+            }
+            process
+                .settings
+                .remember(class, processors.to_le_bytes().to_vec());
+            DONE
+        }
+        PRIORITY_CLASS_EXTENDED => {
+            const HAS_CLASS: u8 = 2;
+            let [flags, _, priority, is_foreground] = from.cast::<[u8; 4]>().read()?;
+            if flags & HAS_CLASS != 0 {
+                set_priority_class(&process, vec![is_foreground, priority]);
+            }
+            DONE
+        }
+        PRIORITY_CLASS => {
+            set_priority_class(&process, from.read_all(len as usize)?);
+            DONE
+        }
+        class if REMEMBERED.contains(&class) => {
+            process
+                .settings
+                .remember(class, from.read_all(len as usize)?);
+            DONE
+        }
         class if hint::ALL.contains(&class) => DONE,
+        INSTRUMENTATION_CALLBACK => instrument(&process, from, len),
         SCHEDULER_SHARED_DATA => Err(NtStatus::NOT_SUPPORTED),
         class => {
             tracing::warn!(class, "unknown process setting");
@@ -592,7 +740,9 @@ pub(super) fn open(
     let client = client.read()?;
     let process = Session::current()
         .process_or_rest(client.process as u32)
+        .or_else(|| drivers::system_process(client.process))
         .ok_or(NtStatus::INVALID_CID)?;
+    let access = drivers::handle_opened(Subject::Process(&process), access);
     let object = Arc::new(Object::Process(process));
     let handles = &Process::current().handles;
     handle.write(handles.insert(object, access, name.is_inherited()))?;
@@ -747,6 +897,13 @@ pub(super) fn create(
     };
     let debugged = Debugged::by(debugger);
     debugged.set_inherited(process_flags & DEBUGS_NO_CHILDREN == 0);
+    let is_suspended = thread_flags & IS_SUSPENDED != 0;
+    let tells_drivers = drivers::wants_processes();
+    let command_line = if tells_drivers {
+        parameters.command_line().to_owned()
+    } else {
+        String::new()
+    };
     let born = start_process(Birth {
         program: program.clone(),
         parameters,
@@ -757,11 +914,21 @@ pub(super) fn create(
         jobs,
         debugged,
         terminal: None,
-        is_suspended: thread_flags & IS_SUSPENDED != 0,
+        is_suspended: is_suspended || tells_drivers,
         is_servant: false,
         routine: None,
         answer: None,
     })?;
+    if tells_drivers {
+        if let Err(status) = drivers::process_begins(&born.process, &command_line) {
+            born.process.terminate(status);
+            return Err(status);
+        }
+        drivers::thread_begins(born.process.id(), born.thread.id());
+        if !is_suspended {
+            born.thread.resume();
+        }
+    }
     tracing::debug!(id = born.process.host_id(), "program started");
     report.succeed(&born, &program)?;
     if let Some(client) = wanted.client {

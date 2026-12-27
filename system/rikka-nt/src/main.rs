@@ -19,11 +19,18 @@ use rikka_nt_shared::Private;
 use rikka_nt_toast::{toast_library, toast_values};
 use rikka_nt_vulkan::vulkan_library;
 use rikka_nt_win32k::{WindowManager, receive_drags, serve_taskbar};
+use rikka_shipped::Shipped;
 
 use crate::place::Place;
 
 #[global_allocator]
 static HEAP: rikka_nt_shared::Heap = rikka_nt_shared::Heap;
+
+const DRIVER_KERNEL: &str = "rikka-nt-ring0";
+const DRIVER_KERNEL_FOLDER: Shipped = Shipped {
+    variable: "RIKKA_NT_RING0_PATH",
+    installed: "lib/rikka/nt",
+};
 
 const ALONE: &str = "--alone";
 const WINDOW: &str = "--window";
@@ -113,6 +120,7 @@ fn run(wish: Wish) -> Result<u32, Box<dyn std::error::Error>> {
     .values(input_method_values())
     .values(toast_values())
     .values(place.values)
+    .driver_kernel(DRIVER_KERNEL_FOLDER.find(DRIVER_KERNEL))
     .shared_folders(place.folders)
     .alone(wish.is_alone)
     .with_children(wish.with_children)

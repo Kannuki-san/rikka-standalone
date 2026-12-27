@@ -6,6 +6,7 @@ mod draw;
 pub(super) mod following;
 mod joined;
 mod planes;
+mod program;
 pub(super) mod query;
 pub(super) mod recorder;
 pub(super) mod resource;

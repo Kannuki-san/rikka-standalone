@@ -13,7 +13,6 @@ use std::time::{Duration, Instant};
 
 use rikka_nt_abi::{Handle, NtStatus};
 use rikka_nt_shared::{Descriptor, Mutex};
-use rustix::event::epoll::EventFlags;
 
 use super::{Control, Device, Opening};
 use crate::cpu::User;
@@ -24,6 +23,7 @@ use crate::process::Process;
 use address::{Address, LEN_LIMIT, family_from};
 
 const FILE_DEVICE_NAMED_PIPE: u32 = 0x11;
+const LONGEST_CONNECTING: Duration = Duration::from_secs(21);
 
 mod code {
     pub(super) const BIND: u32 = 0x1_2003;
@@ -404,17 +404,24 @@ enum Phase {
 struct State {
     phase: Phase,
     selection: Selection,
-    polls: Vec<Watch>,
+    polls: Vec<Weak<Poll>>,
     does_not_wait: bool,
     context: Vec<u8>,
     accepted: HashMap<u32, OwnedFd>,
     next_accepted: u32,
 }
 
-#[derive(Debug)]
-struct Watch {
-    poll: Weak<Poll>,
-    wanted: u32,
+impl State {
+    fn waiting_polls(&mut self) -> Vec<Arc<Poll>> {
+        let mut waiting = Vec::new();
+        self.polls.retain(|poll| {
+            let poll = poll.upgrade().filter(|poll| poll.request.is_pending());
+            let is_waiting = poll.is_some();
+            waiting.extend(poll);
+            is_waiting
+        });
+        waiting
+    }
 }
 
 #[derive(Debug)]
@@ -649,6 +656,9 @@ impl Socket {
 
     fn become_connection(&self, file: &OwnedFd) -> Result<(), NtStatus> {
         let flags = libc::O_CLOEXEC;
+        if let Ok(reactor) = reactor::current() {
+            reactor.forget(self);
+        }
         if unsafe { libc::dup3(file.as_raw_fd(), self.raw()?, flags) } < 0 {
             return Err(failed());
         }
@@ -718,7 +728,9 @@ impl Socket {
             Ok(()) | Err(WOULD_BLOCK) => {}
             Err(status) => return Err(status),
         }
-        self.perform(Work::Connect { data }, request, true)
+        let done = self.perform(Work::Connect { data }, request, true);
+        self.select_if_wanted();
+        done
     }
 
     fn start_connecting(&self, address: &Address) -> Result<(), NtStatus> {
@@ -726,11 +738,13 @@ impl Socket {
         if address.is_unspecified() {
             return Err(NtStatus(0xc000_0141));
         }
+        self.limit_connecting(Some(LONGEST_CONNECTING));
         let connected = unsafe { libc::connect(file, address.pointer(), address.len()) };
         let error = std::io::Error::last_os_error().raw_os_error();
         let mut state = self.state.lock();
         if connected == 0 {
             state.phase = Phase::Connected;
+            self.limit_connecting(None);
             return Ok(());
         }
         match error {
@@ -739,6 +753,18 @@ impl Socket {
                 Err(WOULD_BLOCK)
             }
             error => Err(status_of(error.unwrap_or_default())),
+        }
+    }
+
+    fn limit_connecting(&self, limit: Option<Duration>) {
+        if self.is_datagram {
+            return;
+        }
+        let limited = self
+            .raw()
+            .and_then(|file| options::limit_unanswered(file, limit));
+        if let Err(status) = limited {
+            tracing::debug!(%status, "failed to limit connecting");
         }
     }
 
@@ -766,6 +792,7 @@ impl Socket {
         }
         if error == 0 {
             state.phase = Phase::Connected;
+            self.limit_connecting(None);
             return Ok(());
         }
         let status = status_of(error);
@@ -811,7 +838,7 @@ impl Socket {
                     drop(line);
                     self.enable(enables);
                     request.defer();
-                    socket.queue(Work::Greet(greeting), request.clone());
+                    socket.queue(Work::Greet(greeting), request);
                     return Ok(Progress::Pending);
                 }
                 Attempt::Waits => {}
@@ -823,10 +850,12 @@ impl Socket {
             return Err(WOULD_BLOCK);
         }
         request.defer();
-        let request = request.clone();
-        line.push_back(Waiting { request, work });
+        line.push_back(Waiting {
+            request: request.clone(),
+            work,
+        });
         drop(line);
-        self.arm();
+        self.watch_for(request);
         Ok(Progress::Pending)
     }
 
@@ -837,10 +866,13 @@ impl Socket {
         }
     }
 
-    fn queue(self: &Arc<Self>, work: Work, request: Arc<Request>) {
+    fn queue(self: &Arc<Self>, work: Work, request: &Arc<Request>) {
         let line = self.line(&work);
-        line.lock().push_back(Waiting { request, work });
-        self.arm();
+        line.lock().push_back(Waiting {
+            request: request.clone(),
+            work,
+        });
+        self.watch_for(request);
     }
 
     fn enable(self: &Arc<Self>, events: u32) {
@@ -904,6 +936,13 @@ impl Socket {
         (events & wanted, status)
     }
 
+    fn select_if_wanted(self: &Arc<Self>) {
+        let is_wanted = self.state.lock().selection.event.is_some();
+        if is_wanted {
+            self.select();
+        }
+    }
+
     fn select(self: &Arc<Self>) {
         let wanted = {
             let state = self.state.lock();
@@ -929,37 +968,18 @@ impl Socket {
             }
         }
         drop(state);
-        self.arm();
+        if let Err(status) = self.watch() {
+            tracing::warn!(%status, "failed to select events of socket");
+        }
     }
 
-    fn arm(self: &Arc<Self>) {
-        const INCOMING: u32 = event::RECEIVE | event::ACCEPT | event::DISCONNECT | event::ABORT;
-        const OUTGOING: u32 = event::SEND | event::CONNECT | event::CONNECT_FAIL;
-        let mut state = self.state.lock();
-        let is_pending = |poll: Arc<Poll>| poll.request.is_pending();
-        state
-            .polls
-            .retain(|watch| watch.poll.upgrade().is_some_and(is_pending));
-        let mut events = state.selection.wanted & !state.selection.spent;
-        for watch in &state.polls {
-            events |= watch.wanted;
-        }
-        drop(state);
-        let has_own = |line: &Mutex<VecDeque<Waiting>>| line.lock().iter().any(Waiting::is_own);
-        let mut wanted = EventFlags::empty();
-        if has_own(&self.receiving) || events & INCOMING != 0 {
-            wanted |= EventFlags::IN | EventFlags::RDHUP;
-        }
-        if has_own(&self.sending) || events & OUTGOING != 0 {
-            wanted |= EventFlags::OUT;
-        }
-        if events & event::URGENT != 0 {
-            wanted |= EventFlags::PRI;
-        }
-        if !wanted.is_empty()
-            && let Ok(reactor) = reactor::current()
-        {
-            reactor.arm(self, wanted);
+    fn watch(self: &Arc<Self>) -> Result<(), NtStatus> {
+        reactor::current()?.watch(self)
+    }
+
+    fn watch_for(self: &Arc<Self>, request: &Request) {
+        if let Err(status) = self.watch() {
+            request.finish(Err(status));
         }
     }
 
@@ -986,7 +1006,7 @@ impl Socket {
                 Attempt::Done(done) => request.conclude(done),
                 Attempt::GoesOn(socket, greeting) => {
                     if request.give_back() {
-                        socket.queue(Work::Greet(greeting), request);
+                        socket.queue(Work::Greet(greeting), &request);
                     }
                 }
                 Attempt::Waits => {}
@@ -997,19 +1017,11 @@ impl Socket {
     fn advance(self: &Arc<Self>) {
         self.advance_line(&self.receiving);
         self.advance_line(&self.sending);
-        let polls: Vec<_> = {
-            let state = self.state.lock();
-            let polls = state.polls.iter();
-            polls.filter_map(|watch| watch.poll.upgrade()).collect()
-        };
+        let polls = self.state.lock().waiting_polls();
         for poll in polls {
             poll.check();
         }
-        if self.state.lock().selection.event.is_some() {
-            self.select();
-        } else {
-            self.arm();
-        }
+        self.select_if_wanted();
     }
 
     fn bind(&self, input: &Reader) -> Result<Progress, NtStatus> {
@@ -1179,7 +1191,9 @@ impl Socket {
         let file = self.state.lock().accepted.remove(&number);
         let file = file.ok_or(NtStatus::INVALID_PARAMETER)?;
         let object = Process::current().handles.get(into)?;
-        socket_behind(&object)?.become_connection(&file)?;
+        let socket = socket_behind(&object)?;
+        socket.become_connection(&file)?;
+        socket.select_if_wanted();
         Ok(Progress::done(Vec::new()))
     }
 }
@@ -1376,7 +1390,7 @@ impl Device for Shared {
             state.selection = Selection::default();
             std::mem::take(&mut state.polls)
         };
-        for poll in polls.iter().filter_map(|watch| watch.poll.upgrade()) {
+        for poll in polls.iter().filter_map(Weak::upgrade) {
             poll.close(socket);
         }
         if let Ok(reactor) = reactor::current() {
@@ -1453,13 +1467,13 @@ fn start_poll(input: &Reader, request: &Arc<Request>) -> Result<Progress, NtStat
     }
     request.defer();
     request.keep(poll.clone());
-    for (_, wanted, object) in &poll.entries {
+    for (_, _, object) in &poll.entries {
         if let Ok(socket) = socket_behind(object) {
-            socket.state.lock().polls.push(Watch {
-                poll: Arc::downgrade(&poll),
-                wanted: *wanted,
-            });
-            socket.arm();
+            let mut state = socket.state.lock();
+            state.waiting_polls();
+            state.polls.push(Arc::downgrade(&poll));
+            drop(state);
+            socket.watch_for(request);
         }
     }
     if let Some(end) = poll.end {

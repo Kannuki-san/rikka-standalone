@@ -5,8 +5,9 @@ use rikka_nt_kernel::subsystem::{User, driver_functions};
 
 use super::fields::{Address, Fields, Request, requests, write_pointer, write_table};
 use super::{d3d11, function_table, result};
+use crate::gpu::Device;
 
-const VERSION_1_3: u64 = 0x000b_0010_0001_0000;
+const VERSION_2_1: u64 = 0x000b_0022_0002_0000;
 
 requests! {
     GetCapabilities {
@@ -53,7 +54,7 @@ fn close(_adapter: u64) -> u32 {
 
 fn supported_versions(_adapter: u64, count: User<u32>, to: User<u64>) -> u32 {
     let is_told = match to.given() {
-        Some(to) => to.write(VERSION_1_3).is_ok(),
+        Some(to) => to.write(VERSION_2_1).is_ok(),
         None => true,
     };
     if is_told && count.write(1).is_ok() {
@@ -70,23 +71,41 @@ fn capabilities(_adapter: u64, request: Request<GetCapabilities>) -> u32 {
     const OPTIONS: u32 = 131;
     const ARCHITECTURE: u32 = 132;
     const MIN_PRECISION: u32 = 134;
+    const TILES: u32 = 136;
+    const CONSERVATIVE_RASTER: u32 = 143;
+    const MEMORY_ARCHITECTURE: u32 = 145;
+    const LAYERS_FROM_ANY_STAGE: u32 = 152;
+    const ADDRESSES: u32 = 153;
 
     const CREATES_ANYWHERE: u32 = 1;
-    const HAS_COMPUTE: u32 = 1;
-    const HAS_DOUBLES: u32 = 2;
+    const HAS_DOUBLES: u32 = 0x1;
+    const HAS_COMPUTE: u32 = 0x2;
+    const READS_UNORDERED: u32 = 0x20;
+    const HAS_ORDERED_VIEWS: u32 = 0x40;
+    const YES: u32 = 1;
+    const ADDRESS_BITS: u32 = 40;
     const LEVELS: u32 = 0b1111;
 
     let Ok(asked) = request.read() else {
         return result::INVALID_ARGUMENT;
     };
     let to = User::<u32>::new(asked.data.0);
+    let device = Device::current();
+    let has_order = device.is_some_and(|device| device.abilities.has_ordered_views);
+    let shader =
+        HAS_COMPUTE | HAS_DOUBLES | READS_UNORDERED | if has_order { HAS_ORDERED_VIEWS } else { 0 };
+    let raster = device.map_or(0, |device| device.abilities.conservative_tier());
     let answer: &[u32] = match asked.kind {
         THREADING => &[CREATES_ANYWHERE],
-        SHADER => &[HAS_COMPUTE | HAS_DOUBLES],
+        SHADER => &[shader],
         PIPELINE => &[LEVELS],
         OPTIONS => &[1, 1],
         ARCHITECTURE => &[0],
-        MIN_PRECISION => &[0, 0],
+        MIN_PRECISION | MEMORY_ARCHITECTURE => &[0, 0],
+        TILES => &[0],
+        CONSERVATIVE_RASTER => &[raster],
+        LAYERS_FROM_ANY_STAGE => &[YES],
+        ADDRESSES => &[ADDRESS_BITS],
         kind => {
             tracing::debug!(kind, "unknown capability");
             return result::INVALID_ARGUMENT;

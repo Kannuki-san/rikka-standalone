@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::fs::File;
 use std::os::fd::AsFd;
+use std::path::PathBuf;
 
 use rikka_nt_abi::NtStatus;
 use rikka_nt_abi::layout::peb;
@@ -98,6 +99,15 @@ impl Nls {
 
     pub(crate) fn code_page(&self) -> u16 {
         self.language.ansi
+    }
+
+    pub(crate) fn files_of_letters(&self, volume: &Volume) -> [PathBuf; 3] {
+        let Language { ansi, oem, .. } = self.language;
+        let tables = [Table::CodePage(ansi), Table::CodePage(oem), Table::Case];
+        tables.map(|table| {
+            let path = volume.resolve(&table.path().unwrap_or_default());
+            volume.layers().actual(&path).into_owned()
+        })
     }
 
     pub(crate) fn map(

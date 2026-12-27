@@ -1,0 +1,32 @@
+[package]
+name = "rikka-nt-machine"
+version.workspace = true
+edition.workspace = true
+autotests = false
+
+[package.metadata.rikka]
+visibility = [
+    "crates/**",
+    "system/rikka-nt/**",
+]
+platforms = ["linux"]
+
+[lints]
+workspace = true
+
+[lib]
+test = false
+doctest = false
+
+[[test]]
+name = "main"
+path = "tests/main.rs"
+
+[dependencies]
+kvm-bindings.workspace = true
+kvm-ioctls.workspace = true
+rikka-nt-executive.workspace = true
+rikka-nt-ring0-abi.workspace = true
+rustix.workspace = true
+thiserror.workspace = true
+tracing.workspace = true

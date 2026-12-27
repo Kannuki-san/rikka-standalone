@@ -257,7 +257,7 @@ impl Program {
                     .name(c"main")
             })
             .collect();
-        let made = program.link(rays, &stages, &groups, parts, config, is_part);
+        let made = program.link(device, &stages, &groups, parts, config, is_part);
         for module in modules {
             unsafe { device.raw.destroy_shader_module(module, None) };
         }
@@ -273,7 +273,7 @@ impl Program {
 
     fn link(
         &self,
-        rays: &RayCommands,
+        device: &Device,
         stages: &[vk::PipelineShaderStageCreateInfo<'_>],
         groups: &[vk::RayTracingShaderGroupCreateInfoKHR<'_>],
         parts: &[Arc<Self>],
@@ -310,15 +310,7 @@ impl Program {
             .library_interface(&interface)
             .dynamic_state(&dynamic)
             .layout(self.layout);
-        let made = unsafe {
-            rays.pipelines.create_ray_tracing_pipelines(
-                vk::DeferredOperationKHR::null(),
-                vk::PipelineCache::null(),
-                &[information],
-                None,
-            )
-        };
-        Ok(made.map_err(|(_, error)| error)?[0])
+        device.pipeline(information)
     }
 
     fn name(&mut self, rays: &RayCommands, contents: &Contents<'_>) -> Result<(), Error> {

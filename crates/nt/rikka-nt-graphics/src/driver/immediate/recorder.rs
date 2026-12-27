@@ -325,19 +325,23 @@ impl<R: Recording> Recorder<R> {
         self.shared.failure.store(number, Ordering::Relaxed);
     }
 
+    pub(in crate::driver) fn post_call(&self, call: impl FnOnce() + Send + 'static) {
+        let recorder = self.address();
+        self.post(move |recording| {
+            WITHIN.set(Within {
+                recorder,
+                recording: std::ptr::from_mut(recording).cast(),
+                number: NUMBER.get(),
+            });
+            call();
+            WITHIN.set(Within::NOTHING);
+            Ok(())
+        });
+    }
+
     pub(in crate::driver) fn post_calls(&self, postponed: &Postponed) {
         if let Some(calls) = postponed.take() {
-            let recorder = self.address();
-            self.post(move |recording| {
-                WITHIN.set(Within {
-                    recorder,
-                    recording: std::ptr::from_mut(recording).cast(),
-                    number: NUMBER.get(),
-                });
-                calls.make();
-                WITHIN.set(Within::NOTHING);
-                Ok(())
-            });
+            self.post_call(|| calls.make());
         }
         if postponed.is_full() {
             self.hand_over();

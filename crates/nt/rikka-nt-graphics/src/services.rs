@@ -1,14 +1,14 @@
 use std::collections::HashMap;
 
-use rikka_nt_abi::NtStatus;
-use rikka_nt_kernel::subsystem::{DONE, Entry, Reply, User};
+use rikka_nt_abi::{Guid, NtStatus};
+use rikka_nt_kernel::subsystem::{DONE, Entry, Reply, User, device_interfaces};
 
 use crate::adapter::Adapter;
 use crate::fences::SharedFence;
 use crate::gpu::Gpu;
 use crate::kmt::{
-    AdapterInformation, EnumerateAdapters, OpenByContext, OpenByIdentifier, QueryAdapter,
-    QueryFeature, QueryMemory,
+    AdapterInformation, EnumerateAdapters, OpenByContext, OpenByIdentifier, OpenByName,
+    QueryAdapter, QueryFeature, QueryMemory,
 };
 use crate::shared::SharedMemory;
 use crate::{
@@ -65,6 +65,7 @@ pub fn services() -> HashMap<&'static str, Entry> {
         NtUserDestroyDCompositionHwndTarget => composition::destroy_target,
         NtBindCompositionSurface => composition::bind,
         NtCreateCompositionSurfaceHandle => composition::create,
+        NtNotifyPresentToCompositionSurface => composition::note_present,
         NtUnBindCompositionSurface => composition::unbind,
         NtDxgkEnumAdapters3 => enumerate_filtered_adapters,
         NtDxgkGetProperties => is_not_supported,
@@ -131,6 +132,7 @@ pub fn services() -> HashMap<&'static str, Entry> {
         NtGdiDdDDIEnumAdapters3 => enumerate_filtered_adapters,
         NtGdiDdDDIOpenAdapterFromHdc => open_adapter_of_context,
         NtGdiDdDDIOpenAdapterFromLuid => open_adapter,
+        NtGdiDdDDIOpenAdapterFromDeviceName => open_adapter_of_name,
         NtGdiDdDDIWaitForVerticalBlankEvent => beat::wait,
         NtGdiDdDDIWaitForVerticalBlankEvent2 => beat::wait,
         NtGdiDdDDIGetScanLine => beat::line,
@@ -207,6 +209,26 @@ fn open_adapter_of_context(request: User<OpenByContext>) -> Reply {
     asked.adapter = Adapter::Card.handle();
     asked.identifier = Adapter::Card.identifier();
     asked.source = 0;
+    request.write(asked)?;
+    DONE
+}
+
+fn open_adapter_of_name(request: User<OpenByName>) -> Reply {
+    const CLASSES: [Guid; 2] = [
+        Guid::new("5b45201d-f2f2-4f3b-85bb-30ff1f953599"),
+        Guid::new("1ca05180-a699-450a-9a0c-de4fbe3ddd89"),
+    ];
+    let mut asked = request.read()?;
+    let name = User::<u16>::new(asked.name).read_text()?;
+    let is_known = CLASSES
+        .into_iter()
+        .flat_map(device_interfaces)
+        .any(|path| path.eq_ignore_ascii_case(&name));
+    if !is_known {
+        return Err(NtStatus::OBJECT_NAME_NOT_FOUND);
+    }
+    asked.adapter = Adapter::Card.handle();
+    asked.identifier = Adapter::Card.identifier();
     request.write(asked)?;
     DONE
 }

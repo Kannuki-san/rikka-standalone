@@ -4,6 +4,9 @@ use crate::exports::Exports;
 /// The length of a system call stub.
 pub const STUB_LEN: usize = 24;
 
+/// Where a system call stub goes on behind its `syscall` instruction.
+pub const STUB_RETURN_AT: usize = 20;
+
 const NUMBER_AT: usize = 4;
 const TAIL_AT: usize = 8;
 const HEAD: [u8; NUMBER_AT] = [0x4c, 0x8b, 0xd1, 0xb8];
@@ -11,7 +14,8 @@ const TAIL: [u8; STUB_LEN - TAIL_AT] = [
     0xf6, 0x04, 0x25, 0x08, 0x03, 0xfe, 0x7f, 0x01, 0x75, 0x03, 0x0f, 0x05, 0xc3, 0xcd, 0x2e, 0xc3,
 ];
 const JUMP_ABSOLUTE: [u8; 3] = [0xff, 0x24, 0x25];
-const BREAKPOINT: u8 = 0xcc;
+const REPLACED_LEN: usize = 8;
+const NO_OPERATION: u8 = 0x90;
 
 /// A function that does nothing but enter the kernel.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -98,12 +102,17 @@ fn changed_stubs(
 /// The stub of `number` that jumps through the pointer at `entry` instead of
 /// executing `syscall`.
 ///
-/// The number stays where programs that read it from the stub expect it.
+/// The number stays where programs that read it from the stub expect it, and
+/// so does all behind the instruction the jump replaces: hooks return there.
 pub fn redirected_stub(number: u32, entry: u32) -> [u8; STUB_LEN] {
-    let mut code = [BREAKPOINT; STUB_LEN];
+    let mut code = [0; STUB_LEN];
     code[..NUMBER_AT].copy_from_slice(&HEAD);
     code[NUMBER_AT..TAIL_AT].copy_from_slice(&number.to_le_bytes());
-    code[TAIL_AT..TAIL_AT + 3].copy_from_slice(&JUMP_ABSOLUTE);
-    code[TAIL_AT + 3..TAIL_AT + 7].copy_from_slice(&entry.to_le_bytes());
+    code[TAIL_AT..].copy_from_slice(&TAIL);
+    let (jump, target) = code[TAIL_AT..TAIL_AT + REPLACED_LEN].split_at_mut(JUMP_ABSOLUTE.len());
+    jump.copy_from_slice(&JUMP_ABSOLUTE);
+    let (target, rest) = target.split_at_mut(size_of::<u32>());
+    target.copy_from_slice(&entry.to_le_bytes());
+    rest.fill(NO_OPERATION);
     code
 }

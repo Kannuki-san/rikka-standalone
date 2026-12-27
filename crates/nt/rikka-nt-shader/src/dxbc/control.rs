@@ -139,6 +139,9 @@ impl Translator<'_> {
             self.branch(*to);
             return Ok(());
         }
+        if self.has_ordered_views {
+            self.build.emit(op::END_INTERLOCK, &[]);
+        }
         self.flush_outputs()?;
         self.build.emit(op::RETURN, &[]);
         self.is_open = false;

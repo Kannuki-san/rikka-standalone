@@ -80,7 +80,7 @@ const _: () = {
     assert!(size_of::<PortView>() == 0x30);
     assert!(size_of::<RemotePortView>() == 0x18);
     assert!(size_of::<ConnectionInformation>() == 0x30);
-    assert!(std::mem::offset_of!(MessageHeader, capture) == 0x28);
+    assert!(core::mem::offset_of!(MessageHeader, capture) == 0x28);
     assert!(size_of::<MessageHeader>() == 0x38);
 };
 

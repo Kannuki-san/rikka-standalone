@@ -151,7 +151,7 @@ fn pipeline(
     };
     let dynamic = [vk::DynamicState::VIEWPORT, vk::DynamicState::SCISSOR];
     let dynamic = vk::PipelineDynamicStateCreateInfo::default().dynamic_states(&dynamic);
-    let information = [vk::GraphicsPipelineCreateInfo::default()
+    let information = vk::GraphicsPipelineCreateInfo::default()
         .stages(&stages)
         .vertex_input_state(&vertices)
         .input_assembly_state(&assembly)
@@ -162,13 +162,12 @@ fn pipeline(
         .color_blend_state(&blend)
         .dynamic_state(&dynamic)
         .layout(layout)
-        .push_next(&mut rendering)];
-    let cache = vk::PipelineCache::null();
-    let made = unsafe { raw.create_graphics_pipelines(cache, &information, None) };
+        .push_next(&mut rendering);
+    let made = device.pipeline(information);
     for stage in &stages {
         unsafe { raw.destroy_shader_module(stage.module, None) };
     }
-    Ok(made.map_err(|(_, error)| error)?[0])
+    made
 }
 
 impl Device {

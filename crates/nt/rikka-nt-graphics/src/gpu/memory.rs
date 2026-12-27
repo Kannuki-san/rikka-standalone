@@ -80,29 +80,17 @@ impl Buffer {
         )?;
         let mut requirements = unsafe { device.raw.get_buffer_memory_requirements(raw) };
         requirements.alignment = requirements.alignment.max(alignment);
-        let allocator = allocator_of(device, is_reachable);
-        let allocation = allocator.lock().allocate(&AllocationCreateDesc {
+        let need = Need {
             name: "buffer",
             requirements,
             location,
-            linear: true,
-            allocation_scheme: AllocationScheme::GpuAllocatorManaged,
-        });
-        let allocation = match allocation {
-            Ok(allocation) => allocation,
-            Err(AllocationError::OutOfMemory) if location == MemoryLocation::GpuOnly => {
-                let kind = spill_kind(device, requirements)
-                    .inspect_err(|_| unsafe { device.raw.destroy_buffer(raw, None) })?;
-                let mut nothing = vk::ExportMemoryAllocateInfo::default();
-                let buffer =
-                    Self::bound(device, raw, requirements.size, kind, false, &mut nothing)?;
-                return Ok(Self { len, ..buffer });
-            }
-            Err(error) => {
-                unsafe { device.raw.destroy_buffer(raw, None) };
-                return Err(error.into());
-            }
+            is_linear: true,
+            is_reachable,
         };
+        let allocation = need
+            .met(device)
+            .or_else(|error| need.met_far(device, error))
+            .inspect_err(|_| unsafe { device.raw.destroy_buffer(raw, None) })?;
         let (memory, offset) = (unsafe { allocation.memory() }, allocation.offset());
         let mapped = allocation.mapped_ptr();
         let mut buffer = Self {
@@ -355,27 +343,29 @@ impl Image {
         let is_reachable = device.reachable.is_some() && location != MemoryLocation::GpuOnly;
         let raw = unsafe { device.raw.create_image(information, None)? };
         let requirements = unsafe { device.raw.get_image_memory_requirements(raw) };
-        let allocation =
-            allocator_of(device, is_reachable)
-                .lock()
-                .allocate(&AllocationCreateDesc {
-                    name: "image",
-                    requirements,
-                    location,
-                    linear: information.tiling == vk::ImageTiling::LINEAR,
-                    allocation_scheme: AllocationScheme::GpuAllocatorManaged,
-                });
-        let allocation = match allocation {
+        let need = Need {
+            name: "image",
+            requirements,
+            location,
+            is_linear: information.tiling == vk::ImageTiling::LINEAR,
+            is_reachable,
+        };
+        let allocation = match need.met(device) {
             Ok(allocation) => allocation,
-            Err(AllocationError::OutOfMemory) if location == MemoryLocation::GpuOnly => {
-                let kind = spill_kind(device, requirements)
-                    .inspect_err(|_| unsafe { device.raw.destroy_image(raw, None) })?;
-                let mut nothing = vk::ExportMemoryAllocateInfo::default();
-                return Self::bound(device, raw, requirements.size, kind, true, &mut nothing);
-            }
             Err(error) => {
-                unsafe { device.raw.destroy_image(raw, None) };
-                return Err(error.into());
+                let near = is_drawn_to(information)
+                    .then(|| Self::near(device, raw, requirements))
+                    .flatten();
+                if let Some(dedicated) = near {
+                    return Ok(Self {
+                        raw,
+                        allocation: None,
+                        dedicated,
+                        is_reachable: false,
+                    });
+                }
+                need.met_far(device, error)
+                    .inspect_err(|_| unsafe { device.raw.destroy_image(raw, None) })?
             }
         };
         let (memory, offset) = (unsafe { allocation.memory() }, allocation.offset());
@@ -392,6 +382,20 @@ impl Image {
                 Err(error.into())
             }
         }
+    }
+
+    fn near(
+        device: &Device,
+        raw: vk::Image,
+        requirements: vk::MemoryRequirements,
+    ) -> Option<vk::DeviceMemory> {
+        let kind = kind_of(device, requirements, vk::MemoryPropertyFlags::DEVICE_LOCAL).ok()?;
+        let mut whole = vk::MemoryDedicatedAllocateInfo::default().image(raw);
+        let information = vk::MemoryAllocateInfo::default()
+            .allocation_size(requirements.size)
+            .memory_type_index(kind)
+            .push_next(&mut whole);
+        bind_own(device, raw, &information).ok()
     }
 
     pub(crate) fn exported(
@@ -454,15 +458,7 @@ impl Image {
         } else {
             allocation
         };
-        let memory = unsafe { device.raw.allocate_memory(&allocation, None) };
-        let bound = memory.and_then(|memory| unsafe {
-            device
-                .raw
-                .bind_image_memory(raw, memory, 0)
-                .inspect_err(|_| device.raw.free_memory(memory, None))
-                .map(|()| memory)
-        });
-        match bound {
+        match bind_own(device, raw, &allocation) {
             Ok(dedicated) => Ok(Self {
                 raw,
                 allocation: None,
@@ -499,19 +495,77 @@ fn kind_of(
         .ok_or(Error::Call(vk::Result::ERROR_OUT_OF_DEVICE_MEMORY))
 }
 
-fn spill_kind(device: &Device, needed: vk::MemoryRequirements) -> Result<u32, Error> {
-    tracing::debug!(needed.size, "graphics memory is full");
-    let kinds = device.gpu.memory.memory_types_as_slice();
-    (0..)
-        .zip(kinds)
-        .find(|(index, kind)| {
-            let is_local = kind
-                .property_flags
-                .contains(vk::MemoryPropertyFlags::DEVICE_LOCAL);
-            needed.memory_type_bits & 1 << index != 0 && !is_local
-        })
-        .map(|(index, _)| index)
-        .ok_or(Error::Memory(AllocationError::OutOfMemory))
+fn bind_own(
+    device: &Device,
+    image: vk::Image,
+    information: &vk::MemoryAllocateInfo<'_>,
+) -> Result<vk::DeviceMemory, vk::Result> {
+    let memory = unsafe { device.raw.allocate_memory(information, None)? };
+    unsafe {
+        device
+            .raw
+            .bind_image_memory(image, memory, 0)
+            .inspect_err(|_| device.raw.free_memory(memory, None))?;
+    }
+    Ok(memory)
+}
+
+fn is_drawn_to(information: &vk::ImageCreateInfo<'_>) -> bool {
+    information.mip_levels == 1
+        && information.usage.intersects(
+            vk::ImageUsageFlags::COLOR_ATTACHMENT
+                | vk::ImageUsageFlags::DEPTH_STENCIL_ATTACHMENT
+                | vk::ImageUsageFlags::STORAGE,
+        )
+}
+
+struct Need {
+    name: &'static str,
+    requirements: vk::MemoryRequirements,
+    location: MemoryLocation,
+    is_linear: bool,
+    is_reachable: bool,
+}
+
+impl Need {
+    fn meet(
+        &self,
+        device: &Device,
+        requirements: vk::MemoryRequirements,
+        location: MemoryLocation,
+    ) -> Result<Allocation, AllocationError> {
+        allocator_of(device, self.is_reachable)
+            .lock()
+            .allocate(&AllocationCreateDesc {
+                name: self.name,
+                requirements,
+                location,
+                linear: self.is_linear,
+                allocation_scheme: AllocationScheme::GpuAllocatorManaged,
+            })
+    }
+
+    fn met(&self, device: &Device) -> Result<Allocation, AllocationError> {
+        self.meet(device, self.requirements, self.location)
+    }
+
+    fn met_far(
+        &self,
+        device: &Device,
+        error: AllocationError,
+    ) -> Result<Allocation, AllocationError> {
+        let mut requirements = self.requirements;
+        requirements.memory_type_bits &= device.gpu.far_kinds();
+        let is_full = matches!(error, AllocationError::OutOfMemory);
+        if !is_full
+            || self.location != MemoryLocation::GpuOnly
+            || requirements.memory_type_bits == 0
+        {
+            return Err(error);
+        }
+        tracing::debug!(requirements.size, "graphics memory is full");
+        self.meet(device, requirements, MemoryLocation::Unknown)
+    }
 }
 
 fn file_of(device: &Device, memory: vk::DeviceMemory) -> Result<OwnedFd, Error> {

@@ -17,15 +17,23 @@ pub(super) struct Header {
     data_len: u16,
     total_len: u16,
     kind: u16,
-    data_offset: u16,
+    pub(super) data_offset: u16,
     pub(super) client: ClientId,
     pub(super) id: u32,
 }
 
 impl Header {
-    pub(super) fn is_datagram(&self) -> bool {
+    fn is(&self, kind: Kind) -> bool {
         const KIND: u16 = 0xff;
-        self.kind & KIND == Kind::Datagram as u16
+        self.kind & KIND == kind as u16
+    }
+
+    pub(super) fn is_datagram(&self) -> bool {
+        self.is(Kind::Datagram)
+    }
+
+    pub(super) fn is_request(&self) -> bool {
+        self.is(Kind::Request)
     }
 
     pub(super) fn known_id(&self) -> Option<u32> {
@@ -59,6 +67,22 @@ impl MessageAt {
                 width
             },
             width,
+        }
+    }
+
+    pub(super) fn classic(message: User<u8>) -> Self {
+        let width = Width::of_process();
+        Self {
+            at: message.address(),
+            header: width,
+            width,
+        }
+    }
+
+    pub(super) fn widened(message: User<u8>) -> Self {
+        Self {
+            header: Width::Wide,
+            ..Self::classic(message)
         }
     }
 
@@ -141,7 +165,7 @@ impl MessageAt {
     }
 
     pub(super) fn total_from_kernel(self, len: usize) -> usize {
-        len + self.header_len() - HEADER_LEN
+        (len + self.header_len()).saturating_sub(HEADER_LEN)
     }
 
     pub(super) fn total_to_kernel(self, len: usize) -> usize {
@@ -329,11 +353,15 @@ pub(super) fn hand_over(
     let objects = message.with_attachments(|given| given.objects.len());
     let region = message.with_attachments(|given| given.region.take());
     let keeps = delivery.is_open || objects != 0 || region.is_some();
+    let tells_kept = keeps && !port.is_classic();
     let header = Header {
         data_len: data.len() as u16,
         total_len: total as u16,
-        kind: *kind as u16 | if keeps { CONTINUATION_REQUIRED } else { 0 },
-        data_offset: 0,
+        kind: *kind as u16 | if tells_kept { CONTINUATION_REQUIRED } else { 0 },
+        data_offset: match message.data_offset() {
+            0 => 0,
+            at => to.total_from_kernel(at.into()) as u16,
+        },
         client: message.writer(),
         id: message.id,
     };

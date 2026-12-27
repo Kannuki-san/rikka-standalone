@@ -93,6 +93,11 @@ impl Translator<'_> {
                 let at = self.chain(storage::INPUT, scalar, variable, &[zero]);
                 Ok(self.load_pointer(at, Kind::Signed, 1))
             }
+            Register::InnerCoverage => Ok(Value {
+                id: self.inner_coverage(),
+                kind: Kind::Unsigned,
+                count: 1,
+            }),
             Register::DomainPoint => {
                 let variable = self.built_in_input(built_in::TESS_COORD, Kind::Float, 3);
                 Ok(self.load_pointer(variable, Kind::Float, 3))

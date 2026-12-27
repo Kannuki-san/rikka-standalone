@@ -29,7 +29,7 @@ pub(crate) struct Gpu {
     pub(crate) properties: vk::PhysicalDeviceProperties,
     pub(crate) memory: vk::PhysicalDeviceMemoryProperties,
     pub(crate) bus: Bus,
-    pub(crate) has_texels_in_objects: bool,
+    pub(crate) links_shaders: bool,
     extensions: Vec<CString>,
 }
 
@@ -84,8 +84,7 @@ impl Gpu {
         Ok(Self {
             memory: unsafe { instance.get_physical_device_memory_properties(physical) },
             bus: bus_of(&instance, physical),
-            has_texels_in_objects: driver_of(&instance, physical)
-                != vk::DriverId::NVIDIA_PROPRIETARY,
+            links_shaders: driver_of(&instance, physical) == vk::DriverId::NVIDIA_PROPRIETARY,
             extensions: extensions_of(&instance, physical),
             entry,
             instance,
@@ -96,6 +95,20 @@ impl Gpu {
 
     pub(crate) fn entry(&self) -> &ash::Entry {
         &self.entry
+    }
+
+    pub(crate) fn shader_binaries(&self) -> [u8; vk::UUID_SIZE + size_of::<u32>()] {
+        let mut told = vk::PhysicalDeviceShaderObjectPropertiesEXT::default();
+        let mut properties = vk::PhysicalDeviceProperties2::default().push_next(&mut told);
+        unsafe {
+            self.instance
+                .get_physical_device_properties2(self.physical, &mut properties);
+        }
+        let mut name = [0; vk::UUID_SIZE + size_of::<u32>()];
+        let (identifier, version) = name.split_at_mut(vk::UUID_SIZE);
+        identifier.copy_from_slice(&told.shader_binary_uuid);
+        version.copy_from_slice(&told.shader_binary_version.to_le_bytes());
+        name
     }
 
     pub(crate) fn has_extension(&self, name: &CStr) -> bool {

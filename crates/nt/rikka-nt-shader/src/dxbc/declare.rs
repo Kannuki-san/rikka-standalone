@@ -80,8 +80,13 @@ impl Translator<'_> {
         class: u32,
     ) -> Result<Place> {
         const IS_SHARED: u32 = 1 << 16;
+        const IS_ORDERED: u32 = 1 << 17;
+        let is_ordered = kind == RangeKind::Change && instruction.control & IS_ORDERED != 0;
+        self.has_ordered_views |= is_ordered;
         let access = match kind {
-            RangeKind::Change if instruction.control & IS_SHARED != 0 => Access::Shares,
+            RangeKind::Change if is_ordered || instruction.control & IS_SHARED != 0 => {
+                Access::Shares
+            }
             RangeKind::Change => Access::Changes,
             _ => Access::Reads,
         };

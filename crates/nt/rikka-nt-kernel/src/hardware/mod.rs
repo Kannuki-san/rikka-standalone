@@ -18,7 +18,7 @@ pub use card::Card;
 pub(crate) use gamepads::{Follower, Gamepad, MAKER, NAME, PRODUCT, VENDOR, VERSION, preparsed};
 pub(crate) use machine::interface;
 pub(crate) use property::{Properties, PropertyKey, Value, key, kind};
-pub(crate) use tree::{Behind, Device, Interface, Object, ObjectKind, Tree};
+pub(crate) use tree::{Behind, Device, Interface, Object, ObjectKind, ROOT, Stage, Tree, problem};
 
 use crate::registry::Registry;
 use crate::session::{Session, run_part};
@@ -161,6 +161,68 @@ impl Hardware {
                 .extract_if(.., |device| ids.iter().any(|id| device.is(id)))
                 .collect();
             self.tell(&tree, &Change::Left(&left));
+        }
+        self.tell_windows();
+    }
+
+    fn forget(&self, id: &str) -> Option<Device> {
+        let mut tree = self.tree();
+        let at = tree.devices.iter().position(|device| device.is(id))?;
+        Some(tree.devices.remove(at))
+    }
+
+    pub(crate) fn device_arrived(&self, device: Device) {
+        let stage = self.tree().device(&device.id).map(|known| known.stage);
+        if stage == Some(Stage::Working) {
+            return;
+        }
+        self.forget(&device.id);
+        self.arrive(&[device]);
+    }
+
+    pub(crate) fn device_planned(&self, device: Device) {
+        self.forget(&device.id);
+        self.tree().devices.push(device);
+    }
+
+    pub(crate) fn device_stopped(&self, id: &str, problem: u32) {
+        let Some(device) = self.tree().device(id).cloned() else {
+            return;
+        };
+        self.leave(&[id.to_owned()]);
+        self.device_planned(Device {
+            interfaces: Vec::new(),
+            stage: Stage::Waiting(problem),
+            ..device
+        });
+    }
+
+    pub(crate) fn device_left(&self, id: &str) {
+        self.leave(&[id.to_owned()]);
+    }
+
+    pub(crate) fn interface_changed(&self, id: &str, interface: Interface, is_there: bool) {
+        {
+            let mut tree = self.tree();
+            let Some(device) = tree.device_mut(id) else {
+                return;
+            };
+            device
+                .interfaces
+                .retain(|known| known.class != interface.class);
+            if is_there {
+                device.interfaces.push(interface.clone());
+            }
+            let changed = [Device {
+                interfaces: vec![interface],
+                ..device.clone()
+            }];
+            let change = if is_there {
+                Change::Arrived(&changed)
+            } else {
+                Change::Left(&changed)
+            };
+            self.tell(&tree, &change);
         }
         self.tell_windows();
     }

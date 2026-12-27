@@ -198,6 +198,12 @@ impl Layers {
         self.below(path).is_some()
     }
 
+    /// Whether there is a lower folder, which tells what came later.
+    #[must_use]
+    pub fn has_base(&self) -> bool {
+        self.base.is_some()
+    }
+
     /// Whether a file is only in the lower folder.
     pub fn is_unchanged(&self, path: &Path) -> bool {
         self.base.is_some() && !is_there(path) && self.below(path).is_some()

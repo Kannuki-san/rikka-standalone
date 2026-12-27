@@ -65,7 +65,7 @@ const FORWARDED: [(&str, &str, &str); 9] = [
         "rikkarestart.InitiateSystemShutdownW",
     ),
 ];
-const LAYOUT: u32 = 3;
+const LAYOUT: u32 = 4;
 const MEDIA_CONTROLS: &str = "Windows.Media.MediaControl.dll";
 const SLOT_LEN: u64 = 0x1_0000;
 const HEADERS_READ: usize = 0x1000;

@@ -483,15 +483,6 @@ impl Lowering<'_> {
         self.cast(value, Kind::Unsigned).id
     }
 
-    pub(super) fn inner_coverage(&mut self) -> Id {
-        self.needs(&[capability::FULLY_COVERED]);
-        let variable = self.built_in_input(built_in::FULLY_COVERED, Kind::Bool, 1);
-        let is_covered = self.load_pointer(variable, Kind::Bool, 1).id;
-        let (one, zero) = (self.number(1), self.number(0));
-        self.compute(op::SELECT, Kind::Unsigned, 1, &[is_covered, one, zero])
-            .id
-    }
-
     pub(super) fn domain_place(&mut self, component: ValueId) -> Result<Id> {
         let variable = self.built_in_input(built_in::TESS_COORD, Kind::Float, 3);
         let whole = self.load_pointer(variable, Kind::Float, 3);

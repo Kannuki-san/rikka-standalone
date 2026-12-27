@@ -122,7 +122,7 @@ impl Publisher<'_> {
         locals: &[Local],
         routes: &[Route],
     ) -> Result<(), NtStatus> {
-        let identifier = tables::guid(link).braced().to_uppercase();
+        let identifier = tables::guid(link).braced().to_string().to_uppercase();
         let path = format!("Adapters\\{identifier}");
         let (adapter, _) = self.registry.create(Some(parameters), &path, true, "")?;
         let settings = format!("Tcpip\\Parameters\\Interfaces\\{identifier}");

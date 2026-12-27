@@ -12,7 +12,7 @@ use std::ops::{Deref, DerefMut};
 
 use crate::emit::Emitter;
 use crate::emit::roots::Place;
-use crate::spirv::Id;
+use crate::spirv::{Id, op};
 use crate::{Adaptation, Compiled, Component, Element, Error, Interface, Processor, Result, Stage};
 use control::Block;
 use declare::{Resource, Shared};
@@ -63,6 +63,7 @@ struct Translator<'a> {
     counters: BTreeMap<u32, Id>,
     shared: BTreeMap<u32, Shared>,
     has_ranges: bool,
+    has_ordered_views: bool,
     blocks: Vec<Block>,
     returns: Vec<control::Return>,
     is_open: bool,
@@ -118,6 +119,7 @@ pub(crate) fn compile(
         counters: BTreeMap::new(),
         shared: BTreeMap::new(),
         has_ranges: program.version >= FIRST_WITH_RANGES,
+        has_ordered_views: false,
         blocks: Vec::new(),
         returns: Vec::new(),
         is_open: true,
@@ -134,6 +136,10 @@ impl Translator<'_> {
             self.declare(instruction, instructions)?;
         }
         self.declare_ports()?;
+        if self.has_ordered_views {
+            self.keep_order();
+            self.build.emit(op::BEGIN_INTERLOCK, &[]);
+        }
         self.translate_from(0, instructions)?;
         self.finish_phases()
     }

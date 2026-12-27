@@ -282,13 +282,15 @@ impl Bound {
         }
         let pixel = &mut shaders[Stage::Pixel as usize];
         if let Some(shader) = *pixel {
-            let numbers = |target: &Option<&TargetView>| match target.map(|target| target.numbers) {
-                Some(Numbers::Signed) => Component::Signed,
-                Some(Numbers::Unsigned) => Component::Unsigned,
-                _ => Component::Float,
+            let numbers = |target: Option<&TargetView>| {
+                target.map(|target| match target.numbers {
+                    Numbers::Signed => Component::Signed,
+                    Numbers::Unsigned => Component::Unsigned,
+                    Numbers::Real => Component::Float,
+                })
             };
             let adaptation = Adaptation {
-                targets: self.targets.each_ref().map(numbers),
+                targets: shader.targets(self.targets.map(numbers)),
                 has_second_color: self.blend.is_some_and(Blend::has_second_color),
                 ..Adaptation::default()
             };

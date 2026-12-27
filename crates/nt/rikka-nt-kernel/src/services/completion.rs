@@ -5,6 +5,7 @@ use rikka_nt_abi::{Handle, IoStatusBlock, NtStatus, ObjectAttributes, Plain};
 use super::arguments::{DONE, Flag, Reply};
 use super::fields::Fields;
 use super::process::NtStatusArgument;
+use super::room;
 use super::sync::{create, deadline, open, wait_for};
 use crate::cpu::{User, add_to};
 use crate::objects::{
@@ -77,11 +78,19 @@ pub(super) fn open_port(
 
 pub(super) fn query_port(
     port: Handle,
-    _class: u32,
+    class: u32,
     to: User<u8>,
     len: u32,
     returned: User<u32>,
 ) -> Reply {
+    const LEN: u32 = 4;
+    match (class, len) {
+        (0, LEN) => {}
+        (0, _) => return Err(NtStatus::INFO_LENGTH_MISMATCH),
+        _ => return Err(NtStatus::INVALID_INFO_CLASS),
+    }
+    room::touch(to, len.into(), 4)?;
+    room::touch_len(returned)?;
     let waiting = object(port)?.expect::<IoCompletion>()?.len() as u32;
     Fields::default().half(waiting).reply(to, len, returned)
 }

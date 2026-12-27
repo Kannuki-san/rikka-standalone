@@ -4,8 +4,10 @@ use std::sync::Arc;
 use rikka_nt_abi::{Handle, IoStatusBlock, NtStatus, ObjectAttributes, UnicodeString};
 
 use super::arguments::{DONE, Flag, Reply};
+use super::room;
 use super::sync::{create, open};
 use crate::cpu::{User, copy_in, copy_out};
+use crate::drivers::{self, KeyDeed};
 use crate::files::{File, Location, locate, refused};
 use crate::io::{BlockForm, Request, Target};
 use crate::objects::{Event, Foreign, Name, Object, read_text};
@@ -127,6 +129,10 @@ fn transaction(handle: Handle) -> Result<Arc<Transaction>, NtStatus> {
     transaction.map_err(|_| NtStatus::OBJECT_TYPE_MISMATCH)
 }
 
+fn ask_drivers(key: Option<&Key>, name: &str, deed: KeyDeed<'_>) -> Result<(), NtStatus> {
+    drivers::key_asked(key.map_or("", |key| &key.path), name, deed)
+}
+
 pub(super) fn create_transaction(
     handle: User<Handle>,
     access: u32,
@@ -196,6 +202,7 @@ fn open_within(
     transaction: Option<Arc<Transaction>>,
 ) -> Reply {
     let (name, from) = wanted(attributes)?;
+    ask_drivers(from.as_deref(), &name.path, KeyDeed::Open { access })?;
     let key = Session::current()
         .registry
         .open(from.as_ref(), &name.path)
@@ -253,6 +260,7 @@ fn create_within(
     const VOLATILE: u32 = 1;
     let (name, from) = wanted(attributes)?;
     let class = class.given().map_or(Ok(String::new()), read_text)?;
+    ask_drivers(from.as_deref(), &name.path, KeyDeed::Create { access })?;
     let (key, is_new) = Session::current().registry.create(
         from.as_ref(),
         &name.path,
@@ -279,6 +287,7 @@ fn create_within(
 
 pub(super) fn delete_key(handle: Handle) -> Reply {
     let open = open_key_of(handle)?;
+    ask_drivers(Some(&open.key), "", KeyDeed::Delete)?;
     open.delete()?;
     Session::current().demands.note_deleted(&open.key);
     DONE
@@ -304,6 +313,11 @@ fn value_record(class: u32, value: KeyValue) -> Result<Record, NtStatus> {
     })
 }
 
+fn touch(to: User<u8>, len: u32, returned: User<u32>) -> Result<(), NtStatus> {
+    room::touch(to, len.into(), 4)?;
+    returned.write(returned.read()?)
+}
+
 pub(super) fn query_value(
     handle: Handle,
     name: User<UnicodeString>,
@@ -313,7 +327,9 @@ pub(super) fn query_value(
     returned: User<u32>,
 ) -> Reply {
     let key = key(handle)?;
+    touch(to, len, returned)?;
     let name = read_text(name)?;
+    ask_drivers(Some(&key), &name, KeyDeed::QueryValue { class, room: len })?;
     let value = key.value(&name).ok_or_else(|| {
         tracing::trace!(path = key.path, name, "no such value");
         NtStatus::OBJECT_NAME_NOT_FOUND
@@ -329,7 +345,14 @@ pub(super) fn enumerate_value(
     len: u32,
     returned: User<u32>,
 ) -> Reply {
-    let value = key(handle)?
+    let key = key(handle)?;
+    touch(to, len, returned)?;
+    ask_drivers(
+        Some(&key),
+        "",
+        KeyDeed::EnumerateValues { class, room: len },
+    )?;
+    let value = key
         .value_at(index as usize)
         .ok_or(NtStatus::NO_MORE_ENTRIES)?;
     value_record(class, value)?.reply(to, len, returned)
@@ -345,12 +368,19 @@ pub(super) fn set_value(
 ) -> Reply {
     let mut data = vec![0; len as usize];
     copy_in(from.address(), &mut data)?;
-    open_key_of(handle)?.set_value(read_text(name)?, kind, data)?;
+    let open = open_key_of(handle)?;
+    let name = read_text(name)?;
+    let deed = KeyDeed::SetValue { kind, data: &data };
+    ask_drivers(Some(&open.key), &name, deed)?;
+    open.set_value(name, kind, data)?;
     DONE
 }
 
 pub(super) fn delete_value(handle: Handle, name: User<UnicodeString>) -> Reply {
-    open_key_of(handle)?.delete_value(read_text(name)?)?;
+    let open = open_key_of(handle)?;
+    let name = read_text(name)?;
+    ask_drivers(Some(&open.key), &name, KeyDeed::DeleteValue)?;
+    open.delete_value(name)?;
     DONE
 }
 
@@ -519,7 +549,10 @@ pub(super) fn query_key(
     len: u32,
     returned: User<u32>,
 ) -> Reply {
-    key_record(class, &*key(handle)?)?.reply(to, len, returned)
+    touch(to, len, returned)?;
+    let key = key(handle)?;
+    ask_drivers(Some(&key), "", KeyDeed::Query { class })?;
+    key_record(class, &key)?.reply(to, len, returned)
 }
 
 pub(super) fn enumerate_key(
@@ -531,6 +564,12 @@ pub(super) fn enumerate_key(
     returned: User<u32>,
 ) -> Reply {
     let parent = key(handle)?;
+    touch(to, len, returned)?;
+    ask_drivers(
+        Some(&parent),
+        "",
+        KeyDeed::EnumerateKeys { class, room: len },
+    )?;
     let name = parent
         .subkey_names()?
         .get(index as usize)
@@ -581,7 +620,9 @@ pub(super) fn rename_key(handle: Handle, name: User<UnicodeString>) -> Reply {
     if name.is_empty() || name.contains('\\') {
         return Err(NtStatus::INVALID_PARAMETER);
     }
-    Session::current().registry.rename(&key(handle)?, &name)?;
+    let key = key(handle)?;
+    ask_drivers(Some(&key), &name, KeyDeed::Rename)?;
+    Session::current().registry.rename(&key, &name)?;
     DONE
 }
 

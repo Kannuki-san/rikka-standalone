@@ -2,7 +2,7 @@ use rikka_nt_abi::{Guid, NtStatus};
 
 use super::card::Card;
 use super::property::{Properties, Value, key};
-use super::tree::{Behind, Device, Interface, ROOT, Tree};
+use super::tree::{Device, Interface, ROOT, Stage, Tree};
 use crate::registry::Registry;
 use crate::shared_data::system_time;
 use crate::text::to_utf16_bytes;
@@ -101,14 +101,8 @@ impl Description {
             parent: Some(self.parent),
             properties,
             interfaces,
+            stage: Stage::Working,
         }
-    }
-}
-
-pub(super) fn plain(class: Guid) -> Interface {
-    Interface {
-        class,
-        behind: Behind::Nothing,
     }
 }
 
@@ -118,6 +112,7 @@ fn root() -> Device {
         parent: None,
         properties: Properties::default(),
         interfaces: Vec::new(),
+        stage: Stage::Working,
     }
 }
 
@@ -177,8 +172,8 @@ impl Card {
             hardware_ids: ids.to_vec(),
         }
         .device(vec![
-            plain(interface::ADAPTER),
-            plain(interface::DISPLAY_DEVICE),
+            Interface::plain(interface::ADAPTER),
+            Interface::plain(interface::DISPLAY_DEVICE),
         ]);
         let address = u32::from(slot) << 16 | u32::from(function);
         let version = self.driver_version_text();
@@ -278,7 +273,7 @@ fn monitor(card: &str) -> Device {
         service: "monitor",
         hardware_ids: vec!["MONITOR\\RKA0001".to_owned()],
     }
-    .device(vec![plain(interface::MONITOR)])
+    .device(vec![Interface::plain(interface::MONITOR)])
 }
 
 fn input_devices() -> [Device; 2] {
@@ -293,7 +288,7 @@ fn input_devices() -> [Device; 2] {
             service,
             hardware_ids: vec![kind.to_owned()],
         }
-        .device(vec![plain(interface)])
+        .device(vec![Interface::plain(interface)])
     };
     [
         of(
@@ -347,30 +342,10 @@ impl Device {
         Some(format!("{MACHINE}\\Control\\Class\\{driver}"))
     }
 
-    pub(super) fn describe(&self, registry: &Registry) -> Result<(), NtStatus> {
-        const NAMES: [(super::property::PropertyKey, &str); 13] = [
-            (key::DESCRIPTION, "DeviceDesc"),
-            (key::HARDWARE_IDS, "HardwareID"),
-            (key::COMPATIBLE_IDS, "CompatibleIDs"),
-            (key::SERVICE, "Service"),
-            (key::CLASS_ID, "ClassGUID"),
-            (key::DRIVER_KEY, "Driver"),
-            (key::CONFIGURATION_FLAGS, "ConfigFlags"),
-            (key::MANUFACTURER, "Mfg"),
-            (key::FRIENDLY_NAME, "FriendlyName"),
-            (key::LOCATION, "LocationInformation"),
-            (key::CAPABILITIES, "Capabilities"),
-            (key::ADDRESS, "Address"),
-            (key::BASE_CONTAINER, "ContainerID"),
-        ];
+    pub(crate) fn describe(&self, registry: &Registry) -> Result<(), NtStatus> {
         let path = self.registry_path();
         let key = registry.ensure(&path)?;
-        for (property, name) in NAMES {
-            if let Some(value) = self.properties.get(property) {
-                let (kind, data) = value.in_registry();
-                key.set_value(name.to_owned(), kind, data);
-            }
-        }
+        self.properties.write_to(&key);
         registry.ensure(&format!("{path}\\Device Parameters"))?;
         Ok(())
     }

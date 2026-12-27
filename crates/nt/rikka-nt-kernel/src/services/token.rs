@@ -4,6 +4,7 @@ use rikka_nt_abi::{Handle, NtStatus, ObjectAttributes, Plain};
 
 use super::arguments::{DONE, Flag, Reply};
 use super::fields::Fields;
+use super::room;
 use crate::cpu::User;
 use crate::objects::{Name, Object};
 use crate::process::Process;
@@ -149,6 +150,8 @@ pub(super) fn query(
     len: u32,
     returned: User<u32>,
 ) -> Reply {
+    room::touch(to, len.into(), 4)?;
+    returned.write(returned.read()?)?;
     let object = token(handle)?;
     let token = object.expect::<Token>()?;
     let identity = token.identity();

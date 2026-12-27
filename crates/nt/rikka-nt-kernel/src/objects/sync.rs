@@ -132,6 +132,10 @@ impl Event {
         Self(Signal::new(Kind::Event { is_manual }, is_signaled.into()))
     }
 
+    pub(crate) fn wakes_one(&self) -> bool {
+        !matches!(self.0.kind(), Kind::Event { is_manual: true })
+    }
+
     pub(crate) fn of_end() -> Self {
         Self(Signal::new(Kind::Event { is_manual: true }, 0).lasting())
     }

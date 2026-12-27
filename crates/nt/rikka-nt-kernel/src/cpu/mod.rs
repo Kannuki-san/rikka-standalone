@@ -8,6 +8,7 @@ mod entry;
 mod faults;
 mod handler;
 mod host;
+mod instrumentation;
 mod interrupt;
 mod postponed;
 mod segment;
@@ -28,6 +29,7 @@ pub(crate) use entry::{RawEntry, SERVICE_COUNT, current_frame, entry_address, re
 pub(crate) use faults::{dispatch_exception, install, trace_exception};
 pub(crate) use handler::AlternateStack;
 pub use host::{Conversion, HostFunction};
+pub(crate) use instrumentation::{enter as enter_instrumented, instrument};
 pub(crate) use interrupt::{
     Delivery, INTERRUPT, blocked, deliver_apcs, exposing, own_context, raise_to_user, request,
     trace_caller,

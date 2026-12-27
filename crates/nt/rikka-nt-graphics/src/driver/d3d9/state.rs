@@ -400,6 +400,7 @@ impl State {
             is_multisampled: self.render[render::SAMPLES],
             has_smooth_lines: 0,
             forced_samples: 0,
+            is_conservative: 0,
         }
     }
 

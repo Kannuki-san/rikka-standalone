@@ -1,14 +1,15 @@
 use std::io;
 use std::mem::offset_of;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use rikka_nt_abi::{Context, ExceptionRecord, FloatingState, NtStatus, context_flags};
 
 use super::block::{KERNEL, ThreadBlock, USER, has_block};
-use super::entry::block_field;
+use super::entry::{Frame, block_field, enter_by_instruction};
 use super::user::landing_for;
 use super::vectors::{self, Vectors};
-use super::{breakpoints, entry_address, resume};
-use crate::cpu::{User, copy_out};
+use super::{breakpoints, entry_address, instrumentation, resume};
+use crate::cpu::User;
 use crate::debugging;
 use crate::memory::{Access, Outcome};
 use crate::process::Process;
@@ -22,7 +23,7 @@ const PAGE_FAULT_VECTOR: i64 = 14;
 const WRITE_FAULT: i64 = 1 << 1;
 const FETCH_FAULT: i64 = 1 << 4;
 const BREAKPOINT_LEN: u64 = 1;
-const TRAP_FLAG: i64 = 1 << 8;
+const TRAP_FLAG: i64 = Context::TRAP_FLAG as i64;
 pub(super) const STATUS_REGISTER: usize = 4;
 pub(super) const STEPPED: u64 = 1 << 14;
 const INTERRUPT_LEN: u64 = 2;
@@ -88,17 +89,15 @@ impl Drop for InKernel {
     }
 }
 
-fn redirect_to_entry(machine: &mut libc::mcontext_t, rip: u64) {
-    const RETURN: u8 = 0xc3;
-    if User::<u8>::new(rip).read() == Ok(RETURN) {
-        machine.gregs[libc::REG_RIP as usize] = entry_address() as i64;
-        return;
-    }
-    let rsp = machine.gregs[libc::REG_RSP as usize] - 8;
-    if copy_out(rsp as u64, &rip.to_le_bytes()).is_ok() {
-        machine.gregs[libc::REG_RSP as usize] = rsp;
-        machine.gregs[libc::REG_RIP as usize] = entry_address() as i64;
-    }
+fn enter_kernel(machine: &mut libc::mcontext_t, behind: u64) {
+    let mut context = read_context(machine);
+    context.rip = behind;
+    std::mem::forget(InKernel::enter());
+    let frame = super::interrupt::place_frame(Frame::of_instruction(&context));
+    let entry = enter_by_instruction as *const () as u64;
+    machine.gregs[libc::REG_RSP as usize] = frame as i64;
+    machine.gregs[libc::REG_RIP as usize] = entry as i64;
+    machine.gregs[libc::REG_EFL as usize] = Context::INITIAL_EFLAGS.into();
 }
 
 enum Protection {
@@ -178,6 +177,14 @@ fn place_of(address: u64) -> String {
     format!("{name}+{:#x}", address - found.dli_fbase as u64)
 }
 
+fn callers_at(stack: u64) -> String {
+    const WORDS: usize = 1024;
+    const MOST: usize = 40;
+    let words = (0..WORDS).map_while(|index| User::<u64>::new(stack).at(index).read().ok());
+    let callers = words.filter(|word| is_kernel_code(*word)).map(place_of);
+    callers.take(MOST).collect::<Vec<_>>().join(" ")
+}
+
 pub(super) unsafe extern "C" fn on_fault(
     signal: libc::c_int,
     info: *mut libc::siginfo_t,
@@ -187,7 +194,7 @@ pub(super) unsafe extern "C" fn on_fault(
     let rip = machine.gregs[libc::REG_RIP as usize] as u64;
 
     if signal == libc::SIGSYS {
-        return redirect_to_entry(machine, rip);
+        return enter_kernel(machine, rip);
     }
 
     let address = unsafe { (*info).si_addr() } as u64;
@@ -218,16 +225,20 @@ pub(super) unsafe extern "C" fn on_fault(
         return;
     }
     if in_kernel() {
+        static IS_TOLD: AtomicBool = AtomicBool::new(false);
+        let is_first = !IS_TOLD.swap(true, Ordering::AcqRel);
+        if is_first {
+            tracing::error!(
+                signal,
+                rip = place_of(rip),
+                entry = place_of(entry_address()),
+                address = format_args!("{address:#x}"),
+                rsp = format_args!("{:#x}", machine.gregs[libc::REG_RSP as usize]),
+                callers = callers_at(machine.gregs[libc::REG_RSP as usize] as u64),
+                "fault in kernel"
+            );
+        }
         unsafe { libc::signal(signal, libc::SIG_DFL) };
-        tracing::error!(
-            signal,
-            rip = place_of(rip),
-            entry = place_of(entry_address()),
-            address = format_args!("{address:#x}"),
-            rsp = format_args!("{:#x}", machine.gregs[libc::REG_RSP as usize]),
-            trace = %std::backtrace::Backtrace::force_capture(),
-            "fault in kernel"
-        );
         return;
     }
 
@@ -266,18 +277,21 @@ pub(super) unsafe extern "C" fn on_fault(
                 Process::current().exit(NtStatus::STACK_BUFFER_OVERRUN);
             }
             Protection::DebugService => {
-                const SERVICE_LEN: u64 = INTERRUPT_LEN + BREAKPOINT_LEN;
-                let service = machine.gregs[libc::REG_RAX as usize] as u32;
-                if service != 0 {
-                    machine.gregs[libc::REG_RIP as usize] = (rip + SERVICE_LEN) as i64;
+                const PRINT: u64 = 1;
+                const LOAD_SYMBOLS: u64 = 3;
+                const COMMAND: u64 = 5;
+                let service = machine.gregs[libc::REG_RAX as usize] as u64;
+                let behind = rip + INTERRUPT_LEN + BREAKPOINT_LEN;
+                machine.gregs[libc::REG_RIP as usize] = behind as i64;
+                if matches!(service, PRINT | LOAD_SYMBOLS..=COMMAND) {
                     return;
                 }
-                machine.gregs[libc::REG_RIP as usize] = (rip + SERVICE_LEN) as i64;
                 record.code = NtStatus::BREAKPOINT.0;
-                record.address = rip + INTERRUPT_LEN;
+                record.address = behind;
                 record.parameter_count = 1;
+                record.parameters[0] = service;
             }
-            Protection::SystemCall => return redirect_to_entry(machine, rip + INTERRUPT_LEN),
+            Protection::SystemCall => return enter_kernel(machine, rip + INTERRUPT_LEN),
             Protection::Privileged => record.code = NtStatus::PRIVILEGED_INSTRUCTION.0,
             Protection::Other => {
                 record.code = NtStatus::ACCESS_VIOLATION.0;
@@ -333,7 +347,7 @@ pub(super) fn raise(mut record: ExceptionRecord, context: &mut Context, vectors:
         NtStatus::BREAKPOINT | NtStatus::WX86_BREAKPOINT
     );
     if is_breakpoint {
-        context.rip = record.address;
+        context.rip -= BREAKPOINT_LEN;
     }
     if let Err(status) = push_exception(&record, context, vectors) {
         if debugging::tell_exception(&record, &mut offered, false) {
@@ -458,7 +472,7 @@ fn push_exception(
     User::new(rsp + MACHINE_FRAME_AT).write(machine_frame)?;
     context.rsp = rsp;
     context.cs = Context::CODE_SELECTOR;
-    context.rip = Session::current().dispatchers.exception;
+    instrumentation::enter(context, Session::current().dispatchers.exception);
     Ok(())
 }
 

@@ -16,6 +16,7 @@ mod gpu;
 mod kmt;
 pub mod latency;
 mod ownership;
+mod pace;
 mod primary;
 mod protection;
 mod schedule;

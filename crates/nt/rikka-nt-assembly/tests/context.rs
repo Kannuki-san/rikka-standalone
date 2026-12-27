@@ -34,7 +34,11 @@ fn install(root: &Path, versions: &[&str]) {
 }
 
 fn build(root: &Path) -> Result<Vec<u8>, Error> {
-    let manifest = Manifest::parse(PROGRAM).unwrap();
+    build_of(PROGRAM, root)
+}
+
+fn build_of(text: &str, root: &Path) -> Result<Vec<u8>, Error> {
+    let manifest = Manifest::parse(text).unwrap();
     let program = Program {
         manifest: &manifest,
         manifest_path: "C:\\app\\program.exe",
@@ -126,6 +130,24 @@ fn redirects_libraries_and_classes_to_the_newest_version() {
             context.word(setting + 0x18)
         ),
         "true"
+    );
+}
+
+#[test]
+fn leaves_the_variables_of_a_given_folder_to_the_loader() {
+    const FLAGS: usize = 4;
+    let root = tempfile::tempdir().unwrap();
+    install(&root.path().join("WinSxS"), &["6.0.200.1"]);
+    let file = r#"<file name="version.dll" loadFrom="%SystemRoot%\system32\"/><application>"#;
+    let text = PROGRAM.replace("<application>", file);
+    let context = Reader(build_of(&text, root.path()).unwrap());
+    let libraries = context.section(2);
+    let library = context.data(libraries, "version.dll");
+    assert_eq!(context.word(library + 4), FLAGS);
+    let segment = libraries + context.word(library + 0x10);
+    assert_eq!(
+        context.text(libraries + context.word(segment + 4), context.word(segment)),
+        "%SystemRoot%\\system32\\"
     );
 }
 

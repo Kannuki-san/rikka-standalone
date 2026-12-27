@@ -44,6 +44,25 @@ impl Parts {
         }
     }
 
+    pub(crate) fn with_label(self, integrity: &Sid, policy: u32) -> Self {
+        const LIST_REVISION: u16 = 2;
+        const HEADER_LEN: usize = 8;
+        const IS_LABEL: u16 = 0x11;
+        let sid = integrity.to_bytes();
+        let entry_len = HEADER_LEN + sid.len();
+        let mut list: Vec<u8> = [LIST_REVISION, (HEADER_LEN + entry_len) as u16, 1, 0]
+            .into_iter()
+            .chain([IS_LABEL, entry_len as u16])
+            .flat_map(u16::to_le_bytes)
+            .collect();
+        list.extend(policy.to_le_bytes());
+        list.extend(sid);
+        Self {
+            audit: Some(list),
+            ..self
+        }
+    }
+
     pub(crate) fn read(at: User<u8>) -> Result<Self, NtStatus> {
         let at = at.given().ok_or(NtStatus::INVALID_SECURITY_DESCR)?;
         let [_, control] = at.cast::<[u16; 2]>().read()?;

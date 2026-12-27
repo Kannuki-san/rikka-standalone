@@ -6,6 +6,7 @@ use std::sync::atomic::Ordering;
 
 use super::super::arguments::Reply;
 use crate::cpu::{User, blocked, copy_in, copy_out};
+use crate::drivers::{self, FileDeed};
 use crate::files::{Disk, File, FileKind, refused, right};
 use crate::io::{BlockForm, Progress, Target};
 
@@ -73,6 +74,15 @@ fn read_disk(
         }
         let count = transferred(unsafe { libc::pread(number, to, len, at as i64) })?;
         file.position.store(at + count as u64, Ordering::Release);
+        let (to, len) = (target.to, count as u64);
+        drivers::file_used(
+            file,
+            FileDeed::Read {
+                to,
+                len,
+                offset: at,
+            },
+        )?;
         count
     } else {
         disk.expect_bytes()?;
@@ -109,6 +119,8 @@ fn write_disk(
         {
             return Err(NtStatus::FILE_LOCK_CONFLICT);
         }
+        let (from, len, offset) = (target.to, len as u64, start);
+        drivers::file_used(file, FileDeed::Write { from, len, offset })?;
         Some(start)
     } else {
         None

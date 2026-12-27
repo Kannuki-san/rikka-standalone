@@ -38,12 +38,35 @@ pub(crate) struct Interface {
     pub(crate) behind: Behind,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Stage {
+    Planned,
+    Waiting(u32),
+    Working,
+}
+
+pub(crate) mod problem {
+    pub(crate) const FAILED_START: u32 = 10;
+    pub(crate) const DISABLED: u32 = 22;
+    pub(crate) const NOT_INSTALLED: u32 = 28;
+}
+
 #[derive(Clone, Debug)]
 pub(crate) struct Device {
     pub(crate) id: String,
     pub(crate) parent: Option<String>,
     pub(crate) properties: Properties,
     pub(crate) interfaces: Vec<Interface>,
+    pub(crate) stage: Stage,
+}
+
+impl Interface {
+    pub(crate) fn plain(class: Guid) -> Self {
+        Self {
+            class,
+            behind: Behind::Nothing,
+        }
+    }
 }
 
 impl Device {
@@ -70,14 +93,30 @@ impl Device {
         const HAS_DRIVER: u32 = 0x2;
         const IS_ENUMERATED: u32 = 0x4;
         const HAS_STARTED: u32 = 0x8;
+        const HAS_PROBLEM: u32 = 0x400;
         const CAN_BE_DISABLED: u32 = 0x2000;
         const MADE_BY_NT: u32 = 0x0180_0000;
-        let usual = HAS_DRIVER | HAS_STARTED | MADE_BY_NT;
+        let usual = if self.stage == Stage::Working {
+            HAS_DRIVER | HAS_STARTED | MADE_BY_NT
+        } else {
+            HAS_PROBLEM | MADE_BY_NT
+        };
         if self.parent.is_none() {
             usual | IS_ROOT
         } else {
             usual | IS_ENUMERATED | CAN_BE_DISABLED
         }
+    }
+
+    pub(crate) fn problem(&self) -> u32 {
+        match self.stage {
+            Stage::Waiting(problem) => problem,
+            Stage::Planned | Stage::Working => 0,
+        }
+    }
+
+    pub(crate) fn is_present(&self) -> bool {
+        self.stage != Stage::Planned
     }
 
     fn container(&self) -> Guid {
@@ -162,9 +201,9 @@ impl Tree {
         properties.set(key::INSTANCE, Value::text(&device.id));
         properties.set(key::ENUMERATOR, Value::text(device.enumerator()));
         properties.set(key::STATUS, Value::Number(device.status()));
-        properties.set(key::PROBLEM, Value::Number(0));
-        properties.set(key::IS_PRESENT, Value::Flag(true));
-        properties.set(key::HAS_PROBLEM, Value::Flag(false));
+        properties.set(key::PROBLEM, Value::Number(device.problem()));
+        properties.set(key::IS_PRESENT, Value::Flag(device.is_present()));
+        properties.set(key::HAS_PROBLEM, Value::Flag(device.problem() != 0));
         let container = device.container();
         properties.set(key::CONTAINER, Value::Id(container));
         properties.set(
@@ -224,7 +263,7 @@ impl Tree {
             ObjectKind::Container => {
                 let mut containers: Vec<Object> = Vec::new();
                 for device in &self.devices {
-                    let id = device.container().braced();
+                    let id = device.container().braced().to_string();
                     if containers.iter().any(|known| known.id == id) {
                         continue;
                     }
@@ -240,7 +279,7 @@ impl Tree {
             ObjectKind::InterfaceClass => {
                 let mut classes: Vec<Object> = Vec::new();
                 for (device, interface) in self.interfaces(None) {
-                    let id = interface.class.braced();
+                    let id = interface.class.braced().to_string();
                     if classes.iter().any(|known| known.id == id) {
                         continue;
                     }

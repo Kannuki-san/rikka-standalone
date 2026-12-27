@@ -143,6 +143,13 @@ impl Object {
         K::get(self).ok_or(NtStatus::OBJECT_TYPE_MISMATCH)
     }
 
+    pub(crate) fn expect_port(&self) -> Result<&Arc<Port>, NtStatus> {
+        match self {
+            Self::Port(port) => Ok(port),
+            _ => Err(NtStatus::OBJECT_TYPE_MISMATCH),
+        }
+    }
+
     pub(crate) fn link_target(&self) -> Option<&str> {
         match self {
             Self::SymbolicLink(targets) => targets.split('\0').next(),

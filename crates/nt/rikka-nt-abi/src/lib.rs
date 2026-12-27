@@ -1,5 +1,6 @@
 //! The binary interface between Windows user mode and its kernel on x86-64, as
 //! the public symbols of builds 26100 to 26300 describe it.
+#![no_std]
 
 mod context;
 pub mod csr;

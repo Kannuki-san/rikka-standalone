@@ -289,6 +289,13 @@ impl Translator<'_> {
                 let value = self.compute(op::I_ADD, Kind::Unsigned, count, &[product.id, c.id]);
                 self.store(&operands[0], value, false)?;
             }
+            Opcode::Msad => {
+                let reference = self.load(&operands[1], &places, Kind::Unsigned)?;
+                let source = self.load(&operands[2], &places, Kind::Unsigned)?;
+                let sum = self.load(&operands[3], &places, Kind::Unsigned)?;
+                let value = self.differences(reference, source, sum, count);
+                self.store(&operands[0], value, false)?;
+            }
             Opcode::Rcp => {
                 let value = self.load(&operands[1], &places, Kind::Float)?;
                 let one = self.constant(Kind::Float, count, 1f32.to_bits());
@@ -524,6 +531,31 @@ impl Translator<'_> {
             self.compute(op::COMPOSITE_EXTRACT, kind, count, &[id, 0]),
             self.compute(op::COMPOSITE_EXTRACT, kind, count, &[id, 1]),
         )
+    }
+
+    fn differences(&mut self, reference: Value, source: Value, sum: Value, count: usize) -> Value {
+        const BYTES: u32 = 4;
+        const BYTE_BITS: u32 = 8;
+        let kind = Kind::Unsigned;
+        let zero = self.constant(kind, count, 0);
+        let width = self.number(BYTE_BITS);
+        let mut sum = sum;
+        for byte in 0..BYTES {
+            let start = self.number(byte * BYTE_BITS);
+            let part = |this: &mut Self, whole: Value| {
+                let from = [whole.id, start, width];
+                this.compute(op::BIT_FIELD_U_EXTRACT, kind, count, &from)
+            };
+            let (expected, found) = (part(self, reference), part(self, source));
+            let both = [expected.id, found.id];
+            let most = self.mathematics(math::U_MAX, kind, count, &both);
+            let least = self.mathematics(math::U_MIN, kind, count, &both);
+            let apart = self.compute(op::I_SUB, kind, count, &[most.id, least.id]);
+            let counts = self.is_nonzero(expected);
+            let apart = self.compute(op::SELECT, kind, count, &[counts.id, apart.id, zero.id]);
+            sum = self.compute(op::I_ADD, kind, count, &[sum.id, apart.id]);
+        }
+        sum
     }
 
     fn bit_field(&mut self, instruction: &Instruction, places: &[usize]) -> Result<()> {

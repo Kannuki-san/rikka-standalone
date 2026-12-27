@@ -23,6 +23,7 @@ use crate::devices::console::Terminal;
 use crate::devices::mailslot::Mailslots;
 use crate::devices::pipe::Pipes;
 use crate::devices::secrets::SessionKey;
+use crate::drivers::Drivers;
 use crate::drives::{self, Drives};
 use crate::event_tracing::Tracing;
 use crate::files::KnownNumbers;
@@ -69,6 +70,7 @@ pub(crate) struct Session {
     pub(crate) build: u16,
     pub(crate) volume: Arc<Volume>,
     pub(crate) drives: Drives,
+    pub(crate) drivers: Drivers,
     pub(crate) images: ImageStore,
     pub(crate) cache: PathBuf,
     pub(crate) profile: Profile,
@@ -134,6 +136,7 @@ pub(crate) struct Place {
     pub(crate) files: Vec<HostFile>,
     pub(crate) values: Vec<RegistryValue>,
     pub(crate) folders: Vec<SharedFolder>,
+    pub(crate) driver_kernel: Option<PathBuf>,
 }
 
 /// A folder of the person on the host that is theirs in Windows as well.
@@ -233,6 +236,7 @@ impl Session {
             build,
             volume,
             drives,
+            drivers: Drivers::new(place.driver_kernel.clone()),
             numbers: KnownNumbers::default(),
             images,
             profile,
@@ -594,12 +598,15 @@ fn end_system_alone() {
     if has_programs() {
         return;
     }
-    let left: Vec<_> = {
+    let (was_ending, left): (_, Vec<_>) = {
         let mut population = Session::current().population.lock();
-        population.is_ending = true;
-        population.processes.values().cloned().collect()
+        let was_ending = std::mem::replace(&mut population.is_ending, true);
+        (was_ending, population.processes.values().cloned().collect())
     };
-    Session::current().registry.store_mounted();
+    if !was_ending {
+        crate::drivers::system_ends();
+        Session::current().registry.store_mounted();
+    }
     for process in left {
         unsafe { libc::kill(process.host_id(), libc::SIGKILL) };
     }

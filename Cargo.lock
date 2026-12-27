@@ -5484,6 +5484,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "kvm-bindings"
+version = "0.14.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e3819cba3d5b448587dbed4b186fb61b0a8d02c5eb88846c9463aa514afe61a8"
+dependencies = [
+ "vmm-sys-util",
+]
+
+[[package]]
+name = "kvm-ioctls"
+version = "0.25.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d7a59b7ac62625a405112180b56a99acb4498e1d18f5a7c0cd0916c79a076b0a"
+dependencies = [
+ "bitflags 2.13.2",
+ "kvm-bindings",
+ "libc",
+ "vmm-sys-util",
+]
+
+[[package]]
 name = "lazy_static"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -10913,6 +10934,7 @@ dependencies = [
  "rikka-nt-toast",
  "rikka-nt-vulkan",
  "rikka-nt-win32k",
+ "rikka-shipped",
  "tracing",
 ]
 
@@ -10974,6 +10996,10 @@ name = "rikka-nt-etl"
 version = "0.1.0"
 
 [[package]]
+name = "rikka-nt-executive"
+version = "0.1.0"
+
+[[package]]
 name = "rikka-nt-files"
 version = "0.1.0"
 dependencies = [
@@ -10990,11 +11016,13 @@ dependencies = [
  "ash",
  "gpu-allocator",
  "nt_kernels",
+ "rikka-file-format",
  "rikka-nt-abi",
  "rikka-nt-com",
  "rikka-nt-kernel",
  "rikka-nt-motion",
  "rikka-nt-shader",
+ "rikka-nt-shader-cache",
  "rikka-nt-shared",
  "rikka-nt-video",
  "rikka-spirv",
@@ -11003,6 +11031,7 @@ dependencies = [
  "rikka-types",
  "rikka-vector",
  "rustc-hash 2.1.4",
+ "rustix 1.1.6",
  "smallvec",
  "thiserror 2.0.21",
  "tracing",
@@ -11084,8 +11113,12 @@ dependencies = [
  "rikka-nt-image",
  "rikka-nt-journal",
  "rikka-nt-layers",
+ "rikka-nt-machine",
  "rikka-nt-names",
+ "rikka-nt-ring0-abi",
  "rikka-nt-shared",
+ "rikka-nt-signature",
+ "rikka-sync",
  "rikka-xml",
  "rustix 1.1.6",
  "sha1 0.11.0",
@@ -11124,6 +11157,19 @@ dependencies = [
  "rikka-nt-shared",
  "rustix 1.1.6",
  "tempfile",
+ "tracing",
+]
+
+[[package]]
+name = "rikka-nt-machine"
+version = "0.1.0"
+dependencies = [
+ "kvm-bindings",
+ "kvm-ioctls",
+ "rikka-nt-executive",
+ "rikka-nt-ring0-abi",
+ "rustix 1.1.6",
+ "thiserror 2.0.21",
  "tracing",
 ]
 
@@ -11211,6 +11257,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "rikka-nt-ring0"
+version = "0.1.0"
+dependencies = [
+ "rikka-nt-abi",
+ "rikka-nt-executive",
+ "rikka-nt-ring0-abi",
+]
+
+[[package]]
+name = "rikka-nt-ring0-abi"
+version = "0.1.0"
+
+[[package]]
 name = "rikka-nt-setup"
 version = "0.1.0"
 dependencies = [
@@ -11239,6 +11298,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "rikka-nt-shader-cache"
+version = "0.1.0"
+dependencies = [
+ "rikka-file-format",
+ "rikka-sync",
+ "rustc-hash 2.1.4",
+ "sha2 0.11.3",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tracing",
+ "zstd 0.13.6",
+]
+
+[[package]]
 name = "rikka-nt-shared"
 version = "0.1.0"
 dependencies = [
@@ -11251,6 +11324,17 @@ dependencies = [
 name = "rikka-nt-shortcut"
 version = "0.1.0"
 dependencies = [
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "rikka-nt-signature"
+version = "0.1.0"
+dependencies = [
+ "rand 0.10.5",
+ "rsa 0.10.0",
+ "sha1 0.11.0",
+ "sha2 0.11.3",
  "thiserror 2.0.21",
 ]
 
@@ -16922,6 +17006,16 @@ dependencies = [
 [[package]]
 name = "viewer-pacing"
 version = "0.1.0"
+
+[[package]]
+name = "vmm-sys-util"
+version = "0.15.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "506c62fdf617a5176827c2f9afbcf1be155b03a9b4bf9617a60dbc07e3a1642f"
+dependencies = [
+ "bitflags 1.3.2",
+ "libc",
+]
 
 [[package]]
 name = "vte"

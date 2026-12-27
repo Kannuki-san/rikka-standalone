@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::Duration;
 
 use rikka_nt_abi::layout::{narrow_teb, teb};
-use rikka_nt_abi::memory::PAGE_SIZE;
+use rikka_nt_abi::memory::{HIGHEST_USER_ADDRESS, PAGE_SIZE};
 use rikka_nt_abi::{ClientId, Context, NtStatus, UnicodeString};
 use rikka_nt_shared::{Condvar, Mutex};
 use rustix::io::Errno;
@@ -15,10 +15,11 @@ use rustix::time::Timespec;
 
 use crate::cpu::{self, BLOCK_LEN, INTERRUPT, ThreadBlock, User, Vectors, blocked, request};
 use crate::debugging;
+use crate::drivers;
 use crate::memory::{AddressSpace, Placement, Protect, Stack};
 use crate::narrow::{self, Narrow};
 use crate::objects::{Deadline, Event, Object};
-use crate::process::Process;
+use crate::process::{NORMAL_PRIORITY, Process};
 use crate::session::Session;
 use crate::shared_data::system_time;
 use crate::topology::Topology;
@@ -421,7 +422,17 @@ impl Thread {
         }
     }
 
-    pub(crate) fn set_debug(&self, registers: [u64; 6]) {
+    pub(crate) fn set_debug(&self, wanted: [u64; 6]) {
+        const CONTROLS: u64 = 0xffff_0355;
+        let [first, second, third, fourth, _, control] = wanted;
+        let [first, second, third, fourth] = [first, second, third, fourth].map(|address| {
+            if address > HIGHEST_USER_ADDRESS as u64 {
+                0
+            } else {
+                address
+            }
+        });
+        let registers = [first, second, third, fourth, 0, control & CONTROLS];
         let before = std::mem::replace(&mut *self.debug.lock(), registers);
         if before != registers {
             cpu::watch(registers);
@@ -541,11 +552,17 @@ impl Thread {
         self.apply_priority();
     }
 
-    fn apply_priority(&self) {
+    pub(crate) fn process_priority(&self) -> i32 {
+        let process = Session::current().process(self.client.process as u32);
+        process.map_or(NORMAL_PRIORITY, |process| process.settings.base_priority())
+    }
+
+    pub(crate) fn apply_priority(&self) {
         let priority = {
             let settings = self.settings.lock();
             settings.boost.unwrap_or(settings.priority)
         };
+        let priority = priority + self.process_priority() - NORMAL_PRIORITY;
         if let Some(least) = nicest_allowed() {
             let niceness = niceness(priority).max(least);
             unsafe { libc::setpriority(libc::PRIO_PROCESS, self.host_id() as u32, niceness) };
@@ -669,6 +686,7 @@ impl Thread {
         let mut initial = Context::starting_at(dispatchers.loader_start, context_at - frame_len);
         initial.rcx = context_at;
         initial.rdx = dispatchers.ntdll;
+        cpu::enter_instrumented(&mut initial, dispatchers.loader_start);
         unsafe { cpu::run_guest(&initial) };
         Ok(())
     }
@@ -736,6 +754,7 @@ impl Threads {
         }
         Process::current().handles.abandon_mutants(thread.id());
         debugging::tell_thread_end(thread);
+        drivers::thread_ends(Process::current().id(), thread.id(), thread.exit_status());
         self.by_id.lock().remove(&thread.id());
         self.left.notify_all();
         thread.end(NtStatus::SUCCESS);

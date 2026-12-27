@@ -4,17 +4,21 @@ use rikka_nt_abi::{Handle, NtStatus};
 
 use super::arguments::{DONE, Reply};
 use super::fields::Fields;
+use super::room;
 use super::thread::thread_of;
 use crate::cpu::User;
 use crate::descriptor::Parts;
+use crate::drivers::{self, Subject};
 use crate::files::{FileKind, SECURITY, attribute, set_attribute};
 use crate::objects::Object;
 use crate::process::Process;
 use crate::registry::Key;
-use crate::security::{Sid, Token, port_folder_access};
+use crate::security::{Identity, Sid, Token, port_folder_access};
 use crate::session::Session;
 
 const CLOSE_SOURCE: u32 = 1;
+const NO_WRITE_UP: u32 = 1;
+const NO_READ_UP: u32 = 2;
 const SAME_ACCESS: u32 = 2;
 const SAME_ATTRIBUTES: u32 = 4;
 const INHERIT: u32 = 2;
@@ -79,6 +83,16 @@ pub(super) fn duplicate(
         } else {
             attributes & INHERIT != 0
         };
+        let owners = [from.id(), to.id()];
+        let access = match &*object {
+            Object::Process(process) => {
+                drivers::handle_duplicated(Subject::Process(process), access, owners)
+            }
+            Object::Thread(thread) => {
+                drivers::handle_duplicated(Subject::Thread(thread.id()), access, owners)
+            }
+            _ => access,
+        };
         let copy = to.handles.insert(object.clone(), access, is_inherited);
         if let Some(target) = target.given() {
             target.write(copy)?;
@@ -134,6 +148,9 @@ pub(super) fn query(
     len: u32,
     returned: User<u32>,
 ) -> Reply {
+    let alignment = if class == HANDLE_FLAGS { 1 } else { 4 };
+    room::touch(to, len.into(), alignment)?;
+    room::touch_len(returned)?;
     let object = resolve(handle)?;
     let handles = &Process::current().handles;
     let fields = match class {
@@ -195,13 +212,35 @@ fn security_of(object: &Object) -> Result<Parts, NtStatus> {
         let owner = Sid::administrators();
         return Ok(Parts::usual(&owner, &Sid::system(), port_folder_access()));
     }
-    let token = Process::current().token();
-    let identity = token.expect::<Token>()?.identity();
-    Ok(Parts::usual(
-        &identity.owner,
-        &identity.primary_group,
-        identity.default_access,
-    ))
+    let told = |identity: &Identity| {
+        Parts::usual(
+            &identity.owner,
+            &identity.primary_group,
+            identity.default_access.clone(),
+        )
+    };
+    let labelled = |token: &Token, policy: u32| {
+        let identity = token.identity();
+        match identity.integrity_label() {
+            Some(label) => told(&identity).with_label(label, policy),
+            None => told(&identity),
+        }
+    };
+    let of_process = |process: &Process| {
+        let token = process.token();
+        Ok(labelled(token.expect::<Token>()?, NO_WRITE_UP | NO_READ_UP))
+    };
+    match object {
+        Object::Process(process) => of_process(process),
+        Object::Thread(thread) => match Session::current().process(thread.client.process as u32) {
+            Some(process) => of_process(&process),
+            None => of_process(Process::current()),
+        },
+        Object::Token(token) => Ok(labelled(token, NO_WRITE_UP)),
+        _ => Ok(told(
+            &Process::current().token().expect::<Token>()?.identity(),
+        )),
+    }
 }
 
 pub(super) fn query_security(
@@ -211,6 +250,8 @@ pub(super) fn query_security(
     len: u32,
     needed: User<u32>,
 ) -> Reply {
+    needed.write(needed.read()?)?;
+    room::touch(to, len.into(), 4)?;
     let descriptor = security_of(&*resolve(handle)?)?.encode(wanted);
     needed.write(descriptor.len() as u32)?;
     if (len as usize) < descriptor.len() {

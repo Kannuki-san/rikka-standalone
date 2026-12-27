@@ -12,10 +12,12 @@ use super::arguments::{DONE, Reply};
 use super::birth::status_of;
 use super::fields::Fields;
 use super::object::process_of;
+use super::room;
 use super::sync::{create, open};
 use crate::access::Descriptor;
 use crate::cpu::User;
 use crate::debugging;
+use crate::drivers::{self, FileDeed};
 use crate::files::{Disk, File, refused};
 use crate::images::LoadedImage;
 use crate::memory::{Access, Bounds, Kind, Placement, Protect, Query};
@@ -91,7 +93,10 @@ pub(super) fn create_section(
     };
     if !file.is_null() {
         let object = Process::current().handles.get(file)?;
-        let section = section_of_file(object.expect::<File>()?.disk()?, kind, len, protect)?;
+        let file = object.expect::<File>()?;
+        let protection = protect.bits();
+        drivers::file_used(file, FileDeed::Map { protection })?;
+        let section = section_of_file(file.disk()?, kind, len, protect)?;
         let section = section.with_access(security);
         return create(handle, access, attributes, |_| Ok(Object::Section(section)));
     }
@@ -255,6 +260,7 @@ fn map_within(
     }
     if let Some(image) = image {
         debugging::tell_loaded(range.start as u64, &image);
+        drivers::image_mapped(image.path(), range.start as u64, range.len() as u64);
     }
     if is_foreign {
         return Ok(NtStatus::IMAGE_MACHINE_TYPE_MISMATCH);
@@ -327,6 +333,10 @@ pub(super) fn query_section(
     returned: User<u64>,
 ) -> Reply {
     const NOT_AN_IMAGE: NtStatus = NtStatus(0xc000_0049);
+    room::touch(to, len, 4)?;
+    if let Some(returned) = returned.given() {
+        returned.write(returned.read()?)?;
+    }
     let object = Process::current().handles.get(section)?;
     let contents = object.expect::<Section>()?.contents();
     let fields = match (class, contents) {

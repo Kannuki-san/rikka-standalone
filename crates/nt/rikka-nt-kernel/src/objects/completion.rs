@@ -6,7 +6,7 @@ use rikka_nt_shared::Mutex;
 
 use super::factory::WorkerFactory;
 use super::sync::{Deadline, Semaphore, SyncDevice, Waitable};
-use crate::thread::current_thread_id;
+use crate::drivers::acting_thread_id;
 
 const PACKET_LIMIT: u32 = i32::MAX as u32;
 
@@ -79,7 +79,7 @@ impl IoCompletion {
         packets.remove(place);
         drop(packets);
         let at_once = Deadline::PAST;
-        let counted = device.wait(&[self.waitable()], false, at_once, current_thread_id());
+        let counted = device.wait(&[self.waitable()], false, at_once, acting_thread_id());
         if let Err(status) = counted {
             tracing::warn!(%status, "failed to count packets");
         }
@@ -109,7 +109,7 @@ impl IoCompletion {
         let mut taken = Vec::new();
         let mut deadline = deadline;
         while taken.len() < limit {
-            let waited = device.wait(&[self.waitable()], false, deadline, current_thread_id())?;
+            let waited = device.wait(&[self.waitable()], false, deadline, acting_thread_id())?;
             if waited == NtStatus::TIMEOUT {
                 break;
             }

@@ -8,7 +8,7 @@ use super::User;
 use super::block::{KERNEL, ThreadBlock, USER};
 use super::callback::enter_callback;
 use super::driver::RETURN;
-use super::entry::{Frame, SERVICE_COUNT, block_field, services};
+use super::entry::{Frame, SERVICE_COUNT, Way, block_field, services};
 use crate::shared_data::{COMPAT_PAGE, ENTRY_POINTER};
 
 pub(crate) const COMPAT_POINTER: u32 = ENTRY_POINTER + 8;
@@ -66,7 +66,7 @@ unsafe extern "C" fn compat_entry() {
         "add r11, 4",
         "mov [rsp + {rip}], rcx",
         "mov [rsp + {rsp}], r11",
-        "mov dword ptr [rsp + {is_compat}], 1",
+        "mov dword ptr [rsp + {way}], {narrow_stub}",
         "stmxcsr [rsp + {mxcsr}]",
         "mov gs:[{frame}], rsp",
         "mov rcx, gs:[{kernel_base}]",
@@ -124,24 +124,21 @@ unsafe extern "C" fn compat_entry() {
         rsp = const offset_of!(Frame, rsp),
         rip = const offset_of!(Frame, rip),
         mxcsr = const offset_of!(Frame, mxcsr),
-        is_compat = const offset_of!(Frame, is_compat),
+        way = const offset_of!(Frame, way),
+        narrow_stub = const Way::NarrowStub as u32,
         number_mask = const SERVICE_COUNT - 1,
         services = sym services::TABLE,
         attend = sym super::interrupt::attend,
     )
 }
 
-unsafe extern "C" {
-    static rikka_nt_compat_leaving: u8;
-    static rikka_nt_compat_left: u8;
-}
-
-pub(super) fn leaving_range() -> Range<u64> {
-    &raw const rikka_nt_compat_leaving as u64..look_again()
-}
-
-pub(super) fn look_again() -> u64 {
-    &raw const rikka_nt_compat_left as u64
+pub(super) fn way_out() -> (Range<u64>, u64) {
+    unsafe extern "C" {
+        static rikka_nt_compat_leaving: u8;
+        static rikka_nt_compat_left: u8;
+    }
+    let left = &raw const rikka_nt_compat_left as u64;
+    (&raw const rikka_nt_compat_leaving as u64..left, left)
 }
 
 #[unsafe(naked)]
@@ -173,9 +170,7 @@ pub(super) fn call(frame: &Frame, function: u32, arguments: &[u64]) -> Result<Nt
             in(reg) function,
             options(nostack, preserves_flags),
         );
-        Ok(NtStatus(enter_callback(
-            stack,
-            enter_compat as *const () as u64,
-        )))
+        let enter = enter_compat as *const () as u64;
+        Ok(NtStatus(enter_callback(stack, enter, enter)))
     }
 }

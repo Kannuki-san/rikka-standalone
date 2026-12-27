@@ -1,6 +1,7 @@
 use rikka_nt_abi::Guid;
 
-use crate::text::to_utf16_bytes;
+use crate::registry::Key;
+use crate::text::{from_utf16_bytes, to_utf16_bytes};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct PropertyKey {
@@ -65,6 +66,8 @@ pub(crate) mod key {
     pub(crate) const FRIENDLY_NAME: PropertyKey = PropertyKey::new(DEVICE, 14);
     pub(crate) const LOCATION: PropertyKey = PropertyKey::new(DEVICE, 15);
     pub(crate) const CAPABILITIES: PropertyKey = PropertyKey::new(DEVICE, 17);
+    pub(crate) const UPPER_FILTERS: PropertyKey = PropertyKey::new(DEVICE, 19);
+    pub(crate) const LOWER_FILTERS: PropertyKey = PropertyKey::new(DEVICE, 20);
     pub(crate) const BUS_TYPE: PropertyKey = PropertyKey::new(DEVICE, 21);
     pub(crate) const LEGACY_BUS_TYPE: PropertyKey = PropertyKey::new(DEVICE, 22);
     pub(crate) const BUS_NUMBER: PropertyKey = PropertyKey::new(DEVICE, 23);
@@ -132,6 +135,36 @@ impl Value {
         Self::Texts(texts.into_iter().map(Into::into).collect())
     }
 
+    pub(crate) fn given(kind: u32, bytes: Vec<u8>) -> Self {
+        let text = || from_utf16_bytes(&bytes).ok();
+        let known = match kind {
+            kind::TEXT => text().map(|text| Self::text(text.trim_end_matches('\0'))),
+            kind::TEXTS => text().map(|text| {
+                let texts = text.split('\0').filter(|text| !text.is_empty());
+                Self::texts(texts)
+            }),
+            kind::NUMBER => {
+                let number = bytes.first_chunk();
+                number.map(|number| Self::Number(u32::from_le_bytes(*number)))
+            }
+            kind::ID => bytes
+                .as_slice()
+                .try_into()
+                .ok()
+                .map(|id| Self::Id(Guid(id))),
+            _ => None,
+        };
+        known.unwrap_or(Self::Raw(kind, bytes))
+    }
+
+    fn told_by_registry(kind: u32, data: Vec<u8>) -> Option<Self> {
+        if kind != kind::ID {
+            return Some(Self::given(kind, data));
+        }
+        let text = from_utf16_bytes(&data).ok()?;
+        Guid::parse(text.trim_end_matches('\0')).map(Self::Id)
+    }
+
     pub(crate) fn kind(&self) -> u32 {
         match self {
             Self::Text(_) => kind::TEXT,
@@ -168,7 +201,7 @@ impl Value {
         match self {
             Self::Text(_) => (TEXT, self.bytes()),
             Self::Texts(_) => (TEXTS, self.bytes()),
-            Self::Id(id) => (TEXT, Self::Text(id.braced()).bytes()),
+            Self::Id(id) => (TEXT, Self::Text(id.braced().to_string()).bytes()),
             Self::Number(_) => (NUMBER, self.bytes()),
             Self::Flag(is_set) => (NUMBER, u32::from(*is_set).to_le_bytes().to_vec()),
             Self::Raw(kind::TEXT, bytes) => (TEXT, bytes.clone()),
@@ -182,7 +215,47 @@ impl Value {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Properties(Vec<(PropertyKey, Value)>);
 
+const IN_REGISTRY: [(PropertyKey, &str, u32); 16] = [
+    (key::DESCRIPTION, "DeviceDesc", kind::TEXT),
+    (key::HARDWARE_IDS, "HardwareID", kind::TEXTS),
+    (key::COMPATIBLE_IDS, "CompatibleIDs", kind::TEXTS),
+    (key::SERVICE, "Service", kind::TEXT),
+    (key::CLASS_ID, "ClassGUID", kind::ID),
+    (key::DRIVER_KEY, "Driver", kind::TEXT),
+    (key::CONFIGURATION_FLAGS, "ConfigFlags", kind::NUMBER),
+    (key::MANUFACTURER, "Mfg", kind::TEXT),
+    (key::FRIENDLY_NAME, "FriendlyName", kind::TEXT),
+    (key::LOCATION, "LocationInformation", kind::TEXT),
+    (key::CAPABILITIES, "Capabilities", kind::NUMBER),
+    (key::ADDRESS, "Address", kind::NUMBER),
+    (key::BASE_CONTAINER, "ContainerID", kind::ID),
+    (key::CLASS_LABEL, "Class", kind::TEXT),
+    (key::UPPER_FILTERS, "UpperFilters", kind::TEXTS),
+    (key::LOWER_FILTERS, "LowerFilters", kind::TEXTS),
+];
+
 impl Properties {
+    pub(crate) fn read_from(registry: &Key) -> Self {
+        let mut properties = Self::default();
+        for (property, name, kind) in IN_REGISTRY {
+            let known = registry.value(name);
+            let value = known.and_then(|known| Value::told_by_registry(kind, known.data));
+            if let Some(value) = value {
+                properties.set(property, value);
+            }
+        }
+        properties
+    }
+
+    pub(super) fn write_to(&self, registry: &Key) {
+        for (property, name, _) in IN_REGISTRY {
+            if let Some(value) = self.get(property) {
+                let (kind, data) = value.in_registry();
+                registry.set_value(name.to_owned(), kind, data);
+            }
+        }
+    }
+
     pub(crate) fn with(mut self, key: PropertyKey, value: Value) -> Self {
         self.set(key, value);
         self

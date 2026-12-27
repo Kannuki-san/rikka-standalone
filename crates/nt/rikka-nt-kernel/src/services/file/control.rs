@@ -222,6 +222,7 @@ pub(in crate::services) fn control(
             code,
             input,
             raw_input: from,
+            input_len: from_len as usize,
             capacity,
         };
         return perform(file, target, |request| device.control(call, request));

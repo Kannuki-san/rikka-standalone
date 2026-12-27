@@ -21,4 +21,6 @@ pub use library::{LibraryBuilder, LibraryExport, LibraryFile};
 pub use managed::Managed;
 pub use relocations::relocate;
 pub use resources::Resources;
-pub use stubs::{STUB_LEN, SystemCall, redirected_stub, redirected_stubs, restored_stubs};
+pub use stubs::{
+    STUB_LEN, STUB_RETURN_AT, SystemCall, redirected_stub, redirected_stubs, restored_stubs,
+};

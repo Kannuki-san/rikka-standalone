@@ -141,6 +141,12 @@ pub const fn first_of<T: Copy, const N: usize>(all: [Option<T>; N]) -> Option<T>
     all[0]
 }
 
+/// The build number of the installed Windows, which some structures its
+/// libraries hand over depend on.
+pub fn windows_build() -> u16 {
+    Session::current().build
+}
+
 /// Reserves and commits memory user mode can see.
 pub fn allocate(len: usize, protect: Protect) -> Result<Range<usize>, NtStatus> {
     Process::current()
@@ -607,6 +613,11 @@ pub fn process_environment() -> u64 {
 /// The identifier Windows programs know this process by.
 pub fn process_id() -> u32 {
     crate::thread::process_identifier() as u32
+}
+
+/// The folder of Linux for what can be made again.
+pub fn cache_folder() -> PathBuf {
+    Session::current().cache.clone()
 }
 
 /// The name of the program of this process, without its folder.

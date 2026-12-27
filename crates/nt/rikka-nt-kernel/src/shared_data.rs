@@ -192,6 +192,13 @@ pub(crate) fn set_build(build: u16) {
     }
 }
 
+pub(crate) fn set_seed_version(version: u64) {
+    const SEED_VERSION: usize = 0x250;
+    if let Some(page) = WRITTEN.get() {
+        page.number(SEED_VERSION).store(version, Ordering::Release);
+    }
+}
+
 pub(crate) fn set_time_zone(bias: i64, id: u32) {
     if let Some(page) = WRITTEN.get() {
         page.put_time(shared::TIME_ZONE_BIAS, bias as u64);

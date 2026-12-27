@@ -106,7 +106,7 @@ fn hand_over(session: &Session, to: User<Message>, message: Message) -> Result<(
     }
     if let Ok(thread) = threads::current(session) {
         *thread.last_point.lock() = message.point;
-        if message.wide == VK_PACKET.into() && message.private != 0 {
+        if message.wide == u64::from(VK_PACKET) && message.private != 0 {
             let unit = message.private as u16;
             thread.injected.store(unit, Ordering::Relaxed);
         }
@@ -367,7 +367,7 @@ pub(super) fn translate(message: User<Message>, _flags: u32) -> bool {
     } else {
         WM_SYSCHAR
     };
-    let units = if message.wide == VK_PACKET.into() {
+    let units = if message.wide == u64::from(VK_PACKET) {
         let thread = threads::current(session);
         let injected = thread.map_or(0, |thread| thread.injected.load(Ordering::Relaxed));
         vec![injected]

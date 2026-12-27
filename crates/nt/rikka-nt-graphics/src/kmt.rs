@@ -31,6 +31,12 @@ structures! {
         identifier: [u32; 2],
         adapter: u32,
     }
+    OpenByName {
+        name: u64,
+        adapter: u32,
+        identifier: [u32; 2],
+        padding: u32,
+    }
     OpenByContext {
         context: u64,
         adapter: u32,

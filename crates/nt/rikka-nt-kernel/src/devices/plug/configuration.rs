@@ -1,7 +1,8 @@
 use std::sync::Arc;
 
-use rikka_nt_abi::{Handle, NtStatus};
+use rikka_nt_abi::{Guid, Handle, NtStatus};
 
+use super::changes;
 use super::input::Input;
 use crate::devices::{Control, Device};
 use crate::hardware::{self, ObjectKind, Properties, PropertyKey, Tree, Value, key};
@@ -27,7 +28,15 @@ mod call {
     pub(super) const SET_PROBLEM: u32 = 0x0047_082f;
     pub(super) const INTERFACE_ALIAS: u32 = 0x0047_083f;
     pub(super) const VALIDATE: u32 = 0x0047_0843;
+    pub(super) const REMOVE: u32 = 0x0047_0833;
+    pub(super) const REGISTER_INTERFACE: u32 = 0x0047_0837;
+    pub(super) const UNREGISTER_INTERFACE: u32 = 0x0047_083b;
+    pub(super) const CREATE_DEVICE: u32 = 0x0047_0847;
+    pub(super) const UNINSTALL_DEVICE: u32 = 0x0047_084b;
     pub(super) const ACT: u32 = 0x0047_084f;
+    pub(super) const DELETE_INTERFACE_KEY: u32 = 0x0047_0857;
+    pub(super) const DELETE_DEVICE_KEY: u32 = 0x0047_085f;
+    pub(super) const DELETE_CLASS_KEY: u32 = 0x0047_0867;
     pub(super) const OPEN_INTERFACE_KEY: u32 = 0x0047_0853;
     pub(super) const OPEN_DEVICE_KEY: u32 = 0x0047_085b;
     pub(super) const OPEN_CLASS_KEY: u32 = 0x0047_0863;
@@ -64,10 +73,23 @@ impl Device for Configuration {
             call::SET_PROPERTY => words(set_property(&mut input), &[]),
             call::SET_OLD_PROPERTY => words(set_old_property(&mut input), &[]),
             call::VALIDATE => words(validate(&mut input), &[]),
-            call::SET_PROBLEM | call::ACT => words(Ok(()), &[]),
+            call::SET_PROBLEM | call::UNREGISTER_INTERFACE => words(Ok(()), &[]),
+            call::ACT => words(changes::act(&mut input), &[]),
+            call::REMOVE => changes::remove(&mut input)?.into_bytes(call.capacity),
+            call::CREATE_DEVICE => changes::create(&mut input)?.into_bytes(call.capacity),
+            call::UNINSTALL_DEVICE => words(changes::uninstall(&mut input), &[]),
+            call::REGISTER_INTERFACE => {
+                changes::register_interface(&mut input)?.into_bytes(call.capacity)
+            }
+            call::DELETE_DEVICE_KEY => words(delete_key(device_key(&mut input)), &[]),
+            call::DELETE_CLASS_KEY => words(delete_key(class_key(&mut input)), &[]),
+            call::DELETE_INTERFACE_KEY => words(delete_key(interface_key(&mut input)), &[]),
             call::STATUS => {
-                let status = of_device(&mut input, |_, device| device.status())?;
-                numbered(status.map(|status| [status, 0]))
+                let status = of_device(&mut input, |_, device| {
+                    let status = [device.status(), device.problem()];
+                    device.is_present().then_some(status)
+                })?;
+                numbered(status.and_then(|status| status.ok_or(NtStatus::NO_SUCH_DEVICE)))
             }
             call::DEPTH => {
                 let depth = of_device(&mut input, |tree, device| tree.depth(&device.id))?;
@@ -116,7 +138,7 @@ fn handed(key: Result<(Arc<Key>, u32), NtStatus>) -> Vec<u8> {
     numbered(handle)
 }
 
-struct Answer {
+pub(super) struct Answer {
     status: NtStatus,
     kind: u32,
     contents: Vec<u8>,
@@ -134,7 +156,7 @@ impl Answer {
         }
     }
 
-    fn failed(status: NtStatus) -> Self {
+    pub(super) fn failed(status: NtStatus) -> Self {
         Self {
             status,
             kind: 0,
@@ -142,7 +164,7 @@ impl Answer {
         }
     }
 
-    fn of_text(text: &str) -> Self {
+    pub(super) fn of_text(text: &str) -> Self {
         Self::new(0, to_utf16_bytes(&format!("{text}\0")))
     }
 
@@ -190,6 +212,7 @@ fn devices(input: &mut Input<'_>) -> Result<Answer, NtStatus> {
     const OF_SERVICE: u32 = 2;
     const BUS_RELATIONS: u32 = 0x20;
     const OF_CLASS: u32 = 0x200;
+    const ONLY_PRESENT: u32 = 0x100;
     let flags = input.word()?;
     let filter = input.text()?;
     let hardware = &Session::current().hardware;
@@ -200,10 +223,13 @@ fn devices(input: &mut Input<'_>) -> Result<Answer, NtStatus> {
         };
         let has = |key| match device.properties.get(key) {
             Some(Value::Text(text)) => text.eq_ignore_ascii_case(filter),
-            Some(Value::Id(id)) => id.braced().eq_ignore_ascii_case(filter),
+            Some(Value::Id(id)) => id.braced().to_string().eq_ignore_ascii_case(filter),
             _ => false,
         };
-        match flags & KINDS {
+        if flags & ONLY_PRESENT != 0 && !device.is_present() {
+            return false;
+        }
+        match flags & KINDS & !ONLY_PRESENT {
             OF_ENUMERATOR => {
                 let head = device.id.get(..filter.len());
                 let rest = device.id.get(filter.len()..).unwrap_or_default();
@@ -386,7 +412,20 @@ fn change(kind: u32, id: &str, key: PropertyKey, value: Value) -> Result<(), NtS
         if tree.device(id).is_none() {
             return Err(NtStatus::NO_SUCH_DEVICE);
         }
+        let value = match value {
+            Value::Raw(kind, bytes) => Value::given(kind, bytes),
+            value => value,
+        };
+        let value = match (&value, key) {
+            (Value::Text(text), key::CLASS_ID) => Guid::parse(text).map_or(value, Value::Id),
+            _ => value,
+        };
         tree.set_property(id, key, (!is_removal).then_some(value));
+        let changed = tree.device(id).cloned();
+        drop(tree);
+        if let Some(device) = changed {
+            return device.describe(&Session::current().registry);
+        }
     }
     Ok(())
 }
@@ -496,6 +535,9 @@ fn device_key(input: &mut Input<'_>) -> Result<(Arc<Key>, u32), NtStatus> {
     const OF_DRIVER: u32 = 0x12;
     let request = KeyRequest::read(input)?;
     let id = request.name.as_deref().unwrap_or_default();
+    if request.creates && request.flags & PART == OF_DRIVER {
+        changes::ensure_driver_key(id)?;
+    }
     let path = {
         let tree = Session::current().hardware.tree();
         let device = tree.device(id).ok_or(NtStatus::NO_SUCH_DEVICE)?;
@@ -508,6 +550,11 @@ fn device_key(input: &mut Input<'_>) -> Result<(Arc<Key>, u32), NtStatus> {
         }
     };
     request.open(&path)
+}
+
+fn delete_key(key: Result<(Arc<Key>, u32), NtStatus>) -> Result<(), NtStatus> {
+    let (key, _) = key?;
+    Session::current().registry.delete_tree(&key)
 }
 
 fn class_key(input: &mut Input<'_>) -> Result<(Arc<Key>, u32), NtStatus> {

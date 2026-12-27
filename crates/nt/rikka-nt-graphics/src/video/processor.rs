@@ -273,7 +273,7 @@ impl Processor {
         let formats = [format];
         let mut rendering =
             vk::PipelineRenderingCreateInfo::default().color_attachment_formats(&formats);
-        let information = [vk::GraphicsPipelineCreateInfo::default()
+        let information = vk::GraphicsPipelineCreateInfo::default()
             .stages(&stages)
             .vertex_input_state(&vertices)
             .input_assembly_state(&assembly)
@@ -283,14 +283,9 @@ impl Processor {
             .color_blend_state(&blending)
             .dynamic_state(&dynamic)
             .layout(self.layout)
-            .push_next(&mut rendering)];
-        let cache = vk::PipelineCache::null();
-        let made = unsafe {
-            device
-                .raw
-                .create_graphics_pipelines(cache, &information, None)
-        };
-        let pipeline = made.map_err(|(_, error)| error)?[0];
+            .push_next(&mut rendering);
+        let made = device.pipeline(information);
+        let pipeline = made?;
         pipelines.insert((format, mix), pipeline);
         Ok(pipeline)
     }

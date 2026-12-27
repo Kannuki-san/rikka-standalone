@@ -296,6 +296,12 @@ fn device_functions() -> Result<&'static [u64], NtStatus> {
                 ResizeTilePool[4],
                 SetMarker => hints::marker,
                 SetMarkerMode => hints::marker_mode,
+                SetHardwareProtection => hints::protect,
+                GetResourceLayout => hints::layout,
+                RetrieveShaderComment => hints::shader_comment,
+                SetHardwareProtectionState => hints::protect_all,
+                AcquireResource => calls::acquire,
+                ReleaseResource => calls::release,
         },
     )
 }

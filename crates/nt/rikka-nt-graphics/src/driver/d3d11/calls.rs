@@ -224,6 +224,35 @@ impl DeviceState {
         })
     }
 
+    fn write(
+        &self,
+        to: &'static Resource,
+        subresource: u32,
+        area: Option<Area>,
+        from: Contents,
+        flags: u32,
+    ) -> Result<(), Error> {
+        const KEEPS_ORDER_ITSELF: u32 = 1;
+        const DISCARDS: u32 = 2;
+        if let Contained::Buffer(storage) = &to.contained
+            && storage.latest().mapped().is_some()
+        {
+            let (start, len) = bytes_of(to, area);
+            let is_whole = len == to.len || flags & DISCARDS != 0;
+            let place = if is_whole {
+                Some(self.renew(to, storage)?)
+            } else if flags & KEEPS_ORDER_ITSELF != 0 {
+                Some(storage.latest())
+            } else {
+                None
+            };
+            if let Some(mapped) = place.and_then(|place| place.mapped()) {
+                return write_mapped(mapped + start, from.data, len);
+            }
+        }
+        self.stage(to, subresource, area, from)
+    }
+
     fn fill(&self, to: &'static Resource, contents: Request<Subresource>) -> Result<(), Error> {
         let count = to
             .texture()
@@ -1315,6 +1344,9 @@ pub(super) fn map_resource(
         state.report(FAILED);
         return;
     };
+    if resource.usage != usage::DYNAMIC && state.postponed.is_some() {
+        drop(state.recorder.settled());
+    }
     let place = match how {
         map::DISCARD => match state.check(state.renew(resource, storage)) {
             Some(place) => place,
@@ -1403,8 +1435,6 @@ pub(super) fn update(
     slice_len: u32,
     flags: u32,
 ) {
-    const KEEPS_ORDER_ITSELF: u32 = 1;
-    const DISCARDS: u32 = 2;
     let (Some(state), Some(resource)) = (owner.get(), slot.get()) else {
         return;
     };
@@ -1414,26 +1444,27 @@ pub(super) fn update(
         row_len,
         slice_len,
     };
-    let write = || {
-        if let Contained::Buffer(storage) = &resource.contained
-            && storage.latest().mapped().is_some()
-        {
-            let (start, len) = bytes_of(resource, area);
-            let is_whole = len == resource.len || flags & DISCARDS != 0;
-            let place = if is_whole {
-                Some(state.renew(resource, storage)?)
-            } else if flags & KEEPS_ORDER_ITSELF != 0 {
-                Some(storage.latest())
-            } else {
-                None
-            };
-            if let Some(mapped) = place.and_then(|place| place.mapped()) {
-                return write_mapped(mapped + start, data, len);
-            }
-        }
-        state.stage(resource, subresource, area, from)
+    if state.postponed.is_none() || state.recorder.is_within() || waiting_len(resource) == 0 {
+        state.check(state.write(resource, subresource, area, from, flags));
+        return;
+    }
+    let (_, len) = bytes_of(resource, area);
+    let Some(copied) = state.check(
+        User::<u8>::new(data)
+            .read_all(len as usize)
+            .map_err(bad_request),
+    ) else {
+        return;
     };
-    state.check(write());
+    state.recorder.post_call(move || {
+        let from = Contents {
+            data: copied.as_ptr() as u64,
+            ..from
+        };
+        if let Some(state) = owner.get() {
+            state.check(state.write(resource, subresource, area, from, flags));
+        }
+    });
 }
 
 pub(super) fn copy(owner: Owner, to: Slot<Resource>, from: Slot<Resource>) {
@@ -1557,14 +1588,22 @@ pub(super) fn query_data(owner: Owner, slot: Slot<Query>, to: u64, len: u32, fla
         }
         None => {
             if flags & DOES_NOT_FLUSH == 0 && query.needs_flush() {
-                flush(owner, 0);
+                flush(owner, 0, 0);
             }
             state.report(STILL_DRAWING);
         }
     }
 }
 
-pub(super) fn flush(owner: Owner, _flags: u32) -> u32 {
+pub(super) fn acquire(_owner: Owner, _resource: u64, _token: u64) {}
+
+pub(super) fn release(owner: Owner, _resource: u64, _token: u64) {
+    if let Some(state) = owner.get() {
+        state.hand_over_all();
+    }
+}
+
+pub(super) fn flush(owner: Owner, _engines: u32, _flags: u32) -> u32 {
     let Some(state) = owner.get() else {
         return 0;
     };

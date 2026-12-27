@@ -39,5 +39,6 @@ pub(crate) fn prepare() {
 
 pub(crate) use sinks::*;
 pub(crate) use surfaces::{
-    Shown, Update, bind, create, create_token, present, present_textures, statistics, unbind,
+    Shown, Update, bind, create, create_token, note_present, present, present_textures, statistics,
+    unbind,
 };

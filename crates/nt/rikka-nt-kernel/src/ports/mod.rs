@@ -1,4 +1,5 @@
 mod attachments;
+mod handshake;
 mod message;
 mod sections;
 mod wait;
@@ -11,7 +12,9 @@ use rikka_nt_abi::{ClientId, NtStatus};
 use rikka_nt_shared::{Mutex, OnceLock};
 
 pub(crate) use attachments::{Attached, Attachments};
-pub(crate) use message::{Kind, Message, Messages, Side};
+use handshake::Handshake;
+pub(crate) use handshake::{Mapped, SharedView};
+pub(crate) use message::{HEADER_LEN, Kind, Message, Messages, Side};
 pub(crate) use sections::{PortSection, Region, Views};
 use wait::Receiver;
 
@@ -19,6 +22,11 @@ use crate::objects::{Deadline, Event, IoCompletion, Object, Packet, Waitable};
 use crate::process::Process;
 use crate::security::Token;
 use crate::session::Session;
+
+pub(crate) mod port_flag {
+    pub(crate) const IS_CLASSIC: u32 = 0x1000;
+    pub(crate) const IS_WAITED_FOR: u32 = 0x4_0000;
+}
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Limits {
@@ -77,12 +85,14 @@ pub(crate) struct Port {
     keeper: Option<Keeper>,
     kept: Mutex<Vec<Arc<Port>>>,
     signal: OnceLock<Event>,
+    handshake: Mutex<Handshake>,
     pub(crate) sections: Mutex<Vec<Arc<PortSection>>>,
 }
 
 #[derive(Debug, Default)]
 pub(crate) struct Parcel {
     pub(crate) data: Vec<u8>,
+    pub(crate) data_offset: u16,
     pub(crate) attachments: Attachments,
     pub(crate) context: Option<u64>,
 }
@@ -154,6 +164,7 @@ impl Port {
             keeper: None,
             kept: Mutex::default(),
             signal: OnceLock::new(),
+            handshake: Mutex::default(),
             sections: Mutex::default(),
         }
     }
@@ -235,8 +246,11 @@ impl Port {
     }
 
     pub(crate) fn is_waited_for(&self) -> bool {
-        const WAITABLE: u32 = 0x4_0000;
-        self.flags() & WAITABLE != 0
+        self.flags() & port_flag::IS_WAITED_FOR != 0
+    }
+
+    pub(crate) fn is_classic(&self) -> bool {
+        self.flags() & port_flag::IS_CLASSIC != 0
     }
 
     pub(crate) fn message_len(&self) -> usize {
@@ -245,6 +259,10 @@ impl Port {
 
     pub(crate) fn context(&self) -> u64 {
         self.context.load(Ordering::Relaxed)
+    }
+
+    pub(crate) fn set_context(&self, context: u64) {
+        self.context.store(context, Ordering::Relaxed);
     }
 
     pub(crate) fn sequence(&self) -> u32 {
@@ -477,6 +495,21 @@ impl Port {
         manner: Manner,
         parcel: Parcel,
     ) -> Result<Sent, NtStatus> {
+        let kind = if manner.is_synchronous {
+            Kind::Request
+        } else {
+            Kind::Reply
+        };
+        self.pass(message, manner, kind, parcel)
+    }
+
+    pub(crate) fn pass(
+        &self,
+        message: &Arc<Message>,
+        manner: Manner,
+        kind: Kind,
+        parcel: Parcel,
+    ) -> Result<Sent, NtStatus> {
         let side = message.side_of(self);
         if manner.releases {
             Session::current().messages.remove(message);
@@ -486,11 +519,6 @@ impl Port {
         }
         message.refill(side, parcel);
         let sent = Sent::new(message, side, manner.is_synchronous);
-        let kind = if manner.is_synchronous {
-            Kind::Request
-        } else {
-            Kind::Reply
-        };
         message.pass_on(side.other(), kind, !manner.releases);
         Ok(sent)
     }
@@ -557,6 +585,7 @@ impl Port {
             return;
         }
         self.has_ended.store(true, Ordering::Release);
+        self.abandon_handshake();
         self.disconnect();
         let mut inbox = self.queue().inbox.lock();
         let (dropped, kept): (Vec<_>, _) = std::mem::take(&mut inbox.deliveries)

@@ -6,6 +6,7 @@ use super::arguments::{DONE, Reply};
 use super::fields::Fields;
 use super::object::process_of;
 use super::process::NtStatusArgument;
+use super::room;
 use super::sync::{create, open};
 use super::system::processes::{Counters, transfers};
 use crate::cpu::User;
@@ -104,6 +105,8 @@ fn accounting(job: &Job) -> Fields {
 }
 
 pub(super) fn query(job: Handle, class: u32, to: User<u8>, len: u32, returned: User<u32>) -> Reply {
+    room::touch(to, len.into(), 4)?;
+    room::touch_len(returned)?;
     let job = job_of(job)?;
     let fields = match class {
         class::ACCOUNTING => accounting(&job),

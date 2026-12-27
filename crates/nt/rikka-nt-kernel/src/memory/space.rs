@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 use std::os::fd::BorrowedFd;
 use std::path::{Path, PathBuf};
@@ -8,13 +8,14 @@ use rikka_nt_abi::memory::{
     ALLOCATION_GRANULARITY, HIGHEST_USER_ADDRESS, LOWEST_USER_ADDRESS, MEM_IMAGE, MEM_MAPPED,
     MEM_PRIVATE, PAGE_SIZE,
 };
-use rikka_nt_shared::Mutex;
+use rikka_nt_shared::{Mutex, MutexGuard};
 use rustix::io::Errno;
-use rustix::mm::{Advice, MapFlags, ProtFlags};
+use rustix::mm::{Advice, MapFlags, MprotectFlags, ProtFlags};
 
 use super::protection::Protect;
 use super::runs::Runs;
 use super::watch;
+use crate::drivers;
 use crate::thread::UserStack;
 
 const PRIVATE_ARENA: Range<usize> = 0x0100_0000_0000..0x4000_0000_0000;
@@ -205,6 +206,7 @@ struct Regions {
     next_private: usize,
     highest: Option<usize>,
     committed: usize,
+    shared: BTreeSet<usize>,
 }
 
 #[derive(Debug, Default)]
@@ -476,7 +478,98 @@ impl Regions {
     }
 }
 
+impl Regions {
+    fn take_shared(&mut self, range: &Range<usize>, is_gone: bool) -> bool {
+        if self.shared.is_empty() {
+            return false;
+        }
+        let found: Vec<_> = self.shared.range(range.clone()).copied().collect();
+        if is_gone {
+            for page in &found {
+                self.shared.remove(page);
+            }
+        }
+        !found.is_empty()
+    }
+
+    fn share(&mut self, page: usize, offset: u64, file: BorrowedFd<'_>) -> Result<(), NtStatus> {
+        let range = page..page + PAGE_SIZE;
+        let (_, region) = self.containing(page).ok_or(NtStatus::ACCESS_VIOLATION)?;
+        let Some((_, Page::Committed(value))) = region.pages.run_at(page) else {
+            return Err(NtStatus::ACCESS_VIOLATION);
+        };
+        if value.is_guard() || !value.allows(Access::Read) {
+            return Err(NtStatus::ACCESS_VIOLATION);
+        }
+        let was_seen_by_others = region.kind == Kind::Mapped && !value.is_copy_on_write();
+        if was_seen_by_others {
+            return Err(NtStatus::NOT_SUPPORTED);
+        }
+        unsafe {
+            rustix::mm::mprotect(page as *mut _, PAGE_SIZE, MprotectFlags::READ)
+                .map_err(translate)?;
+            let bytes = std::slice::from_raw_parts(page as *const u8, PAGE_SIZE);
+            let copied = rustix::io::pwrite(file, bytes, offset);
+            if copied != Ok(PAGE_SIZE) {
+                protect(&range, value)?;
+                return Err(NtStatus::ACCESS_VIOLATION);
+            }
+            let rights = value.host();
+            let flags = MapFlags::SHARED | MapFlags::FIXED;
+            rustix::mm::mmap(page as *mut _, PAGE_SIZE, rights, flags, file, offset)
+                .map_err(translate)?;
+        }
+        self.shared.insert(page);
+        Ok(())
+    }
+}
+
 impl AddressSpace {
+    pub(crate) fn share(&self, pages: &[(u64, u64)], file: BorrowedFd<'_>) -> usize {
+        let mut regions = self.regions.lock();
+        let share = |&&(page, offset): &&(u64, u64)| {
+            let shared = regions.share(page as usize, offset, file);
+            shared.is_ok()
+        };
+        pages.iter().take_while(share).count()
+    }
+
+    fn tell_drivers(mut regions: MutexGuard<'_, Regions>, range: &Range<usize>, is_gone: bool) {
+        if regions.take_shared(range, is_gone) {
+            drop(regions);
+            drivers::forget_pages(range, is_gone);
+        }
+    }
+
+    pub(crate) fn map_scattered(
+        &self,
+        places: &[u64],
+        file: BorrowedFd<'_>,
+    ) -> Result<usize, NtStatus> {
+        let mut regions = self.regions.lock();
+        let len = places.len() * PAGE_SIZE;
+        let range = regions.claim(len, Placement::ANYWHERE)?;
+        regions.insert(range.clone(), Kind::Mapped, Protect::READ_WRITE);
+        let flags = MapFlags::SHARED | MapFlags::FIXED;
+        let rights = Protect::READ_WRITE.host();
+        for (page, &offset) in range.clone().step_by(PAGE_SIZE).zip(places) {
+            let mapped =
+                unsafe { rustix::mm::mmap(page as *mut _, PAGE_SIZE, rights, flags, file, offset) };
+            if let Err(error) = mapped {
+                regions.by_base.remove(&range.start);
+                unsafe { rustix::mm::munmap(range.start as *mut _, range.len()) }
+                    .map_err(translate)?;
+                return Err(translate(error));
+            }
+        }
+        if let Some(region) = regions.by_base.get_mut(&range.start) {
+            let page = Page::Committed(Protect::READ_WRITE);
+            region.pages.set(range.clone(), page);
+        }
+        regions.shared.extend(range.clone().step_by(PAGE_SIZE));
+        Ok(range.start)
+    }
+
     pub(crate) fn duplicate(&self) -> Self {
         Self {
             regions: Mutex::new(self.regions.lock().clone()),
@@ -559,6 +652,7 @@ impl AddressSpace {
         erase(&range)?;
         let change = region.set(range.clone(), Page::Reserved);
         regions.count(change);
+        Self::tell_drivers(regions, &range, true);
         Ok(range)
     }
 
@@ -584,6 +678,7 @@ impl AddressSpace {
         }
         unsafe { rustix::mm::munmap(range.start as *mut _, range.len()) }.map_err(translate)?;
         regions.drop_within(&range);
+        Self::tell_drivers(regions, &range, true);
         Ok(range)
     }
 
@@ -701,6 +796,7 @@ impl AddressSpace {
         }
         protect(&range, value)?;
         region.pages.set(range.clone(), Page::Committed(value));
+        Self::tell_drivers(regions, &range, false);
         Ok((range, previous.ok_or(NtStatus::NOT_COMMITTED)?))
     }
 
@@ -824,10 +920,12 @@ impl AddressSpace {
         if keeps_room {
             erase(&range)?;
             regions.keep(range.clone());
+            Self::tell_drivers(regions, &range, true);
             return Ok(range);
         }
         unsafe { rustix::mm::munmap(range.start as *mut _, range.len()) }.map_err(translate)?;
         regions.by_base.remove(&base);
+        Self::tell_drivers(regions, &range, true);
         Ok(range)
     }
 

@@ -41,6 +41,7 @@ impl Side {
 #[derive(Debug)]
 struct State {
     data: Arc<Vec<u8>>,
+    data_offset: u16,
     attachments: Attachments,
     sender: Sender,
     writer: ClientId,
@@ -71,6 +72,7 @@ impl Message {
             answerer,
             state: Mutex::new(State {
                 data: Arc::new(parcel.data),
+                data_offset: parcel.data_offset,
                 attachments: parcel.attachments,
                 writer: sender.client,
                 sender,
@@ -83,6 +85,10 @@ impl Message {
 
     pub(crate) fn origin(&self) -> &Arc<Port> {
         &self.origin
+    }
+
+    pub(crate) fn answerer(&self) -> &Arc<Port> {
+        &self.answerer
     }
 
     pub(super) fn side_of(&self, port: &Port) -> Side {
@@ -99,6 +105,10 @@ impl Message {
 
     pub(crate) fn data(&self) -> Arc<Vec<u8>> {
         self.state.lock().data.clone()
+    }
+
+    pub(crate) fn data_offset(&self) -> u16 {
+        self.state.lock().data_offset
     }
 
     pub(crate) fn writer(&self) -> ClientId {
@@ -124,6 +134,7 @@ impl Message {
             state.writer = writer.client;
         }
         state.data = Arc::new(parcel.data);
+        state.data_offset = parcel.data_offset;
         state.attachments = parcel.attachments;
         if let Some(context) = parcel.context {
             state.contexts[side as usize] = context;

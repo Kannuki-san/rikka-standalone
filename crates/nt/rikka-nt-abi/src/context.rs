@@ -170,6 +170,9 @@ impl Context {
     pub const TEB_SELECTOR: u16 = 0x53;
     pub const INITIAL_EFLAGS: u32 = 0x200;
 
+    /// The flag that makes the processor stop after every instruction.
+    pub const TRAP_FLAG: u32 = 0x100;
+
     /// The registers of a thread about to start at `rip` on the stack at `rsp`.
     pub fn starting_at(rip: u64, rsp: u64) -> Self {
         Self {
@@ -228,9 +231,9 @@ pub struct ExceptionRecord {
 
 const _: () = {
     assert!(size_of::<Context>() == 0x4d0);
-    assert!(std::mem::offset_of!(Context, rax) == 0x78);
-    assert!(std::mem::offset_of!(Context, rip) == 0xf8);
-    assert!(std::mem::offset_of!(Context, floating) == 0x100);
-    assert!(std::mem::offset_of!(Context, vector) == 0x300);
+    assert!(core::mem::offset_of!(Context, rax) == 0x78);
+    assert!(core::mem::offset_of!(Context, rip) == 0xf8);
+    assert!(core::mem::offset_of!(Context, floating) == 0x100);
+    assert!(core::mem::offset_of!(Context, vector) == 0x300);
     assert!(size_of::<ExceptionRecord>() == 0x98);
 };

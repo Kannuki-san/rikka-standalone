@@ -16,6 +16,11 @@ impl Handle {
     pub fn is_null(self) -> bool {
         self.0 == 0
     }
+
+    /// Whether this stands for something of the caller, and so is never closed.
+    pub fn is_pseudo(self) -> bool {
+        (Self::CURRENT_EFFECTIVE_TOKEN.0..=Self::CURRENT_PROCESS.0).contains(&self.0)
+    }
 }
 
 /// `UNICODE_STRING`: a counted UTF-16 string, its lengths in bytes.

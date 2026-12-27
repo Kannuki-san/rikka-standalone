@@ -2,57 +2,9 @@ use ash::vk;
 
 use super::{Device, Error};
 
-const DYNAMIC: [vk::DynamicState; 37] = [
-    vk::DynamicState::VIEWPORT_WITH_COUNT,
-    vk::DynamicState::SCISSOR_WITH_COUNT,
-    vk::DynamicState::LINE_WIDTH,
-    vk::DynamicState::DEPTH_BIAS,
-    vk::DynamicState::BLEND_CONSTANTS,
-    vk::DynamicState::DEPTH_BOUNDS,
-    vk::DynamicState::STENCIL_COMPARE_MASK,
-    vk::DynamicState::STENCIL_WRITE_MASK,
-    vk::DynamicState::STENCIL_REFERENCE,
-    vk::DynamicState::CULL_MODE,
-    vk::DynamicState::FRONT_FACE,
-    vk::DynamicState::PRIMITIVE_TOPOLOGY,
-    vk::DynamicState::DEPTH_TEST_ENABLE,
-    vk::DynamicState::DEPTH_WRITE_ENABLE,
-    vk::DynamicState::DEPTH_COMPARE_OP,
-    vk::DynamicState::DEPTH_BOUNDS_TEST_ENABLE,
-    vk::DynamicState::STENCIL_TEST_ENABLE,
-    vk::DynamicState::STENCIL_OP,
-    vk::DynamicState::RASTERIZER_DISCARD_ENABLE,
-    vk::DynamicState::DEPTH_BIAS_ENABLE,
-    vk::DynamicState::PRIMITIVE_RESTART_ENABLE,
-    vk::DynamicState::LOGIC_OP_EXT,
-    vk::DynamicState::PATCH_CONTROL_POINTS_EXT,
-    vk::DynamicState::VERTEX_INPUT_EXT,
-    vk::DynamicState::TESSELLATION_DOMAIN_ORIGIN_EXT,
-    vk::DynamicState::DEPTH_CLAMP_ENABLE_EXT,
-    vk::DynamicState::POLYGON_MODE_EXT,
-    vk::DynamicState::RASTERIZATION_SAMPLES_EXT,
-    vk::DynamicState::SAMPLE_MASK_EXT,
-    vk::DynamicState::ALPHA_TO_COVERAGE_ENABLE_EXT,
-    vk::DynamicState::ALPHA_TO_ONE_ENABLE_EXT,
-    vk::DynamicState::LOGIC_OP_ENABLE_EXT,
-    vk::DynamicState::COLOR_BLEND_ENABLE_EXT,
-    vk::DynamicState::COLOR_BLEND_EQUATION_EXT,
-    vk::DynamicState::COLOR_WRITE_MASK_EXT,
-    vk::DynamicState::RASTERIZATION_STREAM_EXT,
-    vk::DynamicState::DEPTH_CLIP_ENABLE_EXT,
-];
-
 pub(crate) fn words(spirv: &[u8]) -> Vec<u32> {
     let words = spirv.as_chunks().0;
     words.iter().map(|word| u32::from_le_bytes(*word)).collect()
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub(crate) struct Attachments {
-    pub(crate) colors: [vk::Format; 8],
-    pub(crate) color_count: usize,
-    pub(crate) depth: vk::Format,
-    pub(crate) stencil: vk::Format,
 }
 
 impl Device {
@@ -93,58 +45,13 @@ impl Device {
         }
         let module = self.module(spirv)?;
         let stage = stage.module(module);
-        let information = [vk::ComputePipelineCreateInfo::default()
+        let information = vk::ComputePipelineCreateInfo::default()
             .flags(vk::PipelineCreateFlags::DESCRIPTOR_BUFFER_EXT)
             .stage(stage)
-            .layout(layout)];
-        let cache = vk::PipelineCache::null();
-        let made = unsafe { self.raw.create_compute_pipelines(cache, &information, None) };
-        unsafe { self.raw.destroy_shader_module(module, None) };
-        Ok(made.map_err(|(_, error)| error)?[0])
-    }
-
-    pub(crate) fn graphics_pipeline(
-        &self,
-        stages: &[(vk::ShaderStageFlags, Vec<u32>)],
-        attachments: &Attachments,
-        layout: vk::PipelineLayout,
-    ) -> Result<vk::Pipeline, Error> {
-        let rendering = vk::PipelineRenderingCreateInfo::default()
-            .color_attachment_formats(&attachments.colors[..attachments.color_count])
-            .depth_attachment_format(attachments.depth)
-            .stencil_attachment_format(attachments.stencil);
-        let dynamic = vk::PipelineDynamicStateCreateInfo::default().dynamic_states(&DYNAMIC);
-        let assembly = vk::PipelineInputAssemblyStateCreateInfo::default()
-            .topology(vk::PrimitiveTopology::TRIANGLE_LIST);
-        let tessellation = vk::PipelineTessellationStateCreateInfo::default();
-        let viewport = vk::PipelineViewportStateCreateInfo::default();
-        let raster = vk::PipelineRasterizationStateCreateInfo::default();
-        let samples = vk::PipelineMultisampleStateCreateInfo::default()
-            .rasterization_samples(vk::SampleCountFlags::TYPE_1);
-        let depth = vk::PipelineDepthStencilStateCreateInfo::default();
-        let blend = vk::PipelineColorBlendStateCreateInfo {
-            attachment_count: attachments.color_count as u32,
-            ..vk::PipelineColorBlendStateCreateInfo::default()
-        };
-        let has_patches = stages
-            .iter()
-            .any(|(stage, _)| *stage == vk::ShaderStageFlags::TESSELLATION_CONTROL);
-        let assembly = if has_patches {
-            assembly.topology(vk::PrimitiveTopology::PATCH_LIST)
-        } else {
-            assembly
-        };
-        let information = vk::GraphicsPipelineCreateInfo::default()
-            .input_assembly_state(&assembly)
-            .tessellation_state(&tessellation)
-            .viewport_state(&viewport)
-            .rasterization_state(&raster)
-            .multisample_state(&samples)
-            .depth_stencil_state(&depth)
-            .color_blend_state(&blend)
-            .dynamic_state(&dynamic)
             .layout(layout);
-        self.pipeline_with(stages, information, rendering)
+        let made = self.pipeline(information);
+        unsafe { self.raw.destroy_shader_module(module, None) };
+        made
     }
 
     pub(crate) fn pipeline_with(
@@ -168,18 +75,14 @@ impl Device {
             })
             .collect();
         let flags = information.flags | vk::PipelineCreateFlags::DESCRIPTOR_BUFFER_EXT;
-        let information = [information
+        let information = information
             .flags(flags)
             .stages(&stages)
-            .push_next(&mut rendering)];
-        let cache = vk::PipelineCache::null();
-        let made = unsafe {
-            self.raw
-                .create_graphics_pipelines(cache, &information, None)
-        };
+            .push_next(&mut rendering);
+        let made = self.pipeline(information);
         for module in modules {
             unsafe { self.raw.destroy_shader_module(module, None) };
         }
-        Ok(made.map_err(|(_, error)| error)?[0])
+        made
     }
 }

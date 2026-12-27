@@ -1,4 +1,4 @@
-use std::fmt;
+use core::fmt;
 
 /// The result every system call returns.
 #[derive(Clone, Copy, Default, PartialEq, Eq, Hash)]
@@ -65,6 +65,8 @@ statuses! {
     PORT_MESSAGE_TOO_LONG = 0xc000_002f,
     PORT_DISCONNECTED = 0xc000_0037,
     PORT_CONNECTION_REFUSED = 0xc000_0041,
+    INVALID_PORT_HANDLE = 0xc000_0042,
+    REPLY_MESSAGE_MISMATCH = 0xc000_021f,
     NO_SUCH_LOGON_SESSION = 0xc000_005f,
     PRIVILEGE_NOT_HELD = 0xc000_0061,
     INVALID_ACL = 0xc000_0077,
@@ -149,6 +151,7 @@ statuses! {
     INVALID_IMAGE_WIN_64 = 0xc000_035a,
     INVALID_BUFFER_SIZE = 0xc000_0206,
     NOT_FOUND = 0xc000_0225,
+    VARIABLE_NOT_FOUND = 0xc000_0100,
     NETWORK_UNREACHABLE = 0xc000_023c,
     STACK_BUFFER_OVERRUN = 0xc000_0409,
     INVALID_MESSAGE = 0xc000_0702,
@@ -171,4 +174,4 @@ impl fmt::Display for NtStatus {
     }
 }
 
-impl std::error::Error for NtStatus {}
+impl core::error::Error for NtStatus {}

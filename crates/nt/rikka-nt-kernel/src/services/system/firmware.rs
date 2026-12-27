@@ -1,17 +1,70 @@
 use std::fs;
+use std::path::Path;
 
-use rikka_nt_abi::NtStatus;
 use rikka_nt_abi::memory::PAGE_SIZE;
+use rikka_nt_abi::{Guid, NtStatus, UnicodeString};
 
 use super::memory::Usage;
 use crate::cpu::User;
 use crate::hardware::{Processor, fact};
+use crate::objects::read_text;
+use crate::process::Process;
+use crate::security::Token;
 use crate::services::Fields;
 use crate::services::arguments::{DONE, Reply};
 use crate::topology::Topology;
 
 const RAW_SMBIOS: u32 = u32::from_be_bytes(*b"RSMB");
 const VERSION: [u8; 2] = [3, 4];
+
+pub(super) fn secure_boot() -> Fields {
+    const VARIABLE: &str =
+        "/sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c";
+    let variable = fs::read(VARIABLE).ok();
+    let is_capable = variable.is_some();
+    let is_enabled = variable.is_some_and(|variable| variable.last() == Some(&1));
+    Fields::default()
+        .byte(is_enabled.into())
+        .byte(is_capable.into())
+}
+
+pub(in crate::services) fn environment_value(
+    name: User<UnicodeString>,
+    vendor: User<Guid>,
+    to: User<u8>,
+    len: User<u32>,
+    attributes: User<u32>,
+) -> Reply {
+    const VARIABLES: &str = "/sys/firmware/efi/efivars";
+    const SYSTEM_ENVIRONMENT: u32 = 22;
+    let variables = Path::new(VARIABLES);
+    if !variables.is_dir() {
+        return Err(NtStatus::NOT_IMPLEMENTED);
+    }
+    let (name, vendor) = (read_text(name)?, vendor.read()?);
+    let room = len.read()?;
+    let token = Process::current().acting_token();
+    token
+        .expect::<Token>()?
+        .uses_privilege(SYSTEM_ENVIRONMENT)?;
+    if name.contains(['/', '\0']) {
+        return Err(NtStatus::VARIABLE_NOT_FOUND);
+    }
+    let contents = fs::read(variables.join(format!("{name}-{vendor}")));
+    let contents = contents.map_err(|_| NtStatus::VARIABLE_NOT_FOUND)?;
+    let (kept, value) = contents
+        .split_first_chunk()
+        .ok_or(NtStatus::VARIABLE_NOT_FOUND)?;
+    len.write(value.len() as u32)?;
+    if (room as usize) < value.len() {
+        return Err(NtStatus::BUFFER_TOO_SMALL);
+    }
+    to.write_all(value)?;
+    if let Some(attributes) = attributes.given() {
+        attributes.write(u32::from_le_bytes(*kept))?;
+    }
+    DONE
+}
 
 struct Structure {
     kind: u8,

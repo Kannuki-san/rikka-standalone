@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use rikka_nt_abi::csr::{ConnectionInformation, MessageHeader, PortView, RemotePortView};
+use rikka_nt_abi::csr::MessageHeader;
 use rikka_nt_abi::{ClientId, Handle, NtStatus, ObjectAttributes, UnicodeString};
 
 use super::arguments::{DONE, Flag, Reply};
@@ -8,24 +8,25 @@ use super::fields::Fields;
 use super::message::{MessageAt, hand_over, number_in_context, outgoing};
 use super::sync::{create, deadline};
 use crate::cpu::User;
-use crate::csr;
 use crate::objects::{Deadline, Name, Object, Section, read_text};
 use crate::ports::{Limits, Manner, Oversized, Parcel, Port, PortSection, Role, Sender, Sent};
 use crate::process::Process;
 use crate::security::{IMPERSONATES, Token, TokenKind};
 use crate::session::Session;
+use crate::{csr, drivers};
 
-const PORT_ACCESS: u32 = 0x1f_0001;
+pub(super) const PORT_ACCESS: u32 = 0x1f_0001;
 mod manner {
     pub(super) const RELEASE: u32 = 0x1_0000;
     pub(super) const SYNCHRONOUS: u32 = 0x2_0000;
 }
 
-fn port_of(handle: Handle) -> Result<Arc<Port>, NtStatus> {
-    match &*Process::current().handles.get(handle)? {
-        Object::Port(port) => Ok(port.clone()),
-        _ => Err(NtStatus::OBJECT_TYPE_MISMATCH),
-    }
+pub(super) fn port_of(handle: Handle) -> Result<Arc<Port>, NtStatus> {
+    Process::current()
+        .handles
+        .get(handle)?
+        .expect_port()
+        .cloned()
 }
 
 fn limits(attributes: User<u8>) -> Result<Limits, NtStatus> {
@@ -47,11 +48,14 @@ fn limits(attributes: User<u8>) -> Result<Limits, NtStatus> {
     })
 }
 
-fn sender() -> Result<Sender, NtStatus> {
+pub(super) fn sender() -> Result<Sender, NtStatus> {
     let process = Process::current();
-    let thread = process.threads.current()?;
+    let client = match process.threads.current() {
+        Ok(thread) => thread.client,
+        Err(status) => drivers::calling_client().ok_or(status)?,
+    };
     Ok(Sender {
-        client: thread.client,
+        client,
         token: process.acting_token(),
     })
 }
@@ -180,6 +184,24 @@ pub(super) fn create_port(
     })
 }
 
+pub(super) fn listener(name: &Name) -> Result<Arc<Object>, NtStatus> {
+    let session = Session::current();
+    let object = match session.namespace.open(name) {
+        Err(NtStatus::OBJECT_NAME_NOT_FOUND) if name.is_made_by_part() => session
+            .parts
+            .wait_for(|| session.namespace.open(name).ok())
+            .ok_or(NtStatus::OBJECT_NAME_NOT_FOUND)?,
+        object => object?,
+    };
+    if Process::current().session() != 0 {
+        session.parts.wait_until_ready(&name.path)?;
+    }
+    if object.expect_port()?.role() != Role::Listener {
+        return Err(NtStatus::OBJECT_TYPE_MISMATCH);
+    }
+    Ok(object)
+}
+
 struct Connecting {
     handle: User<Handle>,
     name: Name,
@@ -195,23 +217,8 @@ struct Connecting {
 impl Connecting {
     fn run(self) -> Reply {
         let process = Process::current();
-        let session = Session::current();
-        let object = match session.namespace.open(&self.name) {
-            Err(NtStatus::OBJECT_NAME_NOT_FOUND) if self.name.is_made_by_part() => session
-                .parts
-                .wait_for(|| session.namespace.open(&self.name).ok())
-                .ok_or(NtStatus::OBJECT_NAME_NOT_FOUND)?,
-            object => object?,
-        };
-        if process.session() != 0 {
-            session.parts.wait_until_ready(&self.name.path)?;
-        }
-        let Object::Port(listener) = &*object else {
-            return Err(NtStatus::OBJECT_TYPE_MISMATCH);
-        };
-        if listener.role() != Role::Listener {
-            return Err(NtStatus::OBJECT_TYPE_MISMATCH);
-        }
+        let object = listener(&self.name)?;
+        let listener = object.expect_port()?;
         let message = MessageAt::new(self.message, self.flags);
         let parcel = match message.given() {
             Some(message) => {
@@ -613,31 +620,5 @@ pub(super) fn open_sender_thread(
         .ok_or(NtStatus::INVALID_CID)?;
     let object = Arc::new(Object::Thread(thread));
     handle.write(Process::current().handles.insert(object, access, false))?;
-    DONE
-}
-
-#[allow(clippy::too_many_arguments)]
-pub(super) fn connect(
-    handle: User<Handle>,
-    name: User<UnicodeString>,
-    _quality: u64,
-    client_view: User<PortView>,
-    server_view: User<RemotePortView>,
-    message_limit: User<u32>,
-    information: User<ConnectionInformation>,
-    _information_len: User<u32>,
-) -> Reply {
-    let name = read_text(name)?;
-    let is_subsystem = name.eq_ignore_ascii_case(&format!(
-        "{}\\ApiPort",
-        csr::directory(Process::current().session())
-    ));
-    if !is_subsystem {
-        tracing::debug!(name, "no such port");
-        return Err(NtStatus::OBJECT_NAME_NOT_FOUND);
-    }
-    csr::connect(client_view, server_view, message_limit, information)?;
-    let port = Arc::new(Object::SubsystemPort);
-    handle.write(Process::current().handles.insert(port, PORT_ACCESS, false))?;
     DONE
 }

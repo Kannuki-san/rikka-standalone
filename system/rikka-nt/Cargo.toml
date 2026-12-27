@@ -32,4 +32,5 @@ rikka-nt-taskbar.workspace = true
 rikka-nt-toast.workspace = true
 rikka-nt-vulkan.workspace = true
 rikka-nt-win32k.workspace = true
+rikka-shipped.workspace = true
 tracing.workspace = true

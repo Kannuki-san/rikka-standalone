@@ -222,7 +222,7 @@ impl Cursors {
         name: &NameOrAtom,
         wanted: &Wanted,
     ) -> u32 {
-        let is_icon = wanted.kind != CURSOR_KIND.into();
+        let is_icon = wanted.kind != u32::from(CURSOR_KIND);
         if standard::is_standard_module(module)
             && let Some(picture) = standard::Picture::of(name, is_icon.then_some(wanted.width))
         {

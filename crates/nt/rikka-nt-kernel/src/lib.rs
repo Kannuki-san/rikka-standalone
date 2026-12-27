@@ -14,6 +14,7 @@ mod debugging;
 mod demand;
 mod descriptor;
 mod devices;
+mod drivers;
 mod drives;
 mod environment;
 mod error;

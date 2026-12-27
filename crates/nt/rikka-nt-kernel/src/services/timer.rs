@@ -4,6 +4,7 @@ use rikka_nt_abi::{Handle, NtStatus, ObjectAttributes};
 
 use super::arguments::{DONE, Flag, Reply};
 use super::fields::Fields;
+use super::room;
 use super::sync::{create, open};
 use crate::cpu::User;
 use crate::objects::{Caller, Deadline, Object, Timer};
@@ -154,11 +155,19 @@ pub(super) fn cancel_high_resolution(handle: Handle, _parameters: u64) -> Reply 
 
 pub(super) fn query(
     handle: Handle,
-    _class: u32,
+    class: u32,
     to: User<u8>,
     len: u32,
     returned: User<u32>,
 ) -> Reply {
+    const LEN: u32 = 0x10;
+    match (class, len) {
+        (0, LEN) => {}
+        (0, _) => return Err(NtStatus::INFO_LENGTH_MISMATCH),
+        _ => return Err(NtStatus::INVALID_INFO_CLASS),
+    }
+    room::touch(to, len.into(), 4)?;
+    room::touch_len(returned)?;
     let (left, is_signaled) = timer(handle)?.state()?;
     Fields::default()
         .word(left / NANOSECONDS_PER_TICK)

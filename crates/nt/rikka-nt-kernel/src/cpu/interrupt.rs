@@ -2,17 +2,17 @@ use std::mem::offset_of;
 use std::sync::atomic::{AtomicU8, AtomicU32, Ordering};
 
 use rikka_nt_abi::layout::teb;
-use rikka_nt_abi::{Context, ExceptionRecord, NtStatus, context_flags};
+use rikka_nt_abi::{Context, ExceptionRecord, FloatingState, NtStatus, context_flags};
 
 use super::block::{BLOCK_LEN, ThreadBlock, has_block};
-use super::entry::{Frame, block_field, current_frame, leaving_range, look_again};
+use super::entry::{self, Frame, block_field, current_frame};
 use super::faults::{
     InKernel, STATUS_REGISTER, STEPPED, in_kernel, is_kernel_code, raise, read_context,
     trace_exception, write_whole_context,
 };
 use super::switch::{go_on, leave_guest, resume, resuming_range};
 use super::vectors::{self, Vectors};
-use super::{User, compat};
+use super::{User, compat, instrumentation};
 use crate::session::Session;
 use crate::thread::{Apc, Thread};
 
@@ -71,10 +71,24 @@ pub(crate) fn blocked<T>(call: impl FnOnce() -> T) -> T {
     made
 }
 
+fn floating_state() -> FloatingState {
+    let mut state = FloatingState::INITIAL;
+    unsafe {
+        std::arch::asm!(
+            "fxsave64 [{}]",
+            in(reg) &raw mut state,
+            options(nostack, preserves_flags),
+        );
+    }
+    state
+}
+
 fn context_of(frame: &Frame, result: u64) -> Context {
     let mut context = Context::starting_at(frame.rip, frame.rsp);
     context.flags = context_flags::FULL | context_flags::SEGMENTS;
     context.rax = result;
+    context.floating = floating_state();
+    context.floating.xmm[..6].fill([0; 2]);
     frame.write_to(&mut context);
     if frame.is_compat() {
         context.cs = Context::NARROW_CODE_SELECTOR;
@@ -119,7 +133,7 @@ pub(crate) fn raise_to_user(code: NtStatus, dispatcher: u64) -> Result<(), NtSta
     User::new(environment + teb::EXCEPTION_CODE as u64).write(code.0)?;
     context.rsp -= size_of::<u64>() as u64;
     User::new(context.rsp).write(context.rip)?;
-    context.rip = dispatcher;
+    instrumentation::enter(&mut context, dispatcher);
     context.rax = code.0.into();
     thread().replace_registers(context);
     Ok(())
@@ -172,6 +186,27 @@ pub(super) fn step_later() {
     requests().fetch_or(request::STEP, Ordering::SeqCst);
 }
 
+pub(super) fn place_frame(frame: Frame) -> u64 {
+    let at = block_word!(kernel_stack) - size_of::<Frame>() as u64;
+    unsafe {
+        (at as *mut Frame).write(frame);
+        std::arch::asm!(
+            "mov gs:[{}], {}",
+            const block_field(offset_of!(ThreadBlock, frame)),
+            in(reg) at,
+            options(nostack, preserves_flags),
+        );
+    }
+    at
+}
+
+pub(super) unsafe extern "sysv64" fn leave_stepped(frame: &mut Frame, result: u64) -> ! {
+    let mut context = context_of(frame, result);
+    context.eflags &= !Context::TRAP_FLAG;
+    step(&mut context);
+    unsafe { resume(&context, None) }
+}
+
 fn step(context: &mut Context) {
     let record = ExceptionRecord {
         code: NtStatus::SINGLE_STEP.0,
@@ -179,6 +214,7 @@ fn step(context: &mut Context) {
         ..ExceptionRecord::default()
     };
     context.debug[STATUS_REGISTER] = STEPPED;
+    trace_exception(&record, context);
     raise(record, context, None);
 }
 
@@ -262,7 +298,7 @@ impl Delivery {
         User::<[u64; 5]>::new(rsp + MACHINE_FRAME_AT).write(machine_frame)?;
         context.rsp = rsp;
         context.cs = Context::CODE_SELECTOR;
-        context.rip = Session::current().dispatchers.apc;
+        instrumentation::enter(context, Session::current().dispatchers.apc);
         Ok(())
     }
 }
@@ -302,12 +338,9 @@ pub(super) unsafe extern "C" fn on_request(
     }
     let rip = machine.gregs[libc::REG_RIP as usize] as u64;
     let _in_kernel = InKernel::enter();
-    let ways_out = [
-        (leaving_range(), look_again()),
-        (compat::leaving_range(), compat::look_again()),
-    ];
-    if let Some((_, back)) = ways_out.iter().find(|(range, _)| range.contains(&rip)) {
-        machine.gregs[libc::REG_RIP as usize] = *back as i64;
+    let mut ways_out = entry::ways_out().into_iter().chain([compat::way_out()]);
+    if let Some((_, back)) = ways_out.find(|(range, _)| range.contains(&rip)) {
+        machine.gregs[libc::REG_RIP as usize] = back as i64;
         machine.gregs[libc::REG_RSP as usize] = block_word!(frame) as i64;
         return;
     }

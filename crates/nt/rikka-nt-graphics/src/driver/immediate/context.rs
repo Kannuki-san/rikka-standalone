@@ -75,6 +75,7 @@ pub(in crate::driver) struct Context {
     fresh: Vec<(vk::Image, vk::ImageSubresourceRange, Option<Format>)>,
     followed: Vec<&'static Resource>,
     since: u64,
+    uploaded: u64,
     waits: Vec<vk::SemaphoreSubmitInfo<'static>>,
 }
 
@@ -122,6 +123,7 @@ impl Context {
             fresh: Vec::new(),
             followed: Vec::new(),
             since: 0,
+            uploaded: 0,
             waits: Vec::new(),
             timeline,
         }
@@ -213,6 +215,13 @@ impl Context {
         Ok(())
     }
 
+    pub(in crate::driver) fn admit_fresh(&mut self) -> Result<(), Error> {
+        if !self.fresh.is_empty() {
+            self.commands()?;
+        }
+        Ok(())
+    }
+
     fn settle_fresh(&mut self, commands: vk::CommandBuffer) {
         if self.fresh.is_empty() {
             return;
@@ -288,6 +297,15 @@ impl Context {
         self.commands()
     }
 
+    pub(in crate::driver) fn note_upload(&mut self, len: u64) -> Result<(), Error> {
+        const MOST_WAITING: u64 = 64 << 20;
+        self.uploaded += len;
+        if self.uploaded >= MOST_WAITING {
+            self.submit(&[], &[])?;
+        }
+        Ok(())
+    }
+
     pub(in crate::driver) fn keep_busy(&mut self) -> Result<(), Error> {
         if self.draw_count >= DRAWS_TO_BEGIN_WITH
             && self.timeline.is_finished(self.timeline.submitted())
@@ -304,7 +322,8 @@ impl Context {
     ) -> Result<u64, Error> {
         self.flush_clears()?;
         self.end_drawing();
-        if !signals.is_empty() || !self.fresh.is_empty() {
+        self.admit_fresh()?;
+        if !signals.is_empty() {
             self.commands()?;
         }
         let Some(recording) = self.recording.take() else {
@@ -330,6 +349,7 @@ impl Context {
         self.constants.submitted(count);
         self.releases.submitted(count, self.done);
         self.draw_count = 0;
+        self.uploaded = 0;
         self.epoch += 1;
         self.collect();
         Ok(count)

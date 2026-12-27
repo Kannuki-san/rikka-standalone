@@ -172,6 +172,11 @@ pub(super) struct Pending {
     is_paint_told: bool,
 }
 
+struct Seen {
+    waiting: u32,
+    news: u32,
+}
+
 impl Pending {
     fn waiting(&self) -> u32 {
         let now = monotonic_nanoseconds();
@@ -592,7 +597,10 @@ impl Queue {
     }
 
     pub(crate) fn rest(&self, session: &Session) -> Result<(), NtStatus> {
-        self.look(session);
+        let has_news = self.look(session).news != 0;
+        if has_news {
+            return Ok(());
+        }
         self.rest_with(session, &[], Deadline::Never, false)
             .map(drop)
     }
@@ -634,7 +642,7 @@ impl Queue {
         }
     }
 
-    fn look(&self, session: &Session) -> u32 {
+    fn look(&self, session: &Session) -> Seen {
         self.collect();
         self.keep_time(session);
         let has_paint = crate::paint::next_to_paint(session, current_thread_id()).is_some();
@@ -656,18 +664,18 @@ impl Queue {
             }
         }
         pending.news |= news;
-        waiting
+        Seen { waiting, news }
     }
 
     pub(crate) fn has(&self, session: &Session, kinds: u32, takes_old: bool) -> bool {
-        let waiting = self.look(session);
+        let waiting = self.look(session).waiting;
         let news = self.pending.lock().news;
         let wanted = if takes_old { waiting } else { news & waiting };
         wanted & kinds != 0
     }
 
     pub(crate) fn state(&self, session: &Session, kinds: u32, takes: bool) -> (u32, u32) {
-        let waiting = self.look(session) & kinds;
+        let waiting = self.look(session).waiting & kinds;
         let mut pending = self.pending.lock();
         let news = pending.news & kinds;
         if takes {

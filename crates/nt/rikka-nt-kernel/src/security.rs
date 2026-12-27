@@ -267,9 +267,13 @@ pub(crate) fn default_access() -> Vec<u8> {
 
 impl Identity {
     pub(crate) fn integrity(&self) -> Option<u32> {
+        self.integrity_label().and_then(Sid::last_part)
+    }
+
+    pub(crate) fn integrity_label(&self) -> Option<&Sid> {
         let mut groups = self.groups.iter();
         let label = groups.find(|(_, attributes)| attributes & group::INTEGRITY != 0);
-        label.and_then(|(sid, _)| sid.last_part())
+        label.map(|(sid, _)| sid)
     }
 
     pub(crate) fn uses(&self, privilege: u32) -> bool {
@@ -444,6 +448,17 @@ impl Token {
 
     pub(crate) fn user(&self) -> Sid {
         self.identity.lock().user.clone()
+    }
+
+    pub(crate) fn uses_privilege(&self, number: u32) -> Result<(), NtStatus> {
+        const ENABLED: u32 = 0x2;
+        self.identity
+            .lock()
+            .privileges
+            .iter()
+            .any(|&(known, state)| known == number && state & ENABLED != 0)
+            .then_some(())
+            .ok_or(NtStatus::PRIVILEGE_NOT_HELD)
     }
 
     pub(crate) fn has_privilege(&self, number: u64) -> Result<(), NtStatus> {

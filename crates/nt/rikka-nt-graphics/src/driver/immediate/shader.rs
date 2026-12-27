@@ -1,19 +1,27 @@
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
+use std::time::{Duration, Instant};
 
 use ash::vk;
 use rikka_nt_abi::NtStatus;
 use rikka_nt_kernel::subsystem::User;
 use rikka_nt_shader::legacy::{LegacyShader, Shape};
-use rikka_nt_shader::{Adaptation, Binding, Compiled, Interface, Slot, Stage, StreamOutput};
-use rikka_sync::{Mutex, WorkQueue};
+use rikka_nt_shader::{
+    Adaptation, Binding, Compiled, Component, Interface, Slot, Stage, StreamOutput,
+};
+use rikka_nt_shared::Private;
+use rikka_sync::{Jobs, Mutex, WorkQueue};
+use rustix::process::setpriority_process;
 
+use super::program::{Made, Packed, Prepared, Turn};
 use crate::driver::dump_shader;
 use crate::driver::fields::{Address, requests};
-use crate::driver::stage_flags;
+use crate::driver::state::TARGETS;
 use crate::gpu::{Descriptors, Device, Error};
 use crate::kmt::structures;
+
+const NOTICED_WAIT: Duration = Duration::from_millis(1);
 
 requests! {
     CreateWithStreams {
@@ -50,12 +58,11 @@ pub(in crate::driver) struct Uses {
     pub(in crate::driver) resources: Vec<Used>,
     pub(in crate::driver) unordered: Vec<Used>,
     pub(in crate::driver) counters: Vec<Used>,
-    pub(in crate::driver) has_texels: bool,
     pub(in crate::driver) len: usize,
 }
 
 impl Uses {
-    fn new(device: &Device, compiled: &Compiled) -> Self {
+    pub(super) fn new(device: &Device, compiled: &Compiled) -> Self {
         let descriptors = &device.descriptors;
         let mut uses = Self::default();
         let mut len = 0;
@@ -102,13 +109,6 @@ impl Uses {
             uses.counters.push(used(Slot::Counter, register));
         }
         uses.len = len;
-        let mut views = uses.resources.iter().chain(&uses.unordered);
-        uses.has_texels = views.any(|used| {
-            matches!(
-                used.kind,
-                vk::DescriptorType::UNIFORM_TEXEL_BUFFER | vk::DescriptorType::STORAGE_TEXEL_BUFFER
-            )
-        });
         uses
     }
 }
@@ -142,64 +142,6 @@ pub(in crate::driver) fn read_streams(
         offsets[slot] += len;
     }
     Ok(outputs)
-}
-
-#[derive(Clone, Copy, Debug)]
-pub(in crate::driver) enum Program {
-    Object(vk::ShaderEXT),
-    Pipeline(vk::Pipeline),
-}
-
-#[derive(Debug)]
-pub(in crate::driver) struct Made {
-    pub(in crate::driver) program: Program,
-    pub(in crate::driver) uses: Uses,
-}
-
-impl Made {
-    fn new(device: &Device, source: &Source) -> Result<Self, Error> {
-        let compiled = source.code.compile(device)?;
-        let uses = Uses::new(device, &compiled);
-        if compiled.stage == Stage::Compute {
-            let layout = device.descriptors.compute;
-            let pipeline = device.compute_pipeline(&compiled.spirv, layout, None)?;
-            return Ok(Self {
-                program: Program::Pipeline(pipeline),
-                uses,
-            });
-        }
-        let bytes: &[u8] = unsafe {
-            std::slice::from_raw_parts(
-                compiled.spirv.as_ptr().cast(),
-                compiled.spirv.len() * size_of::<u32>(),
-            )
-        };
-        let layouts = device.descriptors.layouts();
-        let next = match compiled.stage {
-            Stage::Vertex => {
-                vk::ShaderStageFlags::TESSELLATION_CONTROL
-                    | vk::ShaderStageFlags::GEOMETRY
-                    | vk::ShaderStageFlags::FRAGMENT
-            }
-            Stage::Hull => vk::ShaderStageFlags::TESSELLATION_EVALUATION,
-            Stage::Domain => vk::ShaderStageFlags::GEOMETRY | vk::ShaderStageFlags::FRAGMENT,
-            Stage::Geometry => vk::ShaderStageFlags::FRAGMENT,
-            _ => vk::ShaderStageFlags::empty(),
-        };
-        let information = [vk::ShaderCreateInfoEXT::default()
-            .stage(stage_flags(compiled.stage))
-            .next_stage(next)
-            .code_type(vk::ShaderCodeTypeEXT::SPIRV)
-            .code(bytes)
-            .name(c"main")
-            .set_layouts(&layouts)];
-        let made = unsafe { device.shaders.create_shaders(&information, None) };
-        let raw = made.map_err(|(_, error)| error)?[0];
-        Ok(Self {
-            program: Program::Object(raw),
-            uses,
-        })
-    }
 }
 
 #[derive(Clone, Debug)]
@@ -238,48 +180,121 @@ impl Code {
 struct Source {
     device: &'static Device,
     code: Code,
+    packed: Mutex<Option<Packed>>,
     made: OnceLock<Option<Made>>,
+}
+
+fn told<T>(made: Result<T, Error>) -> Option<T> {
+    made.inspect_err(|error| tracing::error!("failed to make shader: {error}"))
+        .ok()
 }
 
 impl Source {
     fn made(&self) -> Option<&Made> {
-        self.made
-            .get_or_init(|| {
-                Made::new(self.device, self)
-                    .inspect_err(|error| tracing::error!("failed to make shader: {error}"))
-                    .ok()
+        if let Some(made) = self.made.get() {
+            return made.as_ref();
+        }
+        let begun = Instant::now();
+        let mut packed = self.packed.lock();
+        let was_ready = packed.is_some();
+        let made = self.made.get_or_init(|| {
+            let unpacked = packed
+                .take()
+                .and_then(|packed| packed.unpack_for_draw(self.device));
+            unpacked.or_else(|| {
+                let compiled = told(self.code.compile(self.device))?;
+                told(Made::new(self.device, &compiled))
             })
-            .as_ref()
+        });
+        let took = begun.elapsed();
+        if took >= NOTICED_WAIT {
+            tracing::debug!(?took, was_ready, "draw waited for a shader");
+        }
+        made.as_ref()
+    }
+
+    fn prepare(self: &Arc<Self>, turn: Turn) {
+        let mut packed = self.packed.lock();
+        if self.made.get().is_some() {
+            return;
+        }
+        let prepared = { self.code.compile(self.device) }
+            .and_then(|compiled| Prepared::new(self.device, &compiled, turn));
+        match told(prepared) {
+            Some(Prepared::Packed(prepared)) => *packed = Some(prepared),
+            Some(Prepared::Made(made)) => _ = self.made.set(Some(made)),
+            Some(Prepared::Later) => make_ahead(self.clone(), Turn::Second),
+            None => _ = self.made.set(None),
+        }
     }
 }
 
 impl Drop for Source {
     fn drop(&mut self) {
         if let Some(Some(made)) = self.made.get() {
-            unsafe {
-                match made.program {
-                    Program::Object(raw) => self.device.shaders.destroy_shader(raw, None),
-                    Program::Pipeline(raw) => self.device.raw.destroy_pipeline(raw, None),
-                }
-            }
+            made.destroy(self.device);
         }
     }
 }
 
-fn make_ahead(source: Arc<Source>) {
-    static WAITING: WorkQueue<VecDeque<Arc<Source>>> = WorkQueue::new(VecDeque::new());
+#[derive(Default)]
+struct Preparations {
+    first: VecDeque<Arc<Source>>,
+    second: VecDeque<Arc<Source>>,
+}
+
+impl Preparations {
+    const fn new() -> Self {
+        Self {
+            first: VecDeque::new(),
+            second: VecDeque::new(),
+        }
+    }
+
+    fn add(&mut self, source: Arc<Source>, turn: Turn) {
+        let turns = match turn {
+            Turn::First => &mut self.first,
+            Turn::Second => &mut self.second,
+        };
+        turns.push_back(source);
+    }
+}
+
+impl Jobs for Preparations {
+    type Job = (Arc<Source>, Turn);
+
+    fn waiting(&self) -> usize {
+        self.first.len() + self.second.len()
+    }
+
+    fn take(&mut self) -> Option<Self::Job> {
+        let first = self.first.pop_front().map(|source| (source, Turn::First));
+        first.or_else(|| Some((self.second.pop_front()?, Turn::Second)))
+    }
+}
+
+fn make_ahead(source: Arc<Source>, turn: Turn) {
+    static WAITING: WorkQueue<Preparations> = WorkQueue::new(Preparations::new());
     const NAME: &str = "rikka-nt-shaders";
     const LEFT_TO_PROGRAM: usize = 2;
+    const NICENESS: i32 = 15;
     let most = std::thread::available_parallelism().map_or(1, |count| {
         count.get().saturating_sub(LEFT_TO_PROGRAM).max(1)
     });
     let started = WAITING.submit(
         most,
-        |waiting| waiting.push_back(source),
+        |waiting| waiting.add(source, turn),
         || {
             let serve = || {
-                WAITING.serve(|source| {
-                    source.made();
+                let _private = Private::enter();
+                if let Err(error) = setpriority_process(None, NICENESS) {
+                    tracing::debug!("failed to lower priority of shader thread: {error}");
+                }
+                WAITING.serve(|(source, turn)| {
+                    let is_wanted = Arc::strong_count(&source) > 1;
+                    if is_wanted {
+                        source.prepare(turn);
+                    }
                 });
             };
             rikka_nt_shared::spawn(std::thread::Builder::new().name(NAME.to_owned()), serve)
@@ -303,6 +318,7 @@ pub(in crate::driver) struct Shader {
     pub(in crate::driver) number: u64,
     source: Option<Arc<Source>>,
     pub(in crate::driver) capture: Option<Capture>,
+    outputs: [Option<Component>; TARGETS],
     adapted: Mutex<Vec<(Adaptation, Box<Self>)>>,
 }
 
@@ -313,14 +329,20 @@ impl Shader {
         interface: Interface,
         capture: Option<Capture>,
     ) -> Result<Self, Error> {
+        let outputs = outputs_of(rikka_nt_shader::stage_of(&code)?, &interface);
         let adaptation = Adaptation {
             streams: capture
                 .as_ref()
                 .map_or_else(Vec::new, |capture| capture.streams.clone()),
+            targets: outputs.map(Option::unwrap_or_default),
             ..Adaptation::default()
         };
         let made = Self::with(device, code, interface, adaptation)?;
-        Ok(Self { capture, ..made })
+        Ok(Self {
+            capture,
+            outputs,
+            ..made
+        })
     }
 
     fn with(
@@ -347,13 +369,15 @@ impl Shader {
         let source = Arc::new(Source {
             device,
             code,
+            packed: Mutex::default(),
             made: OnceLock::new(),
         });
-        make_ahead(source.clone());
+        make_ahead(source.clone(), Turn::First);
         Self {
             stage,
             source: Some(source),
             capture: None,
+            outputs: [None; TARGETS],
             number: next_number(),
             adapted: Mutex::default(),
         }
@@ -364,6 +388,7 @@ impl Shader {
             stage: Stage::Geometry,
             source: None,
             capture: Some(capture),
+            outputs: [None; TARGETS],
             number: next_number(),
             adapted: Mutex::default(),
         }
@@ -371,6 +396,17 @@ impl Shader {
 
     pub(in crate::driver) fn made(&self) -> Option<&Made> {
         self.source.as_ref()?.made()
+    }
+
+    pub(in crate::driver) fn targets(
+        &self,
+        bound: [Option<Component>; TARGETS],
+    ) -> [Component; TARGETS] {
+        std::array::from_fn(|index| {
+            let written = self.outputs[index];
+            let bound = bound[index].filter(|_| written.is_some());
+            bound.or(written).unwrap_or_default()
+        })
     }
 
     pub(in crate::driver) fn only_captures(&self) -> bool {
@@ -413,6 +449,18 @@ impl Shader {
         let source = self.source.as_ref().ok_or(Error::NoGpu)?;
         Ok(source.code.compile(source.device)?.spirv)
     }
+}
+
+fn outputs_of(stage: Stage, interface: &Interface) -> [Option<Component>; TARGETS] {
+    let mut outputs = [None; TARGETS];
+    if stage == Stage::Pixel {
+        for element in &interface.outputs {
+            if let Some(output) = outputs.get_mut(element.register as usize) {
+                *output = Some(element.component);
+            }
+        }
+    }
+    outputs
 }
 
 fn next_number() -> u64 {

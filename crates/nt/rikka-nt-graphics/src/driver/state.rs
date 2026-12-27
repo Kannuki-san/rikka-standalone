@@ -55,6 +55,7 @@ structures! {
         is_multisampled: u32,
         has_smooth_lines: u32,
         forced_samples: u32,
+        is_conservative: u32,
     }
     SamplerRequest {
         words: [u32; 13],
@@ -270,6 +271,7 @@ impl Default for RasterRequest {
             is_multisampled: 0,
             has_smooth_lines: 0,
             forced_samples: 0,
+            is_conservative: 0,
         }
     }
 }

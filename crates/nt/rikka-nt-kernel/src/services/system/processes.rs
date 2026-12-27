@@ -5,14 +5,13 @@ use rikka_nt_abi::NtStatus;
 use rikka_nt_abi::memory::PAGE_SIZE;
 
 use super::processors::cycles_per_tick;
-use crate::process::Process;
+use crate::process::{NORMAL_PRIORITY, Process};
 use crate::security::Token;
 use crate::services::Fields;
 use crate::session::Session;
 use crate::thread::Thread;
 
 const TICKS_PER_BEAT: u64 = 100_000;
-const NORMAL_PRIORITY: u32 = 8;
 
 #[derive(Clone, Copy, Debug, Default)]
 pub(in crate::services) struct Counters {
@@ -110,11 +109,12 @@ pub(in crate::services) fn transfers(fields: Fields, process: &Process) -> Field
         .word(0)
 }
 
-fn thread(fields: Fields, thread: &Thread) -> Fields {
+fn thread(fields: Fields, thread: &Thread, base: i32) -> Fields {
     const RUNNING: u32 = 2;
     const WAITING: u32 = 5;
     const USER_REQUEST: u32 = 6;
     let counters = Counters::of_thread(thread);
+    let priority = (base + thread.settings().priority).max(0);
     let state = if counters.is_waiting {
         WAITING
     } else {
@@ -128,8 +128,8 @@ fn thread(fields: Fields, thread: &Thread) -> Fields {
         .word(thread.start_address())
         .word(thread.client.process)
         .word(thread.client.thread)
-        .half(NORMAL_PRIORITY)
-        .half(NORMAL_PRIORITY)
+        .half(priority as u32)
+        .half(priority as u32)
         .half(0)
         .half(state)
         .half(if counters.is_waiting { USER_REQUEST } else { 0 })
@@ -187,6 +187,9 @@ impl Entry<'_> {
         let name_at = extension_at + EXTENSION_LEN;
         let name_len = self.name.encode_utf16().count() * 2;
         let created = self.process.map_or(0, |process| process.created);
+        let priority = self
+            .process
+            .map_or(NORMAL_PRIORITY, |process| process.settings.base_priority());
         let mut fields = Fields::default()
             .half(0)
             .half(threads.len() as u32)
@@ -204,7 +207,7 @@ impl Entry<'_> {
             } else {
                 at + name_at as u64
             })
-            .half(NORMAL_PRIORITY)
+            .half(priority as u32)
             .word(self.id.into())
             .word(self.parent.into())
             .half(self.process.map_or(0, |process| process.handles.len()) as u32)
@@ -216,7 +219,7 @@ impl Entry<'_> {
             None => (0..6).fold(fields, |fields, _| fields.word(0)),
         };
         for known in &threads {
-            fields = thread(fields, known);
+            fields = thread(fields, known, priority);
             if detail != Detail::Plain {
                 let (base, limit) = known.stack_range();
                 fields = fields

@@ -32,6 +32,7 @@ fn redirected_stub_keeps_its_number() {
     let code = redirected_stub(0x1004, 0x7ffe_1000);
     assert_eq!(code[..8], stub(0x1004)[..8]);
     assert_eq!(code[8..15], [0xff, 0x24, 0x25, 0x00, 0x10, 0xfe, 0x7f]);
+    assert_eq!(code[16..], stub(0x1004)[16..], "hooks return there");
 
     let mut flat = Image::parse(&library(&[("NtClose", stub(0x0f))]))
         .unwrap()

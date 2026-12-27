@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::convert::Infallible;
 use std::ops::Range;
 use std::os::fd::AsRawFd;
@@ -13,7 +14,7 @@ use rikka_nt_shared::{Condvar, Mutex, Worker, leave_files, share_files, stop_oth
 
 use crate::assemblies::{Origin, Tested};
 use crate::counter;
-use crate::cpu::{User, copy_out};
+use crate::cpu::{User, copy_in, copy_out};
 use crate::debugging::Debugged;
 use crate::devices::console::Terminal;
 use crate::files::FileKind;
@@ -78,6 +79,38 @@ impl Dispatchers {
     }
 }
 
+pub(crate) const PRIORITY_CLASS: u32 = 18;
+pub(crate) const NORMAL_PRIORITY: i32 = 8;
+
+#[derive(Debug, Default)]
+pub(crate) struct Settings(Mutex<BTreeMap<u32, Vec<u8>>>);
+
+impl Settings {
+    pub(crate) fn remember(&self, class: u32, value: Vec<u8>) {
+        self.0.lock().insert(class, value);
+    }
+
+    pub(crate) fn remembered(&self, class: u32) -> Option<Vec<u8>> {
+        self.0.lock().get(&class).cloned()
+    }
+
+    pub(crate) fn base_priority(&self) -> i32 {
+        const IDLE: u8 = 1;
+        const HIGH: u8 = 3;
+        const REALTIME: u8 = 4;
+        const BELOW_NORMAL: u8 = 5;
+        const ABOVE_NORMAL: u8 = 6;
+        match self.remembered(PRIORITY_CLASS).as_deref() {
+            Some([_, IDLE]) => 4,
+            Some([_, BELOW_NORMAL]) => 6,
+            Some([_, ABOVE_NORMAL]) => 10,
+            Some([_, HIGH]) => 13,
+            Some([_, REALTIME]) => 24,
+            _ => NORMAL_PRIORITY,
+        }
+    }
+}
+
 #[derive(Debug)]
 pub(crate) struct Process {
     id: u32,
@@ -103,6 +136,7 @@ pub(crate) struct Process {
     pub(crate) wishes: Wishes,
     pub(crate) terminal: Option<Terminal>,
     pub(crate) console_host: AtomicU64,
+    pub(crate) settings: Settings,
     pub(crate) control_routine: AtomicU64,
     pub(crate) peb: u64,
     pub(crate) narrow: Option<Narrow>,
@@ -291,6 +325,25 @@ impl Process {
         self.ended.load(Ordering::Acquire) as i64
     }
 
+    pub(crate) fn read_memory(&self, from: u64, to: &mut [u8]) -> Result<(), NtStatus> {
+        if self.is_current() {
+            return copy_in(from, to);
+        }
+        let len = to.len();
+        let part = |at: *mut libc::c_void| libc::iovec {
+            iov_base: at,
+            iov_len: len,
+        };
+        let (own, other) = (part(to.as_mut_ptr().cast()), part(from as *mut _));
+        let id = self.host_id();
+        let read = unsafe { libc::process_vm_readv(id, &raw const own, 1, &raw const other, 1, 0) };
+        if read == len as isize {
+            Ok(())
+        } else {
+            Err(NtStatus::ACCESS_VIOLATION)
+        }
+    }
+
     pub(crate) fn write_memory(&self, to: u64, bytes: &[u8]) -> Result<(), NtStatus> {
         if self.is_current() {
             return copy_out(to, bytes);
@@ -346,6 +399,7 @@ impl Process {
         }
         if let Some(other) = session.processes().first() {
             other.post(move |_| {
+                crate::drivers::process_ends(&self);
                 self.end(status);
                 self.reap();
             });
@@ -391,6 +445,8 @@ impl Process {
         if let Some(subsystem) = &session.subsystem {
             subsystem.process_exited(self.id);
         }
+        self.note_end(status);
+        crate::drivers::process_ends(self);
         self.end(status);
         session.remove(self.id);
         leave_files();
@@ -402,6 +458,9 @@ pub(crate) fn begin(birth: Birth) -> Infallible {
     let answer = birth.answer.clone();
     match prepare(birth) {
         Ok((process, thread)) => {
+            if process.is_of_person() {
+                crate::drivers::start_with_system();
+            }
             let status = process.threads.run_first(&thread);
             drop((thread, answer));
             process.exit(status)
@@ -516,6 +575,7 @@ fn prepare(birth: Birth) -> Result<(&'static Process, Arc<Thread>)> {
         wishes: Wishes::default(),
         terminal: birth.terminal,
         console_host: AtomicU64::new(0),
+        settings: Settings::default(),
         control_routine: AtomicU64::new(0),
         peb: block,
         narrow,
