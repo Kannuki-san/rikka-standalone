@@ -347,6 +347,41 @@ fn a_proportioned_box_keeps_its_shape_where_height_runs_out() {
 }
 
 #[test]
+fn proportioned_boxes_keep_their_width_in_a_scroller() {
+    let mut tree = LayoutTree::new();
+    let root = tree.container(
+        Layout::column()
+            .scrolling(Axis::Vertical)
+            .size(Length::FILL, Length::FILL),
+    );
+    let pile = tree.container(Layout::column().width(Length::FILL));
+    let shaped = [(); 3].map(|()| {
+        let shape = Layout {
+            align_self: Some(Align::Center),
+            ..Layout::row()
+        }
+        .width(Length::FILL)
+        .aspect_ratio(16.0 / 9.0);
+        let shaped = tree.container(shape);
+        let content = tree.container(Layout::row().size(Length::FILL, Length::FILL));
+        tree.set_children(shaped, &[content]);
+        shaped
+    });
+    tree.set_children(pile, &shaped);
+    tree.set_children(root, &[pile]);
+    tree.solve(root, Size::new(330.0, 200.0));
+
+    for shaped in shaped {
+        let size = tree.rect(shaped).size;
+        assert!(size.width >= 320.0, "{size:?}");
+        assert!(
+            (size.width / size.height - 16.0 / 9.0).abs() < 0.02,
+            "{size:?}"
+        );
+    }
+}
+
+#[test]
 fn incremental_layout_matches_a_fresh_solve() {
     Property::new().check(relayout, |relayout| {
         let mut tree = LayoutTree::new();

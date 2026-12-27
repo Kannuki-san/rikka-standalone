@@ -3,7 +3,7 @@ use rikka_types::Rect;
 
 use crate::order::Pane;
 
-const SMALLEST: f64 = 0.25;
+const SMALLEST: f64 = 0.2;
 
 #[derive(Debug)]
 pub(super) struct Fit {

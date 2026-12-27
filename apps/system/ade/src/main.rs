@@ -1,3 +1,4 @@
+mod caption_button;
 mod frame;
 mod hint;
 mod labels;

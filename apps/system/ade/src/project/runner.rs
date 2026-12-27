@@ -22,7 +22,7 @@ use crate::project::browsing::Browsing;
 use crate::project::handle::ProjectHandle;
 use crate::project::machine::Machine;
 use crate::project::machine_input::MachineInput;
-use crate::project::screens::Exhibit;
+use crate::project::screens::{Exhibit, Lineup};
 use crate::project::state::Project;
 
 pub(crate) struct Runner {
@@ -33,6 +33,7 @@ pub(crate) struct Runner {
     machine: Tracked<Machine>,
     apps: Tracked<Vec<OpenedApp>>,
     browsing: Tracked<Browsing>,
+    exhibits: Tracked<Vec<Exhibit>>,
     asks: Tracked<QuestionQueue>,
     running: Tracked<bool>,
     busy: Tracked<bool>,
@@ -79,6 +80,7 @@ impl Runner {
             machine: Tracked::default(),
             apps: Tracked::default(),
             browsing: Tracked::default(),
+            exhibits: Tracked::default(),
             asks: Tracked::default(),
             running: Tracked::new(false),
             busy: Tracked::new(false),
@@ -139,8 +141,36 @@ impl Runner {
         &self.machine
     }
 
-    pub(crate) fn apps(&self) -> &[OpenedApp] {
-        &self.apps
+    pub(crate) fn app(&self, id: u64) -> Option<&OpenedApp> {
+        self.apps.iter().find(|app| app.id == id)
+    }
+
+    pub(crate) fn exhibits(&self) -> &[Exhibit] {
+        &self.exhibits
+    }
+
+    pub(crate) fn line_up(&mut self) -> Option<Lineup> {
+        let present: Vec<Exhibit> = self
+            .apps
+            .iter()
+            .map(|app| Exhibit::App(app.id))
+            .chain(self.browsing.is_shown().then_some(Exhibit::Browser))
+            .chain(self.machine.is_shown().then_some(Exhibit::Computer))
+            .collect();
+        let mut exhibits = self.exhibits.to_vec();
+        exhibits.retain(|exhibit| present.contains(exhibit));
+        let kept = exhibits.len();
+        for exhibit in present {
+            if !exhibits.contains(&exhibit) {
+                exhibits.push(exhibit);
+            }
+        }
+        if *self.exhibits == exhibits {
+            return None;
+        }
+        let newest = exhibits[kept..].last().copied();
+        *self.exhibits = exhibits.clone();
+        Some(Lineup { exhibits, newest })
     }
 
     pub(crate) fn browser(&self) -> Option<&Browser> {
@@ -151,14 +181,11 @@ impl Runner {
         &self.browsing
     }
 
-    pub(crate) fn browsed(&mut self) -> bool {
+    pub(crate) fn browsed(&mut self) {
         match self.browser().map(Browser::tabs) {
-            Some(tabs) if self.browsing.shows(&tabs) => {
-                skip_view();
-                false
-            }
+            Some(tabs) if self.browsing.shows(&tabs) => skip_view(),
             Some(tabs) => self.browsing.follow(tabs),
-            None => false,
+            None => {}
         }
     }
 
@@ -168,15 +195,10 @@ impl Runner {
         }
     }
 
-    pub(crate) fn staged(&mut self) -> Option<Exhibit> {
-        let opened = self.stage()?.apps().opened();
-        let arrived = opened
-            .iter()
-            .filter(|app| !self.apps.iter().any(|known| known.id == app.id))
-            .map(|app| Exhibit::App(app.id))
-            .next_back();
-        *self.apps = opened;
-        arrived
+    pub(crate) fn staged(&mut self) {
+        if let Some(opened) = self.stage().map(|stage| stage.apps().opened()) {
+            *self.apps = opened;
+        }
     }
 
     pub(crate) fn close_app(&self, id: u64) {
@@ -541,10 +563,8 @@ impl Runner {
         self.stage().map(Stage::computer)
     }
 
-    pub(crate) fn machine_stands(&mut self, standing: ade_computer::Status) -> bool {
-        let was_shown = self.machine.is_shown();
+    pub(crate) fn machine_stands(&mut self, standing: ade_computer::Status) {
         self.machine.stands(standing);
-        !was_shown && self.machine.is_shown()
     }
 
     fn drove(&mut self) {

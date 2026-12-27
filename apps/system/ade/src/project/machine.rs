@@ -4,7 +4,7 @@ use rikka_widgets::column;
 
 use crate::notice::notice;
 use crate::project::live::{Canvas, Live};
-use crate::project::screens::Room;
+use crate::project::screens::frame;
 
 const EDGE: f32 = 8.0;
 
@@ -47,7 +47,7 @@ impl Machine {
     }
 }
 
-pub(super) fn view(machine: &Machine, room: Room) -> Element {
+pub(super) fn view(machine: &Machine) -> Element {
     let Some(display) = machine.standing.display() else {
         return Element::empty();
     };
@@ -55,7 +55,7 @@ pub(super) fn view(machine: &Machine, room: Room) -> Element {
         true => screen(machine, display),
         false => waiting(),
     };
-    room.column(column! {
+    column! {
         collapsible(machine.lost.then(|| {
                 container(notice(
                     MaterialSymbol::VISIBILITY_OFF,
@@ -65,8 +65,9 @@ pub(super) fn view(machine: &Machine, room: Room) -> Element {
                 .padding(Inset::xy(EDGE, 0.0))
                 .fill_width()
             })).shrink(0.0).fill_width();
-        room.frame(screen).any().keyed(SCREEN);
-    })
+        frame(screen).any().keyed(SCREEN);
+    }
+    .fill_width()
     .any()
 }
 

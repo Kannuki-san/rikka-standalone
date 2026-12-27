@@ -39,11 +39,7 @@ pub(crate) fn view<C: Chat>(offering: &Offering) -> Element {
     .fill_width()
     .transition(fade() + offset(0.0, RISE));
 
-    container(arriving)
-        .shrink(0.0)
-        .fill_width()
-        .build()
-        .keyed(OFFERS)
+    container(arriving).fill_width().build().keyed(OFFERS)
 }
 
 fn seat<C: Chat>(at: usize, offer: &Offer, selected: bool) -> Container {

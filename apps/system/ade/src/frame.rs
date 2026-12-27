@@ -7,6 +7,7 @@ use rikka_dialog::{Chooser, ChooserResponse};
 use rikka_types::{Key, Modifiers};
 use rikka_widgets::row;
 
+use crate::caption_button::caption_button;
 use crate::labels;
 use crate::project;
 use crate::roster::Roster;
@@ -387,6 +388,7 @@ fn bar(workbench: &Workbench, frame: FrameId) -> Option<CaptionBar> {
                 .trailing(
                     row! {
                         project::tool_details_toggle(workbench);
+                        scope_keyed(id, Projects::project_of, project::screens_toggle());
                         settings_button(frame);
                     }
                     .gap(Space::TIGHT)
@@ -408,14 +410,11 @@ fn bar(workbench: &Workbench, frame: FrameId) -> Option<CaptionBar> {
 }
 
 fn settings_button(frame: FrameId) -> impl View {
-    button(icon(MaterialSymbol::SETTINGS).extent(Length::px(17.0)))
-        .icon_only()
-        .ghost()
-        .small()
-        .on_press(move |workbench: &mut Workbench| {
-            workbench.open_settings(frame, Section::default());
-        })
-        .tooltip(tr!("ade.settings.title"))
+    caption_button(
+        MaterialSymbol::SETTINGS,
+        tr!("ade.settings.title"),
+        move |workbench: &mut Workbench| workbench.open_settings(frame, Section::default()),
+    )
 }
 
 pub(crate) fn sign_in(frame: FrameId) -> impl Fn(&mut Workbench) + 'static {

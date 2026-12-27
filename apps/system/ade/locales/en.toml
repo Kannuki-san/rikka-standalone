@@ -39,10 +39,10 @@ decline = "Cancel"
 outside = "Open in your default browser"
 
 [ade.screens]
-fold = "Fold the screen"
-unfold = "Show the screen"
+show = "Show the screens"
+hide = "Hide the screens"
 widen = "Enlarge"
-narrow = "Show above the message box"
+narrow = "Show beside the conversation"
 close = "Close {app}"
 opening = "Opening {app}…"
 outside = "Open in a window of its own"

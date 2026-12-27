@@ -7,4 +7,5 @@ pub(crate) struct Places {
     pub(in crate::project) changes: Place,
     pub(in crate::project) history: Place,
     pub(in crate::project) diff: Place,
+    pub(in crate::project) screens: Place,
 }

@@ -26,7 +26,7 @@ use crate::runtime::EngineWindow;
 use crate::scrolling::Stroke;
 use crate::session::Session;
 
-const SMALLEST_REDUCTION: f32 = 0.25;
+const SMALLEST_REDUCTION: f32 = 0.2;
 
 type PassThrough = Arc<dyn Fn(&Event) -> bool + Send + Sync>;
 type Observer = Arc<dyn Fn(&Event) + Send + Sync>;

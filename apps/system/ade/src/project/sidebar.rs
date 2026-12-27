@@ -2,6 +2,7 @@ use ade_thread::{Summary, Unseen};
 use rikka_app::prelude::*;
 use rikka_widgets::{column, row};
 
+use crate::caption_button::caption_button;
 use crate::frame;
 use crate::project::act::{given, with_setup};
 use crate::project::state::Project;
@@ -11,7 +12,6 @@ use crate::workbench::{FrameId, Workbench};
 
 const WIDTH: f32 = 268.0;
 const GLYPH: f32 = 18.0;
-const TOGGLE: f32 = 17.0;
 const SIDEBAR: &str = "ade-sidebar";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
@@ -59,12 +59,9 @@ pub(crate) fn toggle(workbench: &Workbench) -> impl View {
         true => (MaterialSymbol::LEFT_PANEL_CLOSE, tr!("ade.sidebar.hide")),
         false => (MaterialSymbol::LEFT_PANEL_OPEN, tr!("ade.sidebar.show")),
     };
-    button(icon(symbol).extent(Length::px(TOGGLE)))
-        .icon_only()
-        .ghost()
-        .small()
-        .on_press(|workbench: &mut Workbench| workbench.toggle_sidebar())
-        .tooltip(label)
+    caption_button(symbol, label, |workbench: &mut Workbench| {
+        workbench.toggle_sidebar();
+    })
 }
 
 fn view(project: &Project, frame: &FrameId) -> impl View {

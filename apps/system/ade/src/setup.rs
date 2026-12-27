@@ -12,6 +12,7 @@ use rikka_ime::Keymap;
 use rikka_llm_accounts::Llm;
 use rikka_settings::seam::Preferences;
 use rikka_settings::session::ime;
+use rikka_widgets::Ratio;
 
 use crate::project::CANVAS;
 
@@ -21,6 +22,7 @@ const BROWSER_PROFILE: &str = "rikka-ade/browser";
 pub(crate) struct Setup {
     pub(crate) llm: Llm,
     pub(crate) config: Config,
+    pub(crate) work_share: Ratio,
     pub(crate) apps: Apps,
     pub(crate) engine: Engine,
     pub(crate) installed: Installed,
@@ -31,9 +33,11 @@ pub(crate) struct Setup {
 impl Setup {
     pub(crate) fn load() -> Setup {
         let apps = Apps::watch();
+        let config = Config::load();
         Setup {
             llm: Llm::load(),
-            config: Config::load(),
+            work_share: Ratio::new(config.work_share()),
+            config,
             engine: engine(),
             installed: Installed::discover(apps.clone()),
             embedding: Embedding::new(embed),
