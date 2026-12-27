@@ -48,6 +48,21 @@ impl DesktopFile {
         self.list("MimeType", mime_types)
     }
 
+    /// Offers to open addresses of these schemes, one of which follows the command.
+    pub fn opens_addresses(mut self, schemes: &[impl AsRef<str>]) -> DesktopFile {
+        self.exec.push_str(" %u");
+        let types: Vec<String> = schemes
+            .iter()
+            .map(|scheme| format!("x-scheme-handler/{}", scheme.as_ref()))
+            .collect();
+        self.list("MimeType", &types)
+    }
+
+    /// Keeps it out of launchers, which list programs to start.
+    pub fn unlisted(self) -> DesktopFile {
+        self.raw("NoDisplay", true.to_string())
+    }
+
     pub fn startup_notify(self, notify: bool) -> DesktopFile {
         self.raw("StartupNotify", notify.to_string())
     }

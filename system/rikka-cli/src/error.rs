@@ -49,6 +49,9 @@ pub(crate) enum Error {
     #[error(transparent)]
     WindowsHome(#[from] rikka_nt_home::Error),
 
+    #[error(transparent)]
+    Open(#[from] rikka_open::Error),
+
     #[error("cannot install Windows: {0}")]
     Provision(rikka_nt_provision::Failure),
 

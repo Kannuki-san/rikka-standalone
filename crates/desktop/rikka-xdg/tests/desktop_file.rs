@@ -41,6 +41,18 @@ fn written_entry_round_trips_through_the_parser() {
 }
 
 #[test]
+fn addresses_follow_the_command() {
+    let file = DesktopFile::new("Links", &["app", "--link"])
+        .unlisted()
+        .opens_addresses(&["game", "shop"]);
+    let entry = reparsed(&file);
+    assert_eq!(entry.exec, "app --link %u");
+    assert!(entry.handles("x-scheme-handler/game"));
+    assert!(entry.handles("x-scheme-handler/shop"));
+    assert!(entry.no_display);
+}
+
+#[test]
 fn later_field_replaces_earlier_one() {
     let file = DesktopFile::new("App", &["app"])
         .icon("first")

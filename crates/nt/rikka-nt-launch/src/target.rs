@@ -105,6 +105,13 @@ impl Target {
         }
     }
 
+    fn of_link(installation: &Installation, drive: &Drive, address: &str) -> Result<Self> {
+        let opener = installation.registry()?.opener(address);
+        let (program, arguments) = opener.ok_or_else(|| Error::NoOpener(scheme_of(address)))?;
+        let path = drive.host_path(&program).filter(|path| path.is_file());
+        Self::of_file(drive, &path.ok_or(Error::Missing(program))?, arguments)
+    }
+
     pub(crate) fn find(installation: &Installation, invocation: &Invocation) -> Result<Programs> {
         let drive = installation.drive();
         let targets = match invocation {
@@ -130,6 +137,7 @@ impl Target {
                 vec![Self::of_file(&drive, path, arguments.clone())?]
             }
             Invocation::Command(command) => vec![Self::of_command(&drive, command)?],
+            Invocation::Link(address) => vec![Self::of_link(installation, &drive, address)?],
             Invocation::Tool(tool) => vec![Self {
                 program: tool.program().to_owned(),
                 arguments: Vec::new(),
@@ -163,6 +171,11 @@ impl Target {
             _fetched: None,
         })
     }
+}
+
+pub(crate) fn scheme_of(address: &str) -> String {
+    let (scheme, _) = address.split_once(':').unwrap_or_default();
+    scheme.to_owned()
 }
 
 fn shown_file(drive: &Drive, argument: &str) -> String {

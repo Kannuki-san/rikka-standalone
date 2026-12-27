@@ -1,7 +1,7 @@
 use rikka_nt_abi::{Handle, NtStatus};
 use rikka_nt_kernel::subsystem::{ObjectRef, User};
 
-use super::resources::visual;
+use super::resources::{kind, visual};
 
 #[derive(Clone, Debug)]
 pub(super) enum Value {
@@ -150,13 +150,13 @@ fn read_one(code: u32, resource: u32, reader: &mut Reader<'_>) -> Result<Command
     };
     Ok(match code {
         code::CREATE => {
-            let kind = reader.half()?;
+            let kind = kind::numbered(reader.half()?);
             reader.half()?;
             Command::Create { resource, kind }
         }
         code::OPEN => {
             let handle = reader.word()?;
-            let kind = reader.half()?;
+            let kind = kind::numbered(reader.half()?);
             reader.half()?;
             Command::Open {
                 resource,

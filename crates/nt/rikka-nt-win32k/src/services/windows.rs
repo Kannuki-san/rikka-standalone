@@ -838,7 +838,7 @@ pub(super) fn thread_state(state: u32) -> u64 {
     const CURSOR: u32 = 6;
     const EXTRA: u32 = 7;
     const SENT_BY: u32 = 8;
-    const MESSAGE_TIME: u32 = 12;
+    const MESSAGE_TIME: u32 = 9;
     const IS_GUI: u32 = 14;
     const SENDER: u32 = 16;
     let Some(session) = session() else {
@@ -852,7 +852,10 @@ pub(super) fn thread_state(state: u32) -> u64 {
         DEFAULT_IME => session.writers.default_window(current_thread_id()).into(),
         DEFAULT_CONTEXT => session.writers.default_context(current_thread_id()).into(),
         INPUT_STATE => u64::from(super::messages::has_input(session)),
-        MESSAGE_TIME => u64::from(crate::messages::milliseconds()),
+        MESSAGE_TIME => crate::threads::current(session).map_or(0, |thread| {
+            let time = thread.last_time.load(std::sync::atomic::Ordering::Relaxed);
+            i64::from(time as i32) as u64
+        }),
         IS_GUI => 1,
         EXTRA => crate::threads::current(session).map_or(0, |thread| {
             thread.extra.load(std::sync::atomic::Ordering::Relaxed)

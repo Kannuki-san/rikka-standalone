@@ -1,4 +1,5 @@
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 
 use rikka_nt_abi::Plain;
 use rikka_nt_kernel::subsystem::{
@@ -9,7 +10,7 @@ use rikka_nt_shared::Mutex;
 use super::block::Block;
 use super::parcel::{Call, Parcel, text_len};
 use super::shape::callback;
-use super::{Message, WM_GETTEXT, WM_GETTEXTLENGTH};
+use super::{Message, WM_GETTEXT, WM_GETTEXTLENGTH, milliseconds};
 use crate::hooks;
 use crate::layout::client_info;
 use crate::session::Session;
@@ -20,6 +21,7 @@ pub(super) struct Sent {
     window: u32,
     parcel: Parcel,
     from: u32,
+    time: u32,
     then: Then,
 }
 
@@ -131,6 +133,9 @@ impl Sent {
                 (0, Some(sender))
             }
         };
+        let time_before = receiver.as_ref().map_or(0, |receiver| {
+            receiver.last_time.swap(self.time, Ordering::Relaxed)
+        });
         if let Some(receiver) = &receiver {
             receiver.incoming.lock().push(Incoming {
                 from: self.from,
@@ -143,6 +148,7 @@ impl Sent {
         let incoming = receiver.and_then(|receiver| {
             let mut all = receiver.incoming.lock();
             let last = all.pop();
+            receiver.last_time.store(time_before, Ordering::Relaxed);
             receiver.queue.record.set_at_sent(!all.is_empty());
             last
         });
@@ -344,6 +350,7 @@ fn send_until(
         window: handle,
         parcel: parcel.clone(),
         from: current,
+        time: milliseconds(),
         then,
     });
     loop {
@@ -440,6 +447,7 @@ fn post_sent(
         window,
         parcel,
         from: current_thread_id(),
+        time: milliseconds(),
         then,
     });
     Some(1)

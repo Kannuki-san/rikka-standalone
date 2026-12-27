@@ -2,6 +2,7 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::PathBuf;
 
+use rikka_nt_hive::{Change, Tree, journal};
 use rikka_nt_home::{Bases, Installation, Manifest};
 use rikka_nt_launch::{Folders, Launcher};
 use tempfile::TempDir;
@@ -48,7 +49,13 @@ impl Place {
             .staging(&base)
             .join(Bases::DRIVE)
             .join("Windows/System32");
-        fs::create_dir_all(&system).expect("folders");
+        let config = system.join("config");
+        fs::create_dir_all(&config).expect("folders");
+        let software = Tree {
+            name: "ROOT".to_owned(),
+            ..Tree::default()
+        };
+        fs::write(config.join("SOFTWARE"), software.to_bytes()).expect("a hive");
         bases.adopt(&base, &manifest).expect("a base");
         Self { folder, launcher }
     }
@@ -58,6 +65,13 @@ impl Place {
         home.begin().expect("drive C: is made");
         let changed = home.update(|config| config.settings.performance_mode = false);
         changed.expect("it changes")
+    }
+
+    pub(crate) fn settle(&self, changes: &[Change]) {
+        const HEADER: &[u8] = b"RKREG\x01\0\0\x10\0\0\0\0\0\0\0";
+        let file = self.launcher.home().drive_folder().join(journal::NAME);
+        fs::write(&file, HEADER).expect("a journal");
+        journal::append(&file, changes).expect("changes");
     }
 
     pub(crate) fn path(&self, name: &str) -> PathBuf {

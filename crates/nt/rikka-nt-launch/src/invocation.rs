@@ -72,6 +72,9 @@ pub enum Invocation {
     },
     /// A command as Windows has them, such as that of an uninstaller.
     Command(String),
+    /// An address a program said it opens, such as the one a browser returns to
+    /// after signing in.
+    Link(String),
     Tool(Tool),
     /// Installs what programs count on but do not bring along.
     Component(&'static Component),
@@ -84,6 +87,7 @@ pub enum Invocation {
 const PROGRAM: &str = "--program";
 const FILE: &str = "--file";
 const COMMAND: &str = "--command";
+pub(crate) const LINK: &str = "--link";
 const TOOL: &str = "--tool";
 const COMPONENT: &str = "--component";
 const STARTUP: &str = "--startup";
@@ -109,6 +113,7 @@ impl Invocation {
                 words
             }
             Self::Command(command) => words(COMMAND, &[command]),
+            Self::Link(address) => words(LINK, &[address]),
             Self::Tool(tool) => words(TOOL, &[tool.name()]),
             Self::Component(component) => words(COMPONENT, &[component.id]),
             Self::Startup => words(STARTUP, &[]),
@@ -130,6 +135,7 @@ impl Invocation {
             }
             FILE => Self::parse(rest).filter(|file| matches!(file, Self::File { .. }))?,
             COMMAND => Self::Command(rest.first()?.clone()),
+            LINK => Self::Link(rest.first()?.clone()),
             TOOL => Self::Tool(Tool::named(rest.first()?)?),
             COMPONENT => Self::Component(Component::named(rest.first()?)?),
             STARTUP => Self::Startup,

@@ -11,6 +11,8 @@ use super::picture::Kept;
 use super::tracker::{self, Stand};
 
 pub(super) mod kind {
+    use rikka_nt_kernel::subsystem::windows_build;
+
     macro_rules! kinds {
         ($($name:ident = $number:literal,)*) => {
             $(pub(in crate::composition) const $name: u32 = $number;)*
@@ -68,6 +70,20 @@ pub(super) mod kind {
         VISUAL_SURFACE = 186,
         HOST_BACKDROP_BRUSH = 187,
         WINDOW_VISUAL = 188,
+    }
+
+    pub(in crate::composition) fn numbered(number: u32) -> u32 {
+        const FIRST_RENUMBERED: u16 = 26300;
+        const GONE: u32 = 0;
+        if windows_build() >= FIRST_RENUMBERED {
+            return number;
+        }
+        match number {
+            44 | 171 => GONE,
+            45..=161 => number - 1,
+            172.. => number - 2,
+            _ => number,
+        }
     }
 
     pub(in crate::composition) fn is_animation(kind: u32) -> bool {

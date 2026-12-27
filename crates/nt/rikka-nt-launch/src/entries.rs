@@ -8,11 +8,12 @@ use rikka_nt_home::{Association, Installation, Program};
 use rikka_xdg::DesktopFile;
 
 use crate::error::{At, Result};
-use crate::invocation::Invocation;
+use crate::invocation::{Invocation, LINK};
 
 const PREFIX: &str = "rikka-windows-";
+const LINKS: &str = "rikka-windows.links.desktop";
 const STARTUP: &str = "rikka-windows.desktop";
-const STARTUP_NAME: &str = "Windows";
+const WINDOWS_NAME: &str = "Windows";
 const COMMAND: [&str; 3] = ["rikka", "windows", "run"];
 const CATEGORY: &str = "Utility";
 const TOO_COMMON: [&str; 3] = [
@@ -102,7 +103,26 @@ impl Entries {
         file
     }
 
-    pub(crate) fn follow(&self, installation: &Installation, all: &[Association]) -> Result<()> {
+    fn follow_links(&self, schemes: &[String]) -> Result<()> {
+        let path = self.applications.join(LINKS);
+        if schemes.is_empty() {
+            return remove(&path);
+        }
+        let words: Vec<&str> = COMMAND.into_iter().chain([LINK]).collect();
+        let file = DesktopFile::new(WINDOWS_NAME, &words)
+            .unlisted()
+            .startup_notify(false)
+            .opens_addresses(schemes);
+        write(&path, &file.to_string())
+    }
+
+    pub(crate) fn follow(
+        &self,
+        installation: &Installation,
+        all: &[Association],
+        schemes: &[String],
+    ) -> Result<()> {
+        self.follow_links(schemes)?;
         let config = &installation.config;
         let shown = config
             .programs
@@ -127,7 +147,7 @@ impl Entries {
             return remove(&path);
         }
         let words = command(&Invocation::Startup);
-        let file = DesktopFile::new(STARTUP_NAME, &words).startup_notify(false);
+        let file = DesktopFile::new(WINDOWS_NAME, &words).startup_notify(false);
         write(&path, &file.to_string())
     }
 }

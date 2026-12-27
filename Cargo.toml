@@ -405,6 +405,7 @@ rikka-nt-shader-cache = { path = "crates/nt/rikka-nt-shader-cache" }
 rikka-nt-setup = { path = "crates/nt/rikka-nt-setup" }
 rikka-nt-layers = { path = "crates/nt/rikka-nt-layers" }
 rikka-nt-launch = { path = "crates/nt/rikka-nt-launch" }
+rikka-nt-links = { path = "crates/nt/rikka-nt-links" }
 rikka-nt-program = { path = "crates/nt/rikka-nt-program" }
 rikka-nt-shortcut = { path = "crates/nt/rikka-nt-shortcut" }
 rikka-nt-shared = { path = "crates/nt/rikka-nt-shared" }

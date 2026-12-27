@@ -36,6 +36,7 @@ pub(super) fn run(command: WindowsCommand, printer: Printer) -> Result<()> {
             }
             result
         }
+        WindowsCommand::Open { address } => open(&launcher, &address),
         WindowsCommand::Exec { program } => {
             let error = Command::new(rikka_open::companion(RUNTIME))
                 .args(program)
@@ -72,6 +73,13 @@ pub(super) fn run(command: WindowsCommand, printer: Printer) -> Result<()> {
             Ok(())
         }
     }
+}
+
+fn open(launcher: &Launcher, address: &str) -> Result<()> {
+    if let Err(error) = launcher.refresh() {
+        eprintln!("the desktop does not know which addresses programs open: {error}");
+    }
+    Ok(rikka_open::open_link(address)?)
 }
 
 fn say(text: &str) -> Result<()> {

@@ -291,7 +291,6 @@ impl Cursors {
         }
         let mut state = self.0.lock();
         if let Some(cursor) = state.all.get_mut(&handle) {
-            cursor.process = 0;
             cursor.is_icon = matches!(picture, standard::Picture::Icon(..));
         }
         *state.standard.entry(picture).or_insert(handle)
@@ -384,7 +383,8 @@ impl Cursors {
             .map(|picture| {
                 let handle = self.create(session, false);
                 if let Some(cursor) = self.0.lock().all.get_mut(&handle) {
-                    (cursor.mask, cursor.color) = bitmaps_of(picture);
+                    cursor.process = 0;
+                    (cursor.mask, cursor.color) = shared_bitmaps_of(session, picture);
                     cursor.hotspot = picture.hotspot;
                     cursor.width = picture.width;
                     cursor.height = picture.height;
@@ -499,7 +499,7 @@ impl Cursors {
     }
 }
 
-fn bitmaps_of(picture: &Picture) -> (u32, u32) {
+fn shared_bitmaps_of(session: &Session, picture: &Picture) -> (u32, u32) {
     let (width, height) = (picture.width, picture.height);
     let bitmap = |format: Format, pixels: &mut dyn Iterator<Item = u32>| {
         let mut surface = Surface::new(width, height, format, false);
@@ -507,7 +507,7 @@ fn bitmaps_of(picture: &Picture) -> (u32, u32) {
         for ((x, y), pixel) in positions.zip(pixels) {
             surface.write(x, y, pixel);
         }
-        insert_surface(surface, false)
+        session.gdi.set_stock(insert_surface(surface, false), true)
     };
     let mask = picture.mask.iter();
     (

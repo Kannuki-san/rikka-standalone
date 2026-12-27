@@ -16,7 +16,7 @@ use crate::logs;
 use crate::processes::{self, WindowsProcess};
 use crate::runs::{Purpose, RunRecord, Runs};
 use crate::supervise::{Plan, install, supervise};
-use crate::target::{Programs, Target};
+use crate::target::{Programs, Target, scheme_of};
 
 const WINDOWS: &str = "windows";
 const COMMAND: &str = "rikka";
@@ -100,6 +100,7 @@ fn title_of(installation: &Installation, invocation: &Invocation) -> String {
             let (program, _) = rikka_nt_home::split_command(command);
             of_file(Path::new(&program.replace('\\', "/")))
         }
+        Invocation::Link(address) => scheme_of(address),
         Invocation::Tool(tool) => tool.name().to_owned(),
         Invocation::Component(component) => component.name.to_owned(),
         Invocation::Startup | Invocation::Prepare => "Windows".to_owned(),
@@ -289,6 +290,7 @@ impl Launcher {
             log: &log,
             is_fast: settings.performance_mode && matches!(purpose, Purpose::Program(_)),
             is_detailed: settings.detailed_log,
+            has_secret_arguments: matches!(invocation, Invocation::Link(_)),
         };
         let supervised = match invocation {
             Invocation::Component(component) => install(&plan, component.restart_code),
@@ -340,14 +342,15 @@ impl Launcher {
                 tracing::debug!(program = program.name, %error, "failed to keep icon");
             }
         }
-        let associations = match installation.registry() {
-            Ok(registry) => registry.associations(),
+        let (associations, schemes) = match installation.registry() {
+            Ok(registry) => (registry.associations(), registry.schemes()),
             Err(error) => {
                 tracing::warn!(%error, "failed to read associations");
-                Vec::new()
+                Default::default()
             }
         };
-        self.entries.follow(&installation, &associations)?;
+        self.entries
+            .follow(&installation, &associations, &schemes)?;
         Ok(installation)
     }
 

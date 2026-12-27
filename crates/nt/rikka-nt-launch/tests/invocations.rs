@@ -14,6 +14,7 @@ fn arguments_stand_for_what_to_run() {
             arguments: words(&["/quiet"]),
         },
         Invocation::Command("\"C:\\a b\\x.exe\" /u".to_owned()),
+        Invocation::Link("game://sign-in/a b".to_owned()),
         Invocation::Tool(Tool::RegistryEditor),
         Invocation::Component(Component::named("directx").unwrap()),
         Invocation::Startup,

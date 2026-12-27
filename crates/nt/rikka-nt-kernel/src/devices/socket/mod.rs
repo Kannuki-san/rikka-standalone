@@ -403,6 +403,7 @@ enum Phase {
 #[derive(Debug, Default)]
 struct State {
     phase: Phase,
+    refusal: Option<NtStatus>,
     selection: Selection,
     polls: Vec<Weak<Poll>>,
     does_not_wait: bool,
@@ -726,7 +727,10 @@ impl Socket {
     ) -> Result<Progress, NtStatus> {
         match self.start_connecting(address) {
             Ok(()) | Err(WOULD_BLOCK) => {}
-            Err(status) => return Err(status),
+            Err(status) => {
+                self.note_refused(status);
+                return Err(status);
+            }
         }
         let done = self.perform(Work::Connect { data }, request, true);
         self.select_if_wanted();
@@ -742,6 +746,7 @@ impl Socket {
         let connected = unsafe { libc::connect(file, address.pointer(), address.len()) };
         let error = std::io::Error::last_os_error().raw_os_error();
         let mut state = self.state.lock();
+        state.refusal = None;
         if connected == 0 {
             state.phase = Phase::Connected;
             self.limit_connecting(None);
@@ -753,6 +758,20 @@ impl Socket {
                 Err(WOULD_BLOCK)
             }
             error => Err(status_of(error.unwrap_or_default())),
+        }
+    }
+
+    fn note_refused(&self, status: NtStatus) {
+        let polls = {
+            let mut state = self.state.lock();
+            if !matches!(state.phase, Phase::Open | Phase::Failed(_)) {
+                return;
+            }
+            state.refusal = Some(status);
+            state.waiting_polls()
+        };
+        for poll in polls {
+            poll.check();
         }
     }
 
@@ -886,6 +905,15 @@ impl Socket {
     }
 
     fn ready(&self, wanted: u32) -> (u32, NtStatus) {
+        let (events, status) = self.ready_by_phase(wanted);
+        let refusal = self.state.lock().refusal;
+        match refusal.filter(|_| wanted & event::CONNECT_FAIL != 0) {
+            Some(refusal) => (events | event::CONNECT_FAIL, refusal),
+            None => (events, status),
+        }
+    }
+
+    fn ready_by_phase(&self, wanted: u32) -> (u32, NtStatus) {
         let Ok(file) = self.raw() else {
             return (event::LOCAL_CLOSE, NtStatus::SUCCESS);
         };

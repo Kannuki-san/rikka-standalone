@@ -102,6 +102,41 @@ fn only_what_programs_added_starts_at_logon() {
 }
 
 #[test]
+fn programs_tell_which_addresses_they_open() {
+    const CLASSES: &str = "\\REGISTRY\\MACHINE\\SOFTWARE\\Classes";
+    let place = Place::new();
+    let installation = place.installation();
+    let of_class = |class: &str, command: &str| {
+        let key = format!("{CLASSES}\\{class}");
+        let command_key = format!("{key}\\shell\\open\\command");
+        [
+            set(&key, "URL Protocol", ""),
+            set(&command_key, "", command),
+        ]
+    };
+    let mut changes = Vec::new();
+    changes.extend(of_class(
+        "Game",
+        "\"C:\\My Game\\game.exe\" --quiet --open=\"%1\"",
+    ));
+    changes.extend(of_class("https", "browser.exe %1"));
+    changes.extend(of_class("bad;name", "bad.exe %1"));
+    changes.push(set(&format!("{CLASSES}\\idle"), "URL Protocol", ""));
+    place.settle(&installation, &changes);
+    let registry = installation.registry().expect("the registry");
+    assert_eq!(registry.schemes(), ["game"]);
+    let address = "game://sign-in/\" --other \"";
+    let opener = registry.opener(address).expect("a program");
+    assert_eq!(opener.0, "C:\\My Game\\game.exe");
+    assert_eq!(
+        opener.1,
+        ["--quiet".to_owned(), format!("--open={address}")]
+    );
+    assert_eq!(registry.opener("idle://x"), None);
+    assert_eq!(registry.opener("no address"), None);
+}
+
+#[test]
 fn programs_tell_which_files_they_open() {
     const CLASSES: &str = "\\REGISTRY\\MACHINE\\SOFTWARE\\Classes";
     let place = Place::new();

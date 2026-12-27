@@ -25,9 +25,15 @@ pub enum WindowsCommand {
             trailing_var_arg = true,
             allow_hyphen_values = true,
             value_name = "PROGRAM",
-            help = "File, or --program <id>, --tool <name>, --component <name>, --command <line>, --startup, --prepare"
+            help = "File, or --program <id>, --tool <name>, --component <name>, --command <line>, --link <address>, --startup, --prepare"
         )]
         invocation: Vec<String>,
+    },
+
+    #[command(about = "Open a web or mail address of a Windows program in the desktop")]
+    Open {
+        #[arg(help = "Address that starts with http, https or mailto")]
+        address: String,
     },
 
     #[command(about = "Run a program in this terminal")]

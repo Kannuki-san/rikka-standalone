@@ -287,6 +287,7 @@ impl Gdi {
         for index in 0..DEFAULT_FONTS {
             gdi.table.put(DEFAULT_FONTS_AT + index * 8, font);
         }
+        gdi.note_screen_change();
         Ok(gdi)
     }
 

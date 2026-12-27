@@ -1,5 +1,6 @@
 use std::fs;
 
+use rikka_nt_hive::Change;
 use rikka_nt_launch::{Error, Invocation};
 
 use crate::support::Place;
@@ -90,6 +91,59 @@ fn the_desktop_shows_what_is_listed() {
     place.launcher.refresh().expect("it shows");
     assert!(place.names_in("applications").is_empty());
     assert!(place.names_in("autostart").is_empty());
+}
+
+#[test]
+fn addresses_reach_the_program_that_opens_them() {
+    const CLASS: &str = "\\REGISTRY\\MACHINE\\SOFTWARE\\Classes\\game";
+    let place = Place::new();
+    let drive = place.installation().drive_folder();
+    let set = |path: &str, name: &str, value: &str| Change::SetValue {
+        path: path.to_owned(),
+        name: name.to_owned(),
+        kind: 1,
+        data: value
+            .encode_utf16()
+            .chain([0])
+            .flat_map(u16::to_le_bytes)
+            .collect(),
+    };
+    let command = "\"C:\\Game.exe\" --open=\"%1\"";
+    place.settle(&[
+        set(CLASS, "URL Protocol", ""),
+        set(&format!("{CLASS}\\shell\\open\\command"), "", command),
+    ]);
+    fs::write(drive.join("Game.exe"), "MZ").expect("a program");
+
+    place.launcher.refresh().expect("it shows");
+    let lines = place.lines("applications/rikka-windows.links.desktop");
+    for line in [
+        "Exec=rikka windows run --link %u",
+        "MimeType=x-scheme-handler/game;",
+        "NoDisplay=true",
+    ] {
+        assert!(lines.iter().any(|known| known == line), "{lines:?}");
+    }
+
+    let address = "game://sign-in/secret";
+    let opened = place.launcher.run(&Invocation::Link(address.to_owned()));
+    opened.expect("it runs");
+    let expected = [
+        FIRST[0],
+        FIRST[1],
+        "C:\\Game.exe",
+        &format!("--open={address}"),
+    ];
+    assert_eq!(place.lines("arguments"), expected);
+    let logs = place.launcher.home().read().expect("it is there").logs();
+    for log in fs::read_dir(logs).expect("logs").flatten() {
+        let text = fs::read_to_string(log.path()).expect("a log");
+        assert!(!text.contains("secret"), "{text}");
+    }
+    let unknown = place
+        .launcher
+        .run(&Invocation::Link("other://x".to_owned()));
+    assert!(matches!(unknown, Err(Error::NoOpener(scheme)) if scheme == "other"));
 }
 
 #[test]

@@ -21,6 +21,15 @@ pub(crate) struct Plan<'a> {
     pub(crate) log: &'a Path,
     pub(crate) is_fast: bool,
     pub(crate) is_detailed: bool,
+    pub(crate) has_secret_arguments: bool,
+}
+
+fn note(plan: &Plan<'_>, target: &Target, log: &mut File) {
+    let arguments = match plan.has_secret_arguments {
+        true => String::new(),
+        false => target.arguments.join(" "),
+    };
+    let _ = writeln!(log, "{} {arguments}", target.program);
 }
 
 fn spawn(plan: &Plan<'_>, target: &Target, log: &File) -> Result<Child> {
@@ -56,7 +65,7 @@ pub(crate) fn install(
     let mut log = begin_log(plan)?;
     let started = Instant::now();
     for target in plan.targets {
-        let _ = writeln!(log, "{} {}", target.program, target.arguments.join(" "));
+        note(plan, target, &mut log);
         let status = spawn(plan, target, &log)?.wait().map_err(Error::Spawn)?;
         let code = status.code();
         if !code.is_some_and(|code| GOOD.contains(&code) || restart_code == Some(code)) {
@@ -77,7 +86,7 @@ pub(crate) fn supervise(plan: &Plan<'_>) -> Result<(Option<i32>, Duration)> {
     let started = Instant::now();
     let mut children = Vec::new();
     for target in plan.targets {
-        let _ = writeln!(log, "{} {}", target.program, target.arguments.join(" "));
+        note(plan, target, &mut log);
         children.push(spawn(plan, target, &log)?);
     }
     let mut code = None;

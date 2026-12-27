@@ -10925,6 +10925,7 @@ dependencies = [
  "rikka-nt-home",
  "rikka-nt-ime",
  "rikka-nt-kernel",
+ "rikka-nt-links",
  "rikka-nt-media",
  "rikka-nt-nvapi",
  "rikka-nt-opengl",
@@ -11136,6 +11137,7 @@ dependencies = [
  "rikka-fs",
  "rikka-mime",
  "rikka-net",
+ "rikka-nt-hive",
  "rikka-nt-home",
  "rikka-nt-shortcut",
  "rikka-open",
@@ -11157,6 +11159,16 @@ dependencies = [
  "rikka-nt-shared",
  "rustix 1.1.6",
  "tempfile",
+ "tracing",
+]
+
+[[package]]
+name = "rikka-nt-links"
+version = "0.1.0"
+dependencies = [
+ "rikka-nt-kernel",
+ "rikka-nt-shared",
+ "rikka-open",
  "tracing",
 ]
 

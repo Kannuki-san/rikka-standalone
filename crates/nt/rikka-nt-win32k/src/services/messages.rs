@@ -106,6 +106,7 @@ fn hand_over(session: &Session, to: User<Message>, message: Message) -> Result<(
     }
     if let Ok(thread) = threads::current(session) {
         *thread.last_point.lock() = message.point;
+        thread.last_time.store(message.time, Ordering::Relaxed);
         if message.wide == u64::from(VK_PACKET) && message.private != 0 {
             let unit = message.private as u16;
             thread.injected.store(unit, Ordering::Relaxed);

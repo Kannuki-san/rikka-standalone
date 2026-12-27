@@ -9,6 +9,8 @@ pub enum Error {
     NoProgram(String),
     #[error("{0} is missing")]
     Missing(String),
+    #[error("no program opens addresses of {0}")]
+    NoOpener(String),
     #[error("Windows failed to start for the first time")]
     Preparation,
     #[error(transparent)]
