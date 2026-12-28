@@ -7,6 +7,8 @@ use crate::{Error, Result};
 pub const ROOT: u32 = 0;
 /// The user the services of Android run as, who is the person outside.
 pub const SYSTEM: u32 = 1000;
+/// The group of programs that look after the media all apps share.
+pub const MEDIA_GROUP: u32 = 1023;
 /// The first user of an installed app.
 pub const APP_START: u32 = 10_000;
 /// The first user of a service that runs apart from its app.

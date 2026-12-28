@@ -570,7 +570,7 @@ impl Reading<'_> {
             write_permission: self.text(element, attr::WRITE_PERMISSION).or(permission),
             grants_uri_permissions: self.is(element, attr::GRANT_URI_PERMISSIONS, false)
                 || !patterns.is_empty(),
-            forces_uri_permissions: false,
+            forces_uri_permissions: self.is(element, attr::FORCE_URI_PERMISSIONS, false),
             uri_permission_patterns: (!patterns.is_empty()).then_some(patterns),
             path_permissions: (!paths.is_empty()).then_some(paths),
             is_multiprocess: self.is(element, attr::MULTIPROCESS, false),

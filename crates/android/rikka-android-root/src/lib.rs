@@ -7,6 +7,6 @@ mod mounts;
 mod namespaces;
 
 pub use error::{Error, Result};
-pub use identities::{APP_START, ISOLATED_START, Identities, ROOT, SYSTEM};
+pub use identities::{APP_START, ISOLATED_START, Identities, MEDIA_GROUP, ROOT, SYSTEM};
 pub use mounts::{Layout, bind_file};
 pub use namespaces::{separate, separate_mounts};

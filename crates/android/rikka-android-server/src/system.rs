@@ -331,7 +331,7 @@ impl System {
         services.add(KEYSTORE, keystore);
         services.add("sensorservice", Binder::new(Sensors));
         let grants = UriGrantsManager(Arc::clone(&system));
-        services.add("ugrants", Binder::new(IUriGrantsManagerServer(grants)));
+        services.add("uri_grants", Binder::new(IUriGrantsManagerServer(grants)));
         for (name, service) in quiet_services().chain(named) {
             services.add(name, service);
         }

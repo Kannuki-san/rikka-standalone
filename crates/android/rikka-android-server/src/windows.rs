@@ -21,9 +21,15 @@ const ADDED_VISIBLE: i32 = 1 << 1;
 const NO_SUCH_ACTIVITY: i32 = -1;
 const FIRST_TIME: i32 = 1;
 const VISIBLE: i32 = 0;
-const MATCH_PARENT: i32 = -1;
+pub(crate) const MATCH_PARENT: i32 = -1;
 const FIRST_SUB_WINDOW: i32 = 1000;
 const LAST_SUB_WINDOW: i32 = 1999;
+/// The kinds of windows inside others that lie behind these.
+const MEDIA_WINDOWS: [i32; 2] = [1001, 1004];
+/// The kind of the window an activity has for itself.
+pub(crate) const BASE_WINDOW: i32 = 1;
+const BEHIND_PARENT: i32 = -1;
+const ABOVE_ACTIVITIES: i32 = i32::MAX;
 const NO_INPUT_CHANNEL: i32 = 1 << 1;
 const CHANNEL_BUFFER: usize = 32 * 1024;
 
@@ -47,6 +53,8 @@ pub(crate) struct Window {
     requested: (i32, i32),
     pub(crate) is_visible: bool,
     pub(crate) layer: i32,
+    /// Windows with a higher one lie above those with a lower one.
+    order: i32,
     /// Our end of the way its input takes.
     pub(crate) input: Option<OwnedFd>,
     sequence: i32,
@@ -366,6 +374,16 @@ impl IWindowSession for WindowSession {
             return Ok((NO_SUCH_ACTIVITY, None, None));
         };
         let above = of_parent.map(|parent| parent.layer);
+        let order = match (of_parent, of_activity) {
+            (Some(parent), _) => parent.order,
+            (None, Some(activity)) => activity.identity * 2 + i32::from(attributes.kind != BASE_WINDOW),
+            (None, None) => ABOVE_ACTIVITIES,
+        };
+        let height = match is_inside {
+            true if MEDIA_WINDOWS.contains(&attributes.kind) => BEHIND_PARENT,
+            true => attributes.kind,
+            false => order,
+        };
         let name = attributes
             .title
             .clone()
@@ -379,9 +397,13 @@ impl IWindowSession for WindowSession {
         };
         let layer = state
             .surfaces
-            .add_window(&name, task, above, attributes.kind);
+            .add_window(&name, task, above, height);
         let identified = client.clone();
-        state.windows.push(Window {
+        let at = state
+            .windows
+            .partition_point(|window| window.order <= order);
+        state.windows.insert(at, Window {
+            order,
             client: IWindowProxy(client),
             process: caller.process,
             task,
@@ -398,7 +420,6 @@ impl IWindowSession for WindowSession {
                 client: identified,
             })),
         });
-        let at = state.windows.len() - 1;
         self.0.move_window(&mut state, at);
         let result = self.0.layout(&state, &state.windows[at]);
         let _ = visibility;

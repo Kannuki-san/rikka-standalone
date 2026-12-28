@@ -26,6 +26,7 @@ pub(crate) const AUTHORITIES: u32 = 0x0101_0018;
 pub(crate) const SYNCABLE: u32 = 0x0101_0019;
 pub(crate) const INIT_ORDER: u32 = 0x0101_001a;
 pub(crate) const GRANT_URI_PERMISSIONS: u32 = 0x0101_001b;
+pub(crate) const FORCE_URI_PERMISSIONS: u32 = 0x0101_059f;
 pub(crate) const PRIORITY: u32 = 0x0101_001c;
 pub(crate) const LAUNCH_MODE: u32 = 0x0101_001d;
 pub(crate) const SCREEN_ORIENTATION: u32 = 0x0101_001e;

@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use rikka_android_binder::{Binder, Caller, Exception, Result, Value as _, Writer};
 use rikka_android_interfaces::android::app::{IApplicationThreadProxy, IServiceConnectionProxy};
-use rikka_android_root::{APP_START, ISOLATED_START};
+use rikka_android_root::{APP_START, ISOLATED_START, MEDIA_GROUP};
 use rikka_android_types::{
     ApplicationInfo, Bundle, CameraCompatibilityInfo, CompatibilityInfo, ProviderInfo,
     ProviderInfoList, Variant,
@@ -21,6 +21,7 @@ const CLASSES: &str = "-Djava.class.path=/system/framework/rikka.jar";
 const MAIN_CLASS: &str = "sh.rikka.App";
 const NETWORK_GROUP: u32 = 3003;
 const EVERYBODY: u32 = 9997;
+const WRITES_MEDIA: &str = "android.permission.WRITE_MEDIA_STORAGE";
 const CACHE_OFFSET: u32 = 10_000;
 const SHARED_OFFSET: u32 = 40_000;
 const ISOLATED_COUNT: u32 = 10_000;
@@ -50,7 +51,11 @@ impl System {
             make_folders(&*self.keeper, package, application.uid as u32)?;
         }
         let own = user.saturating_sub(APP_START);
-        let groups = match user {
+        let is_for_media = package.is_some_and(|package| {
+            let packages = self.packages.lock();
+            packages.get(package).is_some_and(|app| app.is_granted(WRITES_MEDIA))
+        });
+        let mut groups = match user {
             ISOLATED_START.. => vec![EVERYBODY],
             _ => vec![
                 NETWORK_GROUP,
@@ -59,6 +64,7 @@ impl System {
                 APP_START + SHARED_OFFSET + own,
             ],
         };
+        groups.extend(is_for_media.then_some(MEDIA_GROUP));
         let start = Start {
             user,
             groups,

@@ -135,6 +135,15 @@ impl System {
         Ok(Some(info))
     }
 
+    /// Lets a service open what it is given.
+    fn hand_to_service(self: &Arc<Self>, caller: Caller, wanted: &Wanted) -> Result<()> {
+        if let Some(info) = self.wanted_service(caller, wanted)? {
+            let user = info.component.application.uid as u32;
+            self.let_open_all(caller.user, user, &wanted.intent);
+        }
+        Ok(())
+    }
+
     /// Finds the service an intent means, and lets it run.
     fn run_service(
         self: &Arc<Self>,
@@ -159,7 +168,6 @@ impl System {
         if !is_allowed {
             return Err(refused("service is not open to other apps").into());
         }
-        self.let_open_all(caller.user, user, &wanted.intent);
         let name = full_name(&info.component);
         if let Some(running) = state
             .running
@@ -210,11 +218,12 @@ impl System {
         intent: Intent,
         mime_type: Option<&str>,
     ) -> Result<Option<ComponentName>, Error> {
-        let mut state = self.state.lock();
         let wanted = Wanted {
             mime_type: mime_type.map(str::to_owned),
             ..Wanted::new(intent)
         };
+        self.hand_to_service(caller, &wanted)?;
+        let mut state = self.state.lock();
         let Some(token) = self.run_service(&mut state, caller, &wanted)? else {
             return Ok(None);
         };
@@ -273,6 +282,7 @@ impl System {
         connection: Binder,
         flags: i64,
     ) -> Result<bool> {
+        self.hand_to_service(caller, &wanted)?;
         let mut state = self.state.lock();
         let is_running = self
             .wanted_service(caller, &wanted)?

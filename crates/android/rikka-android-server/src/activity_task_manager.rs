@@ -15,6 +15,7 @@ use crate::packages::ANY_USER_GRANT;
 use crate::pickers::{chooser_target, desktop_choices, finding};
 use crate::questions::{REQUEST_PERMISSIONS, special_permission};
 use crate::system::State;
+use crate::windows::{BASE_WINDOW, MATCH_PARENT};
 use crate::{Error, System};
 
 const STARTED: i32 = 0;
@@ -22,9 +23,6 @@ const NOT_FOUND: i32 = -92;
 const PERMISSION_DENIED: i32 = -94;
 const TOP: i32 = 2;
 const CANCELED: i32 = 0;
-/// The kind of the window an activity has for itself.
-const BASE_WINDOW: i32 = 1;
-const MATCH_PARENT: i32 = -1;
 const NEW_TASK: i32 = 0x1000_0000;
 const CLEAR_TASK: i32 = 0x8000;
 const CLEAR_TOP: i32 = 0x0400_0000;
@@ -390,6 +388,21 @@ impl System {
         }
     }
 
+    /// Lets the activity that waits for one open what that gives back.
+    fn hand_back(self: &Arc<Self>, token: &Binder, data: &Intent) {
+        let user = |activity: &Activity| activity.info.component.application.uid as u32;
+        let users = {
+            let state = self.state.lock();
+            let from = state.tasks.activity(token);
+            let to = from.and_then(|from| from.result_to.as_ref());
+            let to = to.and_then(|to| state.tasks.activity(&to.activity));
+            from.map(user).zip(to.map(user))
+        };
+        if let Some((from, to)) = users {
+            self.let_open_all(from, to, data);
+        }
+    }
+
     /// Ends an activity, and returns to the one below it.
     pub(crate) fn finish(
         self: &Arc<Self>,
@@ -398,6 +411,9 @@ impl System {
         data: Option<Intent>,
         ends_task: bool,
     ) -> bool {
+        if let Some(data) = &data {
+            self.hand_back(token, data);
+        }
         let mut state = self.state.lock();
         let Some(activity) = state.tasks.activity_mut(token) else {
             return false;
@@ -408,12 +424,6 @@ impl System {
         activity.is_finishing = true;
         let activity = activity.clone();
         if let Some(to) = &activity.result_to {
-            let receiver = state.tasks.activity(&to.activity);
-            let receiver = receiver.map(|activity| activity.info.component.application.uid as u32);
-            if let (Some(receiver), Some(data)) = (receiver, &data) {
-                let own = activity.info.component.application.uid as u32;
-                self.let_open_all(own, receiver, data);
-            }
             let result = ResultInfo {
                 who: to.who.clone(),
                 request: to.request,

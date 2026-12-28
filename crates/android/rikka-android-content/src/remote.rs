@@ -81,6 +81,17 @@ impl Remote {
         Extras::read(&mut self.ask(call::CALL, data)?)
     }
 
+    /// Whether a user may do something with what is at an address, as the
+    /// provider sees it.
+    pub fn allows(&self, address: &Uri, user: u32, modes: i32) -> Result<bool> {
+        const GRANTED: i32 = 0;
+        let mut data = Self::data();
+        address.write(&mut data);
+        data.i32(user as i32);
+        data.i32(modes);
+        Ok(self.ask(call::CHECK_URI_PERMISSION, data)?.i32()? == GRANTED)
+    }
+
     /// Opens what is at an address.
     pub fn open(&self, address: &Uri, mode: &str) -> Result<Option<OwnedFd>> {
         let mut data = Self::data();

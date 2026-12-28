@@ -129,6 +129,7 @@ impl System {
             if !is_told_all || caller.user != user && !info.component.is_exported {
                 continue;
             }
+            self.let_open_all(caller.user, user, intent);
             let mut state = self.state.lock();
             let name = info.component.process_name.as_deref().unwrap_or_default();
             let known = state.processes.find(name, user);
@@ -147,7 +148,6 @@ impl System {
                     }
                 },
             };
-            self.let_open_all(caller.user, user, intent);
             let mut intent = intent.clone();
             intent.component = Some(full_name(&info.component));
             let waiting = Waiting {

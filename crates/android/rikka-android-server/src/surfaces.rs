@@ -99,15 +99,11 @@ impl Surfaces {
         name: &str,
         task: i32,
         above: Option<i32>,
-        kind: i32,
+        height: i32,
     ) -> i32 {
         let number = self.add(name, above, above.is_none().then_some(task), true);
-        const MEDIA_WINDOWS: [i32; 2] = [1001, 1004];
         if let Some(layer) = self.layers.get_mut(&number) {
-            layer.z = match MEDIA_WINDOWS.contains(&kind) {
-                true => -1,
-                false => number,
-            };
+            layer.z = height;
         }
         number
     }

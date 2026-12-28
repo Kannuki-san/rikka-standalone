@@ -285,7 +285,7 @@ impl System {
         }
     }
 
-    fn remote(self: &Arc<Self>, address: &Uri) -> Option<Remote> {
+    pub(crate) fn remote(self: &Arc<Self>, address: &Uri) -> Option<Remote> {
         let caller = Caller {
             process: Self::PROCESS,
             user: ANY_USER_GRANT,

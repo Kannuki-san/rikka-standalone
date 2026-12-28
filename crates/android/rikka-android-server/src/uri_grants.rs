@@ -5,7 +5,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use rikka_android_binder::{Binder, Caller, Exception, Result};
 use rikka_android_interfaces::android::app::IUriGrantsManager;
-use rikka_android_types::{Intent, ParceledList, Uri, UriPermission};
+use rikka_android_types::{Intent, ParceledList, ProviderInfo, Uri, UriPermission};
 use serde::{Deserialize, Serialize};
 
 use crate::System;
@@ -165,8 +165,9 @@ impl System {
         user <= ANY_USER_GRANT || self.uri_grants.lock().allows(&address.0, user, modes)
     }
 
-    /// Whether an app may let others open something.
-    fn may_hand_on(&self, address: &Uri, user: u32, modes: i32) -> bool {
+    /// Whether an app may let others open something. The provider may be asked,
+    /// so nobody who calls this holds the state.
+    fn may_hand_on(self: &Arc<Self>, address: &Uri, user: u32, modes: i32) -> bool {
         let Some(authority) = address.authority() else {
             return false;
         };
@@ -174,13 +175,38 @@ impl System {
             return true;
         }
         let provider = self.packages.lock().provider(authority);
-        provider.is_some_and(|(app, info)| {
-            app.user() == user && info.grants_uri_permissions
-        })
+        let Some((app, info)) = provider.filter(|(_, info)| info.grants_uri_permissions) else {
+            return false;
+        };
+        app.user() == user || self.may_use(&info, address, user, modes)
+    }
+
+    /// Whether an app has the permissions a provider asks for, which the
+    /// provider itself has the last word on if it wants that.
+    fn may_use(self: &Arc<Self>, info: &ProviderInfo, address: &Uri, user: u32, modes: i32) -> bool {
+        let needed = [
+            (READ, &info.read_permission),
+            (WRITE, &info.write_permission),
+        ];
+        let mut needed = needed.into_iter().filter(|(mode, _)| modes & mode != 0);
+        let has_all = needed.all(|(_, permission)| {
+            let permission = permission.as_deref();
+            permission.is_none_or(|permission| self.is_permitted(permission, user))
+        });
+        if !info.component.is_exported || !has_all {
+            return false;
+        }
+        if !info.forces_uri_permissions {
+            return true;
+        }
+        let allowed = self
+            .remote(address)
+            .map(|provider| provider.allows(address, user, modes));
+        allowed.is_some_and(|allowed| allowed.unwrap_or(false))
     }
 
     /// Lets an app open something, if the one who lets it may do so.
-    pub(crate) fn let_open(&self, from: u32, to: u32, address: &Uri, flags: i32) -> bool {
+    pub(crate) fn let_open(self: &Arc<Self>, from: u32, to: u32, address: &Uri, flags: i32) -> bool {
         if from == to || address.scheme() != Some(CONTENT) || flags & MODES == 0 {
             return true;
         }
@@ -193,7 +219,7 @@ impl System {
     }
 
     /// Lets an app open all that an intent hands to it.
-    pub(crate) fn let_open_all(&self, from: u32, to: u32, intent: &Intent) {
+    pub(crate) fn let_open_all(self: &Arc<Self>, from: u32, to: u32, intent: &Intent) {
         if intent.flags & MODES == 0 {
             return;
         }
@@ -208,7 +234,13 @@ impl System {
     }
 
     /// Takes back what was let.
-    pub(crate) fn no_longer_let(&self, from: Caller, to: Option<&str>, address: &Uri, modes: i32) {
+    pub(crate) fn no_longer_let(
+        self: &Arc<Self>,
+        from: Caller,
+        to: Option<&str>,
+        address: &Uri,
+        modes: i32,
+    ) {
         if !self.may_hand_on(address, from.user, 0) {
             return;
         }

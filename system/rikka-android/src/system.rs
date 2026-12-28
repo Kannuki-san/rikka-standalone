@@ -6,13 +6,20 @@ use std::path::Path;
 use rikka_android_cpu::Launch;
 use rikka_android_graphics::{HARDWARE, libraries, serve};
 use rikka_android_properties::{Area, Properties};
-use rikka_android_root::{ROOT, SYSTEM, bind_file};
+use rikka_android_root::{MEDIA_GROUP, ROOT, SYSTEM, bind_file};
 use rikka_android_server::Start;
 
 use crate::Outcome;
 use crate::custom::Custom;
 use crate::process::{Child, become_user, forget_surroundings, fork};
 
+/// What apps have stored, and the path that had before devices had several
+/// users.
+const FIRST_USER: &str = "/data/user/0";
+const OLD_DATA: &str = "/data/data";
+/// Where the files all apps share lie, which the provider of media marks.
+const SHARED_FILES: &str = "/data/media/0";
+const SHARED_MODE: u32 = 0o2775;
 const PROPERTIES: &str = "/dev/__properties__";
 const PROPERTIES_LEN: usize = 1 << 20;
 /// What the maker of a device and the programs that start it set.
@@ -77,6 +84,13 @@ impl Android {
             fs::create_dir_all(folder)?;
             chown(folder, Some(SYSTEM), Some(SYSTEM))?;
         }
+        if let Err(error) = symlink(FIRST_USER, OLD_DATA)
+            && error.kind() != io::ErrorKind::AlreadyExists
+        {
+            return Err(error.into());
+        }
+        chown(SHARED_FILES, Some(SYSTEM), Some(MEDIA_GROUP))?;
+        fs::set_permissions(SHARED_FILES, Permissions::from_mode(SHARED_MODE))?;
         let mut system = Self {
             _properties: properties,
             classpaths: Vec::new(),
