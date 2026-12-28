@@ -479,7 +479,7 @@ impl System {
         }
         let wanted = Wanted::new(Intent {
             component: info.service.clone(),
-            ..Intent::default()
+            ..Intent::blank()
         });
         let connection = Binder::new(IServiceConnectionServer(Connection {
             run: Arc::clone(&run),

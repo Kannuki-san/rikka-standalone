@@ -47,6 +47,19 @@ impl Uri {
         rest.split(['/', '?', '#']).next()
     }
 
+    /// The same address without the user Android puts before the name of a
+    /// provider when it hands one from user to user.
+    #[must_use]
+    pub fn without_user(self) -> Self {
+        let named = self.0.strip_prefix("content://").and_then(|rest| {
+            let (user, rest) = rest.split_once('@')?;
+            user.bytes()
+                .all(|letter| letter.is_ascii_digit())
+                .then(|| format!("content://{rest}"))
+        });
+        named.map_or(self, Self)
+    }
+
     /// The host, without the name of a user or a port.
     pub fn host(&self) -> Option<&str> {
         let authority = self.authority()?;
@@ -273,6 +286,15 @@ impl Intent {
     pub fn new(action: impl Into<String>) -> Self {
         Self {
             action: Some(action.into()),
+            content_user: Self::ANY_USER,
+            ..Self::default()
+        }
+    }
+
+    /// An intent that only carries something.
+    #[must_use]
+    pub fn blank() -> Self {
+        Self {
             content_user: Self::ANY_USER,
             ..Self::default()
         }

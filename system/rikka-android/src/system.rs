@@ -23,7 +23,8 @@ const SHARED_MODE: u32 = 0o2775;
 const PROPERTIES: &str = "/dev/__properties__";
 const PROPERTIES_LEN: usize = 1 << 20;
 /// What the maker of a device and the programs that start it set.
-const PROPERTY_VALUES: [(&str, &str); 22] = [
+const PROPERTY_VALUES: [(&str, &str); 23] = [
+    ("config.disable_cameraservice", "true"),
     ("fw.revocable_fd", "true"),
     ("ro.product.brand", "Rikka"),
     ("ro.product.device", "rikka"),

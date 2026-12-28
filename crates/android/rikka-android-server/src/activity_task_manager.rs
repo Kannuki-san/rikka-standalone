@@ -67,11 +67,13 @@ impl System {
             self.ask_for_special(permission, caller, result_to);
             return Ok(STARTED);
         }
-        if let (Some(finding), Some(caller)) = (finding(&intent), caller) {
+        let target = chooser_target(&intent);
+        let finding = finding(target.as_ref().unwrap_or(&intent));
+        if let (Some(finding), Some(caller)) = (finding, caller) {
             self.find_for(finding, caller, result_to);
             return Ok(STARTED);
         }
-        if let Some(target) = chooser_target(&intent) {
+        if let Some(target) = target {
             let beginning = Beginning {
                 intent: target,
                 mime_type: None,

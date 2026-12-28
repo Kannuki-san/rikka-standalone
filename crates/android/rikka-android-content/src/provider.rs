@@ -84,8 +84,17 @@ impl<T: Provider> Object for Served<T> {
     }
 
     fn transact(&self, call: Call) -> rikka_android_binder::Result<Writer> {
+        const OPENING: [u32; 3] = [
+            call::OPEN_FILE,
+            call::OPEN_ASSET_FILE,
+            call::OPEN_TYPED_ASSET_FILE,
+        ];
+        let is_opening = OPENING.contains(&call.code);
         match self.answer(call) {
             Ok(answer) => Ok(answer),
+            Err(Failure::Refused(Refusal::NotFound(message))) if !is_opening => {
+                refused(Refusal::Invalid(message))
+            }
             Err(Failure::Refused(refusal)) => refused(refusal),
             Err(Failure::Broken(error)) => Err(error),
         }
@@ -139,11 +148,15 @@ fn read_asking(data: &mut Reader, caller: Caller) -> rikka_android_binder::Resul
     Ok(Asking { caller, package })
 }
 
+fn read_address(data: &mut Reader) -> rikka_android_binder::Result<Uri> {
+    Ok(Uri::read(data)?.without_user())
+}
+
 impl<T: Provider> Served<T> {
     /// Tells a type over a callback, which apps use that do not want to wait.
     fn tell_kind(&self, asking: &Asking, data: &mut Reader) -> Result<(), Failure> {
         const RESULT: &str = "result";
-        let address = Uri::read(data)?;
+        let address = read_address(data)?;
         let callback = data.binder()?.ok_or(Error::Parcel)?;
         let kind = self.0.kind(asking, &address).ok().flatten();
         let kind = kind.map_or(Variant::Null, Variant::Text);
@@ -178,37 +191,45 @@ impl<T: Provider> Served<T> {
         let asking = read_asking(data, caller)?;
         match code {
             call::QUERY => {
-                let address = Uri::read(data)?;
+                let address = read_address(data)?;
                 let columns = data.i32()?;
                 let columns: Vec<_> = (0..columns.max(0))
                     .map(|_| data.string())
                     .collect::<Result<_, _>>()?;
                 let columns = (!columns.is_empty()).then_some(columns);
                 let extras = Extras::read(data)?;
-                let table = self.0.query(&asking, &address, columns.as_deref(), extras.as_ref())?;
-                answer.i32(1);
-                cursor::write(&mut answer, table);
+                let table = self
+                    .0
+                    .query(&asking, &address, columns.as_deref(), extras.as_ref());
+                match table {
+                    Ok(table) => {
+                        answer.i32(1);
+                        cursor::write(&mut answer, table);
+                    }
+                    Err(Refusal::NotFound(_)) => answer.i32(0),
+                    Err(refusal) => return Err(refusal.into()),
+                }
             }
             call::GET_TYPE => {
-                let kind = self.0.kind(&asking, &Uri::read(data)?)?;
+                let kind = self.0.kind(&asking, &read_address(data)?)?;
                 answer.optional_string(kind.as_deref());
             }
             call::GET_TYPE_ASYNC => self.tell_kind(&asking, data)?,
             call::GET_STREAM_TYPES => {
-                let kind = self.0.kind(&asking, &Uri::read(data)?)?;
+                let kind = self.0.kind(&asking, &read_address(data)?)?;
                 match kind {
                     Some(kind) => answer.list([kind], |answer, kind| answer.string(&kind)),
                     None => answer.i32(-1),
                 }
             }
             call::OPEN_FILE | call::OPEN_ASSET_FILE => {
-                let address = Uri::read(data)?;
+                let address = read_address(data)?;
                 let mode = data.string()?;
                 let file = self.0.open(&asking, &address, &mode)?;
                 write_file(&mut answer, file, code == call::OPEN_ASSET_FILE);
             }
             call::OPEN_TYPED_ASSET_FILE => {
-                let file = self.0.open(&asking, &Uri::read(data)?, "r")?;
+                let file = self.0.open(&asking, &read_address(data)?, "r")?;
                 write_file(&mut answer, file, true);
             }
             call::CALL => {
@@ -221,8 +242,8 @@ impl<T: Provider> Served<T> {
                     .call(&asking, &method, argument.as_deref(), extras.as_ref())?;
                 Extras::write(&result, &mut answer);
             }
-            call::DELETE => answer.i32(self.0.delete(&asking, &Uri::read(data)?)?),
-            call::CANONICALIZE | call::UNCANONICALIZE => Uri::read(data)?.write(&mut answer),
+            call::DELETE => answer.i32(self.0.delete(&asking, &read_address(data)?)?),
+            call::CANONICALIZE | call::UNCANONICALIZE => read_address(data)?.write(&mut answer),
             call::REFRESH => answer.i32(-1),
             call::CHECK_URI_PERMISSION => answer.i32(-1),
             call::INSERT | call::BULK_INSERT | call::UPDATE | call::APPLY_BATCH => {

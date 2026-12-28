@@ -177,7 +177,7 @@ impl System {
             let mut data = Intent {
                 clip: Some(clip_of(&found, types.collect())),
                 flags: finding.flags,
-                ..Intent::default()
+                ..Intent::blank()
             };
             if let [address] = found.as_slice() {
                 data.data = Some(address.clone());
