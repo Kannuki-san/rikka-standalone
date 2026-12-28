@@ -1,11 +1,9 @@
-account android.accounts.IAccountManager
 app_function android.app.appfunctions.IAppFunctionManager
 appwidget com.android.internal.appwidget.IAppWidgetService
 batteryproperties android.os.IBatteryPropertiesRegistrar
 batterystats com.android.internal.app.IBatteryStats
 companiondevice android.companion.ICompanionDeviceManager
 crossprofileapps android.content.pm.ICrossProfileApps
-deviceidle android.os.IDeviceIdleController
 device_policy android.app.admin.IDevicePolicyManager
 device_state android.hardware.devicestate.IDeviceStateManager
 domain_verification android.content.pm.verify.domain.IDomainVerificationManager

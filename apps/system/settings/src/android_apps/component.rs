@@ -9,6 +9,7 @@ use rikka_dirs::Paths;
 use rikka_open::companion;
 use rikka_watch::{Reach, Watcher};
 
+use super::google::Google;
 use crate::page::Page;
 use crate::pending::Pending;
 use crate::session::Session;
@@ -16,7 +17,7 @@ use crate::session::Session;
 const READING: &str = "android-apps-reading";
 const WATCHING: &str = "android-apps-watching";
 const OPENER: &str = "rikka-android-desk";
-const PACKAGE: &str = "apk";
+const PACKAGES: [&str; 4] = ["apk", "apks", "apkm", "xapk"];
 
 /// How everything stands.
 #[derive(Clone, Debug)]
@@ -50,6 +51,7 @@ pub(crate) struct AndroidApps {
     unfolded: Option<Unfolded>,
     failure: Option<String>,
     watcher: Option<Watcher>,
+    pub(super) google: Google,
 }
 
 impl Page for AndroidApps {
@@ -75,6 +77,7 @@ impl AndroidApps {
             unfolded: None,
             failure: None,
             watcher: None,
+            google: Google::default(),
         }
     }
 
@@ -120,7 +123,7 @@ impl AndroidApps {
         stream_keyed(WATCHING, changes, |page: &mut AndroidApps, ()| page.read());
     }
 
-    fn read(&mut self) {
+    pub(super) fn read(&mut self) {
         let Ok(home) = self.home.clone() else {
             return;
         };
@@ -131,27 +134,31 @@ impl AndroidApps {
                 Ok(reading) => {
                     motion::reshape();
                     page.reading = Some(reading);
+                    page.ask_for_newest_google();
                 }
                 Err(error) => page.fail(error),
             },
         );
     }
 
-    fn fail(&mut self, error: impl ToString) {
+    pub(super) fn begin(&mut self) -> Option<Home> {
+        self.failure = None;
+        self.home.clone().ok()
+    }
+
+    pub(super) fn fail(&mut self, error: impl ToString) {
         motion::reshape();
         self.failure = Some(error.to_string());
     }
 
-    /// Asks the session for something, which starts it if it has to.
-    fn ask<T: Send + 'static>(
+    pub(super) fn ask<T: Send + 'static>(
         &mut self,
         ask: impl FnOnce(&Android) -> rikka_android_session::Result<T> + Send + 'static,
         then: impl Fn(&mut Self, T) + Send + 'static,
     ) {
-        let Ok(home) = self.home.clone() else {
+        let Some(home) = self.begin() else {
             return;
         };
-        self.failure = None;
         spawn_blocking(
             move || ask(&Android::new(home)).map_err(|error| error.to_string()),
             move |page: &mut AndroidApps, answer: Result<T, String>| match answer {
@@ -181,7 +188,8 @@ impl AndroidApps {
             |page: &mut AndroidApps, picked: Result<ChooserResponse, String>| match picked {
                 Ok(ChooserResponse::Files(files)) => {
                     for file in files {
-                        if file.extension().is_some_and(|kind| kind == PACKAGE) {
+                        let kind = file.extension().and_then(|kind| kind.to_str());
+                        if kind.is_some_and(|kind| PACKAGES.contains(&kind)) {
                             page.open_desk(Some(file));
                         }
                     }

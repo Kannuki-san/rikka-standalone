@@ -480,8 +480,7 @@ impl std::ops::DerefMut for ApplicationInfo {
 
 impl Parcelable for ApplicationInfo {
     fn write(&self, parcel: &mut Writer) {
-        parcel.i32(0);
-        self.0.write(parcel);
+        parcel.shared(|parcel| self.0.write(parcel));
     }
 
     fn read(parcel: &mut Reader) -> Result<Self> {

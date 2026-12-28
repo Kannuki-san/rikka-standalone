@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::System;
 use crate::observers::is_inside;
-use crate::packages::ANY_USER_GRANT;
+use crate::packages::{ANY_USER_GRANT, NO_DETAILS};
 
 pub(crate) const READ: i32 = 1;
 pub(crate) const WRITE: i32 = 1 << 1;
@@ -171,7 +171,7 @@ impl System {
         if self.may_open(address, user, modes) {
             return true;
         }
-        let provider = self.packages.lock().provider(authority);
+        let provider = self.packages.lock().provider(authority, NO_DETAILS);
         let Some((app, info)) = provider.filter(|(_, info)| info.grants_uri_permissions) else {
             return false;
         };
@@ -377,7 +377,7 @@ impl IUriGrantsManager for UriGrantsManager {
         let packages = self.0.packages.lock();
         let is_own = |grant: &Grant| {
             let address = Uri(grant.address.clone());
-            let provider = address.authority().and_then(|name| packages.provider(name));
+            let provider = address.authority().and_then(|name| packages.provider(name, NO_DETAILS));
             provider.is_some_and(|(app, _)| app.user() == user)
         };
         Ok(Some(grants.listed(|grant| {

@@ -10,7 +10,7 @@ use rikka_android_types::{
 };
 
 use crate::activities::Stage;
-use crate::packages::{ANY_USER_GRANT, IS_SYSTEM, make_folders, TRANSLATED_PROCESSOR};
+use crate::packages::{ANY_USER_GRANT, IS_SYSTEM, NO_DETAILS, make_folders, TRANSLATED_PROCESSOR};
 use crate::processes::Process;
 use crate::running_services::make_service;
 use crate::system::State;
@@ -122,7 +122,7 @@ impl System {
                 && component.process_name.as_deref() == Some(&process.name)
         });
         let providers: Vec<_> = providers
-            .map(|provider| app.provider(&provider.info))
+            .map(|provider| app.provider(&provider.info, NO_DETAILS))
             .collect();
         self.bind_application(&thread, &process.name, &process.application, providers)?;
         let activities: Vec<_> = state

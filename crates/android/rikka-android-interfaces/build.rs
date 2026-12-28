@@ -6,7 +6,39 @@ use rikka_android_aidl::Definitions;
 const DEFINITIONS: &str = "aidl";
 
 /// Parcelables that Java writes by itself, and their counterparts here.
-const KNOWN: [(&str, &str); 57] = [
+const KNOWN: [(&str, &str); 65] = [
+    (
+        "android.accounts.Account",
+        "::rikka_android_types::Account",
+    ),
+    (
+        "android.accounts.AuthenticatorDescription",
+        "::rikka_android_types::AuthenticatorDescription",
+    ),
+    (
+        "android.os.UserHandle",
+        "::rikka_android_types::UserHandle",
+    ),
+    (
+        "android.content.SyncAdapterType",
+        "::rikka_android_types::SyncAdapterType",
+    ),
+    (
+        "android.content.SyncRequest",
+        "::rikka_android_types::SyncRequest",
+    ),
+    (
+        "android.content.PeriodicSync",
+        "::rikka_android_types::PeriodicSync",
+    ),
+    (
+        "android.content.SyncInfo",
+        "::rikka_android_types::SyncInfo",
+    ),
+    (
+        "android.content.SyncResult",
+        "::rikka_android_types::SyncResult",
+    ),
     (
         "android.webkit.WebViewProviderResponse",
         "::rikka_android_types::WebViewProviderResponse",

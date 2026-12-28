@@ -1,10 +1,14 @@
 use std::collections::BTreeSet;
+use std::io;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Weak};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use rikka_android_binder::{Binder, Caller, Parcelable as _, Reader, Result, Writer};
+use rikka_android_binder::{
+    Binder, Caller, Parcelable as _, Reader, Result, Writer, from_bytes, to_bytes,
+};
 use rikka_android_interfaces::android::app::job::{
     IJobCallback, IJobCallbackServer, IJobScheduler, IJobServiceProxy,
 };
@@ -13,6 +17,7 @@ use rikka_android_types::{
     ComponentName, Intent, JobInfo, JobParameters, JobWorkItem, Notification, ParceledList, Uri,
 };
 use rikka_sync::{Condvar, Mutex};
+use serde::{Deserialize, Serialize};
 
 use crate::System;
 use crate::observers::is_inside;
@@ -33,7 +38,7 @@ const LEAST_BACKOFF: u64 = 10_000;
 const LONGEST_BACKOFF: Duration = Duration::from_secs(5 * 60 * 60);
 const NETWORK_PATIENCE: Duration = Duration::from_secs(5);
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 struct Key {
     user: u32,
     namespace: Option<String>,
@@ -63,8 +68,15 @@ struct Run {
     service: Mutex<Option<IJobServiceProxy>>,
 }
 
-#[derive(Debug, Default)]
+#[derive(Serialize, Deserialize)]
+struct Kept {
+    key: Key,
+    info: Vec<u8>,
+}
+
+#[derive(Debug)]
 pub(crate) struct Jobs {
+    file: PathBuf,
     jobs: Mutex<Vec<Job>>,
     ending: Mutex<Vec<(Arc<Run>, Instant)>>,
     changed: Condvar,
@@ -74,13 +86,71 @@ fn milliseconds(value: i64) -> Duration {
     Duration::from_millis(value.max(0) as u64)
 }
 
+fn first_due(info: &JobInfo) -> Instant {
+    let delay = match info.is_periodic {
+        true => milliseconds(info.interval - info.flexibility),
+        false if info.has_least_delay => milliseconds(info.least_delay),
+        false => Duration::ZERO,
+    };
+    Instant::now() + delay
+}
+
+impl Job {
+    fn new(key: Key, info: JobInfo) -> Self {
+        Self {
+            key,
+            due: first_due(&info),
+            info,
+            changed: BTreeSet::new(),
+            changed_since: None,
+            failures: 0,
+            waiting: Vec::new(),
+            given: Vec::new(),
+            run: None,
+        }
+    }
+}
+
 impl Jobs {
-    fn add(&self, key: Key, info: JobInfo, work: Option<JobWorkItem>) {
-        let delay = match info.is_periodic {
-            true => milliseconds(info.interval - info.flexibility),
-            false if info.has_least_delay => milliseconds(info.least_delay),
-            false => Duration::ZERO,
+    pub(crate) fn load(file: PathBuf) -> crate::Result<Self> {
+        let kept: Vec<Kept> = match std::fs::read(&file) {
+            Ok(bytes) => serde_json::from_slice(&bytes)?,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Vec::new(),
+            Err(error) => return Err(error.into()),
         };
+        let jobs = kept.into_iter().filter_map(|kept| {
+            let info = from_bytes(&kept.info)
+                .inspect_err(|error| tracing::warn!(%error, "failed to read kept job"));
+            Some(Job::new(kept.key, info.ok()?))
+        });
+        Ok(Self {
+            file,
+            jobs: Mutex::new(jobs.collect()),
+            ending: Mutex::default(),
+            changed: Condvar::default(),
+        })
+    }
+
+    fn save(&self, jobs: &[Job]) {
+        let kept: Vec<_> = jobs
+            .iter()
+            .filter(|job| job.info.is_persisted)
+            .filter_map(|job| {
+                Some(Kept {
+                    key: job.key.clone(),
+                    info: to_bytes(&job.info).ok()?,
+                })
+            })
+            .collect();
+        let saved = serde_json::to_vec(&kept)
+            .map_err(io::Error::other)
+            .and_then(|bytes| rikka_fs::Replace::new(&self.file).private().write(bytes));
+        if let Err(error) = saved {
+            tracing::error!(%error, "failed to keep jobs");
+        }
+    }
+
+    fn add(&self, key: Key, info: JobInfo, work: Option<JobWorkItem>) {
         let mut jobs = self.jobs.lock();
         let known = jobs
             .iter()
@@ -96,17 +166,15 @@ impl Jobs {
             None => (Vec::new(), None),
         };
         waiting.extend(work);
+        let is_persisted = info.is_persisted;
         jobs.push(Job {
-            key,
-            info,
-            due: Instant::now() + delay,
-            changed: BTreeSet::new(),
-            changed_since: None,
-            failures: 0,
             waiting,
-            given: Vec::new(),
             run,
+            ..Job::new(key, info)
         });
+        if is_persisted {
+            self.save(&jobs);
+        }
         drop(jobs);
         if let Some((run, info)) = replaced {
             self.stop(&run, &info);
@@ -143,6 +211,9 @@ impl Jobs {
     fn remove(&self, is_meant: impl Fn(&Key) -> bool) {
         let mut jobs = self.jobs.lock();
         let gone: Vec<_> = jobs.extract_if(.., |job| is_meant(&job.key)).collect();
+        if gone.iter().any(|job| job.info.is_persisted) {
+            self.save(&jobs);
+        }
         drop(jobs);
         for job in gone {
             job.run.inspect(|run| self.stop(run, &job.info));
@@ -212,7 +283,10 @@ impl Jobs {
         } else if !job.waiting.is_empty() {
             job.due = Instant::now();
         } else {
-            jobs.remove(at);
+            let done = jobs.remove(at);
+            if done.info.is_persisted {
+                self.save(&jobs);
+            }
         }
         self.changed.notify_all();
     }

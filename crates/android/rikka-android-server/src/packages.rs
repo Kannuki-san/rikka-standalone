@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use rikka_android_package::{
-    AppFiles, Declared, Manifest, Package, Resources, Selection, Signer, Value,
+    AppFiles, Declared, Duty, Manifest, Package, Resources, Selection, Signer, Value,
 };
 use rikka_android_root::{APP_START, SYSTEM};
 use rikka_android_types::{
@@ -14,6 +14,7 @@ use rikka_android_types::{
     ServiceInfo, Signature, SigningInfo,
 };
 
+use crate::google;
 use crate::{Device, Error, Keeper, Result};
 
 pub(crate) const ANDROID: &str = "android";
@@ -41,11 +42,14 @@ const IS_PRIVILEGED: i32 = 1 << 3;
 const EXTRACTS_LIBRARIES: i32 = 1 << 28;
 const AS_DECLARED: i32 = 0;
 const ENABLED: i32 = 1;
+const META_DATA: i64 = 1 << 7;
+pub(crate) const NO_DETAILS: i64 = 0;
 const PRIVATE_FOLDER: u32 = 0o700;
 
 const PROTECTION_MASK: i32 = 0xf;
 const NORMAL: i32 = 0;
 const DANGEROUS: i32 = 1;
+const SIGNATURE: i32 = 2;
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 struct Record {
@@ -77,6 +81,13 @@ pub(crate) struct Installed {
     pub(crate) resources: Resources,
     pub(crate) application: ApplicationInfo,
     record: Record,
+    duties: Vec<Duty>,
+}
+
+#[derive(Clone, Debug)]
+struct Definition {
+    package: String,
+    info: PermissionInfo,
 }
 
 #[derive(Debug)]
@@ -84,7 +95,7 @@ pub(crate) struct Packages {
     android: PathBuf,
     data: PathBuf,
     installed: BTreeMap<String, Arc<Installed>>,
-    permissions: BTreeMap<String, PermissionInfo>,
+    permissions: BTreeMap<String, Definition>,
     users: BTreeMap<String, u32>,
 }
 
@@ -93,11 +104,11 @@ fn now() -> i64 {
     since.map_or(0, |since| since.as_millis() as i64)
 }
 
-fn hex(bytes: &[u8]) -> String {
+pub(crate) fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-fn from_hex(text: &str) -> Vec<u8> {
+pub(crate) fn from_hex(text: &str) -> Vec<u8> {
     let digits = text.as_bytes().chunks(2);
     digits
         .filter_map(|pair| u8::from_str_radix(std::str::from_utf8(pair).ok()?, 16).ok())
@@ -142,10 +153,11 @@ impl Packages {
         for (name, record) in records {
             let files = package_files(&packages.data.join(APPS).join(&name));
             match AppFiles::open(&files, &selection, &PROCESSORS) {
-                Ok(files) => packages.insert(&files, record),
+                Ok(mut files) => packages.insert(&mut files, record, &selection),
                 Err(error) => tracing::warn!(%error, name, "failed to read installed app"),
             }
         }
+        packages.settle_grants();
         Ok(packages)
     }
 
@@ -177,7 +189,8 @@ impl Packages {
     }
 
     fn add_system(&mut self, file: &Path, inside: &str, selection: &Selection) -> Result<()> {
-        let package = Package::open(file, selection)?;
+        let mut package = Package::open(file, selection)?;
+        let duties = duties_of(package.duties(selection), inside);
         let signers = package.signers()?;
         let manifest = package.manifest();
         let user = match manifest.shared_user.as_deref() {
@@ -185,13 +198,7 @@ impl Packages {
             _ if manifest.package == ANDROID => SYSTEM,
             _ => self.user_of(&manifest.package),
         };
-        for permission in &manifest.permissions {
-            if let Some(name) = &permission.item.name {
-                self.permissions
-                    .entry(name.clone())
-                    .or_insert_with(|| permission.clone());
-            }
-        }
+        self.permissions.extend(definitions(manifest));
         let record = Record {
             user,
             certificates: certificates(&signers),
@@ -223,13 +230,16 @@ impl Packages {
             resources: package.resources().clone(),
             application,
             record,
+            duties,
         };
         self.installed
             .insert(manifest.package.clone(), Arc::new(app));
         Ok(())
     }
 
-    fn insert(&mut self, package: &AppFiles, record: Record) {
+    fn insert(&mut self, package: &mut AppFiles, record: Record, selection: &Selection) {
+        let duties = duties_of(package.duties(selection), &package.manifest().package);
+        let package = &*package;
         let manifest = package.manifest();
         let folder = format!("/data/{APPS}/{}", manifest.package);
         let mut application = manifest.application.clone();
@@ -259,7 +269,12 @@ impl Packages {
             resources: package.resources().clone(),
             application,
             record,
+            duties,
         };
+        self.forget_definitions(&manifest.package);
+        for (name, definition) in definitions(manifest) {
+            self.permissions.entry(name).or_insert(definition);
+        }
         self.installed
             .insert(manifest.package.clone(), Arc::new(app));
     }
@@ -337,11 +352,13 @@ impl Packages {
         let user = before
             .as_ref()
             .map_or_else(|| self.user_of(&name), |before| before.record.user);
-        let mut granted = before
-            .as_ref()
-            .map(|before| before.record.granted.clone())
-            .unwrap_or_default();
-        granted.extend(self.granted_at_once(&manifest));
+        let granted = match &before {
+            Some(before) => before.record.granted.clone(),
+            None if google::is_replacement(&certificates) => {
+                manifest.requested_permissions.iter().cloned().collect()
+            }
+            None => BTreeSet::new(),
+        };
         let record = Record {
             user,
             certificates,
@@ -362,22 +379,48 @@ impl Packages {
             installer: before.and_then(|before| before.record.installer.clone()),
         };
         make_folders(keeper, &name, user)?;
-        self.insert(&package, record);
+        self.insert(&mut package, record, &device.selection());
+        self.settle_grants();
         self.save()?;
         Ok(Arc::clone(&self.installed[&name]))
     }
 
-    fn granted_at_once<'a>(&self, manifest: &'a Manifest) -> impl Iterator<Item = String> {
-        let requested: Vec<String> = manifest
-            .requested_permissions
+    fn settle_grants(&mut self) {
+        let is_settled = |app: &Installed, name: &String| {
+            let Some(known) = self.permissions.get(name) else {
+                return false;
+            };
+            match known.info.protection_level & PROTECTION_MASK {
+                NORMAL => true,
+                SIGNATURE => {
+                    let definer = self.installed.get(&known.package);
+                    definer.is_some_and(|definer| definer.has_signer_of(app))
+                }
+                _ => false,
+            }
+        };
+        let settled: Vec<_> = self
+            .installed
             .iter()
-            .filter(|name| {
-                let known = self.permissions.get(*name);
-                known.is_some_and(|known| known.protection_level & PROTECTION_MASK == NORMAL)
+            .filter(|(_, app)| !app.is_system())
+            .map(|(name, app)| {
+                let requested = app.manifest.requested_permissions.iter();
+                let settled = requested.filter(|name| is_settled(app, name)).cloned();
+                (name.clone(), Vec::from_iter(settled))
             })
-            .cloned()
             .collect();
-        requested.into_iter()
+        for (name, settled) in settled {
+            if let Some(app) = self.installed.get_mut(&name)
+                && settled.iter().any(|name| !app.is_granted(name))
+            {
+                Arc::make_mut(app).record.granted.extend(settled);
+            }
+        }
+    }
+
+    fn forget_definitions(&mut self, package: &str) {
+        self.permissions
+            .retain(|_, definition| definition.package != package);
     }
 
     pub(crate) fn enable(&mut self, name: &str, class: &str, setting: i32) -> Result<()> {
@@ -404,6 +447,7 @@ impl Packages {
             return Err(Error::NotInstalled(name.to_owned()));
         }
         self.installed.remove(name);
+        self.forget_definitions(name);
         self.save()?;
         let _ = fs::remove_dir_all(self.data.join(APPS).join(name));
         for parent in ["user/0", "user_de/0"] {
@@ -449,20 +493,24 @@ impl Packages {
     }
 
     pub(crate) fn permission(&self, name: &str) -> Option<&PermissionInfo> {
-        self.permissions.get(name)
+        self.permissions.get(name).map(|known| &known.info)
     }
 
     pub(crate) fn permissions(&self) -> impl Iterator<Item = &PermissionInfo> {
-        self.permissions.values()
+        self.permissions.values().map(|known| &known.info)
     }
 
-    pub(crate) fn provider(&self, authority: &str) -> Option<(Arc<Installed>, ProviderInfo)> {
+    pub(crate) fn provider(
+        &self,
+        authority: &str,
+        flags: i64,
+    ) -> Option<(Arc<Installed>, ProviderInfo)> {
         self.all().find_map(|app| {
             let provider = app.manifest.providers.iter().find(|provider| {
                 let authorities = provider.info.authority.as_deref().unwrap_or_default();
                 authorities.split(';').any(|known| known == authority)
             })?;
-            Some((Arc::clone(app), app.provider(&provider.info)))
+            Some((Arc::clone(app), app.provider(&provider.info, flags)))
         })
     }
 
@@ -493,6 +541,24 @@ fn certificates(signers: &[Signer]) -> Vec<String> {
         .iter()
         .map(|signer| hex(&signer.certificate))
         .collect()
+}
+
+fn definitions(manifest: &Manifest) -> impl Iterator<Item = (String, Definition)> {
+    let named = manifest.permissions.iter().filter_map(|info| {
+        let definition = Definition {
+            package: manifest.package.clone(),
+            info: info.clone(),
+        };
+        Some((info.item.name.clone()?, definition))
+    });
+    named
+}
+
+fn duties_of(duties: rikka_android_package::Result<Vec<Duty>>, name: &str) -> Vec<Duty> {
+    duties.unwrap_or_else(|error| {
+        tracing::warn!(%error, name, "failed to read what services of app do");
+        Vec::new()
+    })
 }
 
 fn split_file(split: &str) -> String {
@@ -534,6 +600,7 @@ fn complete(
     let name = &manifest.package;
     let some = |text: String| Some(text);
     application.uid = user as i32;
+    application.item.meta_data = None;
     application.source_dir = some(file.to_owned());
     application.public_source_dir = some(file.to_owned());
     application.scan_source_dir = some(folder.to_owned());
@@ -585,6 +652,20 @@ impl Installed {
         match self.resources.get(number as u32, &device.selection()) {
             Some(Value::Text(text)) => Some(text.clone()),
             _ => None,
+        }
+    }
+
+    pub(crate) fn duties(&self) -> &[Duty] {
+        &self.duties
+    }
+
+    pub(crate) fn shown_certificates(&self) -> Vec<Vec<u8>> {
+        match google::shown_certificate(&self.manifest, &self.record.certificates) {
+            Some(shown) => vec![shown],
+            None => {
+                let own = self.record.certificates.iter();
+                own.map(|certificate| from_hex(certificate)).collect()
+            }
         }
     }
 
@@ -640,31 +721,43 @@ impl Installed {
         }
     }
 
-    fn component(&self, info: &ComponentInfo) -> ComponentInfo {
-        ComponentInfo {
-            application: self.application.clone(),
+    pub(crate) fn application(&self, flags: i64) -> ApplicationInfo {
+        let mut application = self.application.clone();
+        if flags & META_DATA != 0 {
+            application.item.meta_data = self.manifest.application.item.meta_data.clone();
+        }
+        application
+    }
+
+    fn component(&self, info: &ComponentInfo, flags: i64) -> ComponentInfo {
+        let mut component = ComponentInfo {
+            application: self.application(flags),
             is_enabled: self.is_enabled(info),
             ..info.clone()
+        };
+        if flags & META_DATA == 0 {
+            component.item.meta_data = None;
         }
+        component
     }
 
-    pub(crate) fn activity(&self, info: &ActivityInfo) -> ActivityInfo {
+    pub(crate) fn activity(&self, info: &ActivityInfo, flags: i64) -> ActivityInfo {
         ActivityInfo {
-            component: self.component(&info.component),
+            component: self.component(&info.component, flags),
             ..info.clone()
         }
     }
 
-    pub(crate) fn service(&self, info: &ServiceInfo) -> ServiceInfo {
+    pub(crate) fn service(&self, info: &ServiceInfo, flags: i64) -> ServiceInfo {
         ServiceInfo {
-            component: self.component(&info.component),
+            component: self.component(&info.component, flags),
             ..info.clone()
         }
     }
 
-    pub(crate) fn provider(&self, info: &ProviderInfo) -> ProviderInfo {
+    pub(crate) fn provider(&self, info: &ProviderInfo, flags: i64) -> ProviderInfo {
         ProviderInfo {
-            component: self.component(&info.component),
+            component: self.component(&info.component, flags),
             ..info.clone()
         }
     }
@@ -695,13 +788,9 @@ impl Installed {
             })
         }
         let signatures = || -> Vec<_> {
-            let certificates = self.record.certificates.iter();
-            certificates
-                .map(|certificate| {
-                    Some(Signature {
-                        certificate: from_hex(certificate),
-                    })
-                })
+            let shown = self.shown_certificates().into_iter();
+            shown
+                .map(|certificate| Some(Signature { certificate }))
                 .collect()
         };
         let requested = &manifest.requested_permissions;
@@ -711,20 +800,20 @@ impl Installed {
             version_code: manifest.version_code as i32,
             version_code_major: (manifest.version_code >> 32) as i32,
             version_name: manifest.version_name.clone(),
-            application: Some(self.application.clone()),
+            application: Some(self.application(flags)),
             first_install_time: self.record.installed_at,
             last_update_time: self.record.updated_at,
             activities: all(is_asked(ACTIVITIES), &manifest.activities, |info| {
-                self.activity(info)
+                self.activity(info, flags)
             }),
             receivers: all(is_asked(RECEIVERS), &manifest.receivers, |info| {
-                self.activity(info)
+                self.activity(info, flags)
             }),
             services: all(is_asked(SERVICES), &manifest.services, |info| {
-                self.service(info)
+                self.service(info, flags)
             }),
             providers: all(is_asked(PROVIDERS), &manifest.providers, |info| {
-                self.provider(info)
+                self.provider(info, flags)
             }),
             permissions: (is_asked(PERMISSIONS) && !manifest.permissions.is_empty())
                 .then(|| manifest.permissions.iter().cloned().map(Some).collect()),

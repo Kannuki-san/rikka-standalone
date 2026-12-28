@@ -3,7 +3,7 @@ mod listed;
 use std::io::{self, IsTerminal as _, Write as _};
 
 use cli_command::AndroidCommand;
-use rikka_android_home::{CancelToken, Home, Progress, Release, Stage};
+use rikka_android_home::{CancelToken, GoogleServices, Home, Progress, Release, Stage};
 use rikka_android_session::Session;
 use rikka_dirs::Paths;
 
@@ -34,9 +34,25 @@ pub(super) fn run(command: AndroidCommand, printer: Printer) -> Result<()> {
         AndroidCommand::Allow { app, permission } => session.grant(&app, &permission, true)?,
         AndroidCommand::Deny { app, permission } => session.grant(&app, &permission, false)?,
         AndroidCommand::Stop { app } => session.stop(app.as_deref())?,
+        AndroidCommand::AddGoogleServices => add_google_services(&session)?,
+        AndroidCommand::RemoveGoogleServices => session.remove_google_services()?,
         AndroidCommand::Folder => {
             writeln!(io::stdout().lock(), "{}", home.data().display())?;
         }
+    }
+    Ok(())
+}
+
+fn add_google_services(session: &Session) -> Result<()> {
+    let shows_progress = io::stderr().is_terminal();
+    let services = GoogleServices::newest()?;
+    session.add_google_services(&services, &CancelToken::new(), move |fraction| {
+        if shows_progress {
+            eprint!("\rDownloading: {:3.0}%   ", fraction * 100.0);
+        }
+    })?;
+    if shows_progress {
+        eprintln!();
     }
     Ok(())
 }

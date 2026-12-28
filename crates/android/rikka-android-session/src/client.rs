@@ -5,7 +5,7 @@ use std::os::unix::process::CommandExt as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use rikka_android_home::{Home, Release};
+use rikka_android_home::{CancelToken, GoogleServices, Home, Release};
 use serde::de::DeserializeOwned;
 
 use crate::protocol::Answer;
@@ -61,6 +61,34 @@ impl Session {
     pub fn uninstall(&self, package: &str) -> Result<()> {
         let package = package.to_owned();
         self.ask(&Request::Uninstall { package })
+    }
+
+    /// Adds a release of the stand-in for Google's services, or replaces the one
+    /// that is there, and tells of the share that is downloaded.
+    pub fn add_google_services(
+        &self,
+        services: &GoogleServices,
+        cancel: &CancelToken,
+        on_progress: impl Fn(f32) + Clone + Send + 'static,
+    ) -> Result<()> {
+        let folder = self.home.downloads();
+        let done = services
+            .download(&folder, cancel, on_progress)
+            .map_err(Error::Home)
+            .and_then(|files| files.iter().try_for_each(|file| self.install(file).map(drop)));
+        std::fs::remove_dir_all(&folder)?;
+        done
+    }
+
+    /// Removes the stand-in for Google's services with all accounts it had.
+    pub fn remove_google_services(&self) -> Result<()> {
+        let known = self.apps()?;
+        for package in GoogleServices::PACKAGES {
+            if known.iter().any(|app| app.package == package) {
+                self.uninstall(package)?;
+            }
+        }
+        Ok(())
     }
 
     pub fn open(&self, package: &str) -> Result<()> {

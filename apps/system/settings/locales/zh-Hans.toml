@@ -1558,12 +1558,22 @@ reading = "正在载入…"
 [settings.android-apps.apps]
 title = "应用"
 add = "安装应用…"
-choose = "选择要安装的 APK 文件"
+choose = "选择要安装的应用文件"
 empty = "没有应用"
 no-permissions = "此应用不请求任何权限"
 open = "打开"
 settings = "权限等"
 uninstall = "卸载"
+
+[settings.android-apps.google]
+title = "Google 服务"
+about = "有些应用依靠 Google Play 服务来登录或接收消息。添加开源替代品 microG 后，其中许多应用便可使用。"
+add = "添加 microG"
+update = "更新"
+remove = "移除"
+open = "设置"
+cancel = "取消"
+version = "microG {version}"
 
 [settings.android-apps.options]
 title = "行为"

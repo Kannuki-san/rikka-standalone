@@ -3,12 +3,14 @@
 
 mod config;
 mod error;
+mod google;
 mod home;
 mod install;
 mod release;
 
 pub use config::Config;
 pub use error::{Error, Result};
+pub use google::GoogleServices;
 pub use home::Home;
 pub use install::{Progress, Stage};
 pub use release::Release;

@@ -1558,12 +1558,22 @@ reading = "Loading…"
 [settings.android-apps.apps]
 title = "Apps"
 add = "Install an app…"
-choose = "Choose an APK file to install"
+choose = "Choose an app package to install"
 empty = "No apps"
 no-permissions = "This app asks for no permissions"
 open = "Open"
 settings = "Permissions and more"
 uninstall = "Uninstall"
+
+[settings.android-apps.google]
+title = "Google services"
+about = "Some apps rely on Google Play services to sign in or to receive messages. microG, a free replacement, lets many of them work."
+add = "Add microG"
+update = "Update"
+remove = "Remove"
+open = "Settings"
+cancel = "Cancel"
+version = "microG {version}"
 
 [settings.android-apps.options]
 title = "Behaviour"

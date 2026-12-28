@@ -2,7 +2,7 @@ use std::io::Write as _;
 use std::path::Path;
 use std::sync::Arc;
 
-use rikka_android_session::{Choice, Question};
+use rikka_android_session::{Choice, Purpose, Question};
 use rikka_app::prelude::*;
 use rikka_app::quit;
 use rikka_ui::Element;
@@ -53,7 +53,7 @@ impl Asker {
 
 pub(crate) fn height(question: &Question) -> f32 {
     match question {
-        Question::Choice { choices } => LEAST_HEIGHT
+        Question::Choice { choices, .. } => LEAST_HEIGHT
             .max(AROUND_CHOICES + CHOICE_HEIGHT * choices.len().min(MOST_CHOICES) as f32),
         _ => LEAST_HEIGHT,
     }
@@ -83,7 +83,8 @@ pub(crate) fn view(asker: &Asker) -> impl View {
             is_update,
         } => ask_install(app, version.as_deref(), by, *is_update),
         Question::Uninstall { app, icon } => ask_uninstall(app, icon.as_deref()),
-        Question::Choice { choices } => ask_choice(choices),
+        Question::Account { app, icon, account } => ask_account(app, icon.as_deref(), account),
+        Question::Choice { purpose, choices } => ask_choice(*purpose, choices),
     };
     container(content).padding(Inset::all(Space::WIDE)).fill()
 }
@@ -168,6 +169,24 @@ fn ask_uninstall(app: &str, icon: Option<&Path>) -> Element {
     )
 }
 
+fn ask_account(app: &str, icon: Option<&Path>, account: &str) -> Element {
+    page(
+        picture(icon, APP_PICTURE)
+            .or_else(|| emblem(MaterialSymbol::ACCOUNT_CIRCLE, palette().accent)),
+        tr!("android.ask.account", name = app),
+        text(account.to_owned()).label().fill_width(),
+        choices(
+            tr!("android.action.deny"),
+            Asker::turn_away,
+            action(
+                MaterialSymbol::CHECK,
+                tr!("android.action.allow"),
+                Asker::allow,
+            ),
+        ),
+    )
+}
+
 fn symbol(symbol: MaterialSymbol) -> Element {
     rikka_widgets::icon(symbol)
         .extent(Length::px(PICTURE))
@@ -190,10 +209,24 @@ fn describe(choice: &Choice) -> (Option<Element>, Label) {
             Some(symbol(MaterialSymbol::SAVE)),
             tr!("android.choice.save"),
         ),
+        Choice::Account { name, icon } => (
+            picture(icon.as_deref(), PICTURE)
+                .or_else(|| Some(symbol(MaterialSymbol::ACCOUNT_CIRCLE))),
+            name.clone().into(),
+        ),
+        Choice::NewAccount { label, .. } => (
+            Some(symbol(MaterialSymbol::PERSON_ADD)),
+            tr!("android.choice.new-account", name = label),
+        ),
     }
 }
 
-fn ask_choice(offered: &[Choice]) -> Element {
+fn ask_choice(purpose: Purpose, offered: &[Choice]) -> Element {
+    let heading = match purpose {
+        Purpose::Open => tr!("android.ask.choose"),
+        Purpose::Share => tr!("android.ask.share"),
+        Purpose::Account => tr!("android.ask.choose-account"),
+    };
     let body = column! {
         for (index, (picture, label)) in offered.iter().map(describe).enumerate() {
             button(
@@ -214,7 +247,7 @@ fn ask_choice(offered: &[Choice]) -> Element {
     .fill_width();
     page(
         None,
-        tr!("android.ask.choose"),
+        heading,
         scrollable(body).fill(),
         choices(tr!("android.action.cancel"), Asker::turn_away, None),
     )

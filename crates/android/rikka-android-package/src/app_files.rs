@@ -2,7 +2,8 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::{Error, Manifest, Package, Resources, Result, Selection, Signer};
+use crate::duties::duties;
+use crate::{Duty, Error, Manifest, Package, Resources, Result, Selection, Signer};
 
 const PROCESSORS: [&str; 6] = [
     "arm64-v8a",
@@ -113,6 +114,12 @@ impl AppFiles {
         self.packages.iter().flat_map(Package::processors).collect()
     }
 
+    /// What its services do for all apps.
+    pub fn duties(&mut self, selection: &Selection) -> Result<Vec<Duty>> {
+        let packages = &mut self.packages;
+        duties(&self.manifest, &self.resources, selection, |name| read(packages, name))
+    }
+
     /// Writes the libraries for a kind of processor into a folder.
     pub fn extract_libraries(&mut self, processor: &str, folder: &Path) -> Result<()> {
         for package in &mut self.packages {
@@ -124,3 +131,13 @@ impl AppFiles {
         Ok(())
     }
 }
+
+fn read(packages: &mut [Package], name: &str) -> Result<Option<Vec<u8>>> {
+    for package in packages {
+        if let Some(bytes) = package.read(name)? {
+            return Ok(Some(bytes));
+        }
+    }
+    Ok(None)
+}
+

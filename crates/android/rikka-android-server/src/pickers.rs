@@ -6,7 +6,7 @@ use std::thread;
 
 use rikka_android_binder::Caller;
 use rikka_android_content::Remote;
-use rikka_android_session::{Choice, Question};
+use rikka_android_session::{Choice, Purpose, Question};
 use rikka_android_types::{
     ActivityInfo, ClipData, ClipDescription, ClipItem, ComponentName, Intent, Uri,
 };
@@ -219,6 +219,10 @@ impl System {
             1 => Some(0),
             _ => {
                 let question = Question::Choice {
+                    purpose: match is_sending(&beginning.intent) {
+                        true => Purpose::Share,
+                        false => Purpose::Open,
+                    },
                     choices: choices.clone(),
                 };
                 self.desk.ask(&question, over.as_deref()).first().copied()
@@ -288,7 +292,7 @@ impl System {
                 }
                 Ok(())
             }
-            Choice::App { .. } => Ok(()),
+            _ => Ok(()),
         }
     }
 

@@ -46,11 +46,15 @@ by = "Requested by {name}"
 uninstall = "Uninstall {name}?"
 uninstall-body = "Everything the app has stored is deleted."
 choose = "Open with"
+share = "Share with"
+choose-account = "Choose an account"
+account = "Let {name} use this account?"
 
 [android.choice]
 desktop = "Open in another program"
 copy = "Copy text"
 save = "Save as a file"
+new-account = "Add an account for {name}"
 
 [android.failed]
 title = "That did not work"

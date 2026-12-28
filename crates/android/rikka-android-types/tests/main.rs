@@ -116,6 +116,29 @@ fn components_hold_their_application() {
 }
 
 #[test]
+fn applications_that_are_alike_are_written_once() {
+    let mut other = ApplicationInfo::default();
+    other.uid = 10_002;
+    let mut same = ApplicationInfo::default();
+    same.uid = 10_001;
+    let sent = [&same, &other, &same, &other, &same];
+    let mut parcel = Writer::new();
+    let mut ends = Vec::new();
+    for application in sent {
+        application.write(&mut parcel);
+        ends.push(parcel.len());
+    }
+    assert_eq!(ends[2] - ends[1], size_of::<i32>());
+    assert_eq!(ends[4] - ends[2], 2 * size_of::<i32>());
+    let mut parcel = Reader::from(parcel);
+    for application in sent {
+        let read = ApplicationInfo::read(&mut parcel).unwrap();
+        assert_eq!(read.uid, application.uid);
+    }
+    assert_eq!(parcel.remaining(), 0);
+}
+
+#[test]
 fn long_lists_are_fetched_in_parts() {
     let activities: Vec<ActivityInfo> = (0..400)
         .map(|index| {

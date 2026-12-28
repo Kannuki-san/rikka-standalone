@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use rikka_archive::Archive;
 
 use crate::document::Document;
+use crate::duties::{Duty, duties};
 use crate::manifest::Manifest;
 use crate::resources::{Resources, Selection};
 use crate::signature::{Signer, signers};
@@ -51,6 +52,12 @@ impl Package {
 
     pub fn resources(&self) -> &Resources {
         &self.resources
+    }
+
+    /// What its services do for all apps.
+    pub fn duties(&mut self, selection: &Selection) -> Result<Vec<Duty>> {
+        let archive = &mut self.archive;
+        duties(&self.manifest, &self.resources, selection, |name| read(archive, name))
     }
 
     /// Checks the whole file, and tells who signed it.

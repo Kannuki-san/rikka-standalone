@@ -1,6 +1,7 @@
 //! Objects that Android's Java programs and services exchange, laid out in
 //! parcels as Android 17 does.
 
+mod account;
 mod activity;
 mod bundle;
 mod codec;
@@ -16,6 +17,10 @@ mod package;
 mod window;
 mod writing;
 
+pub use account::{
+    Account, AuthenticatorDescription, PeriodicSync, SyncAdapterType, SyncInfo, SyncRequest,
+    SyncResult, UserHandle,
+};
 pub use activity::{
     ActivityLaunch, ActivityWindowInfo, CameraCompatibilityInfo, ClientTransaction,
     CompatibilityInfo, ContentProviderHolder, ProfilerInfo, ReferrerIntent, ResultInfo,

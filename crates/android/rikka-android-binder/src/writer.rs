@@ -1,3 +1,4 @@
+use std::ops::Range;
 use std::os::fd::{AsFd, AsRawFd as _, OwnedFd};
 use std::sync::Arc;
 
@@ -17,6 +18,7 @@ pub struct Writer {
     pub(crate) objects: Vec<u64>,
     pub(crate) binders: Vec<Binder>,
     pub(crate) files: Vec<Arc<OwnedFd>>,
+    shared: Vec<Range<usize>>,
     numbers_values: bool,
 }
 
@@ -176,6 +178,26 @@ impl Writer {
         self.i32(0);
         write(self);
         self.set_i32(at, (self.data.len() - at) as i32);
+    }
+
+    /// Writes a value without objects that readers find again: one that is like
+    /// another before it takes no more room than a number.
+    pub fn shared(&mut self, write: impl FnOnce(&mut Self)) {
+        const NEW: i32 = 0;
+        let at = self.data.len();
+        self.i32(NEW);
+        let start = self.data.len();
+        write(self);
+        let own = start..self.data.len();
+        let bytes = &self.data[own.clone()];
+        let known = self.shared.iter().find(|known| self.data[(*known).clone()] == *bytes);
+        match known.map(|known| start - known.start) {
+            Some(back) => {
+                self.data.truncate(at);
+                self.i32(back as i32);
+            }
+            None => self.shared.push(own),
+        }
     }
 
     /// Changes a number that was written at `at` before.

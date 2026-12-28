@@ -25,6 +25,24 @@ pub trait Parcelable: Sized {
     fn read(parcel: &mut Reader) -> Result<Self>;
 }
 
+/// An object as bytes, to be kept. It may hold neither files nor objects that
+/// can be called.
+pub fn to_bytes(value: &impl Parcelable) -> Result<Vec<u8>> {
+    let mut parcel = Writer::new();
+    value.write(&mut parcel);
+    match parcel.objects.is_empty() {
+        true => Ok(parcel.data),
+        false => Err(Error::Parcel),
+    }
+}
+
+/// Reads what [`to_bytes`] made.
+pub fn from_bytes<T: Parcelable>(bytes: &[u8]) -> Result<T> {
+    let mut parcel = Writer::new();
+    parcel.raw(bytes);
+    T::read(&mut Reader::from(parcel))
+}
+
 /// Something that may be missing.
 pub trait Nullable: Sized {
     fn write_nullable(value: Option<&Self>, parcel: &mut Writer);

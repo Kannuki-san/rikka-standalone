@@ -46,11 +46,15 @@ by = "由 {name} 请求"
 uninstall = "要卸载 {name} 吗？"
 uninstall-body = "应用保存的所有数据也会被删除。"
 choose = "打开方式"
+share = "分享到"
+choose-account = "选择账户"
+account = "允许 {name} 使用此账户吗？"
 
 [android.choice]
 desktop = "用其他程序打开"
 copy = "复制文本"
 save = "保存为文件"
+new-account = "添加 {name} 账户"
 
 [android.failed]
 title = "无法继续"

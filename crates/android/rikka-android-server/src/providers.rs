@@ -9,6 +9,7 @@ use rikka_sync::Condvar;
 use crate::activities::Token;
 use crate::documents::{self, DocumentsProvider};
 use crate::media_store;
+use crate::packages::NO_DETAILS;
 use crate::settings::{self, SettingsProvider};
 use crate::{Error, System};
 
@@ -35,7 +36,7 @@ impl System {
         if let Some((info, provider)) = self.own_provider(authority) {
             return Ok(Some(holder(info, provider)));
         }
-        let Some((_, info)) = self.packages.lock().provider(authority) else {
+        let Some((_, info)) = self.packages.lock().provider(authority, NO_DETAILS) else {
             tracing::debug!(authority, "nobody provides authority");
             return Ok(None);
         };

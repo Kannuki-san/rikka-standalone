@@ -31,6 +31,8 @@ pub enum Variant {
     Object(Option<Binder>),
     Bundle(Bundle),
     CharSequence(String),
+    /// Objects of classes in a row.
+    Parcelables(Vec<Variant>),
     /// An object of a class, laid out by it.
     Parcelable {
         class: String,
@@ -133,12 +135,25 @@ impl Bundle {
         }
     }
 
-    /// The object of a name, if it can be read as one of this kind.
-    pub fn parcelable<T: Parcelable>(&self, name: &str) -> Option<T> {
+    /// The values of a list with a name.
+    pub fn list(&self, name: &str) -> Option<Vec<Variant>> {
+        const LIST: i32 = 11;
         match self.get(name)? {
-            Variant::Parcelable { contents, .. } => T::read(&mut Reader::from(contents)).ok(),
+            Variant::Other {
+                kind: LIST,
+                contents,
+            } => {
+                let mut parcel = Reader::from(contents);
+                let _len = parcel.i32().ok()?;
+                parcel.list(Variant::read).ok()
+            }
             _ => None,
         }
+    }
+
+    /// The object of a name, if it can be read as one of this kind.
+    pub fn parcelable<T: Parcelable>(&self, name: &str) -> Option<T> {
+        self.get(name)?.as_parcelable()
     }
 
     pub(crate) fn write_optional(bundle: Option<&Self>, parcel: &mut Writer) {
@@ -223,6 +238,16 @@ impl Variant {
         }
     }
 
+    /// The object, if it can be read as one of this kind.
+    pub fn as_parcelable<T: Parcelable>(&self) -> Option<T> {
+        match self {
+            Self::Parcelable { contents, .. } => {
+                T::read(&mut Reader::from(contents.clone())).ok()
+            }
+            _ => None,
+        }
+    }
+
     /// Writes the kind of the value, and the value.
     pub fn write(&self, parcel: &mut Writer) {
         let mut plain = |kind| parcel.i32(kind);
@@ -246,6 +271,19 @@ impl Variant {
                 parcel.i32(0);
                 parcel.string(class);
                 parcel.append(contents);
+                parcel.set_i32(at, (parcel.len() - at - size_of::<i32>()) as i32);
+            }
+            Self::Parcelables(values) => {
+                plain(16);
+                let at = parcel.len();
+                parcel.i32(0);
+                parcel.list(values, |parcel, value| match value {
+                    Self::Parcelable { class, contents } => {
+                        parcel.string(class);
+                        parcel.append(contents);
+                    }
+                    _ => parcel.i32(-1),
+                });
                 parcel.set_i32(at, (parcel.len() - at - size_of::<i32>()) as i32);
             }
             Self::Long(value) => {

@@ -57,11 +57,11 @@ pub struct Manifest {
     pub used_native_libraries: Vec<(String, bool)>,
 }
 
-struct Reading<'a> {
-    package: String,
-    resources: &'a Resources,
-    selection: &'a Selection,
-    target_sdk: i32,
+pub(crate) struct Reading<'a> {
+    pub(crate) package: String,
+    pub(crate) resources: &'a Resources,
+    pub(crate) selection: &'a Selection,
+    pub(crate) target_sdk: i32,
 }
 
 impl Manifest {
@@ -175,7 +175,7 @@ impl Reading<'_> {
         }
     }
 
-    fn text(&self, element: &Element, number: u32) -> Option<String> {
+    pub(crate) fn text(&self, element: &Element, number: u32) -> Option<String> {
         match self.value(element, number)? {
             Value::Text(text) => Some(text.clone()),
             Value::Int(value) => Some(value.to_string()),
@@ -209,11 +209,11 @@ impl Reading<'_> {
         }
     }
 
-    fn is(&self, element: &Element, number: u32, default: bool) -> bool {
+    pub(crate) fn is(&self, element: &Element, number: u32, default: bool) -> bool {
         self.choice(element, number).unwrap_or(default)
     }
 
-    fn reference(&self, element: &Element, number: u32) -> i32 {
+    pub(crate) fn reference(&self, element: &Element, number: u32) -> i32 {
         match element.attribute(number).map(|attribute| &attribute.value) {
             Some(Value::Reference(reference)) => *reference as i32,
             _ => 0,

@@ -94,8 +94,25 @@ pub enum Question {
     },
     /// Whether an app may be removed with all it has stored.
     Uninstall { app: String, icon: Option<PathBuf> },
-    /// Who is to do something.
-    Choice { choices: Vec<Choice> },
+    /// Whether an app may act as the person at a service.
+    Account {
+        app: String,
+        icon: Option<PathBuf>,
+        account: String,
+    },
+    /// Who or what is to be used.
+    Choice {
+        purpose: Purpose,
+        choices: Vec<Choice>,
+    },
+}
+
+/// What the person picks something for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Purpose {
+    Open,
+    Share,
+    Account,
 }
 
 /// Somebody or something the person can pick.
@@ -111,6 +128,16 @@ pub enum Choice {
     Copy,
     /// A file of the person.
     Save,
+    /// Somebody the person is for some service.
+    Account {
+        name: String,
+        icon: Option<PathBuf>,
+    },
+    /// Somebody new, for a service of this name.
+    NewAccount {
+        label: String,
+        icon: Option<PathBuf>,
+    },
 }
 
 pub(crate) type Answer = std::result::Result<serde_json::Value, String>;

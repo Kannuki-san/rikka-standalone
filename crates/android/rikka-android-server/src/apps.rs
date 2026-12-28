@@ -303,6 +303,7 @@ impl System {
         self.stop(Some(package));
         self.packages.lock().remove(package, &*self.keeper)?;
         self.keys.forget(user)?;
+        self.forget_accounts_without_app();
         self.uri_grants.lock().forget_user(user);
         self.forget_icon(package);
         self.sound_permissions_changed();

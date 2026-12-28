@@ -20,6 +20,7 @@ const CONFIG: &str = "android.json";
 const LOCK: &str = "android.lock";
 const SESSION_LOCK: &str = "session.lock";
 const DATA: &str = "data";
+const DOWNLOADS: &str = "downloads";
 const RELEASES: &str = "releases";
 const SOCKET: &str = "session.sock";
 const ROOT: &str = "root";
@@ -88,6 +89,12 @@ impl Home {
     #[must_use]
     pub fn root(&self) -> PathBuf {
         self.transient.join(ROOT)
+    }
+
+    /// Where files lie that are only needed until they are installed.
+    #[must_use]
+    pub fn downloads(&self) -> PathBuf {
+        self.folder.join(DOWNLOADS)
     }
 
     pub(crate) fn releases(&self) -> PathBuf {

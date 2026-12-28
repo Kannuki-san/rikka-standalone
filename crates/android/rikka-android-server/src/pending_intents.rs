@@ -5,7 +5,7 @@ use rikka_android_binder::{Binder, Caller, Result};
 use rikka_android_interfaces::android::content::{
     IIntentReceiverProxy, IIntentSender, IIntentSenderServer,
 };
-use rikka_android_types::{Bundle, Intent};
+use rikka_android_types::{Bundle, Intent, IntentTarget};
 use rikka_sync::Mutex;
 
 use crate::System;
@@ -202,6 +202,29 @@ impl PendingIntents {
 }
 
 impl System {
+    pub(crate) fn pending_activity(
+        self: &Arc<Self>,
+        package: &str,
+        user: u32,
+        intent: Intent,
+    ) -> Option<IntentTarget> {
+        let sender = self.pending_intents.get(Pending {
+            system: Arc::clone(self),
+            kind: PENDING_ACTIVITY,
+            package: package.to_owned(),
+            user,
+            intents: vec![intent],
+            mime_types: Vec::new(),
+            flags: UPDATES_CURRENT | IS_IMMUTABLE,
+            request: 0,
+            result_to: None,
+            is_canceled: AtomicBool::new(false),
+        })?;
+        Some(IntentTarget {
+            sender: Some(sender),
+        })
+    }
+
     pub(crate) fn send_pending(&self, sender: &Binder, filling: Option<Intent>) {
         if let Some(pending) = self.pending_intents.find(sender) {
             pending.fire(0, filling, None);

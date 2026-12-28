@@ -8,6 +8,7 @@ use rikka_android_audio::DesktopSound;
 use rikka_android_binder::{Binder, Connection};
 use rikka_android_desktop::Desktop;
 use rikka_android_files::Folders;
+use rikka_android_interfaces::android::accounts::IAccountManagerServer;
 use rikka_android_interfaces::android::app::IUriGrantsManagerServer;
 use rikka_android_interfaces::android::app::job::IJobSchedulerServer;
 use rikka_android_interfaces::android::app::{
@@ -32,6 +33,8 @@ use rikka_android_keystore::Keystore;
 use rikka_clipboard::Clipboard;
 use rikka_sync::Mutex;
 
+use crate::accounts::{AccountManager, Accounts};
+use crate::syncs::Syncs;
 use crate::activities::Tasks;
 use crate::activity_manager::ActivityManager;
 use crate::activity_task_manager::ActivityTaskManager;
@@ -74,6 +77,9 @@ use crate::{Desk, Device, Keeper, Result};
 const KEYSTORE: &str = "android.system.keystore2.IKeystoreService/default";
 const KEYS: &str = "misc/keystore";
 const SETTINGS: &str = "system/settings.json";
+const ACCOUNTS: &str = "system/accounts.json";
+const JOBS: &str = "system/jobs.json";
+const SYNCS: &str = "system/syncs.json";
 const GRANTS: &str = "system/uri_grants.json";
 const DOCUMENTS: &str = "system/documents.json";
 
@@ -145,6 +151,8 @@ pub struct System {
     pub(crate) notifications: Mutex<Notifications>,
     pub(crate) alarms: Arc<Alarms>,
     pub(crate) jobs: Arc<Jobs>,
+    pub(crate) accounts: Accounts,
+    pub(crate) syncs: Arc<Syncs>,
     pub(crate) focus: Focus,
     pub(crate) volumes: Volumes,
     pub(crate) keys: Keystore,
@@ -219,7 +227,9 @@ impl System {
             keys,
             media: Mutex::default(),
             alarms: Arc::default(),
-            jobs: Arc::default(),
+            jobs: Arc::new(Jobs::load(place.data.join(JOBS))?),
+            accounts: Accounts::load(place.data.join(ACCOUNTS))?,
+            syncs: Arc::new(Syncs::load(place.data.join(SYNCS))?),
             notifications: Mutex::default(),
             connectivity: Mutex::default(),
             keyboard: Mutex::new(Keyboard::load(&place.android)?),
@@ -228,6 +238,10 @@ impl System {
             identity: AtomicI32::new(1),
         });
         let named = [
+            (
+                "account",
+                Binder::new(IAccountManagerServer(AccountManager(Arc::clone(&system)))),
+            ),
             (
                 "activity",
                 Binder::new(IActivityManagerServer(ActivityManager(Arc::clone(&system)))),
@@ -349,6 +363,7 @@ impl System {
         system.watch_clipboard()?;
         system.serve_alarms()?;
         system.serve_jobs()?;
+        system.serve_syncs()?;
         system.serve_lifetimes()?;
         system.serve_notifications()?;
         system.watch_network()?;

@@ -1,3 +1,5 @@
+mod google;
+
 use std::fs;
 
 use rikka_android_home::{Config, Home, Release};

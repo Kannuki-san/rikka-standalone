@@ -1,6 +1,8 @@
 //! The services Android apps rely on, answered on behalf of the desktop: what
 //! `system_server` does on a device.
 
+mod account_choices;
+mod accounts;
 mod activities;
 mod activity_manager;
 mod activity_task_manager;
@@ -12,6 +14,7 @@ mod app_processes;
 mod apps;
 mod audio_permissions;
 mod audio_service;
+mod authenticators;
 mod broadcasts;
 mod clipboard;
 mod compat;
@@ -24,6 +27,7 @@ mod displays;
 mod documents;
 mod errands;
 mod error;
+mod google;
 mod happenings;
 mod icons;
 mod input;
@@ -61,6 +65,7 @@ mod sizes;
 mod small_services;
 mod storage;
 mod surfaces;
+mod syncs;
 mod system;
 mod transactions;
 mod uri_grants;

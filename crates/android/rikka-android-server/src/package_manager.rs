@@ -9,12 +9,14 @@ use rikka_android_types::{
     IntentFilter, PackageInfo, ParceledList, ProviderInfo, ResolveInfo, ServiceInfo,
 };
 
+use sha2::{Digest as _, Sha256};
+
 use crate::System;
 use crate::activity_task_manager::into_exception;
 use crate::documents;
 use crate::installer::{INSTALLS, Installer};
 use crate::matching::quality;
-use crate::packages::Installed;
+use crate::packages::{Installed, NO_DETAILS};
 use crate::system::FEATURES;
 
 const DEFAULT_ONLY: i64 = 1 << 16;
@@ -128,6 +130,7 @@ impl System {
         intent: &Intent,
         mime_type: Option<&str>,
         needs_default: bool,
+        flags: i64,
     ) -> Vec<Found> {
         self.find(
             intent,
@@ -135,7 +138,7 @@ impl System {
             needs_default,
             |app| &app.manifest.activities,
             |info: &ActivityInfo| &info.component,
-            |app, info| Answer::Activity(app.activity(info)),
+            |app, info| Answer::Activity(app.activity(info, flags)),
         )
     }
 
@@ -146,7 +149,7 @@ impl System {
     ) -> Vec<ActivityInfo> {
         let needs_default = intent.component.is_none();
         let found = self
-            .activities(intent, mime_type, needs_default)
+            .activities(intent, mime_type, needs_default, NO_DETAILS)
             .into_iter();
         found
             .filter_map(|found| match found.answer {
@@ -156,25 +159,25 @@ impl System {
             .collect()
     }
 
-    fn receivers(&self, intent: &Intent, mime_type: Option<&str>) -> Vec<Found> {
+    fn receivers(&self, intent: &Intent, mime_type: Option<&str>, flags: i64) -> Vec<Found> {
         self.find(
             intent,
             mime_type,
             false,
             |app| &app.manifest.receivers,
             |info: &ActivityInfo| &info.component,
-            |app, info| Answer::Activity(app.activity(info)),
+            |app, info| Answer::Activity(app.activity(info, flags)),
         )
     }
 
-    fn services(&self, intent: &Intent, mime_type: Option<&str>) -> Vec<Found> {
+    fn services(&self, intent: &Intent, mime_type: Option<&str>, flags: i64) -> Vec<Found> {
         self.find(
             intent,
             mime_type,
             false,
             |app| &app.manifest.services,
             |info: &ServiceInfo| &info.component,
-            |app, info| Answer::Service(app.service(info)),
+            |app, info| Answer::Service(app.service(info, flags)),
         )
     }
 
@@ -183,7 +186,7 @@ impl System {
         intent: &Intent,
         mime_type: Option<&str>,
     ) -> Option<ServiceInfo> {
-        match self.services(intent, mime_type).into_iter().next()?.answer {
+        match self.services(intent, mime_type, NO_DETAILS).into_iter().next()?.answer {
             Answer::Service(info) => Some(info),
             _ => None,
         }
@@ -194,7 +197,7 @@ impl System {
         intent: &Intent,
         mime_type: Option<&str>,
     ) -> Vec<ActivityInfo> {
-        let found = self.receivers(intent, mime_type).into_iter();
+        let found = self.receivers(intent, mime_type, NO_DETAILS).into_iter();
         found
             .filter_map(|found| match found.answer {
                 Answer::Activity(info) => Some(info),
@@ -227,6 +230,18 @@ fn list(found: Vec<Found>) -> Option<ParceledList> {
     Some(ParceledList::new(RESOLVE_INFO, &infos))
 }
 
+fn is_signed_by(app: &Installed, certificate: Option<&[u8]>, kind: i32) -> bool {
+    const AS_SHA256: i32 = 1;
+    let shown = app.shown_certificates();
+    let mut shown = shown.iter();
+    certificate.is_some_and(|wanted| {
+        shown.any(|shown| match kind {
+            AS_SHA256 => Sha256::digest(shown).as_slice() == wanted,
+            _ => shown == wanted,
+        })
+    })
+}
+
 impl IPackageManager for PackageManager {
     fn is_package_available(&self, _: Caller, name: Option<String>, _: i32) -> Result<bool> {
         Ok(self.app(name.as_deref()).is_some())
@@ -252,10 +267,10 @@ impl IPackageManager for PackageManager {
         &self,
         _: Caller,
         name: Option<String>,
-        _: i64,
+        flags: i64,
         _: i32,
     ) -> Result<Option<ApplicationInfo>> {
-        Ok(self.app(name.as_deref()).map(|app| app.application.clone()))
+        Ok(self.app(name.as_deref()).map(|app| app.application(flags)))
     }
 
     fn get_target_sdk_version(&self, _: Caller, name: Option<String>) -> Result<i32> {
@@ -268,13 +283,13 @@ impl IPackageManager for PackageManager {
         &self,
         _: Caller,
         name: Option<ComponentName>,
-        _: i64,
+        flags: i64,
         _: i32,
     ) -> Result<Option<ActivityInfo>> {
         Ok(self.part(name, |app, name| {
             let mut all = app.manifest.activities.iter();
             let found = all.find(|part| is_named(&part.info.component, name))?;
-            Some(app.activity(&found.info))
+            Some(app.activity(&found.info, flags))
         }))
     }
 
@@ -282,13 +297,13 @@ impl IPackageManager for PackageManager {
         &self,
         _: Caller,
         name: Option<ComponentName>,
-        _: i64,
+        flags: i64,
         _: i32,
     ) -> Result<Option<ActivityInfo>> {
         Ok(self.part(name, |app, name| {
             let mut all = app.manifest.receivers.iter();
             let found = all.find(|part| is_named(&part.info.component, name))?;
-            Some(app.activity(&found.info))
+            Some(app.activity(&found.info, flags))
         }))
     }
 
@@ -296,13 +311,13 @@ impl IPackageManager for PackageManager {
         &self,
         _: Caller,
         name: Option<ComponentName>,
-        _: i64,
+        flags: i64,
         _: i32,
     ) -> Result<Option<ServiceInfo>> {
         Ok(self.part(name, |app, name| {
             let mut all = app.manifest.services.iter();
             let found = all.find(|part| is_named(&part.info.component, name))?;
-            Some(app.service(&found.info))
+            Some(app.service(&found.info, flags))
         }))
     }
 
@@ -310,13 +325,13 @@ impl IPackageManager for PackageManager {
         &self,
         _: Caller,
         name: Option<ComponentName>,
-        _: i64,
+        flags: i64,
         _: i32,
     ) -> Result<Option<ProviderInfo>> {
         Ok(self.part(name, |app, name| {
             let mut all = app.manifest.providers.iter();
             let found = all.find(|part| is_named(&part.info.component, name))?;
-            Some(app.provider(&found.info))
+            Some(app.provider(&found.info, flags))
         }))
     }
 
@@ -333,7 +348,7 @@ impl IPackageManager for PackageManager {
         };
         let found = self
             .0
-            .activities(&intent, mime_type.as_deref(), flags & DEFAULT_ONLY != 0);
+            .activities(&intent, mime_type.as_deref(), flags & DEFAULT_ONLY != 0, flags);
         Ok(found.into_iter().next().map(Found::into_info))
     }
 
@@ -348,7 +363,7 @@ impl IPackageManager for PackageManager {
         let needs_default = flags & DEFAULT_ONLY != 0;
         let found = intent.map(|intent| {
             self.0
-                .activities(&intent, mime_type.as_deref(), needs_default)
+                .activities(&intent, mime_type.as_deref(), needs_default, flags)
         });
         Ok(list(found.unwrap_or_default()))
     }
@@ -358,10 +373,10 @@ impl IPackageManager for PackageManager {
         _: Caller,
         intent: Option<Intent>,
         mime_type: Option<String>,
-        _: i64,
+        flags: i64,
         _: i32,
     ) -> Result<Option<ParceledList>> {
-        let found = intent.map(|intent| self.0.receivers(&intent, mime_type.as_deref()));
+        let found = intent.map(|intent| self.0.receivers(&intent, mime_type.as_deref(), flags));
         Ok(list(found.unwrap_or_default()))
     }
 
@@ -370,10 +385,10 @@ impl IPackageManager for PackageManager {
         _: Caller,
         intent: Option<Intent>,
         mime_type: Option<String>,
-        _: i64,
+        flags: i64,
         _: i32,
     ) -> Result<Option<ParceledList>> {
-        let found = intent.map(|intent| self.0.services(&intent, mime_type.as_deref()));
+        let found = intent.map(|intent| self.0.services(&intent, mime_type.as_deref(), flags));
         Ok(list(found.unwrap_or_default()))
     }
 
@@ -382,7 +397,7 @@ impl IPackageManager for PackageManager {
         _: Caller,
         intent: Option<Intent>,
         mime_type: Option<String>,
-        _: i64,
+        flags: i64,
         _: i32,
     ) -> Result<Option<ParceledList>> {
         const OFFERS_DOCUMENTS: &str = "android.content.action.DOCUMENTS_PROVIDER";
@@ -395,7 +410,7 @@ impl IPackageManager for PackageManager {
             false,
             |app| &app.manifest.providers,
             |info: &ProviderInfo| &info.component,
-            |app, info| Answer::Provider(app.provider(info)),
+            |app, info| Answer::Provider(app.provider(info, flags)),
         );
         let mut found: Vec<_> = found.into_iter().map(Found::into_info).collect();
         if intent.action.as_deref() == Some(OFFERS_DOCUMENTS) {
@@ -413,10 +428,10 @@ impl IPackageManager for PackageManager {
         _: Caller,
         intent: Option<Intent>,
         mime_type: Option<String>,
-        _: i64,
+        flags: i64,
         _: i32,
     ) -> Result<Option<ResolveInfo>> {
-        let found = intent.map(|intent| self.0.services(&intent, mime_type.as_deref()));
+        let found = intent.map(|intent| self.0.services(&intent, mime_type.as_deref(), flags));
         Ok(found
             .unwrap_or_default()
             .into_iter()
@@ -428,7 +443,7 @@ impl IPackageManager for PackageManager {
         &self,
         _: Caller,
         authority: Option<String>,
-        _: i64,
+        flags: i64,
         _: i32,
     ) -> Result<Option<ProviderInfo>> {
         let own = authority
@@ -438,18 +453,18 @@ impl IPackageManager for PackageManager {
             return Ok(Some(info));
         }
         let packages = self.0.packages.lock();
-        let found = authority.and_then(|authority| packages.provider(&authority));
+        let found = authority.and_then(|authority| packages.provider(&authority, flags));
         Ok(found.map(|(_, info)| info))
     }
 
     fn get_installed_applications(
         &self,
         _: Caller,
-        _: i64,
+        flags: i64,
         _: i32,
     ) -> Result<Option<ParceledList>> {
         let packages = self.0.packages.lock();
-        let infos: Vec<_> = packages.all().map(|app| app.application.clone()).collect();
+        let infos: Vec<_> = packages.all().map(|app| app.application(flags)).collect();
         Ok(Some(ParceledList::new(
             "android.content.pm.ApplicationInfo",
             &infos,
@@ -493,6 +508,29 @@ impl IPackageManager for PackageManager {
             .zip(other)
             .is_some_and(|(one, other)| one.has_signer_of(&other));
         Ok(if is_same { SAME_SIGNERS } else { OTHER_SIGNERS })
+    }
+
+    fn has_signing_certificate(
+        &self,
+        _: Caller,
+        name: Option<String>,
+        certificate: Option<Vec<u8>>,
+        kind: i32,
+    ) -> Result<bool> {
+        let app = self.app(name.as_deref());
+        Ok(app.is_some_and(|app| is_signed_by(&app, certificate.as_deref(), kind)))
+    }
+
+    fn has_uid_signing_certificate(
+        &self,
+        _: Caller,
+        user: i32,
+        certificate: Option<Vec<u8>>,
+        kind: i32,
+    ) -> Result<bool> {
+        let packages = self.0.packages.lock();
+        let mut apps = packages.of_user(user as u32);
+        Ok(apps.any(|app| is_signed_by(app, certificate.as_deref(), kind)))
     }
 
     fn get_packages_for_uid(&self, _: Caller, user: i32) -> Result<Vec<String>> {
@@ -699,7 +737,7 @@ impl IPackageManager for PackageManager {
         };
         intent.component = None;
         intent.package = Some(name.package.clone());
-        let found = self.0.activities(&intent, mime_type.as_deref(), false);
+        let found = self.0.activities(&intent, mime_type.as_deref(), false, NO_DETAILS);
         Ok(found.iter().any(|found| match &found.answer {
             Answer::Activity(info) => is_named(&info.component, &name),
             _ => false,

@@ -12,12 +12,18 @@ pub enum Error {
     },
     #[error("failed to read what was chosen for android")]
     Config(#[from] rikka_file_format::Error),
-    #[error("failed to download android")]
+    #[error("failed to download")]
     Download(#[source] rikka_net::Error),
     #[error("failed to unpack android")]
     Unpack(#[source] rikka_archive::Error),
     #[error("{needed} bytes are needed, {free} are free")]
     Space { needed: u64, free: u64 },
+    #[error("failed to understand what microg offers")]
+    Described(#[source] serde_json::Error),
+    #[error("microg offers no {0}")]
+    Incomplete(&'static str),
+    #[error("microg does not tell what its files have to be")]
+    Unverifiable,
     #[error("cancelled")]
     Cancelled,
 }

@@ -5,6 +5,7 @@ use rikka_app::prelude::*;
 use rikka_widgets::{column, row};
 
 use super::component::{AndroidApps, Reading, Unfolded};
+use super::google::{google, is_part};
 use crate::notice::{acting_notice, notice};
 
 const ICON: f32 = 32.0;
@@ -34,6 +35,7 @@ pub(crate) fn view(page: &AndroidApps) -> impl View {
                 "settings-android-apps-present",
                 column! {
                     apps(page, reading);
+                    google(page, reading);
                     options(reading);
                 }
                 .gap(Space::ROOMY)
@@ -58,6 +60,7 @@ fn apps(page: &AndroidApps, reading: &Reading) -> impl View {
     let known: Vec<Element> = reading
         .apps
         .iter()
+        .filter(|app| !is_part(app))
         .map(|app| entry(app, page.unfolded(&app.package)))
         .collect();
     section(

@@ -10,6 +10,7 @@ use rikka_android_types::{
     Configuration, Intent, Point, ProfilerInfo, Rect, ResultInfo, TransactionItem,
 };
 
+use crate::account_choices::AccountWish;
 use crate::activities::{Activity, ResultTo, Stage, Task, Token};
 use crate::sizes::keeps_size;
 use crate::packages::ANY_USER_GRANT;
@@ -59,6 +60,10 @@ impl System {
         }
         if let (Some(permission), Some(caller)) = (special_permission(&intent), caller) {
             self.ask_for_special(permission, caller, result_to);
+            return Ok(STARTED);
+        }
+        if let (Some(wish), Some(caller)) = (AccountWish::of(&intent), caller) {
+            self.choose_account(wish, caller, result_to);
             return Ok(STARTED);
         }
         let target = chooser_target(&intent);

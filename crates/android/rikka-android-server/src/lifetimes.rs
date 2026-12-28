@@ -124,6 +124,7 @@ impl System {
         has_processes
             || self.alarms.has_any()
             || self.jobs.are_running()
+            || self.syncs.are_running()
             || self.drawing.lock().is_some()
     }
 }

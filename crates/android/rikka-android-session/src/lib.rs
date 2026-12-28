@@ -8,5 +8,5 @@ mod service;
 
 pub use client::Session;
 pub use error::{Error, Result};
-pub use protocol::{App, Candidate, Choice, Permission, Question, Request};
+pub use protocol::{App, Candidate, Choice, Permission, Purpose, Question, Request};
 pub use service::Service;

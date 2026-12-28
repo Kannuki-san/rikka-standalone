@@ -9,7 +9,7 @@ use rikka_android_interfaces::android::media::metrics::{
     IMediaMetricsManager, IMediaMetricsManagerServer,
 };
 use rikka_android_interfaces::android::os::{
-    IPowerManager, IPowerManagerServer, IThermalService, IThermalServiceServer, IUserManager,
+    IDeviceIdleController, IDeviceIdleControllerServer, IPowerManager, IPowerManagerServer, IThermalService, IThermalServiceServer, IUserManager,
     IUserManagerServer, IVibratorManagerService, IVibratorManagerServiceServer,
 };
 use rikka_android_interfaces::android::permission::{IPermissionManager, IPermissionManagerServer};
@@ -37,12 +37,16 @@ const WEB_VIEW: &str = "com.android.webview";
 const GRANTED: i32 = 0;
 const DENIED: i32 = -1;
 
-pub(crate) fn small_services(system: &Arc<System>) -> [(&'static str, Binder); 13] {
+pub(crate) fn small_services(system: &Arc<System>) -> [(&'static str, Binder); 14] {
     let shared = || Shared(Arc::clone(system));
     [
         (
             "accessibility",
             Binder::new(IAccessibilityManagerServer(shared())),
+        ),
+        (
+            "deviceidle",
+            Binder::new(IDeviceIdleControllerServer(shared())),
         ),
         ("graphicsstats", Binder::new(IGraphicsStatsServer(shared()))),
         ("locale", Binder::new(ILocaleManagerServer(shared()))),
@@ -109,6 +113,20 @@ impl IWebViewUpdateService for Shared {
 
     fn get_current_web_view_package(&self, _: Caller) -> Result<Option<PackageInfo>> {
         Ok(self.web_view())
+    }
+}
+
+impl IDeviceIdleController for Shared {
+    fn is_power_save_whitelist_app(&self, _: Caller, _: Option<String>) -> Result<bool> {
+        Ok(true)
+    }
+
+    fn is_power_save_whitelist_except_idle_app(
+        &self,
+        _: Caller,
+        _: Option<String>,
+    ) -> Result<bool> {
+        Ok(true)
     }
 }
 

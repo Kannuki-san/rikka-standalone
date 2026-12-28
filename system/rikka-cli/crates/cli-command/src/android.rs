@@ -64,6 +64,12 @@ pub enum AndroidCommand {
         app: Option<String>,
     },
 
+    #[command(about = "Add microG, which stands in for Google services, or update it")]
+    AddGoogleServices,
+
+    #[command(about = "Remove microG with all its accounts")]
+    RemoveGoogleServices,
+
     #[command(about = "Print the folder with what apps have stored")]
     Folder,
 }

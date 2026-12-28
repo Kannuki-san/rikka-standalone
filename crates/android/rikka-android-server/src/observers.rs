@@ -1,14 +1,18 @@
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use rikka_android_binder::{Binder, Caller, Result};
 use rikka_android_interfaces::android::content::IContentService;
 use rikka_android_interfaces::android::database::IContentObserverProxy;
-use rikka_android_types::Uri;
+use rikka_android_types::{
+    Account, Bundle, ComponentName, PeriodicSync, SyncAdapterType, SyncInfo, SyncRequest, Uri,
+};
 use rikka_sync::Mutex;
 
 use crate::System;
 
 const ME: i32 = 0;
+const SYNCS_TO_NETWORK: i32 = 1;
 
 #[derive(Clone, Debug)]
 struct Observer {
@@ -101,10 +105,231 @@ impl IContentService for ContentService {
         let except = by.as_ref().filter(|_| !hears_itself);
         self.0.observers.tell(&addresses, except, flags);
         self.0.jobs.content_changed(&addresses);
+        if flags & SYNCS_TO_NETWORK != 0 {
+            let authorities: BTreeSet<_> = addresses.iter().filter_map(Uri::authority).collect();
+            for authority in authorities {
+                self.0.sync_local_change(authority);
+            }
+        }
+        Ok(())
+    }
+
+    fn request_sync(
+        &self,
+        _: Caller,
+        account: Option<Account>,
+        authority: Option<String>,
+        extras: Option<Bundle>,
+        _: Option<String>,
+    ) -> Result<()> {
+        let extras = extras.unwrap_or_default();
+        self.0
+            .request_sync(account.as_ref(), authority.as_deref(), &extras);
+        Ok(())
+    }
+
+    fn sync(
+        &self,
+        _: Caller,
+        request: Option<SyncRequest>,
+        _: Option<String>,
+    ) -> Result<()> {
+        let Some(request) = request else {
+            return Ok(());
+        };
+        let extras = request.extras.unwrap_or_default();
+        match (request.is_periodic, &request.account, &request.authority) {
+            (true, Some(account), Some(authority)) => {
+                self.0
+                    .sync_again_and_again(account, authority, &extras, request.period);
+            }
+            (_, account, authority) => {
+                self.0
+                    .request_sync(account.as_ref(), authority.as_deref(), &extras);
+            }
+        }
+        Ok(())
+    }
+
+    fn cancel_sync(
+        &self,
+        _: Caller,
+        account: Option<Account>,
+        authority: Option<String>,
+        _: Option<ComponentName>,
+    ) -> Result<()> {
+        self.0.cancel_syncs(account.as_ref(), authority.as_deref());
+        Ok(())
+    }
+
+    fn cancel_request(&self, caller: Caller, request: Option<SyncRequest>) -> Result<()> {
+        let Some(request) = request else {
+            return Ok(());
+        };
+        if request.is_periodic {
+            let (account, authority) = (request.account.clone(), request.authority.clone());
+            self.remove_periodic_sync(caller, account, authority, request.extras)?;
+        }
+        self.0
+            .cancel_syncs(request.account.as_ref(), request.authority.as_deref());
+        Ok(())
+    }
+
+    fn get_sync_automatically(
+        &self,
+        _: Caller,
+        account: Option<Account>,
+        authority: Option<String>,
+    ) -> Result<bool> {
+        let wanted = account.zip(authority);
+        Ok(wanted.is_some_and(|(account, authority)| {
+            self.0.is_synced_automatically(&account, &authority)
+        }))
+    }
+
+    fn set_sync_automatically(
+        &self,
+        _: Caller,
+        account: Option<Account>,
+        authority: Option<String>,
+        is_automatic: bool,
+    ) -> Result<()> {
+        if let (Some(account), Some(authority)) = (account, authority) {
+            self.0
+                .sync_automatically(&account, &authority, is_automatic);
+        }
+        Ok(())
+    }
+
+    fn get_periodic_syncs(
+        &self,
+        _: Caller,
+        account: Option<Account>,
+        authority: Option<String>,
+        _: Option<ComponentName>,
+    ) -> Result<Vec<PeriodicSync>> {
+        let wanted = account.zip(authority);
+        Ok(wanted.map_or_else(Vec::new, |(account, authority)| {
+            self.0.periodic_syncs(&account, &authority)
+        }))
+    }
+
+    fn add_periodic_sync(
+        &self,
+        _: Caller,
+        account: Option<Account>,
+        authority: Option<String>,
+        extras: Option<Bundle>,
+        seconds: i64,
+    ) -> Result<()> {
+        if let (Some(account), Some(authority)) = (account, authority) {
+            let extras = extras.unwrap_or_default();
+            self.0
+                .sync_again_and_again(&account, &authority, &extras, seconds);
+        }
+        Ok(())
+    }
+
+    fn remove_periodic_sync(
+        &self,
+        _: Caller,
+        account: Option<Account>,
+        authority: Option<String>,
+        extras: Option<Bundle>,
+    ) -> Result<()> {
+        if let (Some(account), Some(authority)) = (account, authority) {
+            let extras = extras.unwrap_or_default();
+            self.0.no_longer_sync(&account, &authority, &extras);
+        }
+        Ok(())
+    }
+
+    fn get_is_syncable(
+        &self,
+        _: Caller,
+        account: Option<Account>,
+        authority: Option<String>,
+    ) -> Result<i32> {
+        const UNKNOWN: i32 = -1;
+        let wanted = account.zip(authority);
+        Ok(wanted.map_or(UNKNOWN, |(account, authority)| {
+            self.0.syncable(&account, &authority)
+        }))
+    }
+
+    fn set_is_syncable(
+        &self,
+        _: Caller,
+        account: Option<Account>,
+        authority: Option<String>,
+        chosen: i32,
+    ) -> Result<()> {
+        if let (Some(account), Some(authority)) = (account, authority) {
+            self.0.let_sync(&account, &authority, chosen);
+        }
+        Ok(())
+    }
+
+    fn set_master_sync_automatically(&self, _: Caller, is_on: bool) -> Result<()> {
+        self.0.turn_syncs(is_on);
         Ok(())
     }
 
     fn get_master_sync_automatically(&self, _: Caller) -> Result<bool> {
-        Ok(true)
+        Ok(self.0.are_syncs_on())
+    }
+
+    fn get_current_syncs(&self, _: Caller) -> Result<Vec<SyncInfo>> {
+        Ok(self.0.current_syncs())
+    }
+
+    fn get_sync_adapter_types(&self, _: Caller) -> Result<Vec<SyncAdapterType>> {
+        let adapters = self.0.sync_adapters().into_iter();
+        Ok(adapters.map(|(_, adapter)| adapter).collect())
+    }
+
+    fn is_sync_active(
+        &self,
+        _: Caller,
+        account: Option<Account>,
+        authority: Option<String>,
+        _: Option<ComponentName>,
+    ) -> Result<bool> {
+        let running = self.0.current_syncs();
+        Ok(running
+            .iter()
+            .any(|sync| sync.account == account && sync.authority == authority))
+    }
+
+    fn is_sync_pending(
+        &self,
+        _: Caller,
+        account: Option<Account>,
+        authority: Option<String>,
+        _: Option<ComponentName>,
+    ) -> Result<bool> {
+        let wanted = account.zip(authority);
+        Ok(wanted.is_some_and(|(account, authority)| {
+            self.0.is_sync_waiting(&account, &authority)
+        }))
+    }
+
+    fn add_status_change_listener(
+        &self,
+        _: Caller,
+        mask: i32,
+        observer: Option<Binder>,
+    ) -> Result<()> {
+        if let Some(observer) = observer {
+            self.0.watch_syncs(mask, observer);
+        }
+        Ok(())
+    }
+
+    fn remove_status_change_listener(&self, _: Caller, observer: Option<Binder>) -> Result<()> {
+        if let Some(observer) = observer {
+            self.0.no_longer_watch_syncs(&observer);
+        }
+        Ok(())
     }
 }
