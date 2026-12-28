@@ -15,7 +15,6 @@ use crate::System;
 use crate::activity_task_manager::into_exception;
 use crate::documents;
 use crate::installer::{INSTALLS, Installer};
-use crate::matching::quality;
 use crate::packages::{Installed, NO_DETAILS};
 use crate::system::FEATURES;
 
@@ -98,7 +97,7 @@ impl System {
                         .filters
                         .iter()
                         .filter_map(|filter| {
-                            let quality = quality(filter, intent, mime_type, needs_default)?;
+                            let quality = filter.quality(intent, mime_type, needs_default)?;
                             Some((Some(filter.clone()), quality))
                         })
                         .max_by_key(|(filter, quality)| {

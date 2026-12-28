@@ -8,7 +8,6 @@ use rikka_android_types::{ActivityInfo, Bundle, Intent, IntentFilter};
 use crate::System;
 use crate::app_processes::compatibility;
 use crate::battery::BATTERY_CHANGED;
-use crate::matching::quality;
 use crate::packages::ANY_USER_GRANT;
 use crate::running_services::full_name;
 use crate::system::State;
@@ -88,7 +87,7 @@ impl System {
                         .permission
                         .as_deref()
                         .is_none_or(|permission| self.is_permitted(permission, caller.user));
-            if !is_allowed || quality(&receiver.filter, intent, mime_type, false).is_none() {
+            if !is_allowed || receiver.filter.quality(intent, mime_type, false).is_none() {
                 continue;
             }
             if let Some(package) = &intent.package {

@@ -42,7 +42,6 @@ mod keeper;
 mod keyboard;
 mod lifetimes;
 mod logs;
-mod matching;
 mod media_sessions;
 mod media_store;
 mod network_link;

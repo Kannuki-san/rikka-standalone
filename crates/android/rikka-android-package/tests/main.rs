@@ -100,7 +100,9 @@ fn signatures_of_java_archives_are_checked_for_old_apps() {
         let (_folder, file) = changed(name, |bytes| {
             let at = place_of(bytes, b"META-INF/CERT.SF");
             bytes[at..at + 16].copy_from_slice(b"META-INF/CERT.XX");
-            let last = bytes.windows(16).rposition(|window| window == b"META-INF/CERT.SF");
+            let last = bytes
+                .windows(16)
+                .rposition(|window| window == b"META-INF/CERT.SF");
             let last = last.unwrap();
             bytes[last..last + 16].copy_from_slice(b"META-INF/CERT.XX");
         });

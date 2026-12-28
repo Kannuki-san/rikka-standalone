@@ -1,4 +1,4 @@
-use rikka_android_types::{Intent, IntentFilter, PatternMatcher};
+use crate::{Intent, IntentFilter, PatternMatcher};
 
 const ACTION_MAIN: &str = "android.intent.action.MAIN";
 const DEFAULT: &str = "android.intent.category.DEFAULT";
@@ -16,7 +16,21 @@ const PREFIX: i32 = 1;
 const GLOB: i32 = 2;
 const SUFFIX: i32 = 4;
 
-pub(crate) fn quality(
+impl IntentFilter {
+    /// How well an intent fits, or none if it does not. With `needs_default` the
+    /// filter has to be open to intents that name nobody.
+    #[must_use]
+    pub fn quality(
+        &self,
+        intent: &Intent,
+        mime_type: Option<&str>,
+        needs_default: bool,
+    ) -> Option<i32> {
+        quality(self, intent, mime_type, needs_default)
+    }
+}
+
+fn quality(
     filter: &IntentFilter,
     intent: &Intent,
     mime_type: Option<&str>,

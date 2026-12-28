@@ -10,6 +10,7 @@ mod display;
 mod geometry;
 mod intent;
 mod job;
+mod matching;
 mod media;
 mod network;
 mod notification;

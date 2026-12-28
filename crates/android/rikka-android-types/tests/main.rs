@@ -1,3 +1,5 @@
+mod matching;
+
 use rikka_android_binder::{Parcelable, Reader, Writer};
 use rikka_android_types::{
     ActivityInfo, ApplicationInfo, Bundle, ComponentName, Configuration, Intent, ParceledList,
