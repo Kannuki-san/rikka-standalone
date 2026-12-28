@@ -2510,6 +2510,7 @@ dependencies = [
  "rikka-sync",
  "rikka-trash",
  "rikka-watch",
+ "tracing",
 ]
 
 [[package]]
