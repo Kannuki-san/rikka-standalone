@@ -5,6 +5,7 @@ use std::process::{Command, Stdio};
 use rikka_android_server::{Desk, Pick, Wish};
 use rikka_android_session::Question;
 use rikka_dialog::{Chooser, ChooserResponse, Filter};
+use rikka_session::settings_app::{self, Section};
 use rikka_types::WindowIdentifier;
 
 const PROGRAM: &str = "rikka-android-desk";
@@ -24,6 +25,26 @@ fn ask(question: &Question, over: Option<&str>) -> io::Result<Vec<usize>> {
     match output.stdout.is_empty() {
         true => Ok(Vec::new()),
         false => Ok(serde_json::from_slice(&output.stdout)?),
+    }
+}
+
+fn section_of(action: &str) -> Section {
+    let name = action.trim_start_matches("android.settings.");
+    match name {
+        "WIFI_SETTINGS" | "WIRELESS_SETTINGS" | "VPN_SETTINGS" | "DATA_ROAMING_SETTINGS"
+        | "panel.action.INTERNET_CONNECTIVITY" => Section::Network,
+        "BLUETOOTH_SETTINGS" => Section::Bluetooth,
+        "SOUND_SETTINGS" | "panel.action.VOLUME" => Section::Audio,
+        "DISPLAY_SETTINGS" => Section::Displays,
+        "NIGHT_DISPLAY_SETTINGS" => Section::NightLight,
+        "LOCALE_SETTINGS" => Section::Language,
+        "DATE_SETTINGS" => Section::DateTime,
+        "BATTERY_SAVER_SETTINGS" => Section::Power,
+        "INPUT_METHOD_SETTINGS" | "HARD_KEYBOARD_SETTINGS" => Section::Keyboard,
+        "SECURITY_SETTINGS" => Section::Lock,
+        "NOTIFICATION_SETTINGS" | "ALL_APPS_NOTIFICATION_SETTINGS" => Section::Notifications,
+        "DEVICE_INFO_SETTINGS" => Section::System,
+        _ => Section::AndroidApps,
     }
 }
 
@@ -53,6 +74,15 @@ impl Desk for Windows {
 
     fn open(&self, address: &str) -> io::Result<()> {
         rikka_open::open_link(address).map_err(io::Error::other)
+    }
+
+    fn open_settings(&self, action: &str) -> io::Result<()> {
+        let section = section_of(action);
+        Command::new(rikka_open::companion(settings_app::PROGRAM))
+            .arg(section.slug())
+            .stdin(Stdio::null())
+            .spawn()
+            .map(drop)
     }
 
     fn open_file(&self, file: &Path) -> io::Result<()> {

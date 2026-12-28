@@ -17,7 +17,7 @@ const THREAD: &str = "rikka-android-question";
 const GRANTED: i32 = 0;
 const DENIED: i32 = -1;
 const RESULT_OK: i32 = -1;
-const RESULT_CANCELED: i32 = 0;
+pub(crate) const RESULT_CANCELED: i32 = 0;
 
 const SPECIAL: [(&str, &str); 6] = [
     (

@@ -35,6 +35,10 @@ pub trait Desk: std::fmt::Debug + Send + Sync + 'static {
     /// Opens an address no app has for its own.
     fn open(&self, address: &str) -> io::Result<()>;
 
+    /// Opens the settings of the desktop where an action of Android's settings
+    /// leads.
+    fn open_settings(&self, action: &str) -> io::Result<()>;
+
     /// Opens a file of the person in a program of the desktop.
     fn open_file(&self, file: &Path) -> io::Result<()>;
 

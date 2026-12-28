@@ -1,7 +1,7 @@
 use std::fs::File;
 use std::os::unix::fs::FileExt as _;
 
-use rikka_android_binder::{Error, Parcelable, Reader, Result, Writer};
+use rikka_android_binder::{Error, ParcelFile, Parcelable, Reader, Result, Writer};
 
 use crate::codec::parcelables;
 use crate::codecs::{Bool, Extras, Int, List, Long, Maybe, Object, Styled, Text};
@@ -230,6 +230,7 @@ impl Parcelable for Bitmap {
         (0..2).for_each(|_| parcel.i64(0));
         parcel.i32(IN_PLACE);
         parcel.bytes(Some(&self.pixels));
+        parcel.bool(false);
     }
 
     fn read(parcel: &mut Reader) -> Result<Self> {
@@ -258,11 +259,16 @@ impl Parcelable for Bitmap {
             parcel.bytes()?.ok_or(Error::Parcel)?
         } else {
             let _len = parcel.i32()?;
-            let file = File::from(rikka_android_binder::ParcelFile::read(parcel)?.0);
+            let file = parcel.optional(ParcelFile::read)?.ok_or(Error::Parcel)?;
+            let file = File::from(file.0);
             let mut pixels = vec![0; len];
             file.read_exact_at(&mut pixels, 0)?;
             pixels
         };
+        let has_gain_map = parcel.bool()?;
+        if has_gain_map {
+            return Err(Error::Parcel);
+        }
         match pixels.len() >= len {
             true => Ok(Self {
                 width,

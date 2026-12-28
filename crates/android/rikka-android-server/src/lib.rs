@@ -22,6 +22,7 @@ mod desk;
 mod device;
 mod displays;
 mod documents;
+mod errands;
 mod error;
 mod happenings;
 mod icons;

@@ -81,7 +81,7 @@ pub(crate) fn view(asker: &Asker) -> impl View {
             version,
             by,
             is_update,
-        } => ask_install(app, version, by, *is_update),
+        } => ask_install(app, version.as_deref(), by, *is_update),
         Question::Uninstall { app, icon } => ask_uninstall(app, icon.as_deref()),
         Question::Choice { choices } => ask_choice(choices),
     };
@@ -120,7 +120,7 @@ fn ask_permission(app: &str, icon: Option<&Path>, permissions: &[String]) -> Ele
     )
 }
 
-fn ask_install(app: &str, version: &str, by: &str, is_update: bool) -> Element {
+fn ask_install(app: &str, version: Option<&str>, by: &str, is_update: bool) -> Element {
     let (heading, accept) = match is_update {
         true => (
             tr!("android.app.update", name = app),
@@ -132,7 +132,9 @@ fn ask_install(app: &str, version: &str, by: &str, is_update: bool) -> Element {
         ),
     };
     let body = column! {
-        text(tr!("android.app.version", version = version)).label().fill_width();
+        if let Some(version) = version {
+            text(tr!("android.app.version", version = version)).label().fill_width();
+        }
         text(tr!("android.ask.by", name = by)).caption().muted().fill_width();
     }
     .gap(Space::SNUG)

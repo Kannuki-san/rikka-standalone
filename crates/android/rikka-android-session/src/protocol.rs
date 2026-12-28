@@ -88,7 +88,7 @@ pub enum Question {
     /// Whether an app may install another one, or a newer version of it.
     Install {
         app: String,
-        version: String,
+        version: Option<String>,
         by: String,
         is_update: bool,
     },

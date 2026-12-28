@@ -14,7 +14,8 @@ use crate::activities::{Activity, ResultTo, Stage, Task, Token};
 use crate::sizes::keeps_size;
 use crate::packages::ANY_USER_GRANT;
 use crate::pickers::{chooser_target, desktop_choices, finding};
-use crate::questions::{REQUEST_PERMISSIONS, special_permission};
+use crate::errands::{Errand, is_for_settings};
+use crate::questions::{REQUEST_PERMISSIONS, RESULT_CANCELED, special_permission};
 use crate::system::State;
 use crate::windows::{BASE_WINDOW, MATCH_PARENT};
 use crate::{Error, System};
@@ -77,6 +78,10 @@ impl System {
             return Ok(STARTED);
         }
         let mime_type = mime_type.or_else(|| intent.mime_type.clone());
+        if let (Some(errand), Some(caller)) = (Errand::of(&intent, mime_type.as_deref()), caller) {
+            self.run_errand(errand, caller, result_to);
+            return Ok(STARTED);
+        }
         let mut found = self.activities_for(&intent, mime_type.as_deref());
         if let Some(address) = self.address_for_desk(&intent, found.first()) {
             self.desk.open(address).map_err(Error::Store)?;
@@ -90,6 +95,14 @@ impl System {
                 result_to,
             };
             self.choose_for(beginning, found);
+            return Ok(STARTED);
+        }
+        if found.is_empty() && is_for_settings(&intent) {
+            let action = intent.action.as_deref().unwrap_or_default();
+            self.desk.open_settings(action).map_err(Error::Store)?;
+            if let Some(to) = result_to.filter(|to| to.request >= 0) {
+                self.give_result(to, RESULT_CANCELED, None);
+            }
             return Ok(STARTED);
         }
         if found.is_empty() {

@@ -35,6 +35,7 @@ rikka-fs.workspace = true
 rikka-log.workspace = true
 rikka-open.workspace = true
 rikka-seam.workspace = true
+rikka-session.workspace = true
 rikka-settings.workspace = true
 rikka-types.workspace = true
 rikka-xdg.workspace = true

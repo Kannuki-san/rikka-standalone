@@ -1,18 +1,19 @@
 use std::collections::BTreeMap;
 use std::fs::{self, File};
+use std::io;
 use std::os::fd::OwnedFd;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Weak};
 use std::thread;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use rikka_android_binder::{Binder, Caller, Error, Exception, ParcelFile, Reader, Result, Writer};
+use rikka_android_binder::{Binder, Caller, CharSequence, Parcelable as _, Error, Exception, ParcelFile, Reader, Result, Writer};
 use rikka_android_interfaces::android::content::pm::{
     IPackageInstaller, IPackageInstallerCallbackProxy, IPackageInstallerSession,
     IPackageInstallerSessionServer,
 };
 use rikka_android_session::Question;
-use rikka_android_types::{Bundle, Intent, IntentSender, ParceledList, Variant, VersionedPackage};
+use rikka_android_types::{Bitmap, Bundle, Intent, IntentSender, ParceledList, Variant, VersionedPackage};
 use rikka_sync::Mutex;
 
 use crate::System;
@@ -25,8 +26,8 @@ const INFO_CLASS: &str = "android.content.pm.PackageInstaller$SessionInfo";
 const PRESENT: i32 = 1;
 const NOTHING: i32 = -1;
 
-const SUCCESS: i32 = 0;
-const FAILURE: i32 = 1;
+pub(crate) const SUCCESS: i32 = 0;
+pub(crate) const FAILURE: i32 = 1;
 const FAILURE_ABORTED: i32 = 3;
 const FAILURE_INVALID: i32 = 4;
 
@@ -34,17 +35,19 @@ const SESSION_EXTRA: &str = "android.content.pm.extra.SESSION_ID";
 const STATUS_EXTRA: &str = "android.content.pm.extra.STATUS";
 const MESSAGE_EXTRA: &str = "android.content.pm.extra.STATUS_MESSAGE";
 const PACKAGE_EXTRA: &str = "android.content.pm.extra.PACKAGE_NAME";
+const APPROVAL_EXTRA: &str = "android.content.pm.extra.PRE_APPROVAL";
 
 #[derive(Clone, Debug)]
-struct Session {
+pub(crate) struct Session {
     number: i32,
     user: u32,
     installer: String,
     package: Option<String>,
-    folder: PathBuf,
+    pub(crate) folder: PathBuf,
     progress: f32,
     is_committed: bool,
     created: i64,
+    approved: Option<String>,
 }
 
 #[derive(Debug, Default)]
@@ -142,16 +145,27 @@ impl Installations {
     }
 }
 
-type Outcome = (i32, String);
+pub(crate) type Outcome = (i32, String);
 
 fn report(
     system: &System,
     to: &IntentSender,
     session: Option<i32>,
     package: Option<&str>,
-    (status, message): Outcome,
+    outcome: Outcome,
 ) {
-    let mut extras = Bundle::new()
+    report_with(system, to, session, package, outcome, Bundle::new());
+}
+
+fn report_with(
+    system: &System,
+    to: &IntentSender,
+    session: Option<i32>,
+    package: Option<&str>,
+    (status, message): Outcome,
+    extras: Bundle,
+) {
+    let mut extras = extras
         .with(STATUS_EXTRA, Variant::Int(status))
         .with(MESSAGE_EXTRA, Variant::Text(message));
     if let Some(session) = session {
@@ -177,7 +191,28 @@ impl System {
         self.label_of(package).unwrap_or_else(|| package.to_owned())
     }
 
-    fn finish_session(self: &Arc<Self>, session: &Session) -> (Option<String>, Outcome) {
+    pub(crate) fn new_session(&self, user: u32, package: Option<String>) -> io::Result<Session> {
+        let number = self.next_identity();
+        let folder = self.place.data.join(FOLDER).join(number.to_string());
+        if folder.exists() {
+            fs::remove_dir_all(&folder)?;
+        }
+        fs::create_dir_all(&folder)?;
+        let since = SystemTime::now().duration_since(UNIX_EPOCH);
+        Ok(Session {
+            number,
+            user,
+            installer: self.package_of(user).unwrap_or_default(),
+            package,
+            folder,
+            progress: 0.0,
+            is_committed: false,
+            created: since.map_or(0, |since| since.as_millis() as i64),
+            approved: None,
+        })
+    }
+
+    pub(crate) fn finish_session(self: &Arc<Self>, session: &Session) -> (Option<String>, Outcome) {
         let files = match session.files() {
             Ok(files) => files,
             Err(error) => return (None, (FAILURE, error.to_string())),
@@ -194,11 +229,12 @@ impl System {
         let is_own_update = before
             .as_ref()
             .is_some_and(|app| app.installer() == Some(&session.installer));
-        if !is_own_update && !self.is_of_android(session.user) {
+        let is_approved = session.approved.as_ref() == Some(&package);
+        if !is_own_update && !is_approved && !self.is_of_android(session.user) {
             let name = label(&manifest.application, examined.files.resources(), &device);
             let question = Question::Install {
                 app: name.unwrap_or_else(|| package.clone()),
-                version: manifest.version_name.clone().unwrap_or_default(),
+                version: manifest.version_name.clone(),
                 by: self.label_or_name(&session.installer),
                 is_update: before.is_some(),
             };
@@ -219,7 +255,7 @@ impl System {
         }
     }
 
-    fn uninstall_for(self: &Arc<Self>, package: &str, user: u32) -> Outcome {
+    pub(crate) fn uninstall_for(self: &Arc<Self>, package: &str, user: u32) -> Outcome {
         let is_own = self.package_of(user).as_deref() == Some(package);
         if !self.is_of_android(user) || is_own {
             let question = Question::Uninstall {
@@ -261,24 +297,8 @@ impl IPackageInstaller for Installer {
             data.i64()?;
             data.optional_string()
         })?;
-        let installer = self.0.package_of(caller.user).unwrap_or_default();
-        let number = self.0.next_identity();
-        let folder = self.0.place.data.join(FOLDER).join(number.to_string());
-        if folder.exists() {
-            fs::remove_dir_all(&folder)?;
-        }
-        fs::create_dir_all(&folder)?;
-        let since = SystemTime::now().duration_since(UNIX_EPOCH);
-        let session = Session {
-            number,
-            user: caller.user,
-            installer,
-            package: package.flatten(),
-            folder,
-            progress: 0.0,
-            is_committed: false,
-            created: since.map_or(0, |since| since.as_millis() as i64),
-        };
+        let session = self.0.new_session(caller.user, package.flatten())?;
+        let number = session.number;
         self.0.installations.sessions.lock().insert(number, session);
         self.0
             .installations
@@ -446,6 +466,57 @@ impl IPackageInstallerSession for OpenSession {
                     report(&system, &to, number, package.as_deref(), outcome);
                 }
                 system.installations.end(session.number, is_done);
+            })?;
+        Ok(())
+    }
+
+    fn request_user_preapproval(
+        &self,
+        caller: Caller,
+        data: &mut Reader,
+        _: &mut Writer,
+    ) -> Result<()> {
+        let details = data.optional(|data| {
+            if data.i32()? != 0 {
+                Bitmap::read(data)?;
+            }
+            let label = CharSequence::read(data)?.0.unwrap_or_default();
+            let _locale = data.string8()?;
+            let package = data.string8()?.unwrap_or_default();
+            Ok((label, package))
+        })?;
+        let report_to = data.optional(IntentSender::read)?;
+        let (Some((label, package)), Some(to)) = (details, report_to) else {
+            return Ok(());
+        };
+        let (system, session) = self.session(caller)?;
+        thread::Builder::new()
+            .name(THREAD.to_owned())
+            .spawn(move || {
+                let is_update = system.packages.lock().get(&package).is_some();
+                let question = Question::Install {
+                    app: label,
+                    version: None,
+                    by: system.label_or_name(&session.installer),
+                    is_update,
+                };
+                let over = system.handle_of(session.user);
+                let is_approved = system.is_of_android(session.user)
+                    || !system.desk.ask(&question, over.as_deref()).is_empty();
+                let outcome = match is_approved {
+                    true => (SUCCESS, "approved".to_owned()),
+                    false => (FAILURE_ABORTED, "refused".to_owned()),
+                };
+                if is_approved {
+                    system.installations.change(session.number, |session| {
+                        session.approved = Some(package.clone());
+                    });
+                } else {
+                    system.installations.end(session.number, false);
+                }
+                let extras = Bundle::new().with(APPROVAL_EXTRA, Variant::Bool(true));
+                let number = Some(session.number);
+                report_with(&system, &to, number, Some(&package), outcome, extras);
             })?;
         Ok(())
     }

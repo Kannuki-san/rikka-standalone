@@ -126,7 +126,7 @@ pub(crate) fn desktop_choices(intent: &Intent) -> Vec<Choice> {
 }
 
 impl System {
-    fn in_background(self: &Arc<Self>, work: impl FnOnce(&Arc<Self>) + Send + 'static) {
+    pub(crate) fn in_background(self: &Arc<Self>, work: impl FnOnce(&Arc<Self>) + Send + 'static) {
         let system = Arc::clone(self);
         let begun = thread::Builder::new()
             .name(THREAD.to_owned())
@@ -320,7 +320,11 @@ impl System {
         name.rsplit('/').next().unwrap_or_default().to_owned()
     }
 
-    fn copy_from(self: &Arc<Self>, address: &Uri, to: &Path) -> io::Result<()> {
+    pub(crate) fn copy_from(self: &Arc<Self>, address: &Uri, to: &Path) -> io::Result<()> {
+        if let Some(own) = self.own_path(address) {
+            std::fs::copy(own, to)?;
+            return Ok(());
+        }
         let remote = self.remote(address);
         let file = remote.map(|remote| remote.open(address, "r")).transpose();
         let file = file.map_err(io::Error::other)?.flatten();
@@ -329,19 +333,16 @@ impl System {
         Ok(())
     }
 
+    fn own_path(&self, address: &Uri) -> Option<PathBuf> {
+        if address.scheme() != Some(FILE) {
+            return self.documents.path_of(address);
+        }
+        let path = percent_encoding::percent_decode_str(address.path()?);
+        self.shared_path(&path.decode_utf8().ok()?)
+    }
+
     fn file_at(self: &Arc<Self>, address: &Uri) -> io::Result<PathBuf> {
-        let own = match address.scheme() {
-            Some(FILE) => address
-                .path()
-                .and_then(|path| {
-                    percent_encoding::percent_decode_str(path)
-                        .decode_utf8()
-                        .ok()
-                })
-                .and_then(|path| self.shared_path(&path)),
-            _ => self.documents.path_of(address),
-        };
-        if let Some(own) = own {
+        if let Some(own) = self.own_path(address) {
             return Ok(own);
         }
         let folder = tempfile::Builder::new()

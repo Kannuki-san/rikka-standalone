@@ -8702,6 +8702,7 @@ dependencies = [
  "rikka-log",
  "rikka-open",
  "rikka-seam",
+ "rikka-session",
  "rikka-settings",
  "rikka-types",
  "rikka-xdg",
