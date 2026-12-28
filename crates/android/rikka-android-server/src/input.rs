@@ -13,6 +13,7 @@ use crate::windows::Window;
 const KEY: u32 = 0;
 const MOTION: u32 = 1;
 const FOCUS: u32 = 3;
+const CAPTURE: u32 = 4;
 const HEADER_LEN: usize = 8;
 const KEY_LEN: usize = 96;
 const MOTION_LEN: usize = 160;
@@ -25,6 +26,10 @@ pub(crate) const TOUCHSCREEN: i32 = 0x1002;
 pub(crate) const KEYBOARD_DEVICE: i32 = 1;
 pub(crate) const POINTER_DEVICE: i32 = 2;
 pub(crate) const TOUCH_DEVICE: i32 = 3;
+const CAPTURED_MOUSE: i32 = 0x2_0004;
+pub(crate) const GAMEPAD: i32 = 0x501;
+pub(crate) const JOYSTICK: i32 = 0x100_0010;
+const NO_TOOL: i32 = 0;
 const FINGER: i32 = 1;
 const MOUSE_TOOL: i32 = 3;
 
@@ -42,6 +47,7 @@ const HOVER_EXIT: i32 = 10;
 const BUTTON_PRESS: i32 = 11;
 const BUTTON_RELEASE: i32 = 12;
 const INDEX_SHIFT: usize = 8;
+const SIDE_BUTTONS: [(i32, i32); 2] = [(1 << 3, 4), (1 << 4, 125)];
 
 const X: u32 = 0;
 const Y: u32 = 1;
@@ -49,6 +55,8 @@ const PRESSURE: u32 = 2;
 const SIZE: u32 = 3;
 const VERTICAL_SCROLL: u32 = 9;
 const HORIZONTAL_SCROLL: u32 = 10;
+const RELATIVE_X: u32 = 27;
+const RELATIVE_Y: u32 = 28;
 
 const NOT_FOCUSABLE: i32 = 1 << 3;
 const NOT_TOUCHABLE: i32 = 1 << 4;
@@ -76,6 +84,19 @@ pub(crate) struct Gestures {
     moved: bool,
     key_down_time: i64,
     held_key: Option<(u32, i32)>,
+    captor: Option<(Binder, i32)>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Origin {
+    Mouse,
+    Touch,
+    Captured,
+}
+
+pub(crate) struct Stick<'a> {
+    pub(crate) device: i32,
+    pub(crate) axes: &'a [(u32, f32)],
 }
 
 struct Motion<'a> {
@@ -84,9 +105,51 @@ struct Motion<'a> {
     buttons: i32,
     modifiers: i32,
     down_time: i64,
-    is_touch: bool,
+    origin: Origin,
     contacts: &'a [Contact],
     scroll: Scroll,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Press {
+    device: i32,
+    source: i32,
+    pub(crate) code: i32,
+    scan: u32,
+    pub(crate) is_pressed: bool,
+    repeat: i32,
+    pub(crate) modifiers: i32,
+    down_time: i64,
+    is_replacement: bool,
+}
+
+impl Press {
+    pub(crate) fn replaced_by(self, code: i32) -> Self {
+        Self {
+            code,
+            modifiers: 0,
+            is_replacement: true,
+            ..self
+        }
+    }
+
+    pub(crate) fn message(&self) -> Vec<u8> {
+        const REPLACES_OTHER: i32 = 0x400;
+        let mut message = Message::new(KEY, KEY_LEN);
+        message.i64(8, now());
+        message.i32(16, self.device);
+        message.i32(20, self.source);
+        message.i32(60, if self.is_pressed { DOWN } else { UP });
+        if self.is_replacement {
+            message.i32(64, REPLACES_OTHER);
+        }
+        message.i32(68, self.code);
+        message.i32(72, self.scan as i32);
+        message.i32(76, self.modifiers);
+        message.i32(80, self.repeat);
+        message.i64(88, self.down_time);
+        message.0
+    }
 }
 
 struct Message(Vec<u8>);
@@ -117,6 +180,18 @@ impl Message {
     fn f32(&mut self, at: usize, value: f32) {
         self.bytes(at, &value.to_le_bytes());
     }
+
+    fn axes(&mut self, pointer: usize, axes: &[(u32, f32)]) {
+        let set = axes
+            .iter()
+            .filter(|(axis, value)| *axis <= Y || *value != 0.0);
+        let mut bits = 0_u64;
+        for (place, (axis, value)) in set.enumerate() {
+            bits |= 1 << 63 >> axis;
+            self.f32(pointer + 16 + place * 4, *value);
+        }
+        self.bytes(pointer + 8, &bits.to_le_bytes());
+    }
 }
 
 impl Window {
@@ -132,38 +207,65 @@ impl Window {
         self.send(message);
     }
 
-    fn tell_motion(&self, motion: &Motion<'_>) {
-        let count = motion.contacts.len();
+    pub(crate) fn tell_capture(&self, has_pointer: bool) {
+        let mut message = Message::new(CAPTURE, FOCUS_LEN);
+        message.bytes(4, &[has_pointer.into()]);
+        self.send(message);
+    }
+
+    fn motion_message(&self, device: i32, source: i32, count: usize) -> Message {
         let mut message = Message::new(MOTION, MOTION_LEN + POINTER_LEN * count);
-        let (device, source, tool) = match motion.is_touch {
-            true => (TOUCH_DEVICE, TOUCHSCREEN, FINGER),
-            false => (POINTER_DEVICE, MOUSE, MOUSE_TOOL),
-        };
         message.i32(4, count as i32);
         message.i64(8, now());
         message.i32(16, device);
         message.i32(20, source);
+        for unit in [96, 108, 120, 124, 136, 148] {
+            message.f32(unit, 1.0);
+        }
+        for cursor in [128, 132] {
+            message.f32(cursor, f32::NAN);
+        }
+        message
+    }
+
+    fn tell_sticks(&self, stick: &Stick<'_>) {
+        let mut message = self.motion_message(stick.device, JOYSTICK, 1);
+        message.i32(60, MOVE);
+        message.i32(MOTION_LEN + 4, NO_TOOL);
+        message.axes(MOTION_LEN, stick.axes);
+        self.send(message);
+    }
+
+    fn tell_motion(&self, motion: &Motion<'_>) {
+        let count = motion.contacts.len();
+        let (device, source, tool) = match motion.origin {
+            Origin::Touch => (TOUCH_DEVICE, TOUCHSCREEN, FINGER),
+            Origin::Mouse => (POINTER_DEVICE, MOUSE, MOUSE_TOOL),
+            Origin::Captured => (POINTER_DEVICE, CAPTURED_MOUSE, MOUSE_TOOL),
+        };
+        let mut message = self.motion_message(device, source, count);
         message.i32(60, motion.action);
         message.i32(64, motion.button);
         message.i32(72, motion.modifiers);
         message.i32(76, motion.buttons);
         message.i64(88, motion.down_time);
-        message.f32(96, 1.0);
-        message.f32(108, 1.0);
-        message.f32(112, -self.frame.left as f32);
-        message.f32(116, -self.frame.top as f32);
-        message.f32(120, 1.0);
-        message.f32(124, 1.0);
-        let cursor = motion.contacts.first().filter(|_| !motion.is_touch);
-        message.f32(128, cursor.map_or(f32::NAN, |cursor| cursor.x as f32));
-        message.f32(132, cursor.map_or(f32::NAN, |cursor| cursor.y as f32));
-        message.f32(136, 1.0);
-        message.f32(148, 1.0);
+        if motion.origin != Origin::Captured {
+            message.f32(112, -self.frame.left as f32);
+            message.f32(116, -self.frame.top as f32);
+        }
+        if let (Origin::Mouse, [cursor]) = (motion.origin, motion.contacts) {
+            message.f32(128, cursor.x as f32);
+            message.f32(132, cursor.y as f32);
+        }
         for (index, contact) in motion.contacts.iter().enumerate() {
             let at = MOTION_LEN + index * POINTER_LEN;
             message.i32(at, contact.identity);
             message.i32(at + 4, tool);
-            let is_pressed = motion.is_touch || motion.buttons != 0;
+            let is_pressed = motion.origin == Origin::Touch || motion.buttons != 0;
+            let pushed = match motion.origin {
+                Origin::Captured => (contact.x as f32, contact.y as f32),
+                _ => (0.0, 0.0),
+            };
             let axes = [
                 (X, contact.x as f32),
                 (Y, contact.y as f32),
@@ -171,40 +273,21 @@ impl Window {
                 (SIZE, 1.0),
                 (VERTICAL_SCROLL, -motion.scroll.vertical as f32),
                 (HORIZONTAL_SCROLL, motion.scroll.horizontal as f32),
+                (RELATIVE_X, pushed.0),
+                (RELATIVE_Y, pushed.1),
             ];
-            let set = axes
-                .iter()
-                .filter(|(axis, value)| *axis <= Y || *value != 0.0);
-            let mut bits = 0_u64;
-            for (place, (axis, value)) in set.enumerate() {
-                bits |= 1 << 63 >> axis;
-                message.f32(at + 16 + place * 4, *value);
-            }
-            message.bytes(at + 8, &bits.to_le_bytes());
+            message.axes(at, &axes);
         }
         self.send(message);
     }
 
-    fn tell_key(
-        &self,
-        code: i32,
-        scan: u32,
-        is_pressed: bool,
-        repeat: i32,
-        modifiers: i32,
-        down: i64,
-    ) {
-        let mut message = Message::new(KEY, KEY_LEN);
-        message.i64(8, now());
-        message.i32(16, KEYBOARD_DEVICE);
-        message.i32(20, KEYBOARD);
-        message.i32(60, if is_pressed { DOWN } else { UP });
-        message.i32(68, code);
-        message.i32(72, scan as i32);
-        message.i32(76, modifiers);
-        message.i32(80, repeat);
-        message.i64(88, down);
-        self.send(message);
+    fn tell_key(&self, press: Press) {
+        if let Some(input) = &self.input {
+            let message = press.message();
+            let sequence = [message[4], message[5], message[6], message[7]];
+            input.expect_answer(u32::from_le_bytes(sequence), press);
+            input.give(message);
+        }
     }
 
     fn contains(&self, x: f64, y: f64) -> bool {
@@ -274,7 +357,7 @@ impl State {
         })
     }
 
-    pub(crate) fn settle_focus(&mut self) {
+    fn settle_focus(&mut self) {
         let wanted = self
             .focused_task
             .and_then(|task| self.focusable_window(task));
@@ -314,6 +397,17 @@ impl System {
         let state = &mut *state;
         let mut gestures = std::mem::take(&mut state.gestures);
         match input {
+            Input::PointerPushed { x, y } => gestures.push(state, x, y),
+            Input::PointerMoved { .. } | Input::PointerLeft { .. } if gestures.captor.is_some() => {
+            }
+            Input::Button {
+                button, is_pressed, ..
+            } if gestures.captor.is_some() => {
+                gestures.press_captured(state, button_bit(button), is_pressed);
+            }
+            Input::Scrolled { scroll, .. } if gestures.captor.is_some() => {
+                gestures.tell_captor(state, SCROLL, 0, (0.0, 0.0), scroll);
+            }
             Input::PointerMoved { x, y, .. } => {
                 gestures.pointer = Some((x, y));
                 gestures.point(state, task, x, y);
@@ -330,7 +424,24 @@ impl System {
             }
             Input::Button {
                 button, is_pressed, ..
-            } => gestures.press(state, task, button_bit(button), is_pressed),
+            } => {
+                let bit = button_bit(button);
+                let key = SIDE_BUTTONS.iter().find(|(side, _)| *side == bit);
+                if let (Some((_, code)), Some(window)) = (key, state.focused()) {
+                    window.tell_key(Press {
+                        device: POINTER_DEVICE,
+                        source: MOUSE,
+                        code: *code,
+                        scan: 0,
+                        is_pressed,
+                        repeat: 0,
+                        modifiers: 0,
+                        down_time: now(),
+                        is_replacement: false,
+                    });
+                }
+                gestures.press(state, task, bit, is_pressed);
+            }
             Input::Scrolled { scroll, .. } => {
                 if let Some((x, y)) = gestures.pointer
                     && let Some(window) = state.window_at(task, x, y)
@@ -402,7 +513,7 @@ impl Gestures {
             buttons: self.buttons,
             modifiers: self.modifiers,
             down_time: self.down_time,
-            is_touch: false,
+            origin: Origin::Mouse,
             contacts: NO_CONTACT,
             scroll: Scroll::default(),
         }
@@ -414,6 +525,49 @@ impl Gestures {
             contacts: &contacts,
             ..self.pointer_motion(action, button)
         });
+    }
+
+    fn tell_captor(
+        &self,
+        state: &State,
+        action: i32,
+        button: i32,
+        (x, y): (f64, f64),
+        scroll: Scroll,
+    ) {
+        let captor = self.captor.as_ref();
+        if let Some(window) = captor.and_then(|(captor, _)| state.window(captor)) {
+            window.tell_motion(&Motion {
+                origin: Origin::Captured,
+                contacts: &[Contact { identity: 0, x, y }],
+                scroll,
+                ..self.pointer_motion(action, button)
+            });
+        }
+    }
+
+    fn push(&self, state: &State, x: f64, y: f64) {
+        self.tell_captor(state, MOVE, 0, (x, y), Scroll::default());
+    }
+
+    fn press_captured(&mut self, state: &State, bit: i32, is_pressed: bool) {
+        let still = (0.0, 0.0);
+        let mut tell = |gestures: &Self, action, button| {
+            gestures.tell_captor(state, action, button, still, Scroll::default());
+        };
+        if is_pressed {
+            let is_first = self.buttons == 0;
+            if is_first {
+                self.down_time = now();
+            }
+            self.buttons |= bit;
+            tell(self, if is_first { DOWN } else { MOVE }, 0);
+            tell(self, BUTTON_PRESS, bit);
+        } else {
+            self.buttons &= !bit;
+            tell(self, BUTTON_RELEASE, bit);
+            tell(self, if self.buttons == 0 { UP } else { MOVE }, 0);
+        }
     }
 
     fn point(&mut self, state: &State, task: i32, x: f64, y: f64) {
@@ -493,7 +647,7 @@ impl Gestures {
             return;
         }
         window.tell_motion(&Motion {
-            is_touch: true,
+            origin: Origin::Touch,
             contacts: &self.fingers,
             ..self.pointer_motion(action, 0)
         });
@@ -554,14 +708,75 @@ impl Gestures {
             .and_then(|client| state.window(client));
         tracing::trace!(key, code, is_pressed, has_window = focused.is_some(), "key");
         if let Some(window) = focused {
-            let down = self.key_down_time;
-            let modifiers = self.modifiers | modifiers;
-            window.tell_key(code, key, is_pressed, repeat, modifiers, down);
+            window.tell_key(Press {
+                device: KEYBOARD_DEVICE,
+                source: KEYBOARD,
+                code,
+                scan: key,
+                is_pressed,
+                repeat,
+                modifiers: self.modifiers | modifiers,
+                down_time: self.key_down_time,
+                is_replacement: false,
+            });
         }
     }
 }
 
+impl State {
+    fn focused(&self) -> Option<&Window> {
+        self.window(self.focused_window.as_ref()?)
+    }
+}
+
 impl System {
+    pub(crate) fn press_gamepad(&self, device: i32, code: i32, is_pressed: bool) {
+        let state = self.state.lock();
+        if let Some(window) = state.focused() {
+            window.tell_key(Press {
+                device,
+                source: GAMEPAD,
+                code,
+                scan: 0,
+                is_pressed,
+                repeat: 0,
+                modifiers: 0,
+                down_time: now(),
+                is_replacement: false,
+            });
+        }
+    }
+
+    pub(crate) fn move_sticks(&self, stick: &Stick<'_>) {
+        if let Some(window) = self.state.lock().focused() {
+            window.tell_sticks(stick);
+        }
+    }
+
+    pub(crate) fn capture_pointer(&self, channel: &Binder, captures: bool) {
+        let mut state = self.state.lock();
+        let window = state
+            .windows
+            .iter()
+            .find(|window| window.channel.as_ref() == Some(channel));
+        let Some((client, task)) = window.map(|window| (window.client.0.clone(), window.task))
+        else {
+            return;
+        };
+        let wanted = (client.clone(), task);
+        let is_captor = state.gestures.captor.as_ref() == Some(&wanted);
+        let is_focused = state.focused_window.as_ref() == Some(&client);
+        if captures == is_captor || captures && !is_focused {
+            return;
+        }
+        state.gestures.captor = captures.then_some(wanted);
+        state.gestures.buttons = 0;
+        self.desktop.hold_pointer(task, captures);
+        if let Some(window) = state.window(&client) {
+            window.tell_capture(captures);
+        }
+    }
+
     pub(crate) fn focus_task(&self, task: i32, is_focused: bool) {
         let mut state = self.state.lock();
         match is_focused {
@@ -569,6 +784,23 @@ impl System {
             false if state.focused_task == Some(task) => state.focused_task = None,
             false => {}
         }
+        self.follow_focus(&mut state);
+    }
+
+    pub(crate) fn follow_focus(&self, state: &mut State) {
         state.settle_focus();
+        let focused = state.focused_window.clone();
+        let lost = state
+            .gestures
+            .captor
+            .take_if(|(captor, _)| Some(&*captor) != focused.as_ref());
+        let Some((captor, task)) = lost else {
+            return;
+        };
+        state.gestures.buttons = 0;
+        self.desktop.hold_pointer(task, false);
+        if let Some(window) = state.window(&captor) {
+            window.tell_capture(false);
+        }
     }
 }

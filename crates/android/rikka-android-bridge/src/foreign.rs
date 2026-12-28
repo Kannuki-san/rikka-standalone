@@ -79,8 +79,11 @@ fn read_text(path: &str) -> Result<String> {
 
 fn public_libraries() -> Result<Vec<String>> {
     let text = read_text(PUBLIC_LIBRARIES)?;
-    let names = text.lines().filter_map(|line| line.split_whitespace().next());
-    let names = names.filter(|name| !name.starts_with('#') && !name.starts_with(COMPILER_LIBRARIES));
+    let names = text
+        .lines()
+        .filter_map(|line| line.split_whitespace().next());
+    let names =
+        names.filter(|name| !name.starts_with('#') && !name.starts_with(COMPILER_LIBRARIES));
     Ok(names.map(str::to_owned).collect())
 }
 

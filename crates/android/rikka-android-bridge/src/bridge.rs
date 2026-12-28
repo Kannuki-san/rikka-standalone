@@ -1,7 +1,7 @@
+use std::collections::HashMap;
 use std::ffi::{CStr, CString, c_char};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, Once, PoisonError};
-use std::collections::HashMap;
 
 use rikka_android_cpu::{
     GATE, HostFunction, Launch, answer_foreign_calls, closure_pointer, look_at_faults,
@@ -37,10 +37,19 @@ const FUNCTIONS: [Function; 20] = [
     ("link_namespaces", link_namespaces as *const ()),
     ("load_library_in", load_library_in as *const ()),
     ("get_vendor_namespace", nothing as *const ()),
-    ("get_exported_namespace", get_exported_namespace as *const ()),
+    (
+        "get_exported_namespace",
+        get_exported_namespace as *const (),
+    ),
     ("before_fork", nothing as *const ()),
-    ("get_trampoline_for_call", get_trampoline_for_call as *const ()),
-    ("get_trampoline_for_pointer", get_trampoline_for_pointer as *const ()),
+    (
+        "get_trampoline_for_call",
+        get_trampoline_for_call as *const (),
+    ),
+    (
+        "get_trampoline_for_pointer",
+        get_trampoline_for_pointer as *const (),
+    ),
     ("is_foreign", is_foreign as *const ()),
 ];
 

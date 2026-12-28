@@ -1,4 +1,3 @@
-
 pub(crate) const THEME: u32 = 0x0101_0000;
 pub(crate) const LABEL: u32 = 0x0101_0001;
 pub(crate) const ICON: u32 = 0x0101_0002;

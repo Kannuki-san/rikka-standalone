@@ -366,6 +366,7 @@ impl System {
         let app = self.installed(package)?;
         for file in files {
             let file = std::path::absolute(file)?;
+            std::fs::metadata(&file)?;
             let address = self.documents.address_of(&file);
             let mime_type = self.documents.type_of(&file);
             let flags = READ | WRITE | PERSISTABLE;

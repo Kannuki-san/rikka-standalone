@@ -7,6 +7,11 @@ pub enum Input {
         x: f64,
         y: f64,
     },
+    /// The pointer is held and was pushed so far.
+    PointerPushed {
+        x: f64,
+        y: f64,
+    },
     PointerLeft {
         time: u32,
     },

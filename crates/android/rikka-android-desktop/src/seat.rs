@@ -2,11 +2,18 @@ use std::os::fd::OwnedFd;
 use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
 
+use rikka_wayland_client::Route;
 use rikka_wayland_client::wl_keyboard::{self, WlKeyboard};
 use rikka_wayland_client::wl_pointer::{self, WlPointer};
 use rikka_wayland_client::wl_seat::{Capability, WlSeat};
 use rikka_wayland_client::wl_touch::{self, WlTouch};
 
+use rikka_wayland_client::wl_surface::WlSurface;
+use rikka_wayland_client::zwp_locked_pointer_v1::ZwpLockedPointerV1;
+use rikka_wayland_client::zwp_pointer_constraints_v1::Lifetime;
+use rikka_wayland_client::zwp_relative_pointer_v1::{self, ZwpRelativePointerV1};
+
+use crate::desktop::Globals;
 use crate::fit::Fit;
 use crate::{Event, Input, Scroll};
 
@@ -27,6 +34,20 @@ pub(crate) struct Seat {
     scroll_time: u32,
     rate: Option<Rate>,
     held: Option<Held>,
+    grip: Option<Grip>,
+}
+
+struct Grip {
+    window: Option<i32>,
+    locked: ZwpLockedPointerV1,
+    pushes: ZwpRelativePointerV1,
+}
+
+impl Drop for Grip {
+    fn drop(&mut self) {
+        self.locked.destroy();
+        self.pushes.destroy();
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -47,7 +68,7 @@ impl Seat {
         self.held.as_ref().map(|held| held.due)
     }
 
-    fn hold(&mut self, key: u32, time: u32) {
+    fn hold_key(&mut self, key: u32, time: u32) {
         if MODIFIER_KEYS.contains(&key) {
             return;
         }
@@ -57,6 +78,43 @@ impl Seat {
             due: Instant::now() + rate.delay,
             gap: rate.gap,
         });
+    }
+
+    pub(crate) fn hold(&mut self, globals: &Globals, route: &Route, surface: Option<&WlSurface>) {
+        self.grip = None;
+        let (Some(pointer), Some(surface)) = (&self.pointer, surface) else {
+            return;
+        };
+        if let (Some(constraints), Some(pushes)) = (&globals.constraints, &globals.pushes) {
+            let locked = constraints.lock_pointer(surface, pointer, None, Lifetime::Persistent);
+            let pushes = pushes.via(route).get_relative_pointer(pointer);
+            self.grip = Some(Grip {
+                window: surface.key::<u32>().map(|key| key as i32),
+                locked,
+                pushes: match pointer.key::<u32>() {
+                    Some(name) => pushes.with_key(name),
+                    None => pushes,
+                },
+            });
+        }
+    }
+
+    pub(crate) fn hear_pushes(
+        &self,
+        event: zwp_relative_pointer_v1::Event,
+        events: &Sender<Event>,
+    ) {
+        let zwp_relative_pointer_v1::Event::RelativeMotion {
+            dx_unaccel,
+            dy_unaccel,
+            ..
+        } = event
+        else {
+            return;
+        };
+        let window = self.grip.as_ref().and_then(|grip| grip.window);
+        let (x, y) = (dx_unaccel, dy_unaccel);
+        give(events, window, Input::PointerPushed { x, y });
     }
 
     pub(crate) fn fit(&mut self, seat: &WlSeat, capabilities: Capability) {
@@ -222,7 +280,7 @@ impl Seat {
                     Ok(wl_keyboard::KeyState::Pressed | wl_keyboard::KeyState::Repeated)
                 );
                 match is_pressed {
-                    true => self.hold(key, time),
+                    true => self.hold_key(key, time),
                     false => {
                         self.held.take_if(|held| held.key == key);
                     }

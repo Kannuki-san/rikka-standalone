@@ -57,7 +57,9 @@ impl Package {
     /// What its services do for all apps.
     pub fn duties(&mut self, selection: &Selection) -> Result<Vec<Duty>> {
         let archive = &mut self.archive;
-        duties(&self.manifest, &self.resources, selection, |name| read(archive, name))
+        duties(&self.manifest, &self.resources, selection, |name| {
+            read(archive, name)
+        })
     }
 
     /// Checks the whole file, and tells who signed it.

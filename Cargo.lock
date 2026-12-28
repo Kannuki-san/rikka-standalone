@@ -550,6 +550,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "android_kernels"
+version = "0.1.0"
+dependencies = [
+ "rikka-shader-build",
+ "rikka-spirv",
+]
+
+[[package]]
 name = "android_system_properties"
 version = "0.1.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -8852,6 +8860,7 @@ dependencies = [
  "rikka-android-cpu",
  "rikka-android-elf",
  "rikka-android-gralloc",
+ "rikka-android-textures",
  "rikka-gpu-drivers",
  "rikka-nt-vulkan-registry",
  "rikka-sync",
@@ -8984,8 +8993,10 @@ dependencies = [
  "rikka-android-root",
  "rikka-android-session",
  "rikka-android-types",
+ "rikka-battery",
  "rikka-clipboard",
  "rikka-fs",
+ "rikka-gamepad",
  "rikka-mime",
  "rikka-mpris",
  "rikka-notify",
@@ -9016,6 +9027,16 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "tracing",
+]
+
+[[package]]
+name = "rikka-android-textures"
+version = "0.1.0"
+dependencies = [
+ "android_kernels",
+ "ash",
+ "rikka-spirv",
+ "rikka-sync",
 ]
 
 [[package]]
@@ -10535,6 +10556,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "rikka-gamepad"
+version = "0.1.0"
+dependencies = [
+ "rustix 1.1.6",
+ "tracing",
+]
+
+[[package]]
 name = "rikka-gltf"
 version = "0.1.0"
 dependencies = [
@@ -11805,8 +11834,7 @@ dependencies = [
 name = "rikka-nt-hid"
 version = "0.1.0"
 dependencies = [
- "rustix 1.1.6",
- "tracing",
+ "rikka-gamepad",
 ]
 
 [[package]]
@@ -11867,6 +11895,7 @@ dependencies = [
  "libc",
  "rikka-encoding",
  "rikka-fs",
+ "rikka-gamepad",
  "rikka-mounts",
  "rikka-nt-abi",
  "rikka-nt-assembly",

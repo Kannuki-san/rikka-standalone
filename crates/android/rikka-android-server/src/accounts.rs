@@ -6,8 +6,8 @@ use std::sync::Arc;
 use rikka_android_binder::{Binder, Caller, Exception, Result, Writer};
 use rikka_android_interfaces::android::accounts::{IAccountManager, IAccountManagerResponseProxy};
 use rikka_android_types::{
-    Account, AuthenticatorDescription, Bundle, Intent, JavaClass as _, Notification,
-    UserHandle, Variant,
+    Account, AuthenticatorDescription, Bundle, Intent, JavaClass as _, Notification, UserHandle,
+    Variant,
 };
 use rikka_sync::Mutex;
 use serde::{Deserialize, Serialize};
@@ -138,7 +138,6 @@ fn accounts_bundle(accounts: &[Account]) -> Bundle {
     Bundle::new().with(ACCOUNTS, Variant::Parcelables(accounts))
 }
 
-
 impl System {
     fn is_keeper(&self, user: u32, kind: &str) -> bool {
         if user <= ANY_USER_GRANT {
@@ -235,11 +234,8 @@ impl System {
     }
 
     pub(crate) fn let_see(self: &Arc<Self>, account: &Account, package: &str) {
-        let visibility = |known: &mut Known| {
-            known
-                .visibility
-                .insert(package.to_owned(), LET_BE_VISIBLE)
-        };
+        let visibility =
+            |known: &mut Known| known.visibility.insert(package.to_owned(), LET_BE_VISIBLE);
         self.accounts.change(account, visibility);
         self.accounts_changed(account, None);
     }
@@ -316,7 +312,13 @@ impl System {
         Some(renamed)
     }
 
-    fn may_use_account(&self, account: &Account, token_kind: &str, package: &str, user: u32) -> bool {
+    fn may_use_account(
+        &self,
+        account: &Account,
+        token_kind: &str,
+        package: &str,
+        user: u32,
+    ) -> bool {
         let kind = account.kind.as_deref().unwrap_or_default();
         if self.is_keeper(user, kind) || self.is_permitted(ACCOUNT_MANAGER, user) {
             return true;
@@ -343,7 +345,12 @@ impl System {
         true
     }
 
-    fn tell_of_sign_in(self: &Arc<Self>, account: &Account, message: Option<String>, intent: Intent) {
+    fn tell_of_sign_in(
+        self: &Arc<Self>,
+        account: &Account,
+        message: Option<String>,
+        intent: Intent,
+    ) {
         let kind = account.kind.as_deref().unwrap_or_default();
         let Some(keeper) = self.authenticator(kind) else {
             return;
@@ -470,11 +477,7 @@ impl IAccountManager for AccountManager {
         Ok(self.0.accounts.look(&account, data).flatten())
     }
 
-    fn get_authenticator_types(
-        &self,
-        _: Caller,
-        _: i32,
-    ) -> Result<Vec<AuthenticatorDescription>> {
+    fn get_authenticator_types(&self, _: Caller, _: i32) -> Result<Vec<AuthenticatorDescription>> {
         let keepers = self.0.authenticators();
         Ok(keepers.into_iter().map(|keeper| keeper.about).collect())
     }
@@ -486,7 +489,9 @@ impl IAccountManager for AccountManager {
         _: i32,
         _: Option<String>,
     ) -> Result<Vec<Account>> {
-        let accounts = self.0.accounts_for(&package.unwrap_or_default(), None, true);
+        let accounts = self
+            .0
+            .accounts_for(&package.unwrap_or_default(), None, true);
         let is_own = |account: &Account| {
             let kind = account.kind.as_deref().unwrap_or_default();
             self.0.is_keeper(caller.user, kind)
@@ -743,8 +748,10 @@ impl IAccountManager for AccountManager {
             .0
             .authenticator(&kind)
             .is_some_and(|keeper| keeper.about.has_own_tokens);
-        let may_use =
-            has_own_tokens || self.0.may_use_account(&account, &token_kind, &package, caller.user);
+        let may_use = has_own_tokens
+            || self
+                .0
+                .may_use_account(&account, &token_kind, &package, caller.user);
         let kept = |known: &Known| known.tokens.get(&token_kind).cloned();
         let kept = self.0.accounts.look(&account, kept).flatten();
         if let Some(token) = kept.filter(|_| !has_own_tokens && may_use) {
@@ -931,11 +938,7 @@ impl IAccountManager for AccountManager {
         Self::answer_at_once(response, chosen(&renamed.unwrap_or(account)))
     }
 
-    fn get_previous_name(
-        &self,
-        _: Caller,
-        account: Option<Account>,
-    ) -> Result<Option<String>> {
+    fn get_previous_name(&self, _: Caller, account: Option<Account>) -> Result<Option<String>> {
         let account = account.ok_or_else(|| missing("account is null"))?;
         let previous = |known: &Known| known.previous_name.clone();
         Ok(self.0.accounts.look(&account, previous).flatten())

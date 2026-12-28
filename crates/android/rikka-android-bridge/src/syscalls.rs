@@ -63,7 +63,10 @@ pub(crate) fn answer(thread: &mut Thread) -> Option<Halted> {
             calls::PRCTL => control_process(arguments),
             calls::UNAME => name_system(arguments),
             calls::OPENAT => open(thread, arguments),
-            calls::OPENAT2 | calls::FACCESSAT | calls::FACCESSAT2 | calls::READLINKAT
+            calls::OPENAT2
+            | calls::FACCESSAT
+            | calls::FACCESSAT2
+            | calls::READLINKAT
             | calls::STATX => with_path(thread, number, arguments),
             calls::FSTATAT => {
                 let mut stat = std::mem::zeroed();
@@ -82,9 +85,7 @@ pub(crate) fn answer(thread: &mut Thread) -> Option<Halted> {
                 memory::call(libc::SYS_pipe2, [first, flags, 0, 0, 0, 0])
             }
             calls::EPOLL_CTL => control_events(arguments),
-            calls::EPOLL_PWAIT | calls::EPOLL_PWAIT2 => {
-                wait_for_events(thread, number, arguments)
-            }
+            calls::EPOLL_PWAIT | calls::EPOLL_PWAIT2 => wait_for_events(thread, number, arguments),
             number => {
                 let _ = fifth;
                 pass(thread, number, arguments)
@@ -130,9 +131,7 @@ unsafe fn open(thread: &mut Thread, mut arguments: [u64; 6]) -> u64 {
             arguments[1] = path.as_ptr() as u64;
             pass(thread, calls::OPENAT, arguments)
         }
-        Found::Content(content) => {
-            make_file(&content).map_or(NO_ROOM, |file| file as u64)
-        }
+        Found::Content(content) => make_file(&content).map_or(NO_ROOM, |file| file as u64),
     }
 }
 
@@ -295,7 +294,11 @@ unsafe fn clone(thread: &mut Thread, arguments: [u64; 6]) -> u64 {
     }
     let child = Child {
         cpu,
-        number_place: if flags & TELLS_END != 0 { child_place } else { 0 },
+        number_place: if flags & TELLS_END != 0 {
+            child_place
+        } else {
+            0
+        },
     };
     let number = match thread.keep_child(&child) {
         Some(number) => Some(number),

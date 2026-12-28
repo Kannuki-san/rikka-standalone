@@ -1,6 +1,6 @@
+use crate::JavaClass;
 use crate::codec::parcelables;
 use crate::codecs::{Bool, Extras, Int, Long, Named, Text};
-use crate::JavaClass;
 
 impl JavaClass for Account {
     const NAME: &'static str = "android.accounts.Account";

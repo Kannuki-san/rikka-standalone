@@ -1,6 +1,5 @@
 app_function android.app.appfunctions.IAppFunctionManager
 appwidget com.android.internal.appwidget.IAppWidgetService
-batteryproperties android.os.IBatteryPropertiesRegistrar
 batterystats com.android.internal.app.IBatteryStats
 companiondevice android.companion.ICompanionDeviceManager
 crossprofileapps android.content.pm.ICrossProfileApps

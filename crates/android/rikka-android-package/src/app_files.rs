@@ -117,7 +117,9 @@ impl AppFiles {
     /// What its services do for all apps.
     pub fn duties(&mut self, selection: &Selection) -> Result<Vec<Duty>> {
         let packages = &mut self.packages;
-        duties(&self.manifest, &self.resources, selection, |name| read(packages, name))
+        duties(&self.manifest, &self.resources, selection, |name| {
+            read(packages, name)
+        })
     }
 
     /// Writes the libraries for a kind of processor into a folder.
@@ -140,4 +142,3 @@ fn read(packages: &mut [Package], name: &str) -> Result<Option<Vec<u8>>> {
     }
     Ok(None)
 }
-

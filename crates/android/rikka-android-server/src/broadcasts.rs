@@ -7,6 +7,7 @@ use rikka_android_types::{ActivityInfo, Bundle, Intent, IntentFilter, Variant};
 
 use crate::System;
 use crate::app_processes::compatibility;
+use crate::battery::BATTERY_CHANGED;
 use crate::matching::quality;
 use crate::packages::ANY_USER_GRANT;
 use crate::running_services::full_name;
@@ -162,24 +163,7 @@ impl System {
     }
 
     pub(crate) fn sticky_intent(&self, action: &str) -> Option<Intent> {
-        const BATTERY: &str = "android.intent.action.BATTERY_CHANGED";
-        const PLUGGED_IN: i32 = 1;
-        const FULL: i32 = 5;
-        const GOOD: i32 = 2;
-        if action != BATTERY {
-            return None;
-        }
-        let mut intent = Intent::new(BATTERY);
-        intent.extras = Some(
-            Bundle::new()
-                .with("present", Variant::Bool(true))
-                .with("level", Variant::Int(100))
-                .with("scale", Variant::Int(100))
-                .with("status", Variant::Int(FULL))
-                .with("health", Variant::Int(GOOD))
-                .with("plugged", Variant::Int(PLUGGED_IN)),
-        );
-        Some(intent)
+        (action == BATTERY_CHANGED).then(|| self.power.lock().intent())
     }
 }
 

@@ -12,11 +12,11 @@ use rikka_android_types::{
 
 use crate::account_choices::AccountWish;
 use crate::activities::{Activity, ResultTo, Stage, Task, Token};
-use crate::sizes::keeps_size;
+use crate::errands::{Errand, is_for_settings};
 use crate::packages::ANY_USER_GRANT;
 use crate::pickers::{chooser_target, desktop_choices, finding};
-use crate::errands::{Errand, is_for_settings};
 use crate::questions::{REQUEST_PERMISSIONS, RESULT_CANCELED, special_permission};
+use crate::sizes::keeps_size;
 use crate::system::State;
 use crate::windows::{BASE_WINDOW, MATCH_PARENT};
 use crate::{Error, System};

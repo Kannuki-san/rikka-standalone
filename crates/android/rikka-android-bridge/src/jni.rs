@@ -158,15 +158,19 @@ impl JniCall {
             (DIRECT_CALLS, RESULTS, 3),
             (STATIC_CALLS, RESULTS, 2),
         ];
-        groups.into_iter().find_map(|(first, results, before_method)| {
-            let at = index.checked_sub(first).filter(|at| *at < results * FORMS)?;
-            let form = at % FORMS;
-            (form < FORMS - 1).then(|| Self {
-                with_array: table[index - form + FORMS - 1],
-                before_method,
-                has_list: form == 1,
+        groups
+            .into_iter()
+            .find_map(|(first, results, before_method)| {
+                let at = index
+                    .checked_sub(first)
+                    .filter(|at| *at < results * FORMS)?;
+                let form = at % FORMS;
+                (form < FORMS - 1).then(|| Self {
+                    with_array: table[index - form + FORMS - 1],
+                    before_method,
+                    has_list: form == 1,
+                })
             })
-        })
     }
 
     pub(crate) fn call(self, cpu: &mut Cpu) {
@@ -235,9 +239,7 @@ impl Arguments {
         let next_whole = REGISTERS - left(list.whole_offset, WHOLE_LEN);
         let next_vector = REGISTERS - left(list.vector_offset, VECTOR_LEN);
         Self {
-            whole: std::array::from_fn(|index| {
-                read(list.whole_end, WHOLE_LEN, index, next_whole)
-            }),
+            whole: std::array::from_fn(|index| read(list.whole_end, WHOLE_LEN, index, next_whole)),
             vectors: std::array::from_fn(|index| {
                 read(list.vector_end, VECTOR_LEN, index, next_vector)
             }),

@@ -283,10 +283,7 @@ impl System {
     pub(crate) fn ask_authenticator(
         self: &Arc<Self>,
         asking: Asking,
-        ask: impl Fn(&IAccountAuthenticatorProxy, &Option<Binder>) -> Result<()>
-        + Send
-        + Sync
-        + 'static,
+        ask: impl Fn(&IAccountAuthenticatorProxy, &Option<Binder>) -> Result<()> + Send + Sync + 'static,
     ) {
         let keeper = self.authenticator(&asking.kind);
         let exchange = Arc::new(Exchange {
@@ -350,7 +347,10 @@ impl System {
             if found.len() < of_answer.len() {
                 return Outcome::Again;
             }
-            let with_all = of_answer.iter().zip(&*found).filter(|(_, has_all)| **has_all);
+            let with_all = of_answer
+                .iter()
+                .zip(&*found)
+                .filter(|(_, has_all)| **has_all);
             Outcome::Done(answer(
                 with_all.map(|(account, _)| account.clone()).collect(),
             ))

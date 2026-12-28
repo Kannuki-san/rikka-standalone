@@ -63,10 +63,7 @@ pub(crate) fn end_thread() -> ! {
 pub(crate) enum Target {
     Function(u64),
     Jni(JniCall),
-    Objects {
-        library: &'static str,
-        table: u64,
-    },
+    Objects { library: &'static str, table: u64 },
 }
 
 pub(crate) struct Targets(Box<[(u64, Option<Target>); TARGETS]>);

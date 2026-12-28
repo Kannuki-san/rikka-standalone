@@ -60,13 +60,14 @@ impl AndroidApps {
         spawn_blocking_keyed(
             ASKING,
             GoogleServices::newest,
-            |page: &mut AndroidApps, newest: rikka_android_home::Result<GoogleServices>| match newest
-            {
-                Ok(newest) => {
-                    motion::reshape();
-                    page.google.newest = Some(newest);
+            |page: &mut AndroidApps, newest: rikka_android_home::Result<GoogleServices>| {
+                match newest {
+                    Ok(newest) => {
+                        motion::reshape();
+                        page.google.newest = Some(newest);
+                    }
+                    Err(error) => tracing::info!(%error, "failed to ask for updates of microG"),
                 }
-                Err(error) => tracing::info!(%error, "failed to ask for updates of microG"),
             },
         );
     }
@@ -186,9 +187,10 @@ pub(super) fn google(page: &AndroidApps, reading: &Reading) -> impl View {
     let google = &page.google;
     let standing = match (&google.adding, services(reading)) {
         (Some(going), _) => motion::swap("settings-google-adding", adding(going)),
-        (None, Some(app)) => {
-            motion::swap("settings-google-present", present(app, google.newest.as_ref()))
-        }
+        (None, Some(app)) => motion::swap(
+            "settings-google-present",
+            present(app, google.newest.as_ref()),
+        ),
         (None, None) => motion::swap("settings-google-absent", absent()),
     };
     section(

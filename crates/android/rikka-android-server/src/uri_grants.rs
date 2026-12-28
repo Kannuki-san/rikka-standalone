@@ -377,7 +377,9 @@ impl IUriGrantsManager for UriGrantsManager {
         let packages = self.0.packages.lock();
         let is_own = |grant: &Grant| {
             let address = Uri(grant.address.clone());
-            let provider = address.authority().and_then(|name| packages.provider(name, NO_DETAILS));
+            let provider = address
+                .authority()
+                .and_then(|name| packages.provider(name, NO_DETAILS));
             provider.is_some_and(|(app, _)| app.user() == user)
         };
         Ok(Some(grants.listed(|grant| {

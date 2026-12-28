@@ -10,7 +10,7 @@ use rikka_android_types::{
 };
 
 use crate::activities::Stage;
-use crate::packages::{ANY_USER_GRANT, IS_SYSTEM, NO_DETAILS, make_folders, TRANSLATED_PROCESSOR};
+use crate::packages::{ANY_USER_GRANT, IS_SYSTEM, NO_DETAILS, TRANSLATED_PROCESSOR, make_folders};
 use crate::processes::Process;
 use crate::running_services::make_service;
 use crate::system::State;
@@ -77,13 +77,14 @@ impl System {
                 .flatten()
                 .map(str::to_owned)
                 .chain([
-                CLASSES.to_owned(),
-                "/system/bin".to_owned(),
-                "--application".to_owned(),
-                format!("--nice-name={name}"),
-                MAIN_CLASS.to_owned(),
-                format!("seq={}", self.next_identity()),
-            ]).collect(),
+                    CLASSES.to_owned(),
+                    "/system/bin".to_owned(),
+                    "--application".to_owned(),
+                    format!("--nice-name={name}"),
+                    MAIN_CLASS.to_owned(),
+                    format!("seq={}", self.next_identity()),
+                ])
+                .collect(),
         };
         let number = self.keeper.start(start)?;
         tracing::info!(name, number, user, "started process");

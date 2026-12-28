@@ -17,8 +17,8 @@ const FAULTS: [i32; 6] = [
     libc::SIGTRAP,
     libc::SIGSYS,
 ];
-const INTERRUPTED_STACK: usize = offset_of!(libc::ucontext_t, uc_mcontext)
-    + libc::REG_RSP as usize * size_of::<libc::greg_t>();
+const INTERRUPTED_STACK: usize =
+    offset_of!(libc::ucontext_t, uc_mcontext) + libc::REG_RSP as usize * size_of::<libc::greg_t>();
 const SAME_STACK: usize = 1 << 20;
 const ROOM: usize = 64 << 10;
 

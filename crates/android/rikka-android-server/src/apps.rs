@@ -378,7 +378,12 @@ impl System {
             let definer = packages.get(known.item.package_name.as_deref()?)?;
             definer.text(known.item.label, &device)
         });
-        label.unwrap_or_else(|| name.rsplit('.').next().unwrap_or(name).to_owned())
+        let label = label.unwrap_or_else(|| name.rsplit('.').next().unwrap_or(name).to_owned());
+        let mut rest = label.chars();
+        match rest.next() {
+            Some(first) => first.to_uppercase().chain(rest).collect(),
+            None => label,
+        }
     }
 
     /// Lets an app do something, or no longer. An app that loses something is

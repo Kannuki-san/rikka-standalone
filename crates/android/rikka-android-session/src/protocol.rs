@@ -129,10 +129,7 @@ pub enum Choice {
     /// A file of the person.
     Save,
     /// Somebody the person is for some service.
-    Account {
-        name: String,
-        icon: Option<PathBuf>,
-    },
+    Account { name: String, icon: Option<PathBuf> },
     /// Somebody new, for a service of this name.
     NewAccount {
         label: String,

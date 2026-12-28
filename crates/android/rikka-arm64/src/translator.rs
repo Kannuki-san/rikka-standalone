@@ -1,7 +1,7 @@
 use std::arch::asm;
+use std::collections::HashSet;
 use std::collections::btree_map::{BTreeMap, Entry};
 use std::collections::hash_map::HashMap;
-use std::collections::HashSet;
 use std::io;
 use std::ops::{Range, RangeInclusive};
 use std::ptr;
@@ -240,9 +240,8 @@ impl Translator {
         };
         let is_code = &*self.is_code;
         let cpu = &mut context.cpu;
-        let found = unsafe {
-            Emitter::recover(start.address, code, is_code, &start.tagged, &host, cpu)
-        };
+        let found =
+            unsafe { Emitter::recover(start.address, code, is_code, &start.tagged, &host, cpu) };
         if found.is_none() || !host.is_address_unknown {
             return false;
         }

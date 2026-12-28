@@ -41,7 +41,9 @@ impl AccountWish {
         let extras = intent.extras.as_ref().unwrap_or(&nothing);
         let texts = |name| extras.texts(name).unwrap_or_default();
         let only = extras.list(ACCOUNTS).map(|accounts| {
-            let accounts = accounts.iter().filter_map(Variant::as_parcelable::<Account>);
+            let accounts = accounts
+                .iter()
+                .filter_map(Variant::as_parcelable::<Account>);
             accounts.collect()
         });
         Some(Self {
@@ -73,7 +75,9 @@ impl System {
     }
 
     fn icon_of_kind(&self, keepers: &[Authenticator], kind: Option<&String>) -> Choice {
-        let keeper = keepers.iter().find(|keeper| keeper.about.kind.as_ref() == kind);
+        let keeper = keepers
+            .iter()
+            .find(|keeper| keeper.about.kind.as_ref() == kind);
         let package = keeper.map(|keeper| keeper.component.package.as_str());
         let label = keeper.and_then(|keeper| {
             let device = self.device.lock().clone();

@@ -75,7 +75,11 @@ impl Session {
         let done = services
             .download(&folder, cancel, on_progress)
             .map_err(Error::Home)
-            .and_then(|files| files.iter().try_for_each(|file| self.install(file).map(drop)));
+            .and_then(|files| {
+                files
+                    .iter()
+                    .try_for_each(|file| self.install(file).map(drop))
+            });
         std::fs::remove_dir_all(&folder)?;
         done
     }

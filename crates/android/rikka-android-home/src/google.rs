@@ -33,7 +33,9 @@ struct Release {
 }
 
 fn is_file_of(name: &str, package: &str) -> bool {
-    let rest = name.strip_prefix(package).and_then(|rest| rest.strip_prefix('-'));
+    let rest = name
+        .strip_prefix(package)
+        .and_then(|rest| rest.strip_prefix('-'));
     let number = rest.and_then(|rest| rest.strip_suffix(".apk"));
     number.is_some_and(|number| number.bytes().all(|digit| digit.is_ascii_digit()))
 }
@@ -94,7 +96,10 @@ impl GoogleServices {
         let mut files = Vec::new();
         for file in &self.files {
             let path = folder.join(&file.name);
-            let digest = file.digest.as_deref().and_then(|digest| digest.strip_prefix(DIGEST));
+            let digest = file
+                .digest
+                .as_deref()
+                .and_then(|digest| digest.strip_prefix(DIGEST));
             let digest = digest.ok_or(Error::Unverifiable)?;
             let (told, start) = (on_progress.clone(), before);
             let transfer = blocking::Client::default()

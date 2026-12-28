@@ -15,7 +15,9 @@ pub use error::{Error, Exception, Result};
 pub use object::{Binder, Call, Caller, Local, Object, Stability};
 pub use reader::Reader;
 pub use remote::Remote;
-pub use value::{CharSequence, Element, Nullable, ParcelFile, Parcelable, Value, from_bytes, to_bytes};
+pub use value::{
+    CharSequence, Element, Nullable, ParcelFile, Parcelable, Value, from_bytes, to_bytes,
+};
 pub use writer::Writer;
 
 /// Notes a call to an interface in the log.

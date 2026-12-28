@@ -8,6 +8,9 @@ const KEY_A: u32 = 30;
 const KEY_2: u32 = 3;
 const NONE: Modifiers = Modifiers(0);
 
+const DEL: i32 = 67;
+const ESCAPE: i32 = 111;
+
 const CHARACTERS: &str = r"
 type FULL
 
@@ -80,6 +83,10 @@ fn reads_what_androids_keys_type() {
     for (code, held, typed) in cases {
         assert_eq!(map.typed(code, held), typed, "{code} with {held:?}");
     }
+    const ALT: Modifiers = Modifiers(0x02);
+    assert_eq!(map.replacement(DEL, ALT), Some(ESCAPE));
+    assert_eq!(map.replacement(DEL, NONE), None);
+    assert_eq!(map.replacement(ENTER, NONE), None);
     assert_eq!(map.key_for('A'), Some((A, Modifiers::SHIFT)));
     assert_eq!(map.key_for('é'), None);
     assert!(KeyCharacterMap::parse("key A {\n base: 'a").is_err());

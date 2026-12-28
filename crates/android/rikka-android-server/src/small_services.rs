@@ -1,4 +1,3 @@
-
 use std::sync::Arc;
 
 use rikka_android_binder::{Binder, Caller, ParcelFile, Reader, Result, Writer};
@@ -9,8 +8,9 @@ use rikka_android_interfaces::android::media::metrics::{
     IMediaMetricsManager, IMediaMetricsManagerServer,
 };
 use rikka_android_interfaces::android::os::{
-    IDeviceIdleController, IDeviceIdleControllerServer, IPowerManager, IPowerManagerServer, IThermalService, IThermalServiceServer, IUserManager,
-    IUserManagerServer, IVibratorManagerService, IVibratorManagerServiceServer,
+    IDeviceIdleController, IDeviceIdleControllerServer, IPowerManager, IPowerManagerServer,
+    IThermalService, IThermalServiceServer, IUserManager, IUserManagerServer,
+    IVibratorManagerService, IVibratorManagerServiceServer,
 };
 use rikka_android_interfaces::android::permission::{IPermissionManager, IPermissionManagerServer};
 use rikka_android_interfaces::android::system::suspend::{

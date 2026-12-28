@@ -7,13 +7,18 @@ use std::sync::{Arc, Weak};
 use std::thread;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use rikka_android_binder::{Binder, Caller, CharSequence, Parcelable as _, Error, Exception, ParcelFile, Reader, Result, Writer};
+use rikka_android_binder::{
+    Binder, Caller, CharSequence, Error, Exception, ParcelFile, Parcelable as _, Reader, Result,
+    Writer,
+};
 use rikka_android_interfaces::android::content::pm::{
     IPackageInstaller, IPackageInstallerCallbackProxy, IPackageInstallerSession,
     IPackageInstallerSessionServer,
 };
 use rikka_android_session::Question;
-use rikka_android_types::{Bitmap, Bundle, Intent, IntentSender, ParceledList, Variant, VersionedPackage};
+use rikka_android_types::{
+    Bitmap, Bundle, Intent, IntentSender, ParceledList, Variant, VersionedPackage,
+};
 use rikka_sync::Mutex;
 
 use crate::System;

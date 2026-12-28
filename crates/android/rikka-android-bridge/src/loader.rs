@@ -209,8 +209,16 @@ impl Mapped {
         }
         for segment in &image.segments {
             let mut protection = libc::PROT_READ;
-            protection |= if segment.is_writable { libc::PROT_WRITE } else { 0 };
-            protection |= if segment.is_executable { libc::PROT_EXEC } else { 0 };
+            protection |= if segment.is_writable {
+                libc::PROT_WRITE
+            } else {
+                0
+            };
+            protection |= if segment.is_executable {
+                libc::PROT_EXEC
+            } else {
+                0
+            };
             let start = base + segment.file_pages().start;
             let len = base + segment.zero_pages().end - start;
             unsafe { memory::protect([start, len, protection as u64, 0, 0, 0]) };
@@ -295,7 +303,11 @@ unsafe fn write_beginning(
     let mut words = vec![1, name, 0];
     words.extend(variables);
     words.push(0);
-    words.extend(auxiliary.into_iter().flat_map(|(kind, value)| [kind, value]));
+    words.extend(
+        auxiliary
+            .into_iter()
+            .flat_map(|(kind, value)| [kind, value]),
+    );
     let start = (random - words.len() as u64 * 8) & !15;
     unsafe { ptr::copy_nonoverlapping(words.as_ptr(), start as *mut u64, words.len()) };
     start

@@ -7,7 +7,7 @@ use rikka_nt_vulkan_registry::command;
 use rikka_sync::Mutex;
 
 use crate::driver::Driver;
-use crate::{device, images, instance, signals};
+use crate::{device, images, instance, signals, textures};
 
 const REGISTERS: u8 = 6;
 const FLOAT_REGISTERS: u32 = 8;
@@ -41,7 +41,8 @@ fn own(name: &str) -> Option<*const ()> {
         "vkGetSwapchainGrallocUsage4ANDROID" => images::usage3 as *const (),
         "vkAcquireImageANDROID" => signals::acquire as *const (),
         "vkQueueSignalReleaseImageANDROID" => signals::release as *const (),
-        _ => return None,
+        "vkDestroyDevice" => device::destroy as *const (),
+        _ => return textures::own(name),
     })
 }
 
@@ -67,7 +68,7 @@ pub(crate) fn find(
     let name = name.to_str().ok()?;
     let mut known = KNOWN.lock();
     let known = known.get_or_insert_with(HashMap::new);
-    let own = own(name);
+    let own = own(&name);
     let key = (if own.is_some() { 0 } else { scope }, name.to_owned());
     if let Some(pointer) = known.get(&key) {
         return Some(*pointer);

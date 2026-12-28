@@ -70,7 +70,11 @@ pub(crate) fn report(cpu: &Cpu, signal: i32, address: u64) {
     let returns = words
         .map(|at| unsafe { (at as *const u64).read() })
         .filter(|word| is_return(*word));
-    for call in [cpu.pc, cpu.x[30]].into_iter().chain(returns).take(MOST_CALLS) {
+    for call in [cpu.pc, cpu.x[30]]
+        .into_iter()
+        .chain(returns)
+        .take(MOST_CALLS)
+    {
         tracing::error!("  {}", describe(&mappings, call));
     }
 }

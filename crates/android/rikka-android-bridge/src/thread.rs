@@ -169,7 +169,9 @@ impl Thread {
         prepare: impl FnOnce(&mut Cpu),
         finish: impl FnOnce(&Cpu) -> T,
     ) -> T {
-        let activity = self.activity.swap(Activity::Inside as u32, Ordering::AcqRel);
+        let activity = self
+            .activity
+            .swap(Activity::Inside as u32, Ordering::AcqRel);
         let cpu = self.cpu();
         let kept = [cpu.pc, cpu.x[29], cpu.x[30], cpu.x[Cpu::STACK]];
         cpu.x[Cpu::STACK] &= !15;

@@ -3,7 +3,8 @@ use std::sync::atomic::{Ordering, fence};
 use crate::cpu::{Cpu, Exclusive, Flags};
 use crate::float;
 use crate::memory::{
-    compare_exchange, compare_exchange_pair, read, read_vector, update, without_tag, write, write_vector,
+    compare_exchange, compare_exchange_pair, read, read_vector, update, without_tag, write,
+    write_vector,
 };
 use crate::op::{
     After, Atomic, Binary, BitField, Condition, Extend, FloatBinary, FloatUnary, LoadExtend, Logic,

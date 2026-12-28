@@ -11,6 +11,7 @@ use crate::commands::loaded;
 use crate::device::{Device, device};
 use crate::handle::Handle;
 use crate::instance::current;
+use crate::textures::{made_with, missing};
 
 const NATIVE_BUFFER: vk::StructureType = vk::StructureType::from_raw(1_000_010_000);
 const RENDER_TARGET: u64 = 1 << 9;
@@ -32,7 +33,10 @@ struct Link {
     next: *const Link,
 }
 
-unsafe fn in_chain<T>(chain: *const c_void, kind: vk::StructureType) -> Option<*const T> {
+pub(crate) unsafe fn in_chain<T>(
+    chain: *const c_void,
+    kind: vk::StructureType,
+) -> Option<*const T> {
     let mut link = chain.cast::<Link>();
     while let Some(known) = unsafe { link.as_ref() } {
         if known.kind == kind {
@@ -219,7 +223,13 @@ pub(crate) unsafe extern "system" fn create(
             None => Err(vk::Result::ERROR_FORMAT_NOT_SUPPORTED),
         }
     } else {
-        unsafe { device.fns.create_image(given, None) }
+        let textures = device.textures.as_ref();
+        let stand_in =
+            textures.and_then(|textures| Some((textures, textures.stand_in(given.format)?)));
+        match stand_in {
+            Some((textures, format)) => unsafe { textures.create(&device.fns, given, format) },
+            None => unsafe { device.fns.create_image(given, None) },
+        }
     };
     match made {
         Ok(image) => {
@@ -241,6 +251,9 @@ pub(crate) unsafe extern "system" fn destroy(
     let Some(device) = device(handle) else {
         return;
     };
+    if let Some(textures) = &device.textures {
+        unsafe { textures.forget(&device.fns, image) };
+    }
     unsafe { device.fns.destroy_image(image, None) };
     let memory = OWNED
         .lock()
@@ -422,7 +435,20 @@ pub(crate) unsafe extern "system" fn format_properties(
     };
     let kind = vk::ExternalMemoryHandleTypeFlags::ANDROID_HARDWARE_BUFFER_ANDROID;
     if !external.is_some_and(|external| unsafe { (*external).handle_type } == kind) {
-        return unsafe { ask(physical, given, out) };
+        let Some(format) = missing(physical).stand_in(given.format) else {
+            return unsafe { ask(physical, given, out) };
+        };
+        if given.ty != vk::ImageType::TYPE_2D || given.tiling != vk::ImageTiling::OPTIMAL {
+            return vk::Result::ERROR_FORMAT_NOT_SUPPORTED;
+        }
+        let (usage, flags) = made_with(given.usage, given.flags);
+        let stand_in = vk::PhysicalDeviceImageFormatInfo2 {
+            format: format.plain,
+            usage,
+            flags,
+            ..*given
+        };
+        return unsafe { ask(physical, &stand_in, out) };
     }
     let plain = vk::PhysicalDeviceImageFormatInfo2 {
         p_next: std::ptr::null(),

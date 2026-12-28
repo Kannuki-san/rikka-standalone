@@ -196,9 +196,8 @@ impl<'a> Translator<'a> {
         let offset = (host.pc - origin) as usize;
         let mut snapshots = translator.snapshots.iter().flatten().rev();
         let snapshot = snapshots.find(|snapshot| snapshot.offset <= offset)?;
-        let is_fresh = |bank: trace::Bank, held: &Held| {
-            snapshot.fresh[bank as usize].contains(&held.guest)
-        };
+        let is_fresh =
+            |bank: trace::Bank, held: &Held| snapshot.fresh[bank as usize].contains(&held.guest);
         for (index, held) in snapshot.picture.general.all() {
             if !is_fresh(trace::Bank::General, &held) {
                 cpu.x[usize::from(held.guest)] = host.general[HOSTS[index] as usize];
@@ -268,7 +267,9 @@ impl<'a> Translator<'a> {
             picture: self.picture(),
             fresh: self.fresh.clone(),
         };
-        self.snapshots.iter_mut().for_each(|all| all.push(snapshot.clone()));
+        self.snapshots
+            .iter_mut()
+            .for_each(|all| all.push(snapshot.clone()));
     }
 
     fn needs_flags_at(&self, address: u64) -> bool {
@@ -430,7 +431,9 @@ impl<'a> Translator<'a> {
 
     fn step_address(&self) -> u64 {
         let step = self.trace.steps.get(self.index);
-        step.map(|step| step.address).or(self.trace.next).unwrap_or(0)
+        step.map(|step| step.address)
+            .or(self.trace.next)
+            .unwrap_or(0)
     }
 
     fn drop_all_but(&mut self, bank: trace::Bank, kept: &[u8]) {

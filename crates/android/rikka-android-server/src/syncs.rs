@@ -188,7 +188,12 @@ impl Syncs {
         changed
     }
 
-    fn rule<T>(&self, account: &Account, authority: &str, change: impl FnOnce(&mut Rule) -> T) -> T {
+    fn rule<T>(
+        &self,
+        account: &Account,
+        authority: &str,
+        change: impl FnOnce(&mut Rule) -> T,
+    ) -> T {
         self.change(|kept| {
             let is_meant = |rule: &Rule| rule.is_of(account) && rule.authority == authority;
             let at = kept.rules.iter().position(is_meant).unwrap_or_else(|| {
@@ -532,9 +537,10 @@ impl System {
 
     pub(crate) fn sync_local_change(self: &Arc<Self>, authority: &str) {
         let extras = Bundle::new().with(UPLOADS_ONLY, Variant::Bool(true));
-        let uploads = self.sync_adapters().into_iter().any(|(_, adapter)| {
-            adapter.uploads && adapter.authority.as_deref() == Some(authority)
-        });
+        let uploads = self
+            .sync_adapters()
+            .into_iter()
+            .any(|(_, adapter)| adapter.uploads && adapter.authority.as_deref() == Some(authority));
         if uploads {
             self.request_sync(None, Some(authority), &extras);
         }

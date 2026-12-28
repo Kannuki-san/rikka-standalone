@@ -18,12 +18,12 @@ test = false
 doctest = false
 
 [dependencies]
-
 ash.workspace = true
 libc.workspace = true
 rikka-android-cpu.workspace = true
 rikka-android-elf.workspace = true
 rikka-android-gralloc.workspace = true
+rikka-android-textures.workspace = true
 rikka-gpu-drivers.workspace = true
 rikka-nt-vulkan-registry.workspace = true
 rikka-sync.workspace = true

@@ -97,6 +97,7 @@ pub(crate) struct Window {
     pub(crate) is_configured: bool,
     pub(crate) is_fixed: bool,
     pub(crate) cursor: CursorShape,
+    pub(crate) holds_pointer: bool,
     pub(crate) text: Option<TextTarget>,
 }
 
@@ -151,6 +152,7 @@ impl Window {
             is_configured: false,
             is_fixed: false,
             cursor: CursorShape::Default,
+            holds_pointer: false,
             text: None,
         }
     }

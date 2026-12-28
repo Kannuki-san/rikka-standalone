@@ -7,18 +7,12 @@ const DEFINITIONS: &str = "aidl";
 
 /// Parcelables that Java writes by itself, and their counterparts here.
 const KNOWN: [(&str, &str); 65] = [
-    (
-        "android.accounts.Account",
-        "::rikka_android_types::Account",
-    ),
+    ("android.accounts.Account", "::rikka_android_types::Account"),
     (
         "android.accounts.AuthenticatorDescription",
         "::rikka_android_types::AuthenticatorDescription",
     ),
-    (
-        "android.os.UserHandle",
-        "::rikka_android_types::UserHandle",
-    ),
+    ("android.os.UserHandle", "::rikka_android_types::UserHandle"),
     (
         "android.content.SyncAdapterType",
         "::rikka_android_types::SyncAdapterType",

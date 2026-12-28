@@ -24,6 +24,7 @@ use rikka_android_interfaces::android::hardware::input::IInputManagerServer;
 use rikka_android_interfaces::android::media::IAudioServiceServer;
 use rikka_android_interfaces::android::media::session::ISessionManagerServer;
 use rikka_android_interfaces::android::net::IConnectivityManagerServer;
+use rikka_android_interfaces::android::os::IBatteryPropertiesRegistrarServer;
 use rikka_android_interfaces::android::os::IServiceManagerServer;
 use rikka_android_interfaces::android::os::storage::IStorageManagerServer;
 use rikka_android_interfaces::android::view::IWindowManagerServer;
@@ -34,7 +35,6 @@ use rikka_clipboard::Clipboard;
 use rikka_sync::Mutex;
 
 use crate::accounts::{AccountManager, Accounts};
-use crate::syncs::Syncs;
 use crate::activities::Tasks;
 use crate::activity_manager::ActivityManager;
 use crate::activity_task_manager::ActivityTaskManager;
@@ -42,14 +42,17 @@ use crate::alarms::{AlarmManager, Alarms};
 use crate::allocator::BufferAllocator;
 use crate::app_ops::AppOps;
 use crate::audio_service::{AudioService, Focus, Volumes};
+use crate::battery::{BatteryProperties, Power};
 use crate::clipboard::{ClipboardService, Copied};
 use crate::compat::Changes;
 use crate::connectivity::{Connectivity, ConnectivityService};
 use crate::displays::DisplayManager;
 use crate::documents::Documents;
+use crate::gamepads::Gamepads;
 use crate::icons::AppsListener;
 use crate::input_manager::InputManager;
 use crate::input_method::{InputMethodManager, Writing};
+use crate::input_way::Answers;
 use crate::installer::Installations;
 use crate::jobs::{JobScheduler, Jobs};
 use crate::keyboard::Keyboard;
@@ -69,6 +72,7 @@ use crate::shared_memory::application_shared_memory;
 use crate::small_services::small_services;
 use crate::storage::StorageManager;
 use crate::surfaces::{Composer, LegacyComposer};
+use crate::syncs::Syncs;
 use crate::uri_grants::{UriGrants, UriGrantsManager};
 use crate::vsync::Vsync;
 use crate::windows::WindowManager;
@@ -152,6 +156,9 @@ pub struct System {
     pub(crate) alarms: Arc<Alarms>,
     pub(crate) jobs: Arc<Jobs>,
     pub(crate) accounts: Accounts,
+    pub(crate) gamepads: Arc<Gamepads>,
+    pub(crate) power: Mutex<Power>,
+    pub(crate) answers: Arc<Answers>,
     pub(crate) syncs: Arc<Syncs>,
     pub(crate) focus: Focus,
     pub(crate) volumes: Volumes,
@@ -174,6 +181,7 @@ pub(crate) struct State {
     pub(crate) surfaces: crate::surfaces::Surfaces,
     pub(crate) completions: crate::completions::Completions,
     pub(crate) opened: BTreeSet<i32>,
+    pub(crate) is_by_keys: bool,
     pub(crate) focused_task: Option<i32>,
     pub(crate) focused_window: Option<Binder>,
     pub(crate) gestures: crate::input::Gestures,
@@ -228,6 +236,9 @@ impl System {
             media: Mutex::default(),
             alarms: Arc::default(),
             jobs: Arc::new(Jobs::load(place.data.join(JOBS))?),
+            gamepads: Arc::new(Gamepads::new()?),
+            power: Mutex::default(),
+            answers: Arc::new(Answers::new()?),
             accounts: Accounts::load(place.data.join(ACCOUNTS))?,
             syncs: Arc::new(Syncs::load(place.data.join(SYNCS))?),
             notifications: Mutex::default(),
@@ -251,6 +262,12 @@ impl System {
                 Binder::new(IActivityTaskManagerServer(ActivityTaskManager(Arc::clone(
                     &system,
                 )))),
+            ),
+            (
+                "batteryproperties",
+                Binder::new(IBatteryPropertiesRegistrarServer(BatteryProperties(
+                    Arc::clone(&system),
+                ))),
             ),
             (
                 "display",
@@ -364,6 +381,9 @@ impl System {
         system.serve_alarms()?;
         system.serve_jobs()?;
         system.serve_syncs()?;
+        system.serve_gamepads()?;
+        system.serve_answers()?;
+        system.serve_battery()?;
         system.serve_lifetimes()?;
         system.serve_notifications()?;
         system.watch_network()?;

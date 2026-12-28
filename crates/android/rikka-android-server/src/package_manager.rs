@@ -186,7 +186,12 @@ impl System {
         intent: &Intent,
         mime_type: Option<&str>,
     ) -> Option<ServiceInfo> {
-        match self.services(intent, mime_type, NO_DETAILS).into_iter().next()?.answer {
+        match self
+            .services(intent, mime_type, NO_DETAILS)
+            .into_iter()
+            .next()?
+            .answer
+        {
             Answer::Service(info) => Some(info),
             _ => None,
         }
@@ -346,9 +351,12 @@ impl IPackageManager for PackageManager {
         let Some(intent) = intent else {
             return Ok(None);
         };
-        let found = self
-            .0
-            .activities(&intent, mime_type.as_deref(), flags & DEFAULT_ONLY != 0, flags);
+        let found = self.0.activities(
+            &intent,
+            mime_type.as_deref(),
+            flags & DEFAULT_ONLY != 0,
+            flags,
+        );
         Ok(found.into_iter().next().map(Found::into_info))
     }
 
@@ -737,7 +745,9 @@ impl IPackageManager for PackageManager {
         };
         intent.component = None;
         intent.package = Some(name.package.clone());
-        let found = self.0.activities(&intent, mime_type.as_deref(), false, NO_DETAILS);
+        let found = self
+            .0
+            .activities(&intent, mime_type.as_deref(), false, NO_DETAILS);
         Ok(found.iter().any(|found| match &found.answer {
             Answer::Activity(info) => is_named(&info.component, &name),
             _ => false,

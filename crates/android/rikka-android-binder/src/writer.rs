@@ -190,7 +190,10 @@ impl Writer {
         write(self);
         let own = start..self.data.len();
         let bytes = &self.data[own.clone()];
-        let known = self.shared.iter().find(|known| self.data[(*known).clone()] == *bytes);
+        let known = self
+            .shared
+            .iter()
+            .find(|known| self.data[(*known).clone()] == *bytes);
         match known.map(|known| start - known.start) {
             Some(back) => {
                 self.data.truncate(at);

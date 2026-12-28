@@ -32,6 +32,9 @@ use rikka_wayland_client::xdg_toplevel::{self, XdgToplevel};
 use rikka_wayland_client::xdg_wm_base::{self, XdgWmBase};
 use rikka_wayland_client::zwp_linux_dmabuf_feedback_v1::ZwpLinuxDmabufFeedbackV1;
 use rikka_wayland_client::zwp_linux_dmabuf_v1::ZwpLinuxDmabufV1;
+use rikka_wayland_client::zwp_pointer_constraints_v1::ZwpPointerConstraintsV1;
+use rikka_wayland_client::zwp_relative_pointer_manager_v1::ZwpRelativePointerManagerV1;
+use rikka_wayland_client::zwp_relative_pointer_v1::ZwpRelativePointerV1;
 use rikka_wayland_client::zxdg_decoration_manager_v1::ZxdgDecorationManagerV1;
 use rikka_wayland_client::zxdg_exported_v2::{self, ZxdgExportedV2};
 use rikka_wayland_client::zxdg_exporter_v2::ZxdgExporterV2;
@@ -79,6 +82,8 @@ pub(crate) struct Globals {
     pub(crate) decorations: Option<ZxdgDecorationManagerV1>,
     pub(crate) scales: Option<FractionalScaleManager>,
     pub(crate) exporter: Option<ZxdgExporterV2>,
+    pub(crate) pushes: Option<ZwpRelativePointerManagerV1>,
+    pub(crate) constraints: Option<ZwpPointerConstraintsV1>,
     pub(crate) explicit: Option<ExplicitSync>,
     pub(crate) woken: Arc<EventFd>,
 }
@@ -110,6 +115,10 @@ enum Command {
     Write {
         window: i32,
         target: Option<TextTarget>,
+    },
+    Hold {
+        window: i32,
+        is_held: bool,
     },
     Close {
         window: i32,
@@ -259,6 +268,12 @@ impl Desktop {
         self.command(Command::Close { window });
     }
 
+    /// Keeps the pointer where it is while it is over a window, whose app is told
+    /// how far it is pushed instead, or lets it go.
+    pub fn hold_pointer(&self, window: i32, is_held: bool) {
+        self.command(Command::Hold { window, is_held });
+    }
+
     /// Gives the pointer a shape while it is over a window.
     pub fn point(&self, window: i32, shape: CursorShape) {
         self.command(Command::Point { window, shape });
@@ -392,6 +407,11 @@ fn listen_to_devices(events: &mut EventLoop<State>) {
         if let Some(seat) = pointer.key().and_then(|name| state.devices.get_mut(&name)) {
             let fit = fits(&state.windows, state.screen.scale);
             seat.hear_pointer(event, fit, &state.events);
+        }
+    });
+    events.on::<ZwpRelativePointerV1>(|state, pointer, event| {
+        if let Some(seat) = pointer.key().and_then(|name| state.devices.get_mut(&name)) {
+            seat.hear_pushes(event, &state.events);
         }
     });
     events.on::<WlKeyboard>(|state, keyboard, event| {
@@ -542,7 +562,11 @@ impl State {
 
     fn follow_windows(&mut self) {
         for window in self.windows.values() {
-            self.seats.show_cursor(&window.surface, window.cursor, 1);
+            let cursor = match window.holds_pointer {
+                true => CursorShape::Hidden,
+                false => window.cursor,
+            };
+            self.seats.show_cursor(&window.surface, cursor, 1);
         }
         let windows = &self.windows;
         self.seats
@@ -607,6 +631,16 @@ impl State {
             Command::Point { window, shape } => {
                 if let Some(window) = self.windows.get_mut(&window) {
                     window.cursor = shape;
+                }
+            }
+            Command::Hold { window, is_held } => {
+                if let Some(window) = self.windows.get_mut(&window) {
+                    window.holds_pointer = is_held;
+                }
+                let window = self.windows.get(&window).filter(|_| is_held);
+                let surface = window.map(|window| &window.surface);
+                for seat in self.devices.values_mut() {
+                    seat.hold(globals, &self.devices_route, surface);
                 }
             }
             Command::Write { window, target } => {
@@ -701,6 +735,8 @@ impl Service {
             scales: FractionalScaleManager::bind(&display, &route),
             exporter: display.bind_optional_on(&route, 1..=1),
             decorations: display.bind_optional_on(&route, 1..=1),
+            pushes: display.bind_optional_on(&route, 1..=1),
+            constraints: display.bind_optional_on(&route, 1..=1),
             explicit: explicit.transpose()?,
             woken: Arc::clone(&woken),
         });

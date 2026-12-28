@@ -1,7 +1,8 @@
 use std::sync::{Arc, Weak};
 
+use rikka_gamepad::{Event, Gamepads, Identity, Pad, Rumble};
 use rikka_nt_abi::NtStatus;
-use rikka_nt_hid::{Descriptor, Event, Gamepads, Identity, Pad, REPORT_DESCRIPTOR, Rumble};
+use rikka_nt_hid::{Descriptor, REPORT_DESCRIPTOR, report};
 use rikka_nt_shared::{Descriptor as SharedFile, Mutex, OnceLock};
 use rustix::event::{EventfdFlags, eventfd};
 use rustix::io::Errno;
@@ -89,7 +90,7 @@ impl Gamepad {
         }
         self.for_followers(|follower| follower.moved(self, &pad));
         if let Some(subsystem) = &Session::current().subsystem {
-            subsystem.gamepad_reported(self.number, &pad.report());
+            subsystem.gamepad_reported(self.number, &report(&pad));
         }
     }
 

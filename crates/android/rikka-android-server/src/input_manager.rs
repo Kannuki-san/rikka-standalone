@@ -4,16 +4,21 @@ use rikka_android_binder::{Binder, Caller, Reader, Result, Writer};
 use rikka_android_interfaces::android::hardware::input::{
     IInputDevicesChangedListenerProxy, IInputManager,
 };
+use rikka_android_interfaces::android::os::PointerCaptureMode;
 use rikka_android_keyboard::{Layout, key_code};
 use rikka_types::CursorShape;
 
 use crate::System;
-use crate::input::{KEYBOARD, KEYBOARD_DEVICE, MOUSE, POINTER_DEVICE, TOUCH_DEVICE, TOUCHSCREEN};
+use crate::gamepads::{Effect, Gamepad, MOTORS, STICKS, TRIGGERS};
+use crate::input::{
+    GAMEPAD, JOYSTICK, KEYBOARD, KEYBOARD_DEVICE, MOUSE, POINTER_DEVICE, TOUCH_DEVICE, TOUCHSCREEN,
+};
 
 const VIRTUAL_DEVICE: i32 = -1;
 const PRESENT: i32 = 1;
 const VIRTUAL_BUS: i32 = 6;
 const NO_KEYS: i32 = 0;
+const NO_LETTERS: i32 = 1;
 const ALPHABETIC: i32 = 2;
 const NOWHERE: i32 = -1;
 
@@ -65,6 +70,47 @@ impl InputManager {
         answer.i32(device);
         answer.bool(true);
         self.0.keyboard.lock().characters.write(answer);
+    }
+
+    fn describe_gamepad(&self, gamepad: &Gamepad, answer: &mut Writer) {
+        const USB: i32 = 3;
+        let identity = &gamepad.identity;
+        self.characters(gamepad.device, answer);
+        answer.i32(gamepad.device);
+        answer.i32(self.0.keyboard.lock().generation);
+        answer.i32(gamepad.place);
+        answer.optional_string(Some(&identity.name));
+        answer.i32(identity.vendor.into());
+        answer.i32(identity.product.into());
+        answer.i32(USB);
+        let descriptor = format!(
+            "{:04x}-{:04x}-{}-{}",
+            identity.vendor, identity.product, identity.serial, gamepad.place
+        );
+        answer.optional_string(Some(&descriptor));
+        answer.bool(true);
+        answer.bool(false);
+        answer.i32(GAMEPAD | JOYSTICK);
+        answer.i32(NO_LETTERS);
+        (0..2).for_each(|_| answer.string8(None));
+        answer.bool(true);
+        (0..3).for_each(|_| answer.bool(false));
+        (0..2).for_each(|_| answer.i32(0));
+        answer.i32(NOWHERE);
+        answer.bool(true);
+        let sticks = STICKS.map(|axis| (axis, -1.0));
+        let triggers = TRIGGERS.map(|axis| (axis, 0.0));
+        let ranges: Vec<_> = sticks.into_iter().chain(triggers).collect();
+        answer.list(ranges, |answer, (axis, least)| {
+            const REST: f32 = 0.06;
+            answer.i32(axis as i32);
+            answer.i32(JOYSTICK);
+            for value in [least, 1.0, REST, 0.0, 0.0] {
+                answer.f32(value);
+            }
+        });
+        answer.bool(false);
+        answer.i32(NOWHERE);
     }
 
     fn describe(&self, machine: &Machine, answer: &mut Writer) {
@@ -139,13 +185,23 @@ fn cursor_shape(kind: i32) -> CursorShape {
 
 impl IInputManager for InputManager {
     fn get_input_device_ids(&self, _: Caller) -> Result<Vec<i32>> {
-        Ok(MACHINES.iter().map(|machine| machine.number).collect())
+        let gamepads = self.0.gamepads.all().into_iter();
+        let own = MACHINES.iter().map(|machine| machine.number);
+        Ok(own.chain(gamepads.map(|gamepad| gamepad.device)).collect())
     }
 
     fn get_input_device(&self, _: Caller, data: &mut Reader, answer: &mut Writer) -> Result<()> {
         let number = data.i32()?;
         let found = MACHINES.iter().find(|machine| machine.number == number);
         tracing::trace!(number, "app reads device");
+        let gamepads = self.0.gamepads.all();
+        let gamepad = gamepads.iter().find(|gamepad| gamepad.device == number);
+        if let Some(gamepad) = gamepad {
+            answer.optional(Some(gamepad), |answer, gamepad| {
+                self.describe_gamepad(gamepad, answer);
+            });
+            return Ok(());
+        }
         answer.optional(found, |answer, machine| self.describe(machine, answer));
         Ok(())
     }
@@ -195,6 +251,58 @@ impl IInputManager for InputManager {
         Ok(())
     }
 
+    fn request_pointer_capture(
+        &self,
+        _: Caller,
+        channel: Option<Binder>,
+        mode: PointerCaptureMode,
+    ) -> Result<()> {
+        if let Some(channel) = channel {
+            let captures = mode != PointerCaptureMode::UNCAPTURED;
+            self.0.capture_pointer(&channel, captures);
+        }
+        Ok(())
+    }
+
+    fn vibrate(&self, _: Caller, data: &mut Reader, _: &mut Writer) -> Result<()> {
+        let device = data.i32()?;
+        let effect = data.optional(|parcel| Effect::read(parcel, &MOTORS))?;
+        let token = data.binder()?;
+        self.0
+            .gamepads
+            .vibrate(device, token, effect.unwrap_or_default());
+        Ok(())
+    }
+
+    fn vibrate_combined(&self, _: Caller, data: &mut Reader, _: &mut Writer) -> Result<()> {
+        let device = data.i32()?;
+        let effect = data.optional(Effect::read_combined)?;
+        let token = data.binder()?;
+        self.0
+            .gamepads
+            .vibrate(device, token, effect.unwrap_or_default());
+        Ok(())
+    }
+
+    fn cancel_vibrate(&self, _: Caller, device: i32, token: Option<Binder>) -> Result<()> {
+        self.0.gamepads.calm(device, token.as_ref());
+        Ok(())
+    }
+
+    fn get_vibrator_ids(&self, _: Caller, device: i32) -> Result<Vec<i32>> {
+        let gamepads = self.0.gamepads.all();
+        let is_gamepad = gamepads.iter().any(|gamepad| gamepad.device == device);
+        Ok(if is_gamepad {
+            MOTORS.to_vec()
+        } else {
+            Vec::new()
+        })
+    }
+
+    fn is_vibrating(&self, _: Caller, device: i32) -> Result<bool> {
+        Ok(self.0.gamepads.is_vibrating(device))
+    }
+
     fn set_pointer_icon(
         &self,
         caller: Caller,
@@ -236,11 +344,18 @@ impl System {
         }
     }
 
+    pub(crate) fn devices_changed(&self) {
+        self.keyboard.lock().generation += 1;
+        self.tell_devices_changed();
+    }
+
     fn tell_devices_changed(&self) {
         let generation = self.keyboard.lock().generation;
-        let changed: Vec<_> = MACHINES
-            .iter()
-            .flat_map(|machine| [machine.number, generation])
+        let gamepads = self.gamepads.all().into_iter();
+        let all = MACHINES.iter().map(|machine| machine.number);
+        let changed: Vec<_> = all
+            .chain(gamepads.map(|gamepad| gamepad.device))
+            .flat_map(|number| [number, generation])
             .collect();
         let listeners: Vec<_> = self
             .state

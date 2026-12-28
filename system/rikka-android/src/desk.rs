@@ -31,7 +31,10 @@ fn ask(question: &Question, over: Option<&str>) -> io::Result<Vec<usize>> {
 fn section_of(action: &str) -> Section {
     let name = action.trim_start_matches("android.settings.");
     match name {
-        "WIFI_SETTINGS" | "WIRELESS_SETTINGS" | "VPN_SETTINGS" | "DATA_ROAMING_SETTINGS"
+        "WIFI_SETTINGS"
+        | "WIRELESS_SETTINGS"
+        | "VPN_SETTINGS"
+        | "DATA_ROAMING_SETTINGS"
         | "panel.action.INTERNET_CONNECTIVITY" => Section::Network,
         "BLUETOOTH_SETTINGS" => Section::Bluetooth,
         "SOUND_SETTINGS" | "panel.action.VOLUME" => Section::Audio,

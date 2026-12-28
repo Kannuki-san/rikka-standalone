@@ -65,7 +65,8 @@ fn written_library_is_read_back() {
 
 #[test]
 fn unknown_symbols_are_refused() {
-    let library = Library::new("a.so", Door::Gate(GATE)).object("a", vec![Word::Address("b".to_owned())]);
+    let library =
+        Library::new("a.so", Door::Gate(GATE)).object("a", vec![Word::Address("b".to_owned())]);
     assert_eq!(library.write(), Err(Error::Symbol("b".to_owned())));
 }
 
@@ -74,12 +75,21 @@ fn foreign_images_are_refused() {
     let bytes = library().write().unwrap();
     let mut arm = bytes.clone();
     arm[18] = 183;
-    assert_eq!(Image::parse(&arm, Machine::X86_64), Err(Error::Machine(183)));
+    assert_eq!(
+        Image::parse(&arm, Machine::X86_64),
+        Err(Error::Machine(183))
+    );
     let mut narrow = bytes.clone();
     narrow[4] = 1;
     assert_eq!(Image::parse(&narrow, Machine::X86_64), Err(Error::Format));
-    assert_eq!(Image::parse(&bytes[..100], Machine::X86_64), Err(Error::Truncated));
-    assert_eq!(Image::parse(b"\x7fELF", Machine::X86_64), Err(Error::Truncated));
+    assert_eq!(
+        Image::parse(&bytes[..100], Machine::X86_64),
+        Err(Error::Truncated)
+    );
+    assert_eq!(
+        Image::parse(b"\x7fELF", Machine::X86_64),
+        Err(Error::Truncated)
+    );
 }
 
 #[test]

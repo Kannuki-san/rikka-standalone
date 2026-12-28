@@ -10,7 +10,7 @@ pub enum Error {
     Binder(#[from] rikka_android_binder::Error),
     #[error(transparent)]
     Package(#[from] rikka_android_package::Error),
-    #[error("failed to store the state of android")]
+    #[error("failed to use a file")]
     Store(#[from] io::Error),
     #[error("stored state of android is broken")]
     State(#[from] serde_json::Error),

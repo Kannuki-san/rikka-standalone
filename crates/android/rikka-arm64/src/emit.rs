@@ -5,7 +5,7 @@ use crate::op::{
     MoveWide, Op, Operand, Place, Register, Rounding, Shift, ShiftKind, Unary,
 };
 use crate::trace::Step;
-use crate::translate::{STORE_ALIGNED, FlagsIn, MOVE_LOW, T0, T1, T2, Test, Translator};
+use crate::translate::{FlagsIn, MOVE_LOW, STORE_ALIGNED, T0, T1, T2, Test, Translator};
 
 const A: Gpr = Gpr::Rax;
 const C: Gpr = Gpr::Rcx;

@@ -128,12 +128,7 @@ impl IContentService for ContentService {
         Ok(())
     }
 
-    fn sync(
-        &self,
-        _: Caller,
-        request: Option<SyncRequest>,
-        _: Option<String>,
-    ) -> Result<()> {
+    fn sync(&self, _: Caller, request: Option<SyncRequest>, _: Option<String>) -> Result<()> {
         let Some(request) = request else {
             return Ok(());
         };
@@ -309,9 +304,7 @@ impl IContentService for ContentService {
         _: Option<ComponentName>,
     ) -> Result<bool> {
         let wanted = account.zip(authority);
-        Ok(wanted.is_some_and(|(account, authority)| {
-            self.0.is_sync_waiting(&account, &authority)
-        }))
+        Ok(wanted.is_some_and(|(account, authority)| self.0.is_sync_waiting(&account, &authority)))
     }
 
     fn add_status_change_listener(

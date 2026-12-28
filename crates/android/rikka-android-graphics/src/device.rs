@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::ffi::{CStr, c_char, c_void};
+use std::ffi::{CStr, CString, c_char, c_void};
 use std::sync::Arc;
 
 use ash::vk::{self, Handle as _};
@@ -8,6 +8,7 @@ use rikka_sync::RwLock;
 use crate::commands::{find, loaded};
 use crate::instance::{current, device_extensions, list, names};
 use crate::signals::Signals;
+use crate::textures::{Missing, Textures, WithoutTextures, missing};
 
 const NATIVE_BUFFER: &CStr = c"VK_ANDROID_native_buffer";
 const NATIVE_BUFFER_VERSION: u32 = 11;
@@ -30,6 +31,7 @@ pub(crate) struct Device {
     pub(crate) semaphore_fd: ash::khr::external_semaphore_fd::DeviceFn,
     pub(crate) fence_fd: ash::khr::external_fence_fd::DeviceFn,
     pub(crate) signals: Signals,
+    pub(crate) textures: Option<Textures>,
 }
 
 static DEVICES: RwLock<Option<HashMap<u64, Arc<Device>>>> = RwLock::new(None);
@@ -112,7 +114,9 @@ pub(crate) unsafe extern "system" fn create(
         .filter(|name| ![NATIVE_BUFFER, HARDWARE_BUFFER].contains(name) && !is_hidden(name))
         .collect();
     let known = device_extensions(physical);
-    for name in NEEDED {
+    let missing = missing(physical);
+    let pushes = (missing != Missing::default()).then_some(ash::khr::push_descriptor::NAME);
+    for name in NEEDED.into_iter().chain(pushes) {
         let is_known = known.iter().any(|known| {
             known
                 .extension_name_as_c_str()
@@ -123,12 +127,15 @@ pub(crate) unsafe extern "system" fn create(
         }
     }
     let enabled: Vec<_> = enabled.iter().map(|name| name.as_ptr()).collect();
+    let without_textures = unsafe { WithoutTextures::of(missing, given) };
     let information = vk::DeviceCreateInfo {
+        p_enabled_features: without_textures.plain(),
         enabled_extension_count: enabled.len() as u32,
         pp_enabled_extension_names: enabled.as_ptr(),
         ..*given
     };
     let result = unsafe { make(physical, &information, std::ptr::null(), out) };
+    drop(without_textures);
     if result != vk::Result::SUCCESS {
         return result;
     }
@@ -137,15 +144,18 @@ pub(crate) unsafe extern "system" fn create(
         find(handle, name.as_ptr()).map_or(std::ptr::null(), |found| found as *const c_void)
     };
     let instance = ash::InstanceFnV1_0::load(|name| match name == c"vkGetDeviceProcAddr" {
-        true => find as *const c_void,
+        true => find_by_any_name as *const c_void,
         false => std::ptr::null(),
     });
+    let push = ash::khr::push_descriptor::DeviceFn::load(&mut load);
+    let fns = unsafe { ash::Device::load(&instance, handle) };
     let device = Device {
+        textures: Textures::new(physical, missing, &fns, push),
         handle,
         memory_fd: ash::khr::external_memory_fd::DeviceFn::load(&mut load),
         semaphore_fd: ash::khr::external_semaphore_fd::DeviceFn::load(&mut load),
         fence_fd: ash::khr::external_fence_fd::DeviceFn::load(&mut load),
-        fns: unsafe { ash::Device::load(&instance, handle) },
+        fns,
         signals: Signals::default(),
     };
     let mut devices = DEVICES.write();
@@ -153,6 +163,36 @@ pub(crate) unsafe extern "system" fn create(
         .get_or_insert_with(HashMap::new)
         .insert(handle.as_raw(), Arc::new(device));
     result
+}
+
+pub(crate) unsafe extern "system" fn destroy(handle: vk::Device, _: *const c_void) {
+    let gone = DEVICES
+        .write()
+        .as_mut()
+        .and_then(|devices| devices.remove(&handle.as_raw()));
+    let Some(gone) = gone else {
+        return;
+    };
+    if let Some(queues) = QUEUES.write().as_mut() {
+        queues.retain(|_, (device, _)| *device != handle.as_raw());
+    }
+    if let Some(textures) = &gone.textures {
+        unsafe { textures.destroy(&gone.fns) };
+    }
+    unsafe { gone.fns.destroy_device(None) };
+}
+
+unsafe extern "system" fn find_by_any_name(
+    handle: vk::Device,
+    name: *const c_char,
+) -> vk::PFN_vkVoidFunction {
+    let find = loaded!(current(), c"vkGetDeviceProcAddr": vk::PFN_vkGetDeviceProcAddr)?;
+    let found = unsafe { find(handle, name) };
+    found.or_else(|| {
+        let name = unsafe { CStr::from_ptr(name) }.to_str().ok()?;
+        let older = CString::new(format!("{name}KHR")).ok()?;
+        unsafe { find(handle, older.as_ptr()) }
+    })
 }
 
 fn remember(queue: *const vk::Queue, device: vk::Device, family: u32) {

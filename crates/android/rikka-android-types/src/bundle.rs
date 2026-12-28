@@ -241,9 +241,7 @@ impl Variant {
     /// The object, if it can be read as one of this kind.
     pub fn as_parcelable<T: Parcelable>(&self) -> Option<T> {
         match self {
-            Self::Parcelable { contents, .. } => {
-                T::read(&mut Reader::from(contents.clone())).ok()
-            }
+            Self::Parcelable { contents, .. } => T::read(&mut Reader::from(contents.clone())).ok(),
             _ => None,
         }
     }

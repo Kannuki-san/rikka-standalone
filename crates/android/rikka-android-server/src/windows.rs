@@ -18,6 +18,7 @@ use crate::displays::DISPLAY;
 use crate::input_way::InputWay;
 use crate::system::State;
 
+const ADDED_IN_TOUCH_MODE: i32 = 1;
 const ADDED_VISIBLE: i32 = 1 << 1;
 const NO_SUCH_ACTIVITY: i32 = -1;
 const FIRST_TIME: i32 = 1;
@@ -52,6 +53,7 @@ pub(crate) struct Window {
     pub(crate) layer: i32,
     order: i32,
     pub(crate) input: Option<InputWay>,
+    pub(crate) channel: Option<Binder>,
     sequence: i32,
     identity: Binder,
 }
@@ -217,7 +219,7 @@ impl System {
         state
             .windows
             .retain(|window| window.client.0 != *client && window.parent.as_ref() != Some(client));
-        state.settle_focus();
+        self.follow_focus(state);
         self.show(state);
     }
 }
@@ -267,7 +269,7 @@ impl WindowSession {
         let layer = window.layer;
         self.0.move_window(&mut state, at);
         state.surfaces.show(layer, is_shown);
-        state.settle_focus();
+        self.0.follow_focus(&mut state);
         self.0.show(&mut state);
         let window = &state.windows[at];
         let insets = &window.attributes.surface_insets;
@@ -383,7 +385,7 @@ impl IWindowSession for WindowSession {
         let (input, channel) = match attributes.input_features & NO_INPUT_CHANNEL {
             0 => {
                 let (input, channel) = input_channel(&name)?;
-                (Some(InputWay::new(input)), Some(channel))
+                (Some(InputWay::new(input, &self.0.answers)?), Some(channel))
             }
             _ => (None, Some(InputChannel::default())),
         };
@@ -406,6 +408,9 @@ impl IWindowSession for WindowSession {
                 is_visible: false,
                 layer,
                 input,
+                channel: channel
+                    .as_ref()
+                    .and_then(|channel| Some(channel.0.as_ref()?.token.clone())),
                 sequence: 0,
                 identity: Binder::new(IWindowIdServer(WindowIdentity {
                     system: Arc::downgrade(&self.0),
@@ -416,7 +421,11 @@ impl IWindowSession for WindowSession {
         self.0.move_window(&mut state, at);
         let result = self.0.layout(&state, &state.windows[at]);
         let _ = visibility;
-        Ok((ADDED_VISIBLE, channel, result))
+        let in_touch_mode = match state.is_by_keys {
+            true => 0,
+            false => ADDED_IN_TOUCH_MODE,
+        };
+        Ok((ADDED_VISIBLE | in_touch_mode, channel, result))
     }
 
     fn remove(&self, _: Caller, client: Option<Binder>) -> Result<()> {
@@ -734,7 +743,12 @@ impl IWindowManager for WindowManager {
     }
 
     fn is_in_touch_mode(&self, _: Caller, _: i32) -> Result<bool> {
-        Ok(false)
+        Ok(!self.0.state.lock().is_by_keys)
+    }
+
+    fn set_in_touch_mode(&self, _: Caller, is_touched: bool, _: i32) -> Result<()> {
+        self.0.state.lock().is_by_keys = !is_touched;
+        Ok(())
     }
 
     fn get_default_display_rotation(&self, _: Caller) -> Result<i32> {

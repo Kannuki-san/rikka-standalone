@@ -2,7 +2,9 @@ use std::mem::MaybeUninit;
 use std::ptr;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use rikka_android_cpu::{HostFunction, call_guest, guest_pointer, guest_symbol, is_host, signal_found_host};
+use rikka_android_cpu::{
+    HostFunction, call_guest, guest_pointer, guest_symbol, is_host, signal_found_host,
+};
 use rikka_arm64::{Cpu, Flags, HostState};
 
 use crate::crash::report;
@@ -228,7 +230,11 @@ extern "C" fn on_signal(
 
 pub(crate) fn answer_pending(thread: &mut Thread) {
     while thread.pending.signals.load(Ordering::Acquire) != 0 {
-        let signal = thread.pending.signals.load(Ordering::Acquire).trailing_zeros();
+        let signal = thread
+            .pending
+            .signals
+            .load(Ordering::Acquire)
+            .trailing_zeros();
         let bit = 1 << signal;
         let before = mask();
         let action = ACTIONS[signal as usize].get();
@@ -249,7 +255,8 @@ pub(crate) fn raise_fault(thread: &mut Thread) {
     };
     if ACTIONS[signal as usize].get().handler > IGNORED {
         if tracing::enabled!(tracing::Level::DEBUG) {
-            report(thread.cpu(), signal, unsafe { information.si_addr() } as u64);
+            report(thread.cpu(), signal, unsafe { information.si_addr() }
+                as u64);
         }
         unsafe { answer(thread, signal, &information) };
         return;

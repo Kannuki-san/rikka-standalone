@@ -27,7 +27,8 @@ impl Mapped {
             .take(HEADERS_LEN)
             .read_to_end(&mut headers)
             .map_err(unreadable)?;
-        let image = Image::parse(&headers, Machine::X86_64).map_err(|error| Error::Image(path.to_owned(), error))?;
+        let image = Image::parse(&headers, Machine::X86_64)
+            .map_err(|error| Error::Image(path.to_owned(), error))?;
         let base = reserve((image.len() + PAGE) as usize).map_err(Error::Memory)?;
         for segment in &image.segments {
             map(&file, base, segment).map_err(Error::Memory)?;

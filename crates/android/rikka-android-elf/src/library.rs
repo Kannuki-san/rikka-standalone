@@ -233,7 +233,12 @@ impl<'a> Layout<'a> {
         let imports = library.imports();
         let mut strings = Strings::default();
         strings.add(&library.name);
-        for text in library.needed.iter().map(String::as_str).chain(imports.iter().copied()) {
+        for text in library
+            .needed
+            .iter()
+            .map(String::as_str)
+            .chain(imports.iter().copied())
+        {
             strings.add(text);
         }
         for (name, _) in &library.functions {
@@ -337,7 +342,14 @@ impl<'a> Layout<'a> {
         header.extend(1_u32.to_le_bytes());
         header.extend(longs([entry, HEADER_LEN, sections_at]));
         header.extend(0_u32.to_le_bytes());
-        let sizes = [HEADER_LEN, SEGMENT_LEN, self.segment_count, SECTION_LEN, SECTIONS, NAMES];
+        let sizes = [
+            HEADER_LEN,
+            SEGMENT_LEN,
+            self.segment_count,
+            SECTION_LEN,
+            SECTIONS,
+            NAMES,
+        ];
         header.extend(halves(sizes.map(|size| size as u16)));
         Ok(header)
     }
@@ -470,7 +482,9 @@ impl<'a> Layout<'a> {
             (BIND_NOW, 0),
             (0, 0),
         ]);
-        let words = entries.into_iter().flat_map(|(tag, value)| [tag, value as u64]);
+        let words = entries
+            .into_iter()
+            .flat_map(|(tag, value)| [tag, value as u64]);
         Ok(words.flat_map(u64::to_le_bytes).collect())
     }
 
@@ -494,7 +508,14 @@ impl<'a> Layout<'a> {
         let objects_len = self.data_end - self.objects_at;
         let dynamic_len = self.objects_at - self.data_at;
         add(0, 0, 0, 0, 0, 0);
-        add(3, FLAG_LOADED, self.strings_at, self.strings.bytes.len(), 0, 0);
+        add(
+            3,
+            FLAG_LOADED,
+            self.strings_at,
+            self.strings.bytes.len(),
+            0,
+            0,
+        );
         add(11, FLAG_LOADED, self.symbols_at, symbols_len, 1, SYMBOL_LEN);
         add(1, FLAG_LOADED | FLAG_CODE, self.text_at, text_len, 0, 0);
         add(1, data, self.objects_at, objects_len, 0, 0);

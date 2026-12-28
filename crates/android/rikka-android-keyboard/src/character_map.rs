@@ -196,16 +196,27 @@ impl KeyCharacterMap {
         }
     }
 
-    /// The character a key types while others are held, or none.
-    #[must_use]
-    pub fn typed(&self, code: i32, held: Modifiers) -> Option<char> {
+    fn behavior(&self, code: i32, held: Modifiers) -> Option<&Behavior> {
         const EXACT: i32 =
             0x2 | 0x10 | 0x20 | 0x1000 | 0x2000 | 0x4000 | 0x1_0000 | 0x2_0000 | 0x4_0000;
         let key = self.keys.get(&code)?;
-        let behavior = key.behaviors.iter().find(|behavior| {
+        key.behaviors.iter().find(|behavior| {
             let wanted = behavior.modifiers.0;
             held.0 & wanted == wanted && (held.0 & EXACT) & !wanted == 0
-        })?;
+        })
+    }
+
+    /// The key that is pressed instead of one an app has no use for.
+    #[must_use]
+    pub fn replacement(&self, code: i32, held: Modifiers) -> Option<i32> {
+        let behavior = self.behavior(code, held)?;
+        Some(behavior.fallback).filter(|code| *code != 0)
+    }
+
+    /// The character a key types while others are held, or none.
+    #[must_use]
+    pub fn typed(&self, code: i32, held: Modifiers) -> Option<char> {
+        let behavior = self.behavior(code, held)?;
         char::from_u32(behavior.character.into()).filter(|character| *character != '\0')
     }
 

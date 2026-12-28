@@ -69,8 +69,13 @@ fn export(symbol: &[u8], names: &[u8]) -> Result<Option<Export>> {
         FUNCTION | INDIRECT_FUNCTION => ExportKind::Function,
         _ => return Ok(None),
     };
-    let rest = names.get(word(symbol, 0)? as usize..).ok_or(Error::Truncated)?;
-    let name = rest.iter().take(LONGEST_NAME).take_while(|byte| **byte != 0);
+    let rest = names
+        .get(word(symbol, 0)? as usize..)
+        .ok_or(Error::Truncated)?;
+    let name = rest
+        .iter()
+        .take(LONGEST_NAME)
+        .take_while(|byte| **byte != 0);
     let name = String::from_utf8(name.copied().collect()).map_err(|_| Error::Format)?;
     Ok(Some(Export {
         name,

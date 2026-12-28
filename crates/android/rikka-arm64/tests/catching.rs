@@ -29,11 +29,7 @@ const ORDER: [i32; 16] = [
     libc::REG_R15,
 ];
 
-extern "C" fn catch(
-    _: i32,
-    information: *const libc::siginfo_t,
-    context: *mut libc::ucontext_t,
-) {
+extern "C" fn catch(_: i32, information: *const libc::siginfo_t, context: *mut libc::ucontext_t) {
     const BY_KERNEL: i32 = 128;
     unsafe {
         let context = &mut (*context).uc_mcontext;

@@ -39,5 +39,8 @@ fn a_release_without_one_of_the_packages_is_refused() {
         "assets": [asset("com.google.android.gms-1.apk", 1)],
     });
     let read = GoogleServices::read(release.to_string().as_bytes());
-    assert!(matches!(read, Err(Error::Incomplete("com.android.vending"))));
+    assert!(matches!(
+        read,
+        Err(Error::Incomplete("com.android.vending"))
+    ));
 }
