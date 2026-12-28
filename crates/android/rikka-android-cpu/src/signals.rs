@@ -1,8 +1,8 @@
-use std::arch::naked_asm;
+use std::arch::{asm, naked_asm};
 use std::mem::offset_of;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use crate::frame::redirect;
+use crate::frame::look_at_fault;
 use crate::raw;
 use crate::thread::{SLOT, Thread};
 
@@ -95,6 +95,23 @@ unsafe extern "sysv64" fn restore() {
     naked_asm!("mov eax, {}", "syscall", const libc::SYS_rt_sigreturn)
 }
 
+/// Whether the calling code runs with the state of a thread of the host. Only
+/// signal handlers have to ask.
+#[must_use]
+pub fn is_host() -> bool {
+    let (own, state): (u64, u64);
+    unsafe {
+        asm!(
+            "mov {}, fs:[0]",
+            "mov {}, fs:[16]",
+            out(reg) own,
+            out(reg) state,
+            options(nostack, readonly, preserves_flags),
+        );
+    }
+    own == state
+}
+
 /// Whether the signal being handled has found the thread in code of the host.
 pub fn signal_found_host() -> bool {
     let thread = Thread::current();
@@ -106,14 +123,15 @@ unsafe extern "sysv64" fn handle() {
     naked_asm!(
         "push rbx",
         "cmp edi, {fault}",
+        "je 7f",
+        "cmp edi, {bus_fault}",
         "jne 5f",
+        "7:",
         "push rdi",
         "push rsi",
         "push rdx",
         "sub rsp, 8",
-        "mov rdi, rsi",
-        "mov rsi, rdx",
-        "call {redirect}",
+        "call {look}",
         "add rsp, 8",
         "pop rdx",
         "pop rsi",
@@ -176,7 +194,8 @@ unsafe extern "sysv64" fn handle() {
         handlers = sym HANDLERS,
         divert = sym divert,
         fault = const libc::SIGSEGV,
-        redirect = sym redirect,
+        bus_fault = const libc::SIGBUS,
+        look = sym look_at_fault,
     )
 }
 

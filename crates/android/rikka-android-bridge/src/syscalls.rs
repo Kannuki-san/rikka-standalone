@@ -91,6 +91,7 @@ pub(crate) fn answer(thread: &mut Thread) -> Option<Halted> {
             }
         }
     };
+    tracing::trace!(number, ?arguments, result = result as i64, "kernel");
     thread.cpu().x[0] = result;
     None
 }

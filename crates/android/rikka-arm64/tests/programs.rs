@@ -1,9 +1,10 @@
 use std::sync::Arc;
-use std::sync::atomic::{AtomicPtr, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::thread;
 
-use rikka_arm64::{Context, Cpu, Flags, HostState, Stop, Translator};
+use rikka_arm64::{Context, Cpu, Flags, Stop};
 
+use crate::catching;
 use crate::machine::{HALT, Program};
 
 const FIBONACCI: &[u32] = &[
@@ -196,66 +197,55 @@ fn faults_tell_the_state_of_the_program() {
         0xf841_0d22,
         HALT,
     ];
-    static RUNNING: AtomicPtr<(Translator, Box<Context>, Option<Cpu>)> =
-        AtomicPtr::new(std::ptr::null_mut());
-    extern "C" fn catch(_: i32, _: *mut libc::siginfo_t, context: *mut libc::c_void) {
-        const ORDER: [i32; 16] = [
-            libc::REG_RAX,
-            libc::REG_RCX,
-            libc::REG_RDX,
-            libc::REG_RBX,
-            libc::REG_RSP,
-            libc::REG_RBP,
-            libc::REG_RSI,
-            libc::REG_RDI,
-            libc::REG_R8,
-            libc::REG_R9,
-            libc::REG_R10,
-            libc::REG_R11,
-            libc::REG_R12,
-            libc::REG_R13,
-            libc::REG_R14,
-            libc::REG_R15,
-        ];
-        let context = unsafe { &mut (*context.cast::<libc::ucontext_t>()).uc_mcontext };
-        let vectors = unsafe { (*context.fpregs)._xmm };
-        let host = HostState {
-            pc: context.gregs[libc::REG_RIP as usize] as u64,
-            general: ORDER.map(|register| context.gregs[register as usize] as u64),
-            vectors: vectors.map(|vector| unsafe { std::mem::transmute(vector.element) }),
-            flags: context.gregs[libc::REG_EFL as usize] as u64,
-        };
-        let (translator, running, found) = unsafe { &mut *RUNNING.load(Ordering::Relaxed) };
-        assert!(unsafe { translator.recover(running, &host) });
-        *found = Some(running.cpu.clone());
-        running.cpu.pc += 4;
-        let (pc, stack) = running.way_out();
-        context.gregs[libc::REG_RIP as usize] = pc as i64;
-        context.gregs[libc::REG_RSP as usize] = stack as i64;
-    }
     let mut program = Program::new();
     load(&mut program, 0, FAULTING);
-    let translator = program.translator();
     let mut context = at(0);
     context.cpu.x[0] = 4;
     context.cpu.x[2] = 77;
     context.cpu.x[9] = 0x1000;
     context.cpu.v[1] = 1 << 100 | 5;
-    unsafe {
-        let mut action: libc::sigaction = std::mem::zeroed();
-        action.sa_sigaction = catch as *const () as usize;
-        action.sa_flags = libc::SA_SIGINFO;
-        libc::sigaction(libc::SIGSEGV, &action, std::ptr::null_mut());
-    }
-    let mut running = (translator, context, None);
-    RUNNING.store(&raw mut running, Ordering::Relaxed);
-    let (translator, context, found) = &mut running;
-    assert_eq!(unsafe { translator.run(context) }, Stop::Instruction);
-    assert_eq!(context.cpu.pc, Program::address(5));
-    let cpu = found.take().unwrap();
+    let translator = program.translator();
+    let stop = unsafe { catching::run(&translator, &mut context) };
+    assert_eq!(stop, Stop::Fault);
+    let cpu = &context.cpu;
     assert_eq!(cpu.pc, Program::address(4));
     assert_eq!(cpu.x[..3], [5, 2, 77]);
     assert_eq!(cpu.x[9], 0x1000);
     assert_eq!(cpu.v[0], 1 << 100 | 5);
     assert_eq!(cpu.flags, Flags::from_bits(0b0010));
+}
+
+#[test]
+fn highest_bytes_of_addresses_do_not_count() {
+    const LOADING: &[u32] = &[0xf940_0020, 0xf841_0c22, 0x9100_0463, HALT];
+    let mut program = Program::new();
+    load(&mut program, 0, LOADING);
+    let words = [11_u64, 0, 22];
+    let translator = program.translator();
+    for tag in [2, 0x7f, 0xb4] {
+        let mut context = at(0);
+        let address = words.as_ptr() as u64 | tag << 56;
+        context.cpu.x[1] = address;
+        let stop = unsafe { catching::run(&translator, &mut context) };
+        assert_eq!(stop, Stop::Instruction);
+        assert_eq!(context.cpu.x[..4], [11, address + 16, 22, 1]);
+    }
+}
+
+#[test]
+fn blocks_are_zeroed_whole() {
+    const ZEROING: &[u32] = &[0xd50b_7420, HALT];
+    #[repr(align(64))]
+    struct Blocks([u8; 192]);
+    let mut program = Program::new();
+    load(&mut program, 0, ZEROING);
+    let translator = program.translator();
+    for tag in [0, 2] {
+        let mut blocks = Blocks([1; 192]);
+        let mut context = at(0);
+        context.cpu.x[0] = (blocks.0.as_mut_ptr() as u64 + 80) | tag << 56;
+        unsafe { catching::run(&translator, &mut context) };
+        let expected = std::array::from_fn(|at| u8::from(!(64..128).contains(&at)));
+        assert_eq!(blocks.0, expected);
+    }
 }

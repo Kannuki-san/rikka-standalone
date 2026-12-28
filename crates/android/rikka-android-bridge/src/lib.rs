@@ -8,6 +8,7 @@
 
 mod bridge;
 mod calls;
+mod crash;
 mod error;
 mod files;
 mod foreign;

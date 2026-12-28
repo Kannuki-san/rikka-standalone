@@ -19,6 +19,8 @@ pub(crate) const OWN: u16 = 0x526b;
 pub(crate) const BEGIN: &str = "begin";
 pub(crate) const BACK: &str = "back";
 pub(crate) const ADOPTED: &str = "adopted";
+const OBJECTS: &str = "objects";
+const LEFT_OUT: [&str; 3] = [FIND_OBJECTS, OBJECTS, "__cfi_check"];
 pub(crate) const FIND_OBJECTS: &str = "find_objects";
 
 pub(crate) const IMPORTS: [&str; 9] = [
@@ -110,12 +112,11 @@ fn program() -> Result<Vec<u8>> {
 }
 
 fn stand_in(name: &str, exports: &[Export]) -> Result<Vec<u8>> {
-    const OBJECTS: &str = "objects";
     const WORD: u64 = 8;
     let mut library = Library::new(name, Door::Halt(STAND_IN));
     let mut table = Vec::new();
     for export in exports {
-        if [FIND_OBJECTS, OBJECTS].contains(&export.name.as_str()) {
+        if LEFT_OUT.contains(&export.name.as_str()) {
             continue;
         }
         library = match export.kind {

@@ -2,9 +2,10 @@ use std::mem::MaybeUninit;
 use std::ptr;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use rikka_android_cpu::{HostFunction, call_guest, guest_pointer, guest_symbol, signal_found_host};
+use rikka_android_cpu::{HostFunction, call_guest, guest_pointer, guest_symbol, is_host, signal_found_host};
 use rikka_arm64::{Cpu, Flags, HostState};
 
+use crate::crash::report;
 use crate::loader;
 use crate::memory;
 use crate::thread::{Activity, Thread, current, number};
@@ -94,6 +95,25 @@ mod place {
     pub(super) const LEN: u64 = VECTOR_HEADER + 4096;
 }
 
+const ORDER: [i32; 16] = [
+    libc::REG_RAX,
+    libc::REG_RCX,
+    libc::REG_RDX,
+    libc::REG_RBX,
+    libc::REG_RSP,
+    libc::REG_RBP,
+    libc::REG_RSI,
+    libc::REG_RDI,
+    libc::REG_R8,
+    libc::REG_R9,
+    libc::REG_R10,
+    libc::REG_R11,
+    libc::REG_R12,
+    libc::REG_R13,
+    libc::REG_R14,
+    libc::REG_R15,
+];
+
 const VECTOR_HEADER: [u32; 2] = [0x4650_8001, 528];
 
 pub(crate) fn mask() -> u64 {
@@ -182,7 +202,7 @@ const fn is_fault(signal: i32) -> bool {
 extern "C" fn on_signal(
     signal: i32,
     information: *const libc::siginfo_t,
-    context: *mut libc::ucontext_t,
+    _: *mut libc::ucontext_t,
 ) {
     let Some(thread) = current() else {
         return;
@@ -193,10 +213,6 @@ extern "C" fn on_signal(
         Activity::Outside => !signal_found_host(),
         Activity::Inside => false,
     };
-    if is_own_fault && thread.activity() == Activity::Inside {
-        unsafe { answer_fault(thread, signal, information, &mut (*context).uc_mcontext) };
-        return;
-    }
     if is_possible || is_own_fault {
         unsafe { answer(thread, signal, information) };
         return;
@@ -208,47 +224,6 @@ extern "C" fn on_signal(
     unsafe { ptr::copy_nonoverlapping(information, kept[signal as usize].as_mut_ptr(), 1) };
     pending.signals.fetch_or(1 << signal, Ordering::Release);
     thread.context.interrupt();
-}
-
-unsafe fn answer_fault(
-    thread: &mut Thread,
-    signal: i32,
-    information: *const libc::siginfo_t,
-    machine: &mut libc::mcontext_t,
-) {
-    const ORDER: [i32; 16] = [
-        libc::REG_RAX,
-        libc::REG_RCX,
-        libc::REG_RDX,
-        libc::REG_RBX,
-        libc::REG_RSP,
-        libc::REG_RBP,
-        libc::REG_RSI,
-        libc::REG_RDI,
-        libc::REG_R8,
-        libc::REG_R9,
-        libc::REG_R10,
-        libc::REG_R11,
-        libc::REG_R12,
-        libc::REG_R13,
-        libc::REG_R14,
-        libc::REG_R15,
-    ];
-    let registers = &mut machine.gregs;
-    let vectors = unsafe { (*machine.fpregs)._xmm };
-    let state = HostState {
-        pc: registers[libc::REG_RIP as usize] as u64,
-        general: ORDER.map(|register| registers[register as usize] as u64),
-        vectors: vectors.map(|vector| unsafe { std::mem::transmute(vector.element) }),
-        flags: registers[libc::REG_EFL as usize] as u64,
-    };
-    let (pc, stack) = thread.context.way_out();
-    unsafe {
-        loader::translator().recover(&mut thread.context, &state);
-        answer(thread, signal, information);
-    }
-    registers[libc::REG_RIP as usize] = pc as i64;
-    registers[libc::REG_RSP as usize] = stack as i64;
 }
 
 pub(crate) fn answer_pending(thread: &mut Thread) {
@@ -268,6 +243,61 @@ pub(crate) fn answer_pending(thread: &mut Thread) {
     }
 }
 
+pub(crate) fn raise_fault(thread: &mut Thread) {
+    let Some((signal, information)) = thread.fault.take() else {
+        return;
+    };
+    if ACTIONS[signal as usize].get().handler > IGNORED {
+        unsafe { answer(thread, signal, &information) };
+        return;
+    }
+    crash(thread, signal, unsafe { information.si_addr() } as u64);
+}
+
+fn crash(thread: &mut Thread, signal: i32, address: u64) -> ! {
+    report(thread.cpu(), signal, address);
+    let process = u64::from(std::process::id());
+    let arguments = [process, number() as u64, signal as u64, 0, 0, 0];
+    unsafe {
+        memory::call(libc::SYS_tgkill, arguments);
+        libc::_exit(128 + signal)
+    }
+}
+
+pub(crate) extern "C" fn look_at_fault(
+    signal: i32,
+    information: *const libc::siginfo_t,
+    context: *mut libc::ucontext_t,
+) -> bool {
+    const BY_KERNEL: i32 = 128;
+    if !is_host() {
+        return false;
+    }
+    let Some(thread) = current() else {
+        return false;
+    };
+    unsafe {
+        let machine = &mut (*context).uc_mcontext;
+        let registers = &mut machine.gregs;
+        let vectors = (*machine.fpregs)._xmm;
+        let host = HostState {
+            pc: registers[libc::REG_RIP as usize] as u64,
+            general: ORDER.map(|register| registers[register as usize] as u64),
+            vectors: vectors.map(|vector| std::mem::transmute(vector.element)),
+            flags: registers[libc::REG_EFL as usize] as u64,
+            is_address_unknown: (*information).si_code == BY_KERNEL,
+        };
+        let way_out = loader::translator().catch(&mut thread.context, &host);
+        let Some((pc, stack)) = way_out else {
+            return false;
+        };
+        thread.fault = Some((signal, *information));
+        registers[libc::REG_RIP as usize] = pc as i64;
+        registers[libc::REG_RSP as usize] = stack as i64;
+    }
+    true
+}
+
 pub(crate) fn raise(thread: &mut Thread, signal: i32) {
     const BY_KERNEL: i32 = 1;
     if ACTIONS[signal as usize].get().handler > IGNORED {
@@ -279,12 +309,7 @@ pub(crate) fn raise(thread: &mut Thread, signal: i32) {
         unsafe { answer(thread, signal, &information) };
         return;
     }
-    let process = u64::from(std::process::id());
-    let arguments = [process, number() as u64, signal as u64, 0, 0, 0];
-    unsafe {
-        memory::call(libc::SYS_tgkill, arguments);
-        libc::_exit(128 + signal);
-    }
+    crash(thread, signal, thread.context.cpu.pc);
 }
 
 unsafe fn answer(thread: &mut Thread, signal: i32, information: *const libc::siginfo_t) {

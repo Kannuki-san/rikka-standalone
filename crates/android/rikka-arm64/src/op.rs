@@ -914,3 +914,20 @@ pub enum ByLane {
     FloatMultiplyAdd,
     FloatMultiplySubtract,
 }
+
+impl Op {
+    pub(crate) const fn has_place(&self) -> bool {
+        matches!(
+            self,
+            Self::Load { .. }
+                | Self::Store { .. }
+                | Self::StoreRelease { .. }
+                | Self::LoadPair { .. }
+                | Self::StorePair { .. }
+                | Self::LoadVector { .. }
+                | Self::StoreVector { .. }
+                | Self::LoadVectorPair { .. }
+                | Self::StoreVectorPair { .. }
+        )
+    }
+}

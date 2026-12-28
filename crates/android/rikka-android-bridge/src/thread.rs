@@ -46,6 +46,7 @@ pub(crate) struct Thread {
     pub(crate) pending: Pending,
     pub(crate) alternate_stack: AlternateStack,
     pub(crate) number_place: u64,
+    pub(crate) fault: Option<(i32, libc::siginfo_t)>,
     activity: AtomicU32,
     creates_for: Option<i32>,
     created: Option<Child>,
@@ -130,6 +131,7 @@ impl Thread {
             pending: Pending::default(),
             alternate_stack: AlternateStack::default(),
             number_place: 0,
+            fault: None,
             activity: AtomicU32::new(Activity::Inside as u32),
             creates_for: None,
             created: None,
@@ -196,6 +198,7 @@ impl Thread {
         loop {
             match unsafe { translator().run(&mut self.context) } {
                 Stop::Interrupted => signals::answer_pending(self),
+                Stop::Fault => signals::raise_fault(self),
                 Stop::Elsewhere => {
                     let address = self.cpu().pc;
                     self.call_outside(address);
@@ -213,6 +216,7 @@ impl Thread {
         let cpu = self.cpu();
         let address = cpu.pc;
         let op = decode(unsafe { (address as *const u32).read() });
+        tracing::trace!(address, ?op, "instruction");
         match op {
             Op::Supervisor => {
                 cpu.pc += INSTRUCTION_LEN;

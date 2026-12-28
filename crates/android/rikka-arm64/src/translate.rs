@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::ops::Range;
 
 use crate::assembler::{Alu, Assembler, Avx, Cc, Gpr, Label, Map, Mem, Prefix, ShiftBy, Xmm};
@@ -121,6 +122,7 @@ enum Aside {
 pub(crate) struct Translation {
     pub(crate) code: Vec<u8>,
     pub(crate) spans: Box<[Range<u64>]>,
+    pub(crate) tagged: HashSet<u64>,
 }
 
 struct Loop {
@@ -133,6 +135,8 @@ pub(crate) struct Translator<'a> {
     origin: u64,
     is_code: &'a dyn Fn(u64) -> bool,
     trace: Trace,
+    tagged: &'a HashSet<u64>,
+    is_tagged: bool,
     needs_flags_after: Vec<bool>,
     general: Bank,
     vector: Bank,
@@ -159,6 +163,9 @@ pub struct HostState {
     pub general: [u64; 16],
     pub vectors: [u128; 16],
     pub flags: u64,
+    /// Whether the processor has not told which address it refused, which it
+    /// does not for those with a tag in their highest byte.
+    pub is_address_unknown: bool,
 }
 
 impl<'a> Translator<'a> {
@@ -166,9 +173,12 @@ impl<'a> Translator<'a> {
         start: u64,
         origin: u64,
         is_code: &'a dyn Fn(u64) -> bool,
+        tagged: &'a HashSet<u64>,
     ) -> Translation {
-        let translator = unsafe { Self::run(start, origin, is_code, None) };
+        let translator = unsafe { Self::run(start, origin, is_code, tagged, None) };
+        let steps = translator.trace.steps.iter().map(|step| step.address);
         Translation {
+            tagged: steps.filter(|address| tagged.contains(address)).collect(),
             spans: translator.trace.spans(),
             code: translator.asm.code,
         }
@@ -178,10 +188,11 @@ impl<'a> Translator<'a> {
         start: u64,
         origin: u64,
         is_code: &'a dyn Fn(u64) -> bool,
+        tagged: &'a HashSet<u64>,
         host: &HostState,
         cpu: &mut Cpu,
     ) -> Option<()> {
-        let translator = unsafe { Self::run(start, origin, is_code, Some(Vec::new())) };
+        let translator = unsafe { Self::run(start, origin, is_code, tagged, Some(Vec::new())) };
         let offset = (host.pc - origin) as usize;
         let mut snapshots = translator.snapshots.iter().flatten().rev();
         let snapshot = snapshots.find(|snapshot| snapshot.offset <= offset)?;
@@ -218,6 +229,7 @@ impl<'a> Translator<'a> {
         start: u64,
         origin: u64,
         is_code: &'a dyn Fn(u64) -> bool,
+        tagged: &'a HashSet<u64>,
         snapshots: Option<Vec<Snapshot>>,
     ) -> Self {
         let trace = unsafe { Trace::follow(start, is_code) };
@@ -227,6 +239,8 @@ impl<'a> Translator<'a> {
             origin,
             is_code,
             trace,
+            tagged,
+            is_tagged: false,
             needs_flags_after: vec![false; count],
             general: Bank::new(HOSTS.len()),
             vector: Bank::new(VECTORS),
@@ -313,7 +327,11 @@ impl<'a> Translator<'a> {
             }
             self.fresh.iter_mut().for_each(Vec::clear);
             self.take_snapshot();
-            self.emit(&step);
+            self.is_tagged = self.tagged.contains(&step.address);
+            match step.op {
+                _ if !self.is_tagged || step.op.has_place() => self.emit(&step),
+                _ => self.assist(),
+            }
             self.general.unpin();
             self.vector.unpin();
             self.index += 1;
@@ -780,6 +798,20 @@ impl<'a> Translator<'a> {
     }
 
     pub(crate) fn locate(&mut self, at: Place) -> (Mem, Option<(Gpr, i32)>) {
+        const TAG_LEN: u8 = 8;
+        const ADDRESS: Gpr = Gpr::Rdx;
+        if !self.is_tagged {
+            return self.locate_as_it_is(at);
+        }
+        self.lose_flags();
+        let (from, after) = self.locate_as_it_is(at);
+        self.asm.lea(true, ADDRESS, from);
+        self.asm.shift(true, ShiftBy::Left, ADDRESS, TAG_LEN);
+        self.asm.shift(true, ShiftBy::Right, ADDRESS, TAG_LEN);
+        (Mem::at(ADDRESS, 0), after)
+    }
+
+    fn locate_as_it_is(&mut self, at: Place) -> (Mem, Option<(Gpr, i32)>) {
         match at {
             Place::Offset { rn, offset } => (Mem::at(self.read(rn), offset as i32), None),
             Place::Before { rn, offset } => {

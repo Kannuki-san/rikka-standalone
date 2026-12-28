@@ -1,3 +1,4 @@
+mod catching;
 mod machine;
 mod programs;
 mod samples;

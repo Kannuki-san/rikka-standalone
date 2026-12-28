@@ -5,7 +5,7 @@ use crate::op::{
     MoveWide, Op, Operand, Place, Register, Rounding, Shift, ShiftKind, Unary,
 };
 use crate::trace::Step;
-use crate::translate::{FlagsIn, MOVE_LOW, T0, T1, T2, Test, Translator};
+use crate::translate::{STORE_ALIGNED, FlagsIn, MOVE_LOW, T0, T1, T2, Test, Translator};
 
 const A: Gpr = Gpr::Rax;
 const C: Gpr = Gpr::Rcx;
@@ -166,6 +166,7 @@ impl Translator<'_> {
             | Op::IntegerToFloat { .. }
             | Op::MoveToVector { .. }
             | Op::MoveFromVector { .. } => self.emit_float(step),
+            Op::ZeroBlock { rt } => self.zero_block(rt),
             Op::Address { .. } | Op::MoveWide { .. } => {}
             _ => self.compute(step),
         }
@@ -866,6 +867,19 @@ impl Translator<'_> {
         self.asm.mov_constant(A, 0);
         self.asm.bind(done);
         self.asm.mov(wide, to, A);
+    }
+
+    fn zero_block(&mut self, rt: Register) {
+        const BLOCK: i32 = 64;
+        const VECTOR: i32 = 16;
+        self.lose_flags();
+        let from = self.read_or_zero(rt, A);
+        self.asm.mov(true, D, from);
+        self.asm.alu_constant(true, Alu::And, D, -BLOCK);
+        self.zero_vector(T0);
+        for offset in (0..BLOCK).step_by(VECTOR as usize) {
+            self.asm.avx(STORE_ALIGNED, T0.0, 0, Mem::at(D, offset));
+        }
     }
 
     fn load_general(&mut self, size: u8, extend: LoadExtend, rt: Register, from: Mem) {

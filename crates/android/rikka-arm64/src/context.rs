@@ -4,6 +4,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 use crate::cpu::{Cpu, Exclusive, Flags};
 use crate::decode::decode;
+use crate::translate::HostState;
 
 pub(crate) const BIAS: i32 = 128;
 const CACHE_BITS: u32 = 12;
@@ -26,6 +27,7 @@ pub struct Context {
     pub(crate) cache: [Entry; CACHE_LEN],
     pub(crate) is_interrupted: AtomicU32,
     host_stack: u64,
+    pub(crate) fault: Option<HostState>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -34,6 +36,7 @@ pub(crate) enum Reason {
     Look,
     Link,
     Stop,
+    Fault,
 }
 
 #[repr(C)]
@@ -67,12 +70,9 @@ impl Context {
             && self.is_interrupted.swap(0, Ordering::Acquire) != 0
     }
 
-    /// Where the host goes on, and with which stack, to leave the program from
-    /// wherever a fault has found it. The program then goes on with the state
-    /// the context has.
-    #[must_use]
-    pub fn way_out(&self) -> (u64, u64) {
-        (abandon as *const () as u64, self.host_stack)
+    pub(crate) fn way_out_of_fault(&self) -> Option<(u64, u64)> {
+        let way_out = abandon as *const () as u64;
+        (self.host_stack != 0).then_some((way_out, self.host_stack))
     }
 
     pub(crate) fn remember(&mut self, address: u64, code: u64) {
@@ -147,9 +147,9 @@ unsafe extern "sysv64" fn enter(cpu: *mut u8, code: u64) -> Left {
 #[unsafe(naked)]
 unsafe extern "sysv64" fn abandon() {
     naked_asm!(
-        "mov eax, {look}",
+        "mov eax, {fault}",
         "jmp {leave}",
-        look = const Reason::Look as u32,
+        fault = const Reason::Fault as u32,
         leave = sym leave,
     )
 }

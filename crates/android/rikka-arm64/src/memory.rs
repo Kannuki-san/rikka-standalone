@@ -1,7 +1,14 @@
 use std::arch::asm;
 use std::sync::atomic::{AtomicU8, AtomicU16, AtomicU32, AtomicU64, Ordering};
 
+const ADDRESS: u64 = u64::MAX >> 8;
+
+pub(crate) const fn without_tag(address: u64) -> u64 {
+    address & ADDRESS
+}
+
 pub(crate) unsafe fn read(address: u64, size: u8) -> u64 {
+    let address = without_tag(address);
     unsafe {
         match size {
             0 => (address as *const u8).read_volatile().into(),
@@ -13,6 +20,7 @@ pub(crate) unsafe fn read(address: u64, size: u8) -> u64 {
 }
 
 pub(crate) unsafe fn write(address: u64, size: u8, value: u64) {
+    let address = without_tag(address);
     unsafe {
         match size {
             0 => (address as *mut u8).write_volatile(value as u8),
@@ -24,6 +32,7 @@ pub(crate) unsafe fn write(address: u64, size: u8, value: u64) {
 }
 
 pub(crate) unsafe fn read_vector(address: u64, size: u8) -> u128 {
+    let address = without_tag(address);
     match size {
         4 => unsafe { (address as *const u128).read_unaligned() },
         size => unsafe { read(address, size).into() },
@@ -31,6 +40,7 @@ pub(crate) unsafe fn read_vector(address: u64, size: u8) -> u128 {
 }
 
 pub(crate) unsafe fn write_vector(address: u64, size: u8, value: u128) {
+    let address = without_tag(address);
     match size {
         4 => unsafe { (address as *mut u128).write_unaligned(value) },
         size => unsafe { write(address, size, value as u64) },
@@ -38,6 +48,7 @@ pub(crate) unsafe fn write_vector(address: u64, size: u8, value: u128) {
 }
 
 pub(crate) unsafe fn compare_exchange(address: u64, size: u8, expected: u64, new: u64) -> u64 {
+    let address = without_tag(address);
     macro_rules! exchange {
         ($atomic:ty, $kind:ty) => {{
             let place = unsafe { <$atomic>::from_ptr(address as *mut $kind) };
@@ -56,6 +67,7 @@ pub(crate) unsafe fn compare_exchange(address: u64, size: u8, expected: u64, new
 }
 
 pub(crate) unsafe fn compare_exchange_pair(address: u64, expected: u128, new: u128) -> u128 {
+    let address = without_tag(address);
     let (low, high): (u64, u64);
     unsafe {
         asm!(

@@ -1,6 +1,7 @@
 use std::arch::asm;
 use std::collections::btree_map::{BTreeMap, Entry};
 use std::collections::hash_map::HashMap;
+use std::collections::HashSet;
 use std::io;
 use std::ops::{Range, RangeInclusive};
 use std::ptr;
@@ -24,22 +25,28 @@ struct Block {
     spans: Box<[Range<u64>]>,
 }
 
+#[derive(Clone, Debug)]
+struct Start {
+    address: u64,
+    tagged: HashSet<u64>,
+}
+
 #[derive(Debug, Default)]
 struct Blocks {
     known: HashMap<u64, Block>,
-    starts: BTreeMap<u64, u64>,
+    starts: BTreeMap<u64, Start>,
     pages: BTreeMap<u64, Vec<u64>>,
 }
 
 impl Blocks {
-    fn add(&mut self, address: u64, block: Block) {
+    fn add(&mut self, address: u64, block: Block, tagged: HashSet<u64>) {
         for page in block.spans.iter().flat_map(pages) {
             let addresses = self.pages.entry(page).or_default();
             if !addresses.contains(&address) {
                 addresses.push(address);
             }
         }
-        self.starts.insert(block.code, address);
+        self.starts.insert(block.code, Start { address, tagged });
         self.known.insert(address, block);
     }
 
@@ -59,7 +66,6 @@ impl Blocks {
             let Some(block) = self.known.remove(&address) else {
                 continue;
             };
-            self.starts.remove(&block.code);
             for page in block.spans.iter().flat_map(pages) {
                 if let Entry::Occupied(mut entry) = self.pages.entry(page) {
                     entry.get_mut().retain(|other| *other != address);
@@ -84,6 +90,7 @@ pub struct Translator {
     room: u64,
     used: Mutex<usize>,
     blocks: RwLock<Blocks>,
+    tagged: Mutex<HashSet<u64>>,
     is_code: Box<dyn Fn(u64) -> bool + Send + Sync>,
     count: AtomicU64,
 }
@@ -112,6 +119,8 @@ pub enum Stop {
     Elsewhere,
     /// Somebody interrupted the context.
     Interrupted,
+    /// The next instruction uses memory that is not there.
+    Fault,
 }
 
 fn control(fpcr: u32) -> u32 {
@@ -158,6 +167,7 @@ impl Translator {
             room: room as u64,
             used: Mutex::new(0),
             blocks: RwLock::default(),
+            tagged: Mutex::default(),
             is_code: Box::new(is_code),
             count: AtomicU64::new(0),
         })
@@ -180,8 +190,14 @@ impl Translator {
             return Some(code);
         }
         let origin = self.room + *used as u64;
-        let Translation { code, spans } =
-            unsafe { Emitter::translate(address, origin, &*self.is_code) };
+        let Translation {
+            code,
+            spans,
+            tagged,
+        } = {
+            let tagged = self.tagged.lock().unwrap_or_else(PoisonError::into_inner);
+            unsafe { Emitter::translate(address, origin, &*self.is_code, &tagged) }
+        };
         assert!(
             *used + code.len() + ALIGNMENT < ROOM,
             "no room is left for translated code"
@@ -193,29 +209,51 @@ impl Translator {
             spans,
         };
         let mut blocks = self.blocks.write().unwrap_or_else(PoisonError::into_inner);
-        blocks.add(address, block);
+        blocks.add(address, block, tagged);
         self.count.fetch_add(1, Ordering::Relaxed);
         Some(origin)
     }
 
-    /// Finds the state of a program that a signal has found where it uses
-    /// memory. There is none if the host was not at translated code.
-    ///
-    /// # Safety
-    ///
-    /// The context is the one that runs, and its thread is the calling one.
-    pub unsafe fn recover(&self, context: &mut Context, host: &HostState) -> bool {
-        if !(self.room..self.room + ROOM as u64).contains(&host.pc) {
-            return false;
+    /// Leads the host out of what it does for an instruction that a fault has
+    /// stopped. Returns where it goes on and with which stack, or nothing if the
+    /// context does not run. A signal handler may call this for the context of
+    /// its thread.
+    pub fn catch(&self, context: &mut Context, host: &HostState) -> Option<(u64, u64)> {
+        let way_out = context.way_out_of_fault()?;
+        if (self.room..self.room + ROOM as u64).contains(&host.pc) {
+            context.fault = Some(host.clone());
         }
-        let blocks = self.blocks.read().unwrap_or_else(PoisonError::into_inner);
-        let Some((code, address)) = blocks.starts.range(..=host.pc).next_back() else {
+        Some(way_out)
+    }
+
+    unsafe fn recover(&self, context: &mut Context) -> bool {
+        let Some(host) = context.fault.take() else {
             return false;
         };
-        let (code, address) = (*code, *address);
-        drop(blocks);
+        let start = {
+            let blocks = self.blocks.read().unwrap_or_else(PoisonError::into_inner);
+            let start = blocks.starts.range(..=host.pc).next_back();
+            start.map(|(code, start)| (*code, start.clone()))
+        };
+        let Some((code, start)) = start else {
+            return false;
+        };
         let is_code = &*self.is_code;
-        unsafe { Emitter::recover(address, code, is_code, host, &mut context.cpu) }.is_some()
+        let cpu = &mut context.cpu;
+        let found = unsafe {
+            Emitter::recover(start.address, code, is_code, &start.tagged, &host, cpu)
+        };
+        if found.is_none() || !host.is_address_unknown {
+            return false;
+        }
+        let address = context.cpu.pc;
+        let mut tagged = self.tagged.lock().unwrap_or_else(PoisonError::into_inner);
+        let is_new = tagged.insert(address);
+        drop(tagged);
+        if is_new {
+            self.invalidate(address..address + 1);
+        }
+        is_new
     }
 
     /// Forgets code made from addresses whose instructions have changed.
@@ -270,9 +308,12 @@ impl Translator {
             }
             const LINK: u64 = Reason::Link as u64;
             const STOP: u64 = Reason::Stop as u64;
+            const FAULT: u64 = Reason::Fault as u64;
             match left.reason {
                 LINK => place = Some(left.place),
                 STOP => return Stop::Instruction,
+                FAULT if unsafe { self.recover(context) } => {}
+                FAULT => return Stop::Fault,
                 _ => {}
             }
         }

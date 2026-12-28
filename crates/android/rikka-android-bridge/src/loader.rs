@@ -22,6 +22,13 @@ const NAME: &CStr = c"/system/bin/app_process64";
 const PLATFORM: &CStr = c"aarch64";
 const PAGE: u64 = 4096;
 const HEADER_LEN: u64 = 56;
+const FAULTS: [i32; 5] = [
+    libc::SIGSEGV,
+    libc::SIGBUS,
+    libc::SIGFPE,
+    libc::SIGILL,
+    libc::SIGTRAP,
+];
 
 #[derive(Debug)]
 pub(crate) struct Program {
@@ -126,6 +133,9 @@ fn without_signals<T>(work: impl FnOnce() -> T) -> T {
         let mut all = std::mem::zeroed();
         let mut before = std::mem::zeroed();
         libc::sigfillset(&mut all);
+        for fault in FAULTS {
+            libc::sigdelset(&mut all, fault);
+        }
         libc::pthread_sigmask(libc::SIG_SETMASK, &all, &mut before);
         let result = work();
         libc::pthread_sigmask(libc::SIG_SETMASK, &before, ptr::null_mut());
@@ -145,7 +155,6 @@ fn help_threads(
             return;
         }
     };
-    thread.enter();
     started.send(Ok(())).ok();
     for request in requests {
         let child = thread.create_child(request.thread);
@@ -221,14 +230,15 @@ fn map(len: u64) -> Result<u64> {
     Ok(start)
 }
 
-fn begin(environment: &[CString]) -> Result<Thread> {
+fn begin(environment: &[CString]) -> Result<Box<Thread>> {
     let linker = Mapped::load(&format!("{SYSTEM_FOLDER}/linker64"))?;
     let program = Mapped::load(&format!("{FOLDER}/{PROGRAM}"))?;
     let stack = map(STACK_LEN)? + STACK_LEN;
     let mut cpu = Cpu::new();
     cpu.pc = linker.base + linker.image.entry;
     cpu.x[Cpu::STACK] = unsafe { write_beginning(stack, environment, &linker, &program) };
-    let mut thread = Thread::new(cpu);
+    let mut thread = Box::new(Thread::new(cpu));
+    thread.enter();
     match thread.run() {
         Halted::Begun(table) => {
             let program = unsafe { Program::read(table as *const _) };

@@ -3,7 +3,7 @@ use std::sync::atomic::{Ordering, fence};
 use crate::cpu::{Cpu, Exclusive, Flags};
 use crate::float;
 use crate::memory::{
-    compare_exchange, compare_exchange_pair, read, read_vector, update, write, write_vector,
+    compare_exchange, compare_exchange_pair, read, read_vector, update, without_tag, write, write_vector,
 };
 use crate::op::{
     After, Atomic, Binary, BitField, Condition, Extend, FloatBinary, FloatUnary, LoadExtend, Logic,
@@ -208,7 +208,7 @@ impl Cpu {
                     Flow::Next
                 }
                 Op::ZeroBlock { rt } => {
-                    let start = self.get(rt) & !(CACHE_LINE - 1);
+                    let start = without_tag(self.get(rt)) & !(CACHE_LINE - 1);
                     std::ptr::write_bytes(start as *mut u8, 0, CACHE_LINE as usize);
                     Flow::Next
                 }

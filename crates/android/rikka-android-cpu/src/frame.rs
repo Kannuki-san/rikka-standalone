@@ -215,6 +215,33 @@ unsafe extern "sysv64" fn enter_with_frame(
     )
 }
 
+/// Looks at a fault before the program does, and returns whether it changed
+/// where the thread goes on. It is a signal handler, and the state of the
+/// host's thread is only there if the host was interrupted.
+pub type FaultHook =
+    extern "C" fn(i32, *const libc::siginfo_t, *mut libc::ucontext_t) -> bool;
+
+static FAULT_HOOK: AtomicU64 = AtomicU64::new(0);
+
+/// Has faults looked at first. The program has to have a handler for them.
+pub fn look_at_faults(hook: FaultHook) {
+    FAULT_HOOK.store(hook as usize as u64, Ordering::Release);
+}
+
+pub(crate) unsafe extern "sysv64" fn look_at_fault(
+    signal: i32,
+    information: *const libc::siginfo_t,
+    context: *mut libc::ucontext_t,
+) -> bool {
+    let hook = FAULT_HOOK.load(Ordering::Acquire);
+    unsafe {
+        redirect(information, context) || hook != 0 && {
+            let hook: FaultHook = std::mem::transmute(hook as usize);
+            hook(signal, information, context)
+        }
+    }
+}
+
 static FOREIGN_NUMBER: AtomicU32 = AtomicU32::new(0);
 static IS_FOREIGN: AtomicU64 = AtomicU64::new(0);
 
@@ -227,7 +254,7 @@ pub fn answer_foreign_calls(is_foreign: extern "C" fn(u64) -> bool, closure: Clo
     IS_FOREIGN.store(is_foreign as usize as u64, Ordering::Release);
 }
 
-pub(crate) unsafe extern "sysv64" fn redirect(
+unsafe fn redirect(
     info: *const libc::siginfo_t,
     context: *mut libc::ucontext_t,
 ) -> bool {

@@ -4,14 +4,14 @@ use std::sync::{Mutex, PoisonError};
 use std::collections::HashMap;
 
 use rikka_android_cpu::{
-    GATE, HostFunction, Launch, answer_foreign_calls, closure_pointer,
+    GATE, HostFunction, Launch, answer_foreign_calls, closure_pointer, look_at_faults,
 };
 use rikka_android_elf::{Door, Library, Word};
 
 use crate::calls::answer_unknown;
 use crate::loader::{program, start};
 use crate::thread::call;
-use crate::{Error, Result, jni, pages};
+use crate::{Error, Result, jni, pages, signals};
 
 /// The name by which Android's runtime is told of the bridge.
 pub const LIBRARY: &str = "librikka_bridge.so";
@@ -81,6 +81,7 @@ extern "C" fn is_compatible_with(_: u32) -> bool {
 
 unsafe extern "C" fn initialize(functions: *const RuntimeFunctions) -> bool {
     GET_SHORTY.store(unsafe { (*functions).get_shorty }, Ordering::Release);
+    look_at_faults(signals::look_at_fault);
     match start() {
         Ok(()) => {
             answer_foreign_calls(pages::contain, Box::new(answer_unknown));
