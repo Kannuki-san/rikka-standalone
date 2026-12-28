@@ -1,3 +1,4 @@
+mod cards;
 mod configuration;
 mod echo;
 mod links;
@@ -13,6 +14,7 @@ use super::{Control, Device};
 use crate::cpu::User;
 use crate::io::{Progress, Request};
 use crate::narrow::Width;
+pub(crate) use cards::NetworkCard;
 use tables::{Group, Module, Row};
 
 mod code {
@@ -281,6 +283,7 @@ pub(crate) struct Adapter {
     pub(crate) identifier: Guid,
     pub(crate) index: u32,
     pub(crate) kind: u16,
+    pub(crate) card: Option<NetworkCard>,
 }
 
 pub(crate) fn adapters() -> Vec<Adapter> {
@@ -290,10 +293,11 @@ pub(crate) fn adapters() -> Vec<Adapter> {
     let leads_out = |link: &&links::Link| !tables::is_loopback(link);
     let adapter = |link: &links::Link| Adapter {
         name: link.name.clone(),
-        description: tables::description(link),
+        description: link.description.clone(),
         identifier: tables::guid(link),
         index: link.index,
         kind: tables::kind_of(link),
+        card: link.card.clone(),
     };
     links.iter().filter(leads_out).map(adapter).collect()
 }

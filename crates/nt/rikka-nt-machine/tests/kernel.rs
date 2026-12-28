@@ -1,7 +1,8 @@
-use rikka_nt_image::{FlatImage, Subsystem};
+use rikka_nt_image::{FlatImage, Resources, Subsystem};
 use rikka_nt_machine::{Error, KernelImage, Segment};
 
 const BASE: u64 = 0xffff_f800_0000_0000;
+const VERSION: [u16; 4] = [10, 0, 26100, 4349];
 const DATA: u64 = 0x1000;
 const TABLES: u64 = 0x1100;
 const MOVED: u64 = 0x1200;
@@ -57,7 +58,7 @@ fn word(image: &KernelImage, at: u64) -> u64 {
 }
 
 fn load(file: &[u8]) -> Result<KernelImage, Error> {
-    KernelImage::load(file, BASE, &[])
+    KernelImage::load(file, BASE, VERSION, &[])
 }
 
 #[test]
@@ -89,7 +90,7 @@ fn a_kernel_is_laid_out_and_moved() {
 #[test]
 fn drivers_find_everything_in_the_kernel() {
     let lent = ["RtlLent", "ZwWait"].map(str::to_owned);
-    let kernel = KernelImage::load(&program(), BASE, &lent).unwrap();
+    let kernel = KernelImage::load(&program(), BASE, VERSION, &lent).unwrap();
     let own = BASE + PROGRAM + 0x210;
     assert_eq!(kernel.exports.get("ZwWait"), Some(&own));
     assert_eq!(kernel.loans.keys().collect::<Vec<_>>(), ["RtlLent"]);
@@ -107,6 +108,11 @@ fn drivers_find_everything_in_the_kernel() {
         assert_eq!(BASE + u64::from(found), address, "{name}");
     }
     assert_eq!(exports.find("ZwMissing").unwrap(), None);
+    let resources = Resources::of(image.bytes(), headers).unwrap();
+    let version = resources.find(16, Some(1)).unwrap();
+    let numbers = version[48..].as_chunks::<4>().0.iter().take(2);
+    let numbers: Vec<_> = numbers.map(|number| u32::from_le_bytes(*number)).collect();
+    assert_eq!(numbers, [10 << 16, 26100 << 16 | 4349]);
 }
 
 #[test]

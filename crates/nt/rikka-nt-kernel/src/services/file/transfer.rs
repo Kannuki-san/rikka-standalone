@@ -2,22 +2,23 @@ use rikka_nt_abi::memory::PAGE_SIZE;
 use rikka_nt_abi::{Handle, IoStatusBlock, NtStatus};
 use rikka_nt_journal::reason as change;
 use std::os::fd::{AsFd, AsRawFd};
+use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use super::super::arguments::Reply;
 use crate::cpu::{User, blocked, copy_in, copy_out};
 use crate::drivers::{self, FileDeed};
 use crate::files::{Disk, File, FileKind, refused, right};
-use crate::io::{BlockForm, Progress, Target};
+use crate::io::{BlockForm, Progress, Request, Target};
 
 use super::{AT_END, AT_POSITION, file_object, finish, perform, signal};
 
-fn transfer_offset(file: &File, disk: &Disk, offset: User<i64>) -> Result<u64, NtStatus> {
-    let given = match offset.given() {
-        Some(offset) => offset.read()?,
-        None => AT_POSITION,
-    };
-    match given {
+fn given_offset(offset: User<i64>) -> Result<Option<i64>, NtStatus> {
+    offset.given().map(User::read).transpose()
+}
+
+fn transfer_offset(file: &File, disk: &Disk, offset: Option<i64>) -> Result<u64, NtStatus> {
+    match offset.unwrap_or(AT_POSITION) {
         AT_POSITION => Ok(file.position.load(Ordering::Acquire)),
         AT_END => Ok(disk.attributes()?.len),
         offset => u64::try_from(offset).map_err(|_| NtStatus::INVALID_PARAMETER),
@@ -60,7 +61,7 @@ fn read_disk(
     file: &File,
     disk: &Disk,
     target: &Target,
-    offset: User<i64>,
+    offset: Option<i64>,
 ) -> Result<Progress, NtStatus> {
     let number = disk.as_fd().as_raw_fd();
     let (to, len) = (target.to as *mut _, target.len);
@@ -102,7 +103,7 @@ fn write_disk(
     file: &File,
     disk: &Disk,
     target: &Target,
-    offset: User<i64>,
+    offset: Option<i64>,
 ) -> Result<Progress, NtStatus> {
     let number = disk.as_fd().as_raw_fd();
     let len = target.len;
@@ -143,6 +144,34 @@ fn write_disk(
     Ok(Progress::Moved(done))
 }
 
+pub(in crate::services) fn begin_read(
+    file: &File,
+    target: &Target,
+    offset: Option<i64>,
+    request: &Arc<Request>,
+) -> Result<Progress, NtStatus> {
+    match file.device() {
+        Some(device) => device.read(request),
+        None => read_disk(file, file.disk()?, target, offset),
+    }
+}
+
+pub(in crate::services) fn begin_write(
+    file: &File,
+    target: &Target,
+    offset: Option<i64>,
+    request: &Arc<Request>,
+) -> Result<Progress, NtStatus> {
+    match file.device() {
+        Some(device) => {
+            let mut bytes = vec![0; target.len];
+            copy_in(target.to, &mut bytes)?;
+            device.write(bytes, request)
+        }
+        None => write_disk(file, file.disk()?, target, offset),
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(in crate::services) fn read_file(
     handle: Handle,
@@ -166,9 +195,12 @@ pub(in crate::services) fn read_file(
         len: len as usize,
     };
     match file.device() {
-        Some(device) => perform(file, target, |request| device.read(request)),
+        Some(_) => perform(file, target, |request| {
+            begin_read(file, &target, None, request)
+        }),
         None => {
             let disk = file.disk()?;
+            let offset = given_offset(offset)?;
             perform_on_disk(file, target, || read_disk(file, disk, &target, offset))
         }
     }
@@ -197,13 +229,12 @@ pub(in crate::services) fn write_file(
         len: len as usize,
     };
     match file.device() {
-        Some(device) => {
-            let mut bytes = vec![0; len as usize];
-            copy_in(from, &mut bytes)?;
-            perform(file, target, |request| device.write(bytes, request))
-        }
+        Some(_) => perform(file, target, |request| {
+            begin_write(file, &target, None, request)
+        }),
         None => {
             let disk = file.disk()?;
+            let offset = given_offset(offset)?;
             perform_on_disk(file, target, || write_disk(file, disk, &target, offset))
         }
     }
@@ -261,46 +292,73 @@ fn segments(list: User<u64>, len: u32) -> Result<Vec<u64>, NtStatus> {
     list.read_all((len as usize).div_ceil(PAGE_SIZE))
 }
 
-#[allow(clippy::too_many_arguments)]
-fn transfer_pages(
-    handle: Handle,
+fn move_pages(
+    file: &File,
+    pages: User<u64>,
+    len: u32,
+    offset: Option<i64>,
+    move_page: impl Fn(&Disk, u64, usize, u64) -> Result<usize, NtStatus>,
+) -> Result<Progress, NtStatus> {
+    let disk = file.disk()?;
+    let start = transfer_offset(file, disk, offset)?;
+    let mut done = 0;
+    for page in segments(pages, len)? {
+        let part = (len as usize - done).min(PAGE_SIZE);
+        let moved = move_page(disk, page, part, start + done as u64)?;
+        done += moved;
+        if moved < part {
+            break;
+        }
+    }
+    if done == 0 && len > 0 {
+        return Err(NtStatus::END_OF_FILE);
+    }
+    Ok(Progress::Moved(done))
+}
+
+pub(in crate::services) fn fill_pages(
+    file: &File,
+    pages: User<u64>,
+    len: u32,
+    offset: Option<i64>,
+) -> Result<Progress, NtStatus> {
+    move_pages(file, pages, len, offset, |disk, page, len, at| {
+        let mut bytes = vec![0; len];
+        let read = rustix::io::pread(disk, &mut bytes, at).map_err(refused)?;
+        copy_out(page, &bytes[..read])?;
+        Ok(read)
+    })
+}
+
+pub(in crate::services) fn store_pages(
+    file: &File,
+    pages: User<u64>,
+    len: u32,
+    offset: Option<i64>,
+) -> Result<Progress, NtStatus> {
+    move_pages(file, pages, len, offset, |disk, page, len, at| {
+        let mut bytes = vec![0; len];
+        copy_in(page, &mut bytes)?;
+        rustix::io::pwrite(disk, &bytes, at).map_err(refused)
+    })
+}
+
+fn target_of_pages(
     event: Handle,
+    context: u64,
     block: User<IoStatusBlock>,
     pages: User<u64>,
     len: u32,
-    offset: User<i64>,
-    context: u64,
-    move_page: impl Fn(&Disk, u64, usize, u64) -> Result<usize, NtStatus>,
-) -> Reply {
-    let object = file_object(handle)?;
-    let file = object.expect::<File>()?;
-    let disk = file.disk()?;
-    let start = transfer_offset(file, disk, offset)?;
-    let pages = segments(pages, len)?;
-    let target = Target {
+) -> Target {
+    Target {
         event,
         routine: 0,
         context,
         block,
         form: BlockForm::Wrapped,
-        to: 0,
+        to: pages.address(),
         len: len as usize,
-    };
-    perform(file, target, |_| {
-        let mut done = 0;
-        for page in pages {
-            let part = (len as usize - done).min(PAGE_SIZE);
-            let moved = move_page(disk, page, part, start + done as u64)?;
-            done += moved;
-            if moved < part {
-                break;
-            }
-        }
-        if done == 0 && len > 0 {
-            return Err(NtStatus::END_OF_FILE);
-        }
-        Ok(Progress::Moved(done))
-    })
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -314,21 +372,11 @@ pub(in crate::services) fn read_pages(
     len: u32,
     offset: User<i64>,
 ) -> Reply {
-    transfer_pages(
-        handle,
-        event,
-        block,
-        pages,
-        len,
-        offset,
-        context,
-        |disk, page, len, at| {
-            let mut bytes = vec![0; len];
-            let read = rustix::io::pread(disk, &mut bytes, at).map_err(refused)?;
-            copy_out(page, &bytes[..read])?;
-            Ok(read)
-        },
-    )
+    let object = file_object(handle)?;
+    let file = object.expect::<File>()?;
+    let offset = given_offset(offset)?;
+    let target = target_of_pages(event, context, block, pages, len);
+    perform(file, target, |_| fill_pages(file, pages, len, offset))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -342,18 +390,9 @@ pub(in crate::services) fn write_pages(
     len: u32,
     offset: User<i64>,
 ) -> Reply {
-    transfer_pages(
-        handle,
-        event,
-        block,
-        pages,
-        len,
-        offset,
-        context,
-        |disk, page, len, at| {
-            let mut bytes = vec![0; len];
-            copy_in(page, &mut bytes)?;
-            rustix::io::pwrite(disk, &bytes, at).map_err(refused)
-        },
-    )
+    let object = file_object(handle)?;
+    let file = object.expect::<File>()?;
+    let offset = given_offset(offset)?;
+    let target = target_of_pages(event, context, block, pages, len);
+    perform(file, target, |_| store_pages(file, pages, len, offset))
 }

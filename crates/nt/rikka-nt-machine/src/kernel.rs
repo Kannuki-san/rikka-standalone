@@ -22,11 +22,6 @@ pub struct KernelImage {
     pub loans: HashMap<String, u64>,
 }
 
-fn version() -> [u16; 4] {
-    let mut parts = env!("CARGO_PKG_VERSION").split('.');
-    [(); 4].map(|()| parts.next().and_then(|part| part.parse().ok()).unwrap_or(0))
-}
-
 fn section_of(segment: &Segment) -> WrappedSection {
     let name = match (segment.executes, segment.writes) {
         (true, _) => ".text",
@@ -56,13 +51,14 @@ impl KernelImage {
     /// value of a variable.
     pub const LOAN_LEN: usize = 16;
 
-    /// Lays out the file of the kernel for an address, with room for what is
-    /// lent to it under names it does not have itself.
+    /// Lays out the file of the kernel for an address, with the version of the
+    /// Windows it stands for and room for what is lent to it under names it
+    /// does not have itself.
     ///
     /// # Errors
     ///
     /// Fails when it is not a program that can be moved, or is damaged.
-    pub fn load(file: &[u8], base: u64, lent: &[String]) -> Result<Self> {
+    pub fn load(file: &[u8], base: u64, version: [u16; 4], lent: &[String]) -> Result<Self> {
         const PROGRAM_AT: u64 = WrapperBuilder::HEADERS_LEN as u64;
         let program = Program::lay_out(file, base + PROGRAM_AT)?.shifted_by(PROGRAM_AT);
         let Program {
@@ -75,7 +71,7 @@ impl KernelImage {
         let lent = lent.iter().filter(|name| !exports.contains_key(*name));
         let loans = Self::make_room(lent, &mut bytes, &mut segments);
         let named = exports.iter().chain(&loans);
-        let wrapper = WrapperBuilder::new(KERNEL_NAME, version(), base, entry as u32)
+        let wrapper = WrapperBuilder::new(KERNEL_NAME, version, base, entry as u32)
             .sections(segments.iter().map(section_of))
             .exports(named.map(|(name, at)| (name.clone(), *at as u32)))
             .build();

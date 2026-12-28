@@ -1,50 +1,29 @@
-use std::fs;
-use std::path::Path;
-
 use rikka_nt_abi::NtStatus;
 
 use super::machine::{Description, MACHINE, NETWORK, PCI_ROOT, interface};
 use super::property::{Value, key};
 use super::tree::{Device, Interface, ROOT};
-use crate::devices::network::{Adapter, adapters};
+use crate::devices::network::{Adapter, NetworkCard, adapters};
 use crate::registry::Registry;
 use crate::text::to_utf16_bytes;
 
-const SERVICE: &str = "rikkanet";
+const VIRTUAL_MAKER: &str = "Microsoft";
+const VIRTUAL_SERVICE: &str = "wintun";
 const CARDS: &str =
     "\\REGISTRY\\MACHINE\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\NetworkCards";
 
-struct Place {
-    at: [u32; 3],
-    vendor: u32,
-    product: u32,
+fn hardware_id(card: &NetworkCard) -> String {
+    format!("PCI\\VEN_{:04X}&DEV_{:04X}", card.vendor, card.product)
 }
 
-impl Place {
-    fn of(adapter: &Adapter) -> Option<Self> {
-        let folder = Path::new("/sys/class/net")
-            .join(&adapter.name)
-            .join("device");
-        let number = |name: &str| {
-            let text = fs::read_to_string(folder.join(name)).ok()?;
-            u32::from_str_radix(text.trim().trim_start_matches("0x"), 16).ok()
-        };
-        let path = fs::canonicalize(&folder).ok()?;
-        let (_, at) = path.file_name()?.to_str()?.split_once(':')?;
-        let mut parts = at
-            .split([':', '.'])
-            .map(|part| u32::from_str_radix(part, 16));
-        let mut part = || parts.next()?.ok();
-        Some(Self {
-            at: [part()?, part()?, part()?],
-            vendor: number("vendor")?,
-            product: number("device")?,
-        })
-    }
+fn maker(adapter: &Adapter) -> &'static str {
+    let card = adapter.card.as_ref();
+    card.map_or(VIRTUAL_MAKER, NetworkCard::maker)
+}
 
-    fn hardware_id(&self) -> String {
-        format!("PCI\\VEN_{:04X}&DEV_{:04X}", self.vendor, self.product)
-    }
+fn service(adapter: &Adapter) -> &'static str {
+    let card = adapter.card.as_ref();
+    card.map_or(VIRTUAL_SERVICE, NetworkCard::service)
 }
 
 fn driver_key(number: usize) -> String {
@@ -52,33 +31,33 @@ fn driver_key(number: usize) -> String {
 }
 
 fn device(number: usize, adapter: &Adapter) -> Device {
-    let place = Place::of(adapter);
-    let (id, parent, hardware_id) = match &place {
-        Some(place) => {
-            let [bus, slot, function] = place.at;
-            let hardware_id = place.hardware_id();
+    let (id, parent, hardware_id) = match &adapter.card {
+        Some(card) => {
+            let [bus, slot, function] = card.place;
+            let hardware_id = hardware_id(card);
             let id = format!("{hardware_id}\\4&{bus:08X}&0&{:04X}", slot << 3 | function);
             (id, PCI_ROOT, hardware_id)
         }
-        None => (format!("ROOT\\NET\\{number:04}"), ROOT, "linux".to_owned()),
+        None => (
+            format!("ROOT\\NET\\{number:04}"),
+            ROOT,
+            VIRTUAL_SERVICE.to_owned(),
+        ),
     };
     let mut device = Description {
         id,
         parent: parent.to_owned(),
         class: NETWORK,
         name: adapter.description.clone(),
-        maker: "Linux".to_owned(),
-        service: SERVICE,
+        maker: maker(adapter).to_owned(),
+        service: service(adapter),
         hardware_ids: vec![hardware_id],
     }
     .device(vec![Interface::plain(interface::NETWORK)]);
     let driver = Value::text(driver_key(number));
     device.properties.set(key::DRIVER_KEY, driver);
-    if let Some(Place {
-        at: [bus, slot, function],
-        ..
-    }) = place
-    {
+    if let Some(card) = &adapter.card {
+        let [bus, slot, function] = card.place;
         let location = format!("PCI bus {bus}, device {slot}, function {function}");
         for (key, value) in [
             (key::LOCATION, Value::text(location)),
@@ -116,7 +95,7 @@ fn describe_adapter(registry: &Registry, number: usize, adapter: &Adapter) -> Re
     let driver = registry.ensure(&path)?;
     for (name, (kind, data)) in [
         ("DriverDesc", text(&adapter.description)),
-        ("ProviderName", text("Linux")),
+        ("ProviderName", text(maker(adapter))),
         ("NetCfgInstanceId", text(&identifier)),
         ("DeviceInstanceID", text(&device.id)),
         ("Characteristics", half(characteristics)),
@@ -125,7 +104,7 @@ fn describe_adapter(registry: &Registry, number: usize, adapter: &Adapter) -> Re
     ] {
         driver.set_value(name.to_owned(), kind, data);
     }
-    let (kind, data) = text(SERVICE);
+    let (kind, data) = text(service(adapter));
     let settings = registry.ensure(&format!("{path}\\Ndi"))?;
     settings.set_value("Service".to_owned(), kind, data);
     let linkage = registry.ensure(&format!("{path}\\Linkage"))?;

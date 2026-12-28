@@ -238,13 +238,15 @@ fn stamp_of(image: &FlatImage) -> Stamp {
 
 pub(super) fn is_variable(name: &str) -> bool {
     const SUFFIXES: [&str; 3] = ["Type", "Address", "Table"];
-    const NAMES: [&str; 15] = [
+    const NAMES: [&str; 17] = [
         "FsRtlLegalAnsiCharacterArray",
         "SeSystemDefaultSd",
         "KdDebuggerEnabled",
         "KdDebuggerNotPresent",
         "KeNumberProcessors",
         "InitSafeBootMode",
+        "NtBuildGUID",
+        "NtBuildLab",
         "NtBuildNumber",
         "NtGlobalFlag",
         "PsInitialSystemProcess",

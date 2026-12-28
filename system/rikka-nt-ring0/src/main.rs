@@ -85,7 +85,7 @@ unsafe extern "C" fn _start(boot: &'static Boot, number: u32) -> ! {
         process::begin();
         processor::note_count(boot.processor_count as u8);
         thread::begin_burial();
-        exports::set_build(boot.build as u16);
+        exports::set_release(&boot.release);
         debugger::begin();
         exports::begin_workers();
         orders::begin(boot);

@@ -12,9 +12,7 @@ const FOR_EVER: u32 = u32::MAX;
 pub(super) const COMPARTMENT: u32 = 1;
 const INTERFACE_METRIC: u32 = 25;
 const LOOPBACK_METRIC: u32 = 75;
-const COMPARTMENT_GUID: [u8; 16] = [
-    0x52, 0x69, 0x6b, 0x6b, 0x61, 0x4e, 0x45, 0x54, 0x80, 0, 0, 0, 0, 0, 0, 1,
-];
+const COMPARTMENT_GUID: [u8; 16] = Guid::new("b1062982-2b18-4b4f-b3d5-a78ddb9cdd49").0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Module {
@@ -126,14 +124,6 @@ fn alias(link: &Link) -> &str {
     }
 }
 
-pub(super) fn description(link: &Link) -> String {
-    if is_loopback(link) {
-        "Software Loopback Interface 1".to_owned()
-    } else {
-        format!("Linux {}", link.name)
-    }
-}
-
 fn counted(fields: Fields, text: &str) -> Fields {
     const ROOM: usize = 514;
     let mut units = to_utf16_bytes(text);
@@ -201,7 +191,7 @@ fn identity(link: &Link) -> Fields {
         _ if link.flags & libc::IFF_POINTOPOINT as u32 != 0 => POINT_TO_POINT,
         _ => BROADCAST,
     };
-    counted(Fields::default().half(link.index), &description(link))
+    counted(Fields::default().half(link.index), &link.description)
         .short(kind_of(link))
         .half(access)
         .half(0)

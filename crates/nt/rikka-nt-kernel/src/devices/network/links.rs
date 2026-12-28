@@ -1,3 +1,4 @@
+use super::cards::{self, NetworkCard};
 use crate::bytes::{byte, half, short};
 use std::fs;
 use std::io;
@@ -21,6 +22,8 @@ pub(super) struct Link {
     pub(super) speed: Option<u64>,
     pub(super) is_wireless: bool,
     pub(super) is_physical: bool,
+    pub(super) card: Option<NetworkCard>,
+    pub(super) description: String,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -201,6 +204,7 @@ pub(super) fn links() -> io::Result<Vec<Link>> {
         link.is_wireless = fs::exists(format!("{folder}/phy80211")).unwrap_or_default();
         link.is_physical = fs::exists(format!("{folder}/device")).unwrap_or_default();
     }
+    cards::describe(&mut found);
     Ok(found)
 }
 

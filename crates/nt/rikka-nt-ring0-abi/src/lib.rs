@@ -9,11 +9,11 @@ pub const PAGE_LEN: u64 = 0x1000;
 /// Where the kernel is in the address space.
 pub const KERNEL_BASE: u64 = 0xffff_f800_0000_0000;
 
-/// What the kernel calls itself.
-pub const KERNEL_NAME: &str = "rikka-nt-ring0";
+/// The name drivers import the kernel by and look for among the modules.
+pub const KERNEL_NAME: &str = "ntoskrnl.exe";
 
 /// Where its file is, as Windows writes paths.
-pub const KERNEL_PATH: &str = "\\SystemRoot\\System32\\rikka-nt-ring0";
+pub const KERNEL_PATH: &str = "\\SystemRoot\\system32\\ntoskrnl.exe";
 
 /// The section of the kernel's file that is made of its [`Export`]s.
 pub const EXPORTS_SECTION: &str = "rikka_exports";
@@ -119,6 +119,49 @@ flat!(
     VolumeFacts,
 );
 
+/// The Windows whose files are used, as its registry describes it.
+#[derive(Clone, Copy, Debug)]
+#[repr(C)]
+pub struct Release {
+    pub build: u32,
+    pub revision: u32,
+    /// Where and when it was built, ended by 0.
+    pub lab: [u8; Self::LAB_LEN],
+    /// The same with revision and architecture, ended by 0.
+    pub extended_lab: [u8; Self::EXTENDED_LAB_LEN],
+}
+
+impl Release {
+    pub const LAB_LEN: usize = 64;
+    pub const EXTENDED_LAB_LEN: usize = 128;
+
+    /// Cuts texts that are too long.
+    #[must_use]
+    pub fn new(build: u32, revision: u32, lab: &str, extended_lab: &str) -> Self {
+        Self {
+            build,
+            revision,
+            lab: ended(lab),
+            extended_lab: ended(extended_lab),
+        }
+    }
+
+    /// The version its files have.
+    #[must_use]
+    pub fn file_version(&self) -> [u16; 4] {
+        const MAJOR: u16 = 10;
+        [MAJOR, 0, self.build as u16, self.revision as u16]
+    }
+}
+
+fn ended<const LEN: usize>(text: &str) -> [u8; LEN] {
+    let mut bytes = [0; LEN];
+    for (to, letter) in bytes[..LEN - 1].iter_mut().zip(text.bytes()) {
+        *to = letter;
+    }
+    bytes
+}
+
 /// What the machine tells the kernel when it starts.
 #[derive(Clone, Copy, Debug)]
 #[repr(C)]
@@ -138,8 +181,7 @@ pub struct Boot {
     pub interrupt_time: u64,
     /// The time since 1601, in units of 100 ns.
     pub system_time: u64,
-    /// The number of the build of Windows whose files are used.
-    pub build: u64,
+    pub release: Release,
 }
 
 /// Where a processor puts what it asks of the machine.

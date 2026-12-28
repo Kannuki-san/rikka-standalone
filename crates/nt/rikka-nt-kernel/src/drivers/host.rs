@@ -14,6 +14,7 @@ use rikka_sync::WorkQueue;
 use super::loader::Loader;
 use super::system_calls::{self, Answer};
 use super::{Module, State, current, device, library, objects, pages, plug, supply, traces};
+use crate::installation;
 use crate::process::Process;
 use crate::session::Session;
 use crate::shared_data::{interrupt_time, set_seed_version, system_time};
@@ -200,10 +201,13 @@ fn start() -> Option<Receiver<Result<Ending>>> {
     let kernel = fs::read(path)
         .inspect_err(|error| tracing::error!("failed to read {}: {error}", path.display()))
         .ok()?;
+    let release = installation::release(&Session::current().registry)
+        .inspect_err(|error| tracing::error!("failed to tell the release of Windows: {error}"))
+        .ok()?;
     let start = Start {
         interrupt_time: interrupt_time(),
         system_time: system_time() as u64,
-        build: Session::current().build,
+        release,
         shared_page: SHARED_PAGE,
     };
     let size = Size {

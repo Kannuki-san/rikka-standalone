@@ -235,7 +235,7 @@ fn token_of_logon(calls: &UserCalls) -> Result<Arc<Object>, NtStatus> {
     const THIS_MACHINE: &str = ".";
     const SOURCE: [u8; 8] = *b"User32 \0";
     let authority = calls.load("sspicli.dll")?;
-    let own_name = calls.ansi_string("rikka")?;
+    let own_name = calls.ansi_string("Winlogon")?;
     let (connection, mode) = (calls.space(8)?, calls.space(8)?);
     let arguments = [own_name, connection, mode];
     calls.try_call(authority, "LsaRegisterLogonProcess", &arguments)?;

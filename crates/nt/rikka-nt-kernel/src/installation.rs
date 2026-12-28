@@ -1,8 +1,10 @@
 use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use rikka_nt_ring0_abi::Release;
+
 use crate::error::{Error, Result};
-use crate::registry::Registry;
+use crate::registry::{KeyValue, Registry};
 use crate::security::Sid;
 use crate::session::{RegistryRoot, RegistryValue, ValueData};
 use crate::shared_data::UNIX_EPOCH_IN_TICKS;
@@ -23,13 +25,33 @@ pub(crate) const PATHS_OF_IMAGE: [&str; 2] = [
 
 pub(crate) type Setting = (String, String, u32, Vec<u8>);
 
+const WINDOWS: &str = "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion";
+
+fn fact_of_windows(registry: &Registry, name: &'static str) -> Result<KeyValue> {
+    let value = registry.open(None, &key(WINDOWS))?.value(name);
+    value.ok_or(Error::Setting(name))
+}
+
+fn text_of_windows(registry: &Registry, name: &'static str) -> Result<String> {
+    let text = from_utf16_bytes_lossy(&fact_of_windows(registry, name)?.data);
+    Ok(text.trim_end_matches('\0').to_owned())
+}
+
 pub(crate) fn build(registry: &Registry) -> Result<u16> {
     const NAME: &str = "CurrentBuildNumber";
-    let version = key("SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion");
-    let value = registry.open(None, &version)?.value(NAME);
-    let text = value.map(|value| from_utf16_bytes_lossy(&value.data));
-    let number = text.and_then(|text| text.trim_end_matches('\0').parse().ok());
-    number.ok_or(Error::Setting(NAME))
+    let number = text_of_windows(registry, NAME)?.parse();
+    number.map_err(|_| Error::Setting(NAME))
+}
+
+pub(crate) fn release(registry: &Registry) -> Result<Release> {
+    const REVISION: &str = "UBR";
+    let revision = fact_of_windows(registry, REVISION)?.number();
+    Ok(Release::new(
+        build(registry)?.into(),
+        revision.ok_or(Error::Setting(REVISION))?,
+        &text_of_windows(registry, "BuildLab")?,
+        &text_of_windows(registry, "BuildLabEx")?,
+    ))
 }
 
 pub(crate) fn computer_name() -> String {
@@ -150,7 +172,6 @@ pub(crate) fn newest_framework() -> Vec<Setting> {
 }
 
 pub(crate) fn settings(installed: SystemTime) -> Vec<Setting> {
-    const WINDOWS: &str = "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion";
     const NAMES: &str = "SYSTEM\\ControlSet001\\Control\\ComputerName";
     let computer = computer_name();
     let mut settings = vec![

@@ -21,7 +21,6 @@ struct Data(UnsafeCell<DebuggerData>);
 unsafe impl Sync for Data {}
 
 static DATA: Data = Data(UnsafeCell::new(DebuggerData::EMPTY));
-static BUILD_NAME: &str = concat!(env!("CARGO_PKG_NAME"), " ", env!("CARGO_PKG_VERSION"), "\0");
 static TIME_INCREMENT: u32 = time::TICK as u32;
 static SERVICE_PACK: u32 = 0;
 static MEMORY: PhysicalMemory = PhysicalMemory {
@@ -56,7 +55,7 @@ pub(crate) fn begin() {
     data.highest_user_address = highest;
     data.system_range_start = start;
     data.user_probe_address = probe;
-    data.build_name = BUILD_NAME.as_ptr() as u64;
+    data.build_name = exports::build_name() as u64;
     data.processors = processor::blocks() as u64;
     data.unloaded_modules = unloaded as u64;
     data.last_unloaded_module = last_unloaded as u64;

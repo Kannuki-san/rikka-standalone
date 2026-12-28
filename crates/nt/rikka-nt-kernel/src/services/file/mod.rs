@@ -37,7 +37,10 @@ pub(super) use information::{
     query_information, set_extended_attributes, set_information,
 };
 pub(super) use mailslot::create_mailslot;
-pub(super) use transfer::{copy_chunk, read_file, read_pages, write_file, write_pages};
+pub(super) use transfer::{
+    begin_read, begin_write, copy_chunk, fill_pages, read_file, read_pages, store_pages,
+    write_file, write_pages,
+};
 pub(super) use volume::{query_volume, set_volume};
 
 const OPEN_BY_NUMBER: u32 = 0x0000_2000;
@@ -461,10 +464,13 @@ pub(in crate::services) fn cancel_of_thread(
 
 pub(in crate::services) fn flush(handle: Handle, block: User<IoStatusBlock>) -> Reply {
     let object = file_object(handle)?;
-    if let Ok(disk) = object.expect::<File>()?.disk()
-        && disk.is_seekable()
-    {
-        rustix::fs::fdatasync(disk).map_err(refused)?;
-    }
+    flush_contents(object.expect::<File>()?)?;
     finish(block, NtStatus::SUCCESS, 0)
+}
+
+pub(in crate::services) fn flush_contents(file: &File) -> Result<(), NtStatus> {
+    match file.disk() {
+        Ok(disk) if disk.is_seekable() => rustix::fs::fdatasync(disk).map_err(refused),
+        _ => Ok(()),
+    }
 }

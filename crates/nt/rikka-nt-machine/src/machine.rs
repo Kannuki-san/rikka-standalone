@@ -6,7 +6,7 @@ use kvm_bindings::{KVM_MAX_CPUID_ENTRIES, KVM_MEM_READONLY, kvm_msi, kvm_userspa
 use kvm_ioctls::{Kvm, VcpuExit, VcpuFd, VmFd};
 use rikka_nt_ring0_abi::{
     Boot, CALL_PORT, Call, Flat, KERNEL_BASE, MEMORY_BASE, Mailbox, ORDER_COUNT, ORDER_VECTOR,
-    Order, OrderKind, PAGE_LEN, PageRights, SHARED_PAGE, SYSTEM_CALL_WAITS, Service,
+    Order, OrderKind, PAGE_LEN, PageRights, Release, SHARED_PAGE, SYSTEM_CALL_WAITS, Service,
 };
 
 use crate::attached::Attached;
@@ -77,8 +77,7 @@ pub struct Start {
     pub interrupt_time: u64,
     /// The time since 1601, in units of 100 ns.
     pub system_time: u64,
-    /// The number of the build of Windows.
-    pub build: u16,
+    pub release: Release,
     /// The address of the page Windows shares with everybody, which stays
     /// mapped as long as the machine runs.
     pub shared_page: u64,
@@ -169,7 +168,8 @@ impl Machine {
         size: Size,
         start: Start,
     ) -> Result<(Arc<Self>, Vec<Processor>)> {
-        let image = KernelImage::load(kernel, KERNEL_BASE, lent)?;
+        let version = start.release.file_version();
+        let image = KernelImage::load(kernel, KERNEL_BASE, version, lent)?;
         let count = size.processors.clamp(1, MOST_PROCESSORS);
         let kvm = Kvm::new().map_err(failed_to("open KVM"))?;
         let vm = kvm.create_vm().map_err(failed_to("make a machine"))?;
@@ -235,7 +235,7 @@ impl Machine {
             counter_rate: counter_rate.into(),
             interrupt_time: start.interrupt_time,
             system_time: start.system_time,
-            build: start.build.into(),
+            release: start.release,
         };
         memory.write(boot_at, boot.as_bytes())?;
         let machine = Arc::new(Self {

@@ -8,6 +8,7 @@ mod names;
 mod ntsync;
 mod packets;
 mod quotas;
+mod ring;
 mod section;
 mod signal;
 mod sync;
@@ -38,12 +39,13 @@ pub use names::read_text;
 pub(crate) use names::{Directory, Name, Namespace, PARTITION, SESSION};
 pub(crate) use packets::{Cancellation, WaitCompletionPacket, Watchers};
 pub(crate) use quotas::{CommitLimits, may_commit};
+pub(crate) use ring::{IoRing, RingBuffer, RingShape};
 pub(crate) use section::{Section, SectionContents};
 pub use sync::{Deadline, Event};
 pub(crate) use sync::{Mutant, Semaphore, SyncDevice, Waitable};
 pub(crate) use timer::{Caller, Timer};
 
-pub(crate) const KIND_NAMES: [&str; 25] = [
+pub(crate) const KIND_NAMES: [&str; 26] = [
     "Type",
     "Directory",
     "SymbolicLink",
@@ -69,6 +71,7 @@ pub(crate) const KIND_NAMES: [&str; 25] = [
     "Key",
     "ALPC Port",
     "DebugObject",
+    "IoRing",
 ];
 
 #[derive(Debug)]
@@ -86,6 +89,7 @@ pub(crate) enum Object {
     Foreign(Foreign),
     Holding(Holding),
     IoCompletion(IoCompletion),
+    IoRing(Arc<IoRing>),
     Job(Arc<Job>),
     Key(OpenKey),
     KeyedEvent(KeyedEvent),
@@ -176,6 +180,7 @@ impl Object {
         match self {
             Self::Debugger(debugger) => debugger.add_handle(),
             Self::File(file) => file.add_handle(),
+            Self::IoRing(ring) => ring.add_handle(),
             Self::Job(job) => job.add_handle(),
             Self::Port(port) => port.add_handle(),
             _ => {}
@@ -186,6 +191,7 @@ impl Object {
         match self {
             Self::Debugger(debugger) => debugger.remove_handle(),
             Self::File(file) => file.remove_handle(),
+            Self::IoRing(ring) => ring.remove_handle(),
             Self::Job(job) => job.remove_handle(),
             Self::Port(port) => port.remove_handle(),
             _ => {}
@@ -210,6 +216,7 @@ impl Object {
             | Self::Semaphore(_)
             | Self::Timer(_)
             | Self::IoCompletion(_)
+            | Self::IoRing(_)
             | Self::KeyedEvent(_)
             | Self::Holding(_)
             | Self::Foreign(_)
@@ -227,6 +234,7 @@ impl Object {
             Self::Foreign(foreign) => foreign.kind,
             Self::Holding(holding) => holding.kind_name(),
             Self::IoCompletion(_) => "IoCompletion",
+            Self::IoRing(_) => "IoRing",
             Self::Job(_) => "Job",
             Self::Key(_) => "Key",
             Self::KeyedEvent(_) => "KeyedEvent",

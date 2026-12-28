@@ -3,13 +3,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
+use crate::pci::{model_of, vendor};
 use crate::preferences::preferences;
-
-mod vendor {
-    pub(super) const AMD: u16 = 0x1002;
-    pub(super) const NVIDIA: u16 = 0x10de;
-    pub(super) const INTEL: u16 = 0x8086;
-}
 
 /// A graphics card.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -43,14 +38,11 @@ fn name_of(slot: &str, vendor: u16) -> Option<String> {
         vendor::INTEL => "Intel(R) ",
         _ => "",
     };
-    let known = fs::read_to_string(format!("/run/udev/data/+pci:{slot}")).ok()?;
-    let name = known
-        .lines()
-        .find_map(|line| line.strip_prefix("E:ID_MODEL_FROM_DATABASE="))?;
+    let name = model_of(slot)?;
     let sold_as = name
         .split_once('[')
         .and_then(|(_, rest)| rest.split_once(']'))
-        .map_or(name, |(inside, _)| inside);
+        .map_or(name.as_str(), |(inside, _)| inside);
     Some(format!("{maker}{sold_as}"))
 }
 
@@ -158,6 +150,15 @@ impl Card {
             format!("{base}&CC_030000"),
             format!("{base}&CC_0300"),
         ]
+    }
+
+    pub(crate) fn service(&self) -> &'static str {
+        match self.vendor {
+            vendor::NVIDIA => "nvlddmkm",
+            vendor::AMD => "amduw23g",
+            vendor::INTEL => "igfxn",
+            _ => "BasicDisplay",
+        }
     }
 
     pub(crate) fn driver_version_text(&self) -> String {

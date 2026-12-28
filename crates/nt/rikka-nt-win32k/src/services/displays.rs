@@ -11,6 +11,7 @@ const MONITOR_NAME: &str = "Generic PnP Monitor";
 const MONITORS: Guid = Guid::new("e6f07b5f-ee97-4a90-b076-33f57bf4eaa7");
 const ADAPTERS: Guid = Guid::new("5b45201d-f2f2-4f3b-85bb-30ff1f953599");
 const CLASS_OF_ADAPTERS: &str = "4d36e968-e325-11ce-bfc1-08002be10318";
+const CLASS_OF_MONITORS: &str = "4d36e96e-e325-11ce-bfc1-08002be10318";
 const DISPLAY_PORT: u32 = 10;
 const MILLIHERTZ: u32 = 1000;
 
@@ -99,7 +100,10 @@ pub(super) fn display_device(device: u64, index: u32, to: User<u8>, flags: u32) 
         if flags & WANTS_INTERFACE != 0 {
             record.text(NAME_AT, &path);
         } else {
-            record.text(NAME_AT, "MONITOR\\RKA0001");
+            record.text(
+                NAME_AT,
+                &format!("MONITOR\\Default_Monitor\\{{{CLASS_OF_MONITORS}}}\\0000"),
+            );
         }
     }
     let room = to.cast::<u32>().read()? as usize;
@@ -230,6 +234,7 @@ pub(super) fn display_settings(_device: u64, mode: u32, to: User<u8>, _flags: u3
     const REGISTRY: u32 = u32::MAX - 1;
     const VERSION: u16 = 0x0401;
     const FIELDS: u32 = 0x2000_0000 | 0x0020 | 0x0080 | 0x007c_0000;
+    const DRIVER: &str = "cdd";
     let display = &Session::current()?.display;
     let chosen = match mode {
         CURRENT => display.screen(),
@@ -240,7 +245,7 @@ pub(super) fn display_settings(_device: u64, mode: u32, to: User<u8>, _flags: u3
     };
     let mut record = Record::new(LEN);
     record
-        .text(0, "rikka")
+        .text(0, DRIVER)
         .half(64, VERSION)
         .half(66, VERSION)
         .half(68, LEN as u16)

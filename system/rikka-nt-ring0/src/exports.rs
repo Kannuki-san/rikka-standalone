@@ -49,7 +49,7 @@ pub(crate) use executive::begin_workers;
 pub(crate) use framework::{forget_callback, free_extensions};
 pub(crate) use memory::address_limits;
 pub(crate) use notices::{tell, tell_wanted};
-pub(crate) use runtime::{crash_data, set_build};
+pub(crate) use runtime::{build_name, crash_data, set_release};
 pub(crate) use security::Descriptor;
 pub(crate) use system::{SystemCallNumber, finish as finish_system_call, invoke, zw};
 pub(crate) use tokens::may_open;
@@ -757,6 +757,8 @@ exports! {
     "NtAdjustPrivilegesToken" => system::stub::<{ system::index_of("ZwAdjustPrivilegesToken") }>,
     "NtAllocateLocallyUniqueId" => system::stub::<{ system::index_of("ZwAllocateLocallyUniqueId") }>,
     "NtAllocateVirtualMemory" => system::stub::<{ system::index_of("ZwAllocateVirtualMemory") }>,
+    "NtBuildGUID" => &raw const runtime::BUILD_GUID,
+    "NtBuildLab" => &raw const runtime::BUILD_LAB,
     "NtBuildNumber" => &raw const runtime::BUILD_NUMBER,
     "NtClose" => system::stub::<{ system::index_of("ZwClose") }>,
     "NtCommitTransaction" => system::stub::<{ system::index_of("ZwCommitTransaction") }>,

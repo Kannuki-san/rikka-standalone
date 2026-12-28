@@ -20,6 +20,7 @@ mod port;
 mod power;
 mod process;
 mod registry;
+mod ring;
 mod room;
 mod section;
 mod session;

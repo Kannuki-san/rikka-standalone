@@ -36,6 +36,7 @@ mod nls;
 mod objects;
 mod parameters;
 mod parts;
+mod pci;
 mod ports;
 mod power;
 mod preferences;

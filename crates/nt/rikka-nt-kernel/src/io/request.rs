@@ -7,7 +7,7 @@ use rikka_nt_shared::{Mutex, OnceLock};
 use rustix::thread::futex;
 
 use crate::cpu::{User, blocked};
-use crate::objects::{Event, IoCompletion, Object, Packet, Waitable};
+use crate::objects::{Event, IoCompletion, IoRing, Object, Packet, Waitable};
 use crate::process::Process;
 use crate::thread::{Apc, Thread};
 
@@ -59,6 +59,7 @@ impl Target {
 enum Report {
     Wide(User<IoStatusBlock>),
     Narrow(User<[u32; 2]>),
+    InRing,
 }
 
 impl Report {
@@ -80,6 +81,7 @@ impl Report {
         match self {
             Self::Wide(block) => block.address(),
             Self::Narrow(block) => block.address(),
+            Self::InRing => 0,
         }
     }
 
@@ -95,6 +97,7 @@ impl Report {
                 bytes[4..8].copy_from_slice(&(information as u32).to_le_bytes());
                 8
             }
+            Self::InRing => return,
         };
         let _ = process.write_memory(self.address(), &bytes[..len]);
     }
@@ -118,6 +121,12 @@ impl Progress {
     }
 }
 
+#[derive(Clone, Debug)]
+pub(crate) struct RingEntry {
+    pub(crate) ring: Arc<IoRing>,
+    pub(crate) id: u64,
+}
+
 #[derive(Debug)]
 pub(crate) struct Request {
     process: Arc<Process>,
@@ -126,6 +135,7 @@ pub(crate) struct Request {
     report: Report,
     event: Option<Arc<Object>>,
     port: Option<Port>,
+    ring: Option<RingEntry>,
     state: AtomicU32,
     status: AtomicU32,
     is_deferred: AtomicBool,
@@ -244,19 +254,55 @@ impl Request {
         };
         let port = completion.port.get().cloned();
         Ok(Arc::new(Self {
-            thread: process.threads.current().ok(),
-            report: Report::of(&target, &process, waits),
-            process,
-            target,
             event,
             port: port.filter(|_| target.routine == 0),
+            ..Self::unheard(
+                target,
+                completion,
+                Report::of(&target, &process, waits),
+                process,
+            )
+        }))
+    }
+
+    pub(crate) fn for_ring(
+        target: Target,
+        completion: &Arc<Completion>,
+        entry: RingEntry,
+    ) -> Arc<Self> {
+        let process = Process::current_shared();
+        Arc::new(Self {
+            ring: Some(entry),
+            ..Self::unheard(target, completion, Report::InRing, process)
+        })
+    }
+
+    fn unheard(
+        target: Target,
+        completion: &Arc<Completion>,
+        report: Report,
+        process: Arc<Process>,
+    ) -> Self {
+        Self {
+            thread: process.threads.current().ok(),
+            process,
+            target,
+            report,
+            event: None,
+            port: None,
+            ring: None,
             state: AtomicU32::new(PENDING),
             status: AtomicU32::new(0),
             is_deferred: AtomicBool::new(false),
             completion: completion.clone(),
             kept: Mutex::default(),
             recall: Mutex::default(),
-        }))
+        }
+    }
+
+    pub(crate) fn is_of_ring(&self, ring: &Arc<IoRing>, id: u64) -> bool {
+        let entry = self.ring.as_ref();
+        entry.is_some_and(|entry| entry.id == id && Arc::ptr_eq(&entry.ring, ring))
     }
 
     pub(crate) fn is_of_thread(&self, id: u32) -> bool {
@@ -353,6 +399,9 @@ impl Request {
             has_port = self.port.is_some(),
             "operation finished"
         );
+        if let Some(RingEntry { ring, id }) = &self.ring {
+            return ring.complete(*id, status, information as u64);
+        }
         if let Some(event) = &self.event {
             let _ = event.expect::<Event>().and_then(Event::set);
         }
@@ -429,6 +478,19 @@ impl Request {
             }
             let flags = futex::Flags::empty();
             let _ = blocked(|| futex::wait(&self.state, flags, state, None));
+        }
+    }
+
+    pub(crate) fn proceed(&self, progress: Result<Progress, NtStatus>, waits: bool) {
+        match progress {
+            Ok(Progress::Pending) if waits => {
+                self.wait();
+            }
+            Ok(Progress::Pending) => {}
+            done => {
+                self.claim();
+                self.conclude(done);
+            }
         }
     }
 

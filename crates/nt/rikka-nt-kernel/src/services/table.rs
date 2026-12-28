@@ -8,8 +8,8 @@ use rikka_nt_shared::RwLock;
 use super::arguments::Service;
 use super::{
     access, atom, completion, debug, directory, file, job, license, lpc, memory, nls, notification,
-    object, partition, port, power, process, registry, section, session, sync, system, thread,
-    timer, token, trace,
+    object, partition, port, power, process, registry, ring, section, session, sync, system,
+    thread, timer, token, trace,
 };
 use crate::cpu::{Entry, Frame, RawEntry, SERVICE_COUNT, register};
 
@@ -128,6 +128,7 @@ table! {
     NtCreateFile => file::create_file,
     NtCreateIRTimer => timer::create_resilient,
     NtCreateIoCompletion => completion::create_port,
+    NtCreateIoRing => ring::create,
     NtCreateJobObject => job::create_job,
     NtCreateJobSet => job::create_set,
     NtCreateKey => registry::create_key,
@@ -288,6 +289,7 @@ table! {
     NtQueryInformationToken => token::query,
     NtQueryInstallUILanguage => nls::default_language,
     NtQueryIoCompletion => completion::query_port,
+    NtQueryIoRingCapabilities => ring::capabilities,
     NtQueryKey => registry::query_key,
     NtQueryLicenseValue => license::query,
     NtQueryMultipleValueKey => registry::query_several_values,
@@ -344,6 +346,7 @@ table! {
     NtSetIRTimer => timer::set_resilient,
     NtSetInformationDebugObject => debug::set,
     NtSetInformationFile => file::set_information,
+    NtSetInformationIoRing => ring::set,
     NtSetInformationJobObject => job::set,
     NtSetInformationKey => registry::set_key,
     NtSetInformationObject => object::set,
@@ -370,6 +373,7 @@ table! {
     NtShutdownSystem => power::refuse_power_change,
     NtShutdownWorkerFactory => completion::shut_down_factory,
     NtSignalAndWaitForSingleObject => sync::signal_and_wait,
+    NtSubmitIoRing => ring::submit,
     NtSubscribeWnfStateChange => notification::subscribe,
     NtSuspendProcess => process::suspend,
     NtSuspendThread => thread::suspend,

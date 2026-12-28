@@ -168,7 +168,7 @@ impl Card {
             class: DISPLAY,
             name: self.name.clone(),
             maker: self.maker().to_owned(),
-            service: "rikkakmd",
+            service: self.service(),
             hardware_ids: ids.to_vec(),
         }
         .device(vec![
@@ -265,13 +265,13 @@ impl Card {
 
 fn monitor(card: &str) -> Device {
     Description {
-        id: "DISPLAY\\RKA0001\\5&2C03A83E&0&UID256".to_owned(),
+        id: "DISPLAY\\Default_Monitor\\5&2C03A83E&0&UID256".to_owned(),
         parent: card.to_owned(),
         class: MONITOR,
         name: "Generic PnP Monitor".to_owned(),
         maker: "(Standard monitor types)".to_owned(),
         service: "monitor",
-        hardware_ids: vec!["MONITOR\\RKA0001".to_owned()],
+        hardware_ids: vec!["MONITOR\\Default_Monitor".to_owned()],
     }
     .device(vec![Interface::plain(interface::MONITOR)])
 }

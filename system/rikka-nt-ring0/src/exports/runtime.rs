@@ -1,10 +1,10 @@
 use core::cell::UnsafeCell;
 use core::ptr;
 use core::slice;
-use core::sync::atomic::{AtomicU16, AtomicU32, AtomicU64, Ordering};
+use core::sync::atomic::{AtomicU8, AtomicU16, AtomicU32, AtomicU64, Ordering};
 
 use rikka_nt_executive::Tag;
-use rikka_nt_ring0_abi::{SHARED_PAGE, Service};
+use rikka_nt_ring0_abi::{Release, SHARED_PAGE, Service};
 
 use crate::driver::UnicodeString;
 use crate::exports::zw;
@@ -30,11 +30,29 @@ pub(crate) fn crash_data() -> *const u8 {
 }
 
 static BUILD: AtomicU16 = AtomicU16::new(0);
+pub(super) static BUILD_LAB: [AtomicU8; Release::LAB_LEN] =
+    [const { AtomicU8::new(0) }; Release::LAB_LEN];
+static EXTENDED_BUILD_LAB: [AtomicU8; Release::EXTENDED_LAB_LEN] =
+    [const { AtomicU8::new(0) }; Release::EXTENDED_LAB_LEN];
+pub(super) static BUILD_GUID: [u8; 37] = *b"ffffffff-ffff-ffff-ffff-ffffffffffff\0";
 
-pub(crate) fn set_build(build: u16) {
+pub(crate) fn set_release(release: &Release) {
     const IS_RELEASE: u32 = 0xf000_0000;
-    BUILD.store(build, Ordering::Relaxed);
-    BUILD_NUMBER.store(IS_RELEASE | u32::from(build), Ordering::Relaxed);
+    BUILD.store(release.build as u16, Ordering::Relaxed);
+    BUILD_NUMBER.store(IS_RELEASE | release.build, Ordering::Relaxed);
+    let texts = [
+        (&BUILD_LAB[..], &release.lab[..]),
+        (&EXTENDED_BUILD_LAB[..], &release.extended_lab[..]),
+    ];
+    for (to, text) in texts {
+        for (to, &letter) in to.iter().zip(text) {
+            to.store(letter, Ordering::Relaxed);
+        }
+    }
+}
+
+pub(crate) fn build_name() -> *const u8 {
+    EXTENDED_BUILD_LAB.as_ptr().cast()
 }
 
 pub(super) fn build() -> u32 {
