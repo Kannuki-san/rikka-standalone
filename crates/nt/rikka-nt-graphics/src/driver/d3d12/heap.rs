@@ -401,7 +401,7 @@ impl Texture {
         let format = if feedback.is_some() {
             Feedback::format()
         } else if is_depth || Format::is_depth_only(asked.format) {
-            Format::depth(asked.format)
+            device.gpu.depth_format(asked.format)
         } else {
             Format::color(asked.format)
         };

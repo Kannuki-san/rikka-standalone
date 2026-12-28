@@ -431,7 +431,7 @@ pub(super) fn query(
     }
     let status = thread.exit_status();
     let settings = thread.settings();
-    let all = Topology::current().processors;
+    let all = Topology::current().processors();
     let priority = (thread.process_priority() + settings.priority).max(0) as u32;
     let fields = match class {
         BASIC => Fields::default()
@@ -677,7 +677,7 @@ pub(super) fn alert_and_resume(handle: Handle, previous: User<u32>) -> Reply {
 }
 
 pub(super) fn processor_number() -> u32 {
-    unsafe { libc::sched_getcpu() }.max(0) as u32
+    Topology::current().processor_in_use()
 }
 
 pub(super) fn processor_number_extended(to: User<[u8; 4]>) -> Reply {

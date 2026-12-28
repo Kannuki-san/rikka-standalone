@@ -42,6 +42,7 @@ mod power;
 mod preferences;
 mod pressure;
 mod process;
+mod processor;
 mod profile;
 mod registry;
 mod saved_theme;

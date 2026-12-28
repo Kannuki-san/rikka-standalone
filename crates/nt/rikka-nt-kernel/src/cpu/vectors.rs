@@ -1,9 +1,10 @@
-use std::arch::x86_64::{__cpuid_count, _xgetbv};
+use std::arch::x86_64::__cpuid_count;
 use std::sync::OnceLock;
 
 use rikka_nt_abi::{Context, NtStatus, context_flags};
 
 use super::User;
+use crate::processor::kept_registers;
 
 const LEGACY_LEN: usize = 512;
 const HEADER_LEN: usize = 64;
@@ -36,11 +37,7 @@ impl Layout {
 
     fn ask() -> Self {
         const LEAF: u32 = 0xd;
-        let features = if is_x86_feature_detected!("avx") {
-            unsafe { enabled_features() }
-        } else {
-            X87_AND_SSE
-        };
+        let features = kept_registers();
         let parts: Vec<Part> = (2..u64::BITS)
             .filter(|number| features & PARTS & 1 << number != 0)
             .map(|number| {
@@ -61,11 +58,6 @@ impl Layout {
     }
 }
 
-#[target_feature(enable = "xsave")]
-unsafe fn enabled_features() -> u64 {
-    unsafe { _xgetbv(0) }
-}
-
 pub(crate) fn describe(mut put: impl FnMut(usize, u32)) {
     const FEATURES_AT: usize = 0x00;
     const VOLATILE_FEATURES_AT: usize = 0x08;
@@ -84,6 +76,9 @@ pub(crate) fn describe(mut put: impl FnMut(usize, u32)) {
         len: 256,
     };
     let layout = Layout::get();
+    if layout.features == 0 {
+        return;
+    }
     put(FEATURES_AT, layout.features as u32);
     put(VOLATILE_FEATURES_AT, layout.features as u32);
     put(LEN_AT, layout.len as u32);

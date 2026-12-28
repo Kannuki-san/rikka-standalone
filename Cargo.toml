@@ -411,6 +411,7 @@ rikka-nt-etl = { path = "crates/nt/rikka-nt-etl" }
 rikka-nt-graphics = { path = "crates/nt/rikka-nt-graphics" }
 rikka-nt-hive = { path = "crates/nt/rikka-nt-hive" }
 rikka-nt-names = { path = "crates/nt/rikka-nt-names" }
+rikka-nt-processor = { path = "crates/nt/rikka-nt-processor" }
 rikka-nt-executive = { path = "crates/nt/rikka-nt-executive" }
 rikka-nt-home = { path = "crates/nt/rikka-nt-home" }
 rikka-nt-image = { path = "crates/nt/rikka-nt-image" }

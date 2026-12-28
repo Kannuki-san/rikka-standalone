@@ -162,7 +162,7 @@ fn alignment_of_answer(class: u32) -> u64 {
 fn processors_of(process: &Process) -> u64 {
     let chosen = process.settings.remembered(AFFINITY);
     let chosen = chosen.and_then(|mask| Some(u64::from_le_bytes(mask.try_into().ok()?)));
-    chosen.unwrap_or(Topology::current().processors)
+    chosen.unwrap_or(Topology::current().processors())
 }
 
 fn exact_lens(class: u32) -> Option<&'static [u32]> {
@@ -572,7 +572,7 @@ pub(super) fn set(process: Handle, class: u32, from: User<u8>, len: u32) -> Repl
             DONE
         }
         AFFINITY => {
-            let processors = from.cast::<u64>().read()? & Topology::current().processors;
+            let processors = from.cast::<u64>().read()? & Topology::current().processors();
             if processors == 0 {
                 return Err(NtStatus::INVALID_PARAMETER);
             }

@@ -4,6 +4,7 @@
 
 mod context;
 pub mod csr;
+mod flags;
 mod guid;
 pub mod layout;
 pub mod memory;
@@ -11,6 +12,7 @@ mod object;
 mod status;
 
 pub use context::{Context, ExceptionRecord, FloatingState, context_flags};
+pub use flags::flags_of;
 pub use guid::Guid;
 pub use object::{ClientId, Handle, IoStatusBlock, ObjectAttributes, UnicodeString};
 pub use status::NtStatus;

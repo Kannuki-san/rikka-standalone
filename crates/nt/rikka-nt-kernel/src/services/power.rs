@@ -73,8 +73,9 @@ fn battery() -> Fields {
 }
 
 fn processors() -> Fields {
-    (0..Topology::current().processor_count()).fold(Fields::default(), |fields, processor| {
-        let speed = Speed::of(processor);
+    let numbered = (0..).zip(Topology::current().hosts());
+    numbered.fold(Fields::default(), |fields, (processor, host)| {
+        let speed = Speed::of(*host);
         fields
             .half(processor)
             .half(speed.highest)

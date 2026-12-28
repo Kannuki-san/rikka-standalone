@@ -1,5 +1,6 @@
 use rikka_nt_abi::NtStatus;
 
+use crate::counter::cycles_a_second;
 use crate::cpu::User;
 use crate::services::Fields;
 use crate::services::arguments::Reply;
@@ -20,18 +21,17 @@ const TICKS_PER_BEAT: u64 = 100_000;
 
 fn beats() -> Vec<Vec<u64>> {
     let text = std::fs::read_to_string("/proc/stat").unwrap_or_default();
-    text.lines()
-        .filter(|line| {
-            line.strip_prefix("cpu")
-                .is_some_and(|rest| rest.starts_with(|digit: char| digit.is_ascii_digit()))
-        })
-        .map(|line| {
-            line.split_whitespace()
-                .skip(1)
-                .filter_map(|word| word.parse().ok())
-                .collect()
-        })
-        .collect()
+    let topology = Topology::current();
+    let mut beats = vec![Vec::new(); topology.processor_count() as usize];
+    for line in text.lines() {
+        let mut words = line.split_whitespace();
+        let host = words.next().and_then(|name| name.strip_prefix("cpu"));
+        let host = host.and_then(|host| host.parse().ok());
+        if let Some(number) = host.and_then(|host| topology.number(host)) {
+            beats[number as usize] = words.filter_map(|word| word.parse().ok()).collect();
+        }
+    }
+    beats
 }
 
 pub(super) fn performance() -> Fields {
@@ -50,14 +50,8 @@ pub(super) fn performance() -> Fields {
 }
 
 pub(super) fn cycles_per_tick() -> u64 {
-    const KILOHERTZ_PER_TICK: u64 = 10_000;
-    std::fs::read_to_string("/sys/devices/system/cpu/cpu0/cpufreq/base_frequency")
-        .or_else(|_| {
-            std::fs::read_to_string("/sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq")
-        })
-        .ok()
-        .and_then(|text| text.trim().parse::<u64>().ok())
-        .map_or(300, |kilohertz| kilohertz / KILOHERTZ_PER_TICK)
+    const TICKS_PER_SECOND: u64 = 10_000_000;
+    cycles_a_second() / TICKS_PER_SECOND
 }
 
 pub(super) fn idle_cycles() -> Fields {
@@ -95,7 +89,7 @@ pub(super) fn relations() -> Fields {
         fields = fields.word(core).half(CORE).word(shares.into()).word(0);
     }
     fields = fields
-        .word(topology.processors)
+        .word(topology.processors())
         .half(NUMA_NODE)
         .word(0)
         .word(0);
@@ -123,30 +117,28 @@ pub(super) fn sets() -> Fields {
     const LAST_CACHE_LEVEL: u8 = 3;
     let topology = Topology::current();
     let first_of = |mask: u64| mask.trailing_zeros() as u8;
-    (0..64u32)
-        .filter(|index| topology.processors & 1 << index != 0)
-        .fold(Fields::default(), |fields, index| {
-            let holds = |mask: &&u64| **mask & 1 << index != 0;
-            let core = topology.cores.iter().find(holds).copied();
-            let cache = topology
-                .caches
-                .iter()
-                .find(|cache| cache.level == LAST_CACHE_LEVEL && cache.processors & 1 << index != 0)
-                .map_or(topology.processors, |cache| cache.processors);
-            fields
-                .half(LEN)
-                .half(0)
-                .half(FIRST_ID + index)
-                .short(0)
-                .byte(index as u8)
-                .byte(first_of(core.unwrap_or(1 << index)))
-                .byte(first_of(cache))
-                .byte(0)
-                .byte(topology.efficiency(1 << index))
-                .byte(0)
-                .half(0)
-                .word(0)
-        })
+    (0..topology.processor_count()).fold(Fields::default(), |fields, index| {
+        let holds = |mask: &&u64| **mask & 1 << index != 0;
+        let core = topology.cores.iter().find(holds).copied();
+        let cache = topology
+            .caches
+            .iter()
+            .find(|cache| cache.level == LAST_CACHE_LEVEL && cache.processors & 1 << index != 0)
+            .map_or(topology.processors(), |cache| cache.processors);
+        fields
+            .half(LEN)
+            .half(0)
+            .half(FIRST_ID + index)
+            .short(0)
+            .byte(index as u8)
+            .byte(first_of(core.unwrap_or(1 << index)))
+            .byte(first_of(cache))
+            .byte(0)
+            .byte(topology.efficiency(1 << index))
+            .byte(0)
+            .half(0)
+            .word(0)
+    })
 }
 
 fn zeros(mut fields: Fields, count: usize) -> Fields {
@@ -196,7 +188,7 @@ fn group(fields: Fields, topology: &Topology) -> Fields {
     let count = topology.processor_count() as u8;
     let fields = fields.half(GROUP).half(80).short(1).short(1);
     let fields = zeros(fields, 20).byte(count).byte(count);
-    zeros(fields, 38).word(topology.processors)
+    zeros(fields, 38).word(topology.processors())
 }
 
 pub(super) fn query(
@@ -220,7 +212,7 @@ pub(super) fn query(
     }
     for relation in [NUMA_NODE, NUMA_NODE_EXTENDED] {
         if wanted == relation || relation == NUMA_NODE && wanted == EVERY_RELATION {
-            fields = node(fields, NUMA_NODE, topology.processors);
+            fields = node(fields, NUMA_NODE, topology.processors());
         }
     }
     if is_wanted(CACHE) {

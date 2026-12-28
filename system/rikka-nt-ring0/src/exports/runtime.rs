@@ -6,13 +6,14 @@ use core::sync::atomic::{AtomicU8, AtomicU16, AtomicU32, AtomicU64, Ordering};
 use rikka_nt_executive::Tag;
 use rikka_nt_ring0_abi::{Release, SHARED_PAGE, Service};
 
+use crate::cpu::control;
 use crate::driver::UnicodeString;
 use crate::exports::zw;
 use crate::status::{
     BUFFER_TOO_SMALL, INFO_LENGTH_MISMATCH, INSUFFICIENT_RESOURCES, INVALID_DEVICE_REQUEST,
     INVALID_HANDLE, INVALID_PARAMETER, NOT_FOUND, NOT_SUPPORTED, SUCCESS,
 };
-use crate::{exports, image, log, machine, memory, nls, time};
+use crate::{cpu, exports, image, log, machine, memory, nls, time};
 
 const TAG: Tag = Tag(u32::from_le_bytes(*b"Runt"));
 
@@ -383,7 +384,16 @@ pub(super) extern "win64" fn suites() -> u32 {
 pub(super) unsafe extern "win64" fn has_feature(feature: u32) -> u8 {
     const FEATURES_AT: u64 = 0x274;
     const FEATURES: u32 = 64;
-    if feature >= FEATURES {
+    const XSAVE: u32 = 17;
+    const SEGMENT_BASES: u32 = 22;
+    const AVX: u32 = 39;
+    const AVX512: u32 = 41;
+    let is_usable = match feature {
+        XSAVE | AVX..=AVX512 => cpu::has_turned_on(control::KEEPS_EXTENDED_REGISTERS),
+        SEGMENT_BASES => cpu::has_turned_on(control::OPENS_SEGMENT_BASES),
+        feature => feature < FEATURES,
+    };
+    if !is_usable {
         return 0;
     }
     let place = SHARED_PAGE + FEATURES_AT + u64::from(feature);

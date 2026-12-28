@@ -1,4 +1,7 @@
+use std::sync::LazyLock;
+
 use ash::vk::{self, Format as F, FormatFeatureFlags as Feature};
+use rikka_nt_abi::flags_of;
 
 use crate::gpu::{Format, Gpu, Layout};
 
@@ -167,7 +170,7 @@ static BLANK: LegacyFormat = color(
     Family::Color,
 );
 
-pub(super) static FORMATS: [LegacyFormat; 49] = [
+const FORMATS: [LegacyFormat; 49] = [
     color(21, F::B8G8R8A8_UNORM, BGRA_SRGB, 4, RGBA, Family::Argb),
     color(22, F::B8G8R8A8_UNORM, BGRA_SRGB, 4, RGB1, Family::Argb),
     color(23, F::R5G6B5_UNORM_PACK16, None, 2, RGB1, Family::Argb),
@@ -252,8 +255,19 @@ pub(super) static FORMATS: [LegacyFormat; 49] = [
 ];
 
 impl LegacyFormat {
+    pub(super) fn all() -> &'static [Self] {
+        static FITTING: LazyLock<[LegacyFormat; FORMATS.len()]> = LazyLock::new(|| {
+            let gpu = Gpu::current();
+            FORMATS.map(|format| LegacyFormat {
+                plain: gpu.map_or(format.plain, |gpu| gpu.fit(format.plain)),
+                ..format
+            })
+        });
+        &*FITTING
+    }
+
     pub(super) fn find(number: u32) -> Option<&'static Self> {
-        FORMATS
+        Self::all()
             .iter()
             .chain([&BLANK])
             .find(|format| format.number == number)
@@ -329,7 +343,7 @@ impl LegacyFormat {
         let is_shown = matches!(self.number, number::X8R8G8B8 | number::R5G6B5);
         let is_target = own.contains(Feature::COLOR_ATTACHMENT) && self.family != Family::Bump;
         const TARGETS: u32 = o::TARGET | o::SAME_FORMAT_TARGET | o::SAME_FORMAT_BUT_ALPHA;
-        [
+        flags_of([
             (
                 own.contains(Feature::SAMPLED_IMAGE),
                 o::TEXTURE | o::CUBE | o::VOLUME | o::PLAIN | o::VERTEX_TEXTURE,
@@ -353,10 +367,7 @@ impl LegacyFormat {
             (self.family == Family::Bump, o::BUMP),
             (self.family == Family::Argb, o::CONVERTS | o::HAS_ARGB),
             (is_shown, o::DISPLAY | o::ACCELERATED),
-        ]
-        .into_iter()
-        .filter(|(has, _)| *has)
-        .fold(0, |all, (_, bits)| all | bits)
+        ])
     }
 
     pub(super) fn sample_kinds(&self, gpu: &Gpu) -> u32 {

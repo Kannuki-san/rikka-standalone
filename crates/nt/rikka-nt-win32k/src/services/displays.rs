@@ -3,7 +3,7 @@ use rikka_nt_graphics::{AdapterDescription, ColorSpace, Light};
 use rikka_nt_kernel::subsystem::{Card, DONE, Reply, User, device_interfaces, set_last_error};
 
 use super::session;
-use crate::metrics::Screen;
+use crate::metrics::{MILLIHERTZ, Screen};
 use crate::session::Session;
 
 const SOURCE_NAME: &str = "\\\\.\\DISPLAY1";
@@ -13,7 +13,6 @@ const ADAPTERS: Guid = Guid::new("5b45201d-f2f2-4f3b-85bb-30ff1f953599");
 const CLASS_OF_ADAPTERS: &str = "4d36e968-e325-11ce-bfc1-08002be10318";
 const CLASS_OF_MONITORS: &str = "4d36e96e-e325-11ce-bfc1-08002be10318";
 const DISPLAY_PORT: u32 = 10;
-const MILLIHERTZ: u32 = 1000;
 
 struct Record(Vec<u8>);
 
@@ -141,7 +140,7 @@ pub(super) fn modes(screen: Screen) -> Vec<Screen> {
     };
     let own = (screen.width, screen.height);
     let sizes = SIZES.into_iter().filter(is_smaller).chain([own]);
-    let rates = if screen.refresh.div_ceil(MILLIHERTZ) > USUAL_REFRESH / MILLIHERTZ {
+    let rates = if screen.hertz() > USUAL_REFRESH / MILLIHERTZ {
         vec![USUAL_REFRESH, screen.refresh]
     } else {
         vec![screen.refresh]
@@ -204,7 +203,7 @@ pub(super) fn display_modes(request: User<ModeList>) -> Reply {
                     mode.width as u32,
                     mode.height as u32,
                     format,
-                    mode.refresh.div_ceil(MILLIHERTZ),
+                    mode.hertz(),
                     mode.refresh,
                     MILLIHERTZ,
                     PROGRESSIVE,
@@ -254,7 +253,7 @@ pub(super) fn display_settings(_device: u64, mode: u32, to: User<u8>, _flags: u3
         .word(168, 32)
         .word(172, chosen.width as u32)
         .word(176, chosen.height as u32)
-        .word(184, chosen.refresh.div_ceil(MILLIHERTZ));
+        .word(184, chosen.hertz());
     record.write(to, LEN)
 }
 

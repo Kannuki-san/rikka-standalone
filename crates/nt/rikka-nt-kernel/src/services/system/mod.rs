@@ -21,6 +21,7 @@ use crate::devices::fill_random;
 use crate::devices::network::physical_address;
 use crate::drivers::{self, Module};
 use crate::hardware::Processor;
+use crate::processor::{abilities, weaknesses};
 use crate::security::unique_id;
 use crate::session::Session;
 use crate::shared_data::{COUNTER_PAGE, interrupt_time, system_time};
@@ -130,7 +131,6 @@ fn processor_count() -> usize {
 
 fn basic() -> Fields {
     let pages = memory::Usage::now().total as u32;
-    let processors = processor_count();
     Fields::default()
         .half(0)
         .half(TIMER_RESOLUTION)
@@ -141,21 +141,18 @@ fn basic() -> Fields {
         .half(ALLOCATION_GRANULARITY as u32)
         .word(LOWEST_USER_ADDRESS as u64)
         .word(HIGHEST_USER_ADDRESS as u64)
-        .word(u64::MAX >> (64 - processors.min(64)))
-        .word(processors as u64)
+        .word(Topology::current().processors())
+        .word(processor_count() as u64)
 }
 
 fn processor() -> Fields {
-    const COMMON: u32 = 0x0001_3dfe;
-    const NO_EXECUTE: u32 = 0x2000_0000;
-    const NARROW_NO_EXECUTE: u32 = 0x8000_0000;
     let processor = Processor::current();
     Fields::default()
         .short(PROCESSOR_AMD64)
         .short(processor.family as u16)
         .short(processor.revision() as u16)
         .short(processor_count() as u16)
-        .half(COMMON | NO_EXECUTE | NARROW_NO_EXECUTE)
+        .half(abilities().kernel() as u32)
 }
 
 fn time_of_day() -> Fields {
@@ -212,8 +209,8 @@ fn code_integrity() -> Fields {
 }
 
 fn speculation_control() -> Fields {
-    const HARDWARE_PROTECTED: u32 = 1 << 24 | 1 << 17 | 1 << 18;
-    Fields::default().half(HARDWARE_PROTECTED).half(0)
+    let [first, second] = weaknesses().control;
+    Fields::default().half(first).half(second)
 }
 
 fn architectures() -> Fields {
@@ -231,8 +228,10 @@ fn architectures() -> Fields {
 }
 
 fn boot_environment() -> Fields {
+    const BIOS: u32 = 1;
     const UEFI: u32 = 2;
-    Fields::default().bytes(&[0; 16]).half(UEFI).word(0)
+    let kind = if firmware::is_uefi() { UEFI } else { BIOS };
+    Fields::default().bytes(&[0; 16]).half(kind).word(0)
 }
 
 fn reply_bytes(bytes: &[u8], to: User<u8>, len: u32, returned: User<u32>) -> Reply {
@@ -392,7 +391,7 @@ pub(super) fn query(class: u32, to: User<u8>, len: u32, returned: User<u32>) -> 
         class::NUMA_PROCESSOR_MAP => {
             let map = Fields::default()
                 .word(0)
-                .word(u64::MAX >> (64 - processor_count().min(64)));
+                .word(Topology::current().processors());
             (0..NUMA_NODE_LIMIT * 2 - 1).fold(map, |map, _| map.word(0))
         }
         class::NUMA_MEMORY => {
@@ -416,7 +415,7 @@ pub(super) fn query(class: u32, to: User<u8>, len: u32, returned: User<u32>) -> 
         class::COUNTER_BIAS => Fields::default().half(1).half(1).word(0),
         class::SECURE_BOOT => firmware::secure_boot(),
         class::PROCESSOR_FEATURES => {
-            let features = Fields::default().word(0);
+            let features = Fields::default().word(abilities().kernel());
             (0..3).fold(features, |fields, _| fields.word(0))
         }
         class::MANUFACTURING => Fields::default().half(0).short(0).short(0).half(0).word(0),
@@ -442,7 +441,8 @@ pub(super) fn query(class: u32, to: User<u8>, len: u32, returned: User<u32>) -> 
             .word(0)
             .word(0)
             .word(0),
-        class::ADDRESS_SHADOW | class::SHADOW_STACKS => Fields::default().half(0),
+        class::ADDRESS_SHADOW => Fields::default().half(weaknesses().address_shadow),
+        class::SHADOW_STACKS => Fields::default().half(0),
         class::SPECULATION_CONTROL => {
             let mut bytes = speculation_control().into_bytes();
             bytes.truncate((len as usize).max(4));

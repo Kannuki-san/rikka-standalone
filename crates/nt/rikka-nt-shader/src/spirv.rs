@@ -1,5 +1,7 @@
 use std::collections::HashMap;
 
+use crate::types::Processor;
+
 pub(crate) type Id = u32;
 
 pub(crate) mod op {
@@ -450,7 +452,7 @@ pub(crate) mod capability {
     pub(crate) const RAY_TRACING: u32 = 4479;
     pub(crate) const SPECIAL_NUMBERS: u32 = 4466;
 
-    pub(super) fn extension_of(capability: u32) -> Option<&'static str> {
+    pub(super) fn extension_of(capability: u32, of_khronos: bool) -> Option<&'static str> {
         Some(match capability {
             GROUP_PARTITIONED => "SPV_NV_shader_subgroup_partitioned",
             FULLY_COVERED => "SPV_EXT_fragment_fully_covered",
@@ -458,6 +460,9 @@ pub(crate) mod capability {
             STENCIL_OUTPUT => "SPV_EXT_shader_stencil_export",
             BARYCENTRICS => "SPV_KHR_fragment_shader_barycentric",
             PIXEL_INTERLOCK => "SPV_EXT_fragment_shader_interlock",
+            DERIVATIVES_IN_QUADS | DERIVATIVES_IN_LINES if of_khronos => {
+                "SPV_KHR_compute_shader_derivatives"
+            }
             DERIVATIVES_IN_QUADS | DERIVATIVES_IN_LINES => "SPV_NV_compute_shader_derivatives",
             BYTE_POINTERS => "SPV_NV_raw_access_chains",
             SHADING_RATE => "SPV_KHR_fragment_shading_rate",
@@ -472,6 +477,7 @@ pub(crate) mod capability {
 #[derive(Debug, Default)]
 pub(crate) struct Builder {
     next: Id,
+    derives_as_khronos: bool,
     capabilities: Vec<u32>,
     imports: Vec<u32>,
     modes: Vec<u32>,
@@ -503,9 +509,10 @@ fn text(text: &str) -> Vec<u32> {
 }
 
 impl Builder {
-    pub(crate) fn new() -> Self {
+    pub(crate) fn new(processor: Processor) -> Self {
         let mut builder = Self {
             next: 1,
+            derives_as_khronos: processor.derives_as_khronos,
             ..Self::default()
         };
         builder.math = builder.id();
@@ -648,7 +655,7 @@ impl Builder {
         let mut words = vec![MAGIC, VERSION, 0, self.next, 0];
         words.extend(&self.capabilities);
         for capability in self.capabilities.as_chunks::<2>().0 {
-            if let Some(name) = capability::extension_of(capability[1]) {
+            if let Some(name) = capability::extension_of(capability[1], self.derives_as_khronos) {
                 instruction(&mut words, op::EXTENSION, &text(name));
             }
         }

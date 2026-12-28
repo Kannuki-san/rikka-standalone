@@ -3,6 +3,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
+use rikka_nt_shared::Private;
+
 use crate::pci::{model_of, vendor};
 use crate::preferences::preferences;
 
@@ -58,6 +60,29 @@ fn largest_range(folder: &Path) -> Option<u64> {
     ranges.lines().filter_map(len).max()
 }
 
+fn memory_of(slot: &str, folder: &Path, vendor: u16) -> u64 {
+    let of_nvidia = || {
+        let _private = Private::enter();
+        let library = rikka_nvml::load()
+            .inspect_err(|error| tracing::warn!(%error, "failed to ask for memory of the card"))
+            .ok()?;
+        let card = library.device_by_pci_bus_id(slot).ok()?;
+        card.memory_info().ok().map(|memory| memory.total)
+    };
+    let of_intel = || {
+        let nodes = fs::read_dir(folder.join("drm")).ok()?;
+        let mut nodes = nodes.flatten().map(|node| node.path());
+        nodes.find_map(|node| number(&node, "lmem_total_bytes"))
+    };
+    let told = match vendor {
+        vendor::AMD => number(folder, "mem_info_vram_total"),
+        vendor::NVIDIA => of_nvidia(),
+        vendor::INTEL => of_intel(),
+        _ => None,
+    };
+    told.or_else(|| largest_range(folder)).unwrap_or_default()
+}
+
 fn driver_version(vendor: u16) -> [u16; 4] {
     const NVIDIA_BRANCH: u32 = 1;
     match vendor {
@@ -85,7 +110,6 @@ impl Card {
             .rsplit([':', '.'])
             .map_while(|part| u8::from_str_radix(part, 16).ok());
         let (function, device, bus) = (parts.next()?, parts.next()?, parts.next()?);
-        let memory = number(folder, "mem_info_vram_total").or_else(|| largest_range(folder));
         Some(Self {
             name: name_of(slot, vendor).unwrap_or_else(|| "Display Adapter".to_owned()),
             vendor,
@@ -94,7 +118,7 @@ impl Card {
             subsystem: half("subsystem_device").unwrap_or_default(),
             revision: number(folder, "revision").unwrap_or_default() as u8,
             place: [bus, device, function],
-            memory: memory.unwrap_or_default(),
+            memory: memory_of(slot, folder, vendor),
             driver_version: driver_version(vendor),
         })
     }

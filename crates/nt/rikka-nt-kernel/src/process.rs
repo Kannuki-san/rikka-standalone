@@ -31,6 +31,7 @@ use crate::security::{Sid, Token};
 use crate::session::Session;
 use crate::shared_data::system_time;
 use crate::thread::{NewThread, STILL_ACTIVE, Start, Thread, Threads, process_identifier};
+use crate::topology::Topology;
 use crate::{Error, Result, assemblies, compatibility, debugging};
 
 const NTDLL: &str = "ntdll.dll";
@@ -688,14 +689,14 @@ fn write_environment_block(
     let word = |offset: usize, value: u64| User::new(base + offset as u64).write(value);
     let half = |offset: usize, value: u32| User::new(base + offset as u64).write(value);
     let short = |offset: usize, value: u16| User::new(base + offset as u64).write(value);
-    let processors = std::thread::available_parallelism().map_or(1, usize::from);
+    let topology = Topology::current();
 
     User::new(base + peb::BIT_FIELD as u64).write(peb::DYNAMICALLY_RELOCATED)?;
     word(peb::MUTANT, u64::MAX)?;
     word(peb::IMAGE_BASE, image)?;
     word(peb::PROCESS_PARAMETERS, process_parameters)?;
     word(peb::API_SET_MAP, api_sets)?;
-    half(peb::PROCESSOR_COUNT, processors as u32)?;
+    half(peb::PROCESSOR_COUNT, topology.processor_count())?;
     word(
         peb::CRITICAL_SECTION_TIMEOUT,
         CRITICAL_SECTION_TIMEOUT as u64,
@@ -722,7 +723,7 @@ fn write_environment_block(
         peb::SUBSYSTEM_MINOR_VERSION,
         u32::from(headers.subsystem_version.1),
     )?;
-    word(peb::ACTIVE_AFFINITY, u64::MAX >> (64 - processors.min(64)))?;
+    word(peb::ACTIVE_AFFINITY, topology.processors())?;
     word(peb::MINIMUM_STACK_COMMIT, 0)?;
     Ok(base)
 }

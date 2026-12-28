@@ -2,10 +2,10 @@ use ash::vk;
 use rikka_nt_kernel::subsystem::User;
 
 use super::heap::{Resource, Texture};
-use super::list::{EVERYTHING, ListSlot, Recording, layers_of, record};
+use super::list::{ListSlot, Recording, layers_of, record};
 use super::{feedback, view};
 use crate::driver::slot::Slot;
-use crate::gpu::{Error, Format, Numbers, Resolve, Way, Written};
+use crate::gpu::{EVERYTHING, Error, Format, Numbers, Resolve, Way, Written};
 
 const GENERAL: vk::ImageLayout = vk::ImageLayout::GENERAL;
 

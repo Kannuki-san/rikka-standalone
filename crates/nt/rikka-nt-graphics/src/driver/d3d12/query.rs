@@ -5,10 +5,10 @@ use rikka_nt_kernel::subsystem::User;
 
 use super::device::Owner;
 use super::heap::Bytes;
-use super::list::{EVERYTHING, Recording};
+use super::list::Recording;
 use crate::driver::result;
 use crate::driver::slot::Slot;
-use crate::gpu::{Device, Error};
+use crate::gpu::{Device, EVERYTHING, Error};
 use crate::kmt::structures;
 
 structures! {
