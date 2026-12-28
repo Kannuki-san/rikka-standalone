@@ -45,9 +45,12 @@ impl Processes {
 
     pub(crate) fn of_thread(&self, thread: &Binder) -> Option<(i32, &Process)> {
         let found = self.0.iter().map(|(number, process)| (*number, process));
-        found
-            .into_iter()
-            .find(|(_, process)| process.thread.as_ref().is_some_and(|known| known.0 == *thread))
+        found.into_iter().find(|(_, process)| {
+            process
+                .thread
+                .as_ref()
+                .is_some_and(|known| known.0 == *thread)
+        })
     }
 
     pub(crate) fn all(&self) -> impl Iterator<Item = (i32, &Process)> {

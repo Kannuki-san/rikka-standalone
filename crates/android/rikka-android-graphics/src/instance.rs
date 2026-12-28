@@ -84,11 +84,7 @@ fn is_hidden(name: &CStr) -> bool {
 }
 
 /// Answers a question for a list, whose room the caller may not know yet.
-pub(crate) unsafe fn list<T: Copy>(
-    items: &[T],
-    count: *mut u32,
-    out: *mut T,
-) -> vk::Result {
+pub(crate) unsafe fn list<T: Copy>(items: &[T], count: *mut u32, out: *mut T) -> vk::Result {
     unsafe {
         if out.is_null() {
             count.write(items.len() as u32);
@@ -120,7 +116,9 @@ pub(crate) unsafe extern "system" fn extensions(
         let _ = ask(layer, &mut known, all.as_mut_ptr());
         all.truncate(known as usize);
         all.retain(|extension| {
-            extension.extension_name_as_c_str().is_ok_and(|name| !is_hidden(name))
+            extension
+                .extension_name_as_c_str()
+                .is_ok_and(|name| !is_hidden(name))
         });
         list(&all, count, out)
     }
@@ -136,7 +134,12 @@ pub(crate) unsafe extern "system" fn create(
     };
     let make: vk::PFN_vkCreateInstance = unsafe { std::mem::transmute(make) };
     let given = unsafe { &*information };
-    let names = unsafe { names(given.pp_enabled_extension_names, given.enabled_extension_count) };
+    let names = unsafe {
+        names(
+            given.pp_enabled_extension_names,
+            given.enabled_extension_count,
+        )
+    };
     let kept: Vec<_> = names
         .iter()
         .filter(|name| !is_hidden(unsafe { CStr::from_ptr(**name) }))

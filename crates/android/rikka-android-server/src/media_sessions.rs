@@ -9,8 +9,8 @@ use rikka_android_interfaces::android::media::session::{
     ISessionControllerServer, ISessionManager, ISessionServer,
 };
 use rikka_android_types::{
-    AudioAttributes, Bundle, IntentTarget, MediaMetadata, PlaybackInfo, PlaybackState, Rating,
-    Uri, Variant,
+    AudioAttributes, Bundle, IntentTarget, MediaMetadata, PlaybackInfo, PlaybackState, Rating, Uri,
+    Variant,
 };
 use rikka_mpris::{Abilities, Command, Playback, Publisher, Status, Track};
 use rikka_sync::Mutex;
@@ -32,9 +32,14 @@ const CAN_GO_ON: i64 = 1 << 5;
 const CAN_SEEK: i64 = 1 << 8;
 const CAN_TOGGLE: i64 = 1 << 9;
 
-const TITLE: [&str; 2] = ["android.media.metadata.DISPLAY_TITLE", "android.media.metadata.TITLE"];
-const ARTIST: [&str; 2] =
-    ["android.media.metadata.ARTIST", "android.media.metadata.DISPLAY_SUBTITLE"];
+const TITLE: [&str; 2] = [
+    "android.media.metadata.DISPLAY_TITLE",
+    "android.media.metadata.TITLE",
+];
+const ARTIST: [&str; 2] = [
+    "android.media.metadata.ARTIST",
+    "android.media.metadata.DISPLAY_SUBTITLE",
+];
 const ALBUM: &str = "android.media.metadata.ALBUM";
 const LENGTH: &str = "android.media.metadata.DURATION";
 const PICTURES: [&str; 3] = [
@@ -113,7 +118,10 @@ impl Shown {
         let can = |action: i64| state.actions & action != 0;
         Some(Playback {
             status,
-            track: self.metadata.as_ref().and_then(|metadata| track(metadata, package)),
+            track: self
+                .metadata
+                .as_ref()
+                .and_then(|metadata| track(metadata, package)),
             position: position(state),
             rate: f64::from(state.speed).max(0.1),
             abilities: Abilities {
@@ -132,13 +140,16 @@ impl Shown {
 impl Session {
     /// Lets all who steer the session know of a change.
     fn tell(&self, tell: impl Fn(&ISessionControllerCallbackProxy) -> Result<()>) {
-        self.shown.lock().listeners.retain(|listener| match tell(listener) {
-            Ok(()) => true,
-            Err(error) => {
-                tracing::debug!(%error, "nobody steers the session any more");
-                false
-            }
-        });
+        self.shown
+            .lock()
+            .listeners
+            .retain(|listener| match tell(listener) {
+                Ok(()) => true,
+                Err(error) => {
+                    tracing::debug!(%error, "nobody steers the session any more");
+                    false
+                }
+            });
     }
 
     /// Shows the desktop what plays, as long as something does.
@@ -158,7 +169,10 @@ impl Session {
 
     fn publish(self: &Arc<Self>) -> Option<Publisher> {
         let name = self.package.replace('.', "_");
-        let label = self.system.upgrade().and_then(|system| system.label_of(&self.package));
+        let label = self
+            .system
+            .upgrade()
+            .and_then(|system| system.label_of(&self.package));
         let served = Publisher::builder(name)
             .identity(label.unwrap_or_else(|| self.package.clone()))
             .desktop_entry(self.package.clone())
@@ -171,16 +185,18 @@ impl Session {
             }
         };
         let session = Arc::downgrade(self);
-        let hears = thread::Builder::new().name(THREAD.to_owned()).spawn(move || {
-            while let Some(command) = block_on(commands.next()) {
-                let Some(session) = session.upgrade() else {
-                    return;
-                };
-                if let Err(error) = session.obey(&command) {
-                    tracing::debug!(%error, "app does not hear what the person wants");
+        let hears = thread::Builder::new()
+            .name(THREAD.to_owned())
+            .spawn(move || {
+                while let Some(command) = block_on(commands.next()) {
+                    let Some(session) = session.upgrade() else {
+                        return;
+                    };
+                    if let Err(error) = session.obey(&command) {
+                        tracing::debug!(%error, "app does not hear what the person wants");
+                    }
                 }
-            }
-        });
+            });
         hears.ok().map(|_| publisher)
     }
 
@@ -205,8 +221,18 @@ impl Session {
                 callback.on_seek_to(&package, &process, &user, &(to.as_millis() as i64))
             }
             Command::SeekBy { forward, by } => {
-                let now = self.shown.lock().state.as_ref().map(position).unwrap_or_default();
-                let to = if *forward { now + *by } else { now.saturating_sub(*by) };
+                let now = self
+                    .shown
+                    .lock()
+                    .state
+                    .as_ref()
+                    .map(position)
+                    .unwrap_or_default();
+                let to = if *forward {
+                    now + *by
+                } else {
+                    now.saturating_sub(*by)
+                };
                 callback.on_seek_to(&package, &process, &user, &(to.as_millis() as i64))
             }
             _ => Ok(()),
@@ -233,7 +259,9 @@ impl Object for QueueTaker {
 
 impl ISession for Owner {
     fn get_controller(&self, _: Caller) -> Result<Option<Binder>> {
-        Ok(Some(Binder::new(ISessionControllerServer(Controller(Arc::clone(&self.0))))))
+        Ok(Some(Binder::new(ISessionControllerServer(Controller(
+            Arc::clone(&self.0),
+        )))))
     }
 
     fn set_flags(&self, _: Caller, flags: i32) -> Result<()> {
@@ -254,7 +282,8 @@ impl ISession for Owner {
 
     fn destroy_session(&self, _: Caller) -> Result<()> {
         self.0.shown.lock().publisher = None;
-        self.0.tell(ISessionControllerCallbackProxy::on_session_destroyed);
+        self.0
+            .tell(ISessionControllerCallbackProxy::on_session_destroyed);
         Ok(())
     }
 
@@ -266,14 +295,16 @@ impl ISession for Owner {
         _: Option<String>,
     ) -> Result<()> {
         self.0.shown.lock().metadata = metadata.clone();
-        self.0.tell(|listener| listener.on_metadata_changed(&metadata));
+        self.0
+            .tell(|listener| listener.on_metadata_changed(&metadata));
         self.0.show();
         Ok(())
     }
 
     fn set_playback_state(&self, _: Caller, state: Option<PlaybackState>) -> Result<()> {
         self.0.shown.lock().state = state.clone();
-        self.0.tell(|listener| listener.on_playback_state_changed(&state));
+        self.0
+            .tell(|listener| listener.on_playback_state_changed(&state));
         self.0.show();
         Ok(())
     }
@@ -360,7 +391,11 @@ impl ISessionController for Controller {
     }
 
     fn unregister_callback(&self, _: Caller, listener: Option<Binder>) -> Result<()> {
-        self.0.shown.lock().listeners.retain(|known| Some(&known.0) != listener.as_ref());
+        self.0
+            .shown
+            .lock()
+            .listeners
+            .retain(|known| Some(&known.0) != listener.as_ref());
         Ok(())
     }
 
@@ -445,7 +480,11 @@ impl ISessionManager for SessionManager {
             callback: ISessionCallbackProxy(callback),
             shown: Mutex::default(),
         });
-        tracing::debug!(package = session.package, user = session.owner.user, "app plays something");
+        tracing::debug!(
+            package = session.package,
+            user = session.owner.user,
+            "app plays something"
+        );
         Ok(Some(Binder::new(ISessionServer(Owner(session)))))
     }
 

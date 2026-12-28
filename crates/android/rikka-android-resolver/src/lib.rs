@@ -20,22 +20,24 @@ const NETWORK: u32 = 100;
 
 /// Answers what programs ask over a socket from now on.
 pub fn serve(socket: UnixListener) -> io::Result<()> {
-    thread::Builder::new().name(THREAD.to_owned()).spawn(move || {
-        for program in socket.incoming() {
-            let begun = program.and_then(|program| {
-                thread::Builder::new()
-                    .name(THREAD.to_owned())
-                    .spawn(move || {
-                        if let Err(error) = hear(&program) {
-                            tracing::debug!(%error, "program stops asking for names");
-                        }
-                    })
-            });
-            if let Err(error) = begun {
-                tracing::warn!(%error, "failed to hear who asks for a name");
+    thread::Builder::new()
+        .name(THREAD.to_owned())
+        .spawn(move || {
+            for program in socket.incoming() {
+                let begun = program.and_then(|program| {
+                    thread::Builder::new()
+                        .name(THREAD.to_owned())
+                        .spawn(move || {
+                            if let Err(error) = hear(&program) {
+                                tracing::debug!(%error, "program stops asking for names");
+                            }
+                        })
+                });
+                if let Err(error) = begun {
+                    tracing::warn!(%error, "failed to hear who asks for a name");
+                }
             }
-        }
-    })?;
+        })?;
     Ok(())
 }
 
@@ -63,10 +65,12 @@ fn answer_to(request: &str) -> Option<Answer> {
                 kind: number()?,
                 protocol: number()?,
             };
-            Some(match host::addresses(name.as_deref(), service.as_deref(), &hints) {
-                Ok(found) => Answer::of_addresses(&found),
-                Err(_) => Answer::failed(),
-            })
+            Some(
+                match host::addresses(name.as_deref(), service.as_deref(), &hints) {
+                    Ok(found) => Answer::of_addresses(&found),
+                    Err(_) => Answer::failed(),
+                },
+            )
         }
         "gethostbyname" => {
             let _network = words.next()?;

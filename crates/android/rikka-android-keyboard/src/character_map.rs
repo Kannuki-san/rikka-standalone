@@ -130,7 +130,13 @@ impl Key {
                     for name in names.split('+') {
                         modifiers = modifiers.and(Modifiers::named(name.trim())?);
                     }
-                    self.behaviors.insert(0, Behavior { modifiers, ..behavior });
+                    self.behaviors.insert(
+                        0,
+                        Behavior {
+                            modifiers,
+                            ..behavior
+                        },
+                    );
                 }
             }
         }
@@ -152,7 +158,9 @@ impl KeyCharacterMap {
                 line: index + 1,
                 text: line.to_owned(),
             };
-            let begun = line.strip_prefix("key ").and_then(|rest| rest.strip_suffix('{'));
+            let begun = line
+                .strip_prefix("key ")
+                .and_then(|rest| rest.strip_suffix('{'));
             if let Some(name) = begun {
                 open = Some(named(name.trim()).ok_or_else(broken)?);
             } else if line == "}" {
@@ -173,7 +181,9 @@ impl KeyCharacterMap {
             key.behaviors.retain(|behavior| behavior.character == 0);
             if let Some((_, first)) = typed.first() {
                 let mut letters = char::from_u32(u32::from(*first)).into_iter();
-                let upper = letters.next().and_then(|letter| letter.to_uppercase().next());
+                let upper = letters
+                    .next()
+                    .and_then(|letter| letter.to_uppercase().next());
                 key.label = upper.map_or(*first, |letter| letter as u16);
             }
             for &(modifiers, character) in typed {
@@ -190,7 +200,8 @@ impl KeyCharacterMap {
     /// The character a key types while others are held, or none.
     #[must_use]
     pub fn typed(&self, code: i32, held: Modifiers) -> Option<char> {
-        const EXACT: i32 = 0x2 | 0x10 | 0x20 | 0x1000 | 0x2000 | 0x4000 | 0x1_0000 | 0x2_0000 | 0x4_0000;
+        const EXACT: i32 =
+            0x2 | 0x10 | 0x20 | 0x1000 | 0x2000 | 0x4000 | 0x1_0000 | 0x2_0000 | 0x4_0000;
         let key = self.keys.get(&code)?;
         let behavior = key.behaviors.iter().find(|behavior| {
             let wanted = behavior.modifiers.0;

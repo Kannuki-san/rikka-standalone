@@ -53,7 +53,11 @@ impl System {
         let task = task.clone();
         let configuration = self.task_configuration(&task);
         let bounds = Rect::of_size(width, height);
-        for activity in task.activities.iter().filter(|activity| activity.stage != Stage::Waiting) {
+        for activity in task
+            .activities
+            .iter()
+            .filter(|activity| activity.stage != Stage::Waiting)
+        {
             let change = TransactionItem::ActivityConfiguration {
                 activity: activity.token.clone(),
                 configuration: Box::new(configuration.clone()),
@@ -73,7 +77,8 @@ impl System {
         let top = {
             let state = self.state.lock();
             let task = state.tasks.task(number);
-            task.and_then(|task| task.activities.last()).map(|activity| activity.token.clone())
+            task.and_then(|task| task.activities.last())
+                .map(|activity| activity.token.clone())
         };
         if let Some(top) = top {
             self.finish(&top, 0, None, true);

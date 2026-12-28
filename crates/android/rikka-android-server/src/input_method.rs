@@ -49,7 +49,9 @@ fn header(parcel: &mut Writer) {
 }
 
 fn styled(parcel: &mut Writer, text: &str) {
-    parcel.optional(Some(CharSequence(Some(text.to_owned()))), |parcel, text| text.write(parcel));
+    parcel.optional(Some(CharSequence(Some(text.to_owned()))), |parcel, text| {
+        text.write(parcel)
+    });
 }
 
 impl View {
@@ -81,15 +83,16 @@ impl View {
 
     /// Asks to be told where the cursor is.
     fn follow_cursor(&self) -> Result<()> {
-        self.connection.request_cursor_updates_with_filter(|parcel| {
-            header(parcel);
-            parcel.i32(CURSOR_UPDATES);
-            parcel.i32(INSERTION_MARKER);
-            parcel.i32(DISPLAY);
-            parcel.i32(PRESENT);
-            parcel.bool(false);
-            parcel.binder(None);
-        })?;
+        self.connection
+            .request_cursor_updates_with_filter(|parcel| {
+                header(parcel);
+                parcel.i32(CURSOR_UPDATES);
+                parcel.i32(INSERTION_MARKER);
+                parcel.i32(DISPLAY);
+                parcel.i32(PRESENT);
+                parcel.bool(false);
+                parcel.binder(None);
+            })?;
         Ok(())
     }
 }
@@ -175,7 +178,10 @@ impl IInputMethodManager for InputMethodManager {
         self.0.stop_writing(caller.process);
         let task = {
             let state = self.0.state.lock();
-            let found = state.windows.iter().find(|known| Some(&known.client.0) == window.as_ref());
+            let found = state
+                .windows
+                .iter()
+                .find(|known| Some(&known.client.0) == window.as_ref());
             found.map(|window| window.task)
         };
         let editor = editor.filter(|editor| editor.input_type & KIND != 0);
@@ -196,7 +202,10 @@ impl IInputMethodManager for InputMethodManager {
             self.0.show_writing(&writing);
             let number = writing.session;
             let system = Arc::clone(&self.0);
-            session = Some(Binder::new(IInputMethodSessionServer(Session { system, number })));
+            session = Some(Binder::new(IInputMethodSessionServer(Session {
+                system,
+                number,
+            })));
         }
         let result = InputBindResult {
             session,
@@ -236,7 +245,12 @@ fn caret(info: &CursorAnchorInfo) -> Option<Rect> {
 }
 
 impl IInputMethodSession for Session {
-    fn update_cursor_anchor_info(&self, _: Caller, data: &mut Reader, _: &mut Writer) -> Result<()> {
+    fn update_cursor_anchor_info(
+        &self,
+        _: Caller,
+        data: &mut Reader,
+        _: &mut Writer,
+    ) -> Result<()> {
         let Some(info) = data.optional(CursorAnchorInfo::read)? else {
             return Ok(());
         };

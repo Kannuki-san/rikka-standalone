@@ -179,7 +179,10 @@ impl Bitmap {
     /// it has whole bytes for them.
     #[must_use]
     pub fn rgba(&self) -> Option<Vec<u8>> {
-        let rows = self.pixels.chunks_exact(self.row_len).take(self.height as usize);
+        let rows = self
+            .pixels
+            .chunks_exact(self.row_len)
+            .take(self.height as usize);
         let width = self.width as usize;
         Some(match self.color_type {
             Self::RGBA_8888 => rows.flat_map(|row| &row[..width * 4]).copied().collect(),
@@ -237,15 +240,17 @@ impl Parcelable for Bitmap {
         let _color_space = parcel.bytes()?;
         let side = |value: i32| {
             let side = u32::try_from(value).ok();
-            side.filter(|side| *side <= Self::LONGEST_SIDE).ok_or(Error::Parcel)
+            side.filter(|side| *side <= Self::LONGEST_SIDE)
+                .ok_or(Error::Parcel)
         };
         let (width, height) = (side(parcel.i32()?)?, side(parcel.i32()?)?);
         let row_len = usize::try_from(parcel.i32()?).map_err(|_| Error::Parcel)?;
         let _density = parcel.i32()?;
         let _identities = (parcel.i64()?, parcel.i64()?);
         let len = row_len.checked_mul(height as usize).ok_or(Error::Parcel)?;
-        let is_whole = Self::bytes_of_pixel(color_type)
-            .is_none_or(|bytes| row_len >= bytes * width as usize && row_len <= 8 * Self::LONGEST_SIDE as usize);
+        let is_whole = Self::bytes_of_pixel(color_type).is_none_or(|bytes| {
+            row_len >= bytes * width as usize && row_len <= 8 * Self::LONGEST_SIDE as usize
+        });
         if !is_whole {
             return Err(Error::Parcel);
         }
@@ -275,7 +280,10 @@ impl Parcelable for Bitmap {
 #[derive(Clone, Debug)]
 pub enum Icon {
     Bitmap(Box<Bitmap>),
-    Resource { package: Option<String>, number: i32 },
+    Resource {
+        package: Option<String>,
+        number: i32,
+    },
     /// The bytes of a file.
     Data,
     Uri(String),
@@ -397,7 +405,8 @@ impl Notification {
         self.extras = Bundle::read(parcel)?;
         let count = parcel.len()?.unwrap_or(0);
         for _ in 0..count {
-            self.actions.extend(parcel.optional(NotificationAction::read)?);
+            self.actions
+                .extend(parcel.optional(NotificationAction::read)?);
         }
         Ok(())
     }

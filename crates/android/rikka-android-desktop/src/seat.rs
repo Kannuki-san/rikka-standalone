@@ -152,12 +152,18 @@ impl Seat {
             }
             wl_pointer::Event::AxisValue120 { axis, value120 } => {
                 self.has_notches = true;
-                self.scrolled(axis == Ok(wl_pointer::Axis::VerticalScroll), f64::from(value120) / NOTCH);
+                self.scrolled(
+                    axis == Ok(wl_pointer::Axis::VerticalScroll),
+                    f64::from(value120) / NOTCH,
+                );
             }
             wl_pointer::Event::Axis { time, axis, value } => {
                 self.scroll_time = time;
                 if !self.has_notches {
-                    self.scrolled(axis == Ok(wl_pointer::Axis::VerticalScroll), value / NOTCH_LEN);
+                    self.scrolled(
+                        axis == Ok(wl_pointer::Axis::VerticalScroll),
+                        value / NOTCH_LEN,
+                    );
                 }
             }
             wl_pointer::Event::Frame => {
@@ -193,10 +199,13 @@ impl Seat {
                 Err(error) => tracing::error!(%error, "failed to read keymap"),
             },
             wl_keyboard::Event::RepeatInfo { rate, delay } => {
-                self.rate = u64::try_from(rate).ok().filter(|rate| *rate > 0).map(|rate| Rate {
-                    delay: Duration::from_millis(delay.max(0) as u64),
-                    gap: Duration::from_micros(1_000_000 / rate),
-                });
+                self.rate = u64::try_from(rate)
+                    .ok()
+                    .filter(|rate| *rate > 0)
+                    .map(|rate| Rate {
+                        delay: Duration::from_millis(delay.max(0) as u64),
+                        gap: Duration::from_micros(1_000_000 / rate),
+                    });
             }
             wl_keyboard::Event::Leave { .. } => {
                 self.held = None;
@@ -253,11 +262,19 @@ impl Seat {
             } => {
                 self.touched = surface.key::<u32>().map(|key| key as i32);
                 let finger = id;
-                give(events, self.touched, Input::TouchDown { time, finger, x, y });
+                give(
+                    events,
+                    self.touched,
+                    Input::TouchDown { time, finger, x, y },
+                );
             }
             wl_touch::Event::Motion { time, id, x, y } => {
                 let finger = id;
-                give(events, self.touched, Input::TouchMoved { time, finger, x, y });
+                give(
+                    events,
+                    self.touched,
+                    Input::TouchMoved { time, finger, x, y },
+                );
             }
             wl_touch::Event::Up { time, id, .. } => {
                 give(events, self.touched, Input::TouchUp { time, finger: id });

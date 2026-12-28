@@ -201,7 +201,9 @@ impl Stream {
             bytes: Vec::new(),
             samples: Vec::new(),
         };
-        thread::Builder::new().name(name.to_owned()).spawn(move || worker.run())?;
+        thread::Builder::new()
+            .name(name.to_owned())
+            .spawn(move || worker.run())?;
         let end = Arc::new(Mutex::new(Some(end)));
         Ok((Self { end }, descriptor))
     }

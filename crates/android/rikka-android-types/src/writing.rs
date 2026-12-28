@@ -1,9 +1,7 @@
 use rikka_android_binder::{Parcelable, Reader, Result, Writer};
 
-use crate::codecs::{
-    Always, Bool, Extras, Float, Int, List, Maybe, Named, Object, Styled, Text8,
-};
 use crate::codec::parcelables;
+use crate::codecs::{Always, Bool, Extras, Float, Int, List, Maybe, Named, Object, Styled, Text8};
 use crate::intent::Unknown;
 use crate::{JavaClass, LocaleList};
 

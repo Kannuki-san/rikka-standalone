@@ -23,9 +23,8 @@ pub(crate) fn quality(
     mime_type: Option<&str>,
     needs_default: bool,
 ) -> Option<i32> {
-    let has = |texts: &[Option<String>], wanted: &str| {
-        texts.iter().flatten().any(|text| text == wanted)
-    };
+    let has =
+        |texts: &[Option<String>], wanted: &str| texts.iter().flatten().any(|text| text == wanted);
     if let Some(action) = &intent.action {
         if !has(&filter.actions, action) {
             return None;
@@ -45,7 +44,11 @@ pub(crate) fn quality(
 }
 
 fn is_main(filter: &IntentFilter) -> bool {
-    filter.actions.iter().flatten().any(|action| action == ACTION_MAIN)
+    filter
+        .actions
+        .iter()
+        .flatten()
+        .any(|action| action == ACTION_MAIN)
 }
 
 fn data_quality(filter: &IntentFilter, intent: &Intent, mime_type: Option<&str>) -> Option<i32> {
@@ -68,7 +71,11 @@ fn data_quality(filter: &IntentFilter, intent: &Intent, mime_type: Option<&str>)
             let data = data?;
             if !filter.scheme_specific_parts.is_empty() {
                 let part = data.scheme_specific_part()?;
-                if !filter.scheme_specific_parts.iter().any(|known| matches(known, part)) {
+                if !filter
+                    .scheme_specific_parts
+                    .iter()
+                    .any(|known| matches(known, part))
+                {
                     return None;
                 }
             } else if !filter.hosts.is_empty() {
@@ -105,7 +112,10 @@ fn data_quality(filter: &IntentFilter, intent: &Intent, mime_type: Option<&str>)
     }
     match (types, mime_type) {
         (Some(types), Some(mime_type)) => {
-            let is_known = types.iter().flatten().any(|known| type_matches(known, mime_type));
+            let is_known = types
+                .iter()
+                .flatten()
+                .any(|known| type_matches(known, mime_type));
             is_known.then_some(MATCH_TYPE + ADJUSTMENT_NORMAL)
         }
         (Some(_), None) | (None, Some(_)) => None,

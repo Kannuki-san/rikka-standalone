@@ -2,6 +2,7 @@
 //! processor: here the driver of the host itself, called inside the process of
 //! the app.
 
+mod caches;
 mod commands;
 mod device;
 mod driver;
@@ -77,11 +78,14 @@ pub fn libraries() -> Result<[Shared; 3], Error> {
         .function("AIMapper_loadIMapper", number())
         .write()?;
     let (allocate, nothing) = (number(), number());
-    let heap = HEAP_ALLOCATE.into_iter().fold(
-        Library::new(HEAP, GATE),
-        |library, name| library.function(name, allocate),
-    );
-    let heap = HEAP_NOTHING.into_iter().fold(heap, |library, name| library.function(name, nothing));
+    let heap = HEAP_ALLOCATE
+        .into_iter()
+        .fold(Library::new(HEAP, GATE), |library, name| {
+            library.function(name, allocate)
+        });
+    let heap = HEAP_NOTHING
+        .into_iter()
+        .fold(heap, |library, name| library.function(name, nothing));
     let shared = |name: String, bytes, is_replacement| Shared {
         name,
         bytes,

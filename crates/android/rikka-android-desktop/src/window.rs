@@ -13,8 +13,8 @@ use rikka_wayland_client::wp_linux_drm_syncobj_surface_v1::WpLinuxDrmSyncobjSurf
 use rikka_wayland_client::wp_linux_drm_syncobj_timeline_v1::WpLinuxDrmSyncobjTimelineV1;
 use rikka_wayland_client::wp_viewport::WpViewport;
 use rikka_wayland_client::xdg_surface::XdgSurface;
-use rikka_wayland_client::zxdg_toplevel_decoration_v1::ZxdgToplevelDecorationV1;
 use rikka_wayland_client::xdg_toplevel::XdgToplevel;
+use rikka_wayland_client::zxdg_toplevel_decoration_v1::ZxdgToplevelDecorationV1;
 
 use crate::desktop::Globals;
 use crate::{Contents, Dmabuf, Piece, Released, Transform};
@@ -108,15 +108,17 @@ impl Window {
         size: (i32, i32),
     ) -> Self {
         let surface = globals.compositor.create_surface().with_key(number as u32);
-        let xdg = globals.shell.get_xdg_surface(&surface).with_key(number as u32);
+        let xdg = globals
+            .shell
+            .get_xdg_surface(&surface)
+            .with_key(number as u32);
         let toplevel = xdg.get_toplevel().with_key(number as u32);
         toplevel.set_title(title);
         toplevel.set_app_id(app);
         let decoration = globals.decorations.as_ref().map(|manager| {
             let decoration = manager.get_toplevel_decoration(&toplevel);
-            decoration.set_mode(
-                rikka_wayland_client::zxdg_toplevel_decoration_v1::Mode::ServerSide,
-            );
+            decoration
+                .set_mode(rikka_wayland_client::zxdg_toplevel_decoration_v1::Mode::ServerSide);
             decoration
         });
         let viewport = globals.viewporter.get_viewport(&surface);
@@ -160,8 +162,10 @@ impl Window {
         let black = globals.pixels.create_u32_rgba_buffer(0, 0, 0, u32::MAX);
         self.surface.attach(Some(&black), 0, 0);
         self.surface.damage_buffer(0, 0, i32::MAX, i32::MAX);
-        self.viewport.set_destination(self.size.0.max(1), self.size.1.max(1));
-        self.xdg.set_window_geometry(0, 0, self.size.0.max(1), self.size.1.max(1));
+        self.viewport
+            .set_destination(self.size.0.max(1), self.size.1.max(1));
+        self.xdg
+            .set_window_geometry(0, 0, self.size.0.max(1), self.size.1.max(1));
     }
 
     /// Shows layers, from the bottom to the top, all at once.
@@ -194,7 +198,12 @@ impl Window {
             below = layer.surface.clone();
             shown.push(number);
         }
-        let gone: Vec<_> = self.layers.keys().filter(|number| !shown.contains(number)).copied().collect();
+        let gone: Vec<_> = self
+            .layers
+            .keys()
+            .filter(|number| !shown.contains(number))
+            .copied()
+            .collect();
         for number in gone {
             if let Some(layer) = self.layers.remove(&number) {
                 layer.hide();
@@ -252,7 +261,10 @@ impl Layer {
         });
         Self {
             viewport: globals.viewporter.get_viewport(&surface),
-            alpha: globals.alpha.as_ref().map(|alpha| alpha.get_surface(&surface)),
+            alpha: globals
+                .alpha
+                .as_ref()
+                .map(|alpha| alpha.get_surface(&surface)),
             surface,
             subsurface,
             explicit,
@@ -264,7 +276,10 @@ impl Layer {
 
     fn wayland_buffer(&mut self, globals: &Globals, dmabuf: &Arc<Dmabuf>) -> WlBuffer {
         const KEPT: usize = 8;
-        let known = self.buffers.iter().find(|(known, _)| Arc::ptr_eq(known, dmabuf));
+        let known = self
+            .buffers
+            .iter()
+            .find(|(known, _)| Arc::ptr_eq(known, dmabuf));
         if let Some((_, buffer)) = known {
             return buffer.clone();
         }
@@ -300,7 +315,9 @@ impl Layer {
         self.viewport.set_source(x, y, across, down);
         self.surface.set_buffer_transform(turned(piece.transform));
         if let Some(alpha) = &self.alpha {
-            alpha.set_multiplier((f64::from(piece.alpha.clamp(0.0, 1.0)) * f64::from(u32::MAX)) as u32);
+            alpha.set_multiplier(
+                (f64::from(piece.alpha.clamp(0.0, 1.0)) * f64::from(u32::MAX)) as u32,
+            );
         }
         let region = piece.is_opaque.then(|| {
             let region = globals.compositor.create_region();
@@ -314,9 +331,11 @@ impl Layer {
         match piece.contents {
             Contents::Unchanged => {}
             Contents::Color(color) => {
-                let [red, green, blue, alpha] =
-                    color.map(|part| (f64::from(part.clamp(0.0, 1.0)) * f64::from(u32::MAX)) as u32);
-                let pixel = globals.pixels.create_u32_rgba_buffer(red, green, blue, alpha);
+                let [red, green, blue, alpha] = color
+                    .map(|part| (f64::from(part.clamp(0.0, 1.0)) * f64::from(u32::MAX)) as u32);
+                let pixel = globals
+                    .pixels
+                    .create_u32_rgba_buffer(red, green, blue, alpha);
                 self.surface.attach(Some(&pixel), 0, 0);
                 if let Some(synced) = self.explicit.as_mut().and_then(|own| own.surface.take()) {
                     synced.destroy();
@@ -360,12 +379,17 @@ impl Layer {
         }
         let split = |point: u64| ((point >> 32) as u32, point as u32);
         let (high, low) = split(point);
-        let synced = own.surface.get_or_insert_with(|| device.manager.get_surface(&self.surface));
+        let synced = own
+            .surface
+            .get_or_insert_with(|| device.manager.get_surface(&self.surface));
         synced.set_acquire_point(&own.acquire.proxy, high, low);
         let (high, low) = split(own.release.point);
         synced.set_release_point(&own.release.proxy, high, low);
         let event = globals.woken.as_fd();
-        if let Err(error) = device.node.notify(own.release.handle, own.release.point, event) {
+        if let Err(error) = device
+            .node
+            .notify(own.release.handle, own.release.point, event)
+        {
             tracing::warn!(%error, "failed to wait for release");
         }
         own.release.point
@@ -387,7 +411,11 @@ impl Layer {
                 Some(_) => reached(&held),
                 None => index != last,
             };
-            if is_free { freed.push(held) } else { kept.push(held) }
+            if is_free {
+                freed.push(held)
+            } else {
+                kept.push(held)
+            }
         }
         self.held = kept;
         let has_freed = !freed.is_empty();

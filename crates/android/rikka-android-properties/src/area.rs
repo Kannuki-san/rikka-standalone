@@ -198,9 +198,7 @@ impl Area {
     fn compare(&self, part: &str, node: usize) -> Order {
         let len = self.data(node).load(Ordering::Relaxed) as usize;
         let name = self.bytes(node + NODE_LEN, len);
-        part.len()
-            .cmp(&len)
-            .then_with(|| part.as_bytes().cmp(name))
+        part.len().cmp(&len).then_with(|| part.as_bytes().cmp(name))
     }
 
     fn follow(&self, link: usize) -> Option<usize> {

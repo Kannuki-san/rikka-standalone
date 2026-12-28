@@ -58,12 +58,7 @@ impl IStorageManager for StorageManager {
         Ok(())
     }
 
-    fn get_external_storage_mount_mode(
-        &self,
-        _: Caller,
-        _: i32,
-        _: Option<String>,
-    ) -> Result<i32> {
+    fn get_external_storage_mount_mode(&self, _: Caller, _: i32, _: Option<String>) -> Result<i32> {
         Ok(MOUNT_MODE_WRITE)
     }
 
@@ -84,7 +79,8 @@ impl IStorageManager for StorageManager {
     fn mkdirs(&self, caller: Caller, _: Option<String>, path: Option<String>) -> Result<()> {
         const APP_FOLDER: u32 = 0o2770;
         let own = path.filter(|path| {
-            path.strip_prefix(SHARED_FOLDER).is_some_and(|rest| rest.starts_with("/Android/"))
+            path.strip_prefix(SHARED_FOLDER)
+                .is_some_and(|rest| rest.starts_with("/Android/"))
                 && !path.contains("..")
         });
         if let Some(path) = own {

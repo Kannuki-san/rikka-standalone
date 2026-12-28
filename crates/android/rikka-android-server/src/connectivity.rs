@@ -170,9 +170,7 @@ impl Connectivity {
         }
         let was_connected = self.link.is_some();
         let is_same = match (&self.link, &link) {
-            (Some(before), Some(now)) => {
-                before.properties.interface == now.properties.interface
-            }
+            (Some(before), Some(now)) => before.properties.interface == now.properties.interface,
             _ => false,
         };
         let before = self.network();
@@ -194,14 +192,21 @@ impl Connectivity {
             }
             match wish.is_fulfilled {
                 true => {
-                    let message = wish.message(LINK_CHANGED).with(network).with(&link.properties);
+                    let message = wish
+                        .message(LINK_CHANGED)
+                        .with(network)
+                        .with(&link.properties);
                     wish.tell(&message);
                 }
                 false => wish.tell_available(network, link),
             }
             wish.is_fulfilled = true;
         }
-        tracing::debug!(was_connected, is_connected = now.is_some(), "network changed");
+        tracing::debug!(
+            was_connected,
+            is_connected = now.is_some(),
+            "network changed"
+        );
     }
 
     pub(crate) fn forget_process(&mut self, process: i32) {
@@ -228,17 +233,19 @@ impl System {
         let changes = Changes::watch()?;
         self.connectivity.lock().update(Link::current()?);
         let system = Arc::downgrade(self);
-        thread::Builder::new().name(THREAD.to_owned()).spawn(move || {
-            while let Ok(()) = changes.wait() {
-                let Some(system) = system.upgrade() else {
-                    return;
-                };
-                match Link::current() {
-                    Ok(link) => system.connectivity.lock().update(link),
-                    Err(error) => tracing::warn!(%error, "failed to look at the network"),
+        thread::Builder::new()
+            .name(THREAD.to_owned())
+            .spawn(move || {
+                while let Ok(()) = changes.wait() {
+                    let Some(system) = system.upgrade() else {
+                        return;
+                    };
+                    match Link::current() {
+                        Ok(link) => system.connectivity.lock().update(link),
+                        Err(error) => tracing::warn!(%error, "failed to look at the network"),
+                    }
                 }
-            }
-        })?;
+            })?;
         Ok(())
     }
 }
@@ -291,18 +298,20 @@ impl ConnectivityService {
     /// Gives a wish up if no network has come by then.
     fn give_up_after(&self, number: i32, patience: Duration) -> Result<()> {
         let system = Arc::clone(&self.0);
-        thread::Builder::new().name(TIMEOUT_THREAD.to_owned()).spawn(move || {
-            thread::sleep(patience);
-            let mut connectivity = system.connectivity.lock();
-            let place = connectivity
-                .wishes
-                .iter()
-                .position(|wish| wish.request.number == number && !wish.is_fulfilled);
-            if let Some(place) = place {
-                let wish = connectivity.wishes.remove(place);
-                wish.tell(&wish.message(UNAVAILABLE));
-            }
-        })?;
+        thread::Builder::new()
+            .name(TIMEOUT_THREAD.to_owned())
+            .spawn(move || {
+                thread::sleep(patience);
+                let mut connectivity = system.connectivity.lock();
+                let place = connectivity
+                    .wishes
+                    .iter()
+                    .position(|wish| wish.request.number == number && !wish.is_fulfilled);
+                if let Some(place) = place {
+                    let wish = connectivity.wishes.remove(place);
+                    wish.tell(&wish.message(UNAVAILABLE));
+                }
+            })?;
         Ok(())
     }
 }
@@ -314,7 +323,10 @@ impl IConnectivityManager for ConnectivityService {
 
     fn get_active_network_info(&self, _: Caller) -> Result<Option<NetworkInfo>> {
         let connectivity = self.0.connectivity.lock();
-        Ok(connectivity.link.as_ref().map(|link| connectivity.info(kind_of(link))))
+        Ok(connectivity
+            .link
+            .as_ref()
+            .map(|link| connectivity.info(kind_of(link))))
     }
 
     fn get_network_info(&self, _: Caller, kind: i32) -> Result<Option<NetworkInfo>> {
@@ -330,7 +342,11 @@ impl IConnectivityManager for ConnectivityService {
         _: bool,
     ) -> Result<Option<NetworkInfo>> {
         let is_current = self.0.connectivity.lock().is_current(network.as_ref());
-        if is_current { self.get_active_network_info(caller) } else { Ok(None) }
+        if is_current {
+            self.get_active_network_info(caller)
+        } else {
+            Ok(None)
+        }
     }
 
     fn get_all_network_info(&self, _: Caller) -> Result<Vec<NetworkInfo>> {
@@ -340,7 +356,10 @@ impl IConnectivityManager for ConnectivityService {
 
     fn get_network_for_type(&self, _: Caller, kind: i32) -> Result<Option<Network>> {
         let connectivity = self.0.connectivity.lock();
-        let is_own = connectivity.link.as_ref().is_some_and(|link| kind_of(link) == kind);
+        let is_own = connectivity
+            .link
+            .as_ref()
+            .is_some_and(|link| kind_of(link) == kind);
         Ok(connectivity.network().filter(|_| is_own))
     }
 
@@ -354,7 +373,10 @@ impl IConnectivityManager for ConnectivityService {
 
     fn get_active_link_properties(&self, _: Caller) -> Result<Option<LinkProperties>> {
         let connectivity = self.0.connectivity.lock();
-        Ok(connectivity.link.as_ref().map(|link| link.properties.clone()))
+        Ok(connectivity
+            .link
+            .as_ref()
+            .map(|link| link.properties.clone()))
     }
 
     fn get_link_properties(
@@ -377,7 +399,9 @@ impl IConnectivityManager for ConnectivityService {
     ) -> Result<Option<NetworkCapabilities>> {
         let connectivity = self.0.connectivity.lock();
         let link = connectivity.link.as_ref();
-        Ok(link.filter(|_| connectivity.is_current(network.as_ref())).map(capabilities))
+        Ok(link
+            .filter(|_| connectivity.is_current(network.as_ref()))
+            .map(capabilities))
     }
 
     fn request_network(
@@ -425,7 +449,9 @@ impl IConnectivityManager for ConnectivityService {
     fn release_network_request(&self, _: Caller, request: Option<NetworkRequest>) -> Result<()> {
         if let Some(request) = request {
             let mut connectivity = self.0.connectivity.lock();
-            connectivity.wishes.retain(|wish| wish.request.number != request.number);
+            connectivity
+                .wishes
+                .retain(|wish| wish.request.number != request.number);
         }
         Ok(())
     }

@@ -13,10 +13,10 @@ use rikka_android_interfaces::android::hardware::audio::core::{
     IConfig, IConfigServer, IModuleServer, SurroundSoundConfig,
 };
 use rikka_android_interfaces::android::hardware::audio::effect::{IFactory, IFactoryServer};
+use rikka_android_interfaces::android::media::audio::common::AudioHalEngineConfig;
 use rikka_android_interfaces::android::media::audio::{
     IHalAdapterVendorExtension, IHalAdapterVendorExtensionServer,
 };
-use rikka_android_interfaces::android::media::audio::common::AudioHalEngineConfig;
 
 pub use crate::desktop::DesktopSound;
 pub use crate::sound::{Format, Player, Recorder, Sound};
@@ -28,12 +28,18 @@ pub fn services(sound: impl Sound) -> [(&'static str, Binder); 4] {
             "android.hardware.audio.core.IModule/default",
             Binder::new(IModuleServer(module::Module::new(Box::new(sound)))),
         ),
-        ("android.hardware.audio.core.IConfig/default", Binder::new(IConfigServer(Config))),
+        (
+            "android.hardware.audio.core.IConfig/default",
+            Binder::new(IConfigServer(Config)),
+        ),
         (
             "android.media.audio.IHalAdapterVendorExtension/default",
             Binder::new(IHalAdapterVendorExtensionServer(Extension)),
         ),
-        ("android.hardware.audio.effect.IFactory/default", Binder::new(IFactoryServer(Effects))),
+        (
+            "android.hardware.audio.effect.IFactory/default",
+            Binder::new(IFactoryServer(Effects)),
+        ),
     ]
 }
 

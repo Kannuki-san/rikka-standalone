@@ -75,10 +75,22 @@ impl BufferUsage {
     const READ_MASK: u64 = 0xf;
     const WRITE_MASK: u64 = 0xf0;
 
+    /// Whether the processor reads the buffer.
+    #[must_use]
+    pub const fn is_read(self) -> bool {
+        self.0 & Self::READ_MASK != 0
+    }
+
+    /// Whether the processor writes the buffer.
+    #[must_use]
+    pub const fn is_written(self) -> bool {
+        self.0 & Self::WRITE_MASK != 0
+    }
+
     /// Whether the processor touches the buffer.
     #[must_use]
     pub const fn is_mapped(self) -> bool {
-        self.0 & (Self::READ_MASK | Self::WRITE_MASK) != 0
+        self.is_read() || self.is_written()
     }
 }
 
@@ -107,6 +119,9 @@ pub struct Description {
     pub plane_count: u32,
     /// The offset and the stride of each plane.
     pub planes: [(u32, u32); MOST_PLANES],
+    /// Whether devices reach the memory without looking into the caches of the
+    /// processor.
+    pub is_uncached_by_devices: bool,
 }
 
 impl Description {
@@ -136,6 +151,7 @@ impl Description {
             len: long(11),
             plane_count: word(13).min(MOST_PLANES as u32),
             planes,
+            is_uncached_by_devices: word(14 + 2 * MOST_PLANES) != 0,
         })
     }
 
@@ -163,6 +179,7 @@ impl Description {
             numbers[15 + index * 2] = *offset as i32;
             numbers[16 + index * 2] = *stride as i32;
         }
+        numbers[15 + 2 * MOST_PLANES] = self.is_uncached_by_devices.into();
         numbers
     }
 

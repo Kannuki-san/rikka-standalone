@@ -32,9 +32,15 @@ pub enum Variant {
     Bundle(Bundle),
     CharSequence(String),
     /// An object of a class, laid out by it.
-    Parcelable { class: String, contents: Writer },
+    Parcelable {
+        class: String,
+        contents: Writer,
+    },
     /// A value this crate cannot take apart: its kind and what follows it.
-    Other { kind: i32, contents: Writer },
+    Other {
+        kind: i32,
+        contents: Writer,
+    },
 }
 
 impl Default for Bundle {
@@ -138,14 +144,19 @@ impl Bundle {
         }
         let section = parcel.section(len)?;
         let has_intent = parcel.bool()?;
-        Ok(Some(Self(Contents::Received { section, has_intent })))
+        Ok(Some(Self(Contents::Received {
+            section,
+            has_intent,
+        })))
     }
 }
 
 /// The hash of a text in Java, in whose order its maps keep their names.
 fn java_hash(text: &str) -> i32 {
     let units = text.encode_utf16();
-    units.fold(0, |hash: i32, unit| hash.wrapping_mul(31).wrapping_add(unit.into()))
+    units.fold(0, |hash: i32, unit| {
+        hash.wrapping_mul(31).wrapping_add(unit.into())
+    })
 }
 
 impl Parcelable for Bundle {

@@ -56,7 +56,11 @@ fn mix(number: i32, name: &str, layouts: &[i32], flags: AudioIoFlags) -> AudioPo
         profiles: vec![AudioProfile {
             name: Some(String::new()),
             format: Some(float()),
-            channel_masks: layouts.iter().copied().map(AudioChannelLayout::LayoutMask).collect(),
+            channel_masks: layouts
+                .iter()
+                .copied()
+                .map(AudioChannelLayout::LayoutMask)
+                .collect(),
             sample_rates: vec![RATE],
             ..AudioProfile::default()
         }],
@@ -74,10 +78,30 @@ fn mix(number: i32, name: &str, layouts: &[i32], flags: AudioIoFlags) -> AudioPo
 /// The devices, and the ways in and out of the sound server.
 pub(crate) fn ports() -> Vec<AudioPort> {
     vec![
-        device(SPEAKER, "Speaker", AudioDeviceType::OUT_SPEAKER, AudioIoFlags::Output(0)),
-        device(MICROPHONE, "Microphone", AudioDeviceType::IN_MICROPHONE, AudioIoFlags::Input(0)),
-        mix(OUTPUT, "primary output", &[STEREO], AudioIoFlags::Output(PRIMARY | FAST)),
-        mix(INPUT, "primary input", &[MONO, STEREO], AudioIoFlags::Input(0)),
+        device(
+            SPEAKER,
+            "Speaker",
+            AudioDeviceType::OUT_SPEAKER,
+            AudioIoFlags::Output(0),
+        ),
+        device(
+            MICROPHONE,
+            "Microphone",
+            AudioDeviceType::IN_MICROPHONE,
+            AudioIoFlags::Input(0),
+        ),
+        mix(
+            OUTPUT,
+            "primary output",
+            &[STEREO],
+            AudioIoFlags::Output(PRIMARY | FAST),
+        ),
+        mix(
+            INPUT,
+            "primary input",
+            &[MONO, STEREO],
+            AudioIoFlags::Input(0),
+        ),
     ]
 }
 
@@ -140,9 +164,9 @@ pub(crate) fn fits(port: &AudioPort, wanted: &AudioPortConfig) -> bool {
         .as_ref()
         .is_some_and(|rate| profile.sample_rates.contains(&rate.value));
     let layout = layout_of(wanted);
-    let has_layout = profile.channel_masks.iter().any(|known| {
-        matches!(known, AudioChannelLayout::LayoutMask(known) if Some(*known) == layout)
-    });
+    let has_layout = profile.channel_masks.iter().any(
+        |known| matches!(known, AudioChannelLayout::LayoutMask(known) if Some(*known) == layout),
+    );
     let has_format = match (&wanted.format, &profile.format) {
         (Some(wanted), Some(known)) => wanted.r#type == known.r#type && wanted.pcm == known.pcm,
         _ => false,

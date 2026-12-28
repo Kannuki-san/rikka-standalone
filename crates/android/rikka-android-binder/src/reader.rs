@@ -178,7 +178,8 @@ impl Reader {
         let units = bytes[..len * 2]
             .chunks_exact(2)
             .map(|unit| u16::from_le_bytes([unit[0], unit[1]]));
-        let text = char::decode_utf16(units).map(|part| part.unwrap_or(char::REPLACEMENT_CHARACTER));
+        let text =
+            char::decode_utf16(units).map(|part| part.unwrap_or(char::REPLACEMENT_CHARACTER));
         Ok(Some(text.collect()))
     }
 
@@ -211,10 +212,7 @@ impl Reader {
     }
 
     /// Reads a value that may be missing.
-    pub fn optional<T>(
-        &mut self,
-        read: impl FnOnce(&mut Self) -> Result<T>,
-    ) -> Result<Option<T>> {
+    pub fn optional<T>(&mut self, read: impl FnOnce(&mut Self) -> Result<T>) -> Result<Option<T>> {
         match self.bool()? {
             true => read(self).map(Some),
             false => Ok(None),
@@ -303,7 +301,9 @@ impl Reader {
         let mut at = start;
         for offset in offsets {
             let offset = offset as usize;
-            section.data.extend(self.data().get(at..offset).ok_or(Error::Parcel)?);
+            section
+                .data
+                .extend(self.data().get(at..offset).ok_or(Error::Parcel)?);
             self.at = offset;
             let kind = self.u32()?;
             self.at = offset;
@@ -316,7 +316,9 @@ impl Reader {
                 at = self.at;
             }
         }
-        section.data.extend(self.data().get(at..end).ok_or(Error::Parcel)?);
+        section
+            .data
+            .extend(self.data().get(at..end).ok_or(Error::Parcel)?);
         self.at = end;
         Ok(section)
     }

@@ -336,10 +336,7 @@ impl Conversation {
 
     fn incoming(&self, transaction: &Transaction) -> Reader {
         let data = unsafe {
-            std::slice::from_raw_parts(
-                transaction.data as *const u8,
-                transaction.data_len as usize,
-            )
+            std::slice::from_raw_parts(transaction.data as *const u8, transaction.data_len as usize)
         };
         let count = transaction.offsets_len as usize / size_of::<u64>();
         let objects = match count {
@@ -412,7 +409,8 @@ impl Conversation {
 
     fn acknowledge(&mut self, command: u32, object: [u64; 2]) {
         self.command(command);
-        self.commands.extend(object.into_iter().flat_map(u64::to_le_bytes));
+        self.commands
+            .extend(object.into_iter().flat_map(u64::to_le_bytes));
     }
 
     fn serve(&mut self, transaction: &Transaction) {

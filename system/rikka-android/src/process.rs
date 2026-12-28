@@ -97,7 +97,8 @@ impl ChildSignals {
             };
         }
         let mut signal = [0_u8; size_of::<libc::signalfd_siginfo>()];
-        while unsafe { libc::read(self.0.as_raw_fd(), signal.as_mut_ptr().cast(), signal.len()) } > 0
+        while unsafe { libc::read(self.0.as_raw_fd(), signal.as_mut_ptr().cast(), signal.len()) }
+            > 0
         {}
         Ok(waiting[1].revents != 0)
     }
@@ -109,7 +110,9 @@ pub(crate) fn forget_surroundings() {
     const FIRST_OWN_FILE: libc::c_uint = 3;
     let variables: Vec<_> = std::env::vars_os().map(|(name, _)| name).collect();
     unsafe {
-        variables.into_iter().for_each(|name| std::env::remove_var(name));
+        variables
+            .into_iter()
+            .for_each(|name| std::env::remove_var(name));
         let mut signals = std::mem::zeroed();
         libc::sigemptyset(&mut signals);
         libc::pthread_sigmask(libc::SIG_SETMASK, &signals, std::ptr::null_mut());

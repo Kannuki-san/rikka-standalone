@@ -15,6 +15,8 @@ use rikka_android_types::{
 use crate::{Device, Error, Keeper, Result};
 
 pub(crate) const ANDROID: &str = "android";
+/// The user the system runs as, and the last one that may do everything.
+pub(crate) const ANY_USER_GRANT: u32 = 1000;
 const APPS: &str = "app";
 const USERS: &str = "system/users.json";
 const RECORDS: &str = "system/packages.json";
@@ -100,7 +102,11 @@ impl Packages {
         let framework = android.join("system").join(FRAMEWORK);
         packages.users = packages.stored(USERS)?;
         let records: BTreeMap<String, Record> = packages.stored(RECORDS)?;
-        packages.users.extend(records.iter().map(|(name, record)| (name.clone(), record.user)));
+        packages.users.extend(
+            records
+                .iter()
+                .map(|(name, record)| (name.clone(), record.user)),
+        );
         packages.add_system(&framework, &format!("/system/{FRAMEWORK}"), &selection)?;
         for folder in SYSTEM_APPS {
             let Ok(apps) = fs::read_dir(android.join(folder)) else {
@@ -190,7 +196,8 @@ impl Packages {
             application,
             record,
         };
-        self.installed.insert(manifest.package.clone(), Arc::new(app));
+        self.installed
+            .insert(manifest.package.clone(), Arc::new(app));
         Ok(())
     }
 
@@ -200,14 +207,22 @@ impl Packages {
         let mut application = manifest.application.clone();
         let processor = processor(package);
         let file = format!("{folder}/{BASE}");
-        complete(&mut application, manifest, record.user, &file, &folder, processor);
+        complete(
+            &mut application,
+            manifest,
+            record.user,
+            &file,
+            &folder,
+            processor,
+        );
         let app = Installed {
             manifest: manifest.clone(),
             resources: package.resources().clone(),
             application,
             record,
         };
-        self.installed.insert(manifest.package.clone(), Arc::new(app));
+        self.installed
+            .insert(manifest.package.clone(), Arc::new(app));
     }
 
     /// The user a package has for good, which is a new one for a new package.
@@ -216,7 +231,9 @@ impl Packages {
             return *user;
         }
         let taken: BTreeSet<_> = self.users.values().copied().collect();
-        let free = (APP_START..).find(|user| !taken.contains(user)).unwrap_or(APP_START);
+        let free = (APP_START..)
+            .find(|user| !taken.contains(user))
+            .unwrap_or(APP_START);
         self.users.insert(package.to_owned(), free);
         free
     }
@@ -362,7 +379,10 @@ impl Packages {
 }
 
 fn certificates(signers: &[Signer]) -> Vec<String> {
-    signers.iter().map(|signer| hex(&signer.certificate)).collect()
+    signers
+        .iter()
+        .map(|signer| hex(&signer.certificate))
+        .collect()
 }
 
 /// The kind of processor an app is run for, if it has code for any.
@@ -407,15 +427,21 @@ fn complete(
     application.primary_abi = processor.map(str::to_owned);
     application.native_library_root_dir = some(format!("{folder}/lib"));
     application.native_library_root_requires_isa = true;
-    application.native_library_dir =
-        some(format!("{folder}/lib/{}", processor.unwrap_or(NATIVE_PROCESSOR)));
-    application.security_info =
-        some(format!("default:targetSdkVersion={}", application.target_sdk));
+    application.native_library_dir = some(format!(
+        "{folder}/lib/{}",
+        processor.unwrap_or(NATIVE_PROCESSOR)
+    ));
+    application.security_info = some(format!(
+        "default:targetSdkVersion={}",
+        application.target_sdk
+    ));
     application.security_info_user = some(":complete".to_owned());
     let files: Vec<_> = manifest
         .used_libraries
         .iter()
-        .filter(|(library, _)| library.starts_with("org.apache.") || library.starts_with("android."))
+        .filter(|(library, _)| {
+            library.starts_with("org.apache.") || library.starts_with("android.")
+        })
         .map(|(library, _)| Some(format!("/system/framework/{library}.jar")))
         .collect();
     application.shared_library_files = (!files.is_empty()).then_some(files);
@@ -498,7 +524,12 @@ impl Installed {
             complete: impl Fn(&T) -> U,
         ) -> Option<Vec<Option<U>>> {
             let is_there = is_asked && !parts.is_empty();
-            is_there.then(|| parts.iter().map(|part| Some(complete(&part.info))).collect())
+            is_there.then(|| {
+                parts
+                    .iter()
+                    .map(|part| Some(complete(&part.info)))
+                    .collect()
+            })
         }
         let signatures = || -> Vec<_> {
             let certificates = self.record.certificates.iter();
@@ -520,16 +551,25 @@ impl Installed {
             application: Some(self.application.clone()),
             first_install_time: self.record.installed_at,
             last_update_time: self.record.updated_at,
-            activities: all(is_asked(ACTIVITIES), &manifest.activities, |info| self.activity(info)),
-            receivers: all(is_asked(RECEIVERS), &manifest.receivers, |info| self.activity(info)),
-            services: all(is_asked(SERVICES), &manifest.services, |info| self.service(info)),
-            providers: all(is_asked(PROVIDERS), &manifest.providers, |info| self.provider(info)),
+            activities: all(is_asked(ACTIVITIES), &manifest.activities, |info| {
+                self.activity(info)
+            }),
+            receivers: all(is_asked(RECEIVERS), &manifest.receivers, |info| {
+                self.activity(info)
+            }),
+            services: all(is_asked(SERVICES), &manifest.services, |info| {
+                self.service(info)
+            }),
+            providers: all(is_asked(PROVIDERS), &manifest.providers, |info| {
+                self.provider(info)
+            }),
             permissions: (is_asked(PERMISSIONS) && !manifest.permissions.is_empty())
                 .then(|| manifest.permissions.iter().cloned().map(Some).collect()),
             requested_permissions: has_permissions
                 .then(|| requested.iter().cloned().map(Some).collect()),
             requested_permissions_flags: has_permissions.then(|| {
-                let flag = |name: &String| REQUIRED | if self.is_granted(name) { GRANTED } else { 0 };
+                let flag =
+                    |name: &String| REQUIRED | if self.is_granted(name) { GRANTED } else { 0 };
                 requested.iter().map(flag).collect()
             }),
             signatures: is_asked(SIGNATURES).then(signatures),

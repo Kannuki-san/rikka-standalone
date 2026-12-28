@@ -12,10 +12,10 @@ use rikka_android_types::{
 };
 use rustix::net::{AddressFamily, SocketFlags, SocketType};
 
+use crate::System;
 use crate::activities::{Task, Token};
 use crate::displays::DISPLAY;
 use crate::system::State;
-use crate::System;
 
 const ADDED_VISIBLE: i32 = 1 << 1;
 const NO_SUCH_ACTIVITY: i32 = -1;
@@ -121,7 +121,9 @@ impl System {
                 frame: window.frame.clone(),
                 display: bounds.clone(),
                 parent: bounds.clone(),
-                attached: window.is_inside_another().then(|| self.around(state, window, task)),
+                attached: window
+                    .is_inside_another()
+                    .then(|| self.around(state, window, task)),
                 scale: 1.0,
                 sequence: window.sequence,
                 ..ClientWindowFrames::default()
@@ -155,9 +157,10 @@ impl System {
 
     /// What a window is placed around: its parent, or its whole task.
     fn around(&self, state: &State, window: &Window, task: &Task) -> Rect {
-        let parent = window.parent.as_ref().and_then(|parent| {
-            state.windows.iter().find(|other| other.client.0 == *parent)
-        });
+        let parent = window
+            .parent
+            .as_ref()
+            .and_then(|parent| state.windows.iter().find(|other| other.client.0 == *parent));
         match parent {
             Some(parent) => parent.frame.clone(),
             None => Rect::of_size(task.width, task.height),
@@ -175,7 +178,9 @@ impl System {
         let insets = &window.attributes.surface_insets;
         let layer = window.layer;
         let corner = (frame.left - insets.left, frame.top - insets.top);
-        state.surfaces.place(layer, corner.0 as f32, corner.1 as f32);
+        state
+            .surfaces
+            .place(layer, corner.0 as f32, corner.1 as f32);
         state.windows[at].frame = frame;
     }
 
@@ -189,7 +194,9 @@ impl System {
             self.move_window(state, at);
             let window = &state.windows[at];
             let layout = self.layout(state, window);
-            let told = window.client.resized(&layout, &false, &true, &DISPLAY, &false, &false);
+            let told = window
+                .client
+                .resized(&layout, &false, &true, &DISPLAY, &false, &false);
             if let Err(error) = told {
                 tracing::debug!(%error, "app hears no more of its window");
             }
@@ -200,17 +207,15 @@ impl System {
         let gone: Vec<_> = state
             .windows
             .iter()
-            .filter(|window| {
-                window.client.0 == *client || window.parent.as_ref() == Some(client)
-            })
+            .filter(|window| window.client.0 == *client || window.parent.as_ref() == Some(client))
             .map(|window| window.layer)
             .collect();
         for layer in gone {
             state.surfaces.remove(layer);
         }
-        state.windows.retain(|window| {
-            window.client.0 != *client && window.parent.as_ref() != Some(client)
-        });
+        state
+            .windows
+            .retain(|window| window.client.0 != *client && window.parent.as_ref() != Some(client));
         state.settle_focus();
         self.show(state);
     }
@@ -225,7 +230,10 @@ impl WindowSession {
             return;
         };
         let mut state = self.0.state.lock();
-        let window = state.windows.iter().find(|window| Some(&window.client.0) == client);
+        let window = state
+            .windows
+            .iter()
+            .find(|window| Some(&window.client.0) == client);
         if let Some(layer) = window.map(|window| window.layer) {
             state.surfaces.put_into(&handle, layer);
         }
@@ -240,7 +248,10 @@ impl WindowSession {
         sequence: i32,
     ) -> Result<(i32, Option<WindowLayoutResult>, Option<SurfaceControl>)> {
         let mut state = self.0.state.lock();
-        let at = state.windows.iter().position(|window| Some(&window.client.0) == client.as_ref());
+        let at = state
+            .windows
+            .iter()
+            .position(|window| Some(&window.client.0) == client.as_ref());
         let Some(at) = at else {
             return Ok((0, None, None));
         };
@@ -264,9 +275,15 @@ impl WindowSession {
             window.frame.width() + insets.left + insets.right,
             window.frame.height() + insets.top + insets.bottom,
         );
-        let surface = is_shown.then(|| state.surfaces.control(layer, width, height)).flatten();
+        let surface = is_shown
+            .then(|| state.surfaces.control(layer, width, height))
+            .flatten();
         let result = self.0.layout(&state, window);
-        let flags = if is_shown && !was_visible { FIRST_TIME } else { 0 };
+        let flags = if is_shown && !was_visible {
+            FIRST_TIME
+        } else {
+            0
+        };
         Ok((flags, result, Some(surface.unwrap_or_default())))
     }
 }
@@ -323,10 +340,22 @@ impl IWindowSession for WindowSession {
         let is_inside = (FIRST_SUB_WINDOW..=LAST_SUB_WINDOW).contains(&attributes.kind);
         let parent = attributes.token.clone().filter(|_| is_inside);
         let of_parent = parent.as_ref().and_then(|parent| {
-            state.windows.iter().find(|window| window.client.0 == *parent)
+            state
+                .windows
+                .iter()
+                .find(|window| window.client.0 == *parent)
         });
-        let of_activity = attributes.token.as_ref().and_then(|token| state.tasks.activity(token));
-        let own = || state.tasks.activities().rev().find(|activity| activity.process == caller.process);
+        let of_activity = attributes
+            .token
+            .as_ref()
+            .and_then(|token| state.tasks.activity(token));
+        let own = || {
+            state
+                .tasks
+                .activities()
+                .rev()
+                .find(|activity| activity.process == caller.process)
+        };
         let task = of_parent
             .map(|parent| parent.task)
             .or_else(|| of_activity.map(|activity| activity.task))
@@ -335,7 +364,10 @@ impl IWindowSession for WindowSession {
             return Ok((NO_SUCH_ACTIVITY, None, None));
         };
         let above = of_parent.map(|parent| parent.layer);
-        let name = attributes.title.clone().unwrap_or_else(|| "window".to_owned());
+        let name = attributes
+            .title
+            .clone()
+            .unwrap_or_else(|| "window".to_owned());
         let (input, channel) = match attributes.input_features & NO_INPUT_CHANNEL {
             0 => {
                 let (input, channel) = input_channel(&name)?;
@@ -343,7 +375,9 @@ impl IWindowSession for WindowSession {
             }
             _ => (None, Some(InputChannel::default())),
         };
-        let layer = state.surfaces.add_window(&name, task, above, attributes.kind);
+        let layer = state
+            .surfaces
+            .add_window(&name, task, above, attributes.kind);
         state.windows.push(Window {
             client: IWindowProxy(client),
             process: caller.process,
@@ -383,7 +417,14 @@ impl IWindowSession for WindowSession {
         sequence: i32,
         _: i32,
     ) -> Result<(i32, Option<WindowLayoutResult>, Option<SurfaceControl>)> {
-        WindowSession::relayout(self, client, attributes, (width, height), visibility, sequence)
+        WindowSession::relayout(
+            self,
+            client,
+            attributes,
+            (width, height),
+            visibility,
+            sequence,
+        )
     }
 
     fn relayout2(
@@ -435,8 +476,15 @@ impl IWindowSession for WindowSession {
         sequence: i32,
         _: i32,
     ) -> Result<()> {
-        WindowSession::relayout(self, client, attributes, (width, height), visibility, sequence)
-            .map(|_| ())
+        WindowSession::relayout(
+            self,
+            client,
+            attributes,
+            (width, height),
+            visibility,
+            sequence,
+        )
+        .map(|_| ())
     }
 
     fn out_of_memory(&self, _: Caller, _: Option<Binder>) -> Result<bool> {
@@ -603,7 +651,9 @@ impl WindowManager {
         use rikka_android_binder::Parcelable as _;
         let device = self.0.device.lock();
         answer.i32(1);
-        device.configuration(device.width, device.height).write(answer);
+        device
+            .configuration(device.width, device.height)
+            .write(answer);
         answer.i32(DISPLAY);
     }
 
@@ -708,7 +758,12 @@ impl IWindowManager for WindowManager {
         Ok(false)
     }
 
-    fn get_window_insets(&self, _: Caller, _: i32, _: Option<Binder>) -> Result<Option<InsetsState>> {
+    fn get_window_insets(
+        &self,
+        _: Caller,
+        _: i32,
+        _: Option<Binder>,
+    ) -> Result<Option<InsetsState>> {
         let device = self.0.device.lock();
         let bounds = Rect::of_size(device.width, device.height);
         Ok(Some(InsetsState {
@@ -766,11 +821,19 @@ impl IWindowManager for WindowManager {
         Ok(())
     }
 
-    fn register_cross_window_blur_enabled_listener(&self, _: Caller, _: Option<Binder>) -> Result<bool> {
+    fn register_cross_window_blur_enabled_listener(
+        &self,
+        _: Caller,
+        _: Option<Binder>,
+    ) -> Result<bool> {
         Ok(false)
     }
 
-    fn unregister_cross_window_blur_enabled_listener(&self, _: Caller, _: Option<Binder>) -> Result<()> {
+    fn unregister_cross_window_blur_enabled_listener(
+        &self,
+        _: Caller,
+        _: Option<Binder>,
+    ) -> Result<()> {
         Ok(())
     }
 
@@ -787,6 +850,9 @@ impl IWindowManager for WindowManager {
     }
 
     fn screenshot_wallpaper(&self, _: Caller, _: &mut Reader, _: &mut Writer) -> Result<()> {
-        Err(Error::exception(Exception::Security, "wallpaper is not open to apps"))
+        Err(Error::exception(
+            Exception::Security,
+            "wallpaper is not open to apps",
+        ))
     }
 }

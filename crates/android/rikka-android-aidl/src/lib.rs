@@ -39,9 +39,12 @@ impl Definitions {
         for path in paths {
             if path.is_dir() {
                 self.read_folder(&path)?;
-            } else if path.extension().is_some_and(|extension| extension == "aidl") {
-                let text = fs::read_to_string(&path)
-                    .map_err(|error| Error::Read(path.clone(), error))?;
+            } else if path
+                .extension()
+                .is_some_and(|extension| extension == "aidl")
+            {
+                let text =
+                    fs::read_to_string(&path).map_err(|error| Error::Read(path.clone(), error))?;
                 self.add(&text)
                     .map_err(|error| Error::File(path, Box::new(error)))?;
             }

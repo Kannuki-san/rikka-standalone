@@ -167,7 +167,9 @@ fn write_libraries() -> Outcome<()> {
 
 /// Lets programs find a file wherever Android has a library of a name.
 fn replace(name: &str, file: &Path) -> Outcome<()> {
-    let packages = fs::read_dir("/apex")?.flatten().map(|package| package.path());
+    let packages = fs::read_dir("/apex")?
+        .flatten()
+        .map(|package| package.path());
     for folder in packages.chain([Path::new("/system").to_owned()]) {
         let own = folder.join("lib64").join(name);
         if own.exists() {
@@ -183,8 +185,12 @@ fn share_flags() -> io::Result<()> {
     for name in ["maps", "boot"] {
         fs::create_dir_all(folder.join(name))?;
     }
-    let partitions = ["system", "system_ext", "product"]
-        .map(|name| (name.to_owned(), Path::new("/").join(name).join("etc/aconfig")));
+    let partitions = ["system", "system_ext", "product"].map(|name| {
+        (
+            name.to_owned(),
+            Path::new("/").join(name).join("etc/aconfig"),
+        )
+    });
     let packages = fs::read_dir("/apex")?.flatten().map(|package| {
         let name = package.file_name().to_string_lossy().into_owned();
         (name, package.path().join("etc"))

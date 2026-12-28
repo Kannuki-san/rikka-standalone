@@ -27,8 +27,12 @@ pub(crate) fn send(message: &str) -> io::Result<Vec<u8>> {
 /// The servers the host asks for names.
 pub fn servers() -> Vec<IpAddr> {
     let text = std::fs::read_to_string(SERVERS).unwrap_or_default();
-    let named = text.lines().filter_map(|line| line.trim().strip_prefix("nameserver"));
-    let known: Vec<_> = named.filter_map(|server| server.trim().parse().ok()).collect();
+    let named = text
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("nameserver"));
+    let known: Vec<_> = named
+        .filter_map(|server| server.trim().parse().ok())
+        .collect();
     match known.is_empty() {
         true => vec![Ipv4Addr::LOCALHOST.into()],
         false => known,

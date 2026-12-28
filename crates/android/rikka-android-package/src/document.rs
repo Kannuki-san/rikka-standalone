@@ -52,7 +52,9 @@ impl Document {
                 NUMBERS => {
                     let all = chunk.0.get(chunk.header_len()?..)?.chunks_exact(4);
                     numbers = all
-                        .map(|number| u32::from_le_bytes([number[0], number[1], number[2], number[3]]))
+                        .map(|number| {
+                            u32::from_le_bytes([number[0], number[1], number[2], number[3]])
+                        })
                         .collect();
                 }
                 START => open.push(element(chunk, &texts, &numbers)?),
@@ -84,7 +86,10 @@ fn element(chunk: Bytes<'_>, texts: &Pool, numbers: &[u32]) -> Option<Element> {
         let data = at.u32(16)?;
         Some(Attribute {
             name: texts.owned(name).unwrap_or_default(),
-            number: numbers.get(name as usize).copied().filter(|number| *number != 0),
+            number: numbers
+                .get(name as usize)
+                .copied()
+                .filter(|number| *number != 0),
             value: Value::new(at.u8(15)?, data, |index| texts.owned(index)),
             text: (raw != NAMELESS).then(|| texts.owned(raw)).flatten(),
         })

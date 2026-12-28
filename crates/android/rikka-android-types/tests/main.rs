@@ -25,8 +25,14 @@ fn intents_survive_a_parcel() {
     intent.extras = Some(
         Bundle::new()
             .with("text", Variant::Text("猫".to_owned()))
-            .with("inner", Variant::Bundle(Bundle::new().with("n", Variant::Int(3))))
-            .with("rect", Variant::parcelable("android.graphics.Rect", &Rect::of_size(3, 4))),
+            .with(
+                "inner",
+                Variant::Bundle(Bundle::new().with("n", Variant::Int(3))),
+            )
+            .with(
+                "rect",
+                Variant::parcelable("android.graphics.Rect", &Rect::of_size(3, 4)),
+            ),
     );
     intent.selector = Some(Box::new(Intent::new("inner")));
     let first = returned(&intent);
@@ -51,7 +57,11 @@ fn intents_survive_a_parcel() {
 #[test]
 fn received_bundle_can_be_extended() {
     let bundle = returned(&Bundle::new().with("a", Variant::Bool(true)));
-    let bundle = returned(&bundle.with("b", Variant::Long(5)).with("a", Variant::Bool(false)));
+    let bundle = returned(
+        &bundle
+            .with("b", Variant::Long(5))
+            .with("a", Variant::Bool(false)),
+    );
     assert_eq!(bundle.bool("a"), Some(false));
     assert!(matches!(bundle.get("b"), Some(Variant::Long(5))));
     assert!(bundle.get("c").is_none());
@@ -60,13 +70,22 @@ fn received_bundle_can_be_extended() {
 #[test]
 fn addresses_are_taken_apart() {
     for (text, scheme, host, path) in [
-        ("https://me@rikka.sh:1/a/b?c", Some("https"), Some("rikka.sh"), Some("/a/b")),
+        (
+            "https://me@rikka.sh:1/a/b?c",
+            Some("https"),
+            Some("rikka.sh"),
+            Some("/a/b"),
+        ),
         ("mailto:a@b.c", Some("mailto"), None, Some("a@b.c")),
         ("content://media", Some("content"), Some("media"), Some("")),
         ("nothing", None, None, None),
     ] {
         let uri = Uri(text.to_owned());
-        assert_eq!((uri.scheme(), uri.host(), uri.path()), (scheme, host, path), "{text}");
+        assert_eq!(
+            (uri.scheme(), uri.host(), uri.path()),
+            (scheme, host, path),
+            "{text}"
+        );
     }
 }
 
@@ -84,7 +103,10 @@ fn components_hold_their_application() {
     service.foreground_service_type = 2;
     let service = returned(&service);
     assert_eq!(service.component.application.uid, 10_001);
-    assert_eq!(service.component.application.requests_raw_storage, Some(true));
+    assert_eq!(
+        service.component.application.requests_raw_storage,
+        Some(true)
+    );
     assert!(service.component.is_enabled && !service.component.is_exported);
     assert_eq!(service.foreground_service_type, 2);
     let mut configuration = Configuration::default();
@@ -110,7 +132,14 @@ fn long_lists_are_fetched_in_parts() {
     let mut names = Vec::new();
     let mut read = |parcel: &mut Reader| {
         while names.len() < 400 && parcel.bool().unwrap() {
-            names.push(ActivityInfo::read(parcel).unwrap().component.item.name.unwrap());
+            names.push(
+                ActivityInfo::read(parcel)
+                    .unwrap()
+                    .component
+                    .item
+                    .name
+                    .unwrap(),
+            );
         }
         names.len()
     };

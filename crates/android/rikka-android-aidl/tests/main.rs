@@ -14,10 +14,12 @@ fn generate(files: &[&str], known: &[(&str, &str)]) -> String {
 #[test]
 fn methods_are_numbered_and_typed() {
     let code = generate(
-        &["package android.os;\nimport android.content.Intent;\n/** Text */\n\
+        &[
+            "package android.os;\nimport android.content.Intent;\n/** Text */\n\
            interface IThing {\n  @Nullable String getName(int id, in @nullable String[] all);\n\
            oneway void onDone(IBinder token, in Intent intent, out int[] sizes);\n\
-           long explicit(in List<String> names, IOther other) = 41; }"],
+           long explicit(in List<String> names, IOther other) = 41; }",
+        ],
         &[("android.content.Intent", "crate::Intent")],
     );
     for expected in [
@@ -37,8 +39,10 @@ fn methods_are_numbered_and_typed() {
 #[test]
 fn methods_with_unknown_types_get_their_parcel() {
     let code = generate(
-        &["package a;\nimport a.Strange;\ninterface IThing { void take(in Strange it); }\n\
-           parcelable Holder { Strange it; }"],
+        &[
+            "package a;\nimport a.Strange;\ninterface IThing { void take(in Strange it); }\n\
+           parcelable Holder { Strange it; }",
+        ],
         &[],
     );
     assert!(code.contains("fn take(&self, caller: ::rikka_android_binder::Caller, data: &mut"));
@@ -48,9 +52,11 @@ fn methods_with_unknown_types_get_their_parcel() {
 #[test]
 fn constants_and_enumerations_keep_their_values() {
     let code = generate(
-        &["package a;\ninterface I { const int FLAG = 1 << 3; const int ALL = FLAG | 0xFFFFFFFF;\n\
+        &[
+            "package a;\ninterface I { const int FLAG = 1 << 3; const int ALL = FLAG | 0xFFFFFFFF;\n\
            const String NAME = \"x\"; const long BIG = 5L; }\n\
-           @Backing(type=\"int\") enum Mode { FIRST, second = 0x10, THIRD, BOTH = FIRST | second }"],
+           @Backing(type=\"int\") enum Mode { FIRST, second = 0x10, THIRD, BOTH = FIRST | second }",
+        ],
         &[],
     );
     for expected in [
@@ -71,9 +77,11 @@ fn constants_and_enumerations_keep_their_values() {
 #[test]
 fn nested_types_are_found_from_inside() {
     let code = generate(
-        &["package a.b;\nparcelable Outer { parcelable Inner { int[] sizes; } Inner[] inner;\n\
+        &[
+            "package a.b;\nparcelable Outer { parcelable Inner { int[] sizes; } Inner[] inner;\n\
            @Backing(type=\"byte\") enum Kind { NONE } Kind kind = Kind.NONE; }",
-          "package c;\nimport a.b.Outer;\nunion Either { Outer.Inner one; byte[] two; }"],
+            "package c;\nimport a.b.Outer;\nunion Either { Outer.Inner one; byte[] two; }",
+        ],
         &[],
     );
     for expected in [
@@ -89,6 +97,12 @@ fn nested_types_are_found_from_inside() {
 #[test]
 fn errors_name_the_line() {
     let error = Definitions::default().add("package a;\ninterface IThing {\n int = 3;\n}");
-    assert!(matches!(error, Err(Error::Unexpected { line: 3, .. })), "{error:?}");
-    assert!(matches!(Definitions::default().add("interface IThing {"), Err(Error::End)));
+    assert!(
+        matches!(error, Err(Error::Unexpected { line: 3, .. })),
+        "{error:?}"
+    );
+    assert!(matches!(
+        Definitions::default().add("interface IThing {"),
+        Err(Error::End)
+    ));
 }

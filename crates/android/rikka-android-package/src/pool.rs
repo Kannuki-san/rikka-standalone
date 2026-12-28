@@ -20,7 +20,11 @@ impl Pool {
             let at = texts.from(offsets.u32(index * 4)? as usize)?;
             if is_utf8 { utf8(at) } else { utf16(at) }
         };
-        Some(Self((0..count).map(|index| text(index).unwrap_or_default()).collect()))
+        Some(Self(
+            (0..count)
+                .map(|index| text(index).unwrap_or_default())
+                .collect(),
+        ))
     }
 
     pub(crate) fn get(&self, index: u32) -> Option<&str> {
@@ -57,7 +61,9 @@ fn utf16(bytes: Bytes<'_>) -> Option<String> {
         _ => (4, (first & 0x7fff) << 16 | usize::from(bytes.u16(2)?)),
     };
     let text = bytes.0.get(at..at + len * 2)?;
-    let units = text.chunks_exact(2).map(|unit| u16::from_le_bytes([unit[0], unit[1]]));
+    let units = text
+        .chunks_exact(2)
+        .map(|unit| u16::from_le_bytes([unit[0], unit[1]]));
     let text = char::decode_utf16(units).map(|part| part.unwrap_or(char::REPLACEMENT_CHARACTER));
     Some(text.collect())
 }

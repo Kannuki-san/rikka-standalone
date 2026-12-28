@@ -32,8 +32,8 @@ struct Wish {
 
 impl Wish {
     fn new(descriptor: Option<BufferDescriptorInfo>) -> Result<Self> {
-        let descriptor = descriptor
-            .ok_or_else(|| Error::service_specific(BAD_DESCRIPTOR, "no descriptor"))?;
+        let descriptor =
+            descriptor.ok_or_else(|| Error::service_specific(BAD_DESCRIPTOR, "no descriptor"))?;
         let side = |len: i32| len.max(1) as u32;
         Ok(Self {
             width: side(descriptor.width),
@@ -59,6 +59,7 @@ impl BufferAllocator {
         let usage = Usage {
             is_mapped: wish.usage.is_mapped(),
         };
+        tracing::debug!(?wish, "allocates");
         let made = match wish.format {
             PixelFormat::BLOB => self.0.allocate_bytes(wish.width),
             _ => self.0.allocate(wish.width, wish.height, fourcc, usage),
@@ -67,8 +68,8 @@ impl BufferAllocator {
             tracing::warn!(?error, ?wish, "failed to allocate a buffer");
             Error::service_specific(NO_RESOURCES, error.to_string())
         })?;
-        let notes = rustix::fs::memfd_create(NOTES, MemfdFlags::CLOEXEC)
-            .map_err(std::io::Error::from)?;
+        let notes =
+            rustix::fs::memfd_create(NOTES, MemfdFlags::CLOEXEC).map_err(std::io::Error::from)?;
         rustix::fs::ftruncate(&notes, NOTES_LEN as u64).map_err(std::io::Error::from)?;
         let len = rustix::fs::seek(&buffer.file, rustix::fs::SeekFrom::End(0)).unwrap_or(0);
         let mut description = Description {
@@ -82,6 +83,8 @@ impl BufferAllocator {
             identity: u64::from(std::process::id()) << 32 | NEXT.fetch_add(1, Ordering::Relaxed),
             len,
             plane_count: buffer.planes.len() as u32,
+            is_uncached_by_devices: buffer.is_uncached_by_devices
+                && wish.format != PixelFormat::BLOB,
             ..Description::default()
         };
         for (place, plane) in description.planes.iter_mut().zip(&buffer.planes) {
@@ -107,6 +110,7 @@ pub(crate) fn dmabuf(description: &Description, file: OwnedFd) -> Dmabuf {
                 stride: *stride,
             })
             .collect(),
+        is_uncached_by_devices: description.is_uncached_by_devices,
     }
 }
 
@@ -116,10 +120,16 @@ impl IAllocator for BufferAllocator {
     fn allocate2(&self, _: Caller, data: &mut Reader, answer: &mut Writer) -> Result<()> {
         let wish = Wish::new(Value::read(data)?)?;
         let count = data.i32()?;
-        let buffers = (0..count).map(|_| self.allocate(&wish)).collect::<Result<Vec<_>>>()?;
+        let buffers = (0..count)
+            .map(|_| self.allocate(&wish))
+            .collect::<Result<Vec<_>>>()?;
         answer.i32(1);
         answer.sized(|answer| {
-            answer.i32(buffers.first().map_or(0, |(first, _)| first.pixel_stride() as i32));
+            answer.i32(
+                buffers
+                    .first()
+                    .map_or(0, |(first, _)| first.pixel_stride() as i32),
+            );
             answer.list(&buffers, |answer, (description, files)| {
                 answer.i32(1);
                 answer.sized(|answer| {

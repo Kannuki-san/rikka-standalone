@@ -61,7 +61,10 @@ pub enum Value {
     Bool(bool),
     Color(u32),
     /// A size or a fraction, as Android packs them.
-    Other { kind: u8, data: u32 },
+    Other {
+        kind: u8,
+        data: u32,
+    },
 }
 
 impl Value {

@@ -1,9 +1,7 @@
 use std::sync::{Arc, Weak};
 
 use rikka_android_binder::{Binder, Caller, Result};
-use rikka_android_interfaces::android::content::{
-    IClipboard, IOnPrimaryClipChangedListenerProxy,
-};
+use rikka_android_interfaces::android::content::{IClipboard, IOnPrimaryClipChangedListenerProxy};
 use rikka_android_types::{ClipData, ClipDescription, ClipItem};
 use rikka_clipboard::{Selection, TEXT_TYPES};
 
@@ -42,13 +40,20 @@ impl ClipboardService {
     fn may_read(&self, caller: Caller) -> bool {
         let state = self.0.state.lock();
         let focused = state.focused_window.as_ref();
-        let window = state.windows.iter().find(|window| Some(&window.client.0) == focused);
+        let window = state
+            .windows
+            .iter()
+            .find(|window| Some(&window.client.0) == focused);
         let user = |process| state.processes.get(process).map(|process| process.user);
         window.is_some_and(|window| user(window.process) == Some(caller.user))
     }
 
     fn has_text(&self) -> bool {
-        let types = self.0.clipboard.mime_types(Selection::Clipboard).unwrap_or_default();
+        let types = self
+            .0
+            .clipboard
+            .mime_types(Selection::Clipboard)
+            .unwrap_or_default();
         types.iter().any(|kind| TEXT_TYPES.contains(&kind.as_str()))
     }
 
@@ -166,7 +171,11 @@ impl IClipboard for ClipboardService {
         _: i32,
     ) -> Result<()> {
         if let Some(listener) = listener {
-            self.0.copied.lock().listeners.push((caller.process, listener));
+            self.0
+                .copied
+                .lock()
+                .listeners
+                .push((caller.process, listener));
         }
         Ok(())
     }
@@ -180,7 +189,11 @@ impl IClipboard for ClipboardService {
         _: i32,
         _: i32,
     ) -> Result<()> {
-        self.0.copied.lock().listeners.retain(|(_, known)| Some(known) != listener.as_ref());
+        self.0
+            .copied
+            .lock()
+            .listeners
+            .retain(|(_, known)| Some(known) != listener.as_ref());
         Ok(())
     }
 }
@@ -205,7 +218,11 @@ impl System {
             if !is_ours {
                 copied.own = None;
             }
-            copied.listeners.iter().map(|(_, listener)| listener.clone()).collect()
+            copied
+                .listeners
+                .iter()
+                .map(|(_, listener)| listener.clone())
+                .collect()
         };
         for listener in listeners {
             let told = IOnPrimaryClipChangedListenerProxy(listener).dispatch_primary_clip_changed();

@@ -30,9 +30,9 @@ impl Handle {
 
     /// A copy with files of its own.
     pub(crate) fn duplicate(&self) -> Option<Box<Self>> {
-        let files = self.files.map(|file| unsafe {
-            libc::fcntl(file, libc::F_DUPFD_CLOEXEC, 0)
-        });
+        let files = self
+            .files
+            .map(|file| unsafe { libc::fcntl(file, libc::F_DUPFD_CLOEXEC, 0) });
         let copy = Box::new(Self {
             version: self.version,
             file_count: self.file_count,

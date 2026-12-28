@@ -149,7 +149,9 @@ impl Layout {
             let mut chunk = Vec::with_capacity(CHUNK_LEN);
             loop {
                 chunk.clear();
-                rest.by_ref().take(CHUNK_LEN as u64).read_to_end(&mut chunk)?;
+                rest.by_ref()
+                    .take(CHUNK_LEN as u64)
+                    .read_to_end(&mut chunk)?;
                 if chunk.is_empty() {
                     break;
                 }
@@ -233,7 +235,9 @@ fn check(mut signer: Bytes<'_>, scheme: i32) -> Result<(Hash, Vec<u8>, Vec<u8>)>
     }
     let (hash, digest) = checked.ok_or(Error::Signature)?;
     let is_of_certificate = !key.0.is_empty()
-        && certificate.windows(key.0.len()).any(|window| window == key.0);
+        && certificate
+            .windows(key.0.len())
+            .any(|window| window == key.0);
     if !is_of_certificate {
         return Err(Error::Signature);
     }
@@ -255,8 +259,12 @@ fn verify_with(key: &[u8], algorithm: u32, data: &[u8], signature: &[u8]) -> Opt
             let signature = p256::ecdsa::Signature::from_der(signature).ok()?;
             key.verify_prehash(&hashed, &signature).is_ok()
         }
-        (0x0101, _) => rsa_key(key)?.verify(Pss::<Sha256>::new(), &hashed, signature).is_ok(),
-        (0x0102, _) => rsa_key(key)?.verify(Pss::<Sha512>::new(), &hashed, signature).is_ok(),
+        (0x0101, _) => rsa_key(key)?
+            .verify(Pss::<Sha256>::new(), &hashed, signature)
+            .is_ok(),
+        (0x0102, _) => rsa_key(key)?
+            .verify(Pss::<Sha512>::new(), &hashed, signature)
+            .is_ok(),
         (_, Hash::Sha256) => {
             let padding = Pkcs1v15Sign::new::<Sha256>();
             rsa_key(key)?.verify(padding, &hashed, signature).is_ok()
@@ -280,9 +288,9 @@ fn element<'a>(rest: &mut &'a [u8], tag: u8) -> Option<&'a [u8]> {
         0..=0x7f => (usize::from(first), after),
         _ => {
             let (digits, after) = after.split_at_checked(usize::from(first & 0x7f))?;
-            let len = digits
-                .iter()
-                .try_fold(0_usize, |len, digit| Some(len.checked_mul(256)? + usize::from(*digit)))?;
+            let len = digits.iter().try_fold(0_usize, |len, digit| {
+                Some(len.checked_mul(256)? + usize::from(*digit))
+            })?;
             (len, after)
         }
     };
@@ -294,7 +302,9 @@ fn element<'a>(rest: &mut &'a [u8], tag: u8) -> Option<&'a [u8]> {
 fn subject_key(mut key: &[u8]) -> Option<&[u8]> {
     let mut parts = element(&mut key, SEQUENCE)?;
     element(&mut parts, SEQUENCE)?;
-    element(&mut parts, BIT_STRING)?.split_first().map(|(_, bits)| bits)
+    element(&mut parts, BIT_STRING)?
+        .split_first()
+        .map(|(_, bits)| bits)
 }
 
 fn rsa_key(key: &[u8]) -> Option<PublicKey> {

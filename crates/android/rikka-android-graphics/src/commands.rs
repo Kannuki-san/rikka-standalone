@@ -55,8 +55,7 @@ fn shape(name: &str, address: *const ()) -> HostFunction {
     };
     let floats = command.floats.count_ones();
     let wholes = command.count() - floats as u8;
-    let on_stack =
-        wholes.saturating_sub(REGISTERS) + floats.saturating_sub(FLOAT_REGISTERS) as u8;
+    let on_stack = wholes.saturating_sub(REGISTERS) + floats.saturating_sub(FLOAT_REGISTERS) as u8;
     let function = HostFunction::new(address, on_stack);
     match command.allocator() {
         Some(allocator) if allocator < REGISTERS.into() => function.ignoring(allocator),

@@ -80,7 +80,9 @@ fn values_arrive_as_they_were_written() {
             answer.optional_string(data.optional_string()?.as_deref());
             answer.string8(data.string8()?.as_deref());
             answer.bytes(data.bytes()?.as_deref());
-            answer.list(data.list(Reader::string)?, |answer, text| answer.string(&text));
+            answer.list(data.list(Reader::string)?, |answer, text| {
+                answer.string(&text)
+            });
             answer.optional(data.optional(Reader::i32)?, Writer::i32);
             answer.i32(data.sized(|data, _| data.i32())?);
             answer.i32(data.i32()?);
@@ -181,7 +183,11 @@ fn broken_parcels_are_refused() {
         assert!(result.is_err());
     }
     let forged = echo(
-        |data| [0x7362_2a85, 0, 8, 0, 8, 0, 0].into_iter().for_each(|word| data.i32(word)),
+        |data| {
+            [0x7362_2a85, 0, 8, 0, 8, 0, 0]
+                .into_iter()
+                .for_each(|word| data.i32(word))
+        },
         |data, _| data.binder().map(|_| ()),
     );
     assert!(forged.is_err());

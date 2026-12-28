@@ -43,10 +43,7 @@ pub(crate) struct Beginning {
 impl System {
     /// Shows an activity that answers an intent. Returns what Android calls the
     /// result of a start.
-    pub(crate) fn start_activity(
-        self: &Arc<Self>,
-        beginning: Beginning,
-    ) -> Result<i32, Error> {
+    pub(crate) fn start_activity(self: &Arc<Self>, beginning: Beginning) -> Result<i32, Error> {
         let Beginning {
             mut intent,
             mime_type,
@@ -98,7 +95,11 @@ impl System {
         };
         let token = activity.token.clone();
         let covered = state.tasks.task(task).and_then(|task| {
-            task.activities.iter().rev().find(|activity| !activity.is_finishing).cloned()
+            task.activities
+                .iter()
+                .rev()
+                .find(|activity| !activity.is_finishing)
+                .cloned()
         });
         if let Some(found) = state.tasks.task_mut(task) {
             found.activities.push(activity);
@@ -119,8 +120,12 @@ impl System {
         around: Option<i32>,
         device: &crate::Device,
     ) -> i32 {
-        let is_apart = matches!(info.launch_mode, LAUNCH_SINGLE_TASK | LAUNCH_SINGLE_INSTANCE);
-        if intent.flags & NEW_TASK == 0 && !is_apart
+        let is_apart = matches!(
+            info.launch_mode,
+            LAUNCH_SINGLE_TASK | LAUNCH_SINGLE_INSTANCE
+        );
+        if intent.flags & NEW_TASK == 0
+            && !is_apart
             && let Some(around) = around
         {
             return around;
@@ -133,8 +138,7 @@ impl System {
                 task.affinity.is_some()
                     && task.affinity == affinity
                     && task.activities.iter().any(|activity| {
-                        activity.info.component.application.uid
-                            == info.component.application.uid
+                        activity.info.component.application.uid == info.component.application.uid
                     })
             });
             if let Some(known) = known {
@@ -172,14 +176,20 @@ impl System {
         let is_same = |activity: &&Activity| {
             !activity.is_finishing && activity.info.component.item.name == *name
         };
-        let top = found.activities.iter().rev().find(|activity| !activity.is_finishing);
+        let top = found
+            .activities
+            .iter()
+            .rev()
+            .find(|activity| !activity.is_finishing);
         let is_launcher = intent.has_category("android.intent.category.LAUNCHER");
         if is_launcher && top.is_some() {
             return true;
         }
         let wants_top = info.launch_mode == LAUNCH_SINGLE_TOP || intent.flags & SINGLE_TOP != 0;
-        let clears = matches!(info.launch_mode, LAUNCH_SINGLE_TASK | LAUNCH_SINGLE_INSTANCE)
-            || intent.flags & CLEAR_TOP != 0;
+        let clears = matches!(
+            info.launch_mode,
+            LAUNCH_SINGLE_TASK | LAUNCH_SINGLE_INSTANCE
+        ) || intent.flags & CLEAR_TOP != 0;
         let target = match top.filter(is_same) {
             Some(top) if wants_top || clears => top.clone(),
             _ if clears => match found.activities.iter().rev().find(is_same) {
@@ -231,7 +241,10 @@ impl System {
             Some((number, _)) => number,
             None => self.start_process(state, &name, &application)?,
         };
-        let thread = state.processes.get(process).and_then(|process| process.thread.clone());
+        let thread = state
+            .processes
+            .get(process)
+            .and_then(|process| process.thread.clone());
         if let Some(activity) = state.tasks.activity_mut(token) {
             activity.process = process;
         }
@@ -260,8 +273,14 @@ impl System {
         };
         let bounds = Rect::of_size(task.width, task.height);
         let configuration = self.task_configuration(task);
-        let controller = IActivityClientControllerServer(ActivityClientController(Arc::clone(self)));
-        let results = activity.results.iter().cloned().map(Some).collect::<Vec<_>>();
+        let controller =
+            IActivityClientControllerServer(ActivityClientController(Arc::clone(self)));
+        let results = activity
+            .results
+            .iter()
+            .cloned()
+            .map(Some)
+            .collect::<Vec<_>>();
         let launch = ActivityLaunch {
             token: Some(activity.token.clone()),
             identity: activity.identity,
@@ -330,7 +349,9 @@ impl System {
         }
         if ends_task {
             let others = state.tasks.task(activity.task);
-            let others: Vec<_> = others.map(|task| task.activities.clone()).unwrap_or_default();
+            let others: Vec<_> = others
+                .map(|task| task.activities.clone())
+                .unwrap_or_default();
             for other in others.iter().filter(|other| other.token != *token) {
                 destroy(&mut state, other);
             }
@@ -513,7 +534,9 @@ impl IActivityTaskManager for ActivityTaskManager {
 
     fn get_activity_client_controller(&self, _: Caller) -> Result<Option<Binder>> {
         let controller = ActivityClientController(Arc::clone(&self.0));
-        Ok(Some(Binder::new(IActivityClientControllerServer(controller))))
+        Ok(Some(Binder::new(IActivityClientControllerServer(
+            controller,
+        ))))
     }
 
     fn is_top_activity_immersive(&self, _: Caller) -> Result<bool> {
@@ -558,7 +581,9 @@ impl IActivityTaskManager for ActivityTaskManager {
     ) -> Result<()> {
         const GLES: i32 = 0x0003_0002;
         answer.i32(1);
-        [3, 2, 1, 0, GLES].into_iter().for_each(|word| answer.i32(word));
+        [3, 2, 1, 0, GLES]
+            .into_iter()
+            .for_each(|word| answer.i32(word));
         Ok(())
     }
 
@@ -593,7 +618,13 @@ impl ActivityClientController {
 }
 
 impl IActivityClientController for ActivityClientController {
-    fn activity_idle(&self, _: Caller, _: Option<Binder>, _: Option<Configuration>, _: bool) -> Result<()> {
+    fn activity_idle(
+        &self,
+        _: Caller,
+        _: Option<Binder>,
+        _: Option<Configuration>,
+        _: bool,
+    ) -> Result<()> {
         Ok(())
     }
 
@@ -666,7 +697,9 @@ impl IActivityClientController for ActivityClientController {
         token: Option<Binder>,
         affinity: Option<String>,
     ) -> Result<bool> {
-        let is_other = self.with(token.as_ref(), |_, activity| activity.info.task_affinity != affinity);
+        let is_other = self.with(token.as_ref(), |_, activity| {
+            activity.info.task_affinity != affinity
+        });
         Ok(is_other.unwrap_or(false))
     }
 
@@ -689,7 +722,11 @@ impl IActivityClientController for ActivityClientController {
     fn is_top_of_task(&self, _: Caller, token: Option<Binder>) -> Result<bool> {
         let is_top = self.with(token.as_ref(), |state, activity| {
             let task = state.tasks.task(activity.task)?;
-            let top = task.activities.iter().rev().find(|activity| !activity.is_finishing)?;
+            let top = task
+                .activities
+                .iter()
+                .rev()
+                .find(|activity| !activity.is_finishing)?;
             Some(top.token == activity.token)
         });
         Ok(is_top.flatten().unwrap_or(false))
@@ -703,10 +740,18 @@ impl IActivityClientController for ActivityClientController {
         Ok(0)
     }
 
-    fn get_task_for_activity(&self, _: Caller, token: Option<Binder>, only_root: bool) -> Result<i32> {
+    fn get_task_for_activity(
+        &self,
+        _: Caller,
+        token: Option<Binder>,
+        only_root: bool,
+    ) -> Result<i32> {
         let task = self.with(token.as_ref(), |state, activity| {
             let task = state.tasks.task(activity.task)?;
-            let is_root = task.activities.first().is_some_and(|root| root.token == activity.token);
+            let is_root = task
+                .activities
+                .first()
+                .is_some_and(|root| root.token == activity.token);
             (is_root || !only_root).then_some(task.number)
         });
         Ok(task.flatten().unwrap_or(-1))
@@ -718,7 +763,11 @@ impl IActivityClientController for ActivityClientController {
         Ok(below.map(|below| below.token.clone()))
     }
 
-    fn get_calling_activity(&self, _: Caller, token: Option<Binder>) -> Result<Option<ComponentName>> {
+    fn get_calling_activity(
+        &self,
+        _: Caller,
+        token: Option<Binder>,
+    ) -> Result<Option<ComponentName>> {
         let caller = self.with(token.as_ref(), |state, activity| {
             let to = activity.result_to.as_ref()?;
             state.tasks.activity(&to.activity)?.intent.component.clone()
@@ -734,11 +783,22 @@ impl IActivityClientController for ActivityClientController {
         Ok(caller.flatten())
     }
 
-    fn get_launched_from_package(&self, _: Caller, token: Option<Binder>) -> Result<Option<String>> {
-        Ok(self.with(token.as_ref(), |_, activity| activity.caller.clone()).flatten())
+    fn get_launched_from_package(
+        &self,
+        _: Caller,
+        token: Option<Binder>,
+    ) -> Result<Option<String>> {
+        Ok(self
+            .with(token.as_ref(), |_, activity| activity.caller.clone())
+            .flatten())
     }
 
-    fn set_requested_orientation(&self, _: Caller, token: Option<Binder>, orientation: i32) -> Result<()> {
+    fn set_requested_orientation(
+        &self,
+        _: Caller,
+        token: Option<Binder>,
+        orientation: i32,
+    ) -> Result<()> {
         let mut state = self.0.state.lock();
         if let Some(activity) = token.and_then(|token| state.tasks.activity_mut(&token)) {
             activity.info.screen_orientation = orientation;
@@ -747,7 +807,9 @@ impl IActivityClientController for ActivityClientController {
     }
 
     fn get_requested_orientation(&self, _: Caller, token: Option<Binder>) -> Result<i32> {
-        let orientation = self.with(token.as_ref(), |_, activity| activity.info.screen_orientation);
+        let orientation = self.with(token.as_ref(), |_, activity| {
+            activity.info.screen_orientation
+        });
         Ok(orientation.unwrap_or(-1))
     }
 
@@ -755,7 +817,12 @@ impl IActivityClientController for ActivityClientController {
         Ok(true)
     }
 
-    fn convert_to_translucent(&self, _: Caller, _: Option<Binder>, _: Option<Bundle>) -> Result<bool> {
+    fn convert_to_translucent(
+        &self,
+        _: Caller,
+        _: Option<Binder>,
+        _: Option<Bundle>,
+    ) -> Result<bool> {
         Ok(true)
     }
 

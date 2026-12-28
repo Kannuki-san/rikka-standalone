@@ -2,7 +2,9 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
 use crate::lexer::Token;
-use crate::model::{Backing, Constant, Direction, Field, File, Item, Kind, Method, Parameter, Type};
+use crate::model::{
+    Backing, Constant, Direction, Field, File, Item, Kind, Method, Parameter, Type,
+};
 use crate::names::{escaped, pascal, snake, upper};
 
 const RUNTIME: &str = "::rikka_android_binder";
@@ -228,9 +230,9 @@ impl Context<'_> {
         }
         match self.resolve(scope, &kind.name) {
             Some(Meaning::Interface) => Some(format!("{RUNTIME}::Binder")),
-            Some(
-                Meaning::Generated(path) | Meaning::Enumeration(path) | Meaning::Known(path),
-            ) => Some(path),
+            Some(Meaning::Generated(path) | Meaning::Enumeration(path) | Meaning::Known(path)) => {
+                Some(path)
+            }
             None if is_named_like_interface(&kind.name) => Some(format!("{RUNTIME}::Binder")),
             _ => None,
         }
@@ -299,7 +301,10 @@ impl Context<'_> {
 
     fn structure(&self, scope: &Scope<'_>, item: &Item, fields: &[Field], code: &mut String) {
         let name = &item.name;
-        let _ = writeln!(code, "#[derive(Clone, Debug, Default)]\npub struct {name} {{");
+        let _ = writeln!(
+            code,
+            "#[derive(Clone, Debug, Default)]\npub struct {name} {{"
+        );
         for field in fields {
             if let Some(kind) = self.rust_type(scope, &field.kind) {
                 let _ = writeln!(code, "pub {}: {kind},", snake(&field.name));
@@ -386,7 +391,11 @@ impl Context<'_> {
         code: &mut String,
     ) {
         let name = &item.name;
-        let stability = if item.is_stable { "Interface" } else { "System" };
+        let stability = if item.is_stable {
+            "Interface"
+        } else {
+            "System"
+        };
         let shapes: Vec<_> = methods
             .iter()
             .map(|method| (method, self.shape(scope, method)))
@@ -405,7 +414,10 @@ impl Context<'_> {
         }
         for (method, shape) in &shapes {
             let rust_name = snake(&method.name);
-            let note = format!("{RUNTIME}::note_unanswered(\"{full_name}\", \"{}\");", method.name);
+            let note = format!(
+                "{RUNTIME}::note_unanswered(\"{full_name}\", \"{}\");",
+                method.name
+            );
             let _ = match shape {
                 Some(shape) => writeln!(
                     code,
@@ -456,10 +468,9 @@ impl Context<'_> {
                     for (index, slot) in shape.slots.iter().enumerate() {
                         let _ = match slot.direction {
                             Direction::Out if !slot.is_array => Ok(()),
-                            Direction::Out => write!(
-                                code,
-                                "let value{index} = data.i32()?.max(0) as usize;"
-                            ),
+                            Direction::Out => {
+                                write!(code, "let value{index} = data.i32()?.max(0) as usize;")
+                            }
                             _ => write!(
                                 code,
                                 "let value{index}: {} = {RUNTIME}::Value::read(data)?;",
@@ -659,7 +670,11 @@ impl Shape {
 
     /// What a method nobody wrote gives back.
     fn nothing(&self, interface: &str, method: &str) -> String {
-        match self.results.iter().any(|result| result.ends_with("OwnedFd")) {
+        match self
+            .results
+            .iter()
+            .any(|result| result.ends_with("OwnedFd"))
+        {
             true => format!("Err({RUNTIME}::Error::unanswered(\"{interface}\", \"{method}\"))"),
             false => "Ok(Default::default())".to_owned(),
         }

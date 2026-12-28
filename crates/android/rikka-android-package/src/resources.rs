@@ -108,12 +108,17 @@ impl Resources {
                     offset => (index as u32, offset),
                 }
             };
-            let Some(value) = chunk.from(start + offset as usize).and_then(|at| value(at, texts))
+            let Some(value) = chunk
+                .from(start + offset as usize)
+                .and_then(|at| value(at, texts))
             else {
                 continue;
             };
             let number = package << 24 | kind << 16 | entry;
-            self.entries.entry(number).or_default().push(Choice { device, value });
+            self.entries
+                .entry(number)
+                .or_default()
+                .push(Choice { device, value });
         }
         Some(())
     }
@@ -169,7 +174,9 @@ fn value(entry: Bytes<'_>, texts: &Pool) -> Option<Value> {
         return None;
     }
     let value = entry.from(usize::from(entry.u16(0)?))?;
-    Some(Value::new(value.u8(3)?, value.u32(4)?, |index| texts.owned(index)))
+    Some(Value::new(value.u8(3)?, value.u32(4)?, |index| {
+        texts.owned(index)
+    }))
 }
 
 impl Device {
@@ -177,8 +184,20 @@ impl Device {
         let len = bytes.u32(0)? as usize;
         let within = |at: usize, len_needed: usize| at + len_needed <= len;
         let byte = |at: usize| if within(at, 1) { bytes.u8(at) } else { Some(0) };
-        let half = |at: usize| if within(at, 2) { bytes.u16(at) } else { Some(0) };
-        let word = |at: usize| if within(at, 4) { bytes.u32(at) } else { Some(0) };
+        let half = |at: usize| {
+            if within(at, 2) {
+                bytes.u16(at)
+            } else {
+                Some(0)
+            }
+        };
+        let word = |at: usize| {
+            if within(at, 4) {
+                bytes.u32(at)
+            } else {
+                Some(0)
+            }
+        };
         Some(Self {
             network: word(4)?,
             language: [byte(8)?, byte(9)?],
@@ -226,9 +245,7 @@ impl Device {
         let density = match self.density {
             0 => i32::MIN / 2,
             ANY_DENSITY => i32::MAX,
-            density if density >= selection.density => {
-                -i32::from(density - selection.density)
-            }
+            density if density >= selection.density => -i32::from(density - selection.density),
             density => -2 * i32::from(selection.density - density),
         };
         Some((language, night != 0, kind != 0, density, self.sdk))

@@ -42,7 +42,10 @@ impl Segment {
     /// The pages behind those of the file, which begin as zeros.
     pub fn zero_pages(&self) -> Range<u64> {
         let start = self.file_pages().end;
-        start..(self.address + self.memory_len).next_multiple_of(PAGE).max(start)
+        start
+            ..(self.address + self.memory_len)
+                .next_multiple_of(PAGE)
+                .max(start)
     }
 }
 

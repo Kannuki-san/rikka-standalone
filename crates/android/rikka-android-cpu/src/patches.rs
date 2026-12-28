@@ -14,7 +14,9 @@ pub(crate) fn redirect_set_action(mapped: &Mapped) -> io::Result<()> {
     let door = SET_ACTION_DOOR.load(Ordering::Relaxed) as u32;
     let places = places(mapped, true, |_, bytes| bytes.starts_with(&SET_ACTION));
     let &[place] = places.as_slice() else {
-        return Err(io::Error::other("signal handlers are set in an unknown way"));
+        return Err(io::Error::other(
+            "signal handlers are set in an unknown way",
+        ));
     };
     let mut code = [0xff, 0x14, 0x25, 0, 0, 0, 0];
     code[3..].copy_from_slice(&door.to_le_bytes());
@@ -26,7 +28,9 @@ pub(crate) fn redirect_set_action(mapped: &Mapped) -> io::Result<()> {
 pub(crate) fn name_program(linker: &Mapped, path: &[u8]) -> io::Result<()> {
     let own = places(linker, false, |_, bytes| bytes.starts_with(OWN_PROGRAM));
     let &[own] = own.as_slice() else {
-        return Err(io::Error::other("dynamic linker asks for its program in an unknown way"));
+        return Err(io::Error::other(
+            "dynamic linker asks for its program in an unknown way",
+        ));
     };
     let room = linker.spare_page();
     if path.len() >= PAGE as usize {
@@ -40,7 +44,9 @@ pub(crate) fn name_program(linker: &Mapped, path: &[u8]) -> io::Result<()> {
     };
     let references = places(linker, true, refers);
     if references.is_empty() {
-        return Err(io::Error::other("dynamic linker never asks for its program"));
+        return Err(io::Error::other(
+            "dynamic linker never asks for its program",
+        ));
     }
     for place in references {
         let by = room.wrapping_sub(place + DISPLACEMENT_LEN as u64) as i32;
@@ -49,11 +55,7 @@ pub(crate) fn name_program(linker: &Mapped, path: &[u8]) -> io::Result<()> {
     Ok(())
 }
 
-fn places(
-    mapped: &Mapped,
-    is_code: bool,
-    is_wanted: impl Fn(u64, &[u8]) -> bool,
-) -> Vec<u64> {
+fn places(mapped: &Mapped, is_code: bool, is_wanted: impl Fn(u64, &[u8]) -> bool) -> Vec<u64> {
     let segments = mapped.image.segments.iter();
     segments
         .filter(|segment| segment.is_executable == is_code && !segment.is_writable)

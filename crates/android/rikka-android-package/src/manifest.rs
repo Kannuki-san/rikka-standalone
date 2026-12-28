@@ -1,7 +1,7 @@
 use rikka_android_types::{
-    ActivityInfo, ApplicationInfo, Attribution, Bundle, ComponentInfo, IntentFilter,
+    ActivityInfo, ApplicationInfo, Attribution, Bundle, ComponentInfo, Host, IntentFilter,
     PackageItemInfo, PathPermission, PatternMatcher, PermissionInfo, ProviderInfo, ServiceInfo,
-    Variant, Host,
+    Variant,
 };
 
 use crate::attributes as attr;
@@ -66,11 +66,7 @@ struct Reading<'a> {
 
 impl Manifest {
     /// Understands a manifest with the values of the app's own resources.
-    pub fn read(
-        document: &Document,
-        resources: &Resources,
-        selection: &Selection,
-    ) -> Result<Self> {
+    pub fn read(document: &Document, resources: &Resources, selection: &Selection) -> Result<Self> {
         let root = &document.root;
         if root.name != "manifest" {
             return Err(Error::Broken("manifest"));
@@ -127,17 +123,29 @@ impl Manifest {
         application.compile_sdk_codename = reading.text(root, attr::COMPILE_SDK_VERSION_CODENAME);
         for child in &element.children {
             match child.name.as_str() {
-                "activity" => manifest.activities.push(reading.activity(child, element, &application)),
+                "activity" => {
+                    manifest
+                        .activities
+                        .push(reading.activity(child, element, &application))
+                }
                 "activity-alias" => {
                     let alias = reading.alias(child, &manifest.activities, &application);
                     manifest.activities.extend(alias);
                 }
-                "receiver" => manifest.receivers.push(reading.activity(child, element, &application)),
+                "receiver" => {
+                    manifest
+                        .receivers
+                        .push(reading.activity(child, element, &application))
+                }
                 "service" => manifest.services.push(reading.service(child, &application)),
-                "provider" => manifest.providers.push(reading.provider(child, &application)),
+                "provider" => manifest
+                    .providers
+                    .push(reading.provider(child, &application)),
                 "uses-library" => manifest.used_libraries.extend(reading.library(child)),
                 "uses-native-library" => {
-                    manifest.used_native_libraries.extend(reading.library(child));
+                    manifest
+                        .used_native_libraries
+                        .extend(reading.library(child));
                 }
                 _ => {}
             }
@@ -320,7 +328,11 @@ impl Reading<'_> {
                 element,
                 &[
                     (attr::DIRECT_BOOT_AWARE, false, 1 << 6),
-                    (attr::REQUEST_LEGACY_EXTERNAL_STORAGE, self.target_sdk < 29, 1 << 29),
+                    (
+                        attr::REQUEST_LEGACY_EXTERNAL_STORAGE,
+                        self.target_sdk < 29,
+                        1 << 29,
+                    ),
                 ],
             )
             | match self.choice(element, attr::RESIZEABLE_ACTIVITY) {
@@ -330,7 +342,8 @@ impl Reading<'_> {
                 None => 0,
             };
         const ON_BACK_INVOKED: i32 = 1 << 3;
-        info.private_flags_more = match self.choice(element, attr::ENABLE_ON_BACK_INVOKED_CALLBACK) {
+        info.private_flags_more = match self.choice(element, attr::ENABLE_ON_BACK_INVOKED_CALLBACK)
+        {
             Some(true) => ON_BACK_INVOKED,
             _ => 0,
         };
@@ -369,9 +382,8 @@ impl Reading<'_> {
                 .process(self.text(element, attr::PROCESS))
                 .or_else(|| application.process_name.clone()),
             split_name: None,
-            attribution_tags: tags.map(|tags| {
-                tags.split('|').map(|tag| Some(tag.to_owned())).collect()
-            }),
+            attribution_tags: tags
+                .map(|tags| tags.split('|').map(|tag| Some(tag.to_owned())).collect()),
             description: self.reference(element, attr::DESCRIPTION),
             is_enabled: self.is(element, attr::ENABLED, true),
             is_exported: self.is(
@@ -398,11 +410,7 @@ impl Reading<'_> {
         let is_resizeable = self
             .choice(element, attr::RESIZEABLE_ACTIVITY)
             .or_else(|| self.choice(around, attr::RESIZEABLE_ACTIVITY));
-        let accelerated = self.is(
-            around,
-            attr::HARDWARE_ACCELERATED,
-            self.target_sdk >= 14,
-        );
+        let accelerated = self.is(around, attr::HARDWARE_ACCELERATED, self.target_sdk >= 14);
         let changes = self.int(element, attr::CONFIG_CHANGES, 0);
         let info = ActivityInfo {
             component: self.component(element, application, !filters.is_empty()),
@@ -485,7 +493,9 @@ impl Reading<'_> {
         if component.item.icon == 0 {
             component.item.icon = item.icon;
         }
-        component.process_name.clone_from(&info.component.process_name);
+        component
+            .process_name
+            .clone_from(&info.component.process_name);
         info.component = component;
         info.target_activity = Some(target);
         if let Some(permission) = self.text(element, attr::PERMISSION) {
@@ -525,7 +535,9 @@ impl Reading<'_> {
             .collect::<Vec<_>>();
         let paths = element.all("path-permission").flat_map(|element| {
             let both = self.text(element, attr::PERMISSION);
-            let read = self.text(element, attr::READ_PERMISSION).or_else(|| both.clone());
+            let read = self
+                .text(element, attr::READ_PERMISSION)
+                .or_else(|| both.clone());
             let write = self.text(element, attr::WRITE_PERMISSION).or(both);
             self.paths(element).into_iter().map(move |path| {
                 Some(PathPermission {
@@ -604,7 +616,9 @@ impl Reading<'_> {
     }
 
     fn filters(&self, element: &Element) -> Vec<IntentFilter> {
-        let filters = element.all("intent-filter").map(|element| self.filter(element));
+        let filters = element
+            .all("intent-filter")
+            .map(|element| self.filter(element));
         filters.collect()
     }
 
@@ -636,7 +650,10 @@ impl Reading<'_> {
                     }
                     None => kind,
                 };
-                filter.static_types.get_or_insert_default().push(Some(kind.clone()));
+                filter
+                    .static_types
+                    .get_or_insert_default()
+                    .push(Some(kind.clone()));
                 filter.types.get_or_insert_default().push(Some(kind));
             }
             if let Some(host) = self.text(data, attr::HOST) {
@@ -651,9 +668,15 @@ impl Reading<'_> {
                     original: Some(host),
                 });
             }
-            for (number, kind) in [(attr::SSP, 0), (attr::SSP_PREFIX, 1), (attr::SSP_PATTERN, 2)] {
+            for (number, kind) in [
+                (attr::SSP, 0),
+                (attr::SSP_PREFIX, 1),
+                (attr::SSP_PATTERN, 2),
+            ] {
                 let pattern = self.text(data, number);
-                filter.scheme_specific_parts.extend(pattern.map(|text| matcher(text, kind)));
+                filter
+                    .scheme_specific_parts
+                    .extend(pattern.map(|text| matcher(text, kind)));
             }
             filter.paths.extend(self.paths(data));
         }

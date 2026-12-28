@@ -12,12 +12,30 @@ const PARTITIONS: [&str; 4] = ["system", "system_ext", "product", "apex"];
 /// What drivers of the host load their parts from.
 const HOST_FOLDERS: [&str; 3] = ["/nix", "/run/opengl-driver", "/sys"];
 const HOST_DEVICES: [&str; 11] = [
-    "null", "zero", "full", "random", "urandom", "tty", "dri", "udmabuf", "nvidiactl",
-    "nvidia-uvm", "nvidia-modeset",
+    "null",
+    "zero",
+    "full",
+    "random",
+    "urandom",
+    "tty",
+    "dri",
+    "udmabuf",
+    "nvidiactl",
+    "nvidia-uvm",
+    "nvidia-modeset",
 ];
 const NVIDIA_CARD: &str = "nvidia";
 const FOLDERS: [&str; 10] = [
-    "acct", "cache", "config", "linkerconfig", "metadata", "mnt", "odm", "storage", "tmp", "vendor",
+    "acct",
+    "cache",
+    "config",
+    "linkerconfig",
+    "metadata",
+    "mnt",
+    "odm",
+    "storage",
+    "tmp",
+    "vendor",
 ];
 const LINKS: [(&str, &str); 9] = [
     ("/system/bin", "bin"),
@@ -59,7 +77,11 @@ impl Layout {
         for name in PARTITIONS {
             bind(&self.android.join(name), &place.join(name), READ_ONLY)?;
         }
-        bind(&self.data, &place.join("data"), libc::MS_NOSUID | libc::MS_NODEV)?;
+        bind(
+            &self.data,
+            &place.join("data"),
+            libc::MS_NOSUID | libc::MS_NODEV,
+        )?;
         shared_folder(place)?;
         for path in HOST_FOLDERS.map(Path::new) {
             if path.exists() {
@@ -84,7 +106,11 @@ fn shared_folder(place: &Path) -> Result<()> {
     let media = place.join("data/media");
     folder(&media.join("0"), 0o2777)?;
     let storage = place.join("storage");
-    bind(&media, &storage.join("emulated"), libc::MS_NOSUID | libc::MS_NODEV)?;
+    bind(
+        &media,
+        &storage.join("emulated"),
+        libc::MS_NOSUID | libc::MS_NODEV,
+    )?;
     let link = storage.join("self/primary");
     folder(&storage.join("self"), 0o755)?;
     symlink("/storage/emulated/0", &link).map_err(|error| Error::Create(link, error))

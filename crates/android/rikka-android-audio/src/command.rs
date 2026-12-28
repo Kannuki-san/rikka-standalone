@@ -25,9 +25,8 @@ impl Command {
     pub(crate) const EXIT: [u8; COMMAND_LEN] = [0; COMMAND_LEN];
 
     pub(crate) fn read(bytes: &[u8; COMMAND_LEN]) -> Option<Self> {
-        let [kind, value] = [0, 4].map(|at| {
-            i32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]])
-        });
+        let [kind, value] = [0, 4]
+            .map(|at| i32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]));
         Some(match kind {
             0 => Self::Exit,
             1 => Self::Status,

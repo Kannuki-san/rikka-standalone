@@ -35,7 +35,10 @@ impl Codec for Dependencies {
             (key, Variant::Ints(numbers)) => Ok((key, numbers)),
             _ => Err(Error::Parcel),
         };
-        (0..len).map(|_| entry(parcel)).collect::<Result<_>>().map(Some)
+        (0..len)
+            .map(|_| entry(parcel))
+            .collect::<Result<_>>()
+            .map(Some)
     }
 }
 
@@ -480,7 +483,11 @@ impl Parcelable for ApplicationInfo {
             return Ok(Self(Box::new(Parcelable::read(parcel)?)));
         }
         let end = parcel.position();
-        parcel.seek((at + size_of::<i32>()).checked_sub(back).ok_or(Error::Parcel)?)?;
+        parcel.seek(
+            (at + size_of::<i32>())
+                .checked_sub(back)
+                .ok_or(Error::Parcel)?,
+        )?;
         let info = Self(Box::new(Parcelable::read(parcel)?));
         parcel.seek(end)?;
         Ok(info)
@@ -523,7 +530,13 @@ impl Parcelable for ComponentInfo {
             (self.is_direct_boot_aware, DIRECT_BOOT_AWARE),
             (item.is_archived, ARCHIVED),
         ];
-        parcel.i32(flags.iter().filter(|(is_set, _)| *is_set).map(|(_, flag)| flag).sum());
+        parcel.i32(
+            flags
+                .iter()
+                .filter(|(is_set, _)| *is_set)
+                .map(|(_, flag)| flag)
+                .sum(),
+        );
         parcel.string8(item.package_name.as_deref());
         parcel.i32(item.label);
         Styled::write(&item.label_text, parcel);

@@ -72,16 +72,19 @@ impl System {
                 ..PackageState::default()
             });
             for (users, permission) in granted.iter_mut().zip(PERMISSIONS) {
-                let may = user == SYSTEM || app.is_granted(&format!("android.permission.{permission}"));
+                let may =
+                    user == SYSTEM || app.is_granted(&format!("android.permission.{permission}"));
                 if may && !users.contains(&(user as i32)) {
                     users.push(user as i32);
                 }
             }
         }
-        let states = states.into_iter().map(|(user, package_states)| UidPackageState {
-            uid: user as i32,
-            package_states,
-        });
+        let states = states
+            .into_iter()
+            .map(|(user, package_states)| UidPackageState {
+                uid: user as i32,
+                package_states,
+            });
         (states.collect(), granted)
     }
 }

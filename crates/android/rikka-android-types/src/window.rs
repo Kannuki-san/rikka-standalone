@@ -1,9 +1,7 @@
-use rikka_android_binder::{Parcelable, ParcelFile, Reader, Result, Writer};
+use rikka_android_binder::{ParcelFile, Parcelable, Reader, Result, Writer};
 
 use crate::codec::parcelables;
-use crate::codecs::{
-    Always, Bool, Float, Int, Items, List, Long, Maybe, Object, Styled, Text,
-};
+use crate::codecs::{Always, Bool, Float, Int, Items, List, Long, Maybe, Object, Styled, Text};
 use crate::intent::Unknown;
 use crate::{ActivityWindowInfo, Configuration, DisplayShape, Rect};
 

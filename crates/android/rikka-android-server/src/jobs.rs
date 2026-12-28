@@ -14,7 +14,7 @@ use rikka_android_types::{
 use rikka_sync::{Condvar, Mutex};
 
 use crate::System;
-use crate::activity_manager::CREATES;
+use crate::running_services::CREATES;
 
 const THREAD: &str = "rikka-android-jobs";
 const JOB_CLASS: &str = "android.app.job.JobInfo";
@@ -77,7 +77,10 @@ impl Jobs {
             false => Duration::ZERO,
         };
         let mut jobs = self.jobs.lock();
-        let known = jobs.iter().position(|job| job.key == key).map(|at| jobs.remove(at));
+        let known = jobs
+            .iter()
+            .position(|job| job.key == key)
+            .map(|at| jobs.remove(at));
         let (mut waiting, run) = match known {
             Some(known) if work.is_some() => (known.waiting, known.run),
             Some(known) => {
@@ -116,7 +119,11 @@ impl Jobs {
     fn finish(&self, run: &Run, has_failed: bool) {
         let mut jobs = self.jobs.lock();
         let is_meant = |job: &Job| {
-            job.key == run.key && job.run.as_ref().is_some_and(|own| std::ptr::eq(&**own, run))
+            job.key == run.key
+                && job
+                    .run
+                    .as_ref()
+                    .is_some_and(|own| std::ptr::eq(&**own, run))
         };
         let Some(at) = jobs.iter().position(is_meant) else {
             return;
@@ -177,7 +184,10 @@ impl Run {
             callback: Some(Binder::new(IJobCallbackServer(Callback(Arc::clone(self))))),
             is_expedited: info.flags & IS_EXPEDITED != 0,
             is_wished_by_person: info.flags & IS_WISHED_BY_PERSON != 0,
-            network: info.network.as_ref().and_then(|_| system.connectivity.lock().network()),
+            network: info
+                .network
+                .as_ref()
+                .and_then(|_| system.connectivity.lock().network()),
             internal_stop_reason: NO_REASON,
             ..JobParameters::default()
         }
@@ -230,9 +240,7 @@ impl IServiceConnection for Connection {
         }
         *self.run.service.lock() = Some(service.clone());
         match self.run.system.upgrade() {
-            Some(system) => {
-                service.start_job(&Some(self.run.parameters(&self.info, &system)))
-            }
+            Some(system) => service.start_job(&Some(self.run.parameters(&self.info, &system))),
             None => Ok(()),
         }
     }
@@ -301,19 +309,21 @@ impl System {
     pub(crate) fn serve_jobs(self: &Arc<Self>) -> std::io::Result<()> {
         let jobs = Arc::clone(&self.jobs);
         let system = Arc::downgrade(self);
-        thread::Builder::new().name(THREAD.to_owned()).spawn(move || {
-            loop {
-                let is_connected = || {
-                    let system = system.upgrade();
-                    system.is_some_and(|system| system.connectivity.lock().network().is_some())
-                };
-                let (key, info) = jobs.wait_for_due(is_connected);
-                let Some(system) = system.upgrade() else {
-                    return;
-                };
-                system.do_job(key, info);
-            }
-        })?;
+        thread::Builder::new()
+            .name(THREAD.to_owned())
+            .spawn(move || {
+                loop {
+                    let is_connected = || {
+                        let system = system.upgrade();
+                        system.is_some_and(|system| system.connectivity.lock().network().is_some())
+                    };
+                    let (key, info) = jobs.wait_for_due(is_connected);
+                    let Some(system) = system.upgrade() else {
+                        return;
+                    };
+                    system.do_job(key, info);
+                }
+            })?;
         Ok(())
     }
 
@@ -357,14 +367,20 @@ impl JobScheduler {
     fn list(&self, user: u32, namespace: Option<&Option<String>>) -> ParceledList {
         let jobs = self.0.jobs.jobs.lock();
         let own = jobs.iter().filter(|job| {
-            job.key.user == user && namespace.is_none_or(|namespace| job.key.namespace == *namespace)
+            job.key.user == user
+                && namespace.is_none_or(|namespace| job.key.namespace == *namespace)
         });
         ParceledList::new(JOB_CLASS, own.map(|job| &job.info))
     }
 }
 
 impl IJobScheduler for JobScheduler {
-    fn schedule(&self, caller: Caller, namespace: Option<String>, info: Option<JobInfo>) -> Result<i32> {
+    fn schedule(
+        &self,
+        caller: Caller,
+        namespace: Option<String>,
+        info: Option<JobInfo>,
+    ) -> Result<i32> {
         let Some(info) = info else {
             return Ok(FAILURE);
         };
@@ -413,17 +429,27 @@ impl IJobScheduler for JobScheduler {
     }
 
     fn cancel_all_in_namespace(&self, caller: Caller, namespace: Option<String>) -> Result<()> {
-        self.0.jobs.remove(|known| known.user == caller.user && known.namespace == namespace);
+        self.0
+            .jobs
+            .remove(|known| known.user == caller.user && known.namespace == namespace);
         Ok(())
     }
 
-    fn get_all_pending_jobs(&self, caller: Caller, _: &mut Reader, answer: &mut Writer) -> Result<()> {
+    fn get_all_pending_jobs(
+        &self,
+        caller: Caller,
+        _: &mut Reader,
+        answer: &mut Writer,
+    ) -> Result<()> {
         const USUAL_NAMESPACE: Option<String> = None;
         answer.i32(1);
         answer.optional_string(None);
-        answer.optional(Some(self.list(caller.user, Some(&USUAL_NAMESPACE))), |answer, list| {
-            list.write(answer);
-        });
+        answer.optional(
+            Some(self.list(caller.user, Some(&USUAL_NAMESPACE))),
+            |answer, list| {
+                list.write(answer);
+            },
+        );
         Ok(())
     }
 
@@ -447,6 +473,9 @@ impl IJobScheduler for JobScheduler {
             number,
         };
         let jobs = self.0.jobs.jobs.lock();
-        Ok(jobs.iter().find(|job| job.key == key).map(|job| job.info.clone()))
+        Ok(jobs
+            .iter()
+            .find(|job| job.key == key)
+            .map(|job| job.info.clone()))
     }
 }

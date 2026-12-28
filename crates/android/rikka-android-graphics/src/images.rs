@@ -177,7 +177,9 @@ unsafe fn create_for_window(
     let memory = unsafe { import(device, image, handle) }
         .inspect_err(|_| unsafe { device.fns.destroy_image(image, None) })?;
     let mut owned = OWNED.lock();
-    owned.get_or_insert_with(HashMap::new).insert(image.as_raw(), memory);
+    owned
+        .get_or_insert_with(HashMap::new)
+        .insert(image.as_raw(), memory);
     Ok(image)
 }
 
@@ -207,15 +209,19 @@ pub(crate) unsafe extern "system" fn create(
     let made = if let Some(buffer) = unsafe { in_chain(given.p_next, NATIVE_BUFFER) } {
         unsafe { create_for_window(&device, given, buffer) }
     } else if unsafe {
-        in_chain::<Link>(given.p_next, vk::StructureType::IMAGE_SWAPCHAIN_CREATE_INFO_KHR)
+        in_chain::<Link>(
+            given.p_next,
+            vk::StructureType::IMAGE_SWAPCHAIN_CREATE_INFO_KHR,
+        )
     }
     .is_some()
     {
         Err(vk::Result::ERROR_FEATURE_NOT_PRESENT)
     } else if is_for_hardware_buffer(given) {
-        let known = ASKED.lock().iter().rev().copied().find(|known| {
-            (known.width, known.height) == (given.extent.width, given.extent.height)
-        });
+        let known =
+            ASKED.lock().iter().rev().copied().find(|known| {
+                (known.width, known.height) == (given.extent.width, given.extent.height)
+            });
         match known {
             Some(description) => unsafe { create_for(&device, given, &description) },
             None => Err(vk::Result::ERROR_FORMAT_NOT_SUPPORTED),
@@ -235,12 +241,19 @@ pub(crate) unsafe extern "system" fn create(
     }
 }
 
-pub(crate) unsafe extern "system" fn destroy(handle: vk::Device, image: vk::Image, _: *const c_void) {
+pub(crate) unsafe extern "system" fn destroy(
+    handle: vk::Device,
+    image: vk::Image,
+    _: *const c_void,
+) {
     let Some(device) = device(handle) else {
         return;
     };
     unsafe { device.fns.destroy_image(image, None) };
-    let memory = OWNED.lock().as_mut().and_then(|owned| owned.remove(&image.as_raw()));
+    let memory = OWNED
+        .lock()
+        .as_mut()
+        .and_then(|owned| owned.remove(&image.as_raw()));
     if let Some(memory) = memory {
         unsafe { device.fns.free_memory(memory, None) };
     }
@@ -266,7 +279,8 @@ pub(crate) unsafe extern "system" fn buffer_properties(
         return vk::Result::ERROR_DEVICE_LOST;
     };
     let native = unsafe { native_handle(buffer) };
-    let Some((native, description)) = native.and_then(|native| Some((native, native.description()?)))
+    let Some((native, description)) =
+        native.and_then(|native| Some((native, native.description()?)))
     else {
         return invalid;
     };
@@ -294,7 +308,11 @@ pub(crate) unsafe extern "system" fn buffer_properties(
             PixelFormat(description.format),
             PixelFormat::YCBCR_420_888 | PixelFormat::YCBCR_P010 | PixelFormat::YV12
         );
-        formats.format = if is_split { vk::Format::UNDEFINED } else { format };
+        formats.format = if is_split {
+            vk::Format::UNDEFINED
+        } else {
+            format
+        };
         formats.external_format = format.as_raw() as u64;
         formats.format_features = vk::FormatFeatureFlags::SAMPLED_IMAGE
             | vk::FormatFeatureFlags::SAMPLED_IMAGE_FILTER_LINEAR

@@ -63,6 +63,9 @@ impl Eq for Remote {}
 
 impl fmt::Debug for Remote {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.debug_tuple("Remote").field(&self.0.handle).finish()
+        formatter
+            .debug_tuple("Remote")
+            .field(&self.0.handle)
+            .finish()
     }
 }

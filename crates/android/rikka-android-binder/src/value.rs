@@ -201,7 +201,11 @@ pub struct ParcelFile(pub OwnedFd);
 /// for one more, as Rust does when there is no memory.
 impl Clone for ParcelFile {
     fn clone(&self) -> Self {
-        Self(self.0.try_clone().expect("process has room for another file"))
+        Self(
+            self.0
+                .try_clone()
+                .expect("process has room for another file"),
+        )
     }
 }
 

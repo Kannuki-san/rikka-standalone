@@ -69,7 +69,10 @@ fn layout_is_what_bionic_reads() {
     let data = 128;
     let node = data + word(data + 16);
     assert_eq!(node, data + 20 + 92);
-    assert_eq!((word(node), &bytes[node + 20..node + 23]), (2, &b"ab\0"[..]));
+    assert_eq!(
+        (word(node), &bytes[node + 20..node + 23]),
+        (2, &b"ab\0"[..])
+    );
     let property = data + word(node + 4);
     assert_eq!(word(property), 3 << 24);
     assert_eq!(&bytes[property + 4..property + 8], b"xyz\0");

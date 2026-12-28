@@ -98,7 +98,10 @@ impl Client {
 
 fn config(module: &IModuleProxy, name: &str) -> AudioPortConfig {
     let ports = module.get_audio_ports().unwrap();
-    let port = ports.iter().find(|port| port.name.as_deref() == Some(name)).unwrap();
+    let port = ports
+        .iter()
+        .find(|port| port.name.as_deref() == Some(name))
+        .unwrap();
     let unknown = AudioPortConfig {
         port_id: port.id,
         ..AudioPortConfig::default()
@@ -129,19 +132,31 @@ fn played_samples_reach_the_loudspeaker() {
     let opened = module.open_output_stream(&Some(wanted)).unwrap().unwrap();
     let mut client = Client::new(opened.desc.unwrap());
 
-    assert_eq!(client.tell(BURST, 0).0, -22, "a stream has to be started first");
+    assert_eq!(
+        client.tell(BURST, 0).0,
+        -22,
+        "a stream has to be started first"
+    );
     assert_eq!(client.tell(2, 0), (0, 0, 0, 2));
     let samples: Vec<f32> = (0..1920).map(|sample| sample as f32).collect();
-    let bytes: Vec<u8> = samples.iter().flat_map(|sample| sample.to_le_bytes()).collect();
+    let bytes: Vec<u8> = samples
+        .iter()
+        .flat_map(|sample| sample.to_le_bytes())
+        .collect();
     assert!(client.data.write(&bytes));
     let heard = 960 - 480;
-    assert_eq!(client.tell(BURST, bytes.len() as i32), (0, bytes.len() as i32, heard, 3));
+    assert_eq!(
+        client.tell(BURST, bytes.len() as i32),
+        (0, bytes.len() as i32, heard, 3)
+    );
     assert_eq!(played.recv().unwrap(), samples);
     assert_eq!(client.tell(6, 0).3, 4);
     assert_eq!(client.tell(7, 0).3, 2);
     assert_eq!(client.tell(5, 0).3, 1);
 
-    let common = IStreamOutProxy(opened.stream.unwrap()).get_stream_common().unwrap();
+    let common = IStreamOutProxy(opened.stream.unwrap())
+        .get_stream_common()
+        .unwrap();
     IStreamCommonProxy(common.unwrap()).close().unwrap();
     assert!(played.try_recv().is_err());
 }
@@ -173,7 +188,10 @@ fn impossible_wishes_are_refused() {
     assert!(!is_applied);
     let suggested = suggested.unwrap();
     assert_eq!(suggested.sample_rate.unwrap().value, 48_000);
-    assert!(matches!(suggested.channel_mask, Some(AudioChannelLayout::LayoutMask(3))));
+    assert!(matches!(
+        suggested.channel_mask,
+        Some(AudioChannelLayout::LayoutMask(3))
+    ));
     let nothing = OpenOutputStreamArguments {
         port_config_id: 77,
         buffer_size_frames: 480,

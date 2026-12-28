@@ -66,7 +66,10 @@ impl Focus {
             GAIN_AND_OTHERS_QUIETER => LOSS_BUT_MAY_BE_QUIETER,
             _ => LOSS_FOR_A_MOMENT,
         };
-        holders.iter_mut().filter(|holder| holder.state > loss).for_each(|holder| holder.tell(loss));
+        holders
+            .iter_mut()
+            .filter(|holder| holder.state > loss)
+            .for_each(|holder| holder.tell(loss));
         holders.retain(|holder| holder.state != LOSS);
         holders.push(new);
     }
@@ -96,14 +99,20 @@ pub(crate) struct Volumes(Mutex<[(i32, bool); LAST_PUBLIC_STREAM as usize + 1]>)
 
 impl Default for Volumes {
     fn default() -> Self {
-        Self(Mutex::new([(LOUDEST, false); LAST_PUBLIC_STREAM as usize + 1]))
+        Self(Mutex::new(
+            [(LOUDEST, false); LAST_PUBLIC_STREAM as usize + 1],
+        ))
     }
 }
 
 impl Volumes {
     fn get(&self, stream: i32) -> (i32, bool) {
         let volumes = self.0.lock();
-        usize::try_from(stream).ok().and_then(|at| volumes.get(at)).copied().unwrap_or((0, false))
+        usize::try_from(stream)
+            .ok()
+            .and_then(|at| volumes.get(at))
+            .copied()
+            .unwrap_or((0, false))
     }
 }
 
@@ -158,7 +167,8 @@ impl AudioService {
             volume.0 = volume.0.clamp(0, LOUDEST);
         }
         if let Some(policy) = self.0.services.running(POLICY) {
-            self.0.apply_volume(&IAudioPolicyServiceProxy(policy), stream)?;
+            self.0
+                .apply_volume(&IAudioPolicyServiceProxy(policy), stream)?;
         }
         Ok(())
     }
@@ -321,12 +331,16 @@ impl IAudioService for AudioService {
         _: Option<String>,
         _: Option<Binder>,
     ) -> Result<i32> {
-        self.0.focus.give_back(|holder| Some(&holder.name) == name.as_ref());
+        self.0
+            .focus
+            .give_back(|holder| Some(&holder.name) == name.as_ref());
         Ok(GRANTED)
     }
 
     fn unregister_audio_focus_client(&self, _: Caller, name: Option<String>) -> Result<()> {
-        self.0.focus.give_back(|holder| Some(&holder.name) == name.as_ref());
+        self.0
+            .focus
+            .give_back(|holder| Some(&holder.name) == name.as_ref());
         Ok(())
     }
 }

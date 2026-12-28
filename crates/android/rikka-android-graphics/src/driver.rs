@@ -87,17 +87,25 @@ fn candidates() -> Vec<PathBuf> {
     {
         return libraries;
     }
-    let manifests = MANIFESTS.iter().filter_map(|folder| fs::read_dir(folder).ok());
+    let manifests = MANIFESTS
+        .iter()
+        .filter_map(|folder| fs::read_dir(folder).ok());
     let mut manifests: Vec<_> = manifests
         .flat_map(|entries| entries.flatten().map(|entry| entry.path()))
-        .filter(|path| path.extension().is_some_and(|extension| extension == "json"))
+        .filter(|path| {
+            path.extension()
+                .is_some_and(|extension| extension == "json")
+        })
         .filter(|path| {
             let name = path.file_name().unwrap_or_default().to_string_lossy();
             name.contains(NVIDIA) == is_nvidia() && !name.contains("i686")
         })
         .collect();
     manifests.sort();
-    manifests.iter().filter_map(|manifest| library_of(manifest)).collect()
+    manifests
+        .iter()
+        .filter_map(|manifest| library_of(manifest))
+        .collect()
 }
 
 fn library_of(manifest: &Path) -> Option<PathBuf> {
@@ -109,7 +117,11 @@ fn library_of(manifest: &Path) -> Option<PathBuf> {
         true => Some(manifest.parent()?.join(library)),
         false => {
             let beside = manifest.ancestors().nth(4)?.join("lib").join(library);
-            Some(if beside.exists() { beside } else { library.to_owned() })
+            Some(if beside.exists() {
+                beside
+            } else {
+                library.to_owned()
+            })
         }
     }
 }

@@ -48,7 +48,16 @@ pub(crate) fn run(place: &Place, wish: Wish) -> Outcome<u8> {
             open,
         } => {
             let (requests, remote) = keeper::channel()?;
-            let server = fork(|| serve(place, remote, custom.clone(), &uninstall, &install, open.as_deref()))?;
+            let server = fork(|| {
+                serve(
+                    place,
+                    remote,
+                    custom.clone(),
+                    &uninstall,
+                    &install,
+                    open.as_deref(),
+                )
+            })?;
             separate_mounts()?;
             enter(place)?;
             keeper::keep(&Android::start(&custom)?, &requests, &server)
@@ -132,7 +141,9 @@ fn hear_ends(system: &Arc<System>, ends: Receiver<i32>) -> Outcome<u8> {
             }
         }
     };
-    let ends = thread::Builder::new().name(ENDS_THREAD.to_owned()).spawn(hear)?;
+    let ends = thread::Builder::new()
+        .name(ENDS_THREAD.to_owned())
+        .spawn(hear)?;
     ends.join().map_err(|_| "services failed")?;
     Ok(0)
 }

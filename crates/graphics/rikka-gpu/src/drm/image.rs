@@ -152,6 +152,14 @@ impl<'a> DmabufSpec<'a> {
     }
 }
 
+fn buffer_len(fd: BorrowedFd<'_>) -> Result<u64> {
+    let len = unsafe { libc::lseek(fd.as_raw_fd(), 0, libc::SEEK_END) };
+    u64::try_from(len).map_err(|_| {
+        let err = std::io::Error::last_os_error();
+        Error::Invalid(format!("failed to measure dmabuf: {err}"))
+    })
+}
+
 fn buffer_identity(fd: BorrowedFd<'_>) -> Result<(u64, u64)> {
     let file = std::fs::File::from(
         fd.try_clone_to_owned()
@@ -221,32 +229,119 @@ fn import_single(
     name: &str,
 ) -> Result<GpuImage> {
     spec.check_import(&device, format, purpose, &[])?;
-    let image = create_image(&device, spec, format, purpose.usage, &[], false)?;
+    let (image, places) = create_placed(&device, spec, format, purpose.usage, &[], &[None])?;
     device.set_object_name(image, name);
     let mut partial = PartialImage::new(&device, image);
-    let memory = bind_whole_memory(&device, image, spec.planes[0].fd)?;
+    let memory = bind_single(&device, image, &spec.planes[0], &places[0])?;
     partial.bound(ImageMemory::Imported(memory));
     GpuImage::finish_with(&device, partial, format, spec.extent(), components)
 }
 
-pub(crate) fn bind_whole_memory(
+fn bind_single(
     device: &RenderDevice,
     image: vk::Image,
-    fd: BorrowedFd<'_>,
+    plane: &DmabufPlane<'_>,
+    place: &Place,
 ) -> Result<vk::DeviceMemory> {
-    let info = vk::ImageMemoryRequirementsInfo2::default().image(image);
+    let dedicated = (plane.offset == 0).then_some(image);
+    let memory = import_memory(device, plane.fd, place.needs, dedicated)?;
+    bind(device, image, memory, place.offset)
+}
+
+pub(crate) fn bind_shared(
+    device: &RenderDevice,
+    image: vk::Image,
+    planes: &[DmabufPlane<'_>],
+) -> Result<vk::DeviceMemory> {
+    let needs = memory_needs(device, image, None);
+    let is_covered = planes
+        .iter()
+        .all(|plane| u64::from(plane.offset) < needs.size);
+    let memory = import_memory(device, planes[0].fd, needs, is_covered.then_some(image))?;
+    bind(device, image, memory, 0)
+}
+
+fn bind(
+    device: &RenderDevice,
+    image: vk::Image,
+    memory: vk::DeviceMemory,
+    offset: u64,
+) -> Result<vk::DeviceMemory> {
+    if let Err(err) = unsafe { device.handle().bind_image_memory(image, memory, offset) } {
+        unsafe { device.handle().free_memory(memory, None) };
+        return Err(err.into());
+    }
+    Ok(memory)
+}
+
+pub(crate) struct Place {
+    pub needs: vk::MemoryRequirements,
+    pub offset: u64,
+}
+
+pub(crate) fn create_placed(
+    device: &RenderDevice,
+    spec: &DmabufSpec<'_>,
+    format: vk::Format,
+    usage: vk::ImageUsageFlags,
+    view_formats: &[vk::Format],
+    aspects: &[Option<vk::ImageAspectFlags>],
+) -> Result<(vk::Image, Vec<Place>)> {
+    let is_disjoint = aspects.len() > 1;
+    let create = |planes: &[DmabufPlane<'_>]| {
+        let spec = DmabufSpec { planes, ..*spec };
+        create_image(device, &spec, format, usage, view_formats, is_disjoint)
+    };
+    let places = |image, offsets: &dyn Fn(usize) -> u64| -> Vec<Place> {
+        aspects
+            .iter()
+            .enumerate()
+            .map(|(index, aspect)| Place {
+                needs: memory_needs(device, image, *aspect),
+                offset: offsets(index),
+            })
+            .collect()
+    };
+
+    let from_start: Vec<_> = spec
+        .planes
+        .iter()
+        .map(|plane| DmabufPlane {
+            offset: 0,
+            ..*plane
+        })
+        .collect();
+    let image = create(&from_start)?;
+    let bound_at = places(image, &|index| u64::from(spec.planes[index].offset));
+    if bound_at
+        .iter()
+        .all(|place| place.offset.is_multiple_of(place.needs.alignment))
+    {
+        return Ok((image, bound_at));
+    }
+    unsafe { device.handle().destroy_image(image, None) };
+    let image = create(spec.planes)?;
+    Ok((image, places(image, &|_| 0)))
+}
+
+fn memory_needs(
+    device: &RenderDevice,
+    image: vk::Image,
+    plane: Option<vk::ImageAspectFlags>,
+) -> vk::MemoryRequirements {
+    let mut plane_info =
+        vk::ImagePlaneMemoryRequirementsInfo::default().plane_aspect(plane.unwrap_or_default());
+    let mut info = vk::ImageMemoryRequirementsInfo2::default().image(image);
+    if plane.is_some() {
+        info = info.push_next(&mut plane_info);
+    }
     let mut requirements = vk::MemoryRequirements2::default();
     unsafe {
         device
             .handle()
             .get_image_memory_requirements2(&info, &mut requirements);
     }
-    let memory = import_memory(device, fd, requirements.memory_requirements, Some(image))?;
-    if let Err(err) = unsafe { device.handle().bind_image_memory(image, memory, 0) } {
-        unsafe { device.handle().free_memory(memory, None) };
-        return Err(err.into());
-    }
-    Ok(memory)
+    requirements.memory_requirements
 }
 
 pub(crate) fn create_image(
@@ -328,6 +423,10 @@ pub(crate) fn import_memory(
         .then(|| usable.trailing_zeros())
         .ok_or_else(|| Error::Unsupported("no memory type supports this dmabuf".into()))?;
 
+    let size = match dedicated {
+        Some(_) => requirements.size,
+        None => requirements.size.max(buffer_len(fd)?),
+    };
     let duplicate = fd
         .try_clone_to_owned()
         .map_err(|err| Error::Invalid(format!("failed to duplicate dmabuf fd: {err}")))?;
@@ -336,7 +435,7 @@ pub(crate) fn import_memory(
         .fd(duplicate.as_raw_fd());
     let mut dedicated_info = vk::MemoryDedicatedAllocateInfo::default();
     let mut allocate = vk::MemoryAllocateInfo::default()
-        .allocation_size(requirements.size)
+        .allocation_size(size)
         .memory_type_index(memory_type)
         .push_next(&mut import);
     if let Some(image) = dedicated {

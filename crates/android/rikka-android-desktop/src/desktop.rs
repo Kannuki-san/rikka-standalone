@@ -6,13 +6,12 @@ use std::sync::mpsc::{self, Sender};
 use std::thread;
 use std::time::Instant;
 
-use rikka_seat::{SeatEvent, SeatHost, Seats};
 use rikka_input::DeviceEvent;
+use rikka_seat::{SeatEvent, SeatHost, Seats};
 use rikka_sync::Mutex;
 use rikka_syncobj::RenderNode;
 use rikka_types::{CursorShape, TextTarget};
 use rikka_wayland::{Display, EventLoop};
-use rikka_wayland_client::{Proxy as _, Route};
 use rikka_wayland_client::wl_callback::{self, WlCallback};
 use rikka_wayland_client::wl_compositor::WlCompositor;
 use rikka_wayland_client::wl_keyboard::WlKeyboard;
@@ -20,8 +19,8 @@ use rikka_wayland_client::wl_output::{self, WlOutput};
 use rikka_wayland_client::wl_pointer::WlPointer;
 use rikka_wayland_client::wl_registry::{self, WlRegistry};
 use rikka_wayland_client::wl_seat::{self, WlSeat};
-use rikka_wayland_client::wl_surface::WlSurface;
 use rikka_wayland_client::wl_subcompositor::WlSubcompositor;
+use rikka_wayland_client::wl_surface::WlSurface;
 use rikka_wayland_client::wl_touch::WlTouch;
 use rikka_wayland_client::wp_alpha_modifier_v1::WpAlphaModifierV1;
 use rikka_wayland_client::wp_linux_drm_syncobj_manager_v1::WpLinuxDrmSyncobjManagerV1;
@@ -33,6 +32,7 @@ use rikka_wayland_client::xdg_wm_base::{self, XdgWmBase};
 use rikka_wayland_client::zwp_linux_dmabuf_feedback_v1::ZwpLinuxDmabufFeedbackV1;
 use rikka_wayland_client::zwp_linux_dmabuf_v1::ZwpLinuxDmabufV1;
 use rikka_wayland_client::zxdg_decoration_manager_v1::ZxdgDecorationManagerV1;
+use rikka_wayland_client::{Proxy as _, Route};
 use rikka_worker::{EventFd, EventNotifier, event_fd};
 
 use crate::feedback::{Formats, Gathering};
@@ -150,19 +150,21 @@ impl Desktop {
     /// told over `events`.
     pub fn connect(events: Sender<Event>) -> Result<Self> {
         let (tell, told) = mpsc::channel();
-        thread::Builder::new().name(THREAD.to_owned()).spawn(move || {
-            let mut service = match Service::start(events) {
-                Ok(service) => service,
-                Err(error) => {
-                    let _ = tell.send(Err(error));
-                    return;
+        thread::Builder::new()
+            .name(THREAD.to_owned())
+            .spawn(move || {
+                let mut service = match Service::start(events) {
+                    Ok(service) => service,
+                    Err(error) => {
+                        let _ = tell.send(Err(error));
+                        return;
+                    }
+                };
+                let _ = tell.send(Ok(service.desktop.clone()));
+                if let Err(error) = service.run() {
+                    tracing::error!(?error, "lost the compositor");
                 }
-            };
-            let _ = tell.send(Ok(service.desktop.clone()));
-            if let Err(error) = service.run() {
-                tracing::error!(?error, "lost the compositor");
-            }
-        })?;
+            })?;
         told.recv().map_err(|_| Error::Gone)?
     }
 
@@ -223,7 +225,9 @@ impl Desktop {
 fn render_node(formats: &Formats) -> Result<PathBuf> {
     use std::os::unix::fs::MetadataExt as _;
     let device = formats.device.ok_or(Error::NoDevice)?;
-    let nodes = std::fs::read_dir(NODE_FOLDER)?.flatten().map(|entry| entry.path());
+    let nodes = std::fs::read_dir(NODE_FOLDER)?
+        .flatten()
+        .map(|entry| entry.path());
     let mut nodes: Vec<_> = nodes
         .filter(|path| {
             let name = path.file_name().unwrap_or_default().to_string_lossy();
@@ -236,15 +240,21 @@ fn render_node(formats: &Formats) -> Result<PathBuf> {
             let (major, minor) = (rustix::fs::major(number), rustix::fs::minor(number));
             std::fs::canonicalize(format!("/sys/dev/char/{major}:{minor}/device")).ok()
         };
-        let own = std::fs::metadata(path).ok().and_then(|found| folder(found.rdev()));
-        own.is_some() && own == std::fs::canonicalize(format!(
-                "/sys/dev/char/{}:{}/device",
-                device.major, device.minor
-            ))
+        let own = std::fs::metadata(path)
             .ok()
+            .and_then(|found| folder(found.rdev()));
+        own.is_some()
+            && own
+                == std::fs::canonicalize(format!(
+                    "/sys/dev/char/{}:{}/device",
+                    device.major, device.minor
+                ))
+                .ok()
     };
     let found = nodes.iter().find(|path| same_card(path)).cloned();
-    found.or_else(|| nodes.into_iter().next()).ok_or(Error::NoDevice)
+    found
+        .or_else(|| nodes.into_iter().next())
+        .ok_or(Error::NoDevice)
 }
 
 fn listen(events: &mut EventLoop<State>) {
@@ -257,8 +267,9 @@ fn listen(events: &mut EventLoop<State>) {
             version,
         } if interface == WlSeat::INTERFACE.name => {
             state.seats.add(&registry, name, version);
-            let seat: WlSeat =
-                registry.via(&state.devices_route).bind(name, version.min(NEWEST_SEAT));
+            let seat: WlSeat = registry
+                .via(&state.devices_route)
+                .bind(name, version.min(NEWEST_SEAT));
             seat.set_key(name);
             state.devices.insert(name, Seat::default());
         }
@@ -405,7 +416,8 @@ impl State {
             self.seats.show_cursor(&window.surface, window.cursor, 1);
         }
         let windows = &self.windows;
-        self.seats.follow_text_targets(|surface| windows.get(&window_of(surface)?)?.text);
+        self.seats
+            .follow_text_targets(|surface| windows.get(&window_of(surface)?)?.text);
     }
 
     fn obey(&mut self, command: Command) {
@@ -548,7 +560,10 @@ impl Service {
             events.dispatch_pending(state)?;
             devices.dispatch_pending(state)?;
             let now = Instant::now();
-            state.devices.values_mut().for_each(|seat| seat.repeat(now, &state.events));
+            state
+                .devices
+                .values_mut()
+                .for_each(|seat| seat.repeat(now, &state.events));
             Seats::repeat(state, now);
             Seats::flush(state);
             for command in std::mem::take(&mut *desktop.link.commands.lock()) {

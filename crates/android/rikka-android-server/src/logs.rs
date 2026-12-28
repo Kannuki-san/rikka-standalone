@@ -38,7 +38,9 @@ fn note(entry: &[u8]) {
     let mut parts = body.splitn(2, |byte| *byte == 0);
     let mut text = || {
         let part = parts.next().unwrap_or_default();
-        String::from_utf8_lossy(part).trim_end_matches(['\0', '\n']).to_owned()
+        String::from_utf8_lossy(part)
+            .trim_end_matches(['\0', '\n'])
+            .to_owned()
     };
     let (tag, message) = (text(), text());
     let thread = u16::from_le_bytes([header[1], header[2]]);

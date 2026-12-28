@@ -18,18 +18,17 @@ mod writing;
 
 pub use activity::{
     ActivityLaunch, ActivityWindowInfo, CameraCompatibilityInfo, ClientTransaction,
-    CompatibilityInfo, ContentProviderHolder,
-    ProfilerInfo, ReferrerIntent, ResultInfo, ServiceStart, TransactionItem,
+    CompatibilityInfo, ContentProviderHolder, ProfilerInfo, ReferrerIntent, ResultInfo,
+    ServiceStart, TransactionItem,
 };
 pub use bundle::{Bundle, Variant};
 pub use codec::{Codec, JavaClass, codecs};
 pub use configuration::{Configuration, LocaleList, WindowConfiguration};
-pub use display::{
-    DisplayInfo, DisplayMode, DisplayShape, FrameRateCategoryRate, HdrCapabilities,
-};
+pub use display::{DisplayInfo, DisplayMode, DisplayShape, FrameRateCategoryRate, HdrCapabilities};
 pub use geometry::{Point, Rect, Region};
 pub use intent::{
-    ClipData, ClipDescription, ClipItem, ComponentName, Host, Intent, IntentFilter, PatternMatcher, Uri,
+    ClipData, ClipDescription, ClipItem, ComponentName, Host, Intent, IntentFilter, PatternMatcher,
+    Uri,
 };
 pub use job::{
     AlarmClock, ContentTrigger, GrantedClip, JobInfo, JobParameters, JobWorkItem, WorkSource,
@@ -43,10 +42,10 @@ pub use notification::{
     NotificationAction, NotificationChannel, NotificationChannelGroup, RemoteInput,
 };
 pub use package::{
-    ActivityInfo, Answer, ApplicationInfo, Attribution, ComponentInfo, FeatureInfo, InstrumentationInfo,
-    PackageInfo, PackageItemInfo, ParceledList, PathPermission, PermissionInfo, ProviderInfo,
-    ProviderInfoList, ResolveInfo, ServiceInfo, SharedLibraryInfo, Signature, SigningInfo,
-    VersionedPackage, WindowLayout,
+    ActivityInfo, Answer, ApplicationInfo, Attribution, ComponentInfo, FeatureInfo,
+    InstrumentationInfo, PackageInfo, PackageItemInfo, ParceledList, PathPermission,
+    PermissionInfo, ProviderInfo, ProviderInfoList, ResolveInfo, ServiceInfo, SharedLibraryInfo,
+    Signature, SigningInfo, VersionedPackage, WindowLayout,
 };
 pub use window::{
     ClientWindowFrames, InputChannel, InsetsControls, InsetsSource, InsetsState, LayoutParams,

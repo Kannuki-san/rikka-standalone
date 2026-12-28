@@ -66,7 +66,11 @@ pub(crate) fn addresses(
     }
     let start = |text: &Option<CString>| text.as_ref().map_or(ptr::null(), |text| text.as_ptr());
     let mut list = ptr::null_mut();
-    let wanted = if is_given { &raw const wanted } else { ptr::null() };
+    let wanted = if is_given {
+        &raw const wanted
+    } else {
+        ptr::null()
+    };
     let failed = unsafe { libc::getaddrinfo(start(&name), start(&service), wanted, &mut list) };
     if failed != 0 {
         return Err(failed);
@@ -80,7 +84,8 @@ pub(crate) fn addresses(
             family: address.ai_family,
             kind: address.ai_socktype,
             protocol: address.ai_protocol,
-            place: unsafe { std::slice::from_raw_parts(place, address.ai_addrlen as usize) }.to_vec(),
+            place: unsafe { std::slice::from_raw_parts(place, address.ai_addrlen as usize) }
+                .to_vec(),
             name: unsafe { address.ai_canonname.as_ref() }.map(|name| unsafe { owned(name) }),
         });
         next = address.ai_next;
@@ -90,7 +95,9 @@ pub(crate) fn addresses(
 }
 
 unsafe fn owned(text: *const c_char) -> String {
-    unsafe { CStr::from_ptr(text) }.to_string_lossy().into_owned()
+    unsafe { CStr::from_ptr(text) }
+        .to_string_lossy()
+        .into_owned()
 }
 
 fn address_in(place: &[u8]) -> Option<IpAddr> {
@@ -120,8 +127,10 @@ pub(crate) fn by_name(name: &str, family: i32) -> Option<Host> {
     };
     let found = addresses(Some(name), None, &hints).ok()?;
     let full_name = found.iter().find_map(|address| address.name.clone());
-    let addresses: Vec<_> =
-        found.iter().filter_map(|address| address_in(&address.place)).collect();
+    let addresses: Vec<_> = found
+        .iter()
+        .filter_map(|address| address_in(&address.place))
+        .collect();
     (!addresses.is_empty()).then(|| Host {
         name: full_name.unwrap_or_else(|| name.to_owned()),
         addresses,

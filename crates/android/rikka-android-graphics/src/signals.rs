@@ -76,9 +76,9 @@ unsafe fn signal(
     let fns = &device.fns;
     let free = {
         let mut known = device.signals.0.lock();
-        let at = known.iter().position(|(_, fence)| {
-            unsafe { fns.get_fence_status(*fence) }.unwrap_or(false)
-        });
+        let at = known
+            .iter()
+            .position(|(_, fence)| unsafe { fns.get_fence_status(*fence) }.unwrap_or(false));
         at.map(|at| known.swap_remove(at))
     };
     let (semaphore, fence) = match free {

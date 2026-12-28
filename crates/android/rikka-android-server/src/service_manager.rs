@@ -9,9 +9,9 @@ use rikka_android_interfaces::android::os::{
 use rikka_android_root::APP_START;
 use rikka_sync::Mutex;
 
-use crate::{Keeper, System};
 use crate::audio_service::{FLINGER, POLICY};
 use crate::daemons::Daemons;
+use crate::{Keeper, System};
 
 /// The services programs find by name.
 #[derive(Clone, Debug)]
@@ -80,8 +80,15 @@ impl Services {
     pub(crate) fn find(&self, name: &str, caller: Caller) -> Option<Binder> {
         let found = {
             let known = self.known.lock();
-            let own = known.unready.get(name).filter(|(owner, _)| owner.process == caller.process);
-            known.services.get(name).or(own.map(|(_, service)| service)).cloned()
+            let own = known
+                .unready
+                .get(name)
+                .filter(|(owner, _)| owner.process == caller.process);
+            known
+                .services
+                .get(name)
+                .or(own.map(|(_, service)| service))
+                .cloned()
         };
         if found.is_none() {
             match Daemons::serve(name) {
@@ -125,7 +132,14 @@ impl IServiceManager for ServiceManager {
     }
 
     fn list_services(&self, _: Caller, _: i32) -> Result<Vec<String>> {
-        Ok(self.services.known.lock().services.keys().cloned().collect())
+        Ok(self
+            .services
+            .known
+            .lock()
+            .services
+            .keys()
+            .cloned()
+            .collect())
     }
 
     fn register_for_notifications(
@@ -143,7 +157,9 @@ impl IServiceManager for ServiceManager {
             known.services.get(&name).cloned()
         };
         match known {
-            Some(service) => IServiceCallbackProxy(callback).on_registration(&Some(name), &Some(service)),
+            Some(service) => {
+                IServiceCallbackProxy(callback).on_registration(&Some(name), &Some(service))
+            }
             None => Ok(()),
         }
     }
@@ -154,16 +170,22 @@ impl IServiceManager for ServiceManager {
         name: Option<String>,
         callback: Option<Binder>,
     ) -> Result<()> {
-        self.services.known.lock()
+        self.services
+            .known
+            .lock()
             .waiting
-            .retain(|(wanted, known)| Some(wanted) != name.as_ref() || Some(known) != callback.as_ref());
+            .retain(|(wanted, known)| {
+                Some(wanted) != name.as_ref() || Some(known) != callback.as_ref()
+            });
         Ok(())
     }
 
     fn is_declared(&self, _: Caller, name: Option<String>) -> Result<bool> {
         let is_mapper = |name: &str| name.strip_prefix("mapper/") == Some(HARDWARE);
         Ok(name.is_some_and(|name| {
-            is_mapper(&name) || Daemons::serve(&name) || self.services.known.lock().services.contains_key(&name)
+            is_mapper(&name)
+                || Daemons::serve(&name)
+                || self.services.known.lock().services.contains_key(&name)
         }))
     }
 
@@ -192,7 +214,10 @@ impl IServiceManager for ServiceManager {
             return Err(Error::Parcel);
         };
         if caller.user >= APP_START {
-            return Err(Error::exception(Exception::Security, "apps add no services"));
+            return Err(Error::exception(
+                Exception::Security,
+                "apps add no services",
+            ));
         }
         if let Some(system) = self.system.upgrade() {
             system.sound_server_began(&name, &service);

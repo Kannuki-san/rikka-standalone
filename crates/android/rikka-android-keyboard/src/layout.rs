@@ -57,7 +57,13 @@ impl Layout {
         let format = xkb::KEYMAP_FORMAT_TEXT_V1;
         let flags = xkb::KEYMAP_COMPILE_NO_FLAGS;
         Keymap::new_from_string(&context, keymap.to_owned(), format, flags)
-            .map(|keymap| Self((0..keymap.num_layouts()).map(|group| characters(&keymap, group)).collect()))
+            .map(|keymap| {
+                Self(
+                    (0..keymap.num_layouts())
+                        .map(|group| characters(&keymap, group))
+                        .collect(),
+                )
+            })
             .ok_or(Error::Keymap)
     }
 
@@ -68,30 +74,30 @@ impl Layout {
 }
 
 fn characters(keymap: &Keymap, group: u32) -> Vec<(i32, Typed)> {
-        let bit = |name: &str| match keymap.mod_get_index(name) {
-            xkb::MOD_INVALID => 0,
-            index => 1 << index,
+    let bit = |name: &str| match keymap.mod_get_index(name) {
+        xkb::MOD_INVALID => 0,
+        index => 1 << index,
+    };
+    let (shift, lock, third) = (
+        bit(xkb::MOD_NAME_SHIFT),
+        bit(xkb::MOD_NAME_CAPS),
+        bit(xkb::MOD_NAME_ISO_LEVEL3_SHIFT),
+    );
+    let mut state = State::new(keymap);
+    let mut type_with = |key: u32, held: Modifiers| {
+        let mask = |modifier: Modifiers, bit: u32| {
+            if held.0 & modifier.0 != 0 { bit } else { 0 }
         };
-        let (shift, lock, third) = (
-            bit(xkb::MOD_NAME_SHIFT),
-            bit(xkb::MOD_NAME_CAPS),
-            bit(xkb::MOD_NAME_ISO_LEVEL3_SHIFT),
-        );
-        let mut state = State::new(keymap);
-        let mut type_with = |key: u32, held: Modifiers| {
-            let mask = |modifier: Modifiers, bit: u32| {
-                if held.0 & modifier.0 != 0 { bit } else { 0 }
-            };
-            let pressed = mask(Modifiers::SHIFT, shift) | mask(Modifiers::RIGHT_ALT, third);
-            state.update_mask(pressed, 0, mask(Modifiers::CAPS_LOCK, lock), 0, 0, group);
-            typed(state.key_get_one_sym(Keycode::new(key + FIRST_KEYCODE)))
-        };
-        let keys = all_keys().filter(|(_, code)| !NUMBER_PAD.contains(code));
-        keys.filter_map(|(key, code)| {
-            let base = type_with(key, NONE)?;
-            let others = COMBINATIONS.into_iter().skip(1);
-            let others = others.filter_map(|held| Some((held, type_with(key, held)?)));
-            Some((code, std::iter::once((NONE, base)).chain(others).collect()))
-        })
-        .collect()
+        let pressed = mask(Modifiers::SHIFT, shift) | mask(Modifiers::RIGHT_ALT, third);
+        state.update_mask(pressed, 0, mask(Modifiers::CAPS_LOCK, lock), 0, 0, group);
+        typed(state.key_get_one_sym(Keycode::new(key + FIRST_KEYCODE)))
+    };
+    let keys = all_keys().filter(|(_, code)| !NUMBER_PAD.contains(code));
+    keys.filter_map(|(key, code)| {
+        let base = type_with(key, NONE)?;
+        let others = COMBINATIONS.into_iter().skip(1);
+        let others = others.filter_map(|held| Some((held, type_with(key, held)?)));
+        Some((code, std::iter::once((NONE, base)).chain(others).collect()))
+    })
+    .collect()
 }

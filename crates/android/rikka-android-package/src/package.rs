@@ -86,7 +86,10 @@ impl Package {
 }
 
 fn read(archive: &mut Archive, name: &str) -> Result<Option<Vec<u8>>> {
-    let index = archive.entries().iter().position(|entry| entry.name() == name);
+    let index = archive
+        .entries()
+        .iter()
+        .position(|entry| entry.name() == name);
     index
         .map(|index| archive.read_entry(index))
         .transpose()

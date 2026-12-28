@@ -13,7 +13,8 @@ use rikka_dirs::Paths;
 
 use crate::place::Place;
 
-const USAGE: &str = "usage: rikka-android [--uninstall <package>] [--install <file.apk>] [--open <package>]
+const USAGE: &str =
+    "usage: rikka-android [--uninstall <package>] [--install <file.apk>] [--open <package>]
        rikka-android --run [--user <number>] <program> [arguments]";
 
 type Outcome<T> = Result<T, Box<dyn std::error::Error>>;

@@ -2,10 +2,11 @@ use std::collections::BTreeMap;
 use std::os::fd::OwnedFd;
 use std::sync::Arc;
 
-use rikka_android_binder::{
-    Binder, Call, Caller, Error, Object, Reader, Result, Writer,
+use rikka_android_binder::{Binder, Call, Caller, Error, Object, Reader, Result, Writer};
+use rikka_android_interfaces::android::gui::{
+    DisplayStatInfo, FrameEvent, ISurfaceComposer, ISurfaceComposerClient,
+    ISurfaceComposerClientServer, OverlayProperties,
 };
-use rikka_android_interfaces::android::gui::{DisplayStatInfo, FrameEvent, OverlayProperties, ISurfaceComposer, ISurfaceComposerClient, ISurfaceComposerClientServer};
 use rikka_android_types::{NativeSurface, SurfaceControl};
 
 use crate::System;
@@ -92,7 +93,13 @@ impl Surfaces {
     }
 
     /// Adds the layer everything in a window of an app lies in.
-    pub(crate) fn add_window(&mut self, name: &str, task: i32, above: Option<i32>, kind: i32) -> i32 {
+    pub(crate) fn add_window(
+        &mut self,
+        name: &str,
+        task: i32,
+        above: Option<i32>,
+        kind: i32,
+    ) -> i32 {
         let number = self.add(name, above, above.is_none().then_some(task), true);
         const MEDIA_WINDOWS: [i32; 2] = [1001, 1004];
         if let Some(layer) = self.layers.get_mut(&number) {
@@ -121,7 +128,10 @@ impl Surfaces {
 
     /// Puts the layer of a handle into another one.
     pub(crate) fn put_into(&mut self, handle: &Binder, around: i32) {
-        if let Some(layer) = self.find(handle).and_then(|number| self.layers.get_mut(&number)) {
+        if let Some(layer) = self
+            .find(handle)
+            .and_then(|number| self.layers.get_mut(&number))
+        {
             layer.parent = Some(around);
         }
     }
@@ -163,7 +173,9 @@ impl Surfaces {
 
     pub(crate) fn find(&self, handle: &Binder) -> Option<i32> {
         let mut layers = self.layers.iter();
-        layers.find(|(_, layer)| layer.handle == *handle).map(|(number, _)| *number)
+        layers
+            .find(|(_, layer)| layer.handle == *handle)
+            .map(|(number, _)| *number)
     }
 
     /// What an app is told about a layer it has changed.
@@ -178,7 +190,8 @@ impl Surfaces {
     }
 
     pub(crate) fn apply(&mut self, change: Change) {
-        let of_handle = |handle: &Option<Binder>| handle.as_ref().and_then(|handle| self.find(handle));
+        let of_handle =
+            |handle: &Option<Binder>| handle.as_ref().and_then(|handle| self.find(handle));
         let Some(number) = of_handle(&change.surface) else {
             return;
         };
@@ -268,7 +281,10 @@ impl ISurfaceComposerClient for ComposerClient {
         Ok(())
     }
 
-    fn get_scheduling_policy(&self, _: Caller) -> Result<Option<rikka_android_interfaces::android::gui::SchedulingPolicy>> {
+    fn get_scheduling_policy(
+        &self,
+        _: Caller,
+    ) -> Result<Option<rikka_android_interfaces::android::gui::SchedulingPolicy>> {
         Ok(Some(Default::default()))
     }
 }
@@ -278,7 +294,9 @@ pub(crate) struct Composer(pub(crate) Arc<System>);
 
 impl Composer {
     pub(crate) fn client(system: &Arc<System>) -> Binder {
-        Binder::new(ISurfaceComposerClientServer(ComposerClient(Arc::clone(system))))
+        Binder::new(ISurfaceComposerClientServer(ComposerClient(Arc::clone(
+            system,
+        ))))
     }
 }
 
@@ -298,7 +316,12 @@ impl ISurfaceComposer for Composer {
 
     fn get_supported_frame_timestamps(&self, _: Caller) -> Result<Vec<FrameEvent>> {
         use FrameEvent as Event;
-        Ok(vec![Event::REQUESTED_PRESENT, Event::ACQUIRE, Event::LATCH, Event::DEQUEUE_READY])
+        Ok(vec![
+            Event::REQUESTED_PRESENT,
+            Event::ACQUIRE,
+            Event::LATCH,
+            Event::DEQUEUE_READY,
+        ])
     }
 
     fn get_display_stats(&self, _: Caller, _: Option<Binder>) -> Result<Option<DisplayStatInfo>> {
@@ -338,7 +361,10 @@ impl ISurfaceComposer for Composer {
         Ok(false)
     }
 
-    fn get_scheduling_policy(&self, _: Caller) -> Result<Option<rikka_android_interfaces::android::gui::SchedulingPolicy>> {
+    fn get_scheduling_policy(
+        &self,
+        _: Caller,
+    ) -> Result<Option<rikka_android_interfaces::android::gui::SchedulingPolicy>> {
         Ok(Some(Default::default()))
     }
 }

@@ -25,7 +25,10 @@ const DEFAULTS: [(&str, &str); 22] = [
     ("global/mobile_data", "0"),
     ("global/wifi_on", "1"),
     ("secure/default_input_method", "sh.rikka.input/.InputMethod"),
-    ("secure/enabled_input_methods", "sh.rikka.input/.InputMethod"),
+    (
+        "secure/enabled_input_methods",
+        "sh.rikka.input/.InputMethod",
+    ),
     ("secure/show_ime_with_hard_keyboard", "0"),
     ("secure/navigation_mode", "2"),
     ("secure/user_setup_complete", "1"),

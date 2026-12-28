@@ -178,18 +178,28 @@ impl IInputManager for InputManager {
         listener: Option<Binder>,
     ) -> Result<()> {
         if let Some(listener) = listener {
-            self.0.state.lock().device_listeners.insert(caller.process, listener);
+            self.0
+                .state
+                .lock()
+                .device_listeners
+                .insert(caller.process, listener);
         }
         Ok(())
     }
 
-    fn set_pointer_icon(&self, caller: Caller, data: &mut Reader, answer: &mut Writer) -> Result<()> {
+    fn set_pointer_icon(
+        &self,
+        caller: Caller,
+        data: &mut Reader,
+        answer: &mut Writer,
+    ) -> Result<()> {
         let kind = data.optional(Reader::i32)?.unwrap_or_default();
         let state = self.0.state.lock();
         let gestured = state.gestures.pointed_window();
-        let window = state.windows.iter().find(|window| {
-            window.process == caller.process && Some(&window.client.0) == gestured
-        });
+        let window = state
+            .windows
+            .iter()
+            .find(|window| window.process == caller.process && Some(&window.client.0) == gestured);
         if let Some(window) = window {
             self.0.desktop.point(window.task, cursor_shape(kind));
         }
@@ -216,12 +226,20 @@ impl System {
 
     fn tell_devices_changed(&self) {
         let generation = self.keyboard.lock().generation;
-        let changed: Vec<_> =
-            MACHINES.iter().flat_map(|machine| [machine.number, generation]).collect();
-        let listeners: Vec<_> =
-            self.state.lock().device_listeners.values().cloned().collect();
+        let changed: Vec<_> = MACHINES
+            .iter()
+            .flat_map(|machine| [machine.number, generation])
+            .collect();
+        let listeners: Vec<_> = self
+            .state
+            .lock()
+            .device_listeners
+            .values()
+            .cloned()
+            .collect();
         for listener in listeners {
-            let told = IInputDevicesChangedListenerProxy(listener).on_input_devices_changed(&changed);
+            let told =
+                IInputDevicesChangedListenerProxy(listener).on_input_devices_changed(&changed);
             if let Err(error) = told {
                 tracing::debug!(%error, "app hears no more of devices");
             }

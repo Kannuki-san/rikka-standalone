@@ -17,7 +17,9 @@ pub(crate) struct Custom {
 impl Custom {
     pub(crate) fn of_person() -> Self {
         let locale = LocaleCategory::Messages.locale();
-        let language = locale.map(|locale| locale.tag()).filter(|tag| tag.len() > 1);
+        let language = locale
+            .map(|locale| locale.tag())
+            .filter(|tag| tag.len() > 1);
         Self {
             time_zone: time_zone(),
             languages: vec![language.unwrap_or_else(|| USUAL_LANGUAGE.to_owned())],

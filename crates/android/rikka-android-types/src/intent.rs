@@ -286,7 +286,10 @@ impl Intent {
 
     /// Whether the intent has a category.
     pub fn has_category(&self, category: &str) -> bool {
-        self.categories.iter().flatten().any(|known| known == category)
+        self.categories
+            .iter()
+            .flatten()
+            .any(|known| known == category)
     }
 }
 

@@ -163,7 +163,8 @@ impl Keeper for RemoteKeeper {
 
     fn make_folder(&self, path: &str, user: u32, mode: u32) -> io::Result<()> {
         let path = path.to_owned();
-        self.ask(&Request::MakeFolder { path, user, mode }).map(|_| ())
+        self.ask(&Request::MakeFolder { path, user, mode })
+            .map(|_| ())
     }
 
     fn remove_folder(&self, path: &str) -> io::Result<()> {

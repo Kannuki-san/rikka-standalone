@@ -48,7 +48,11 @@ pub fn separate(identities: &Identities) -> Result<()> {
                 return Err(Error::Namespaces(error));
             }
             if !problem.is_empty() {
-                let helper = if problem.contains(MAP_GROUPS) { MAP_GROUPS } else { MAP_USERS };
+                let helper = if problem.contains(MAP_GROUPS) {
+                    MAP_GROUPS
+                } else {
+                    MAP_USERS
+                };
                 return Err(Error::Map(helper));
             }
         }

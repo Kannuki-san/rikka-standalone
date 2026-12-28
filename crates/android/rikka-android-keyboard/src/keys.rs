@@ -6,12 +6,16 @@ const NAMES: &str = include_str!("../data/names.txt");
 
 static KEY_CODES: LazyLock<BTreeMap<u32, i32>> = LazyLock::new(|| {
     let pairs = NUMBERS.lines().filter_map(|line| line.split_once(' '));
-    pairs.filter_map(|(linux, android)| Some((linux.parse().ok()?, android.parse().ok()?))).collect()
+    pairs
+        .filter_map(|(linux, android)| Some((linux.parse().ok()?, android.parse().ok()?)))
+        .collect()
 });
 
 static NAMED: LazyLock<BTreeMap<&str, i32>> = LazyLock::new(|| {
     let pairs = NAMES.lines().filter_map(|line| line.split_once(' '));
-    pairs.filter_map(|(name, code)| Some((name, code.parse().ok()?))).collect()
+    pairs
+        .filter_map(|(name, code)| Some((name, code.parse().ok()?)))
+        .collect()
 });
 
 /// The number Android has for a key of Linux.

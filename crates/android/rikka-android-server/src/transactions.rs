@@ -301,11 +301,10 @@ impl Change {
         let destination = rectangle(data)?;
         let _is_trusted = data.i32()?;
         let _drops_input = data.u32()?;
-        let buffer = data
-            .optional(|data| {
-                let _is_there = data.bool()?;
-                Buffer::read(data)
-            })?;
+        let buffer = data.optional(|data| {
+            let _is_there = data.bool()?;
+            Buffer::read(data)
+        })?;
         skip_sized(data)?;
         data.optional(|data| {
             data.binder()?;
@@ -313,12 +312,11 @@ impl Change {
         })?;
         floats::<3>(data)?;
         let _caching = data.i32()?;
-        let release_channel = data
-            .optional(|data| {
-                let _is_there = data.bool()?;
-                let _name = data.optional_string()?;
-                data.file()
-            })?;
+        let release_channel = data.optional(|data| {
+            let _is_there = data.bool()?;
+            let _name = data.optional_string()?;
+            data.file()
+        })?;
         let _picture_profile = data.i64()?;
         let _content_priority = data.i32()?;
         if data.bool()? {

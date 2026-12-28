@@ -9,8 +9,8 @@ use rikka_android_gralloc::{Description, PixelFormat};
 use rikka_sync::Mutex;
 use rustix::net::{SendAncillaryBuffer, SendFlags};
 
-use crate::completions::{HeldFrames, Told};
 use crate::allocator::dmabuf;
+use crate::completions::{HeldFrames, Told};
 use crate::surfaces::{Layer, Surfaces};
 use crate::system::State;
 use crate::transactions::{Buffer, Change, Transaction};
@@ -102,12 +102,21 @@ impl BufferCache {
     }
 
     /// The buffer an app means, ready to be shown.
-    pub(crate) fn take(&mut self, buffer: Buffer, channel: Option<Arc<OwnedFd>>, held: &HeldFrames) -> Option<Shown> {
+    pub(crate) fn take(
+        &mut self,
+        buffer: Buffer,
+        channel: Option<Arc<OwnedFd>>,
+        held: &HeldFrames,
+    ) -> Option<Shown> {
         if let Some(graphic) = buffer.graphic {
             let description = Description::read(&graphic.numbers)?;
             let memory = graphic.files.into_iter().next()?;
             let has_alpha = PixelFormat(graphic.format).has_alpha();
-            let made = (graphic.identity, Arc::new(dmabuf(&description, memory)), has_alpha);
+            let made = (
+                graphic.identity,
+                Arc::new(dmabuf(&description, memory)),
+                has_alpha,
+            );
             self.known.insert(buffer.key.clone(), made);
         }
         let (identity, memory, has_alpha) = self.known.get(&buffer.key)?;
@@ -152,7 +161,10 @@ impl Placement {
     fn within(self, layer: &Layer) -> Self {
         let x = self.x + layer.x * self.scale[0];
         let y = self.y + layer.y * self.scale[1];
-        let scale = [self.scale[0] * layer.scale[0], self.scale[1] * layer.scale[1]];
+        let scale = [
+            self.scale[0] * layer.scale[0],
+            self.scale[1] * layer.scale[1],
+        ];
         let clip = match layer.crop {
             Some([left, top, right, bottom]) => {
                 let own = [

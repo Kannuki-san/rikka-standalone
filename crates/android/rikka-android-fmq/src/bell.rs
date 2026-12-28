@@ -5,9 +5,18 @@ use std::time::{Duration, Instant};
 pub(crate) const NOT_FULL: u32 = 1;
 pub(crate) const NOT_EMPTY: u32 = 1 << 1;
 
-fn futex(word: &AtomicU32, operation: i32, value: u32, rest: Option<Duration>, bits: u32) -> io::Result<()> {
+fn futex(
+    word: &AtomicU32,
+    operation: i32,
+    value: u32,
+    rest: Option<Duration>,
+    bits: u32,
+) -> io::Result<()> {
     let rest = rest.map(|rest| {
-        let mut now = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+        let mut now = libc::timespec {
+            tv_sec: 0,
+            tv_nsec: 0,
+        };
         unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut now) };
         let at = Duration::new(now.tv_sec as u64, now.tv_nsec as u32) + rest;
         libc::timespec {

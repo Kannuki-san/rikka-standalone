@@ -78,7 +78,13 @@ pub(crate) fn serve(mut functions: Vec<HostFunction>) -> io::Result<()> {
         (&STUBS, libc::PROT_READ | libc::PROT_EXEC),
     ];
     for (place, protection) in views {
-        let view = map_at(ptr::null_mut(), len, protection, libc::MAP_SHARED, Some((&memory, 0)))?;
+        let view = map_at(
+            ptr::null_mut(),
+            len,
+            protection,
+            libc::MAP_SHARED,
+            Some((&memory, 0)),
+        )?;
         place.store(view as u64, Ordering::Release);
     }
     COUNT.store(count as u32, Ordering::Release);
@@ -99,7 +105,10 @@ pub fn guest_pointer(function: HostFunction) -> Option<u64> {
     let at = (number * STUB_LEN) as u64;
     let stub = stub(number as u32, function.ignored);
     unsafe {
-        FUNCTIONS.load(Ordering::Acquire).add(number).write(function);
+        FUNCTIONS
+            .load(Ordering::Acquire)
+            .add(number)
+            .write(function);
         let draft = (DRAFTS.load(Ordering::Acquire) + at) as *mut [u8; STUB_LEN];
         draft.write(stub);
     }

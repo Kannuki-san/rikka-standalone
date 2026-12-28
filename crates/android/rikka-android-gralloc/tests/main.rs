@@ -14,6 +14,7 @@ fn numbers_survive_their_travel() {
         len: 5 << 32,
         plane_count: 2,
         planes: [(0, 7680), (4096, 256), (0, 0), (7, 8)],
+        is_uncached_by_devices: true,
     };
     let numbers = description.write();
     assert_eq!(Description::read(&numbers), Some(description));

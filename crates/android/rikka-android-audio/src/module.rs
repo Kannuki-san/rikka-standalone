@@ -56,7 +56,9 @@ fn unsupported() -> Error {
 impl Module {
     pub(crate) fn new(sound: Box<dyn Sound>) -> Self {
         let ports = ports();
-        let devices = ports.iter().filter(|port| [SPEAKER, MICROPHONE].contains(&port.id));
+        let devices = ports
+            .iter()
+            .filter(|port| [SPEAKER, MICROPHONE].contains(&port.id));
         let configs = devices.map(|port| AudioPortConfig {
             id: port.id,
             ..usual_config(port)
@@ -74,7 +76,9 @@ impl Module {
 
     fn port(&self, number: i32) -> Result<&AudioPort> {
         let mut ports = self.ports.iter();
-        ports.find(|port| port.id == number).ok_or_else(|| wrong("there is no such port"))
+        ports
+            .find(|port| port.id == number)
+            .ok_or_else(|| wrong("there is no such port"))
     }
 
     fn open(&self, config: i32, frames: i64, port: i32) -> Result<(Stream, StreamDescriptor)> {
@@ -91,7 +95,12 @@ impl Module {
             channels: layout.count_ones() as u16,
         };
         let frames = frames.max(i64::from(PERIOD) * PERIODS) as usize;
-        Ok(Stream::begin(Arc::clone(&self.sound), format, frames, port == INPUT)?)
+        Ok(Stream::begin(
+            Arc::clone(&self.sound),
+            format,
+            frames,
+            port == INPUT,
+        )?)
     }
 }
 
@@ -116,8 +125,9 @@ impl IModule for Module {
 
     fn get_audio_routes_for_audio_port(&self, _: Caller, port: i32) -> Result<Vec<AudioRoute>> {
         self.port(port)?;
-        let touches =
-            |route: &AudioRoute| route.sink_port_id == port || route.source_port_ids.contains(&port);
+        let touches = |route: &AudioRoute| {
+            route.sink_port_id == port || route.source_port_ids.contains(&port)
+        };
         Ok(routes().into_iter().filter(touches).collect())
     }
 
@@ -132,7 +142,10 @@ impl IModule for Module {
     ) -> Result<(bool, Option<AudioPortConfig>)> {
         let wanted = wanted.ok_or(Error::Parcel)?;
         let mut routing = self.routing.lock();
-        let known = routing.configs.iter().position(|config| config.id == wanted.id);
+        let known = routing
+            .configs
+            .iter()
+            .position(|config| config.id == wanted.id);
         let number = match (wanted.id, known) {
             (0, _) => wanted.port_id,
             (_, Some(at)) => routing.configs[at].port_id,
@@ -170,7 +183,10 @@ impl IModule for Module {
                 || patch.sink_port_config_ids.contains(&number)
         });
         if is_used {
-            return Err(Error::exception(Exception::IllegalState, "configuration is in use"));
+            return Err(Error::exception(
+                Exception::IllegalState,
+                "configuration is in use",
+            ));
         }
         if number >= FIRST_FREE {
             routing.configs.retain(|config| config.id != number);
@@ -181,14 +197,21 @@ impl IModule for Module {
     fn set_audio_patch(&self, _: Caller, wanted: Option<AudioPatch>) -> Result<Option<AudioPatch>> {
         let mut patch = wanted.ok_or(Error::Parcel)?;
         let mut routing = self.routing.lock();
-        let ends = patch.source_port_config_ids.iter().chain(&patch.sink_port_config_ids);
+        let ends = patch
+            .source_port_config_ids
+            .iter()
+            .chain(&patch.sink_port_config_ids);
         let is_known = |number: &i32| routing.configs.iter().any(|config| config.id == *number);
         if patch.sink_port_config_ids.is_empty() || !ends.into_iter().all(is_known) {
             return Err(wrong("there is no such configuration"));
         }
         patch.minimum_stream_buffer_size_frames = PERIOD;
         patch.latencies_ms = vec![LATENCY; patch.sink_port_config_ids.len()];
-        match routing.patches.iter().position(|known| known.id == patch.id) {
+        match routing
+            .patches
+            .iter()
+            .position(|known| known.id == patch.id)
+        {
             Some(at) => routing.patches[at] = patch.clone(),
             None => {
                 patch.id = routing.next();
@@ -199,7 +222,10 @@ impl IModule for Module {
     }
 
     fn reset_audio_patch(&self, _: Caller, number: i32) -> Result<()> {
-        self.routing.lock().patches.retain(|patch| patch.id != number);
+        self.routing
+            .lock()
+            .patches
+            .retain(|patch| patch.id != number);
         Ok(())
     }
 

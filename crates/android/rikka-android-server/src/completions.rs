@@ -4,9 +4,9 @@ use std::sync::Arc;
 use rikka_android_binder::{Binder, Writer};
 use rikka_sync::Mutex;
 
+use crate::System;
 use crate::presenter::{LISTENER, MOST_ACQUIRED};
 use crate::system::State;
-use crate::System;
 use crate::transactions::Listener;
 use crate::vsync::now;
 
@@ -54,7 +54,10 @@ impl Completion {
     /// Apps take buffers of older frames back when they hear of a newer one,
     /// so they may not hear of it before those are free.
     fn is_ready(&self) -> bool {
-        !self.layers.iter().any(|layer| layer.held.has_before(layer.frame))
+        !self
+            .layers
+            .iter()
+            .any(|layer| layer.held.has_before(layer.frame))
     }
 
     fn tell(self) {
@@ -114,11 +117,15 @@ impl Told {
             let Some(listener) = &known.listener else {
                 continue;
             };
-            let (completed, committed): (Vec<_>, Vec<_>) =
-                known.callbacks.iter().copied().partition(|(_, kind)| *kind == ON_COMPLETE);
-            for (list, callbacks) in
-                [(&mut self.completed, completed), (&mut self.committed, committed)]
-            {
+            let (completed, committed): (Vec<_>, Vec<_>) = known
+                .callbacks
+                .iter()
+                .copied()
+                .partition(|(_, kind)| *kind == ON_COMPLETE);
+            for (list, callbacks) in [
+                (&mut self.completed, completed),
+                (&mut self.committed, committed),
+            ] {
                 if callbacks.is_empty() {
                     continue;
                 }

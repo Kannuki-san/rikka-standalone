@@ -10,6 +10,7 @@ use crate::plain::plain_memory;
 use crate::{Dmabuf, Error, Plane, Result};
 
 const LINEAR: u64 = 0;
+const UNCACHED_BACKEND: &str = "nvidia";
 const BYTES: u32 = u32::from_le_bytes(*b"R8  ");
 
 /// What a buffer is used for.
@@ -23,6 +24,7 @@ pub struct Usage {
 pub struct Allocator {
     device: Mutex<Device<File>>,
     formats: Formats,
+    is_uncached_by_devices: bool,
 }
 
 /// How an image with half as many colors as pixels each way is laid out.
@@ -63,25 +65,12 @@ fn pixel_len(fourcc: u32) -> u32 {
     }
 }
 
-/// An image in memory of the processor, one row behind the other.
-fn plain_image(width: u32, height: u32, fourcc: u32, pixel_len: u32) -> Result<Dmabuf> {
-    const ROW_ALIGNMENT: u32 = 256;
-    let stride = (width * pixel_len).next_multiple_of(ROW_ALIGNMENT);
-    Ok(Dmabuf {
-        width,
-        height,
-        fourcc,
-        modifier: LINEAR,
-        file: plain_memory(u64::from(stride) * u64::from(height))?,
-        planes: vec![Plane { offset: 0, stride }],
-    })
-}
-
 impl Allocator {
     pub(crate) fn open(node: &Path, formats: Formats) -> Result<Self> {
-        let file = File::options().read(true).write(true).open(node)?;
+        let device = Device::new(File::options().read(true).write(true).open(node)?)?;
         Ok(Self {
-            device: Mutex::new(Device::new(file)?),
+            is_uncached_by_devices: device.backend_name().starts_with(UNCACHED_BACKEND),
+            device: Mutex::new(device),
             formats,
         })
     }
@@ -96,14 +85,38 @@ impl Allocator {
 
     /// Makes room for bytes that are no image.
     pub fn allocate_bytes(&self, len: u32) -> Result<Dmabuf> {
-        plain_image(len, 1, BYTES, 1)
+        self.allocate_plain(len, 1, BYTES)
+    }
+
+    /// Makes an image in memory of the processor, one row behind the other.
+    fn allocate_plain(&self, width: u32, height: u32, fourcc: u32) -> Result<Dmabuf> {
+        const ROW_ALIGNMENT: u32 = 256;
+        let stride = (width * pixel_len(fourcc)).next_multiple_of(ROW_ALIGNMENT);
+        Ok(Dmabuf {
+            width,
+            height,
+            fourcc,
+            modifier: LINEAR,
+            file: plain_memory(u64::from(stride) * u64::from(height))?,
+            planes: vec![Plane { offset: 0, stride }],
+            is_uncached_by_devices: self.is_uncached_by_devices,
+        })
     }
 
     /// Makes an image whose colors lie in planes of their own, one behind the
     /// other in the rows of a larger image.
-    fn allocate_planar(&self, width: u32, height: u32, fourcc: u32, planar: Planar) -> Result<Dmabuf> {
+    fn allocate_planar(
+        &self,
+        width: u32,
+        height: u32,
+        fourcc: u32,
+        planar: Planar,
+    ) -> Result<Dmabuf> {
         let usage = Usage { is_mapped: true };
-        let (width_of_rows, rows) = (width.next_multiple_of(2) * planar.sample_len, height.next_multiple_of(2));
+        let (width_of_rows, rows) = (
+            width.next_multiple_of(2) * planar.sample_len,
+            height.next_multiple_of(2),
+        );
         let whole = self.allocate_whole(width_of_rows, rows + rows / 2, BYTES, usage)?;
         let Some(first) = whole.planes.first() else {
             return Err(Error::Format(fourcc));
@@ -138,7 +151,11 @@ impl Allocator {
         let known = self.formats.modifiers.get(&fourcc);
         let modifiers: Vec<_> = match usage.is_mapped {
             true => vec![Modifier::from(LINEAR)],
-            false => known.into_iter().flatten().map(|modifier| Modifier::from(*modifier)).collect(),
+            false => known
+                .into_iter()
+                .flatten()
+                .map(|modifier| Modifier::from(*modifier))
+                .collect(),
         };
         let device = self.device.lock();
         let object = device.create_buffer_object_with_modifiers2::<()>(
@@ -152,7 +169,7 @@ impl Allocator {
             Ok(object) => object,
             Err(error) if usage.is_mapped => {
                 tracing::debug!(%error, "graphics device makes no image the processor can use");
-                return plain_image(width, height, fourcc, pixel_len(fourcc));
+                return self.allocate_plain(width, height, fourcc);
             }
             Err(_) => device.create_buffer_object::<()>(
                 width,
@@ -173,6 +190,7 @@ impl Allocator {
             modifier: object.modifier().into(),
             file: object.fd().map_err(io::Error::other)?,
             planes: (0..count).map(plane).collect(),
+            is_uncached_by_devices: false,
         })
     }
 }

@@ -164,7 +164,10 @@ pub mod codecs {
             let Some(len) = parcel.len()? else {
                 return Ok(None);
             };
-            (0..len).map(|_| C::read(parcel)).collect::<Result<_>>().map(Some)
+            (0..len)
+                .map(|_| C::read(parcel))
+                .collect::<Result<_>>()
+                .map(Some)
         }
     }
 

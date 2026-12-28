@@ -4,9 +4,9 @@
 use std::sync::Arc;
 
 use rikka_android_binder::{Binder, Caller, Reader, Result, Writer};
-use rikka_android_interfaces::android::app::{ILocaleManager, ILocaleManagerServer, 
-    IAlarmManager, IAlarmManagerServer,
-    IUiModeManager, IUiModeManagerServer, IUriGrantsManager, IUriGrantsManagerServer,
+use rikka_android_interfaces::android::app::{
+    IAlarmManager, IAlarmManagerServer, ILocaleManager, ILocaleManagerServer, IUiModeManager,
+    IUiModeManagerServer, IUriGrantsManager, IUriGrantsManagerServer,
 };
 use rikka_android_interfaces::android::content::{IContentService, IContentServiceServer};
 use rikka_android_interfaces::android::media::metrics::{
@@ -16,24 +16,18 @@ use rikka_android_interfaces::android::os::{
     IPowerManager, IPowerManagerServer, IThermalService, IThermalServiceServer, IUserManager,
     IUserManagerServer, IVibratorManagerService, IVibratorManagerServiceServer,
 };
-use rikka_android_interfaces::android::permission::{
-    IPermissionManager, IPermissionManagerServer,
-};
+use rikka_android_interfaces::android::permission::{IPermissionManager, IPermissionManagerServer};
 use rikka_android_interfaces::android::system::suspend::{
     ISystemSuspend, ISystemSuspendServer, WakeLockType,
 };
 use rikka_android_interfaces::android::view::accessibility::{
     IAccessibilityManager, IAccessibilityManagerServer,
 };
-use rikka_android_interfaces::android::view::autofill::{
-    IAutoFillManager, IAutoFillManagerServer,
-};
+use rikka_android_interfaces::android::view::autofill::{IAutoFillManager, IAutoFillManagerServer};
 use rikka_android_interfaces::android::view::contentcapture::{
     IContentCaptureManager, IContentCaptureManagerServer,
 };
-use rikka_android_interfaces::com::android::internal::app::{
-    IAppOpsService, IAppOpsServiceServer,
-};
+use rikka_android_interfaces::com::android::internal::app::{IAppOpsService, IAppOpsServiceServer};
 use rikka_android_interfaces::com::android::internal::compat::{
     IPlatformCompat, IPlatformCompatServer,
 };
@@ -51,25 +45,46 @@ const DENIED: i32 = -1;
 pub(crate) fn small_services(system: &Arc<System>) -> [(&'static str, Binder); 16] {
     let shared = || Shared(Arc::clone(system));
     [
-        ("accessibility", Binder::new(IAccessibilityManagerServer(shared()))),
+        (
+            "accessibility",
+            Binder::new(IAccessibilityManagerServer(shared())),
+        ),
         ("appops", Binder::new(IAppOpsServiceServer(shared()))),
         ("autofill", Binder::new(IAutoFillManagerServer(shared()))),
         ("content", Binder::new(IContentServiceServer(shared()))),
-        ("content_capture", Binder::new(IContentCaptureManagerServer(shared()))),
+        (
+            "content_capture",
+            Binder::new(IContentCaptureManagerServer(shared())),
+        ),
         ("locale", Binder::new(ILocaleManagerServer(shared()))),
-        ("media_metrics", Binder::new(IMediaMetricsManagerServer(shared()))),
-        ("permissionmgr", Binder::new(IPermissionManagerServer(shared()))),
-        ("platform_compat", Binder::new(IPlatformCompatServer(shared()))),
+        (
+            "media_metrics",
+            Binder::new(IMediaMetricsManagerServer(shared())),
+        ),
+        (
+            "permissionmgr",
+            Binder::new(IPermissionManagerServer(shared())),
+        ),
+        (
+            "platform_compat",
+            Binder::new(IPlatformCompatServer(shared())),
+        ),
         ("power", Binder::new(IPowerManagerServer(shared()))),
         (
             "android.system.suspend.ISystemSuspend/default",
             Binder::new(ISystemSuspendServer(shared())),
         ),
-        ("thermalservice", Binder::new(IThermalServiceServer(shared()))),
+        (
+            "thermalservice",
+            Binder::new(IThermalServiceServer(shared())),
+        ),
         ("uimode", Binder::new(IUiModeManagerServer(shared()))),
         ("ugrants", Binder::new(IUriGrantsManagerServer(shared()))),
         ("user", Binder::new(IUserManagerServer(shared()))),
-        ("vibrator_manager", Binder::new(IVibratorManagerServiceServer(shared()))),
+        (
+            "vibrator_manager",
+            Binder::new(IVibratorManagerServiceServer(shared())),
+        ),
     ]
 }
 
@@ -169,8 +184,9 @@ impl IPermissionManager for Shared {
     ) -> Result<i32> {
         let packages = self.0.packages.lock();
         let app = package.and_then(|package| packages.get(&package));
-        let is_granted =
-            app.zip(permission).is_some_and(|(app, permission)| app.is_granted(&permission));
+        let is_granted = app
+            .zip(permission)
+            .is_some_and(|(app, permission)| app.is_granted(&permission));
         Ok(if is_granted { GRANTED } else { DENIED })
     }
 
@@ -247,7 +263,11 @@ impl IUiModeManager for Shared {
     fn get_night_mode(&self, _: Caller, _: i32) -> Result<i32> {
         const NO: i32 = 1;
         const YES: i32 = 2;
-        Ok(if self.0.device.lock().is_night { YES } else { NO })
+        Ok(if self.0.device.lock().is_night {
+            YES
+        } else {
+            NO
+        })
     }
 }
 

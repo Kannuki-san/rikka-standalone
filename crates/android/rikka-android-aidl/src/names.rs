@@ -13,7 +13,9 @@ pub(crate) fn snake(name: &str) -> String {
             && index > 0
             && letters[index - 1] != '_'
             && (!letters[index - 1].is_uppercase()
-                || letters.get(index + 1).is_some_and(|next| next.is_lowercase()));
+                || letters
+                    .get(index + 1)
+                    .is_some_and(|next| next.is_lowercase()));
         if is_start {
             snake.push('_');
         }

@@ -105,9 +105,14 @@ impl Tasks {
     /// The activity below another one in its task.
     pub(crate) fn below(&self, token: &Binder) -> Option<&Activity> {
         let task = self.tasks.iter().find(|task| {
-            task.activities.iter().any(|activity| activity.token == *token)
+            task.activities
+                .iter()
+                .any(|activity| activity.token == *token)
         })?;
-        let at = task.activities.iter().position(|activity| activity.token == *token)?;
+        let at = task
+            .activities
+            .iter()
+            .position(|activity| activity.token == *token)?;
         let below = task.activities[..at].iter();
         below.rev().find(|activity| !activity.is_finishing)
     }
@@ -115,10 +120,14 @@ impl Tasks {
     /// Forgets an activity, and its task with the last one.
     pub(crate) fn remove(&mut self, token: &Binder) -> Option<Activity> {
         let index = self.tasks.iter().position(|task| {
-            task.activities.iter().any(|activity| activity.token == *token)
+            task.activities
+                .iter()
+                .any(|activity| activity.token == *token)
         })?;
         let activities = &mut self.tasks[index].activities;
-        let at = activities.iter().position(|activity| activity.token == *token)?;
+        let at = activities
+            .iter()
+            .position(|activity| activity.token == *token)?;
         let activity = activities.remove(at);
         if activities.is_empty() {
             self.tasks.remove(index);

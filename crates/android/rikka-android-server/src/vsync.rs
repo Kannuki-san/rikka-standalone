@@ -166,7 +166,10 @@ impl IDisplayEventConnection for Connection {
         answer.i64(interval);
         answer.u32(0);
         answer.u32(TIMELINES as u32);
-        self.vsync.timelines(last).flatten().for_each(|value| answer.i64(value));
+        self.vsync
+            .timelines(last)
+            .flatten()
+            .for_each(|value| answer.i64(value));
         Ok(())
     }
 

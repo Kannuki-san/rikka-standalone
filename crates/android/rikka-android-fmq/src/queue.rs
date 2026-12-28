@@ -71,8 +71,14 @@ impl Queue {
         if !has_counters || !is_whole || !has_bell {
             return Err(invalid("queue is laid out in another way"));
         }
-        let ends = descriptor.regions.iter().map(|region| region.offset.checked_add(region.len));
-        let len = ends.max().flatten().ok_or_else(|| invalid("queue is too long"))?;
+        let ends = descriptor
+            .regions
+            .iter()
+            .map(|region| region.offset.checked_add(region.len));
+        let len = ends
+            .max()
+            .flatten()
+            .ok_or_else(|| invalid("queue is too long"))?;
         if rustix::fs::fstat(&descriptor.memory.0)?.st_size < len as i64 {
             return Err(invalid("queue is longer than its memory"));
         }

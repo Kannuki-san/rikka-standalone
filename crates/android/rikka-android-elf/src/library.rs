@@ -120,7 +120,14 @@ impl Library {
         let mut text = Vec::new();
         for (index, (name, number)) in self.functions.iter().enumerate() {
             let address = text_at + text.len();
-            symbol(name, names[index], GLOBAL_FUNCTION, TEXT_SECTION, address, STUB_LEN);
+            symbol(
+                name,
+                names[index],
+                GLOBAL_FUNCTION,
+                TEXT_SECTION,
+                address,
+                STUB_LEN,
+            );
             text.extend(self.stub(*number));
         }
         let mut object_at = objects_at;
@@ -145,7 +152,11 @@ impl Library {
                 Word::Text(text) => texts[text.as_str()],
             };
             let at = (objects_at + objects.len()) as u64;
-            relocations.extend([at, RELATIVE, target].into_iter().flat_map(u64::to_le_bytes));
+            relocations.extend(
+                [at, RELATIVE, target]
+                    .into_iter()
+                    .flat_map(u64::to_le_bytes),
+            );
             objects.extend(target.to_le_bytes());
         }
 
@@ -173,7 +184,11 @@ impl Library {
         file.extend(places.into_iter().flat_map(u64::to_le_bytes));
         file.extend(0_u32.to_le_bytes());
         let sizes = [HEADER_LEN, SEGMENT_LEN, SEGMENT_COUNT, SECTION_LEN, 6, 5];
-        file.extend(sizes.into_iter().flat_map(|size| (size as u16).to_le_bytes()));
+        file.extend(
+            sizes
+                .into_iter()
+                .flat_map(|size| (size as u16).to_le_bytes()),
+        );
 
         for (kind, flags, at, len) in [
             (LOAD, 4_u32, 0, read_end),
@@ -186,7 +201,11 @@ impl Library {
             file.extend(kind.to_le_bytes());
             file.extend(flags.to_le_bytes());
             let words = [at, at, at, len, len, align];
-            file.extend(words.into_iter().flat_map(|word| (word as u64).to_le_bytes()));
+            file.extend(
+                words
+                    .into_iter()
+                    .flat_map(|word| (word as u64).to_le_bytes()),
+            );
         }
         file.extend(symbols);
         file.extend(hash_table(symbol_count));
@@ -206,7 +225,11 @@ impl Library {
             file.extend([0, kind].into_iter().flat_map(u32::to_le_bytes));
             let words = [flags, at as u64, at as u64, len as u64];
             file.extend(words.into_iter().flat_map(u64::to_le_bytes));
-            file.extend([link, u32::from(kind == 11)].into_iter().flat_map(u32::to_le_bytes));
+            file.extend(
+                [link, u32::from(kind == 11)]
+                    .into_iter()
+                    .flat_map(u32::to_le_bytes),
+            );
             file.extend([8, each as u64].into_iter().flat_map(u64::to_le_bytes));
         };
         section(0, 0, 0, 0, 0, 0);

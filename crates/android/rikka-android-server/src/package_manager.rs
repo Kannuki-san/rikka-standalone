@@ -7,10 +7,10 @@ use rikka_android_types::{
     IntentFilter, PackageInfo, ParceledList, ProviderInfo, ResolveInfo, ServiceInfo,
 };
 
+use crate::System;
 use crate::matching::quality;
 use crate::packages::Installed;
 use crate::system::FEATURES;
-use crate::System;
 
 const DEFAULT_ONLY: i64 = 1 << 16;
 const GRANTED: i32 = 0;
@@ -79,7 +79,10 @@ impl System {
             if !is_meant || !app.application.is_enabled {
                 continue;
             }
-            for part in parts(app).iter().filter(|part| component(&part.info).is_enabled) {
+            for part in parts(app)
+                .iter()
+                .filter(|part| component(&part.info).is_enabled)
+            {
                 let best = match &intent.component {
                     Some(name) if is_named(component(&part.info), name) => Some((None, 0)),
                     Some(_) => None,
@@ -91,7 +94,10 @@ impl System {
                             Some((Some(filter.clone()), quality))
                         })
                         .max_by_key(|(filter, quality)| {
-                            (filter.as_ref().map_or(0, |filter| filter.priority), *quality)
+                            (
+                                filter.as_ref().map_or(0, |filter| filter.priority),
+                                *quality,
+                            )
                         }),
                 };
                 if let Some((filter, quality)) = best {
@@ -111,7 +117,12 @@ impl System {
         found
     }
 
-    fn activities(&self, intent: &Intent, mime_type: Option<&str>, needs_default: bool) -> Vec<Found> {
+    fn activities(
+        &self,
+        intent: &Intent,
+        mime_type: Option<&str>,
+        needs_default: bool,
+    ) -> Vec<Found> {
         self.find(
             intent,
             mime_type,
@@ -222,7 +233,9 @@ impl IPackageManager for PackageManager {
     }
 
     fn get_package_uid(&self, _: Caller, name: Option<String>, _: i64, _: i32) -> Result<i32> {
-        Ok(self.app(name.as_deref()).map_or(-1, |app| app.user() as i32))
+        Ok(self
+            .app(name.as_deref())
+            .map_or(-1, |app| app.user() as i32))
     }
 
     fn get_application_info(
@@ -236,7 +249,9 @@ impl IPackageManager for PackageManager {
     }
 
     fn get_target_sdk_version(&self, _: Caller, name: Option<String>) -> Result<i32> {
-        Ok(self.app(name.as_deref()).map_or(-1, |app| app.application.target_sdk))
+        Ok(self
+            .app(name.as_deref())
+            .map_or(-1, |app| app.application.target_sdk))
     }
 
     fn get_activity_info(
@@ -306,7 +321,9 @@ impl IPackageManager for PackageManager {
         let Some(intent) = intent else {
             return Ok(None);
         };
-        let found = self.0.activities(&intent, mime_type.as_deref(), flags & DEFAULT_ONLY != 0);
+        let found = self
+            .0
+            .activities(&intent, mime_type.as_deref(), flags & DEFAULT_ONLY != 0);
         Ok(found.into_iter().next().map(Found::into_info))
     }
 
@@ -319,7 +336,10 @@ impl IPackageManager for PackageManager {
         _: i32,
     ) -> Result<Option<ParceledList>> {
         let needs_default = flags & DEFAULT_ONLY != 0;
-        let found = intent.map(|intent| self.0.activities(&intent, mime_type.as_deref(), needs_default));
+        let found = intent.map(|intent| {
+            self.0
+                .activities(&intent, mime_type.as_deref(), needs_default)
+        });
         Ok(list(found.unwrap_or_default()))
     }
 
@@ -367,7 +387,11 @@ impl IPackageManager for PackageManager {
         _: i32,
     ) -> Result<Option<ResolveInfo>> {
         let found = intent.map(|intent| self.0.services(&intent, mime_type.as_deref()));
-        Ok(found.unwrap_or_default().into_iter().next().map(Found::into_info))
+        Ok(found
+            .unwrap_or_default()
+            .into_iter()
+            .next()
+            .map(Found::into_info))
     }
 
     fn resolve_content_provider(
@@ -390,7 +414,10 @@ impl IPackageManager for PackageManager {
     ) -> Result<Option<ParceledList>> {
         let packages = self.0.packages.lock();
         let infos: Vec<_> = packages.all().map(|app| app.application.clone()).collect();
-        Ok(Some(ParceledList::new("android.content.pm.ApplicationInfo", &infos)))
+        Ok(Some(ParceledList::new(
+            "android.content.pm.ApplicationInfo",
+            &infos,
+        )))
     }
 
     fn check_permission(
@@ -401,8 +428,9 @@ impl IPackageManager for PackageManager {
         _: i32,
     ) -> Result<i32> {
         let app = self.app(name.as_deref());
-        let is_granted =
-            app.zip(permission).is_some_and(|(app, permission)| app.is_granted(&permission));
+        let is_granted = app
+            .zip(permission)
+            .is_some_and(|(app, permission)| app.is_granted(&permission));
         Ok(if is_granted { GRANTED } else { DENIED })
     }
 
@@ -425,13 +453,18 @@ impl IPackageManager for PackageManager {
         _: i32,
     ) -> Result<i32> {
         let [one, other] = [one, other].map(|name| self.app(name.as_deref()));
-        let is_same = one.zip(other).is_some_and(|(one, other)| one.has_signer_of(&other));
+        let is_same = one
+            .zip(other)
+            .is_some_and(|(one, other)| one.has_signer_of(&other));
         Ok(if is_same { SAME_SIGNERS } else { OTHER_SIGNERS })
     }
 
     fn get_packages_for_uid(&self, _: Caller, user: i32) -> Result<Vec<String>> {
         let packages = self.0.packages.lock();
-        Ok(packages.of_user(user as u32).map(|app| app.name().to_owned()).collect())
+        Ok(packages
+            .of_user(user as u32)
+            .map(|app| app.name().to_owned())
+            .collect())
     }
 
     fn get_name_for_uid(&self, _: Caller, user: i32) -> Result<Option<String>> {
@@ -459,7 +492,10 @@ impl IPackageManager for PackageManager {
             required_gles_version: GLES,
             ..FeatureInfo::default()
         });
-        Ok(Some(ParceledList::new("android.content.pm.FeatureInfo", &features)))
+        Ok(Some(ParceledList::new(
+            "android.content.pm.FeatureInfo",
+            &features,
+        )))
     }
 
     fn get_system_shared_library_names(&self, _: Caller) -> Result<Vec<String>> {
@@ -517,7 +553,12 @@ impl IPackageManager for PackageManager {
         Ok(None)
     }
 
-    fn get_install_source_info(&self, _: Caller, _: &mut Reader, answer: &mut Writer) -> Result<()> {
+    fn get_install_source_info(
+        &self,
+        _: Caller,
+        _: &mut Reader,
+        answer: &mut Writer,
+    ) -> Result<()> {
         answer.i32(1);
         (0..4).for_each(|_| answer.optional_string(None));
         answer.string8(None);
@@ -525,18 +566,25 @@ impl IPackageManager for PackageManager {
         Ok(())
     }
 
-    fn get_splash_screen_theme(&self, _: Caller, _: Option<String>, _: i32) -> Result<Option<String>> {
-        Ok(None)
-    }
-
-    fn get_harmful_app_warning(&self, _: Caller, _: Option<String>, _: i32) -> Result<Option<CharSequence>> {
-        Ok(None)
-    }
-
-    fn get_home_activities(
+    fn get_splash_screen_theme(
         &self,
         _: Caller,
-    ) -> Result<(Option<ComponentName>, Vec<ResolveInfo>)> {
+        _: Option<String>,
+        _: i32,
+    ) -> Result<Option<String>> {
+        Ok(None)
+    }
+
+    fn get_harmful_app_warning(
+        &self,
+        _: Caller,
+        _: Option<String>,
+        _: i32,
+    ) -> Result<Option<CharSequence>> {
+        Ok(None)
+    }
+
+    fn get_home_activities(&self, _: Caller) -> Result<(Option<ComponentName>, Vec<ResolveInfo>)> {
         Ok((None, Vec::new()))
     }
 
@@ -569,4 +617,3 @@ impl IPackageManager for PackageManager {
         Ok(None)
     }
 }
-

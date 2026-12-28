@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use rikka_android_binder::{Binder, Caller, Reader, Result, Parcelable as _, Writer};
+use rikka_android_binder::{Binder, Caller, Parcelable as _, Reader, Result, Writer};
 use rikka_android_interfaces::android::gui::OverlayProperties;
 use rikka_android_interfaces::android::hardware::display::IDisplayManager;
 use rikka_android_types::{
@@ -119,7 +119,11 @@ impl IDisplayManager for DisplayManager {
         _: i64,
     ) -> Result<()> {
         if let Some(callback) = callback {
-            self.0.state.lock().display_listeners.insert(caller.process, callback);
+            self.0
+                .state
+                .lock()
+                .display_listeners
+                .insert(caller.process, callback);
         }
         Ok(())
     }

@@ -6,9 +6,7 @@ use std::time::Duration;
 
 use futures_util::StreamExt as _;
 use rikka_android_binder::{Binder, Caller, CharSequence, Reader, Result, Writer};
-use rikka_android_interfaces::android::app::{
-    INotificationManager, ITransientNotificationProxy,
-};
+use rikka_android_interfaces::android::app::{INotificationManager, ITransientNotificationProxy};
 use rikka_android_types::{
     Bitmap, Icon, Notification, NotificationChannel, NotificationChannelGroup, ParceledList,
 };
@@ -128,17 +126,25 @@ impl System {
             .name(SHOW_THREAD.to_owned())
             .spawn(move || serve(&desk, &served, requests))?;
         let system = Arc::downgrade(self);
-        thread::Builder::new().name(EVENT_THREAD.to_owned()).spawn(move || {
-            while let Some(event) = block_on(events.next()) {
-                hear(&system, &shown, event);
-            }
-        })?;
+        thread::Builder::new()
+            .name(EVENT_THREAD.to_owned())
+            .spawn(move || {
+                while let Some(event) = block_on(events.next()) {
+                    hear(&system, &shown, event);
+                }
+            })?;
         Ok(())
     }
 
     /// Shows what an app says about a place, which may be a part of an app that
     /// runs in the background.
-    pub(crate) fn notify(&self, package: &str, tag: Option<String>, number: i32, said: &Notification) {
+    pub(crate) fn notify(
+        &self,
+        package: &str,
+        tag: Option<String>,
+        number: i32,
+        said: &Notification,
+    ) {
         if said.flags & IS_SUMMARY != 0 {
             return;
         }
@@ -147,24 +153,36 @@ impl System {
             let packages = self.packages.lock();
             let app = packages.get(package);
             let label = app.and_then(|app| app.label(&device));
-            (label.unwrap_or_else(|| package.to_owned()), self.icon_file(package))
+            (
+                label.unwrap_or_else(|| package.to_owned()),
+                self.icon_file(package),
+            )
         };
         let title = said.text(TITLE).or_else(|| said.ticker.clone());
-        let body = said.text(LONG_TEXT).or_else(|| said.text(TEXT)).unwrap_or_default();
-        let mut notification = rikka_notify::Notification::new(title.unwrap_or_else(|| label.clone()))
-            .body(body)
-            .app_name(label)
-            .resident(said.flags & IS_ONGOING != 0)
-            .transient(said.flags & ALERTS_ONCE != 0 && said.priority <= LOW)
-            .urgency(match said.priority {
-                ..=LOW => Urgency::Low,
-                _ => Urgency::Normal,
+        let body = said
+            .text(LONG_TEXT)
+            .or_else(|| said.text(TEXT))
+            .unwrap_or_default();
+        let mut notification =
+            rikka_notify::Notification::new(title.unwrap_or_else(|| label.clone()))
+                .body(body)
+                .app_name(label)
+                .resident(said.flags & IS_ONGOING != 0)
+                .transient(said.flags & ALERTS_ONCE != 0 && said.priority <= LOW)
+                .urgency(match said.priority {
+                    ..=LOW => Urgency::Low,
+                    _ => Urgency::Normal,
+                });
+        let bitmap = [&said.large_icon, &said.icon]
+            .into_iter()
+            .flatten()
+            .find_map(|icon| match icon {
+                Icon::Bitmap(bitmap) => picture(bitmap),
+                _ => None,
             });
-        let bitmap = [&said.large_icon, &said.icon].into_iter().flatten().find_map(|icon| match icon {
-            Icon::Bitmap(bitmap) => picture(bitmap),
-            _ => None,
-        });
-        if let Some(icon) = bitmap.or_else(|| own_icon.map(|file| rikka_notify::Icon::named(file.to_string_lossy()))) {
+        if let Some(icon) = bitmap
+            .or_else(|| own_icon.map(|file| rikka_notify::Icon::named(file.to_string_lossy())))
+        {
             notification = notification.icon(icon);
         }
         if let Some(category) = &said.category {
@@ -187,7 +205,11 @@ impl System {
                 number,
             },
             content: sender(&said.content),
-            actions: said.actions.iter().map(|action| sender(&action.intent)).collect(),
+            actions: said
+                .actions
+                .iter()
+                .map(|action| sender(&action.intent))
+                .collect(),
         };
         self.ask_desk(Request::Show {
             shown: Box::new(shown),
@@ -244,7 +266,10 @@ impl NotificationManager {
         let known = notifications.channels.entry(package).or_default();
         for channel in added {
             let identity = name_of(&channel.identity);
-            match known.iter_mut().find(|known| name_of(&known.identity) == identity) {
+            match known
+                .iter_mut()
+                .find(|known| name_of(&known.identity) == identity)
+            {
                 Some(known) => {
                     known.name = channel.name;
                     known.description = channel.description;
@@ -258,7 +283,10 @@ impl NotificationManager {
     fn channel(&self, package: &str, identity: &str) -> Option<NotificationChannel> {
         let notifications = self.0.notifications.lock();
         let channels = notifications.channels.get(package)?;
-        channels.iter().find(|channel| name_of(&channel.identity) == Some(identity)).cloned()
+        channels
+            .iter()
+            .find(|channel| name_of(&channel.identity) == Some(identity))
+            .cloned()
     }
 }
 
@@ -313,7 +341,9 @@ impl INotificationManager for NotificationManager {
         use rikka_android_binder::Parcelable as _;
         let (_caller, _user) = (data.optional_string()?, data.i32()?);
         let (package, identity) = (data.optional_string()?, data.optional_string()?);
-        let found = package.zip(identity).and_then(|(package, identity)| self.channel(&package, &identity));
+        let found = package
+            .zip(identity)
+            .and_then(|(package, identity)| self.channel(&package, &identity));
         answer.optional(found, |answer, channel| channel.write(answer));
         Ok(())
     }
@@ -327,7 +357,10 @@ impl INotificationManager for NotificationManager {
     ) -> Result<Option<ParceledList>> {
         let notifications = self.0.notifications.lock();
         let channels = package.and_then(|package| notifications.channels.get(&package));
-        Ok(Some(ParceledList::new(CHANNEL, channels.into_iter().flatten())))
+        Ok(Some(ParceledList::new(
+            CHANNEL,
+            channels.into_iter().flatten(),
+        )))
     }
 
     fn get_notification_channel_groups(
@@ -337,7 +370,10 @@ impl INotificationManager for NotificationManager {
     ) -> Result<Option<ParceledList>> {
         let notifications = self.0.notifications.lock();
         let groups = package.and_then(|package| notifications.groups.get(&package));
-        Ok(Some(ParceledList::new(CHANNEL_GROUP, groups.into_iter().flatten())))
+        Ok(Some(ParceledList::new(
+            CHANNEL_GROUP,
+            groups.into_iter().flatten(),
+        )))
     }
 
     fn delete_notification_channel(
@@ -347,7 +383,8 @@ impl INotificationManager for NotificationManager {
         identity: Option<String>,
     ) -> Result<()> {
         let mut notifications = self.0.notifications.lock();
-        if let Some(channels) = package.and_then(|package| notifications.channels.get_mut(&package)) {
+        if let Some(channels) = package.and_then(|package| notifications.channels.get_mut(&package))
+        {
             channels.retain(|channel| name_of(&channel.identity) != identity.as_deref());
         }
         Ok(())
@@ -430,12 +467,14 @@ impl INotificationManager for NotificationManager {
             return Ok(false);
         };
         callback.show(&token)?;
-        thread::Builder::new().name(TOAST_THREAD.to_owned()).spawn(move || {
-            thread::sleep(toast_time(duration));
-            if let Err(error) = callback.hide() {
-                tracing::debug!(%error, "toast is gone already");
-            }
-        })?;
+        thread::Builder::new()
+            .name(TOAST_THREAD.to_owned())
+            .spawn(move || {
+                thread::sleep(toast_time(duration));
+                if let Err(error) = callback.hide() {
+                    tracing::debug!(%error, "toast is gone already");
+                }
+            })?;
         Ok(true)
     }
 }

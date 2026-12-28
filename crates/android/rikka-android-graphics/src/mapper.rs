@@ -1,9 +1,11 @@
+use std::cell::Cell;
 use std::ffi::{CStr, c_char, c_void};
 use std::sync::OnceLock;
 
 use rikka_android_cpu::{HostFunction, guest_pointer};
-use rikka_android_gralloc::{Description, FILE_COUNT, NUMBER_COUNT, PixelFormat};
+use rikka_android_gralloc::{BufferUsage, Description, FILE_COUNT, NUMBER_COUNT, PixelFormat};
 
+use crate::caches::write_back;
 use crate::handle::Handle;
 use crate::notes::Notes;
 
@@ -30,7 +32,32 @@ const DMA_BUF_IOCTL_SYNC: libc::c_ulong = 0x4008_6200;
 /// A buffer this process has taken in.
 struct Imported {
     handle: Box<Handle>,
-    mapped: std::cell::Cell<*mut c_void>,
+    mapped: Cell<*mut c_void>,
+    is_written: Cell<bool>,
+}
+
+impl Imported {
+    /// The memory that devices read behind the back of the processor.
+    fn uncached(&self) -> Option<Uncached> {
+        let description = self.handle.description()?;
+        let start = self.mapped.get().cast::<u8>();
+        (description.is_uncached_by_devices && !start.is_null()).then_some(Uncached {
+            start,
+            len: description.len as usize,
+        })
+    }
+}
+
+struct Uncached {
+    start: *const u8,
+    len: usize,
+}
+
+impl Uncached {
+    /// Hands over what the processor holds, so that both sides see the same.
+    fn settle(&self) {
+        write_back(unsafe { std::slice::from_raw_parts(self.start, self.len) });
+    }
 }
 
 #[repr(C)]
@@ -96,7 +123,8 @@ extern "C" fn import(raw: *const Handle, out: *mut *const Handle) -> i32 {
     let address = &raw const *copy;
     let imported = Imported {
         handle: copy,
-        mapped: std::cell::Cell::new(std::ptr::null_mut()),
+        mapped: Cell::new(std::ptr::null_mut()),
+        is_written: Cell::new(false),
     };
     IMPORTED.lock().insert(address as usize, Kept(imported));
     unsafe { out.write(address) };
@@ -130,7 +158,7 @@ fn sync(file: i32, flags: u64) {
 /// Lets the processor see a buffer. `_region` is a rectangle in two words.
 extern "C" fn lock(
     buffer: *const Handle,
-    _usage: u64,
+    usage: u64,
     _start: u64,
     _end: u64,
     fence: i32,
@@ -147,8 +175,9 @@ extern "C" fn lock(
             libc::close(fence);
         }
     }
-    let imported = IMPORTED.lock();
-    let Some(Kept(imported)) = imported.get(&(buffer as usize)) else {
+    let usage = BufferUsage(usage);
+    let kept = IMPORTED.lock();
+    let Some(Kept(imported)) = kept.get(&(buffer as usize)) else {
         return BAD_BUFFER;
     };
     let Some(description) = imported.handle.description() else {
@@ -173,15 +202,29 @@ extern "C" fn lock(
     }
     sync(file, SYNC_START | SYNC_BOTH);
     unsafe { out.write(imported.mapped.get()) };
+    imported
+        .is_written
+        .set(imported.is_written.get() || usage.is_written());
+    let uncached = imported.uncached().filter(|_| usage.is_read());
+    drop(kept);
+    if let Some(uncached) = uncached {
+        uncached.settle();
+    }
     NONE
 }
 
 extern "C" fn unlock(buffer: *const Handle, fence: *mut i32) -> i32 {
-    let imported = IMPORTED.lock();
-    let Some(Kept(imported)) = imported.get(&(buffer as usize)) else {
+    let kept = IMPORTED.lock();
+    let Some(Kept(imported)) = kept.get(&(buffer as usize)) else {
         return BAD_BUFFER;
     };
     sync(imported.handle.files[0], SYNC_END | SYNC_BOTH);
+    let is_written = imported.is_written.take();
+    let uncached = imported.uncached().filter(|_| is_written);
+    drop(kept);
+    if let Some(uncached) = uncached {
+        uncached.settle();
+    }
     unsafe { fence.write(-1) };
     NONE
 }
@@ -220,7 +263,8 @@ impl Destination {
     }
 
     fn text(&mut self, text: &CStr) -> &mut Self {
-        self.i64(text.to_bytes().len() as i64).bytes(text.to_bytes())
+        self.i64(text.to_bytes().len() as i64)
+            .bytes(text.to_bytes())
     }
 
     fn kind(&mut self, name: &CStr, value: i64) -> &mut Self {
@@ -264,16 +308,20 @@ fn components(format: PixelFormat, plane: usize) -> &'static [(i64, i64, i64)] {
     const ALPHA: i64 = 1 << 30;
     match (format, plane) {
         (PixelFormat::RGB_565, _) => &[(BLUE, 0, 5), (GREEN, 5, 6), (RED, 11, 5)],
-        (PixelFormat::BGRA_8888, _) => {
-            &[(BLUE, 0, 8), (GREEN, 8, 8), (RED, 16, 8), (ALPHA, 24, 8)]
-        }
+        (PixelFormat::BGRA_8888, _) => &[(BLUE, 0, 8), (GREEN, 8, 8), (RED, 16, 8), (ALPHA, 24, 8)],
         (PixelFormat::RGBX_8888, _) => &[(RED, 0, 8), (GREEN, 8, 8), (BLUE, 16, 8)],
-        (PixelFormat::RGBA_FP16, _) => {
-            &[(RED, 0, 16), (GREEN, 16, 16), (BLUE, 32, 16), (ALPHA, 48, 16)]
-        }
-        (PixelFormat::RGBA_1010102, _) => {
-            &[(RED, 0, 10), (GREEN, 10, 10), (BLUE, 20, 10), (ALPHA, 30, 2)]
-        }
+        (PixelFormat::RGBA_FP16, _) => &[
+            (RED, 0, 16),
+            (GREEN, 16, 16),
+            (BLUE, 32, 16),
+            (ALPHA, 48, 16),
+        ],
+        (PixelFormat::RGBA_1010102, _) => &[
+            (RED, 0, 10),
+            (GREEN, 10, 10),
+            (BLUE, 20, 10),
+            (ALPHA, 30, 2),
+        ],
         (PixelFormat::YCBCR_420_888, 0) | (PixelFormat::YV12, 0) => &[(LUMA, 0, 8)],
         (PixelFormat::YCBCR_420_888, _) => &[(BLUE_CHROMA, 0, 8), (RED_CHROMA, 8, 8)],
         (PixelFormat::YCBCR_P010, 0) => &[(LUMA, 6, 10)],

@@ -70,14 +70,15 @@ impl Alarms {
 
     /// Forgets the alarms that only a process that has ended could hear.
     pub(crate) fn forget_process(&self, process: i32) {
-        self.remove(|alarm| {
-            alarm.process == process && matches!(alarm.woken, Woken::Listener(_))
-        });
+        self.remove(|alarm| alarm.process == process && matches!(alarm.woken, Woken::Listener(_)));
     }
 
     /// Whether an app waits for an alarm that outlives its process.
     pub(crate) fn has_any(&self) -> bool {
-        self.alarms.lock().iter().any(|alarm| matches!(alarm.woken, Woken::Sender(_)))
+        self.alarms
+            .lock()
+            .iter()
+            .any(|alarm| matches!(alarm.woken, Woken::Sender(_)))
     }
 
     /// Waits until alarms are due, and takes them.
@@ -139,15 +140,17 @@ impl System {
     pub(crate) fn serve_alarms(self: &Arc<Self>) -> std::io::Result<()> {
         let alarms = Arc::clone(&self.alarms);
         let system = Arc::downgrade(self);
-        thread::Builder::new().name(THREAD.to_owned()).spawn(move || {
-            loop {
-                let due = alarms.take_due();
-                let Some(system) = Weak::upgrade(&system) else {
-                    return;
-                };
-                due.into_iter().for_each(|alarm| wake(&system, alarm));
-            }
-        })?;
+        thread::Builder::new()
+            .name(THREAD.to_owned())
+            .spawn(move || {
+                loop {
+                    let due = alarms.take_due();
+                    let Some(system) = Weak::upgrade(&system) else {
+                        return;
+                    };
+                    due.into_iter().for_each(|alarm| wake(&system, alarm));
+                }
+            })?;
         Ok(())
     }
 }
@@ -155,7 +158,9 @@ impl System {
 pub(crate) struct AlarmManager(pub(crate) Arc<System>);
 
 fn woken(operation: Option<IntentTarget>, listener: Option<Binder>) -> Option<Woken> {
-    let sender = operation.and_then(|operation| operation.sender).map(Woken::Sender);
+    let sender = operation
+        .and_then(|operation| operation.sender)
+        .map(Woken::Sender);
     sender.or_else(|| listener.map(Woken::Listener))
 }
 
@@ -211,7 +216,10 @@ impl IAlarmManager for AlarmManager {
 
     fn get_next_alarm_clock(&self, _: Caller, _: i32) -> Result<Option<AlarmClock>> {
         let alarms = self.0.alarms.alarms.lock();
-        let shown = alarms.iter().filter(|alarm| alarm.is_shown).map(|alarm| alarm.time);
+        let shown = alarms
+            .iter()
+            .filter(|alarm| alarm.is_shown)
+            .map(|alarm| alarm.time);
         Ok(shown.min().map(|time| AlarmClock { time }))
     }
 

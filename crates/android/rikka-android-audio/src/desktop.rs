@@ -40,8 +40,9 @@ impl DesktopSound {
 impl Sound for DesktopSound {
     fn player(&self, format: Format) -> io::Result<Box<dyn Player>> {
         let engine = self.engine(format.rate)?;
-        let (handle, feed) =
-            engine.feed(format.rate, format.channels).map_err(io::Error::other)?;
+        let (handle, feed) = engine
+            .feed(format.rate, format.channels)
+            .map_err(io::Error::other)?;
         Ok(Box::new(DesktopPlayer {
             period: Duration::from_secs(PERIOD.into()) / format.rate,
             engine,
@@ -72,7 +73,8 @@ struct DesktopPlayer {
 impl Player for DesktopPlayer {
     fn play(&mut self, samples: &[f32]) -> io::Result<()> {
         self.feed.write(samples).map_err(io::Error::other)?;
-        self.feed.wait_until_queued_below(self.period * QUEUED_PERIODS, PATIENCE);
+        self.feed
+            .wait_until_queued_below(self.period * QUEUED_PERIODS, PATIENCE);
         Ok(())
     }
 

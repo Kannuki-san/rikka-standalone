@@ -41,6 +41,10 @@ fn ranges_are_found_by_name_or_number() {
     ] {
         let found = Identities::parse(text, text, NAME, USER, GROUP);
         let numbers = found.map(|found| found.user_arguments());
-        assert_eq!(numbers.as_ref().map(|numbers| numbers[1].as_str()), start, "{text}");
+        assert_eq!(
+            numbers.as_ref().map(|numbers| numbers[1].as_str()),
+            start,
+            "{text}"
+        );
     }
 }

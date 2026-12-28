@@ -2,8 +2,8 @@ use std::os::fd::AsFd as _;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use rikka_android_binder::Binder;
-use rikka_android_keyboard::key_code;
 use rikka_android_desktop::{Input, Scroll};
+use rikka_android_keyboard::key_code;
 use rustix::net::{RecvFlags, SendFlags};
 
 use crate::System;
@@ -184,7 +184,9 @@ impl Window {
                 (VERTICAL_SCROLL, -motion.scroll.vertical as f32),
                 (HORIZONTAL_SCROLL, motion.scroll.horizontal as f32),
             ];
-            let set = axes.iter().filter(|(axis, value)| *axis <= Y || *value != 0.0);
+            let set = axes
+                .iter()
+                .filter(|(axis, value)| *axis <= Y || *value != 0.0);
             let mut bits = 0_u64;
             for (place, (axis, value)) in set.enumerate() {
                 bits |= 1 << 63 >> axis;
@@ -195,7 +197,15 @@ impl Window {
         self.send(&message);
     }
 
-    fn tell_key(&self, code: i32, scan: u32, is_pressed: bool, repeat: i32, modifiers: i32, down: i64) {
+    fn tell_key(
+        &self,
+        code: i32,
+        scan: u32,
+        is_pressed: bool,
+        repeat: i32,
+        modifiers: i32,
+        down: i64,
+    ) {
         let mut message = Message::new(KEY, KEY_LEN);
         message.i64(8, now());
         message.i32(16, KEYBOARD_DEVICE);
@@ -253,7 +263,9 @@ fn button_bit(button: u32) -> i32 {
 
 impl State {
     fn window(&self, client: &Binder) -> Option<&Window> {
-        self.windows.iter().find(|window| window.client.0 == *client)
+        self.windows
+            .iter()
+            .find(|window| window.client.0 == *client)
     }
 
     /// The window of a task under a place, as input sees it.
@@ -264,27 +276,25 @@ impl State {
                 && window.input.is_some()
                 && window.attributes.flags & NOT_TOUCHABLE == 0
         });
-        of_task
-            .into_iter()
-            .find(|window| {
-                let is_modal = window.attributes.flags & (NOT_TOUCH_MODAL | NOT_FOCUSABLE) == 0;
-                window.contains(x, y) || is_modal
-            })
+        of_task.into_iter().find(|window| {
+            let is_modal = window.attributes.flags & (NOT_TOUCH_MODAL | NOT_FOCUSABLE) == 0;
+            window.contains(x, y) || is_modal
+        })
     }
 
     /// The window of a task that the keyboard belongs to.
     pub(crate) fn focusable_window(&self, task: i32) -> Option<&Window> {
         self.windows.iter().rev().find(|window| {
-            window.task == task
-                && window.is_visible
-                && window.attributes.flags & NOT_FOCUSABLE == 0
+            window.task == task && window.is_visible && window.attributes.flags & NOT_FOCUSABLE == 0
         })
     }
 
     /// Lets the window that should have the keyboard know, and the one that
     /// had it.
     pub(crate) fn settle_focus(&mut self) {
-        let wanted = self.focused_task.and_then(|task| self.focusable_window(task));
+        let wanted = self
+            .focused_task
+            .and_then(|task| self.focusable_window(task));
         let wanted = wanted.map(|window| window.client.0.clone());
         if wanted == self.focused_window {
             return;
@@ -293,7 +303,11 @@ impl State {
         if let Some(window) = before.and_then(|before| self.window(&before)) {
             window.tell_focus(false);
         }
-        if let Some(window) = self.focused_window.as_ref().and_then(|client| self.window(client)) {
+        if let Some(window) = self
+            .focused_window
+            .as_ref()
+            .and_then(|client| self.window(client))
+        {
             window.tell_focus(true);
         }
     }
@@ -310,7 +324,11 @@ impl System {
                 gestures.point(state, task, x, y);
             }
             Input::PointerLeft { .. } => {
-                if let Some(window) = gestures.hovered.take().and_then(|client| state.window(&client)) {
+                if let Some(window) = gestures
+                    .hovered
+                    .take()
+                    .and_then(|client| state.window(&client))
+                {
                     window.tell_motion(&gestures.pointer_motion(HOVER_EXIT, 0));
                 }
                 gestures.pointer = None;
@@ -344,7 +362,10 @@ impl System {
             }
             Input::TouchDown { finger, x, y, .. } => gestures.touch(state, task, finger, x, y),
             Input::TouchMoved { finger, x, y, .. } => {
-                let moved = gestures.fingers.iter_mut().find(|contact| contact.identity == finger);
+                let moved = gestures
+                    .fingers
+                    .iter_mut()
+                    .find(|contact| contact.identity == finger);
                 if let Some(contact) = moved {
                     (contact.x, contact.y) = (x, y);
                     gestures.moved = true;
@@ -504,7 +525,10 @@ impl Gestures {
     }
 
     fn lift(&mut self, state: &State, finger: i32) {
-        let found = self.fingers.iter().position(|contact| contact.identity == finger);
+        let found = self
+            .fingers
+            .iter()
+            .position(|contact| contact.identity == finger);
         let Some(index) = found else {
             return;
         };
@@ -533,7 +557,10 @@ impl Gestures {
         } else {
             self.held_key = None;
         }
-        let focused = state.focused_window.as_ref().and_then(|client| state.window(client));
+        let focused = state
+            .focused_window
+            .as_ref()
+            .and_then(|client| state.window(client));
         if let Some(window) = focused {
             let down = self.key_down_time;
             window.tell_key(code, key, is_pressed, repeat, self.modifiers, down);

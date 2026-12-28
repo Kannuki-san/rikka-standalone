@@ -241,7 +241,11 @@ impl Block {
         words.push(0);
         words.extend(self.environment);
         words.push(0);
-        words.extend(auxiliary.into_iter().flat_map(|(kind, value)| [kind, value]));
+        words.extend(
+            auxiliary
+                .into_iter()
+                .flat_map(|(kind, value)| [kind, value]),
+        );
         unsafe {
             asm!(
                 "lea rax, [rcx * 8]",
@@ -289,4 +293,3 @@ unsafe extern "sysv64" fn adopt() {
         Thread::make_current(thread);
     }
 }
-

@@ -26,13 +26,22 @@ const DAEMONS: [Daemon; 5] = [
         program: "/system/bin/audioserver",
         user: AUDIO_SERVER,
         groups: &[AUDIO, CAMERA, MEDIA, MEDIA_DRM],
-        services: &["media.audio_flinger", "media.audio_policy", "media.aaudio", "media.log"],
+        services: &[
+            "media.audio_flinger",
+            "media.audio_policy",
+            "media.aaudio",
+            "media.log",
+        ],
     },
     Daemon {
         program: "/system/bin/mediaserver",
         user: MEDIA,
         groups: &[AUDIO, CAMERA, MEDIA_DRM, INTERNET],
-        services: &["media.player", "media.resource_manager", "media.resource_observer"],
+        services: &[
+            "media.player",
+            "media.resource_manager",
+            "media.resource_observer",
+        ],
     },
     Daemon {
         program: "/system/bin/mediacodeclist_generator",
@@ -72,7 +81,9 @@ impl Daemons {
 
     /// All that programs serve.
     pub(crate) fn names() -> impl Iterator<Item = &'static str> {
-        DAEMONS.iter().flat_map(|daemon| daemon.services.iter().copied())
+        DAEMONS
+            .iter()
+            .flat_map(|daemon| daemon.services.iter().copied())
     }
 
     /// Whether a program serves something of this name.
@@ -82,7 +93,10 @@ impl Daemons {
 
     /// Starts the program that serves a name, unless it runs already.
     pub(crate) fn begin(&mut self, name: &str) {
-        let Some(daemon) = DAEMONS.iter().find(|daemon| daemon.services.contains(&name)) else {
+        let Some(daemon) = DAEMONS
+            .iter()
+            .find(|daemon| daemon.services.contains(&name))
+        else {
             return;
         };
         if self.running.contains_key(daemon.program) {

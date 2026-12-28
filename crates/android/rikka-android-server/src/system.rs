@@ -8,20 +8,23 @@ use rikka_android_audio::DesktopSound;
 use rikka_android_binder::{Binder, Connection};
 use rikka_android_desktop::Desktop;
 use rikka_android_interfaces::android::app::job::IJobSchedulerServer;
-use rikka_android_interfaces::android::app::{IAlarmManagerServer, IActivityManagerServer, IActivityTaskManagerServer, INotificationManagerServer};
+use rikka_android_interfaces::android::app::{
+    IActivityManagerServer, IActivityTaskManagerServer, IAlarmManagerServer,
+    INotificationManagerServer,
+};
 use rikka_android_interfaces::android::content::IClipboardServer;
 use rikka_android_interfaces::android::content::pm::IPackageManagerServer;
-use rikka_android_interfaces::android::hardware::display::IDisplayManagerServer;
 use rikka_android_interfaces::android::gui::ISurfaceComposerServer;
+use rikka_android_interfaces::android::hardware::display::IDisplayManagerServer;
 use rikka_android_interfaces::android::hardware::graphics::allocator::IAllocatorServer;
 use rikka_android_interfaces::android::hardware::input::IInputManagerServer;
-use rikka_android_interfaces::com::android::internal::view::IInputMethodManagerServer;
 use rikka_android_interfaces::android::media::IAudioServiceServer;
 use rikka_android_interfaces::android::media::session::ISessionManagerServer;
 use rikka_android_interfaces::android::net::IConnectivityManagerServer;
 use rikka_android_interfaces::android::os::IServiceManagerServer;
 use rikka_android_interfaces::android::os::storage::IStorageManagerServer;
 use rikka_android_interfaces::android::view::IWindowManagerServer;
+use rikka_android_interfaces::com::android::internal::view::IInputMethodManagerServer;
 use rikka_android_types::{ComponentName, Intent};
 use rikka_clipboard::Clipboard;
 use rikka_sync::Mutex;
@@ -48,8 +51,8 @@ use crate::quiet_services::quiet_services;
 use crate::service_manager::{ServiceManager, Services};
 use crate::settings::Settings;
 use crate::shared_memory::application_shared_memory;
-use crate::storage::StorageManager;
 use crate::small_services::small_services;
+use crate::storage::StorageManager;
 use crate::surfaces::{Composer, LegacyComposer};
 use crate::vsync::Vsync;
 use crate::windows::WindowManager;
@@ -110,7 +113,7 @@ pub struct System {
     pub(crate) settings: Settings,
     pub(crate) packages: Mutex<Packages>,
     pub(crate) state: Mutex<State>,
-    pub(crate) pending_intents: crate::activity_manager::PendingIntents,
+    pub(crate) pending_intents: crate::pending_intents::PendingIntents,
     pub(crate) shared_memory: OwnedFd,
     pub(crate) desktop: Desktop,
     pub(crate) clipboard: Clipboard,
@@ -145,10 +148,10 @@ pub(crate) struct State {
     pub(crate) focused_task: Option<i32>,
     pub(crate) focused_window: Option<Binder>,
     pub(crate) gestures: crate::input::Gestures,
-    pub(crate) receivers: Vec<crate::activity_manager::Receiver>,
-    pub(crate) bindings: Vec<crate::activity_manager::Binding>,
-    pub(crate) running: Vec<crate::activity_manager::Running>,
-    pub(crate) provider_waits: Vec<crate::activity_manager::ProviderWait>,
+    pub(crate) receivers: Vec<crate::broadcasts::Receiver>,
+    pub(crate) bindings: Vec<crate::running_services::Binding>,
+    pub(crate) running: Vec<crate::running_services::Running>,
+    pub(crate) provider_waits: Vec<crate::providers::ProviderWait>,
 }
 
 impl System {
@@ -188,47 +191,98 @@ impl System {
             identity: AtomicI32::new(1),
         });
         let named = [
-            ("activity", Binder::new(IActivityManagerServer(ActivityManager(Arc::clone(&system))))),
+            (
+                "activity",
+                Binder::new(IActivityManagerServer(ActivityManager(Arc::clone(&system)))),
+            ),
             (
                 "activity_task",
-                Binder::new(IActivityTaskManagerServer(ActivityTaskManager(Arc::clone(&system)))),
+                Binder::new(IActivityTaskManagerServer(ActivityTaskManager(Arc::clone(
+                    &system,
+                )))),
             ),
-            ("display", Binder::new(IDisplayManagerServer(DisplayManager(Arc::clone(&system))))),
-            ("SurfaceFlinger", Binder::new(LegacyComposer(Arc::clone(&system)))),
-            ("SurfaceFlingerAIDL", Binder::new(ISurfaceComposerServer(Composer(Arc::clone(&system))))),
-            ("window", Binder::new(IWindowManagerServer(WindowManager(Arc::clone(&system))))),
+            (
+                "display",
+                Binder::new(IDisplayManagerServer(DisplayManager(Arc::clone(&system)))),
+            ),
+            (
+                "SurfaceFlinger",
+                Binder::new(LegacyComposer(Arc::clone(&system))),
+            ),
+            (
+                "SurfaceFlingerAIDL",
+                Binder::new(ISurfaceComposerServer(Composer(Arc::clone(&system)))),
+            ),
+            (
+                "window",
+                Binder::new(IWindowManagerServer(WindowManager(Arc::clone(&system)))),
+            ),
             (
                 "android.hardware.graphics.allocator.IAllocator/default",
                 Binder::new(IAllocatorServer(BufferAllocator(Arc::clone(
                     system.desktop.allocator(),
                 )))),
             ),
-            ("connectivity", Binder::new(IConnectivityManagerServer(ConnectivityService(Arc::clone(&system))))),
-            ("alarm", Binder::new(IAlarmManagerServer(AlarmManager(Arc::clone(&system))))),
-            ("jobscheduler", Binder::new(IJobSchedulerServer(JobScheduler(Arc::clone(&system))))),
-            ("audio", Binder::new(IAudioServiceServer(AudioService(Arc::clone(&system))))),
-            ("clipboard", Binder::new(IClipboardServer(ClipboardService(Arc::clone(&system))))),
-            ("input", Binder::new(IInputManagerServer(InputManager(Arc::clone(&system))))),
+            (
+                "connectivity",
+                Binder::new(IConnectivityManagerServer(ConnectivityService(Arc::clone(
+                    &system,
+                )))),
+            ),
+            (
+                "alarm",
+                Binder::new(IAlarmManagerServer(AlarmManager(Arc::clone(&system)))),
+            ),
+            (
+                "jobscheduler",
+                Binder::new(IJobSchedulerServer(JobScheduler(Arc::clone(&system)))),
+            ),
+            (
+                "audio",
+                Binder::new(IAudioServiceServer(AudioService(Arc::clone(&system)))),
+            ),
+            (
+                "clipboard",
+                Binder::new(IClipboardServer(ClipboardService(Arc::clone(&system)))),
+            ),
+            (
+                "input",
+                Binder::new(IInputManagerServer(InputManager(Arc::clone(&system)))),
+            ),
             (
                 "input_method",
-                Binder::new(IInputMethodManagerServer(InputMethodManager(Arc::clone(&system)))),
+                Binder::new(IInputMethodManagerServer(InputMethodManager(Arc::clone(
+                    &system,
+                )))),
             ),
             (
                 "media_session",
                 Binder::new(ISessionManagerServer(SessionManager(Arc::clone(&system)))),
             ),
-            ("mount", Binder::new(IStorageManagerServer(StorageManager(Arc::clone(&system))))),
+            (
+                "mount",
+                Binder::new(IStorageManagerServer(StorageManager(Arc::clone(&system)))),
+            ),
             (
                 "notification",
-                Binder::new(INotificationManagerServer(NotificationManager(Arc::clone(&system)))),
+                Binder::new(INotificationManagerServer(NotificationManager(Arc::clone(
+                    &system,
+                )))),
             ),
-            ("package", Binder::new(IPackageManagerServer(PackageManager(Arc::clone(&system))))),
+            (
+                "package",
+                Binder::new(IPackageManagerServer(PackageManager(Arc::clone(&system)))),
+            ),
         ];
         let named = named.into_iter().chain(small_services(&system));
         for (name, service) in quiet_services().chain(named) {
             services.add(name, service);
         }
-        system.state.lock().surfaces.serve(Composer::client(&system));
+        system
+            .state
+            .lock()
+            .surfaces
+            .serve(Composer::client(&system));
         for (name, service) in rikka_android_audio::services(DesktopSound::default()) {
             services.add(name, service);
         }
@@ -273,8 +327,7 @@ impl System {
             .get(package)
             .cloned()
             .ok_or_else(|| Error::NotInstalled(package.to_owned()))?;
-        let component =
-            launched(&app).ok_or_else(|| Error::NothingToOpen(package.to_owned()))?;
+        let component = launched(&app).ok_or_else(|| Error::NothingToOpen(package.to_owned()))?;
         let mut intent = Intent::new(MAIN).category(LAUNCHER).component(component);
         intent.flags = NEW_TASK;
         self.start_activity(crate::activity_task_manager::Beginning {
@@ -300,15 +353,17 @@ impl System {
 
 fn launched(app: &Installed) -> Option<ComponentName> {
     let activities = app.manifest.activities.iter();
-    let found = activities.filter(|activity| activity.info.component.is_enabled).find(|activity| {
-        activity.filters.iter().any(|filter| {
-            let has = |texts: &[Option<String>], wanted: &str| {
-                texts.iter().flatten().any(|text| text == wanted)
-            };
-            has(&filter.actions, MAIN)
-                && has(filter.categories.as_deref().unwrap_or_default(), LAUNCHER)
-        })
-    })?;
+    let found = activities
+        .filter(|activity| activity.info.component.is_enabled)
+        .find(|activity| {
+            activity.filters.iter().any(|filter| {
+                let has = |texts: &[Option<String>], wanted: &str| {
+                    texts.iter().flatten().any(|text| text == wanted)
+                };
+                has(&filter.actions, MAIN)
+                    && has(filter.categories.as_deref().unwrap_or_default(), LAUNCHER)
+            })
+        })?;
     Some(ComponentName {
         package: app.name().to_owned(),
         class: found.info.component.item.name.clone()?,

@@ -189,7 +189,9 @@ impl Message {
         value.write(&mut contents);
         let name = T::NAME.rsplit('.').next().unwrap_or(T::NAME);
         let class = T::NAME.to_owned();
-        self.data = self.data.with(name, Variant::Parcelable { class, contents });
+        self.data = self
+            .data
+            .with(name, Variant::Parcelable { class, contents });
         self
     }
 

@@ -73,10 +73,18 @@ pub(crate) unsafe extern "system" fn extensions(
     }
     let mut all = device_extensions(physical);
     let has = |name: &CStr| {
-        all.iter().any(|known| known.extension_name_as_c_str().is_ok_and(|known| known == name))
+        all.iter().any(|known| {
+            known
+                .extension_name_as_c_str()
+                .is_ok_and(|known| known == name)
+        })
     };
     let can_share = NEEDED.iter().all(|name| has(name));
-    all.retain(|known| known.extension_name_as_c_str().is_ok_and(|name| !is_hidden(name)));
+    all.retain(|known| {
+        known
+            .extension_name_as_c_str()
+            .is_ok_and(|name| !is_hidden(name))
+    });
     if can_share {
         all.push(named(NATIVE_BUFFER, NATIVE_BUFFER_VERSION));
         all.push(named(HARDWARE_BUFFER, HARDWARE_BUFFER_VERSION));
@@ -96,7 +104,12 @@ pub(crate) unsafe extern "system" fn create(
         return vk::Result::ERROR_INITIALIZATION_FAILED;
     };
     let given = unsafe { &*information };
-    let asked = unsafe { names(given.pp_enabled_extension_names, given.enabled_extension_count) };
+    let asked = unsafe {
+        names(
+            given.pp_enabled_extension_names,
+            given.enabled_extension_count,
+        )
+    };
     let mut enabled: Vec<&CStr> = asked
         .iter()
         .map(|name| unsafe { CStr::from_ptr(*name) })
@@ -104,8 +117,11 @@ pub(crate) unsafe extern "system" fn create(
         .collect();
     let known = device_extensions(physical);
     for name in NEEDED {
-        let is_known =
-            known.iter().any(|known| known.extension_name_as_c_str().is_ok_and(|known| known == name));
+        let is_known = known.iter().any(|known| {
+            known
+                .extension_name_as_c_str()
+                .is_ok_and(|known| known == name)
+        });
         if is_known && !enabled.contains(&name) {
             enabled.push(name);
         }

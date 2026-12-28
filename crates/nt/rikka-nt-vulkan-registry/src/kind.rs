@@ -62,7 +62,9 @@ impl Command {
     /// Where the callbacks for memory of the caller are among the parameters.
     #[must_use]
     pub fn allocator(&self) -> Option<usize> {
-        self.parameters.iter().position(|kind| matches!(kind, Kind::Ignored))
+        self.parameters
+            .iter()
+            .position(|kind| matches!(kind, Kind::Ignored))
     }
 
     /// How many parameters it has.

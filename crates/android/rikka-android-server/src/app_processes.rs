@@ -1,0 +1,264 @@
+use std::os::fd::AsFd as _;
+use std::sync::Arc;
+
+use rikka_android_binder::{Binder, Caller, Exception, Result, Value as _, Writer};
+use rikka_android_interfaces::android::app::{IApplicationThreadProxy, IServiceConnectionProxy};
+use rikka_android_types::{
+    ApplicationInfo, Bundle, CameraCompatibilityInfo, CompatibilityInfo, ProviderInfo,
+    ProviderInfoList, Variant,
+};
+
+use crate::activities::Stage;
+use crate::packages::ANY_USER_GRANT;
+use crate::processes::Process;
+use crate::running_services::make_service;
+use crate::system::State;
+use crate::{Error, Start, System};
+
+const PROGRAM: &str = "/system/bin/app_process64";
+const MAIN_CLASS: &str = "android.app.ActivityThread";
+const NETWORK_GROUP: u32 = 3003;
+const EVERYBODY: u32 = 9997;
+const CACHE_OFFSET: u32 = 10_000;
+const SHARED_OFFSET: u32 = 40_000;
+const FIRST_USER_APP: u32 = 10_000;
+const SECONDS_24: &str = "24";
+
+impl System {
+    /// Starts a process for a part of an app. It tells when it is ready.
+    pub(crate) fn start_process(
+        &self,
+        state: &mut State,
+        name: &str,
+        application: &ApplicationInfo,
+    ) -> Result<i32, Error> {
+        let user = application.uid as u32;
+        let package = application.item.package_name.clone().unwrap_or_default();
+        let own = user.saturating_sub(FIRST_USER_APP);
+        let start = Start {
+            user,
+            groups: vec![
+                NETWORK_GROUP,
+                EVERYBODY,
+                FIRST_USER_APP + CACHE_OFFSET + own,
+                FIRST_USER_APP + SHARED_OFFSET + own,
+            ],
+            program: PROGRAM.to_owned(),
+            arguments: vec![
+                "/system/bin".to_owned(),
+                "--application".to_owned(),
+                format!("--nice-name={name}"),
+                MAIN_CLASS.to_owned(),
+                format!("seq={}", self.next_identity()),
+            ],
+        };
+        let number = self.keeper.start(start)?;
+        tracing::info!(name, number, user, "started process");
+        state.processes.add(
+            number,
+            Process {
+                name: name.to_owned(),
+                package,
+                user,
+                thread: None,
+                providers: Default::default(),
+            },
+        );
+        Ok(number)
+    }
+
+    /// Gives a new process its app, and what waits for it.
+    pub(crate) fn attach(self: &Arc<Self>, caller: Caller, thread: Binder) -> Result<()> {
+        let thread = IApplicationThreadProxy(thread);
+        let mut state = self.state.lock();
+        let Some(process) = state.processes.get_mut(caller.process) else {
+            return Err(rikka_android_binder::Error::exception(
+                Exception::Security,
+                "process was not started for an app",
+            ));
+        };
+        process.thread = Some(thread.clone());
+        let process = process.clone();
+        let app = self.packages.lock().get(&process.package).cloned();
+        let Some(app) = app else {
+            return Err(rikka_android_binder::Error::Dead);
+        };
+        let providers = app.manifest.providers.iter().filter(|provider| {
+            let component = &provider.info.component;
+            component.is_enabled && component.process_name.as_deref() == Some(&process.name)
+        });
+        let providers: Vec<_> = providers
+            .map(|provider| app.provider(&provider.info))
+            .collect();
+        self.bind_application(&thread, &process.name, &app.application, providers)?;
+        let activities: Vec<_> = state
+            .tasks
+            .activities()
+            .filter(|activity| {
+                activity.process == caller.process && activity.stage == Stage::Waiting
+            })
+            .map(|activity| activity.token.clone())
+            .collect();
+        for token in activities {
+            self.launch_in(&mut state, &token, &thread);
+        }
+        let services: Vec<_> = state
+            .running
+            .iter()
+            .filter(|service| service.process == caller.process && !service.is_made)
+            .map(|service| service.token.clone())
+            .collect();
+        for token in services {
+            make_service(&mut state, &token, &thread);
+        }
+        Ok(())
+    }
+
+    fn bind_application(
+        &self,
+        thread: &IApplicationThreadProxy,
+        process: &str,
+        application: &ApplicationInfo,
+        providers: Vec<ProviderInfo>,
+    ) -> Result<()> {
+        let device = self.device.lock().clone();
+        let configuration = device.configuration(device.width, device.height);
+        let core = Bundle::new()
+            .with("time_12_24", Variant::Text(SECONDS_24.to_owned()))
+            .with("debug_view_attributes", Variant::Int(0));
+        let settings = Bundle::new().with("0", Variant::Bundle(core));
+        let nothing = |parcel: &mut Writer| parcel.i32(0);
+        let result = thread.bind_application(|parcel| {
+            parcel.string(process);
+            Some(application.clone()).write(parcel);
+            parcel.optional_string(None);
+            parcel.optional_string(None);
+            parcel.bool(false);
+            Some(ProviderInfoList {
+                providers: providers.into_iter().map(Some).collect(),
+            })
+            .write(parcel);
+            nothing(parcel);
+            nothing(parcel);
+            nothing(parcel);
+            parcel.binder(None);
+            parcel.binder(None);
+            parcel.i32(0);
+            (0..4).for_each(|_| parcel.bool(false));
+            Some(configuration).write(parcel);
+            Some(compatibility()).write(parcel);
+            parcel.i32(0);
+            Some(settings).write(parcel);
+            parcel.string("unknown");
+            nothing(parcel);
+            nothing(parcel);
+            (0..3).for_each(|_| parcel.i32(0));
+            parcel.bool(false);
+            nothing(parcel);
+            parcel.file(self.shared_memory.as_fd());
+            parcel.i64(0);
+            parcel.i64(0);
+        });
+        result.map(|_| ())
+    }
+
+    /// Forgets a process with everything that ran in it.
+    pub(crate) fn forget_process(self: &Arc<Self>, number: i32) {
+        self.forget_writing(number);
+        self.copied.lock().forget_process(number);
+        self.alarms.forget_process(number);
+        self.focus.forget_process(number);
+        self.connectivity.lock().forget_process(number);
+        let mut state = self.state.lock();
+        let Some(process) = state.processes.remove(number) else {
+            return;
+        };
+        tracing::info!(name = process.name, number, "process ended");
+        state.device_listeners.remove(&number);
+        let gone: Vec<_> = state
+            .tasks
+            .activities()
+            .filter(|activity| activity.process == number)
+            .map(|activity| activity.token.clone())
+            .collect();
+        for token in gone {
+            state.tasks.remove(&token);
+        }
+        let layers: Vec<_> = state
+            .windows
+            .iter()
+            .filter(|window| window.process == number)
+            .map(|window| window.layer)
+            .collect();
+        layers
+            .into_iter()
+            .for_each(|layer| state.surfaces.remove(layer));
+        state.windows.retain(|window| window.process != number);
+        state.display_listeners.remove(&number);
+        state
+            .receivers
+            .retain(|receiver| receiver.process != number);
+        state.bindings.retain(|binding| binding.process != number);
+        let dead: Vec<_> = state
+            .running
+            .iter()
+            .filter(|service| service.process == number)
+            .cloned()
+            .collect();
+        state.running.retain(|service| service.process != number);
+        for service in dead {
+            let users = state
+                .bindings
+                .iter()
+                .filter(|binding| binding.service == service.token);
+            for binding in users {
+                let connection = IServiceConnectionProxy(binding.connection.clone());
+                let _ = connection.connected(&Some(service.name.clone()), &None, &None, &true);
+            }
+            state
+                .bindings
+                .retain(|binding| binding.service != service.token);
+        }
+    }
+
+    pub(crate) fn is_permitted(&self, permission: &str, user: u32) -> bool {
+        if user <= ANY_USER_GRANT {
+            return true;
+        }
+        let packages = self.packages.lock();
+        packages.of_user(user).any(|app| app.is_granted(permission))
+    }
+
+    /// The name a person knows an app by.
+    pub(crate) fn label_of(&self, package: &str) -> Option<String> {
+        let device = self.device.lock().clone();
+        self.packages.lock().get(package)?.label(&device)
+    }
+
+    /// The package of an app by its user.
+    pub(crate) fn package_of(&self, user: u32) -> Option<String> {
+        let packages = self.packages.lock();
+        packages
+            .all()
+            .find(|app| app.user() == user)
+            .map(|app| app.name().to_owned())
+    }
+}
+
+pub(crate) fn compatibility() -> CompatibilityInfo {
+    const NEVER_NEEDS: i32 = 4;
+    const UNDEFINED: i32 = -1;
+    CompatibilityInfo {
+        flags: NEVER_NEEDS,
+        scale: 1.0,
+        inverted_scale: 1.0,
+        density_scale: 1.0,
+        inverted_density_scale: 1.0,
+        camera: Some(CameraCompatibilityInfo {
+            rotate_and_crop: UNDEFINED,
+            display_rotation: UNDEFINED,
+            ..CameraCompatibilityInfo::default()
+        }),
+        ..CompatibilityInfo::default()
+    }
+}

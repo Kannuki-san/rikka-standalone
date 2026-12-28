@@ -18,7 +18,9 @@ pub(crate) extern "C" fn allocate(_: *const c_void, _: *const c_void, len: usize
 }
 
 fn last_error() -> i32 {
-    std::io::Error::last_os_error().raw_os_error().unwrap_or(libc::ENOMEM)
+    std::io::Error::last_os_error()
+        .raw_os_error()
+        .unwrap_or(libc::ENOMEM)
 }
 
 pub(crate) extern "C" fn nothing() -> i32 {

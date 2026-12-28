@@ -16,4 +16,7 @@ pub struct Dmabuf {
     pub modifier: u64,
     pub file: OwnedFd,
     pub planes: Vec<Plane>,
+    /// Whether devices reach the memory without looking into the caches of the
+    /// processor.
+    pub is_uncached_by_devices: bool,
 }
