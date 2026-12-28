@@ -11,7 +11,7 @@ use super::resource::{Contained, Contents, Resource, Texture};
 use super::storage::{Place, Storage};
 use super::view::{Seen, ShaderView, part};
 use crate::gpu::{
-    Buffer, ClearValue, Device, Error, Layout, Resolve, Upload, Uploads, Way, Written,
+    Buffer, ClearValue, Device, Error, Layout, Resolve, Upload, Uploads, Way, Written, scratch_len,
 };
 
 #[derive(Clone, Copy, Debug)]
@@ -217,7 +217,57 @@ pub(in crate::driver) fn fill_linear(
     rows.copy_to((mapped + at.offset) as *mut u8)
 }
 
+impl Resource {
+    fn turns_depth(&self) -> bool {
+        self.texture()
+            .is_some_and(|texture| texture.format.is_real_for_24_bits())
+    }
+}
+
 impl Context {
+    fn fill_image(
+        &mut self,
+        commands: vk::CommandBuffer,
+        buffer: vk::Buffer,
+        (to, image): (&Resource, vk::Image),
+        copies: &[vk::BufferImageCopy],
+    ) -> Result<(), Error> {
+        let device = self.device;
+        if !to.turns_depth() {
+            unsafe {
+                device
+                    .raw
+                    .cmd_copy_buffer_to_image(commands, buffer, image, GENERAL, copies);
+            }
+            return Ok(());
+        }
+        const WORD_LEN: u64 = 4;
+        let scratch = self.scratch.take(device, scratch_len(copies), WORD_LEN)?;
+        device.copy_depth_in(commands, buffer, image, copies, &scratch);
+        self.dirty = Dirty::ALL;
+        Ok(())
+    }
+
+    fn read_image(
+        &mut self,
+        commands: vk::CommandBuffer,
+        (from, image): (&Resource, vk::Image),
+        buffer: vk::Buffer,
+        copies: &[vk::BufferImageCopy],
+    ) {
+        let device = self.device;
+        if from.turns_depth() {
+            device.copy_depth_out(commands, image, buffer, copies);
+            self.dirty = Dirty::ALL;
+        } else {
+            unsafe {
+                device
+                    .raw
+                    .cmd_copy_image_to_buffer(commands, image, GENERAL, buffer, copies);
+            }
+        }
+    }
+
     pub(in crate::driver) fn apply(&mut self, staged: &Staged) -> Result<(), Error> {
         let Staged { to, upload, part } = staged;
         upload.use_in(self.submission());
@@ -237,9 +287,7 @@ impl Context {
             }
             Part::Texels(copies) => {
                 if let Some(image) = to.image() {
-                    unsafe {
-                        raw.cmd_copy_buffer_to_image(commands, buffer, image, GENERAL, copies);
-                    }
+                    self.fill_image(commands, buffer, (*to, image), copies)?;
                 }
             }
         }
@@ -329,11 +377,7 @@ impl Context {
                     let corner = area.offset();
                     let part = (linear, target, to_subresource);
                     let copies = linear_copies(part, layers, corner, place, extent);
-                    unsafe {
-                        raw.cmd_copy_image_to_buffer(
-                            commands, image.raw, GENERAL, linear.raw, &copies,
-                        );
-                    }
+                    self.read_image(commands, (from, image.raw), linear.raw, &copies);
                 }
             }
             (None, Some(image)) => {
@@ -342,11 +386,7 @@ impl Context {
                     let corner = area.offset();
                     let part = (linear, source, from_subresource);
                     let copies = linear_copies(part, layers, place, corner, extent);
-                    unsafe {
-                        raw.cmd_copy_buffer_to_image(
-                            commands, linear.raw, image.raw, GENERAL, &copies,
-                        );
-                    }
+                    self.fill_image(commands, linear.raw, (to, image.raw), &copies)?;
                 }
             }
             (None, None) => {
@@ -379,11 +419,7 @@ impl Context {
             return Ok(());
         };
         let commands = self.transfer(&[(to, true)])?;
-        let raw = &self.device.raw;
-        unsafe {
-            raw.cmd_copy_buffer_to_image(commands, linear.raw, image, GENERAL, &copies);
-        }
-        Ok(())
+        self.fill_image(commands, linear.raw, (to, image), &copies)
     }
 
     pub(in crate::driver) fn download_linear(
@@ -397,10 +433,7 @@ impl Context {
             return Ok(());
         };
         let commands = self.transfer(&[(from, false)])?;
-        let raw = &self.device.raw;
-        unsafe {
-            raw.cmd_copy_image_to_buffer(commands, image, GENERAL, linear.raw, &copies);
-        }
+        self.read_image(commands, (from, image), linear.raw, &copies);
         Ok(())
     }
 

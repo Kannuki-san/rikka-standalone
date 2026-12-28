@@ -5,7 +5,7 @@ use super::formats::number;
 use crate::driver::state::{
     BlendRequest, DepthRequest, RasterRequest, StencilSide, TARGETS as ALL_TARGETS, TargetBlend,
 };
-use crate::gpu::SamplerKey;
+use crate::gpu::{Format, SamplerKey};
 
 pub(super) mod render {
     pub(crate) const DEPTH_TEST: usize = 7;
@@ -461,9 +461,10 @@ impl State {
     }
 }
 
-pub(super) fn depth_step(format: vk::Format) -> f32 {
+pub(super) fn depth_step(format: &Format) -> f32 {
     const BITS_OF_REALS: i32 = 23;
-    let bits = match format {
+    let bits = match format.raw {
+        _ if format.is_real_for_24_bits() => 24,
         vk::Format::D16_UNORM => 16,
         vk::Format::D24_UNORM_S8_UINT => 24,
         _ => BITS_OF_REALS,

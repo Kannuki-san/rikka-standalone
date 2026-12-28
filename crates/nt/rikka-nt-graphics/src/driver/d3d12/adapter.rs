@@ -45,6 +45,9 @@ pub(super) fn list_table(queue_flags: u32) -> u64 {
 
 pub(in crate::driver) fn open(request: User<OpenAdapter>) -> u32 {
     const ADAPTER: u64 = 1;
+    if Device::current().is_none() {
+        return result::FAILED;
+    }
     let done = || {
         let mut asked = request.read()?;
         asked.adapter = ADAPTER;
@@ -146,18 +149,24 @@ mod question {
     pub(super) const SHADER_MODEL_6_8: u32 = 1091;
 }
 
-fn feature_level() -> u32 {
+fn feature_level(abilities: &Abilities) -> u32 {
     const LEVEL_11_1: u32 = 11;
     const LEVEL_12_0: u32 = 12;
     const LEVEL_12_1: u32 = 13;
     const LEVEL_12_2: u32 = 14;
-    let Some(device) = Device::current() else {
-        return LEVEL_11_1;
-    };
-    let abilities = &device.abilities;
-    let has_tiles = abilities.has_sparse_images && abilities.has_waves;
+    let has_tiles = abilities.has_sparse_images
+        && abilities.has_waves
+        && abilities.reads_without_format
+        && abilities.has_logic_operations;
     let has_order = abilities.has_ordered_views && abilities.has_conservative_raster;
-    let has_ultimate = abilities.has_rays && abilities.has_meshes && abilities.has_shading_rates;
+    let has_ultimate = abilities.has_rays
+        && abilities.has_meshes
+        && abilities.has_shading_rates
+        && abilities.has_sparse_volumes
+        && abilities.has_depth_bounds
+        && abilities.has_long_numbers
+        && abilities.has_compute_derivatives
+        && abilities.has_full_coverage;
     match (has_tiles, has_order) {
         (true, true) if has_ultimate => LEVEL_12_2,
         (true, true) => LEVEL_12_1,
@@ -165,6 +174,7 @@ fn feature_level() -> u32 {
         _ => LEVEL_11_1,
     }
 }
+
 const SHADER_MODELS: [u32; 10] = [
     0x0005_0015,
     0x0006_0005,
@@ -178,15 +188,15 @@ const SHADER_MODELS: [u32; 10] = [
     0x0006_0085,
 ];
 
-fn known_models() -> &'static [u32] {
-    let has_all = Device::current().is_some_and(|device| {
-        let abilities = &device.abilities;
-        abilities.has_waves && abilities.has_long_numbers && abilities.has_compute_derivatives
-    });
-    if has_all {
-        &SHADER_MODELS
+fn known_models(abilities: &Abilities) -> &'static [u32] {
+    const WITHOUT_WAVES: usize = 1;
+    const WITHOUT_DERIVATIVES: usize = 7;
+    if !abilities.has_waves || !abilities.has_long_numbers {
+        &SHADER_MODELS[..WITHOUT_WAVES]
+    } else if !abilities.has_compute_derivatives {
+        &SHADER_MODELS[..WITHOUT_DERIVATIVES]
     } else {
-        &SHADER_MODELS[..1]
+        &SHADER_MODELS
     }
 }
 
@@ -246,11 +256,11 @@ impl Options {
                 _ => 0,
             },
             has_layer_from_any_stage: YES,
-            has_logic_operations: YES,
+            has_logic_operations: abilities.has_logic_operations.into(),
             heaps: TIER_2,
-            has_depth_bounds: YES,
+            has_depth_bounds: abilities.has_depth_bounds.into(),
             sample_positions: abilities.sample_grid,
-            has_copy_timestamps: YES,
+            has_copy_timestamps: abilities.has_copy_timestamps.into(),
             immediate_write_queues: ALL_QUEUES,
             shading_rates: if abilities.has_shading_rates {
                 TIER_2
@@ -277,14 +287,8 @@ impl Options {
     }
 }
 
-fn shader_abilities() -> Vec<u32> {
-    const YES: u32 = 1;
-    const LANES_AT_ONCE: u32 = 3072;
+fn shader_abilities(abilities: &Abilities) -> Vec<u32> {
     const IN_16_BITS: u32 = 2;
-    let Some(device) = Device::current() else {
-        return vec![0; 16];
-    };
-    let abilities = &device.abilities;
     let [least, most] = abilities.lanes;
     vec![
         if abilities.has_short_numbers {
@@ -292,14 +296,14 @@ fn shader_abilities() -> Vec<u32> {
         } else {
             0
         },
-        YES,
+        abilities.has_doubles.into(),
         abilities.has_stencil_output.into(),
-        YES,
+        abilities.reads_without_format.into(),
         abilities.has_ordered_views.into(),
         abilities.has_waves.into(),
         least,
         most,
-        LANES_AT_ONCE,
+        abilities.lanes_at_once,
         abilities.has_long_numbers.into(),
         abilities.has_short_numbers.into(),
         abilities.has_image_long_atomics.into(),
@@ -310,6 +314,20 @@ fn shader_abilities() -> Vec<u32> {
     ]
 }
 
+fn heap_sizes(device: &Device) -> Vec<u32> {
+    const COUNTS_OF_DIRECT3D: u32 = 0x1f;
+    const LEAST_SAMPLERS: u32 = 2048;
+    const MOST_SAMPLERS: u32 = 4000;
+    const MOST_VIEWS: u32 = 1_000_000;
+    let counts = device.abilities.counts_without_targets.as_raw() & COUNTS_OF_DIRECT3D;
+    let samplers = if device.heaps.is_some() {
+        MOST_SAMPLERS
+    } else {
+        LEAST_SAMPLERS
+    };
+    vec![counts, samplers, LEAST_SAMPLERS, MOST_VIEWS]
+}
+
 fn capabilities(_adapter: u64, request: User<GetCapabilities>) -> u32 {
     const ADDRESS_BITS: u32 = 40;
     const ROWS: [u32; 2] = [512 << 16 | 16, 1 << 16 | 256];
@@ -317,25 +335,32 @@ fn capabilities(_adapter: u64, request: User<GetCapabilities>) -> u32 {
     const INDIRECT_TIER_1: u32 = 10;
     const IS_COHERENT: u32 = 1;
     const YES: u32 = 1;
-    const HEAP_SIZES: [u32; 4] = [0x1f, 4000, 2048, 1_000_000];
     let Ok(asked) = request.read() else {
         return result::INVALID_ARGUMENT;
     };
+    let Some(device) = Device::current() else {
+        return result::FAILED;
+    };
+    let abilities = &device.abilities;
     let to = User::<u32>::new(asked.data);
     let answer: Vec<u32> = match asked.kind {
         question::MEMORY_ARCHITECTURE => vec![0, IS_COHERENT, 0, 0, 0],
         question::LAYOUT_SETS => vec![ROWS[0], ROWS[1], ROWS[0], ROWS[1], FLEXIBLE_SLICES],
-        question::SHADER => shader_abilities(),
+        question::SHADER => shader_abilities(abilities),
         question::ARCHITECTURE => vec![0],
-        question::OPTIONS => return options(to.cast()),
-        question::PIPELINE => vec![feature_level()],
+        question::OPTIONS => {
+            return result::of(to.cast().write(Options::new(abilities)));
+        }
+        question::PIPELINE => vec![feature_level(abilities)],
         question::ADDRESSES => vec![ADDRESS_BITS],
-        question::SHADER_MODELS => return shader_models(to.cast()),
+        question::SHADER_MODELS => {
+            return result::of(tell_models(known_models(abilities), to.cast()));
+        }
         question::FEEDBACK_MAP => return result::of(feedback::tell_size(asked.data)),
-        question::PIPELINE_1 => vec![to.read().unwrap_or_default(), feature_level()],
+        question::PIPELINE_1 => vec![to.read().unwrap_or_default(), feature_level(abilities)],
         question::PARALLEL_LISTS => vec![0],
         question::GEOMETRY_FREEDOM => vec![0, 0, YES, YES],
-        question::HEAP_SIZES => HEAP_SIZES.to_vec(),
+        question::HEAP_SIZES => heap_sizes(device),
         question::INDIRECT_TIER => vec![INDIRECT_TIER_1],
         question::SHADER_MODEL_6_8 => vec![YES, YES],
         kind => {
@@ -347,20 +372,12 @@ fn capabilities(_adapter: u64, request: User<GetCapabilities>) -> u32 {
     result::of(to.write_all(&answer[..len]))
 }
 
-fn options(to: User<Options>) -> u32 {
-    let options = Device::current().map(|device| Options::new(&device.abilities));
-    result::of(to.write(options.unwrap_or_default()))
-}
-
-fn shader_models(request: User<[u64; 2]>) -> u32 {
-    let done = || {
-        let [count, list] = request.read()?;
-        let count = User::<u32>::new(count);
-        if let Some(list) = User::<u32>::new(list).given() {
-            let room = (count.read()? as usize).min(known_models().len());
-            list.write_all(&known_models()[..room])?;
-        }
-        count.write(known_models().len() as u32)
-    };
-    result::of(done())
+fn tell_models(models: &[u32], request: User<[u64; 2]>) -> Result<(), NtStatus> {
+    let [count, list] = request.read()?;
+    let count = User::<u32>::new(count);
+    if let Some(list) = User::<u32>::new(list).given() {
+        let room = (count.read()? as usize).min(models.len());
+        list.write_all(&models[..room])?;
+    }
+    count.write(models.len() as u32)
 }

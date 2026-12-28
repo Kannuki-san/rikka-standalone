@@ -303,6 +303,9 @@ pub struct Processor {
     ///
     /// [`sets::LONG_TEXELS`]: crate::sets::LONG_TEXELS
     pub notes_long_texels: bool,
+    /// Whether it knows derivatives in compute shaders by the extension of
+    /// Khronos, not by that of NVIDIA.
+    pub derives_as_khronos: bool,
 }
 
 /// What a shader is made for beyond its bytecode, since Direct3D lets state

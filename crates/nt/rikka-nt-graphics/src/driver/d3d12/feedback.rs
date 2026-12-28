@@ -3,8 +3,8 @@ use rikka_nt_kernel::subsystem::User;
 
 use super::descriptor;
 use super::heap::{Bytes, Contained, Resource, Texture};
-use super::list::{EVERYTHING, ListSlot, Recording, layers_of, record};
-use crate::gpu::{Error, FeedbackWay, Format, Slice};
+use super::list::{ListSlot, Recording, layers_of, record};
+use crate::gpu::{EVERYTHING, Error, FeedbackWay, Format, Rows, Slice};
 use crate::kmt::structures;
 
 structures! {
@@ -158,9 +158,17 @@ impl Transfer {
         };
         device.turn_feedback(
             commands,
-            [bits.address, bytes.address],
+            [
+                Rows {
+                    address: bits.address,
+                    row_len: whole.width,
+                },
+                Rows {
+                    address: bytes.address,
+                    row_len: row_len / WORD_LEN,
+                },
+            ],
             [extent.width, extent.height],
-            [whole.width, row_len / WORD_LEN],
             way,
         );
         recording.restore_compute();

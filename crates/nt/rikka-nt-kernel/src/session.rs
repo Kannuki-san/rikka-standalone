@@ -50,8 +50,9 @@ use crate::subsystem::Subsystem;
 use crate::themes::Themes;
 use crate::thread::Thread;
 use crate::time_zone::TimeZone;
+use crate::topology::Topology;
 use crate::volume::Volume;
-use crate::{Error, Result, services, shared_data};
+use crate::{Error, Result, processor, services, shared_data};
 use rikka_nt_layers::Foundation;
 
 const NTDLL: &str = "ntdll.dll";
@@ -197,6 +198,8 @@ impl Session {
         }
         let images = ImageStore::new(place.cache.clone(), volume.layers().clone())?;
         let mapped = AddressSpace::default();
+        processor::expect_needed()?;
+        Topology::current().keep_to_numbered()?;
         shared_data::install()?;
         let system = |name: &str| volume.resolve(&format!("Windows\\System32\\{name}"));
         let ntdll = images.open(&system(NTDLL))?;

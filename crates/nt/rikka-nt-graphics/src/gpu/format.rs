@@ -1,6 +1,7 @@
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use ash::vk::{self, Format as F, ImageAspectFlags};
+use rikka_nt_abi::flags_of;
 use smallvec::{SmallVec, smallvec};
 
 use super::Gpu;
@@ -164,6 +165,10 @@ impl Format {
         }
     }
 
+    pub(crate) fn is_real_for_24_bits(&self) -> bool {
+        self.raw == F::D32_SFLOAT_S8_UINT && self.len == 4
+    }
+
     pub(crate) const fn depth_len(number: u32) -> u32 {
         match number {
             55 | 56 | 53 => 2,
@@ -320,6 +325,39 @@ impl Numbers {
 }
 
 impl Gpu {
+    pub(crate) fn fit(&self, format: Format) -> Format {
+        if format.raw == vk::Format::D24_UNORM_S8_UINT && !self.has_24_bit_depth() {
+            Format {
+                raw: vk::Format::D32_SFLOAT_S8_UINT,
+                ..format
+            }
+        } else {
+            format
+        }
+    }
+
+    pub(crate) fn depth_format(&self, number: u32) -> Option<Format> {
+        Format::depth(number).map(|format| self.fit(format))
+    }
+
+    fn reads_without_format(&self, format: Format) -> bool {
+        if self.features.shader_storage_image_read_without_format == vk::FALSE {
+            return false;
+        }
+        let mut known = vk::FormatProperties3::default();
+        let mut properties = vk::FormatProperties2::default().push_next(&mut known);
+        unsafe {
+            self.instance.get_physical_device_format_properties2(
+                self.physical,
+                format.raw,
+                &mut properties,
+            );
+        }
+        known
+            .optimal_tiling_features
+            .contains(vk::FormatFeatureFlags2::STORAGE_READ_WITHOUT_FORMAT)
+    }
+
     pub(crate) fn format_support(&self, number: u32) -> u32 {
         const FORMATS: usize = 256;
         const UNKNOWN: u32 = 0;
@@ -357,33 +395,33 @@ impl Gpu {
             return support;
         }
         use vk::FormatFeatureFlags as F;
-        let depth = Format::depth(number).filter(|_| Format::is_depth_only(number));
+        let depth = self
+            .depth_format(number)
+            .filter(|_| Format::is_depth_only(number));
         let known = depth.or_else(|| Format::color(number));
         let sparse = &self.properties.sparse_properties;
-        let has_tiles = sparse.residency_standard2_d_block_shape == vk::TRUE;
+        let has_tiles = self.features.sparse_residency_image2_d == vk::TRUE
+            && sparse.residency_standard2_d_block_shape == vk::TRUE;
+        let has_logic = self.features.logic_op == vk::TRUE;
         let support = known.map_or(0, |known| {
             let features = self.features_of(known);
             let images = features.optimal_tiling_features;
             let buffers = features.buffer_features;
-            [
+            flags_of([
                 (images.contains(F::SAMPLED_IMAGE), SAMPLES | GATHERS),
                 (has_tiles && images.contains(F::SAMPLED_IMAGE), HAS_TILES),
-                (
-                    images.contains(F::COLOR_ATTACHMENT),
-                    RENDERS_ALL | HAS_LOGIC,
-                ),
+                (images.contains(F::COLOR_ATTACHMENT), RENDERS_ALL),
+                (has_logic && images.contains(F::COLOR_ATTACHMENT), HAS_LOGIC),
                 (images.contains(F::COLOR_ATTACHMENT_BLEND), BLENDS),
                 (images.contains(F::DEPTH_STENCIL_ATTACHMENT), RENDERS_ALL),
+                (images.contains(F::STORAGE_IMAGE), IS_WRITABLE),
                 (
-                    images.contains(F::STORAGE_IMAGE),
-                    IS_WRITABLE | IS_READ_WHEN_WRITABLE,
+                    images.contains(F::STORAGE_IMAGE) && self.reads_without_format(known),
+                    IS_READ_WHEN_WRITABLE,
                 ),
                 (buffers.contains(F::VERTEX_BUFFER), HOLDS_VERTICES),
                 (buffers.contains(F::UNIFORM_TEXEL_BUFFER), IS_IN_BUFFERS),
-            ]
-            .into_iter()
-            .filter(|(has, _)| *has)
-            .fold(0, |support, (_, bits)| support | bits)
+            ])
         });
         let support = if Format::is_part_of_depth(number) {
             support & ONLY_SEEN
@@ -406,7 +444,9 @@ impl Gpu {
 
     pub(crate) fn takes_samples(&self, number: u32, samples: u32) -> bool {
         let limits = self.properties.limits;
-        let depth = Format::depth(number).filter(|_| Format::is_depth_only(number));
+        let depth = self
+            .depth_format(number)
+            .filter(|_| Format::is_depth_only(number));
         let (counts, needed) = if depth.is_some() {
             (
                 limits.framebuffer_depth_sample_counts,

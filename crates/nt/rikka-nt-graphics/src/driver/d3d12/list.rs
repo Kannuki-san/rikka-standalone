@@ -30,7 +30,8 @@ use crate::driver::solo::Solo;
 use crate::driver::state::TARGETS;
 use crate::gpu::generated::{Run, Sequence, Stored};
 use crate::gpu::{
-    self, Buffer, ClearValue, Device, Error, Format, Heaps, Layout, RayCommands, Slice,
+    self, Buffer, ClearValue, Device, EVERYTHING, Error, Format, Heaps, Layout, RayCommands, Slice,
+    scratch_len,
 };
 use crate::kmt::structures;
 
@@ -402,18 +403,6 @@ where
     });
 }
 
-pub(super) const EVERYTHING: vk::MemoryBarrier2<'static> = vk::MemoryBarrier2 {
-    s_type: vk::StructureType::MEMORY_BARRIER_2,
-    p_next: std::ptr::null(),
-    src_stage_mask: vk::PipelineStageFlags2::ALL_COMMANDS,
-    src_access_mask: vk::AccessFlags2::MEMORY_WRITE,
-    dst_stage_mask: vk::PipelineStageFlags2::ALL_COMMANDS,
-    dst_access_mask: vk::AccessFlags2::from_raw(
-        vk::AccessFlags2::MEMORY_READ.as_raw() | vk::AccessFlags2::MEMORY_WRITE.as_raw(),
-    ),
-    _marker: std::marker::PhantomData,
-};
-
 impl Recording {
     pub(super) fn new(
         device: &'static Device,
@@ -463,9 +452,16 @@ impl Recording {
 
     fn bias_depth(&mut self, values: [f32; 3]) {
         self.told.depth_bias = values;
-        let [bias, clamp, slope] = values;
-        let (raw, commands) = (&self.device.raw, self.commands);
-        unsafe { raw.cmd_set_depth_bias(commands, bias, clamp, slope) };
+        self.tell_depth_bias();
+    }
+
+    pub(super) fn tell_depth_bias(&self) {
+        let format = self
+            .pipeline
+            .bound
+            .and_then(|pipeline| pipeline.depth_format);
+        self.device
+            .bias_depth(self.commands, format, self.told.depth_bias);
     }
 
     fn blend_with(&mut self, factor: [f32; 4]) {
@@ -1987,6 +1983,13 @@ pub(super) fn layers_of(texture: &Texture, subresource: u32) -> vk::ImageSubreso
         .layer_count(1)
 }
 
+impl Texture {
+    fn turns_depth(&self, subresource: u32) -> bool {
+        let (aspects, ..) = self.part(subresource);
+        self.format.is_real_for_24_bits() && aspects.contains(vk::ImageAspectFlags::DEPTH)
+    }
+}
+
 fn row_copy(
     texture: &Texture,
     bytes: &Bytes,
@@ -2099,14 +2102,31 @@ pub(super) fn copy_texels(
                     .image_subresource(layers_of(to, part))
                     .image_offset(place)
                     .image_extent(extent)];
-                unsafe {
-                    raw.cmd_copy_buffer_to_image(
+                let turns_depth = to.turns_depth(part);
+                if turns_depth && recording.can_draw() {
+                    let len = scratch_len(&copies);
+                    let scratch = recording.pool.own_scratch(recording.device, len)?;
+                    recording.device.copy_depth_in(
                         commands,
                         bytes.buffer,
                         to.image,
-                        GENERAL,
                         &copies,
+                        &scratch,
                     );
+                    recording.restore_compute();
+                } else {
+                    if turns_depth {
+                        tracing::warn!("depth of 24 bits copied as real numbers by this queue");
+                    }
+                    unsafe {
+                        raw.cmd_copy_buffer_to_image(
+                            commands,
+                            bytes.buffer,
+                            to.image,
+                            GENERAL,
+                            &copies,
+                        );
+                    }
                 }
             }
             (Texels::Part(from, part), Texels::Rows(bytes, offset, rows)) => {
@@ -2114,14 +2134,24 @@ pub(super) fn copy_texels(
                     .image_subresource(layers_of(from, part))
                     .image_offset(corner)
                     .image_extent(extent)];
-                unsafe {
-                    raw.cmd_copy_image_to_buffer(
-                        commands,
-                        from.image,
-                        GENERAL,
-                        bytes.buffer,
-                        &copies,
-                    );
+                let turns_depth = from.turns_depth(part);
+                if turns_depth && recording.can_dispatch() {
+                    let device = recording.device;
+                    device.copy_depth_out(commands, from.image, bytes.buffer, &copies);
+                    recording.restore_compute();
+                } else {
+                    if turns_depth {
+                        tracing::warn!("depth of 24 bits copied as real numbers by this queue");
+                    }
+                    unsafe {
+                        raw.cmd_copy_image_to_buffer(
+                            commands,
+                            from.image,
+                            GENERAL,
+                            bytes.buffer,
+                            &copies,
+                        );
+                    }
                 }
             }
             (Texels::Rows(..), Texels::Rows(..)) => {

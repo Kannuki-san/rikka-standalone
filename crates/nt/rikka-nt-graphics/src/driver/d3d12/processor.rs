@@ -5,11 +5,11 @@ use rikka_nt_video::{Conversion, Placement, Space, Turn};
 use super::descriptor::resource_of;
 use super::device::Owner;
 use super::heap::{Resource, Texture};
-use super::list::{EVERYTHING, ListSlot, record};
+use super::list::{ListSlot, record};
 use super::view;
 use crate::driver::slot::Slot;
 use crate::driver::{area_of, result};
-use crate::gpu::{Device, Error};
+use crate::gpu::{Device, EVERYTHING, Error};
 use crate::kmt::structures;
 use crate::video::{
     Background, Blend, FILTERS, Format, Layer, Processor, Side, intersection, screen_light, tuning,

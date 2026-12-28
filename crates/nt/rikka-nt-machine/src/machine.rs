@@ -3,7 +3,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use kvm_bindings::{KVM_MAX_CPUID_ENTRIES, KVM_MEM_READONLY, kvm_msi, kvm_userspace_memory_region};
-use kvm_ioctls::{Kvm, VcpuExit, VcpuFd, VmFd};
+use kvm_ioctls::{Cap, Kvm, VcpuExit, VcpuFd, VmFd};
 use rikka_nt_ring0_abi::{
     Boot, CALL_PORT, Call, Flat, KERNEL_BASE, MEMORY_BASE, Mailbox, ORDER_COUNT, ORDER_VECTOR,
     Order, OrderKind, PAGE_LEN, PageRights, Release, SHARED_PAGE, SYSTEM_CALL_WAITS, Service,
@@ -211,6 +211,9 @@ impl Machine {
         let boot_at = memory.take(PAGE_LEN)?;
         let exchange = Exchange::new(&mut memory, EXCHANGE_LEN)?;
         let orders = memory.take((size_of::<Order>() * ORDER_COUNT) as u64)?;
+        if !kvm.check_extension(Cap::TscDeadlineTimer) {
+            return Err(Error::NoTimer);
+        }
         let known = kvm
             .get_supported_cpuid(KVM_MAX_CPUID_ENTRIES)
             .map_err(failed_to("ask for processor features"))?;

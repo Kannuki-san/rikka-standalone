@@ -11549,9 +11549,11 @@ dependencies = [
  "rikka-nt-layers",
  "rikka-nt-machine",
  "rikka-nt-names",
+ "rikka-nt-processor",
  "rikka-nt-ring0-abi",
  "rikka-nt-shared",
  "rikka-nt-signature",
+ "rikka-nvml",
  "rikka-sync",
  "rikka-xml",
  "rustix 1.1.6",
@@ -11673,6 +11675,10 @@ dependencies = [
  "thiserror 2.0.21",
  "tracing",
 ]
+
+[[package]]
+name = "rikka-nt-processor"
+version = "0.1.0"
 
 [[package]]
 name = "rikka-nt-program"

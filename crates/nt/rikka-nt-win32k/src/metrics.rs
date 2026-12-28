@@ -7,6 +7,14 @@ pub(crate) struct Screen {
     pub(crate) refresh: u32,
 }
 
+impl Screen {
+    pub(crate) fn hertz(&self) -> u32 {
+        self.refresh.div_ceil(MILLIHERTZ)
+    }
+}
+
+pub(crate) const MILLIHERTZ: u32 = 1000;
+
 const TITLE_FACE: &str = "Yu Gothic UI";
 const TITLE_FONT_HEIGHT: i32 = -12;
 

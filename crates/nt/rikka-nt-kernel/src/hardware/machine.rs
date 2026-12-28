@@ -313,9 +313,11 @@ impl Tree {
         let mut devices = vec![root()];
         devices.extend(buses());
         let cards = Card::all().iter().enumerate();
-        devices.extend(cards.map(|(index, card)| card.as_device(index)));
-        let card = devices.last().map(|device| device.id.clone());
-        devices.push(monitor(&card.unwrap_or_default()));
+        let cards: Vec<_> = cards.map(|(index, card)| card.as_device(index)).collect();
+        let showing = cards.first().map_or(PCI_ROOT, |card| &card.id);
+        let monitor = monitor(showing);
+        devices.extend(cards);
+        devices.push(monitor);
         devices.extend(input_devices());
         devices.extend(super::network::devices());
         Self { devices }

@@ -4,13 +4,15 @@ use std::sync::OnceLock;
 use ash::vk;
 use rikka_nt_kernel::subsystem::preferences;
 
+use super::requirements;
+
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum Error {
     #[error("failed to load Vulkan: {0}")]
     Load(#[from] ash::LoadingError),
     #[error("Vulkan failed: {0}")]
     Call(#[from] vk::Result),
-    #[error("no graphics processor supports Vulkan 1.3")]
+    #[error("no graphics processor supports Vulkan 1.3 and all that is needed of it")]
     NoGpu,
     #[error("failed to allocate graphics memory: {0}")]
     Memory(#[from] gpu_allocator::AllocationError),
@@ -29,6 +31,8 @@ pub(crate) struct Gpu {
     pub(crate) properties: vk::PhysicalDeviceProperties,
     pub(crate) memory: vk::PhysicalDeviceMemoryProperties,
     pub(crate) bus: Bus,
+    pub(crate) features: vk::PhysicalDeviceFeatures,
+    has_24_bit_depth: bool,
     is_nvidia: bool,
     extensions: Vec<CString>,
 }
@@ -65,7 +69,7 @@ impl Gpu {
                 let properties = unsafe { instance.get_physical_device_properties(device) };
                 (device, properties)
             })
-            .filter(|(_, properties)| properties.api_version >= vk::API_VERSION_1_3)
+            .filter(|(device, properties)| is_fitting(&instance, *device, properties))
             .min_by_key(|(device, properties)| {
                 let bus = bus_of(&instance, *device);
                 let place = [bus.number, bus.device, bus.function].map(|part| part as u8);
@@ -85,12 +89,28 @@ impl Gpu {
             memory: unsafe { instance.get_physical_device_memory_properties(physical) },
             bus: bus_of(&instance, physical),
             is_nvidia: driver_of(&instance, physical) == vk::DriverId::NVIDIA_PROPRIETARY,
+            features: unsafe { instance.get_physical_device_features(physical) },
+            has_24_bit_depth: has_24_bit_depth(&instance, physical),
             extensions: extensions_of(&instance, physical),
             entry,
             instance,
             physical,
             properties,
         })
+    }
+
+    pub(super) fn has_24_bit_depth(&self) -> bool {
+        self.has_24_bit_depth
+    }
+
+    pub(crate) fn most_anisotropy(&self) -> u32 {
+        const MOST_OF_DIRECT3D: u32 = 16;
+        if self.features.sampler_anisotropy == vk::TRUE {
+            let most = self.properties.limits.max_sampler_anisotropy as u32;
+            most.clamp(1, MOST_OF_DIRECT3D)
+        } else {
+            1
+        }
     }
 
     pub(crate) fn links_shaders(&self) -> bool {
@@ -183,6 +203,31 @@ fn extensions_of(instance: &ash::Instance, physical: vk::PhysicalDevice) -> Vec<
         .filter_map(|extension| extension.extension_name_as_c_str().ok())
         .map(CStr::to_owned)
         .collect()
+}
+
+fn is_fitting(
+    instance: &ash::Instance,
+    physical: vk::PhysicalDevice,
+    properties: &vk::PhysicalDeviceProperties,
+) -> bool {
+    let name = properties.device_name_as_c_str().unwrap_or_default();
+    if properties.api_version < vk::API_VERSION_1_3 {
+        tracing::warn!(?name, "graphics processor is without Vulkan 1.3");
+        return false;
+    }
+    let missing = requirements::missing(instance, physical, &extensions_of(instance, physical));
+    if !missing.is_empty() {
+        tracing::warn!(?name, ?missing, "graphics processor lacks what is needed");
+    }
+    missing.is_empty()
+}
+
+fn has_24_bit_depth(instance: &ash::Instance, physical: vk::PhysicalDevice) -> bool {
+    let format = vk::Format::D24_UNORM_S8_UINT;
+    let known = unsafe { instance.get_physical_device_format_properties(physical, format) };
+    known
+        .optimal_tiling_features
+        .contains(vk::FormatFeatureFlags::DEPTH_STENCIL_ATTACHMENT)
 }
 
 fn driver_of(instance: &ash::Instance, physical: vk::PhysicalDevice) -> vk::DriverId {

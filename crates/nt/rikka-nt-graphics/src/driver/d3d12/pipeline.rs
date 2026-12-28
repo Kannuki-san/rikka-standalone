@@ -144,6 +144,7 @@ pub(super) struct Pipeline {
     pub(super) has_captures: bool,
     pub(super) has_vertices: bool,
     pub(super) depth_bias: [f32; 3],
+    pub(super) depth_format: Option<Format>,
     pub(super) layout: Option<vk::PipelineLayout>,
     pub(super) stack: Option<AtomicU32>,
 }
@@ -339,6 +340,7 @@ fn compute_pipeline(
         has_captures: false,
         has_vertices: false,
         depth_bias: [0.0; 3],
+        depth_format: None,
         layout: None,
         stack: None,
     })
@@ -584,7 +586,7 @@ fn graphics_pipeline(
         .logic_op_enable(blend.logic.is_some())
         .logic_op(blend.logic.unwrap_or(vk::LogicOp::COPY))
         .attachments(&targets);
-    let depth_format = Format::depth(asked.depth_format);
+    let depth_format = device.gpu.depth_format(asked.depth_format);
     let format_with = |aspect: vk::ImageAspectFlags| {
         depth_format
             .filter(|format| format.aspects().contains(aspect))
@@ -629,6 +631,7 @@ fn graphics_pipeline(
         depth_bias: raster.map_or([0.0; 3], |raster| {
             [raster.bias, raster.bias_clamp, raster.bias_slope]
         }),
+        depth_format,
         layout: None,
         stack: None,
     })

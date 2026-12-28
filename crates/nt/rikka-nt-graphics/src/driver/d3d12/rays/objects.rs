@@ -112,6 +112,7 @@ impl StateObject {
                 has_captures: false,
                 has_vertices: false,
                 depth_bias: [0.0; 3],
+                depth_format: None,
                 layout: program.sampler_layout(),
                 stack: Some(AtomicU32::new(program.stack_len(depth))),
             });

@@ -10,6 +10,7 @@ use rikka_nt_abi::memory::{HIGHEST_USER_ADDRESS, PAGE_SIZE};
 use rikka_nt_abi::{ClientId, Context, NtStatus, UnicodeString};
 use rikka_nt_shared::{Condvar, Mutex};
 use rustix::io::Errno;
+use rustix::process::Pid;
 use rustix::thread::futex;
 use rustix::time::Timespec;
 
@@ -570,16 +571,15 @@ impl Thread {
     }
 
     pub(crate) fn set_processors(&self, processors: u64) -> Result<u64, NtStatus> {
-        const LEN: usize = size_of::<u64>();
-        let all = Topology::current().processors;
+        let topology = Topology::current();
+        let all = topology.processors();
         let processors = processors & all;
         if processors == 0 {
             return Err(NtStatus::INVALID_PARAMETER);
         }
-        let set = (&raw const processors).cast();
-        if unsafe { libc::sched_setaffinity(self.host_id(), LEN, set) } != 0 {
-            return Err(NtStatus::INVALID_PARAMETER);
-        }
+        topology
+            .place(Pid::from_raw(self.host_id()), processors)
+            .map_err(|_| NtStatus::INVALID_PARAMETER)?;
         let before = self.settings.lock().processors.replace(processors);
         Ok(before.unwrap_or(all))
     }

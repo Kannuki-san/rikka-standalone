@@ -40,7 +40,7 @@ impl<'a> Emitter<'a> {
         processor: Processor,
     ) -> Self {
         Self {
-            build: Builder::new(),
+            build: Builder::new(processor),
             stage,
             interface,
             adaptation,
