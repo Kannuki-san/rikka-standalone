@@ -3,6 +3,7 @@ use std::sync::Arc;
 
 use rikka_android_binder::{Binder, Caller, Exception, Result, Value as _, Writer};
 use rikka_android_interfaces::android::app::{IApplicationThreadProxy, IServiceConnectionProxy};
+use rikka_android_root::{APP_START, ISOLATED_START};
 use rikka_android_types::{
     ApplicationInfo, Bundle, CameraCompatibilityInfo, CompatibilityInfo, ProviderInfo,
     ProviderInfoList, Variant,
@@ -16,35 +17,50 @@ use crate::system::State;
 use crate::{Error, Start, System};
 
 const PROGRAM: &str = "/system/bin/app_process64";
-const MAIN_CLASS: &str = "android.app.ActivityThread";
+const CLASSES: &str = "-Djava.class.path=/system/framework/rikka.jar";
+const MAIN_CLASS: &str = "sh.rikka.App";
 const NETWORK_GROUP: u32 = 3003;
 const EVERYBODY: u32 = 9997;
 const CACHE_OFFSET: u32 = 10_000;
 const SHARED_OFFSET: u32 = 40_000;
-const FIRST_USER_APP: u32 = 10_000;
+const ISOLATED_COUNT: u32 = 10_000;
 const SECONDS_24: &str = "24";
 
 impl System {
+    /// A user nothing belongs to, for a process of its own.
+    pub(crate) fn isolated_user(&self, state: &State) -> u32 {
+        loop {
+            let user = ISOLATED_START + self.next_identity() as u32 % ISOLATED_COUNT;
+            if state.processes.all().all(|(_, known)| known.user != user) {
+                return user;
+            }
+        }
+    }
+
     /// Starts a process for a part of an app. It tells when it is ready.
     pub(crate) fn start_process(
         &self,
         state: &mut State,
         name: &str,
         application: &ApplicationInfo,
+        user: u32,
     ) -> Result<i32, Error> {
-        let user = application.uid as u32;
-        let package = application.item.package_name.clone().unwrap_or_default();
-        let own = user.saturating_sub(FIRST_USER_APP);
-        let start = Start {
-            user,
-            groups: vec![
+        let own = user.saturating_sub(APP_START);
+        let groups = match user {
+            ISOLATED_START.. => vec![EVERYBODY],
+            _ => vec![
                 NETWORK_GROUP,
                 EVERYBODY,
-                FIRST_USER_APP + CACHE_OFFSET + own,
-                FIRST_USER_APP + SHARED_OFFSET + own,
+                APP_START + CACHE_OFFSET + own,
+                APP_START + SHARED_OFFSET + own,
             ],
+        };
+        let start = Start {
+            user,
+            groups,
             program: PROGRAM.to_owned(),
             arguments: vec![
+                CLASSES.to_owned(),
                 "/system/bin".to_owned(),
                 "--application".to_owned(),
                 format!("--nice-name={name}"),
@@ -58,7 +74,7 @@ impl System {
             number,
             Process {
                 name: name.to_owned(),
-                package,
+                application: application.clone(),
                 user,
                 thread: None,
                 providers: Default::default(),
@@ -79,18 +95,20 @@ impl System {
         };
         process.thread = Some(thread.clone());
         let process = process.clone();
-        let app = self.packages.lock().get(&process.package).cloned();
+        let app = self.packages.lock().get(process.package()).cloned();
         let Some(app) = app else {
             return Err(rikka_android_binder::Error::Dead);
         };
         let providers = app.manifest.providers.iter().filter(|provider| {
             let component = &provider.info.component;
-            app.is_enabled(component) && component.process_name.as_deref() == Some(&process.name)
+            !process.is_isolated()
+                && app.is_enabled(component)
+                && component.process_name.as_deref() == Some(&process.name)
         });
         let providers: Vec<_> = providers
             .map(|provider| app.provider(&provider.info))
             .collect();
-        self.bind_application(&thread, &process.name, &app.application, providers)?;
+        self.bind_application(&thread, &process.name, &process.application, providers)?;
         let activities: Vec<_> = state
             .tasks
             .activities()
@@ -187,6 +205,9 @@ impl System {
             return;
         };
         tracing::info!(name = process.name, number, "process ended");
+        if state.processes.all().all(|(_, other)| other.user != process.user) {
+            self.uri_grants.lock().rest(process.user);
+        }
         state.device_listeners.remove(&number);
         let gone: Vec<_> = state
             .tasks

@@ -59,6 +59,7 @@ impl Requests {
             Request::Install { file } => value(system.install(&file)),
             Request::Uninstall { package } => value(system.uninstall(&package)),
             Request::Open { package } => value(system.open(&package)),
+            Request::OpenFiles { package, files } => value(system.open_files(&package, &files)),
             Request::OpenAddress { address } => value(system.open_address(&address)),
             Request::Permissions { package } => value(system.permissions(&package)),
             Request::Grant {

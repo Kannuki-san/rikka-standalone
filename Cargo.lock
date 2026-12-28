@@ -4691,7 +4691,7 @@ dependencies = [
  "hpke-rs-crypto",
  "k256",
  "p256 0.13.2",
- "p384",
+ "p384 0.13.1",
  "rand 0.8.8",
  "rand_chacha 0.3.1",
  "rand_core 0.10.1",
@@ -7125,6 +7125,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "p384"
+version = "0.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d17b851e6b3e378ab4ecb07fa2ed23f4d15f075735f8fec9fa1e7bdce5f8301f"
+dependencies = [
+ "ecdsa 0.17.1",
+ "elliptic-curve 0.14.3",
+ "fiat-crypto 0.3.0",
+ "primefield",
+ "primeorder 0.14.0",
+ "sha2 0.11.3",
+]
+
+[[package]]
 name = "p521"
 version = "0.13.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7136,6 +7150,20 @@ dependencies = [
  "primeorder 0.13.6",
  "rand_core 0.6.4",
  "sha2 0.10.9",
+]
+
+[[package]]
+name = "p521"
+version = "0.14.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8e6634cd83c1e13e476d1ffefb06c9c070ec60c3f556cd6f5191fe495759dc08"
+dependencies = [
+ "base16ct 1.0.0",
+ "ecdsa 0.17.1",
+ "elliptic-curve 0.14.3",
+ "primefield",
+ "primeorder 0.14.0",
+ "sha2 0.11.3",
 ]
 
 [[package]]
@@ -7382,8 +7410,8 @@ dependencies = [
  "num_enum",
  "ocb3",
  "p256 0.13.2",
- "p384",
- "p521",
+ "p384 0.13.1",
+ "p521 0.13.3",
  "rand 0.8.8",
  "replace_with",
  "ripemd",
@@ -8666,6 +8694,7 @@ dependencies = [
  "rikka-android-root",
  "rikka-android-server",
  "rikka-android-session",
+ "rikka-dialog",
  "rikka-dirs",
  "rikka-fs",
  "rikka-log",
@@ -8705,6 +8734,18 @@ dependencies = [
  "rikka-sync",
  "tempfile",
  "thiserror 2.0.21",
+ "tracing",
+]
+
+[[package]]
+name = "rikka-android-content"
+version = "0.1.0"
+dependencies = [
+ "rikka-android-binder",
+ "rikka-android-interfaces",
+ "rikka-android-types",
+ "rustix 1.1.6",
+ "tempfile",
  "tracing",
 ]
 
@@ -8838,6 +8879,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "rikka-android-keystore"
+version = "0.1.0"
+dependencies = [
+ "aes 0.9.4",
+ "aes-gcm 0.11.1",
+ "base64 0.23.1",
+ "cbc",
+ "ctr 0.10.1",
+ "hmac 0.13.0",
+ "p256 0.14.0",
+ "p384 0.14.0",
+ "p521 0.14.1",
+ "rand 0.10.5",
+ "rikka-android-binder",
+ "rikka-android-interfaces",
+ "rikka-fs",
+ "rikka-sync",
+ "rsa 0.10.0",
+ "serde",
+ "serde_json",
+ "sha1 0.11.0",
+ "sha2 0.11.3",
+ "tempfile",
+ "tracing",
+ "x509-cert",
+]
+
+[[package]]
 name = "rikka-android-package"
 version = "0.1.0"
 dependencies = [
@@ -8882,19 +8951,25 @@ version = "0.1.0"
 dependencies = [
  "futures-util",
  "libc",
+ "percent-encoding",
+ "rand 0.10.5",
  "rikka-android-audio",
  "rikka-android-binder",
+ "rikka-android-content",
  "rikka-android-desktop",
  "rikka-android-files",
  "rikka-android-gralloc",
  "rikka-android-interfaces",
  "rikka-android-keyboard",
+ "rikka-android-keystore",
  "rikka-android-package",
  "rikka-android-resolver",
  "rikka-android-root",
  "rikka-android-session",
  "rikka-android-types",
  "rikka-clipboard",
+ "rikka-fs",
+ "rikka-mime",
  "rikka-mpris",
  "rikka-notify",
  "rikka-sync",
@@ -8904,6 +8979,8 @@ dependencies = [
  "rustix 1.1.6",
  "serde",
  "serde_json",
+ "sha2 0.11.3",
+ "tempfile",
  "thiserror 2.0.21",
  "tracing",
 ]

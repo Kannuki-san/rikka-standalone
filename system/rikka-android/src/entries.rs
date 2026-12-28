@@ -45,9 +45,13 @@ fn describe(app: &App) -> DesktopFile {
         .keywords(&[KEYWORD])
         .startup_notify(false)
         .startup_wm_class(&app.package);
-    match &app.icon {
+    let file = match &app.icon {
         Some(icon) => file.icon(icon.to_string_lossy()),
         None => file,
+    };
+    match app.types.is_empty() {
+        true => file,
+        false => file.opens(&app.types),
     }
 }
 

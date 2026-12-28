@@ -1,4 +1,26 @@
+use std::io;
+use std::path::{Path, PathBuf};
+
 use rikka_android_session::Question;
+
+/// Files an app wants the person to pick or to name.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Pick {
+    pub title: String,
+    pub wish: Wish,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Wish {
+    /// Files that are there, of these types.
+    Files {
+        types: Vec<String>,
+        is_several: bool,
+    },
+    Folder,
+    /// A place for a file that is made now.
+    NewFile { name: String },
+}
 
 /// What the desktop does for apps that takes windows of its own.
 pub trait Desk: std::fmt::Debug + Send + Sync + 'static {
@@ -7,5 +29,12 @@ pub trait Desk: std::fmt::Debug + Send + Sync + 'static {
     fn ask(&self, question: &Question) -> Vec<usize>;
 
     /// Opens an address no app has for its own.
-    fn open(&self, address: &str) -> std::io::Result<()>;
+    fn open(&self, address: &str) -> io::Result<()>;
+
+    /// Opens a file of the person in a program of the desktop.
+    fn open_file(&self, file: &Path) -> io::Result<()>;
+
+    /// Has the person pick files, and waits for them. There are none if the
+    /// person turned away.
+    fn pick(&self, pick: &Pick) -> Vec<PathBuf>;
 }

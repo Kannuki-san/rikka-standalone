@@ -1,11 +1,12 @@
 use std::fs::File;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Weak};
 
 use rikka_android_files::{Folders, Owner, Rules, Subject, Wish};
 
 use crate::System;
+use crate::storage::SHARED_FOLDER;
 use crate::packages::Installed;
 
 /// The folder in which each app has some of its own.
@@ -104,6 +105,15 @@ impl Rules for SharedFiles {
 impl System {
     /// Serves the files all apps share from now on.
     pub fn serve_shared_files(self: &Arc<Self>, device: File, folders: Folders) -> io::Result<()> {
+        let _ = self.shared_folders.set(folders.clone());
         rikka_android_files::serve(device, folders, SharedFiles(Arc::downgrade(self)))
+    }
+
+    /// Where a file really is that apps know by a path in the folders they share.
+    pub(crate) fn shared_path(&self, path: &str) -> Option<PathBuf> {
+        const NAMES: [&str; 3] = [SHARED_FOLDER, "/sdcard", "/mnt/sdcard"];
+        let path = Path::new(path);
+        let mut below = NAMES.iter().filter_map(|name| path.strip_prefix(name).ok());
+        Some(self.shared_folders.get()?.real(below.next()?))
     }
 }

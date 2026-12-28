@@ -718,7 +718,7 @@ fn enumeration(item: &Item, backing: Backing, code: &mut String) {
     let mut before: Option<String> = None;
     for constant in &item.constants {
         let value = match (&constant.value, &before) {
-            (Some(value), _) => format!("({})", enumeration_value(value, kind)),
+            (Some(value), _) => format!("({})", enumeration_value(value, kind, name)),
             (None, Some(before)) => format!("Self::{before}.0 + 1"),
             (None, None) => "0".to_owned(),
         };
@@ -739,13 +739,17 @@ fn enumeration(item: &Item, backing: Backing, code: &mut String) {
     );
 }
 
-fn enumeration_value(tokens: &[Token], kind: &str) -> String {
+/// The value of a constant of the enumeration `own`, which may be told by those
+/// of others in its package.
+fn enumeration_value(tokens: &[Token], kind: &str, own: &str) -> String {
     tokens
         .iter()
         .map(|token| match token {
             Token::Name(name) => {
-                let own = name.rsplit('.').next().unwrap_or(name);
-                format!("Self::{}.0", upper(own))
+                let (owner, constant) = name.rsplit_once('.').unwrap_or((own, name));
+                let owner = owner.rsplit('.').next().unwrap_or(owner);
+                let owner = if owner == own { "Self" } else { owner };
+                format!("{owner}::{}.0", upper(constant))
             }
             token => expression(std::slice::from_ref(token), kind),
         })

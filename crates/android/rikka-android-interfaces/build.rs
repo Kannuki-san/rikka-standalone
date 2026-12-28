@@ -6,7 +6,11 @@ use rikka_android_aidl::Definitions;
 const DEFINITIONS: &str = "aidl";
 
 /// Parcelables that Java writes by itself, and their counterparts here.
-const KNOWN: [(&str, &str); 56] = [
+const KNOWN: [(&str, &str); 57] = [
+    (
+        "android.webkit.WebViewProviderResponse",
+        "::rikka_android_types::WebViewProviderResponse",
+    ),
     (
         "android.content.pm.PackageInfoList",
         "::rikka_android_types::ParceledList",

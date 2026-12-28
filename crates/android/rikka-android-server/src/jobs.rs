@@ -14,7 +14,7 @@ use rikka_android_types::{
 use rikka_sync::{Condvar, Mutex};
 
 use crate::System;
-use crate::running_services::CREATES;
+use crate::running_services::{CREATES, Wanted};
 
 const THREAD: &str = "rikka-android-jobs";
 const JOB_CLASS: &str = "android.app.job.JobInfo";
@@ -403,8 +403,10 @@ impl System {
             };
             job.run = Some(Arc::clone(&run));
         }
-        let mut intent = Intent::default();
-        intent.component = info.service.clone();
+        let wanted = Wanted::new(Intent {
+            component: info.service.clone(),
+            ..Intent::default()
+        });
         let connection = Binder::new(IServiceConnectionServer(Connection {
             run: Arc::clone(&run),
             info,
@@ -414,7 +416,7 @@ impl System {
             process: 0,
             user: key.user,
         };
-        let bound = self.bind_to_service(caller, intent, None, connection, CREATES);
+        let bound = self.bind_to_service(caller, wanted, connection, CREATES);
         if !matches!(bound, Ok(true)) {
             tracing::warn!(?key, ?bound, "no service does the work an app wants done");
             self.jobs.remove(|known| *known == key);

@@ -64,6 +64,12 @@ impl Codec for Uuid {
 }
 
 parcelables! {
+    /// The package web views come from.
+    WebViewProviderResponse {
+        package: Maybe<PackageInfo>,
+        status: Int,
+    }
+
     /// What became of something an app wanted to do.
     NotedOperation {
         flags: Int,

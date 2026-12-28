@@ -27,7 +27,7 @@ pub use configuration::{Configuration, LocaleList, WindowConfiguration};
 pub use display::{DisplayInfo, DisplayMode, DisplayShape, FrameRateCategoryRate, HdrCapabilities};
 pub use geometry::{Point, Rect, Region};
 pub use intent::{
-    ClipData, ClipDescription, ClipItem, ComponentName, Host, Intent, IntentFilter, IntentSender,
+    ClipData, ClipDescription, ClipItem, ComponentName, Host, Intent, IntentFilter, IntentSender, UriPermission,
     PatternMatcher, Uri,
 };
 pub use job::{
@@ -43,7 +43,7 @@ pub use notification::{
 };
 pub use package::{
     ActivityInfo, Answer, ApplicationInfo, Attribution, ComponentInfo, FeatureInfo,
-    InstrumentationInfo, NotedOperation, PackageInfo, PackageItemInfo, ParceledList, PathPermission,
+    InstrumentationInfo, NotedOperation, WebViewProviderResponse, PackageInfo, PackageItemInfo, ParceledList, PathPermission,
     PermissionInfo, ProviderInfo, ProviderInfoList, ResolveInfo, ServiceInfo, SharedLibraryInfo,
     Signature, SigningInfo, VersionedPackage, WindowLayout,
 };

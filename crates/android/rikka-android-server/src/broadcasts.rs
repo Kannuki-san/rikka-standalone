@@ -94,7 +94,7 @@ impl System {
             }
             if let Some(package) = &intent.package {
                 let process = state.processes.get(receiver.process);
-                if process.is_none_or(|process| process.package != *package) {
+                if process.is_none_or(|process| process.package() != package) {
                     continue;
                 }
             }
@@ -134,7 +134,12 @@ impl System {
             let known = state.processes.find(name, user);
             let process = match known.map(|(number, _)| number) {
                 Some(process) => process,
-                None => match self.start_process(&mut state, name, &info.component.application) {
+                None => match self.start_process(
+                    &mut state,
+                    name,
+                    &info.component.application,
+                    user,
+                ) {
                     Ok(process) => process,
                     Err(error) => {
                         tracing::warn!(%error, name, "failed to start process for broadcast");
@@ -142,6 +147,7 @@ impl System {
                     }
                 },
             };
+            self.let_open_all(caller.user, user, intent);
             let mut intent = intent.clone();
             intent.component = Some(full_name(&info.component));
             let waiting = Waiting {

@@ -41,7 +41,8 @@ impl Uri {
         self.0.split_once(':').map(|(_, rest)| rest)
     }
 
-    fn authority(&self) -> Option<&str> {
+    /// The host and what belongs to it, or the name of a provider.
+    pub fn authority(&self) -> Option<&str> {
         let rest = self.scheme_specific_part()?.strip_prefix("//")?;
         rest.split(['/', '?', '#']).next()
     }
@@ -140,6 +141,13 @@ impl Codec for Nested {
 }
 
 parcelables! {
+    /// What an app may do with something another one offers.
+    UriPermission {
+        uri: Maybe<Uri>,
+        modes: Int,
+        kept_at: Long,
+    }
+
     /// Where an intent inside another one came from.
     NestedKey {
         kind: Int,

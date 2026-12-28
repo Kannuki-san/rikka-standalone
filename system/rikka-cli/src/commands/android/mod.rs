@@ -25,7 +25,8 @@ pub(super) fn run(command: AndroidCommand, printer: Printer) -> Result<()> {
             }
         }
         AndroidCommand::Remove { app } => session.uninstall(&app)?,
-        AndroidCommand::Open { app } => session.open(&app)?,
+        AndroidCommand::Open { app, files } if files.is_empty() => session.open(&app)?,
+        AndroidCommand::Open { app, files } => session.open_files(&app, &files)?,
         AndroidCommand::OpenAddress { address } => session.open_address(&address)?,
         AndroidCommand::Permissions { app } => {
             return printer.report(&permissions(session.permissions(&app)?));

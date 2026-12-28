@@ -47,6 +47,11 @@ uninstall = "要卸载 {name} 吗？"
 uninstall-body = "应用保存的所有数据也会被删除。"
 choose = "打开方式"
 
+[android.choice]
+desktop = "用其他程序打开"
+copy = "复制文本"
+save = "保存为文件"
+
 [android.failed]
 title = "无法继续"
 download = "无法下载 Android。请检查网络连接，已下载的部分会保留。"

@@ -47,6 +47,11 @@ uninstall = "{name} をアンインストールしますか？"
 uninstall-body = "アプリが保存したデータもすべて削除されます。"
 choose = "使用するアプリ"
 
+[android.choice]
+desktop = "ほかのアプリで開く"
+copy = "テキストをコピー"
+save = "ファイルに保存"
+
 [android.failed]
 title = "続けられませんでした"
 download = "Android をダウンロードできませんでした。ネットワーク接続を確認してください。途中までの分は残っています。"

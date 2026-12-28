@@ -1,12 +1,14 @@
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
-use rikka_android_binder::{Binder, Caller, Reader, Result, Value as _, Writer};
+use rikka_android_binder::{
+    Binder, Caller, Error, Exception, Reader, Result, Value as _, Writer,
+};
 use rikka_android_interfaces::android::app::IActivityManager;
 use rikka_android_interfaces::android::content::IIntentReceiverProxy;
 use rikka_android_types::{
     Bundle, ComponentName, Configuration, ContentProviderHolder, Intent, IntentFilter,
-    Notification,
+    Notification, Uri,
 };
 
 use crate::System;
@@ -14,7 +16,8 @@ use crate::activity_task_manager::into_exception;
 use crate::broadcasts::Receiver;
 use crate::packages::ANY_USER_GRANT;
 use crate::pending_intents::Pending;
-use crate::running_services::full_name;
+use crate::uri_grants::{READ, WRITE};
+use crate::running_services::{Wanted, full_name};
 use crate::system::State;
 
 const PRESENT: i32 = 1;
@@ -286,6 +289,78 @@ impl IActivityManager for ActivityManager {
         Ok(())
     }
 
+    fn check_uri_permission(
+        &self,
+        _: Caller,
+        address: Option<Uri>,
+        _: i32,
+        user: i32,
+        modes: i32,
+        _: i32,
+        _: Option<Binder>,
+    ) -> Result<i32> {
+        let address = address.unwrap_or_default();
+        Ok(match self.0.may_open(&address, user as u32, modes & (READ | WRITE)) {
+            true => GRANTED,
+            false => DENIED,
+        })
+    }
+
+    fn check_uri_permissions(
+        &self,
+        caller: Caller,
+        addresses: Vec<Uri>,
+        process: i32,
+        user: i32,
+        modes: i32,
+        person: i32,
+        token: Option<Binder>,
+    ) -> Result<Vec<i32>> {
+        let results = addresses.into_iter().map(|address| {
+            let token = token.clone();
+            self.check_uri_permission(caller, Some(address), process, user, modes, person, token)
+        });
+        results.collect()
+    }
+
+    fn grant_uri_permission(
+        &self,
+        caller: Caller,
+        _: Option<Binder>,
+        package: Option<String>,
+        address: Option<Uri>,
+        modes: i32,
+        _: i32,
+    ) -> Result<()> {
+        let package = package.unwrap_or_default();
+        let to = self.0.packages.lock().get(&package).map(|app| app.user());
+        let (Some(to), Some(address)) = (to, address) else {
+            return Ok(());
+        };
+        match self.0.let_open(caller.user, to, &address, modes) {
+            true => Ok(()),
+            false => Err(Error::exception(
+                Exception::Security,
+                format!("app does not have permission to {}", address.0),
+            )),
+        }
+    }
+
+    fn revoke_uri_permission(
+        &self,
+        caller: Caller,
+        _: Option<Binder>,
+        package: Option<String>,
+        address: Option<Uri>,
+        modes: i32,
+        _: i32,
+    ) -> Result<()> {
+        let address = address.unwrap_or_default();
+        self.0
+            .no_longer_let(caller, package.as_deref(), &address, modes);
+        Ok(())
+    }
+
     fn get_content_provider(
         &self,
         caller: Caller,
@@ -423,16 +498,20 @@ impl IActivityManager for ActivityManager {
         mime_type: Option<String>,
         connection: Option<Binder>,
         flags: i64,
-        _: Option<String>,
-        _: Option<String>,
+        instance: Option<String>,
+        package: Option<String>,
         _: i32,
     ) -> Result<i32> {
         let (Some(intent), Some(connection)) = (intent, connection) else {
             return Ok(0);
         };
-        let is_bound = self
-            .0
-            .bind_to_service(caller, intent, mime_type, connection, flags)?;
+        let wanted = Wanted {
+            mime_type,
+            instance,
+            ..Wanted::new(intent)
+        };
+        let wanted = wanted.bound(flags, package);
+        let is_bound = self.0.bind_to_service(caller, wanted, connection, flags)?;
         Ok(is_bound.into())
     }
 
@@ -551,7 +630,7 @@ fn write_process(answer: &mut Writer, state: &State, number: i32) {
         answer.i32(number);
         answer.i32(process.map_or(0, |process| process.user as i32));
         answer.list(process, |answer, process| {
-            answer.string(&process.package);
+            answer.string(process.package());
         });
         answer.i32(0);
         answer.i32(0);

@@ -6,6 +6,7 @@ use rikka_android_types::{ClipData, ClipDescription, ClipItem};
 use rikka_clipboard::{Selection, TEXT_TYPES};
 
 use crate::System;
+use crate::uri_grants::READ;
 
 const PLAIN_TEXT: &str = "text/plain";
 
@@ -15,6 +16,7 @@ pub(crate) struct Copied {
     /// What an app copied, as long as nothing else of the desktop took its
     /// place.
     own: Option<ClipData>,
+    by: u32,
     listeners: Vec<(i32, Binder)>,
 }
 
@@ -82,7 +84,7 @@ impl ClipboardService {
 impl IClipboard for ClipboardService {
     fn set_primary_clip(
         &self,
-        _: Caller,
+        caller: Caller,
         clip: Option<ClipData>,
         _: Option<String>,
         _: Option<String>,
@@ -93,7 +95,11 @@ impl IClipboard for ClipboardService {
             return Ok(());
         };
         let text = text_of(&clip);
-        self.0.copied.lock().own = Some(clip);
+        {
+            let mut copied = self.0.copied.lock();
+            copied.own = Some(clip);
+            copied.by = caller.user;
+        }
         if let Err(error) = self.0.clipboard.set_text(text.unwrap_or_default()) {
             tracing::error!(%error, "failed to copy to the desktop");
         }
@@ -123,7 +129,12 @@ impl IClipboard for ClipboardService {
         _: i32,
         _: i32,
     ) -> Result<Option<ClipData>> {
-        Ok(self.may_read(caller).then(|| self.clip()).flatten())
+        let clip = self.may_read(caller).then(|| self.clip()).flatten();
+        let from = self.0.copied.lock().by;
+        for address in clip.iter().flat_map(|clip| &clip.items).filter_map(|item| item.uri.as_ref()) {
+            self.0.let_open(from, caller.user, address, READ);
+        }
+        Ok(clip)
     }
 
     fn get_primary_clip_description(

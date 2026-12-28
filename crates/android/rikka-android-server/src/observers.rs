@@ -54,6 +54,13 @@ impl Observers {
     }
 }
 
+impl System {
+    /// Tells everybody who watches it that something of ours has changed.
+    pub(crate) fn content_changed(&self, address: &Uri) {
+        self.observers.tell(std::slice::from_ref(address), None, 0);
+    }
+}
+
 pub(crate) struct ContentService(pub(crate) Arc<System>);
 
 impl IContentService for ContentService {

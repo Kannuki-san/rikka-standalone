@@ -72,7 +72,7 @@ pub(crate) fn view(asker: &Asker) -> impl View {
             is_update,
         } => ask_install(app, version, by, *is_update),
         Question::Uninstall { app, icon } => ask_uninstall(app, icon.as_deref()),
-        Question::Choice { apps } => ask_choice(apps),
+        Question::Choice { choices } => ask_choice(choices),
     };
     container(content).padding(Inset::all(Space::WIDE)).fill()
 }
@@ -152,13 +152,38 @@ fn ask_uninstall(app: &str, icon: Option<&Path>) -> Element {
     )
 }
 
-fn ask_choice(apps: &[Choice]) -> Element {
+fn symbol(symbol: MaterialSymbol) -> Element {
+    rikka_widgets::icon(symbol)
+        .extent(Length::px(PICTURE))
+        .color(palette().accent)
+        .any()
+}
+
+fn describe(choice: &Choice) -> (Option<Element>, Label) {
+    match choice {
+        Choice::App { label, icon } => (picture(icon.as_deref(), PICTURE), label.clone().into()),
+        Choice::Desktop => (
+            Some(symbol(MaterialSymbol::OPEN_IN_NEW)),
+            tr!("android.choice.desktop"),
+        ),
+        Choice::Copy => (
+            Some(symbol(MaterialSymbol::CONTENT_COPY)),
+            tr!("android.choice.copy"),
+        ),
+        Choice::Save => (
+            Some(symbol(MaterialSymbol::SAVE)),
+            tr!("android.choice.save"),
+        ),
+    }
+}
+
+fn ask_choice(offered: &[Choice]) -> Element {
     let body = column! {
-        for (index, app) in apps.iter().enumerate() {
+        for (index, (picture, label)) in offered.iter().map(describe).enumerate() {
             button(
                 row! {
-                    picture(app.icon.as_deref(), PICTURE);
-                    text(app.label.clone()).label().grow(1.0);
+                    picture;
+                    text(label).label().grow(1.0);
                 }
                 .gap(Space::NORMAL)
                 .align_items(Align::Center)

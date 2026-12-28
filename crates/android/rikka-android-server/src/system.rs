@@ -1,12 +1,15 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::os::fd::OwnedFd;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::sync::atomic::{AtomicI32, Ordering};
 
 use rikka_android_audio::DesktopSound;
 use rikka_android_binder::{Binder, Connection};
 use rikka_android_desktop::Desktop;
+use rikka_android_files::Folders;
+use rikka_android_interfaces::android::app::IUriGrantsManagerServer;
+use rikka_android_keystore::Keystore;
 use rikka_android_interfaces::android::app::job::IJobSchedulerServer;
 use rikka_android_interfaces::android::app::{
     IActivityManagerServer, IActivityTaskManagerServer, IAlarmManagerServer,
@@ -53,6 +56,9 @@ use crate::processes::Processes;
 use crate::quiet_services::quiet_services;
 use crate::service_manager::{ServiceManager, Services};
 use crate::settings::Settings;
+use crate::documents::Documents;
+use crate::sensors::Sensors;
+use crate::uri_grants::{UriGrants, UriGrantsManager};
 use crate::shared_memory::application_shared_memory;
 use crate::small_services::small_services;
 use crate::storage::StorageManager;
@@ -63,6 +69,13 @@ use crate::compat::Changes;
 use crate::icons::AppsListener;
 use crate::lifetimes::Lifetimes;
 use crate::{Desk, Device, Keeper, Result};
+
+const KEYSTORE: &str = "android.system.keystore2.IKeystoreService/default";
+/// Where the keys of apps lie in their data.
+const KEYS: &str = "misc/keystore";
+const SETTINGS: &str = "system/settings.json";
+const GRANTS: &str = "system/uri_grants.json";
+const DOCUMENTS: &str = "system/documents.json";
 
 /// What the device can do, and in which version.
 pub(crate) const FEATURES: [(&str, i32); 28] = [
@@ -114,13 +127,16 @@ pub struct System {
     pub(crate) desk: Arc<dyn Desk>,
     pub(crate) changes: Changes,
     pub(crate) lifetimes: Arc<Lifetimes>,
-    /// The process that draws icons at the moment.
     pub(crate) observers: Observers,
     pub(crate) installations: Arc<Installations>,
+    /// The process that draws icons at the moment.
     pub(crate) drawing: Mutex<Option<i32>>,
     pub(crate) apps_listener: AppsListener,
     pub(crate) services: Services,
     pub(crate) settings: Settings,
+    pub(crate) uri_grants: Mutex<UriGrants>,
+    pub(crate) documents: Documents,
+    pub(crate) shared_folders: OnceLock<Folders>,
     pub(crate) packages: Mutex<Packages>,
     pub(crate) state: Mutex<State>,
     pub(crate) pending_intents: crate::pending_intents::PendingIntents,
@@ -133,6 +149,7 @@ pub struct System {
     pub(crate) jobs: Arc<Jobs>,
     pub(crate) focus: Focus,
     pub(crate) volumes: Volumes,
+    pub(crate) keys: Keystore,
     pub(crate) copied: Mutex<Copied>,
     pub(crate) keyboard: Mutex<Keyboard>,
     pub(crate) writing: Mutex<Writing>,
@@ -176,6 +193,7 @@ impl System {
         keeper: impl Keeper,
         desk: impl Desk,
     ) -> Result<Arc<Self>> {
+        let (keys, keystore) = rikka_android_keystore::keystore(&place.data.join(KEYS));
         let packages = Packages::load(&place.android, &place.data, &device)?;
         let keeper: Arc<dyn Keeper> = Arc::new(keeper);
         let services = Services::new(Arc::clone(&keeper));
@@ -191,7 +209,10 @@ impl System {
             drawing: Mutex::default(),
             apps_listener: AppsListener::default(),
             services: services.clone(),
-            settings: Settings::new(),
+            settings: Settings::load(place.data.join(SETTINGS))?,
+            uri_grants: Mutex::new(UriGrants::load(place.data.join(GRANTS))?),
+            documents: Documents::load(place.data.join(DOCUMENTS))?,
+            shared_folders: OnceLock::new(),
             packages: Mutex::new(packages),
             state: Mutex::default(),
             pending_intents: Default::default(),
@@ -201,6 +222,7 @@ impl System {
             copied: Mutex::default(),
             focus: Focus::default(),
             volumes: Volumes::default(),
+            keys,
             alarms: Arc::default(),
             jobs: Arc::default(),
             notifications: Mutex::default(),
@@ -303,6 +325,10 @@ impl System {
             ),
         ];
         let named = named.into_iter().chain(small_services(&system));
+        services.add(KEYSTORE, keystore);
+        services.add("sensorservice", Binder::new(Sensors));
+        let grants = UriGrantsManager(Arc::clone(&system));
+        services.add("ugrants", Binder::new(IUriGrantsManagerServer(grants)));
         for (name, service) in quiet_services().chain(named) {
             services.add(name, service);
         }

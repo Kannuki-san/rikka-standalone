@@ -15,6 +15,7 @@ use crate::{Error, Result, System};
 pub(crate) const MAIN: &str = "android.intent.action.MAIN";
 const LAUNCHER: &str = "android.intent.category.LAUNCHER";
 const VIEW: &str = "android.intent.action.VIEW";
+const DEFAULT: &str = "android.intent.category.DEFAULT";
 const BROWSABLE: &str = "android.intent.category.BROWSABLE";
 const PACKAGE_ADDED: &str = "android.intent.action.PACKAGE_ADDED";
 const PACKAGE_REMOVED: &str = "android.intent.action.PACKAGE_REMOVED";
@@ -23,6 +24,35 @@ const UNPACKED: &str = "app/.unpacked-";
 const NEW_TASK: i32 = 0x1000_0000;
 /// Addresses the desktop has programs of its own for.
 const COMMON_SCHEMES: [&str; 7] = ["http", "https", "mailto", "file", "content", "tel", "sms"];
+
+/// What stands for all types of a group, as the desktop knows no such groups.
+const USUAL_TYPES: [&str; 25] = [
+    "audio/aac",
+    "audio/flac",
+    "audio/mp4",
+    "audio/mpeg",
+    "audio/ogg",
+    "audio/opus",
+    "audio/x-wav",
+    "image/avif",
+    "image/bmp",
+    "image/gif",
+    "image/heif",
+    "image/jpeg",
+    "image/png",
+    "image/svg+xml",
+    "image/tiff",
+    "image/webp",
+    "text/html",
+    "text/markdown",
+    "text/plain",
+    "video/mp4",
+    "video/mpeg",
+    "video/quicktime",
+    "video/webm",
+    "video/x-matroska",
+    "video/x-msvideo",
+];
 
 /// The files of an app while it is installed.
 struct Unpacked {
@@ -56,6 +86,38 @@ impl Installed {
                 })
             })?;
         Some(&found.info)
+    }
+
+    /// The types of the files the app opens.
+    fn file_types(&self) -> Vec<String> {
+        let filters = self.manifest.activities.iter();
+        let filters = filters
+            .filter(|activity| activity.info.component.is_exported)
+            .flat_map(|activity| &activity.filters)
+            .filter(|filter| {
+                has(Some(&filter.actions), VIEW) && has(filter.categories.as_deref(), DEFAULT)
+            });
+        let named = filters.flat_map(|filter| filter.types.iter().flatten().flatten());
+        let mut types: Vec<_> = named
+            .flat_map(|name| match name.split_once('/') {
+                Some((group, "*")) => Vec::from_iter(
+                    USUAL_TYPES
+                        .into_iter()
+                        .filter(|usual| usual.split('/').next() == Some(group)),
+                ),
+                Some(_) => vec![name.as_str()],
+                None => Vec::from_iter(
+                    USUAL_TYPES
+                        .into_iter()
+                        .filter(|usual| usual.split('/').next() == Some(name)),
+                ),
+            })
+            .filter(|name| !name.contains('*') && !name.starts_with("vnd.android"))
+            .map(str::to_owned)
+            .collect();
+        types.sort_unstable();
+        types.dedup();
+        types
     }
 
     /// The schemes of the addresses that only the app understands.
@@ -101,13 +163,14 @@ impl System {
             .lock()
             .processes
             .all()
-            .any(|(_, process)| process.package == name);
+            .any(|(_, process)| process.package() == name);
         App {
             package: name.to_owned(),
             label: label.unwrap_or_else(|| name.to_owned()),
             version: app.manifest.version_name.clone(),
             icon: self.icon_file(name),
             is_running,
+            types: app.file_types(),
             is_translated: app.application.primary_abi.as_deref() == Some(TRANSLATED_PROCESSOR),
         }
     }
@@ -251,6 +314,8 @@ impl System {
         let user = self.installed(package)?.user();
         self.stop(Some(package));
         self.packages.lock().remove(package, &*self.keeper)?;
+        self.keys.forget(user)?;
+        self.uri_grants.lock().forget_user(user);
         self.forget_icon(package);
         self.sound_permissions_changed();
         self.apps_changed();
@@ -283,7 +348,7 @@ impl System {
         self.begin(intent)
     }
 
-    fn begin(self: &Arc<Self>, intent: Intent) -> Result<()> {
+    pub(crate) fn begin(self: &Arc<Self>, intent: Intent) -> Result<()> {
         self.start_activity(Beginning {
             intent,
             caller: None,
@@ -361,7 +426,7 @@ impl System {
             state
                 .processes
                 .all()
-                .filter(|(_, process)| of_app(&process.package))
+                .filter(|(_, process)| of_app(process.package()))
                 .map(|(number, _)| number)
                 .collect()
         };

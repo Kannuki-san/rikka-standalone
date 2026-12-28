@@ -47,6 +47,11 @@ uninstall = "Uninstall {name}?"
 uninstall-body = "Everything the app has stored is deleted."
 choose = "Open with"
 
+[android.choice]
+desktop = "Open in another program"
+copy = "Copy text"
+save = "Save as a file"
+
 [android.failed]
 title = "That did not work"
 download = "Android could not be downloaded. Check your network connection. What was downloaded so far is kept."

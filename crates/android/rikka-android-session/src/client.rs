@@ -2,7 +2,7 @@ use std::io::{self, BufRead as _, BufReader, Write as _};
 use std::os::fd::AsRawFd as _;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::os::unix::process::CommandExt as _;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use rikka_android_home::{Home, Release};
@@ -66,6 +66,15 @@ impl Session {
     pub fn open(&self, package: &str) -> Result<()> {
         let package = package.to_owned();
         self.ask(&Request::Open { package })
+    }
+
+    /// Opens files of the person in an app.
+    pub fn open_files(&self, package: &str, files: &[PathBuf]) -> Result<()> {
+        let files = files.iter().map(std::path::absolute);
+        self.ask(&Request::OpenFiles {
+            package: package.to_owned(),
+            files: files.collect::<io::Result<_>>()?,
+        })
     }
 
     /// Opens an address in the app that has it for its own.

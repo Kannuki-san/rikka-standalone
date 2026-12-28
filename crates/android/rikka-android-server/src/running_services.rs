@@ -14,6 +14,37 @@ use crate::{Error, System};
 const BOUND: i32 = 5;
 
 pub(crate) const CREATES: i64 = 1;
+/// The app wants the service of another one to be its own, by both numbers
+/// Android has for it.
+const TAKES_FROM_OTHERS: i64 = 1 << 31 | 1 << 62;
+const IS_ISOLATED: i32 = 1 << 1;
+const IS_EXTERNAL: i32 = 1 << 2;
+
+/// The service an app wants to use.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Wanted {
+    pub(crate) intent: Intent,
+    pub(crate) mime_type: Option<String>,
+    /// Tells services apart that run more than once.
+    pub(crate) instance: Option<String>,
+    /// The package a service of another app is to belong to.
+    pub(crate) taker: Option<String>,
+}
+
+impl Wanted {
+    pub(crate) fn new(intent: Intent) -> Self {
+        Self {
+            intent,
+            ..Self::default()
+        }
+    }
+
+    /// A service an app binds with these flags.
+    pub(crate) fn bound(mut self, flags: i64, by: Option<String>) -> Self {
+        self.taker = by.filter(|_| flags & TAKES_FROM_OTHERS != 0);
+        self
+    }
+}
 
 /// A service that runs in a process.
 #[derive(Clone, Debug)]
@@ -21,6 +52,7 @@ pub(crate) struct Running {
     pub(crate) token: Binder,
     pub(crate) name: ComponentName,
     pub(crate) info: ServiceInfo,
+    instance: Option<String>,
     pub(crate) process: i32,
     pub(crate) is_made: bool,
     pub(crate) is_started: bool,
@@ -49,6 +81,16 @@ pub(crate) struct Binding {
     pub(crate) process: i32,
 }
 
+impl Running {
+    fn is(&self, name: &ComponentName, wanted: &Wanted) -> bool {
+        self.name == *name && self.instance == wanted.instance
+    }
+}
+
+fn refused(why: &str) -> rikka_android_binder::Error {
+    rikka_android_binder::Error::exception(Exception::Security, why)
+}
+
 pub(crate) fn same_intent(one: &Intent, other: &Intent) -> bool {
     one.action == other.action
         && one.data == other.data
@@ -67,15 +109,41 @@ pub(crate) fn full_name(info: &ComponentInfo) -> ComponentName {
 }
 
 impl System {
+    /// Finds the service that is wanted. One of another app that is taken from it
+    /// has the package and the user of who takes it, but its own code.
+    fn wanted_service(&self, caller: Caller, wanted: &Wanted) -> Result<Option<ServiceInfo>> {
+        let found = self.resolve_service(&wanted.intent, wanted.mime_type.as_deref());
+        let (Some(mut info), Some(taker)) = (found.clone(), &wanted.taker) else {
+            return Ok(found);
+        };
+        const NEEDED: i32 = IS_ISOLATED | IS_EXTERNAL;
+        if info.flags & NEEDED != NEEDED || !info.component.is_exported {
+            return Err(refused("service cannot be taken from its app"));
+        }
+        let is_own = self
+            .packages
+            .lock()
+            .get(taker)
+            .is_some_and(|app| app.user() == caller.user);
+        if !is_own {
+            return Err(refused("package belongs to another app"));
+        }
+        let component = &mut info.component;
+        component.application.uid = caller.user as i32;
+        component.application.item.package_name = Some(taker.clone());
+        component.item.package_name = Some(taker.clone());
+        Ok(Some(info))
+    }
+
     /// Finds the service an intent means, and lets it run.
     fn run_service(
         self: &Arc<Self>,
         state: &mut State,
         caller: Caller,
-        intent: &Intent,
-        mime_type: Option<&str>,
+        wanted: &Wanted,
     ) -> Result<Option<Binder>, Error> {
-        let Some(info) = self.resolve_service(intent, mime_type) else {
+        let Some(info) = self.wanted_service(caller, wanted)? else {
+            let intent = &wanted.intent;
             tracing::info!(?intent.action, ?intent.component, "no service answers intent");
             return Ok(None);
         };
@@ -89,26 +157,35 @@ impl System {
                     .as_deref()
                     .is_none_or(|permission| self.is_permitted(permission, caller.user));
         if !is_allowed {
-            return Err(rikka_android_binder::Error::exception(
-                Exception::Security,
-                "service is not open to other apps",
-            )
-            .into());
+            return Err(refused("service is not open to other apps").into());
         }
+        self.let_open_all(caller.user, user, &wanted.intent);
         let name = full_name(&info.component);
-        if let Some(running) = state.running.iter().find(|running| running.name == name) {
+        if let Some(running) = state
+            .running
+            .iter()
+            .find(|running| running.is(&name, wanted))
+        {
             return Ok(Some(running.token.clone()));
         }
         let process_name = info.component.process_name.clone().unwrap_or_default();
-        let process = match state.processes.find(&process_name, user) {
-            Some((number, _)) => number,
-            None => self.start_process(state, &process_name, &application)?,
+        let process = if info.flags & IS_ISOLATED != 0 {
+            let instance = wanted.instance.as_deref().unwrap_or(&name.class);
+            let process_name = format!("{process_name}:{instance}");
+            let user = self.isolated_user(state);
+            self.start_process(state, &process_name, &application, user)?
+        } else {
+            match state.processes.find(&process_name, user) {
+                Some((number, _)) => number,
+                None => self.start_process(state, &process_name, &application, user)?,
+            }
         };
         let token = Binder::new(Token("android.app.IServiceToken"));
         state.running.push(Running {
             token: token.clone(),
             name,
             info,
+            instance: wanted.instance.clone(),
             process,
             is_made: false,
             is_started: false,
@@ -134,7 +211,11 @@ impl System {
         mime_type: Option<&str>,
     ) -> Result<Option<ComponentName>, Error> {
         let mut state = self.state.lock();
-        let Some(token) = self.run_service(&mut state, caller, &intent, mime_type)? else {
+        let wanted = Wanted {
+            mime_type: mime_type.map(str::to_owned),
+            ..Wanted::new(intent)
+        };
+        let Some(token) = self.run_service(&mut state, caller, &wanted)? else {
             return Ok(None);
         };
         let Some(running) = state
@@ -145,7 +226,7 @@ impl System {
             return Ok(None);
         };
         running.is_started = true;
-        running.starts.push(intent);
+        running.starts.push(wanted.intent);
         let name = running.name.clone();
         if running.is_made {
             deliver_starts(&mut state, &token);
@@ -188,23 +269,25 @@ impl System {
     pub(crate) fn bind_to_service(
         self: &Arc<Self>,
         caller: Caller,
-        intent: Intent,
-        mime_type: Option<String>,
+        wanted: Wanted,
         connection: Binder,
         flags: i64,
     ) -> Result<bool> {
         let mut state = self.state.lock();
         let is_running = self
-            .resolve_service(&intent, mime_type.as_deref())
+            .wanted_service(caller, &wanted)?
             .is_some_and(|info| {
                 let name = full_name(&info.component);
-                state.running.iter().any(|running| running.name == name)
+                state
+                    .running
+                    .iter()
+                    .any(|running| running.is(&name, &wanted))
             });
         if !is_running && flags & CREATES == 0 {
             return Ok(false);
         }
         let found = self
-            .run_service(&mut state, caller, &intent, mime_type.as_deref())
+            .run_service(&mut state, caller, &wanted)
             .map_err(into_exception)?;
         let Some(service) = found else {
             return Ok(false);
@@ -220,12 +303,12 @@ impl System {
         let known = running
             .binds
             .iter()
-            .find(|bind| same_intent(&bind.intent, &intent))
+            .find(|bind| same_intent(&bind.intent, &wanted.intent))
             .cloned();
         let is_new = known.is_none();
         let bind = known.unwrap_or_else(|| Bind {
             token: Binder::new(Token("android.app.IBindToken")),
-            intent,
+            intent: wanted.intent,
             answer: None,
         });
         let name = running.name.clone();

@@ -25,10 +25,12 @@ pub enum AndroidCommand {
         app: String,
     },
 
-    #[command(about = "Open an app")]
+    #[command(about = "Open an app, or files in it")]
     Open {
         #[arg(help = "App, as `apps` lists it")]
         app: String,
+        #[arg(value_name = "FILE", help = "Files the app opens")]
+        files: Vec<PathBuf>,
     },
 
     #[command(about = "Open an address in the app that is for it")]

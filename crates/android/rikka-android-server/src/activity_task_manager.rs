@@ -11,6 +11,8 @@ use rikka_android_types::{
 };
 
 use crate::activities::{Activity, ResultTo, Stage, Task, Token};
+use crate::packages::ANY_USER_GRANT;
+use crate::pickers::{chooser_target, desktop_choices, finding};
 use crate::questions::{REQUEST_PERMISSIONS, special_permission};
 use crate::system::State;
 use crate::{Error, System};
@@ -61,22 +63,49 @@ impl System {
             self.ask_for_special(permission, caller, result_to);
             return Ok(STARTED);
         }
+        if let (Some(finding), Some(caller)) = (finding(&intent), caller) {
+            self.find_for(finding, caller, result_to);
+            return Ok(STARTED);
+        }
+        if let Some(target) = chooser_target(&intent) {
+            let beginning = Beginning {
+                intent: target,
+                mime_type: None,
+                caller,
+                result_to,
+            };
+            self.choose_for(beginning, Vec::new());
+            return Ok(STARTED);
+        }
         let mime_type = mime_type.or_else(|| intent.mime_type.clone());
-        let found = self.resolve_activity(&intent, mime_type.as_deref());
-        if let Some(address) = self.address_for_desk(&intent, found.as_ref()) {
+        let mut found = self.activities_for(&intent, mime_type.as_deref());
+        if let Some(address) = self.address_for_desk(&intent, found.first()) {
             self.desk.open(address).map_err(Error::Store)?;
             return Ok(STARTED);
         }
-        let Some(info) = found else {
+        if intent.component.is_none() && needs_choice(&intent, &found) {
+            let beginning = Beginning {
+                intent,
+                mime_type,
+                caller,
+                result_to,
+            };
+            self.choose_for(beginning, found);
+            return Ok(STARTED);
+        }
+        if found.is_empty() {
             tracing::info!(?intent, "nothing answers intent");
             return Ok(NOT_FOUND);
-        };
+        }
+        let info = found.swap_remove(0);
         tracing::debug!(name = ?info.component.item.name, ?intent, "starts activity");
         let user = info.component.application.uid as u32;
         let is_foreign = caller.is_some_and(|caller| caller.user != user);
         if is_foreign && !info.component.is_exported {
             return Ok(PERMISSION_DENIED);
         }
+        let from = caller.map_or(ANY_USER_GRANT, |caller| caller.user);
+        self.let_open_all(from, user, &intent);
         let caller = caller.and_then(|caller| {
             let packages = self.packages.lock();
             let mut of_user = packages.of_user(caller.user);
@@ -276,7 +305,7 @@ impl System {
         let user = application.uid as u32;
         let process = match state.processes.find(&name, user) {
             Some((number, _)) => number,
-            None => self.start_process(state, &name, &application)?,
+            None => self.start_process(state, &name, &application, user)?,
         };
         let thread = state
             .processes
@@ -373,6 +402,12 @@ impl System {
         activity.is_finishing = true;
         let activity = activity.clone();
         if let Some(to) = &activity.result_to {
+            let receiver = state.tasks.activity(&to.activity);
+            let receiver = receiver.map(|activity| activity.info.component.application.uid as u32);
+            if let (Some(receiver), Some(data)) = (receiver, &data) {
+                let own = activity.info.component.application.uid as u32;
+                self.let_open_all(own, receiver, data);
+            }
             let result = ResultInfo {
                 who: to.who.clone(),
                 request: to.request,
@@ -426,6 +461,20 @@ impl System {
         }
         items.push(resume(&below));
         schedule(state, &below, items);
+    }
+}
+
+/// Whether the person has to say which app is meant: none has a greater right
+/// to answer than the others.
+fn needs_choice(intent: &Intent, found: &[ActivityInfo]) -> bool {
+    match found {
+        [] => !desktop_choices(intent).is_empty(),
+        [_] => false,
+        _ => {
+            let package = |info: &ActivityInfo| info.component.item.package_name.clone();
+            let first = package(&found[0]);
+            intent.package.is_none() && found.iter().any(|info| package(info) != first)
+        }
     }
 }
 

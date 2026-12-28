@@ -2,11 +2,14 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use rikka_android_binder::{Binder, Caller, Exception};
+use rikka_android_content::serve;
 use rikka_android_types::{ContentProviderHolder, ProviderInfo};
 use rikka_sync::Condvar;
 
 use crate::activities::Token;
-use crate::{Error, System, settings};
+use crate::documents::{self, DocumentsProvider};
+use crate::settings::{self, SettingsProvider};
+use crate::{Error, System};
 
 const PROVIDER_WAIT: Duration = Duration::from_secs(20);
 
@@ -30,15 +33,8 @@ impl System {
         caller: Caller,
         authority: &str,
     ) -> Result<Option<ContentProviderHolder>, Error> {
-        if authority == settings::AUTHORITY {
-            let info = ProviderInfo {
-                authority: Some(authority.to_owned()),
-                ..self.provider_of_android()
-            };
-            return Ok(Some(holder(
-                info,
-                Binder::new(settings::SettingsProvider(Arc::clone(self))),
-            )));
+        if let Some((info, provider)) = self.own_provider(authority) {
+            return Ok(Some(holder(info, provider)));
         }
         let Some((_, info)) = self.packages.lock().provider(authority) else {
             tracing::debug!(authority, "nobody provides authority");
@@ -56,7 +52,7 @@ impl System {
         let mut state = self.state.lock();
         let process = match state.processes.find(&name, user) {
             Some((number, _)) => number,
-            None => self.start_process(&mut state, &name, &info.component.application)?,
+            None => self.start_process(&mut state, &name, &info.component.application, user)?,
         };
         if process == caller.process {
             return Ok(Some(ContentProviderHolder {
@@ -93,15 +89,34 @@ impl System {
         }
     }
 
-    fn provider_of_android(&self) -> ProviderInfo {
+    /// A provider that is ours and not that of an app.
+    pub(crate) fn own_provider(self: &Arc<Self>, authority: &str) -> Option<(ProviderInfo, Binder)> {
+        let system = Arc::clone(self);
+        let (provider, class) = match authority {
+            settings::AUTHORITY => (
+                serve(SettingsProvider(system)),
+                "com.android.providers.settings.SettingsProvider",
+            ),
+            documents::AUTHORITY => (serve(DocumentsProvider(system)), "sh.rikka.Documents"),
+            _ => return None,
+        };
+        let info = ProviderInfo {
+            authority: Some(authority.to_owned()),
+            ..self.provider_of_android(class)
+        };
+        Some((info, provider))
+    }
+
+    fn provider_of_android(&self, class: &str) -> ProviderInfo {
         let packages = self.packages.lock();
         let mut info = ProviderInfo::default();
         if let Some(android) = packages.get(crate::packages::ANDROID) {
             info.component.application = android.application.clone();
         }
-        info.component.item.package_name = Some("com.android.providers.settings".to_owned());
-        info.component.item.name =
-            Some("com.android.providers.settings.SettingsProvider".to_owned());
+        let package = class.rsplit_once('.').map(|(package, _)| package.to_owned());
+        info.component.item.package_name = package;
+        info.component.item.name = Some(class.to_owned());
+        info.grants_uri_permissions = true;
         info.component.is_enabled = true;
         info.component.is_exported = true;
         info

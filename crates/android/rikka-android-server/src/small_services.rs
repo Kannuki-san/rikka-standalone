@@ -6,7 +6,7 @@ use std::sync::Arc;
 use rikka_android_binder::{Binder, Caller, ParcelFile, Reader, Result, Writer};
 use rikka_android_interfaces::android::app::{
     ILocaleManager, ILocaleManagerServer, IUiModeManager,
-    IUiModeManagerServer, IUriGrantsManager, IUriGrantsManagerServer,
+    IUiModeManagerServer,
 };
 use rikka_android_interfaces::android::media::metrics::{
     IMediaMetricsManager, IMediaMetricsManagerServer,
@@ -23,16 +23,21 @@ use rikka_android_interfaces::android::view::{IGraphicsStats, IGraphicsStatsServ
 use rikka_android_interfaces::android::view::accessibility::{
     IAccessibilityManager, IAccessibilityManagerServer,
 };
+use rikka_android_interfaces::android::webkit::{
+    IWebViewUpdateService, IWebViewUpdateServiceServer,
+};
 use rikka_android_interfaces::com::android::internal::compat::{
     IPlatformCompat, IPlatformCompatServer,
 };
 use rustix::fs::MemfdFlags;
-use rikka_android_types::{LocaleList, PermissionInfo};
+use rikka_android_types::{LocaleList, PackageInfo, PermissionInfo, WebViewProviderResponse};
 
 use crate::{Device, System};
 use crate::packages::is_asked_for;
 use crate::quiet_services::quiet;
 
+/// The app that shows the web pages other apps have in them.
+const WEB_VIEW: &str = "com.android.webview";
 const GRANTED: i32 = 0;
 const DENIED: i32 = -1;
 
@@ -71,11 +76,14 @@ pub(crate) fn small_services(system: &Arc<System>) -> [(&'static str, Binder); 1
             Binder::new(IThermalServiceServer(shared())),
         ),
         ("uimode", Binder::new(IUiModeManagerServer(shared()))),
-        ("ugrants", Binder::new(IUriGrantsManagerServer(shared()))),
         ("user", Binder::new(IUserManagerServer(shared()))),
         (
             "vibrator_manager",
             Binder::new(IVibratorManagerServiceServer(shared())),
+        ),
+        (
+            "webviewupdate",
+            Binder::new(IWebViewUpdateServiceServer(shared())),
         ),
     ]
 }
@@ -84,7 +92,34 @@ struct Shared(Arc<System>);
 
 impl IAccessibilityManager for Shared {}
 
-impl IUriGrantsManager for Shared {}
+
+impl Shared {
+    fn web_view(&self) -> Option<PackageInfo> {
+        const SIGNATURES: i64 = 1 << 6;
+        const SHARED_LIBRARIES: i64 = 1 << 10;
+        let packages = self.0.packages.lock();
+        let app = packages.get(WEB_VIEW)?;
+        Some(app.package_info(SIGNATURES | SHARED_LIBRARIES))
+    }
+}
+
+impl IWebViewUpdateService for Shared {
+    fn wait_for_and_get_provider(&self, _: Caller) -> Result<Option<WebViewProviderResponse>> {
+        const FOUND: i32 = 0;
+        const NOT_FOUND: i32 = 4;
+        let package = self.web_view();
+        let status = if package.is_some() { FOUND } else { NOT_FOUND };
+        Ok(Some(WebViewProviderResponse { package, status }))
+    }
+
+    fn get_current_web_view_package_name(&self, _: Caller) -> Result<Option<String>> {
+        Ok(self.web_view().and_then(|package| package.package_name))
+    }
+
+    fn get_current_web_view_package(&self, _: Caller) -> Result<Option<PackageInfo>> {
+        Ok(self.web_view())
+    }
+}
 
 impl IVibratorManagerService for Shared {}
 

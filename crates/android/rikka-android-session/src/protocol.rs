@@ -12,6 +12,8 @@ pub struct App {
     pub version: Option<String>,
     pub icon: Option<PathBuf>,
     pub is_running: bool,
+    /// The types of the files it opens, by their MIME names.
+    pub types: Vec<String>,
     /// Whether it is written for ARM processors and translated.
     pub is_translated: bool,
 }
@@ -53,6 +55,10 @@ pub enum Request {
     Open {
         package: String,
     },
+    OpenFiles {
+        package: String,
+        files: Vec<PathBuf>,
+    },
     OpenAddress {
         address: String,
     },
@@ -88,15 +94,23 @@ pub enum Question {
     },
     /// Whether an app may be removed with all it has stored.
     Uninstall { app: String, icon: Option<PathBuf> },
-    /// Which app is meant.
-    Choice { apps: Vec<Choice> },
+    /// Who is to do something.
+    Choice { choices: Vec<Choice> },
 }
 
-/// An app the person can pick.
+/// Somebody or something the person can pick.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Choice {
-    pub label: String,
-    pub icon: Option<PathBuf>,
+pub enum Choice {
+    App {
+        label: String,
+        icon: Option<PathBuf>,
+    },
+    /// The program the desktop has for such files.
+    Desktop,
+    /// The clipboard of the desktop.
+    Copy,
+    /// A file of the person.
+    Save,
 }
 
 /// What came of a request, or why nothing did.

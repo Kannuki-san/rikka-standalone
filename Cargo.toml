@@ -237,12 +237,14 @@ rikka-android-aidl = { path = "crates/android/rikka-android-aidl" }
 rikka-android-audio = { path = "crates/android/rikka-android-audio" }
 rikka-android-binder = { path = "crates/android/rikka-android-binder" }
 rikka-android-cpu = { path = "crates/android/rikka-android-cpu" }
+rikka-android-content = { path = "crates/android/rikka-android-content" }
 rikka-android-desktop = { path = "crates/android/rikka-android-desktop" }
 rikka-android-elf = { path = "crates/android/rikka-android-elf" }
 rikka-android-files = { path = "crates/android/rikka-android-files" }
 rikka-android-fmq = { path = "crates/android/rikka-android-fmq" }
 rikka-android-gralloc = { path = "crates/android/rikka-android-gralloc" }
 rikka-android-keyboard = { path = "crates/android/rikka-android-keyboard" }
+rikka-android-keystore = { path = "crates/android/rikka-android-keystore" }
 rikka-android-graphics = { path = "crates/android/rikka-android-graphics" }
 rikka-android-home = { path = "crates/android/rikka-android-home" }
 rikka-android-interfaces = { path = "crates/android/rikka-android-interfaces" }
@@ -788,7 +790,9 @@ mime_guess = "2"
 moxcms = "0.9"
 nvml-wrapper = "0.13"
 opusic-sys = { version = "0.7.5", default-features = false }
-p256 = { version = "0.14", default-features = false, features = ["ecdh", "ecdsa", "std"] }
+p256 = { version = "0.14", default-features = false, features = ["ecdh", "ecdsa", "pkcs8", "std"] }
+p384 = { version = "0.14", default-features = false, features = ["ecdh", "ecdsa", "pkcs8", "std"] }
+p521 = { version = "0.14", default-features = false, features = ["ecdh", "ecdsa", "pkcs8", "std"] }
 percent-encoding = "2"
 pipewire = { version = "0.10", features = ["v1_0_0"] }
 png = "0.18"
@@ -890,6 +894,9 @@ codegen-backend = "llvm"
 codegen-backend = "llvm"
 
 [profile.dev.package.music-qobuz-keys]
+codegen-backend = "llvm"
+
+[profile.dev.package.rikka-android-keystore]
 codegen-backend = "llvm"
 
 [profile.dev.package.rikka-archive]

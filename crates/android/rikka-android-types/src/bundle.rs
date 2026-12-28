@@ -125,6 +125,22 @@ impl Bundle {
         }
     }
 
+    /// The texts of a name.
+    pub fn texts(&self, name: &str) -> Option<Vec<String>> {
+        match self.get(name)? {
+            Variant::Texts(texts) => Some(texts),
+            _ => None,
+        }
+    }
+
+    /// The object of a name, if it can be read as one of this kind.
+    pub fn parcelable<T: Parcelable>(&self, name: &str) -> Option<T> {
+        match self.get(name)? {
+            Variant::Parcelable { contents, .. } => T::read(&mut Reader::from(contents)).ok(),
+            _ => None,
+        }
+    }
+
     pub(crate) fn write_optional(bundle: Option<&Self>, parcel: &mut Writer) {
         match bundle {
             Some(bundle) => bundle.write(parcel),

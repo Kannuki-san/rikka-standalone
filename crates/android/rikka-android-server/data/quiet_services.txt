@@ -1,4 +1,5 @@
 account android.accounts.IAccountManager
+app_function android.app.appfunctions.IAppFunctionManager
 appwidget com.android.internal.appwidget.IAppWidgetService
 batteryproperties android.os.IBatteryPropertiesRegistrar
 batterystats com.android.internal.app.IBatteryStats

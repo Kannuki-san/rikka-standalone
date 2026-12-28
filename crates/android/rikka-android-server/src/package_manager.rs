@@ -9,6 +9,7 @@ use rikka_android_types::{
     IntentFilter, PackageInfo, ParceledList, ProviderInfo, ResolveInfo, ServiceInfo,
 };
 
+use crate::documents;
 use crate::System;
 use crate::activity_task_manager::into_exception;
 use crate::installer::{INSTALLS, Installer};
@@ -139,6 +140,22 @@ impl System {
         )
     }
 
+    /// The activities of all apps that answer an intent.
+    pub(crate) fn activities_for(
+        &self,
+        intent: &Intent,
+        mime_type: Option<&str>,
+    ) -> Vec<ActivityInfo> {
+        let needs_default = intent.component.is_none();
+        let found = self.activities(intent, mime_type, needs_default).into_iter();
+        found
+            .filter_map(|found| match found.answer {
+                Answer::Activity(info) => Some(info),
+                _ => None,
+            })
+            .collect()
+    }
+
     fn receivers(&self, intent: &Intent, mime_type: Option<&str>) -> Vec<Found> {
         self.find(
             intent,
@@ -159,19 +176,6 @@ impl System {
             |info: &ServiceInfo| &info.component,
             |app, info| Answer::Service(app.service(info)),
         )
-    }
-
-    pub(crate) fn resolve_activity(
-        &self,
-        intent: &Intent,
-        mime_type: Option<&str>,
-    ) -> Option<ActivityInfo> {
-        let needs_default = intent.component.is_none();
-        let found = self.activities(intent, mime_type, needs_default);
-        match found.into_iter().next()?.answer {
-            Answer::Activity(info) => Some(info),
-            _ => None,
-        }
     }
 
     pub(crate) fn resolve_service(
@@ -376,12 +380,32 @@ impl IPackageManager for PackageManager {
     fn query_intent_content_providers(
         &self,
         _: Caller,
-        _: Option<Intent>,
-        _: Option<String>,
+        intent: Option<Intent>,
+        mime_type: Option<String>,
         _: i64,
         _: i32,
     ) -> Result<Option<ParceledList>> {
-        Ok(Some(ParceledList::empty()))
+        const OFFERS_DOCUMENTS: &str = "android.content.action.DOCUMENTS_PROVIDER";
+        let Some(intent) = intent else {
+            return Ok(Some(ParceledList::empty()));
+        };
+        let found = self.0.find(
+            &intent,
+            mime_type.as_deref(),
+            false,
+            |app| &app.manifest.providers,
+            |info: &ProviderInfo| &info.component,
+            |app, info| Answer::Provider(app.provider(info)),
+        );
+        let mut found: Vec<_> = found.into_iter().map(Found::into_info).collect();
+        if intent.action.as_deref() == Some(OFFERS_DOCUMENTS) {
+            let own = self.0.own_provider(documents::AUTHORITY);
+            found.extend(own.map(|(info, _)| ResolveInfo {
+                component: Some(Answer::Provider(info)),
+                ..ResolveInfo::default()
+            }));
+        }
+        Ok(Some(ParceledList::new(RESOLVE_INFO, &found)))
     }
 
     fn resolve_service(
@@ -407,6 +431,10 @@ impl IPackageManager for PackageManager {
         _: i64,
         _: i32,
     ) -> Result<Option<ProviderInfo>> {
+        let own = authority.as_deref().and_then(|name| self.0.own_provider(name));
+        if let Some((info, _)) = own {
+            return Ok(Some(info));
+        }
         let packages = self.0.packages.lock();
         let found = authority.and_then(|authority| packages.provider(&authority));
         Ok(found.map(|(_, info)| info))
