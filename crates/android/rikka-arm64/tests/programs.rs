@@ -1,8 +1,8 @@
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicPtr, AtomicU32, Ordering};
 use std::thread;
 
-use rikka_arm64::{Context, Cpu, Stop};
+use rikka_arm64::{Context, Cpu, Flags, HostState, Stop, Translator};
 
 use crate::machine::{HALT, Program};
 
@@ -159,4 +159,111 @@ fn what_is_no_program_is_left_to_the_caller() {
     context.cpu.pc = 0x1000;
     assert_eq!(unsafe { translator.run(&mut context) }, Stop::Elsewhere);
     assert_eq!(context.cpu.pc, 0x1000);
+}
+
+#[test]
+fn endless_programs_are_interrupted_where_their_state_is_known() {
+    /// Adds one to `x0` and to `x1` without end.
+    const COUNTING: &[u32] = &[0x9100_0400, 0x9100_0421, 0x17ff_fffe];
+    struct Shared(*const Context);
+    unsafe impl Sync for Shared {}
+    let mut program = Program::new();
+    load(&mut program, 0, COUNTING);
+    let translator = program.translator();
+    let mut context = at(0);
+    let shared = Shared(&raw const *context);
+    let is_running = AtomicU32::new(1);
+    thread::scope(|scope| {
+        let shared = &shared;
+        let is_running = &is_running;
+        scope.spawn(move || {
+            while is_running.load(Ordering::Relaxed) != 0 {
+                unsafe { (*shared.0).interrupt() };
+                thread::yield_now();
+            }
+        });
+        for _ in 0..1000 {
+            assert_eq!(unsafe { translator.run(&mut context) }, Stop::Interrupted);
+            assert_eq!(context.cpu.pc, Program::address(0));
+            assert_eq!(context.cpu.x[0], context.cpu.x[1]);
+        }
+        is_running.store(0, Ordering::Relaxed);
+    });
+    assert!(context.cpu.x[0] > 0);
+}
+
+#[test]
+fn faults_tell_the_state_of_the_program() {
+    /// Counts, compares and loads from the address in `x9`, which it moves
+    /// before.
+    const FAULTING: &[u32] = &[
+        0x9100_0400,
+        0x9100_0821,
+        0x4ea1_1c20,
+        0xf100_041f,
+        0xf841_0d22,
+        HALT,
+    ];
+    static RUNNING: AtomicPtr<(Translator, Box<Context>, Option<Cpu>)> =
+        AtomicPtr::new(std::ptr::null_mut());
+    extern "C" fn catch(_: i32, _: *mut libc::siginfo_t, context: *mut libc::c_void) {
+        const ORDER: [i32; 16] = [
+            libc::REG_RAX,
+            libc::REG_RCX,
+            libc::REG_RDX,
+            libc::REG_RBX,
+            libc::REG_RSP,
+            libc::REG_RBP,
+            libc::REG_RSI,
+            libc::REG_RDI,
+            libc::REG_R8,
+            libc::REG_R9,
+            libc::REG_R10,
+            libc::REG_R11,
+            libc::REG_R12,
+            libc::REG_R13,
+            libc::REG_R14,
+            libc::REG_R15,
+        ];
+        let context = unsafe { &mut (*context.cast::<libc::ucontext_t>()).uc_mcontext };
+        let vectors = unsafe { (*context.fpregs)._xmm };
+        let host = HostState {
+            pc: context.gregs[libc::REG_RIP as usize] as u64,
+            general: ORDER.map(|register| context.gregs[register as usize] as u64),
+            vectors: vectors.map(|vector| unsafe { std::mem::transmute(vector.element) }),
+            flags: context.gregs[libc::REG_EFL as usize] as u64,
+        };
+        let (translator, running, found) = unsafe { &mut *RUNNING.load(Ordering::Relaxed) };
+        assert!(unsafe { translator.recover(running, &host) });
+        *found = Some(running.cpu.clone());
+        running.cpu.pc += 4;
+        let (pc, stack) = running.way_out();
+        context.gregs[libc::REG_RIP as usize] = pc as i64;
+        context.gregs[libc::REG_RSP as usize] = stack as i64;
+    }
+    let mut program = Program::new();
+    load(&mut program, 0, FAULTING);
+    let translator = program.translator();
+    let mut context = at(0);
+    context.cpu.x[0] = 4;
+    context.cpu.x[2] = 77;
+    context.cpu.x[9] = 0x1000;
+    context.cpu.v[1] = 1 << 100 | 5;
+    unsafe {
+        let mut action: libc::sigaction = std::mem::zeroed();
+        action.sa_sigaction = catch as *const () as usize;
+        action.sa_flags = libc::SA_SIGINFO;
+        libc::sigaction(libc::SIGSEGV, &action, std::ptr::null_mut());
+    }
+    let mut running = (translator, context, None);
+    RUNNING.store(&raw mut running, Ordering::Relaxed);
+    let (translator, context, found) = &mut running;
+    assert_eq!(unsafe { translator.run(context) }, Stop::Instruction);
+    assert_eq!(context.cpu.pc, Program::address(5));
+    let cpu = found.take().unwrap();
+    assert_eq!(cpu.pc, Program::address(4));
+    assert_eq!(cpu.x[..3], [5, 2, 77]);
+    assert_eq!(cpu.x[9], 0x1000);
+    assert_eq!(cpu.v[0], 1 << 100 | 5);
+    assert_eq!(cpu.flags, Flags::from_bits(0b0010));
 }

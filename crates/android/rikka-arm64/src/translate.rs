@@ -2,6 +2,7 @@ use std::ops::Range;
 
 use crate::assembler::{Alu, Assembler, Avx, Cc, Gpr, Label, Map, Mem, Prefix, ShiftBy, Xmm};
 use crate::context::{CACHE_LEN, Reason, place};
+use crate::cpu::{Cpu, Flags};
 use crate::op::{Condition, Extend, Op, Place, Register};
 use crate::registers::{Bank, Held, Valid, WHOLE};
 use crate::trace::{self, Step, Trace, needs_flags, reads_flags, sets_flags, side_target, uses};
@@ -57,6 +58,43 @@ pub(crate) enum FlagsIn {
     Comparison,
 }
 
+impl FlagsIn {
+    /// The flags of the program, if those of the host stand for them.
+    fn of_host(self, flags: u64) -> Option<Flags> {
+        let bit = |at: u32| flags >> at & 1 != 0;
+        let (carry, parity, zero, sign, overflow) = (bit(0), bit(2), bit(6), bit(7), bit(11));
+        match self {
+            Self::Memory | Self::Nowhere => None,
+            Self::Subtraction => Some(Flags::new(sign, zero, !carry, overflow)),
+            Self::Addition => Some(Flags::new(sign, zero, carry, overflow)),
+            Self::Comparison => Some(Flags::new(
+                carry && !parity,
+                zero && !parity,
+                !carry || parity,
+                parity,
+            )),
+        }
+    }
+}
+
+/// A base an instruction moves before it uses memory, and by how much.
+fn moved_before(op: &Op) -> Option<(Register, i64)> {
+    match op {
+        Op::Load { place, .. }
+        | Op::Store { place, .. }
+        | Op::LoadPair { place, .. }
+        | Op::StorePair { place, .. }
+        | Op::LoadVector { place, .. }
+        | Op::StoreVector { place, .. }
+        | Op::LoadVectorPair { place, .. }
+        | Op::StoreVectorPair { place, .. } => match place {
+            Place::Before { rn, offset } => Some((*rn, *offset)),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
 /// What the host tests for a condition of the program.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Test {
@@ -84,6 +122,12 @@ enum Aside {
         label: Label,
         picture: Picture,
         target: u64,
+    },
+    /// Leaves with the same instruction next.
+    Interrupt {
+        label: Label,
+        picture: Picture,
+        address: u64,
     },
     /// Has an instruction done by the interpreter, and goes on.
     Assist {
@@ -121,6 +165,29 @@ pub(crate) struct Translator<'a> {
     loops: Vec<Option<Loop>>,
     /// The instruction being translated.
     pub(crate) index: usize,
+    /// What stood for what along the way, if somebody wants to know.
+    snapshots: Option<Vec<Snapshot>>,
+    /// The registers of the program this instruction has not given their new
+    /// values yet, of whole numbers and of vectors.
+    fresh: [Vec<Register>; 2],
+}
+
+/// What stands for what from an offset in the code on.
+#[derive(Clone, Debug)]
+struct Snapshot {
+    offset: usize,
+    step: Step,
+    picture: Picture,
+    fresh: [Vec<Register>; 2],
+}
+
+/// The registers of the host where a signal has found it, by their numbers.
+#[derive(Clone, Debug)]
+pub struct HostState {
+    pub pc: u64,
+    pub general: [u64; 16],
+    pub vectors: [u128; 16],
+    pub flags: u64,
 }
 
 impl<'a> Translator<'a> {
@@ -134,8 +201,68 @@ impl<'a> Translator<'a> {
         origin: u64,
         is_code: &'a dyn Fn(u64) -> bool,
     ) -> Translation {
+        let translator = unsafe { Self::run(start, origin, is_code, None) };
+        Translation {
+            spans: translator.trace.spans(),
+            code: translator.asm.code,
+        }
+    }
+
+    /// Finds the state of the program at an instruction of the host that is
+    /// part of its code. What the instruction of the program has done already
+    /// is undone, as far as it is not in memory.
+    ///
+    /// # Safety
+    ///
+    /// The instructions are the ones the code was made from, and the code was
+    /// interrupted at a place where it uses memory.
+    pub(crate) unsafe fn recover(
+        start: u64,
+        origin: u64,
+        is_code: &'a dyn Fn(u64) -> bool,
+        host: &HostState,
+        cpu: &mut Cpu,
+    ) -> Option<()> {
+        let translator = unsafe { Self::run(start, origin, is_code, Some(Vec::new())) };
+        let offset = (host.pc - origin) as usize;
+        let mut snapshots = translator.snapshots.iter().flatten().rev();
+        let snapshot = snapshots.find(|snapshot| snapshot.offset <= offset)?;
+        let is_fresh = |bank: trace::Bank, held: &Held| {
+            snapshot.fresh[bank as usize].contains(&held.guest)
+        };
+        for (index, held) in snapshot.picture.general.all() {
+            if !is_fresh(trace::Bank::General, &held) {
+                cpu.x[usize::from(held.guest)] = host.general[HOSTS[index] as usize];
+            }
+        }
+        for (index, held) in snapshot.picture.vector.all() {
+            if !is_fresh(trace::Bank::Vector, &held) {
+                let bits = match held.valid {
+                    Valid::All => u128::BITS,
+                    Valid::Low(size) => 8 << size,
+                };
+                let value = host.vectors[index];
+                cpu.v[usize::from(held.guest)] = value & (u128::MAX >> (u128::BITS - bits));
+            }
+        }
+        if let Some(flags) = snapshot.picture.flags.of_host(host.flags) {
+            cpu.flags = flags;
+        }
+        if let Some((rn, by)) = moved_before(&snapshot.step.op) {
+            let base = &mut cpu.x[usize::from(rn)];
+            *base = base.wrapping_add_signed(-by);
+        }
+        cpu.pc = snapshot.step.address;
+        Some(())
+    }
+
+    unsafe fn run(
+        start: u64,
+        origin: u64,
+        is_code: &'a dyn Fn(u64) -> bool,
+        snapshots: Option<Vec<Snapshot>>,
+    ) -> Self {
         let trace = unsafe { Trace::follow(start, is_code) };
-        let spans = trace.spans();
         let count = trace.steps.len();
         let mut translator = Self {
             asm: Assembler::default(),
@@ -149,14 +276,28 @@ impl<'a> Translator<'a> {
             asides: Vec::new(),
             loops: (0..count).map(|_| None).collect(),
             index: 0,
+            snapshots,
+            fresh: Default::default(),
         };
         translator.find_needed_flags();
+        translator.check_interrupt();
         translator.emit_all();
         translator.asm.finish();
-        Translation {
-            code: translator.asm.code,
-            spans,
+        translator
+    }
+
+    /// Keeps what stands for what from here on.
+    fn take_snapshot(&mut self) {
+        if self.snapshots.is_none() || self.index >= self.trace.steps.len() {
+            return;
         }
+        let snapshot = Snapshot {
+            offset: self.asm.len(),
+            step: self.step(),
+            picture: self.picture(),
+            fresh: self.fresh.clone(),
+        };
+        self.snapshots.iter_mut().for_each(|all| all.push(snapshot.clone()));
     }
 
     fn needs_flags_at(&self, address: u64) -> bool {
@@ -215,6 +356,8 @@ impl<'a> Translator<'a> {
             {
                 self.flags = FlagsIn::Nowhere;
             }
+            self.fresh.iter_mut().for_each(Vec::clear);
+            self.take_snapshot();
             self.emit(&step);
             self.general.unpin();
             self.vector.unpin();
@@ -299,6 +442,26 @@ impl<'a> Translator<'a> {
             label,
             picture: self.picture(),
         });
+        self.check_interrupt();
+    }
+
+    /// Stops the program here if somebody asked for that. At the start of code
+    /// this is one instruction over all bytes that `invalidate` replaces.
+    fn check_interrupt(&mut self) {
+        let label = self.asm.label();
+        let flag = Mem::at(STATE, place::IS_INTERRUPTED);
+        self.asm.test_constant(false, flag, -1);
+        self.asm.jump_if(Cc::NotEqual, label);
+        self.asides.push(Aside::Interrupt {
+            label,
+            picture: self.picture(),
+            address: self.step_address(),
+        });
+    }
+
+    fn step_address(&self) -> u64 {
+        let step = self.trace.steps.get(self.index);
+        step.map(|step| step.address).or(self.trace.next).unwrap_or(0)
     }
 
     fn drop_all_but(&mut self, bank: trace::Bank, kept: &[u8]) {
@@ -351,6 +514,9 @@ impl<'a> Translator<'a> {
         if let Some(evicted) = taken.evicted {
             self.write_back(taken.host, evicted);
         }
+        if taken.is_new {
+            self.take_snapshot();
+        }
         (HOSTS[taken.host], taken.is_new)
     }
 
@@ -367,8 +533,12 @@ impl<'a> Translator<'a> {
     /// The register of the host that is to get a new value for one of the
     /// program.
     pub(crate) fn write(&mut self, guest: Register) -> Gpr {
-        let (host, _) = self.take(guest);
+        let (host, is_new) = self.take(guest);
         self.mark(guest);
+        if is_new {
+            self.fresh[trace::Bank::General as usize].push(guest);
+            self.take_snapshot();
+        }
         host
     }
 
@@ -441,6 +611,9 @@ impl<'a> Translator<'a> {
         if let Some(evicted) = taken.evicted {
             self.write_back_vector(taken.host, evicted);
         }
+        if taken.is_new {
+            self.take_snapshot();
+        }
         (Xmm(taken.host as u8), taken.is_new)
     }
 
@@ -489,11 +662,15 @@ impl<'a> Translator<'a> {
     }
 
     fn write_vector_as(&mut self, guest: Register, valid: Valid, used: u8) -> Xmm {
-        let (host, _) = self.take_vector(guest);
+        let (host, is_new) = self.take_vector(guest);
         if let Some(held) = self.held(host) {
             held.is_dirty = true;
             held.valid = valid;
             held.used = used;
+        }
+        if is_new {
+            self.fresh[trace::Bank::Vector as usize].push(guest);
+            self.take_snapshot();
         }
         host
     }
@@ -837,6 +1014,15 @@ impl<'a> Translator<'a> {
                 self.asm.bind(label);
                 self.restore(picture);
                 self.go(target);
+            }
+            Aside::Interrupt {
+                label,
+                picture,
+                address,
+            } => {
+                self.asm.bind(label);
+                self.restore(picture);
+                self.go_on(address);
             }
             Aside::Assist {
                 label,

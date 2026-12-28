@@ -26,4 +26,5 @@ pub use decode::decode;
 pub use execute::Flow;
 pub use op::Op;
 pub use system::CAPABILITIES;
+pub use translate::HostState;
 pub use translator::{Stop, Translator, is_supported};

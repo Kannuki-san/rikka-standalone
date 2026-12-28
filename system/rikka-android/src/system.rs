@@ -23,7 +23,13 @@ const SHARED_MODE: u32 = 0o2775;
 const PROPERTIES: &str = "/dev/__properties__";
 const PROPERTIES_LEN: usize = 1 << 20;
 /// What the maker of a device and the programs that start it set.
-const PROPERTY_VALUES: [(&str, &str); 23] = [
+/// The kinds of processors apps may be for, the best one first.
+const PROCESSORS: &str = "x86_64,arm64-v8a";
+const PROPERTY_VALUES: [(&str, &str); 27] = [
+    ("ro.product.cpu.abilist", PROCESSORS),
+    ("ro.product.cpu.abilist64", PROCESSORS),
+    ("ro.dalvik.vm.isa.arm64", "x86_64"),
+    ("ro.dalvik.vm.native.bridge", rikka_android_bridge::LIBRARY),
     ("config.disable_cameraservice", "true"),
     ("fw.revocable_fd", "true"),
     ("ro.product.brand", "Rikka"),
@@ -48,6 +54,7 @@ const PROPERTY_VALUES: [(&str, &str); 23] = [
     ("dalvik.vm.heapminfree", "8m"),
     ("dalvik.vm.heapmaxfree", "32m"),
 ];
+const SYSTEM_LIBRARIES: &str = "/system/lib64";
 const VENDOR_LIBRARIES: &str = "/vendor/lib64/hw";
 const PARTITION_PROPERTIES: [&str; 3] = [
     "/system/build.prop",
@@ -99,6 +106,7 @@ impl Android {
         share_flags()?;
         write_libraries()?;
         system.run_tool(LINKER_CONFIG, &["--target", "/linkerconfig"])?;
+        write_foreign_libraries()?;
         system.run_tool(CLASSPATH_TOOL, &[CLASSPATHS])?;
         system.classpaths = read_exports(&fs::read_to_string(CLASSPATHS)?);
         Ok(system)
@@ -138,6 +146,7 @@ impl Android {
                 launch = launch.variable(name, value);
             }
             serve(&mut launch);
+            rikka_android_bridge::serve(&mut launch);
             match launch.enter()? {}
         })
     }
@@ -184,6 +193,20 @@ fn write_libraries() -> Outcome<()> {
         }
     }
     Ok(())
+}
+
+/// Puts what apps for ARM64 need beside those, and the library that translates
+/// them where Android leaves room for it.
+fn write_foreign_libraries() -> Outcome<()> {
+    let folder = Path::new(rikka_android_bridge::FOLDER);
+    fs::create_dir_all(folder)?;
+    for file in rikka_android_bridge::files()? {
+        fs::write(folder.join(file.name), file.bytes)?;
+    }
+    let bridge = folder.join(rikka_android_bridge::LIBRARY);
+    fs::write(&bridge, rikka_android_bridge::library()?)?;
+    let place = Path::new(SYSTEM_LIBRARIES).join(rikka_android_bridge::LIBRARY);
+    Ok(bind_file(&bridge, &place)?)
 }
 
 /// Lets programs find a file wherever Android has a library of a name.

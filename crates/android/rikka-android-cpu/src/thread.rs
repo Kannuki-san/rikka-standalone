@@ -1,6 +1,7 @@
 use std::arch::asm;
 use std::io;
 use std::ptr;
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicPtr, AtomicU32, AtomicU64, Ordering};
 use std::thread::Builder;
 
@@ -29,6 +30,9 @@ pub(crate) struct Thread {
     pub(crate) host_base: u64,
     pub(crate) guest_stack: u64,
     pub(crate) host_stack: u64,
+    /// Whether a signal has found the thread in code of the host, and is being
+    /// handled.
+    pub(crate) is_found: u64,
     is_released: AtomicU32,
     /// Where the host's C library keeps the number of the twin.
     number: *mut i32,
@@ -40,8 +44,34 @@ static STATE: AtomicU32 = AtomicU32::new(IDLE);
 static GUEST_BASE: AtomicU64 = AtomicU64::new(0);
 static ANSWER: AtomicPtr<Thread> = AtomicPtr::new(ptr::null_mut());
 
-static KEY: AtomicU32 = AtomicU32::new(0);
-static SET_SPECIFIC: AtomicU64 = AtomicU64::new(0);
+static KEYS: OnceLock<Keys> = OnceLock::new();
+static ENDING: OnceLock<extern "C" fn()> = OnceLock::new();
+
+/// Two keys of the program's threads: the first tells their end while they can
+/// still call the host, the second lets go of what they borrow.
+#[derive(Debug)]
+pub(crate) struct Keys {
+    pub(crate) ending: u32,
+    pub(crate) release: u32,
+    /// The function of the program that sets the value of a key.
+    pub(crate) set_specific: u64,
+}
+
+/// Has a function called on each thread of the program that has called the
+/// host, just before it ends. Only the first one asked for is.
+pub fn on_thread_end(function: extern "C" fn()) {
+    ENDING.set(function).ok();
+}
+
+pub(crate) extern "C" fn end(_: *mut Thread) {
+    if let Some(function) = ENDING.get() {
+        function();
+    }
+}
+
+pub(crate) fn release_with(keys: Keys) {
+    KEYS.set(keys).ok();
+}
 
 impl Thread {
     pub(crate) fn new(host_base: u64, host_stack: u64) -> Self {
@@ -51,6 +81,7 @@ impl Thread {
             host_base,
             guest_stack: 0,
             host_stack: host_stack & !15,
+            is_found: 0,
             is_released: AtomicU32::new(0),
             number: number_place(host_base, own_number),
             own_number,
@@ -167,14 +198,19 @@ pub(crate) unsafe extern "sysv64" fn attach() -> *mut Thread {
         unsafe {
             Thread::go_by(thread, raw::thread_number());
             Thread::make_current(thread);
-            let set: extern "C" fn(u32, *mut Thread) -> i32 =
-                std::mem::transmute(SET_SPECIFIC.load(Ordering::Relaxed));
-            set(KEY.load(Ordering::Relaxed), thread);
+            if let Some(keys) = KEYS.get() {
+                let set: extern "C" fn(u32, *mut Thread) -> i32 =
+                    std::mem::transmute(keys.set_specific);
+                set(keys.ending, thread);
+                set(keys.release, thread);
+            }
         }
     }
     thread
 }
 
+/// Lets go of what a thread borrows. Its key's destructor runs after that of
+/// the key its end is told by, for keys are looked at in their order.
 pub(crate) unsafe extern "sysv64" fn release(thread: *mut Thread) {
     unsafe {
         Thread::make_current(ptr::null_mut());
@@ -183,9 +219,4 @@ pub(crate) unsafe extern "sysv64" fn release(thread: *mut Thread) {
         (*is_released).store(1, Ordering::Release);
         raw::wake(is_released);
     }
-}
-
-pub(crate) fn release_with(key: u32, set_specific: u64) {
-    KEY.store(key, Ordering::Relaxed);
-    SET_SPECIFIC.store(set_specific, Ordering::Relaxed);
 }

@@ -1,5 +1,6 @@
 use std::arch::naked_asm;
 use std::mem::offset_of;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use crate::cpu::{Cpu, Exclusive, Flags};
 use crate::decode::decode;
@@ -26,6 +27,9 @@ pub struct Context {
     pub(crate) leave: u64,
     pub(crate) assist: u64,
     pub(crate) cache: [Entry; CACHE_LEN],
+    pub(crate) is_interrupted: AtomicU32,
+    /// The stack of the host while translated code runs.
+    host_stack: u64,
 }
 
 /// Why translated code has come back.
@@ -61,13 +65,35 @@ impl Context {
         context
     }
 
+    /// Has the program stop soon, at a place where all of its state is known.
+    /// This is all a signal handler may do to a running context.
+    pub fn interrupt(&self) {
+        self.is_interrupted.store(1, Ordering::Release);
+    }
+
+    pub(crate) fn take_interrupt(&self) -> bool {
+        self.is_interrupted.load(Ordering::Relaxed) != 0
+            && self.is_interrupted.swap(0, Ordering::Acquire) != 0
+    }
+
+    /// Where the host goes on, and with which stack, to leave the program from
+    /// wherever a fault has found it. The program then goes on with the state
+    /// the context has.
+    #[must_use]
+    pub fn way_out(&self) -> (u64, u64) {
+        (abandon as *const () as u64, self.host_stack)
+    }
+
     pub(crate) fn remember(&mut self, address: u64, code: u64) {
         self.cache[(address >> 2) as usize % CACHE_LEN] = Entry { address, code };
     }
 
     /// Runs translated code until it does not know how to go on.
     pub(crate) unsafe fn enter(&mut self, code: u64) -> Left {
-        unsafe { enter((&raw mut self.cpu).cast(), code) }
+        let before = self.host_stack;
+        let left = unsafe { enter((&raw mut self.cpu).cast(), code) };
+        self.host_stack = before;
+        left
     }
 }
 
@@ -100,6 +126,7 @@ pub(crate) mod place {
     pub(crate) const LEAVE: i32 = from(offset_of!(Context, leave));
     pub(crate) const ASSIST: i32 = from(offset_of!(Context, assist));
     pub(crate) const CACHE: i32 = from(offset_of!(Context, cache));
+    pub(crate) const IS_INTERRUPTED: i32 = from(offset_of!(Context, is_interrupted));
 }
 
 /// Does what an instruction says for code that has no better way.
@@ -121,9 +148,22 @@ unsafe extern "sysv64" fn enter(cpu: *mut u8, code: u64) -> Left {
         "push r14",
         "push r15",
         "sub rsp, 8",
+        "mov [rdi + {host_stack}], rsp",
         "lea rbp, [rdi + {bias}]",
         "jmp rsi",
         bias = const BIAS,
+        host_stack = const offset_of!(Context, host_stack),
+    )
+}
+
+/// Leaves translated code from anywhere.
+#[unsafe(naked)]
+unsafe extern "sysv64" fn abandon() {
+    naked_asm!(
+        "mov eax, {look}",
+        "jmp {leave}",
+        look = const Reason::Look as u32,
+        leave = sym leave,
     )
 }
 

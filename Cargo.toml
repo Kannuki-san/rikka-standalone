@@ -236,6 +236,7 @@ rikka-agent = { path = "crates/ai/rikka-agent" }
 rikka-android-aidl = { path = "crates/android/rikka-android-aidl" }
 rikka-android-audio = { path = "crates/android/rikka-android-audio" }
 rikka-android-binder = { path = "crates/android/rikka-android-binder" }
+rikka-android-bridge = { path = "crates/android/rikka-android-bridge" }
 rikka-android-cpu = { path = "crates/android/rikka-android-cpu" }
 rikka-android-content = { path = "crates/android/rikka-android-content" }
 rikka-android-desktop = { path = "crates/android/rikka-android-desktop" }
@@ -895,6 +896,10 @@ codegen-backend = "llvm"
 codegen-backend = "llvm"
 
 [profile.dev.package.music-qobuz-keys]
+codegen-backend = "llvm"
+
+[profile.dev.package.rikka-arm64]
+opt-level = 2
 codegen-backend = "llvm"
 
 [profile.dev.package.rikka-android-keystore]

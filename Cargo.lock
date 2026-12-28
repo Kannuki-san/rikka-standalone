@@ -8684,6 +8684,7 @@ version = "0.1.0"
 dependencies = [
  "libc",
  "rikka-android-binder",
+ "rikka-android-bridge",
  "rikka-android-cpu",
  "rikka-android-desktop",
  "rikka-android-files",
@@ -8736,6 +8737,18 @@ dependencies = [
  "libc",
  "rikka-sync",
  "tempfile",
+ "thiserror 2.0.21",
+ "tracing",
+]
+
+[[package]]
+name = "rikka-android-bridge"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "rikka-android-cpu",
+ "rikka-android-elf",
+ "rikka-arm64",
  "thiserror 2.0.21",
  "tracing",
 ]

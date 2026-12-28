@@ -3,7 +3,7 @@ use std::ops::Range;
 use crate::{Error, Result};
 
 const HEADER_LEN: usize = 64;
-const IDENTITY: [u8; 6] = [0x7f, b'E', b'L', b'F', 2, 1];
+pub(crate) const IDENTITY: [u8; 6] = [0x7f, b'E', b'L', b'F', 2, 1];
 const SHARED: u16 = 3;
 const PAGE: u64 = 4096;
 
@@ -17,8 +17,22 @@ const TAG_GNU_HASH: u64 = 0x6fff_fef5;
 
 const SYMBOL_LEN: u64 = 24;
 
-/// The machine 64-bit x86 programs are made for.
-const X86_64: u16 = 62;
+/// A processor an image is made for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Machine {
+    X86_64,
+    Arm64,
+}
+
+impl Machine {
+    /// The number headers have for it.
+    pub(crate) const fn number(self) -> u16 {
+        match self {
+            Self::X86_64 => 62,
+            Self::Arm64 => 183,
+        }
+    }
+}
 
 /// A part of an image that is mapped into memory.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -61,14 +75,14 @@ pub struct Image {
 
 impl Image {
     /// Reads the headers of an image, which lie at the start of its file.
-    pub fn parse(bytes: &[u8]) -> Result<Self> {
+    pub fn parse(bytes: &[u8], wanted: Machine) -> Result<Self> {
         let header = bytes.get(..HEADER_LEN).ok_or(Error::Truncated)?;
         if header[..IDENTITY.len()] != IDENTITY || half(header, 16)? != SHARED {
             return Err(Error::Format);
         }
-        match half(header, 18)? {
-            X86_64 => {}
-            machine => return Err(Error::Machine(machine)),
+        let machine = half(header, 18)?;
+        if machine != wanted.number() {
+            return Err(Error::Machine(machine));
         }
         let headers_offset = long(header, 32)?;
         let header_len = usize::from(half(header, 54)?);
@@ -223,14 +237,14 @@ fn part<const LEN: usize>(bytes: &[u8], at: usize) -> Result<[u8; LEN]> {
     part.copied().ok_or(Error::Truncated)
 }
 
-fn half(bytes: &[u8], at: usize) -> Result<u16> {
+pub(crate) fn half(bytes: &[u8], at: usize) -> Result<u16> {
     part(bytes, at).map(u16::from_le_bytes)
 }
 
-fn word(bytes: &[u8], at: usize) -> Result<u32> {
+pub(crate) fn word(bytes: &[u8], at: usize) -> Result<u32> {
     part(bytes, at).map(u32::from_le_bytes)
 }
 
-fn long(bytes: &[u8], at: usize) -> Result<u64> {
+pub(crate) fn long(bytes: &[u8], at: usize) -> Result<u64> {
     part(bytes, at).map(u64::from_le_bytes)
 }

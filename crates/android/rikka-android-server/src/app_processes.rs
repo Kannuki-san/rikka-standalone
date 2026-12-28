@@ -10,7 +10,7 @@ use rikka_android_types::{
 };
 
 use crate::activities::Stage;
-use crate::packages::{ANY_USER_GRANT, IS_SYSTEM, make_folders};
+use crate::packages::{ANY_USER_GRANT, IS_SYSTEM, make_folders, TRANSLATED_PROCESSOR};
 use crate::processes::Process;
 use crate::running_services::make_service;
 use crate::system::State;
@@ -19,6 +19,8 @@ use crate::{Error, Start, System};
 const PROGRAM: &str = "/system/bin/app_process64";
 const CLASSES: &str = "-Djava.class.path=/system/framework/rikka.jar";
 const MAIN_CLASS: &str = "sh.rikka.App";
+/// Has the runtime run libraries for another processor.
+const TRANSLATING: [&str; 2] = ["-XX:NativeBridge=librikka_bridge.so", "-Xforce-nb-testing"];
 const NETWORK_GROUP: u32 = 3003;
 const EVERYBODY: u32 = 9997;
 const WRITES_MEDIA: &str = "android.permission.WRITE_MEDIA_STORAGE";
@@ -67,18 +69,24 @@ impl System {
             ],
         };
         groups.extend(is_for_media.then_some(MEDIA_GROUP));
+        let is_translated = application.primary_abi.as_deref() == Some(TRANSLATED_PROCESSOR);
         let start = Start {
             user,
             groups,
             program: PROGRAM.to_owned(),
-            arguments: vec![
+            arguments: is_translated
+                .then_some(TRANSLATING)
+                .into_iter()
+                .flatten()
+                .map(str::to_owned)
+                .chain([
                 CLASSES.to_owned(),
                 "/system/bin".to_owned(),
                 "--application".to_owned(),
                 format!("--nice-name={name}"),
                 MAIN_CLASS.to_owned(),
                 format!("seq={}", self.next_identity()),
-            ],
+            ]).collect(),
         };
         let number = self.keeper.start(start)?;
         tracing::info!(name, number, user, "started process");

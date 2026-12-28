@@ -17,6 +17,7 @@ test = false
 [dependencies]
 libc.workspace = true
 rikka-android-binder.workspace = true
+rikka-android-bridge.workspace = true
 rikka-android-cpu.workspace = true
 rikka-android-desktop.workspace = true
 rikka-android-files.workspace = true

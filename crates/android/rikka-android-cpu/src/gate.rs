@@ -52,7 +52,7 @@ impl HostFunction {
 }
 
 const REGISTERS: usize = 6;
-const MOST_FUNCTIONS: usize = 4096;
+const MOST_FUNCTIONS: usize = 1 << 18;
 const STUB_LEN: usize = 16;
 
 static FUNCTIONS: AtomicPtr<HostFunction> = AtomicPtr::new(ptr::null_mut());
@@ -61,11 +61,19 @@ static FUNCTIONS: AtomicPtr<HostFunction> = AtomicPtr::new(ptr::null_mut());
 static STUBS: AtomicU64 = AtomicU64::new(0);
 static DRAFTS: AtomicU64 = AtomicU64::new(0);
 static COUNT: AtomicU32 = AtomicU32::new(0);
+static STUB_COUNT: AtomicU32 = AtomicU32::new(0);
 
 /// Prepares the table of functions, and room for more of them.
-pub(crate) fn serve(mut functions: Vec<HostFunction>) -> io::Result<()> {
+pub(crate) fn serve(functions: Vec<HostFunction>) -> io::Result<()> {
+    let room = map_at(
+        ptr::null_mut(),
+        MOST_FUNCTIONS * size_of::<HostFunction>(),
+        libc::PROT_READ | libc::PROT_WRITE,
+        libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE,
+        None,
+    )? as *mut HostFunction;
     let count = functions.len();
-    functions.resize(MOST_FUNCTIONS, HostFunction::new(ptr::null(), 0));
+    unsafe { ptr::copy_nonoverlapping(functions.as_ptr(), room, count) };
     let memory = unsafe { libc::memfd_create(c"rikka-stubs".as_ptr(), libc::MFD_CLOEXEC) };
     if memory < 0 {
         return Err(io::Error::last_os_error());
@@ -88,7 +96,7 @@ pub(crate) fn serve(mut functions: Vec<HostFunction>) -> io::Result<()> {
         place.store(view as u64, Ordering::Release);
     }
     COUNT.store(count as u32, Ordering::Release);
-    FUNCTIONS.store(functions.leak().as_mut_ptr(), Ordering::Release);
+    FUNCTIONS.store(room, Ordering::Release);
     Ok(())
 }
 
@@ -97,25 +105,33 @@ pub(crate) fn serve(mut functions: Vec<HostFunction>) -> io::Result<()> {
 pub fn guest_pointer(function: HostFunction) -> Option<u64> {
     static WRITING: Mutex<()> = Mutex::new(());
     let _writing = WRITING.lock().unwrap_or_else(PoisonError::into_inner);
-    let number = COUNT.fetch_add(1, Ordering::AcqRel) as usize;
-    let stubs = STUBS.load(Ordering::Acquire);
-    if number >= MOST_FUNCTIONS || stubs == 0 {
+    let functions = FUNCTIONS.load(Ordering::Acquire);
+    let number = COUNT.fetch_add(1, Ordering::AcqRel);
+    if number as usize >= MOST_FUNCTIONS || functions.is_null() {
         return None;
     }
-    let at = (number * STUB_LEN) as u64;
-    let stub = stub(number as u32, function.ignored);
-    unsafe {
-        FUNCTIONS
-            .load(Ordering::Acquire)
-            .add(number)
-            .write(function);
-        let draft = (DRAFTS.load(Ordering::Acquire) + at) as *mut [u8; STUB_LEN];
-        draft.write(stub);
+    unsafe { functions.add(number as usize).write(function) };
+    write_stub(stub(GATE, number, function.ignored))
+}
+
+/// Makes a stub that hands its number to whoever is at a gate.
+pub(crate) fn add_stub(gate: u32, number: u32) -> Option<u64> {
+    write_stub(stub(gate, number, 0))
+}
+
+fn write_stub(stub: [u8; STUB_LEN]) -> Option<u64> {
+    let index = STUB_COUNT.fetch_add(1, Ordering::AcqRel) as usize;
+    let stubs = STUBS.load(Ordering::Acquire);
+    if index >= MOST_FUNCTIONS || stubs == 0 {
+        return None;
     }
+    let at = (index * STUB_LEN) as u64;
+    let draft = (DRAFTS.load(Ordering::Acquire) + at) as *mut [u8; STUB_LEN];
+    unsafe { draft.write(stub) };
     Some(stubs + at)
 }
 
-fn stub(number: u32, ignored: u32) -> [u8; STUB_LEN] {
+fn stub(gate: u32, number: u32, ignored: u32) -> [u8; STUB_LEN] {
     let zeroing: &[u8] = match ignored {
         1 => &[0x31, 0xff],
         2 => &[0x31, 0xf6],
@@ -131,7 +147,7 @@ fn stub(number: u32, ignored: u32) -> [u8; STUB_LEN] {
         &[0x41, 0xbb],
         &number.to_le_bytes(),
         &[0xff, 0x24, 0x25],
-        &GATE.to_le_bytes(),
+        &gate.to_le_bytes(),
     ];
     let mut at = 0;
     for part in parts {

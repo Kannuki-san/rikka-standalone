@@ -2,6 +2,7 @@ use std::arch::naked_asm;
 use std::mem::offset_of;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use crate::frame::redirect;
 use crate::raw;
 use crate::thread::{SLOT, Thread};
 
@@ -16,6 +17,14 @@ const FAULTS: [i32; 6] = [
     libc::SIGTRAP,
     libc::SIGSYS,
 ];
+/// Where the kernel tells the stack pointer of what a signal has interrupted.
+const INTERRUPTED_STACK: usize = offset_of!(libc::ucontext_t, uc_mcontext)
+    + libc::REG_RSP as usize * size_of::<libc::greg_t>();
+/// How close two places are that lie on the same stack.
+const SAME_STACK: usize = 1 << 20;
+/// How much of a stack a handler of the program may use before it calls the
+/// host.
+const ROOM: usize = 64 << 10;
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
@@ -93,12 +102,37 @@ unsafe extern "sysv64" fn restore() {
     naked_asm!("mov eax, {}", "syscall", const libc::SYS_rt_sigreturn)
 }
 
+/// Whether the signal being handled has found the thread in code of the host.
+pub fn signal_found_host() -> bool {
+    let thread = Thread::current();
+    !thread.is_null() && unsafe { (*thread).is_found != 0 }
+}
+
 /// Runs a handler of the program with the program's own thread state, wherever
-/// the signal found the thread.
+/// the signal found the thread. What the host does for the handler goes behind
+/// what it was at.
 #[unsafe(naked)]
 unsafe extern "sysv64" fn handle() {
     naked_asm!(
         "push rbx",
+        "cmp edi, {fault}",
+        "jne 5f",
+        "push rdi",
+        "push rsi",
+        "push rdx",
+        "sub rsp, 8",
+        "mov rdi, rsi",
+        "mov rsi, rdx",
+        "call {redirect}",
+        "add rsp, 8",
+        "pop rdx",
+        "pop rsi",
+        "pop rdi",
+        "test al, al",
+        "jz 5f",
+        "pop rbx",
+        "ret",
+        "5:",
         "xor ebx, ebx",
         "mov rax, fs:[0]",
         "cmp rax, fs:[16]",
@@ -107,6 +141,21 @@ unsafe extern "sysv64" fn handle() {
         "mov rax, fs:[{slot}]",
         "test rax, rax",
         "jz 4f",
+        "push qword ptr [rax + {host_stack}]",
+        "push qword ptr [rax + {is_found}]",
+        "push rax",
+        "sub rsp, 8",
+        "mov qword ptr [rax + {is_found}], 1",
+        "mov r11, [rdx + {interrupted_stack}]",
+        "mov rcx, r11",
+        "sub rcx, rsp",
+        "cmp rcx, {near}",
+        "ja 6f",
+        "lea r11, [rsp - {room}]",
+        "6:",
+        "sub r11, 256",
+        "and r11, -16",
+        "mov [rax + {host_stack}], r11",
         "mov rax, [rax + {guest_base}]",
         "wrfsbase rax",
         "2:",
@@ -116,6 +165,10 @@ unsafe extern "sysv64" fn handle() {
         "test rbx, rbx",
         "jz 3f",
         "wrfsbase rbx",
+        "add rsp, 8",
+        "pop rax",
+        "pop qword ptr [rax + {is_found}]",
+        "pop qword ptr [rax + {host_stack}]",
         "3:",
         "pop rbx",
         "ret",
@@ -125,8 +178,15 @@ unsafe extern "sysv64" fn handle() {
         "ret",
         slot = const SLOT,
         guest_base = const offset_of!(Thread, guest_base),
+        host_stack = const offset_of!(Thread, host_stack),
+        is_found = const offset_of!(Thread, is_found),
+        interrupted_stack = const INTERRUPTED_STACK,
+        near = const SAME_STACK,
+        room = const ROOM,
         handlers = sym HANDLERS,
         divert = sym divert,
+        fault = const libc::SIGSEGV,
+        redirect = sym redirect,
     )
 }
 

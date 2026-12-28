@@ -8,6 +8,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::command::show_command;
+use crate::frame::enter_closure;
 use crate::gate::{GATE, HostFunction, enter_host, serve};
 use crate::mapping::{Mapped, map_at};
 use crate::patches::{name_program, redirect_set_action};
@@ -150,6 +151,7 @@ fn open_doors() -> io::Result<()> {
     unsafe {
         doors.write(enter_host as *const () as u64);
         doors.add(1).write(set_action_entry as *const () as u64);
+        doors.add(2).write(enter_closure as *const () as u64);
         SET_ACTION_DOOR.store(doors.add(1) as u64, Ordering::Relaxed);
         match libc::mprotect(doors.cast(), DOORS_LEN, libc::PROT_READ) {
             0 => Ok(()),

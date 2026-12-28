@@ -6,6 +6,7 @@
 //! it borrows for as long as the call takes.
 
 mod command;
+mod frame;
 mod gate;
 mod launch;
 mod mapping;
@@ -15,6 +16,9 @@ mod raw;
 mod signals;
 mod thread;
 
+pub use frame::{Closure, Frame, answer_foreign_calls, call_with_frame, closure_pointer};
 pub use gate::{GATE, HostFunction, call_guest, guest_pointer};
 pub use launch::{Error, Launch};
 pub use prepare::guest_symbol;
+pub use signals::signal_found_host;
+pub use thread::on_thread_end;

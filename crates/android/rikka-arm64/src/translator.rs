@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicI32, AtomicU64, Ordering};
 use std::sync::{Mutex, PoisonError, RwLock};
 
 use crate::context::{Context, Reason};
-use crate::translate::{Translation, Translator as Emitter, detour};
+use crate::translate::{HostState, Translation, Translator as Emitter, detour};
 
 /// How much room there is for code of the host. Only what is written takes
 /// memory.
@@ -32,6 +32,8 @@ struct Block {
 #[derive(Debug, Default)]
 struct Blocks {
     known: HashMap<u64, Block>,
+    /// The addresses code stands for, by where it begins.
+    starts: BTreeMap<u64, u64>,
     /// The addresses of code made from instructions on a page.
     pages: BTreeMap<u64, Vec<u64>>,
 }
@@ -44,6 +46,7 @@ impl Blocks {
                 addresses.push(address);
             }
         }
+        self.starts.insert(block.code, address);
         self.known.insert(address, block);
     }
 
@@ -64,6 +67,7 @@ impl Blocks {
             let Some(block) = self.known.remove(&address) else {
                 continue;
             };
+            self.starts.remove(&block.code);
             for page in block.spans.iter().flat_map(pages) {
                 if let Entry::Occupied(mut entry) = self.pages.entry(page) {
                     entry.get_mut().retain(|other| *other != address);
@@ -114,6 +118,8 @@ pub enum Stop {
     Instruction,
     /// No program is at the next address.
     Elsewhere,
+    /// Somebody interrupted the context.
+    Interrupted,
 }
 
 /// The control word of the host that does what that of the program says.
@@ -202,6 +208,26 @@ impl Translator {
         Some(origin)
     }
 
+    /// Finds the state of a program that a signal has found where it uses
+    /// memory. There is none if the host was not at translated code.
+    ///
+    /// # Safety
+    ///
+    /// The context is the one that runs, and its thread is the calling one.
+    pub unsafe fn recover(&self, context: &mut Context, host: &HostState) -> bool {
+        if !(self.room..self.room + ROOM as u64).contains(&host.pc) {
+            return false;
+        }
+        let blocks = self.blocks.read().unwrap_or_else(PoisonError::into_inner);
+        let Some((code, address)) = blocks.starts.range(..=host.pc).next_back() else {
+            return false;
+        };
+        let (code, address) = (*code, *address);
+        drop(blocks);
+        let is_code = &*self.is_code;
+        unsafe { Emitter::recover(address, code, is_code, host, &mut context.cpu) }.is_some()
+    }
+
     /// Forgets code made from addresses whose instructions have changed.
     pub fn invalidate(&self, range: Range<u64>) {
         if range.is_empty() {
@@ -231,6 +257,9 @@ impl Translator {
     pub unsafe fn run(&self, context: &mut Context) -> Stop {
         let mut place = None;
         loop {
+            if context.take_interrupt() {
+                return Stop::Interrupted;
+            }
             let address = context.cpu.pc;
             let Some(code) = (unsafe { self.find(address) }) else {
                 return Stop::Elsewhere;

@@ -327,7 +327,7 @@ impl Assembler {
         self.encode(wide, false, &[0x85], other as u8, one.into());
     }
 
-    pub(crate) fn test_constant(&mut self, wide: bool, one: Gpr, value: i32) {
+    pub(crate) fn test_constant(&mut self, wide: bool, one: impl Into<Rm>, value: i32) {
         self.encode(wide, false, &[0xf7], 0, one.into());
         self.int(value);
     }

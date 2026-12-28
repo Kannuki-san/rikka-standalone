@@ -15,7 +15,7 @@ mod notes;
 mod signals;
 
 use rikka_android_cpu::{GATE, HostFunction, Launch};
-use rikka_android_elf::{Error, Library, Word};
+use rikka_android_elf::{Door, Error, Library, Word};
 
 /// The name of our libraries among those of other makers.
 pub use rikka_android_gralloc::HARDWARE;
@@ -68,19 +68,19 @@ pub fn libraries() -> Result<[Shared; 3], Error> {
         Word::Address("methods".to_owned()),
     ];
     module.resize(MODULE_WORDS * 2, Word::Value(0));
-    let vulkan = Library::new(name.clone(), GATE)
+    let vulkan = Library::new(name.clone(), Door::Gate(GATE))
         .function("open", number())
         .object("methods", vec![Word::Address("open".to_owned())])
         .object("HMI", module)
         .write()?;
     let mapper = format!("mapper.{HARDWARE}.so");
-    let library = Library::new(mapper.clone(), GATE)
+    let library = Library::new(mapper.clone(), Door::Gate(GATE))
         .function("AIMapper_loadIMapper", number())
         .write()?;
     let (allocate, nothing) = (number(), number());
     let heap = HEAP_ALLOCATE
         .into_iter()
-        .fold(Library::new(HEAP, GATE), |library, name| {
+        .fold(Library::new(HEAP, Door::Gate(GATE)), |library, name| {
             library.function(name, allocate)
         });
     let heap = HEAP_NOTHING
