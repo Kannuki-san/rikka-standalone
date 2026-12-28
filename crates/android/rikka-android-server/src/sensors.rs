@@ -59,7 +59,7 @@ impl Object for NoEvents {
                     answer.file(receiver);
                 }
             }
-            GET_CHANNEL..=DESTROY => answer.i32(DONE),
+            2..=DESTROY => answer.i32(DONE),
             code => return Err(Error::UnknownTransaction(code)),
         }
         Ok(answer)

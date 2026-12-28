@@ -1,4 +1,4 @@
-pub type Register = u8;
+pub(crate) type Register = u8;
 
 /// What an instruction does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

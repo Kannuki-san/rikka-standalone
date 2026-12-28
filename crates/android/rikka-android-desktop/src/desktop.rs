@@ -397,10 +397,10 @@ fn listen(events: &mut EventLoop<State>) {
 
 fn listen_to_devices(events: &mut EventLoop<State>) {
     events.on::<WlSeat>(|state, seat, event| {
-        if let wl_seat::Event::Capabilities { capabilities } = event {
-            if let Some(own) = seat.key().and_then(|name| state.devices.get_mut(&name)) {
-                own.fit(&seat, capabilities);
-            }
+        if let wl_seat::Event::Capabilities { capabilities } = event
+            && let Some(own) = seat.key().and_then(|name| state.devices.get_mut(&name))
+        {
+            own.fit(&seat, capabilities);
         }
     });
     events.on::<WlPointer>(|state, pointer, event| {

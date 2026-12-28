@@ -3,7 +3,7 @@ use std::sync::Arc;
 use rikka_android_binder::{Binder, Caller};
 use rikka_android_interfaces::android::app::IApplicationThreadProxy;
 use rikka_android_interfaces::android::content::IIntentReceiverProxy;
-use rikka_android_types::{ActivityInfo, Bundle, Intent, IntentFilter, Variant};
+use rikka_android_types::{ActivityInfo, Bundle, Intent, IntentFilter};
 
 use crate::System;
 use crate::app_processes::compatibility;

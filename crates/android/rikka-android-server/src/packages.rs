@@ -92,7 +92,6 @@ struct Definition {
 
 #[derive(Debug)]
 pub(crate) struct Packages {
-    android: PathBuf,
     data: PathBuf,
     installed: BTreeMap<String, Arc<Installed>>,
     permissions: BTreeMap<String, Definition>,
@@ -118,7 +117,6 @@ pub(crate) fn from_hex(text: &str) -> Vec<u8> {
 impl Packages {
     pub(crate) fn load(android: &Path, data: &Path, device: &Device) -> Result<Self> {
         let mut packages = Self {
-            android: android.to_owned(),
             data: data.to_owned(),
             installed: BTreeMap::new(),
             permissions: BTreeMap::new(),
@@ -496,10 +494,6 @@ impl Packages {
         self.permissions.get(name).map(|known| &known.info)
     }
 
-    pub(crate) fn permissions(&self) -> impl Iterator<Item = &PermissionInfo> {
-        self.permissions.values().map(|known| &known.info)
-    }
-
     pub(crate) fn provider(
         &self,
         authority: &str,
@@ -512,10 +506,6 @@ impl Packages {
             })?;
             Some((Arc::clone(app), app.provider(&provider.info, flags)))
         })
-    }
-
-    pub(crate) fn android_folder(&self) -> &Path {
-        &self.android
     }
 }
 
@@ -544,14 +534,13 @@ fn certificates(signers: &[Signer]) -> Vec<String> {
 }
 
 fn definitions(manifest: &Manifest) -> impl Iterator<Item = (String, Definition)> {
-    let named = manifest.permissions.iter().filter_map(|info| {
+    manifest.permissions.iter().filter_map(|info| {
         let definition = Definition {
             package: manifest.package.clone(),
             info: info.clone(),
         };
         Some((info.item.name.clone()?, definition))
-    });
-    named
+    })
 }
 
 fn duties_of(duties: rikka_android_package::Result<Vec<Duty>>, name: &str) -> Vec<Duty> {

@@ -18,7 +18,7 @@ fn pixel_bytes(format: vk::Format) -> u32 {
 }
 
 fn values(format: vk::Format, bytes: &[u8]) -> Vec<i32> {
-    let pairs = bytes.chunks_exact(2).map(|pair| [pair[0], pair[1]]);
+    let pairs = bytes.as_chunks::<2>().0.iter().copied();
     match format {
         vk::Format::R8G8B8A8_UNORM | vk::Format::R8G8B8A8_SRGB => {
             bytes.iter().map(|byte| i32::from(*byte)).collect()

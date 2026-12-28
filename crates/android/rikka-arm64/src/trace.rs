@@ -69,22 +69,22 @@ pub(crate) fn sets_flags(op: &Op) -> bool {
 }
 
 pub(crate) fn reads_flags(op: &Op) -> bool {
-    match op {
+    matches!(
+        op,
         Op::AddCarry { .. }
-        | Op::CompareIf { .. }
-        | Op::FloatCompareIf { .. }
-        | Op::BranchIf { .. }
-        | Op::Select { .. }
-        | Op::FloatSelect { .. }
-        | Op::ReadSystem { .. }
-        | Op::WriteSystem { .. }
-        | Op::Supervisor
-        | Op::Halt(_)
-        | Op::Break(_)
-        | Op::Undefined
-        | Op::InvalidateInstructions { .. } => true,
-        _ => false,
-    }
+            | Op::CompareIf { .. }
+            | Op::FloatCompareIf { .. }
+            | Op::BranchIf { .. }
+            | Op::Select { .. }
+            | Op::FloatSelect { .. }
+            | Op::ReadSystem { .. }
+            | Op::WriteSystem { .. }
+            | Op::Supervisor
+            | Op::Halt(_)
+            | Op::Break(_)
+            | Op::Undefined
+            | Op::InvalidateInstructions { .. }
+    )
 }
 
 pub(crate) unsafe fn needs_flags(address: u64, is_code: &dyn Fn(u64) -> bool) -> bool {
@@ -157,7 +157,7 @@ impl Trace {
 
 pub(crate) fn uses(op: &Op, mut of: impl FnMut(Bank, Register, bool)) {
     use Bank::{General, Vector};
-    let mut place = |place: &crate::op::Place, of: &mut dyn FnMut(Bank, Register, bool)| {
+    let place = |place: &crate::op::Place, of: &mut dyn FnMut(Bank, Register, bool)| {
         use crate::op::Place;
         match *place {
             Place::Offset { rn, .. } => of(General, rn, false),

@@ -163,9 +163,10 @@ impl Context<'_> {
             Some((outer, _)) => (outer, &name[outer.len()..]),
             None => (name, ""),
         };
-        let imported = scope.file.imports.iter().filter_map(|import| {
-            (import.rsplit('.').next() == Some(outer)).then(|| format!("{import}{rest}"))
-        });
+        let imports = scope.file.imports.iter();
+        let imported = imports
+            .filter(|import| import.rsplit('.').next() == Some(outer))
+            .map(|import| format!("{import}{rest}"));
         let mut candidates = within
             .chain(imported)
             .chain([name.to_owned(), format!("android.os.{name}")]);

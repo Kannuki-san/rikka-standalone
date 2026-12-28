@@ -28,8 +28,8 @@ impl Gathering {
                 self.formats.device = DeviceNumber::from_wire(&device);
             }
             Event::TrancheFormats { indices } => {
-                for index in indices.chunks_exact(2) {
-                    let index = usize::from(u16::from_ne_bytes([index[0], index[1]]));
+                for index in indices.as_chunks::<2>().0 {
+                    let index = usize::from(u16::from_ne_bytes(*index));
                     let Some(&(fourcc, modifier)) = self.table.get(index) else {
                         continue;
                     };
@@ -52,7 +52,7 @@ fn read_table(file: OwnedFd, len: usize) -> Vec<(u32, u64)> {
         tracing::warn!(%error, "failed to read format table");
         return Vec::new();
     }
-    let entries = bytes.chunks_exact(ENTRY_LEN);
+    let entries = bytes.as_chunks::<ENTRY_LEN>().0.iter();
     entries
         .filter_map(|entry| {
             let fourcc = u32::from_ne_bytes(*entry.first_chunk()?);

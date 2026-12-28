@@ -5,6 +5,7 @@ use p256::ecdsa::signature::hazmat::PrehashVerifier as _;
 use rsa::{BoxedUint, Pkcs1v15Sign, Pss, PublicKey};
 use sha2::{Sha256, Sha512};
 
+use crate::der::{BIT_STRING, INTEGER, SEQUENCE, element};
 use crate::read::Bytes;
 use crate::{Error, Result};
 
@@ -30,19 +31,21 @@ pub struct Signer {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Hash {
+pub(crate) enum Hash {
+    Sha1,
     Sha256,
     Sha512,
 }
 
 impl Hash {
-    fn of(self, parts: &[&[u8]]) -> Vec<u8> {
+    pub(crate) fn of(self, parts: &[&[u8]]) -> Vec<u8> {
         fn digest<D: sha2::Digest>(parts: &[&[u8]]) -> Vec<u8> {
             let mut digest = D::new();
             parts.iter().for_each(|part| digest.update(part));
             digest.finalize().to_vec()
         }
         match self {
+            Self::Sha1 => digest::<sha1::Sha1>(parts),
             Self::Sha256 => digest::<Sha256>(parts),
             Self::Sha512 => digest::<Sha512>(parts),
         }
@@ -243,50 +246,38 @@ fn verify_with(key: &[u8], algorithm: u32, data: &[u8], signature: &[u8]) -> Opt
     };
     let hashed = hash.of(&[data]);
     let is_valid = match (algorithm, hash) {
-        (0x0201 | 0x0202, _) => {
-            let point = subject_key(key)?;
-            let key = p256::ecdsa::VerifyingKey::from_sec1_bytes(point).ok()?;
-            let signature = p256::ecdsa::Signature::from_der(signature).ok()?;
-            key.verify_prehash(&hashed, &signature).is_ok()
-        }
+        (0x0201 | 0x0202, _) => is_by_curve(key, &hashed, signature)?,
         (0x0101, _) => rsa_key(key)?
             .verify(Pss::<Sha256>::new(), &hashed, signature)
             .is_ok(),
         (0x0102, _) => rsa_key(key)?
             .verify(Pss::<Sha512>::new(), &hashed, signature)
             .is_ok(),
-        (_, Hash::Sha256) => {
-            let padding = Pkcs1v15Sign::new::<Sha256>();
-            rsa_key(key)?.verify(padding, &hashed, signature).is_ok()
-        }
-        (_, Hash::Sha512) => {
-            let padding = Pkcs1v15Sign::new::<Sha512>();
-            rsa_key(key)?.verify(padding, &hashed, signature).is_ok()
-        }
+        _ => is_by_number(key, hash, &hashed, signature)?,
     };
     Some((hash, is_valid))
 }
 
-const SEQUENCE: u8 = 0x30;
-const BIT_STRING: u8 = 0x03;
-const INTEGER: u8 = 0x02;
+fn is_by_curve(key: &[u8], hashed: &[u8], signature: &[u8]) -> Option<bool> {
+    let key = p256::ecdsa::VerifyingKey::from_sec1_bytes(subject_key(key)?).ok()?;
+    let signature = p256::ecdsa::Signature::from_der(signature).ok()?;
+    Some(key.verify_prehash(hashed, &signature).is_ok())
+}
 
-fn element<'a>(rest: &mut &'a [u8], tag: u8) -> Option<&'a [u8]> {
-    let (&found, after) = rest.split_first()?;
-    let (&first, after) = after.split_first()?;
-    let (len, after) = match first {
-        0..=0x7f => (usize::from(first), after),
-        _ => {
-            let (digits, after) = after.split_at_checked(usize::from(first & 0x7f))?;
-            let len = digits.iter().try_fold(0_usize, |len, digit| {
-                Some(len.checked_mul(256)? + usize::from(*digit))
-            })?;
-            (len, after)
-        }
+fn is_by_number(key: &[u8], hash: Hash, hashed: &[u8], signature: &[u8]) -> Option<bool> {
+    let padding = match hash {
+        Hash::Sha1 => Pkcs1v15Sign::new::<sha1::Sha1>(),
+        Hash::Sha256 => Pkcs1v15Sign::new::<Sha256>(),
+        Hash::Sha512 => Pkcs1v15Sign::new::<Sha512>(),
     };
-    let (contents, after) = after.split_at_checked(len)?;
-    *rest = after;
-    (found == tag).then_some(contents)
+    Some(rsa_key(key)?.verify(padding, hashed, signature).is_ok())
+}
+
+pub(crate) fn verify_plainly(key: &[u8], hash: Hash, data: &[u8], signature: &[u8]) -> bool {
+    let hashed = hash.of(&[data]);
+    is_by_number(key, hash, &hashed, signature)
+        .or_else(|| is_by_curve(key, &hashed, signature))
+        .unwrap_or(false)
 }
 
 fn subject_key(mut key: &[u8]) -> Option<&[u8]> {

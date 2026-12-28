@@ -179,8 +179,10 @@ fn report_with(
     if let Some(package) = package {
         extras = extras.with(PACKAGE_EXTRA, Variant::Text(package.to_owned()));
     }
-    let mut filling = Intent::default();
-    filling.extras = Some(extras);
+    let filling = Intent {
+        extras: Some(extras),
+        ..Intent::default()
+    };
     if let Some(target) = &to.target {
         system.send_pending(target, Some(filling));
     }

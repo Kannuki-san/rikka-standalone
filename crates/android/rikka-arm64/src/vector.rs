@@ -629,8 +629,8 @@ impl Work<'_> {
             K::FloatToFixed { signed } => self.floats(|size, _, n, _| {
                 float::to_integer(size, n, bits, signed, Rounding::TowardZero, by)
             }),
-            K::IntegerToFloat { signed } => self.from_integers(signed, 0),
-            K::FixedToFloat { signed } => self.from_integers(signed, by),
+            K::IntegerToFloat { signed } => self.of_integers(signed, 0),
+            K::FixedToFloat { signed } => self.of_integers(signed, by),
             K::FloatReciprocalEstimate => {
                 self.floats(|size, _, n, _| float::reciprocal_estimate(size, n))
             }
@@ -654,7 +654,7 @@ impl Work<'_> {
         self.pairs(|one, other| join(size, one, other))
     }
 
-    fn from_integers(&self, signed: bool, fraction: i32) -> u128 {
+    fn of_integers(&self, signed: bool, fraction: i32) -> u128 {
         let bits = self.bits();
         self.floats(|size, _, n, _| {
             let value = if signed { sign_extend(n, bits) } else { n };

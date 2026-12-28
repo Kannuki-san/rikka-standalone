@@ -117,10 +117,11 @@ fn components_hold_their_application() {
 
 #[test]
 fn applications_that_are_alike_are_written_once() {
-    let mut other = ApplicationInfo::default();
-    other.uid = 10_002;
-    let mut same = ApplicationInfo::default();
-    same.uid = 10_001;
+    let [same, other] = ["a.b", "a.c"].map(|name| {
+        let mut application = ApplicationInfo::default();
+        application.item.package_name = Some(name.to_owned());
+        application
+    });
     let sent = [&same, &other, &same, &other, &same];
     let mut parcel = Writer::new();
     let mut ends = Vec::new();
@@ -133,7 +134,7 @@ fn applications_that_are_alike_are_written_once() {
     let mut parcel = Reader::from(parcel);
     for application in sent {
         let read = ApplicationInfo::read(&mut parcel).unwrap();
-        assert_eq!(read.uid, application.uid);
+        assert_eq!(read.item.package_name, application.item.package_name);
     }
     assert_eq!(parcel.remaining(), 0);
 }

@@ -191,9 +191,9 @@ impl Bitmap {
                 .flat_map(|alpha| [u8::MAX, u8::MAX, u8::MAX, *alpha])
                 .collect(),
             Self::RGB_565 => rows
-                .flat_map(|row| row[..width * 2].chunks_exact(2))
+                .flat_map(|row| row[..width * 2].as_chunks::<2>().0)
                 .flat_map(|pixel| {
-                    let pixel = u16::from_le_bytes([pixel[0], pixel[1]]);
+                    let pixel = u16::from_le_bytes(*pixel);
                     let part = |shift: u16, most: u16| {
                         ((pixel >> shift & most) * u16::from(u8::MAX) / most) as u8
                     };

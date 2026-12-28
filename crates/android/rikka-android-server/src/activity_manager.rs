@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
-use rikka_android_binder::{Binder, Caller, Error, Exception, Reader, Result, Value as _, Writer};
+use rikka_android_binder::{Binder, Caller, Error, Exception, Reader, Result, Writer};
 use rikka_android_interfaces::android::app::IActivityManager;
 use rikka_android_interfaces::android::content::IIntentReceiverProxy;
 use rikka_android_types::{

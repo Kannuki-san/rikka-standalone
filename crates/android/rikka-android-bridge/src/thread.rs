@@ -186,7 +186,7 @@ impl Thread {
         let cpu = self.cpu();
         let result = finish(cpu);
         [cpu.pc, cpu.x[29], cpu.x[30], cpu.x[Cpu::STACK]] = kept;
-        self.activity.store(activity as u32, Ordering::Release);
+        self.activity.store(activity, Ordering::Release);
         result
     }
 

@@ -5,7 +5,6 @@ use std::sync::Arc;
 use rikka_syncobj::{Handle, RenderNode};
 use rikka_types::{CursorShape, TextTarget};
 use rikka_wayland::Scaling;
-use rikka_wayland_client::Proxy as _;
 use rikka_wayland_client::wl_buffer::WlBuffer;
 use rikka_wayland_client::wl_output;
 use rikka_wayland_client::wl_subsurface::WlSubsurface;
@@ -92,7 +91,6 @@ pub(crate) struct Window {
     kept: Option<(i32, i32)>,
     pub(crate) scale: f64,
     pub(crate) scaling: Scaling,
-    pub(crate) handle: Option<String>,
     exported: Option<ZxdgExportedV2>,
     pub(crate) is_configured: bool,
     pub(crate) is_fixed: bool,
@@ -147,7 +145,6 @@ impl Window {
             kept,
             scale,
             scaling,
-            handle: None,
             exported,
             is_configured: false,
             is_fixed: false,

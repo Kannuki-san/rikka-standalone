@@ -400,8 +400,7 @@ fn chained(
 
 fn single(key: &[u8], message: &[u8], is_padded: bool, encrypts: bool) -> Result<Vec<u8>> {
     const NOTHING: [u8; BLOCK_LEN] = [0; BLOCK_LEN];
-    let whole = message.chunks_exact(BLOCK_LEN);
-    let rest = whole.remainder();
+    let (whole, rest) = message.as_chunks::<BLOCK_LEN>();
     if !rest.is_empty() && !(is_padded && encrypts) {
         return Err(Refusal::InvalidInputLength.into());
     }

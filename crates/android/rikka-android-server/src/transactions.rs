@@ -7,8 +7,6 @@ const BUFFER_HEADER_LEN: usize = 13 * 4;
 
 #[derive(Debug)]
 pub(crate) struct GraphicBuffer {
-    pub(crate) width: u32,
-    pub(crate) height: u32,
     pub(crate) format: i32,
     pub(crate) identity: u64,
     pub(crate) numbers: Vec<i32>,
@@ -22,7 +20,6 @@ pub(crate) struct Buffer {
     pub(crate) frame: u64,
     pub(crate) release_listener: Option<Binder>,
     pub(crate) key: (Option<Binder>, u64),
-    pub(crate) producer: u32,
 }
 
 #[derive(Clone, Debug)]
@@ -52,7 +49,6 @@ pub(crate) struct Change {
 
 #[derive(Debug)]
 pub(crate) struct Transaction {
-    pub(crate) identity: u64,
     pub(crate) forgotten: Vec<(Option<Binder>, u64)>,
     pub(crate) listeners: Vec<Listener>,
     pub(crate) changes: Vec<Change>,
@@ -187,10 +183,8 @@ impl GraphicBuffer {
             if word(bytes, 0)? != GRAPHIC_BUFFER {
                 return None;
             }
-            let numbers = bytes.get(BUFFER_HEADER_LEN..)?.chunks_exact(4);
+            let numbers = bytes.get(BUFFER_HEADER_LEN..)?.as_chunks::<4>().0.iter();
             Some(Self {
-                width: word(bytes, 1)?,
-                height: word(bytes, 2)?,
                 format: word(bytes, 4)? as i32,
                 identity: u64::from(word(bytes, 7)?) << 32 | u64::from(word(bytes, 8)?),
                 numbers: numbers
@@ -215,7 +209,7 @@ impl Buffer {
         let key = (data.binder()?, data.u64()?);
         let _has_barrier = data.bool()?;
         let _barrier = data.u64()?;
-        let producer = data.u32()?;
+        let _producer = data.u32()?;
         let _dequeued = data.i64()?;
         Ok(Self {
             graphic,
@@ -223,7 +217,6 @@ impl Buffer {
             frame,
             release_listener,
             key,
-            producer,
         })
     }
 }
@@ -337,7 +330,7 @@ impl Change {
 
 impl Transaction {
     pub(crate) fn read(data: &mut Reader) -> Result<Self> {
-        let identity = data.u64()?;
+        let _identity = data.u64()?;
         let _flags = data.u32()?;
         let _desired_time = data.i64()?;
         let _is_automatic = data.bool()?;
@@ -351,7 +344,6 @@ impl Transaction {
         data.list(|data| data.sized(|_, _| Ok(())))?;
         let changes = data.list(Change::read)?;
         Ok(Self {
-            identity,
             forgotten,
             listeners,
             changes,

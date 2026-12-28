@@ -46,7 +46,7 @@ pub fn exports(file: &[u8]) -> Result<Vec<Export>> {
             continue;
         }
         let names = content(section(word(symbols, 40)? as usize)?)?;
-        for symbol in content(symbols)?.chunks_exact(SYMBOL_LEN) {
+        for symbol in content(symbols)?.as_chunks::<SYMBOL_LEN>().0 {
             exports.extend(export(symbol, names)?);
         }
     }

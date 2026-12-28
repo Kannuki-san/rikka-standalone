@@ -1,11 +1,11 @@
 use rikka_arm64::{Cpu, Flags};
 
-pub const MEMORY: u64 = 0x7_0000_0000;
-pub const WINDOW: usize = 1 << 18;
-pub struct Random(pub u64);
+pub(crate) const MEMORY: u64 = 0x7_0000_0000;
+pub(crate) const WINDOW: usize = 1 << 18;
+pub(crate) struct Random(pub u64);
 
 impl Random {
-    pub fn next(&mut self) -> u64 {
+    pub(crate) fn next(&mut self) -> u64 {
         self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
         let mut value = self.0;
         value = (value ^ value >> 30).wrapping_mul(0xbf58_476d_1ce4_e5b9);
@@ -14,7 +14,7 @@ impl Random {
     }
 }
 
-pub fn byte_at(offset: usize) -> u8 {
+pub(crate) fn byte_at(offset: usize) -> u8 {
     (offset.wrapping_mul(167) ^ (offset >> 7).wrapping_mul(13)) as u8
 }
 
@@ -99,7 +99,7 @@ fn is_memory(word: u32) -> bool {
     word >> 27 & 1 != 0 && word >> 25 & 1 == 0 && word >> 28 & 1 == 0 || word >> 25 & 5 == 4
 }
 
-pub fn before(seed: u32, word: u32) -> Cpu {
+pub(crate) fn before(seed: u32, word: u32) -> Cpu {
     let mut random = Random(u64::from(seed) << 32 | u64::from(word));
     let mut cpu = Cpu::new();
     cpu.x = std::array::from_fn(|_| whole(&mut random));

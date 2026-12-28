@@ -68,7 +68,7 @@ pub(crate) fn find(
     let name = name.to_str().ok()?;
     let mut known = KNOWN.lock();
     let known = known.get_or_insert_with(HashMap::new);
-    let own = own(&name);
+    let own = own(name);
     let key = (if own.is_some() { 0 } else { scope }, name.to_owned());
     if let Some(pointer) = known.get(&key) {
         return Some(*pointer);

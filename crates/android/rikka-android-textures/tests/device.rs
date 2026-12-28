@@ -1,7 +1,7 @@
 use ash::{khr, vk};
 use rikka_android_textures::{Compressed, Copy, Decoder, Support};
 
-pub struct Device {
+pub(crate) struct Device {
     _entry: ash::Entry,
     instance: ash::Instance,
     device: ash::Device,
@@ -28,7 +28,7 @@ fn pixel_bytes(format: vk::Format) -> u64 {
 }
 
 impl Device {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         unsafe {
             let entry = ash::Entry::load().unwrap();
             let application = vk::ApplicationInfo::default().api_version(vk::API_VERSION_1_3);
@@ -227,7 +227,12 @@ impl Device {
         }
     }
 
-    pub fn decoded(&self, compressed: Compressed, extent: (u32, u32), bytes: &[u8]) -> Vec<u8> {
+    pub(crate) fn decoded(
+        &self,
+        compressed: Compressed,
+        extent: (u32, u32),
+        bytes: &[u8],
+    ) -> Vec<u8> {
         let usage = vk::ImageUsageFlags::TRANSFER_SRC
             | vk::ImageUsageFlags::TRANSFER_DST
             | vk::ImageUsageFlags::STORAGE;

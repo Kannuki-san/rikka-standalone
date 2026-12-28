@@ -8928,7 +8928,6 @@ dependencies = [
  "sha1 0.11.0",
  "sha2 0.11.3",
  "tempfile",
- "tracing",
  "x509-cert",
 ]
 
@@ -8936,11 +8935,14 @@ dependencies = [
 name = "rikka-android-package"
 version = "0.1.0"
 dependencies = [
+ "base64 0.23.1",
  "p256 0.14.0",
  "rikka-android-types",
  "rikka-archive",
  "rsa 0.10.0",
+ "sha1 0.11.0",
  "sha2 0.11.3",
+ "tempfile",
  "thiserror 2.0.21",
 ]
 

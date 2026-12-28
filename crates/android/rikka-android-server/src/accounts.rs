@@ -379,22 +379,16 @@ impl System {
         token_kind: &str,
         has_own_tokens: bool,
         result: &Bundle,
-    ) -> std::result::Result<(), Outcome> {
+    ) -> std::result::Result<(), &'static str> {
         let Some(token) = result.text(TOKEN) else {
             return Ok(());
         };
         let (name, kind) = (result.text(ACCOUNT_NAME), result.text(ACCOUNT_TYPE));
         let (Some(name), Some(kind)) = (name, kind) else {
-            return Err(Outcome::Failed(
-                INVALID_RESPONSE,
-                "the type and name should not be empty".to_owned(),
-            ));
+            return Err("the type and name should not be empty");
         };
         if Some(&kind) != account.kind.as_ref() {
-            return Err(Outcome::Failed(
-                INVALID_RESPONSE,
-                "incorrect account type".to_owned(),
-            ));
+            return Err("incorrect account type");
         }
         if !has_own_tokens {
             self.accounts.change(&Account::new(name, kind), |known| {
@@ -403,6 +397,13 @@ impl System {
         }
         Ok(())
     }
+}
+
+struct Search {
+    kind: Option<String>,
+    features: Vec<String>,
+    package: String,
+    with_hidden: bool,
 }
 
 pub(crate) struct AccountManager(pub(crate) Arc<System>);
@@ -437,14 +438,17 @@ impl AccountManager {
         &self,
         caller: Caller,
         response: Option<Binder>,
-        kind: Option<String>,
-        features: Vec<String>,
-        package: &str,
-        with_hidden: bool,
+        search: Search,
         answer: impl Fn(Vec<Account>) -> Bundle + Send + Sync + 'static,
     ) -> Result<()> {
+        let Search {
+            kind,
+            features,
+            package,
+            with_hidden,
+        } = search;
         let kind = kind.ok_or_else(|| missing("accountType is null"))?;
-        let accounts = self.0.accounts_for(package, Some(&kind), with_hidden);
+        let accounts = self.0.accounts_for(&package, Some(&kind), with_hidden);
         if features.is_empty() || accounts.is_empty() {
             return Self::answer_at_once(response, answer(accounts));
         }
@@ -563,7 +567,13 @@ impl IAccountManager for AccountManager {
             [only] => chosen(only),
             _ => Bundle::new(),
         };
-        self.find_with_features(caller, response, kind, features, &package, true, one)
+        let search = Search {
+            kind,
+            features,
+            package,
+            with_hidden: true,
+        };
+        self.find_with_features(caller, response, search, one)
     }
 
     fn get_accounts_by_features(
@@ -576,7 +586,13 @@ impl IAccountManager for AccountManager {
     ) -> Result<()> {
         let package = self.0.own_package(caller, package)?;
         let all = |accounts: Vec<Account>| accounts_bundle(&accounts);
-        self.find_with_features(caller, response, kind, features, &package, false, all)
+        let search = Search {
+            kind,
+            features,
+            package,
+            with_hidden: false,
+        };
+        self.find_with_features(caller, response, search, all)
     }
 
     fn add_account_explicitly(
@@ -773,10 +789,8 @@ impl IAccountManager for AccountManager {
             {
                 return Outcome::Canceled;
             }
-            if let Err(outcome) =
-                system.token_received(&of_account, &wanted, has_own_tokens, &result)
-            {
-                return outcome;
+            if let Err(why) = system.token_received(&of_account, &wanted, has_own_tokens, &result) {
+                return Outcome::Failed(INVALID_RESPONSE, why.to_owned());
             }
             if let Some(intent) = result
                 .parcelable::<Intent>(INTENT)

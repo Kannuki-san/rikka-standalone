@@ -52,7 +52,7 @@ pub(crate) struct Running {
     pub(crate) is_foreground: bool,
     pub(crate) last_start: i32,
     pub(crate) starts: Vec<Intent>,
-    pub(crate) binds: Vec<Bind>,
+    binds: Vec<Bind>,
 }
 
 #[derive(Clone, Debug)]

@@ -61,8 +61,10 @@ fn utf16(bytes: Bytes<'_>) -> Option<String> {
     };
     let text = bytes.0.get(at..at + len * 2)?;
     let units = text
-        .chunks_exact(2)
-        .map(|unit| u16::from_le_bytes([unit[0], unit[1]]));
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|unit| u16::from_le_bytes(*unit));
     let text = char::decode_utf16(units).map(|part| part.unwrap_or(char::REPLACEMENT_CHARACTER));
     Some(text.collect())
 }

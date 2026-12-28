@@ -114,7 +114,7 @@ pub(crate) fn start() -> Result<()> {
         return Err(Error::Processor);
     }
     pages::reserve().map_err(Error::Memory)?;
-    let translator = Translator::new(|address| pages::contain(address)).map_err(Error::Memory)?;
+    let translator = Translator::new(pages::contain).map_err(Error::Memory)?;
     TRANSLATOR.set(translator).ok();
     let environment = environment();
     let (started, starts) = channel();

@@ -758,7 +758,7 @@ fn structures(word: Word) -> Option<Op> {
         });
     }
     let parts = (word.bits(13, 1) << 1 | word.bits(21, 1)) as u8 + 1;
-    let whole = u8::from(full) << 3 | word.bits(12, 1) as u8 * 4 | size;
+    let whole = u8::from(full) << 3 | (word.bits(12, 1) as u8) << 2 | size;
     let (size, index) = match (word.bits(14, 2), size) {
         (0, _) => (0, whole),
         (1, 0 | 2) => (1, whole >> 1),

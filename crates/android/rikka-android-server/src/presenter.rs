@@ -107,13 +107,15 @@ fn no_fence(parcel: &mut Writer) {
     [4, 0, 0].into_iter().for_each(|word| parcel.i32(word));
 }
 
+type Key = (Option<Binder>, u64);
+
 #[derive(Debug, Default)]
 pub(crate) struct BufferCache {
-    known: HashMap<(Option<Binder>, u64), (u64, Arc<Dmabuf>, bool)>,
+    known: HashMap<Key, (u64, Arc<Dmabuf>, bool)>,
 }
 
 impl BufferCache {
-    pub(crate) fn forget(&mut self, key: &(Option<Binder>, u64)) {
+    pub(crate) fn forget(&mut self, key: &Key) {
         self.known.remove(key);
     }
 

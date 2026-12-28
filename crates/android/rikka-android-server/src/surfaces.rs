@@ -182,8 +182,8 @@ impl Surfaces {
         let Some(number) = of_handle(&change.surface) else {
             return;
         };
-        let parent = change.parent.as_ref().map(&of_handle);
-        let relative_to = change.relative_to.as_ref().map(&of_handle);
+        let parent = change.parent.as_ref().map(of_handle);
+        let relative_to = change.relative_to.as_ref().map(of_handle);
         let Some(layer) = self.layers.get_mut(&number) else {
             return;
         };

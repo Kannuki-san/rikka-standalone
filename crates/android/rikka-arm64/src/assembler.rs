@@ -5,8 +5,7 @@ pub(crate) enum Gpr {
     Rcx,
     Rdx,
     Rbx,
-    Rsp,
-    Rbp,
+    Rbp = 5,
     Rsi,
     Rdi,
     R8,
@@ -79,7 +78,6 @@ pub(crate) enum Alu {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub(crate) enum ShiftBy {
-    RotateLeft = 0,
     RotateRight = 1,
     Left = 4,
     Right = 5,
@@ -224,7 +222,7 @@ impl Assembler {
     }
 
     pub(crate) fn align(&mut self, to: usize, by: usize) {
-        while (self.code.len() + by) % to != 0 {
+        while !(self.code.len() + by).is_multiple_of(to) {
             self.byte(0x90);
         }
     }

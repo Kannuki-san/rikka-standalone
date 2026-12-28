@@ -12,6 +12,7 @@ fn app() -> App {
         version: Some("1.0".to_owned()),
         icon: None,
         is_running: true,
+        types: vec!["image/png".to_owned()],
         is_translated: false,
     }
 }

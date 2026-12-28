@@ -138,7 +138,7 @@ impl System {
             needs_default,
             |app| &app.manifest.activities,
             |info: &ActivityInfo| &info.component,
-            |app, info| Answer::Activity(app.activity(info, flags)),
+            |app, info| Answer::Activity(Box::new(app.activity(info, flags))),
         )
     }
 
@@ -153,7 +153,7 @@ impl System {
             .into_iter();
         found
             .filter_map(|found| match found.answer {
-                Answer::Activity(info) => Some(info),
+                Answer::Activity(info) => Some(*info),
                 _ => None,
             })
             .collect()
@@ -166,7 +166,7 @@ impl System {
             false,
             |app| &app.manifest.receivers,
             |info: &ActivityInfo| &info.component,
-            |app, info| Answer::Activity(app.activity(info, flags)),
+            |app, info| Answer::Activity(Box::new(app.activity(info, flags))),
         )
     }
 
@@ -205,7 +205,7 @@ impl System {
         let found = self.receivers(intent, mime_type, NO_DETAILS).into_iter();
         found
             .filter_map(|found| match found.answer {
-                Answer::Activity(info) => Some(info),
+                Answer::Activity(info) => Some(*info),
                 _ => None,
             })
             .collect()

@@ -552,7 +552,7 @@ impl Gestures {
 
     fn press_captured(&mut self, state: &State, bit: i32, is_pressed: bool) {
         let still = (0.0, 0.0);
-        let mut tell = |gestures: &Self, action, button| {
+        let tell = |gestures: &Self, action, button| {
             gestures.tell_captor(state, action, button, still, Scroll::default());
         };
         if is_pressed {

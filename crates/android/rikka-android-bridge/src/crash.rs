@@ -45,7 +45,7 @@ fn describe(mappings: &[Mapping<'_>], address: u64) -> String {
 fn is_return(address: u64) -> bool {
     const LEN: u64 = 4;
     let before = address.wrapping_sub(LEN);
-    address % LEN == 0
+    address.is_multiple_of(LEN)
         && pages::contain(before)
         && matches!(
             decode(unsafe { (before as *const u32).read() }),

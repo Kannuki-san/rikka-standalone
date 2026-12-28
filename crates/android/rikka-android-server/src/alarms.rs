@@ -115,8 +115,10 @@ impl IAlarmCompleteListener for Completed {
 fn wake(system: &System, alarm: Alarm) {
     match alarm.woken {
         Woken::Sender(sender) => {
-            let mut filling = Intent::default();
-            filling.extras = Some(Bundle::new().with(COUNT_EXTRA, Variant::Int(1)));
+            let filling = Intent {
+                extras: Some(Bundle::new().with(COUNT_EXTRA, Variant::Int(1))),
+                ..Intent::default()
+            };
             system.send_pending(&sender, Some(filling));
         }
         Woken::Listener(listener) => {

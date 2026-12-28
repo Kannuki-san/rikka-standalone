@@ -132,7 +132,7 @@ fn changed_instructions_are_translated_again() {
     load(&mut program, 0, OVER);
     let translator = program.translator();
     let mut context = at(0);
-    let mut run = |context: &mut Context| {
+    let run = |context: &mut Context| {
         context.cpu.pc = Program::address(0);
         unsafe { translator.run(context) };
         (context.cpu.x[0], context.cpu.x[1])

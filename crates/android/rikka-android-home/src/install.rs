@@ -58,7 +58,7 @@ impl Home {
         if let Some(folder) = self.system(release) {
             return Ok(folder);
         }
-        let _alone = lock(&self.folder(), LOCK)?;
+        let _alone = lock(self.folder(), LOCK)?;
         if let Some(folder) = self.system(release) {
             return Ok(folder);
         }

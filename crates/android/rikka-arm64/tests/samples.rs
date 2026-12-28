@@ -10,10 +10,10 @@ const REGISTERS: u32 = 0x3ff | 0x1f << 16;
 const SIGNATURES: u32 = 0xdac1_0000;
 const MOST_SHOWN: usize = 40;
 
-pub struct Sample {
-    pub word: u32,
-    pub seed: u32,
-    pub after: Option<(Cpu, Vec<Chunk>)>,
+pub(crate) struct Sample {
+    pub(crate) word: u32,
+    pub(crate) seed: u32,
+    pub(crate) after: Option<(Cpu, Vec<Chunk>)>,
 }
 
 struct Bytes(&'static [u8]);
@@ -30,11 +30,11 @@ impl Bytes {
     }
 }
 
-pub fn is_left_out(word: u32) -> bool {
+pub(crate) fn is_left_out(word: u32) -> bool {
     decode(word) == Op::Undefined || word & 0xffff_0000 == SIGNATURES
 }
 
-pub fn samples() -> impl Iterator<Item = Sample> {
+pub(crate) fn samples() -> impl Iterator<Item = Sample> {
     let mut bytes = Bytes(SAMPLES);
     std::iter::from_fn(move || {
         if bytes.0.is_empty() {
@@ -182,7 +182,7 @@ fn translation_does_what_a_processor_does() {
     let mut memory = Memory::new();
     let original = memory.0.to_vec();
     let mut report = Report::default();
-    let mut program = Program::new();
+    let program = Program::new();
     let mut translator = None;
     let samples = samples().filter(|sample| !is_left_out(sample.word));
     for (index, sample) in samples.enumerate() {

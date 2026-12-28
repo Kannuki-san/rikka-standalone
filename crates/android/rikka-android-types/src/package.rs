@@ -422,7 +422,7 @@ impl Codec for ApexName {
 /// The part of an app that answers an intent.
 #[derive(Clone, Debug)]
 pub enum Answer {
-    Activity(ActivityInfo),
+    Activity(Box<ActivityInfo>),
     Service(ServiceInfo),
     Provider(ProviderInfo),
 }
@@ -452,7 +452,7 @@ impl Codec for Answering {
 
     fn read(parcel: &mut Reader) -> Result<Self::Value> {
         Ok(match parcel.i32()? {
-            1 => Some(Answer::Activity(Parcelable::read(parcel)?)),
+            1 => Some(Answer::Activity(Box::new(Parcelable::read(parcel)?))),
             2 => Some(Answer::Service(Parcelable::read(parcel)?)),
             3 => Some(Answer::Provider(Parcelable::read(parcel)?)),
             _ => None,

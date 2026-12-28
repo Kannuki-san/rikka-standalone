@@ -50,12 +50,8 @@ impl Document {
             match kind {
                 TEXTS => texts = Pool::read(chunk)?,
                 NUMBERS => {
-                    let all = chunk.0.get(chunk.header_len()?..)?.chunks_exact(4);
-                    numbers = all
-                        .map(|number| {
-                            u32::from_le_bytes([number[0], number[1], number[2], number[3]])
-                        })
-                        .collect();
+                    let all = chunk.0.get(chunk.header_len()?..)?.as_chunks::<4>().0;
+                    numbers = all.iter().copied().map(u32::from_le_bytes).collect();
                 }
                 START => open.push(element(chunk, &texts, &numbers)?),
                 END => {

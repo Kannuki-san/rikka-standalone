@@ -9,10 +9,11 @@ use crate::duties::{Duty, duties};
 use crate::manifest::Manifest;
 use crate::resources::{Resources, Selection};
 use crate::signature::{Signer, signers};
-use crate::{Error, Result};
+use crate::{Error, Result, jar};
 
 const MANIFEST: &str = "AndroidManifest.xml";
 const RESOURCES: &str = "resources.arsc";
+const NEEDS_WHOLE_SIGNATURE: i32 = 30;
 const LIBRARIES: &str = "lib/";
 
 /// A package file, whose signature nobody has checked yet.
@@ -64,12 +65,22 @@ impl Package {
 
     /// Checks the whole file, and tells who signed it.
     pub fn verify(&self) -> Result<Vec<Signer>> {
-        signers(&mut File::open(&self.path)?, false)
+        self.signed_by(false)
     }
 
     /// Who signed the package, for one that comes from a trusted place.
     pub fn signers(&self) -> Result<Vec<Signer>> {
-        signers(&mut File::open(&self.path)?, true)
+        self.signed_by(true)
+    }
+
+    fn signed_by(&self, is_trusted: bool) -> Result<Vec<Signer>> {
+        let is_old = self.manifest.application.target_sdk < NEEDS_WHOLE_SIGNATURE;
+        match signers(&mut File::open(&self.path)?, is_trusted) {
+            Err(Error::Unsigned) if is_old => {
+                jar::signers(&mut Archive::open(&self.path)?, is_trusted)
+            }
+            signers => signers,
+        }
     }
 
     /// The bytes of a file in the package.
@@ -98,7 +109,7 @@ impl Package {
     }
 }
 
-fn read(archive: &mut Archive, name: &str) -> Result<Option<Vec<u8>>> {
+pub(crate) fn read(archive: &mut Archive, name: &str) -> Result<Option<Vec<u8>>> {
     let index = archive
         .entries()
         .iter()

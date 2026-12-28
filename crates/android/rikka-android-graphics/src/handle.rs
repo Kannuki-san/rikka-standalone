@@ -39,7 +39,7 @@ impl Handle {
         files.iter().all(|file| *file >= 0).then_some(copy)
     }
 
-    pub(crate) fn close(self: Box<Self>) {
+    pub(crate) fn close(&self) {
         for file in self.files {
             unsafe { libc::close(file) };
         }

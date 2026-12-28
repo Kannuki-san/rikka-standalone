@@ -81,13 +81,6 @@ impl Settings {
         Ok(settings)
     }
 
-    pub(crate) fn set(&self, name: &str, value: impl Into<String>) {
-        self.values
-            .lock()
-            .current
-            .insert(name.to_owned(), value.into());
-    }
-
     fn get(&self, name: &str) -> Option<String> {
         self.values.lock().current.get(name).cloned()
     }

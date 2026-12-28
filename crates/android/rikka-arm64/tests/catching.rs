@@ -49,7 +49,7 @@ extern "C" fn catch(_: i32, information: *const libc::siginfo_t, context: *mut l
     }
 }
 
-pub unsafe fn run(translator: &Translator, context: &mut Context) -> Stop {
+pub(crate) unsafe fn run(translator: &Translator, context: &mut Context) -> Stop {
     let mut running = Running {
         translator,
         context,

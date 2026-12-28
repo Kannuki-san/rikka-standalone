@@ -419,7 +419,7 @@ fn root_estimate(scaled: u64) -> u64 {
     while value * (result + 1) * (result + 1) < 1 << 28 {
         result += 1;
     }
-    (result + 1) / 2
+    result.div_ceil(2)
 }
 
 fn split(size: FloatSize, value: u64) -> (i64, u64) {
