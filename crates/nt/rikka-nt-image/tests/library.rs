@@ -27,6 +27,11 @@ fn written_library_reads_back() {
             let at = exports.find(name).unwrap().unwrap() as usize;
             assert_eq!(flat.bytes()[at..at + 5], [byte; 5], "{name}");
         }
+        let needed = flat.imported_libraries().unwrap();
+        let [needed] = &needed[..] else {
+            panic!("one library is imported, not {needed:?}");
+        };
+        assert_eq!(needed.name, "kernel32.dll");
         let resources = Resources::of(flat.bytes(), flat.headers()).unwrap();
         let version = resources.find(16, Some(1)).unwrap();
         let numbers = version[40..].as_chunks::<4>().0.iter().take(4);

@@ -201,10 +201,6 @@ impl Argument for Handles {
 }
 
 impl Handles {
-    pub(in crate::driver) const fn new(address: u64) -> Self {
-        Self(address)
-    }
-
     pub(in crate::driver) fn get(self, index: usize) -> Option<u64> {
         if self.0 == 0 {
             return None;

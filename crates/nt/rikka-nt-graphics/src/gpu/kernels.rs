@@ -3,7 +3,7 @@ use std::sync::OnceLock;
 use ash::vk;
 use rikka_spirv::Shader;
 
-use super::{Device, Error, words};
+use super::{Binding, Device, Error, words};
 
 #[derive(Debug)]
 struct Kernel {
@@ -19,7 +19,7 @@ impl Kernel {
         let information = vk::PipelineLayoutCreateInfo::default().push_constant_ranges(&ranges);
         let layout = unsafe { device.raw.create_pipeline_layout(&information, None)? };
         Ok(Self {
-            pipeline: device.compute_pipeline(&words(shader.spirv), layout, None)?,
+            pipeline: device.compute_pipeline(&words(shader.spirv), Binding::Sets(layout), None)?,
             layout,
         })
     }

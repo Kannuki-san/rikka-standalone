@@ -1,4 +1,5 @@
 use crate::exports::Exports;
+use crate::imports::{self, ImportedLibrary};
 use crate::relocations;
 use crate::stubs::{self, SystemCall};
 use crate::{Directory, Error, Headers, Result};
@@ -83,6 +84,11 @@ impl FlatImage {
 
     pub fn exports(&self) -> Result<Exports<'_>> {
         Exports::parse(&self.bytes, &self.headers)
+    }
+
+    /// The libraries the image needs to be loaded.
+    pub fn imported_libraries(&self) -> Result<Vec<ImportedLibrary>> {
+        imports::libraries(&self.bytes, &self.headers)
     }
 
     /// Moves the image to `base`, in its addresses and in its headers.

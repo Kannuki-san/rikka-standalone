@@ -13,12 +13,15 @@ use super::program::{Program, Shaders};
 use super::state::{Changes, FIRST_VERTEX_SLOT, SLOTS, State, TARGETS, depth_step, render, stage};
 use super::surface::Surface;
 use crate::driver::immediate::bound::{
-    Constants, Dirty, IndexBuffer, Origin, VERTEX_BUFFERS, VertexBuffer,
+    Constants, Dirty, IndexBuffer, Origin, VERTEX_BUFFERS, VertexBuffer, exchange, put,
 };
 use crate::driver::immediate::context::{Context, Garbage};
+use crate::driver::immediate::draw::Drawn;
 use crate::driver::immediate::recorder::Recording;
-use crate::driver::state::{Blend, DepthRequest, InputLayout, RasterRequest, Sampler};
-use crate::gpu::{Error, SamplerKey};
+use crate::driver::state::{
+    Blend, BlendRequest, DepthRequest, InputLayout, RasterRequest, Sampler,
+};
+use crate::gpu::{Device, Error, SamplerKey};
 use rikka_nt_shader::Stage;
 
 const VERTEX: usize = Stage::Vertex as usize;
@@ -52,10 +55,13 @@ impl<K: Hash + Eq, T: 'static> Known<K, T> {
     }
 }
 
-type Bytes = Vec<u8>;
+type BlendBytes = [u8; size_of::<BlendRequest>()];
+type DepthBytes = [u8; size_of::<DepthRequest>()];
+type RasterBytes = [u8; size_of::<RasterRequest>()];
 
-fn bytes_of<T: rikka_nt_abi::Plain>(value: &T) -> Bytes {
-    unsafe { std::slice::from_raw_parts(std::ptr::from_ref(value).cast(), size_of::<T>()) }.to_vec()
+fn bytes_of<T: rikka_nt_abi::Plain, const LEN: usize>(value: &T) -> [u8; LEN] {
+    const { assert!(LEN == size_of::<T>()) };
+    unsafe { std::ptr::from_ref(value).cast::<[u8; LEN]>().read() }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -100,6 +106,29 @@ impl Default for Numbers {
     }
 }
 
+#[derive(Clone, Copy, Debug)]
+struct Slots(u32);
+
+impl Slots {
+    const ALL: Self = Self((1 << SLOTS) - 1);
+
+    fn has(self, slot: usize) -> bool {
+        self.0 & 1 << slot != 0
+    }
+
+    fn add(&mut self, slot: usize) {
+        self.0 |= 1 << slot;
+    }
+
+    fn remove(&mut self, slot: usize) {
+        self.0 &= !(1 << slot);
+    }
+
+    fn first(self) -> Option<usize> {
+        (self.0 != 0).then(|| self.0.trailing_zeros() as usize)
+    }
+}
+
 type LayoutKey = (u64, u64, [u32; STREAMS]);
 
 pub(super) struct Pipeline {
@@ -113,7 +142,9 @@ pub(super) struct Pipeline {
     pub(super) declaration: Option<&'static Declaration>,
     pub(super) vertex_program: Option<&'static Program>,
     pub(super) pixel_program: Option<&'static Program>,
-    pub(super) textures: [Option<&'static Surface>; SLOTS],
+    textures: [Option<&'static Surface>; SLOTS],
+    changed_views: Slots,
+    changed_samplers: Slots,
     pub(super) targets: [Option<(&'static Surface, u32)>; TARGETS],
     pub(super) depth: Option<&'static Surface>,
     pub(super) streams: [Stream; STREAMS],
@@ -125,9 +156,9 @@ pub(super) struct Pipeline {
     written: u64,
     shaders: Shaders,
     layouts: Known<LayoutKey, InputLayout>,
-    blends: Known<Bytes, Blend>,
-    depths: Known<Bytes, DepthRequest>,
-    rasters: Known<Bytes, RasterRequest>,
+    blends: Known<BlendBytes, Blend>,
+    depths: Known<DepthBytes, DepthRequest>,
+    rasters: Known<RasterBytes, RasterRequest>,
     samplers: Known<SamplerKey, Sampler>,
 }
 
@@ -195,6 +226,8 @@ impl Pipeline {
             vertex_program: None,
             pixel_program: None,
             textures: [None; SLOTS],
+            changed_views: Slots::ALL,
+            changed_samplers: Slots::ALL,
             targets: [None; TARGETS],
             depth: None,
             streams: [Stream::default(); STREAMS],
@@ -229,21 +262,9 @@ impl Pipeline {
             .depth
             .and_then(|surface| surface.target(device, 0, false));
         let bound = &mut self.context.bound;
-        let is_same =
-            |a: Option<&crate::driver::immediate::view::TargetView>,
-             b: Option<&crate::driver::immediate::view::TargetView>| {
-                a.map(std::ptr::from_ref) == b.map(std::ptr::from_ref)
-            };
-        let has_changed = !is_same(depth, bound.depth)
-            || targets
-                .iter()
-                .zip(bound.targets)
-                .any(|(new, old)| !is_same(*new, old));
-        if has_changed {
-            bound.targets = targets;
-            bound.depth = depth;
-            self.context.dirty |= Dirty::TARGETS;
-        }
+        let has_new_targets = put(&mut bound.targets, 0, &targets);
+        let has_new_depth = exchange(&mut bound.depth, depth);
+        self.context.dirty |= Dirty::TARGETS.when(has_new_targets || has_new_depth);
     }
 
     fn settle_viewport(&mut self) {
@@ -332,30 +353,64 @@ impl Pipeline {
         if self.blanks.is_empty() {
             self.make_blanks()?;
         }
-        for (slot, surface) in self.textures.into_iter().enumerate() {
-            let (stage, register) = if slot >= FIRST_VERTEX_SLOT {
-                (VERTEX, slot - FIRST_VERTEX_SLOT)
-            } else if slot < SAMPLERS {
-                (PIXEL, slot)
-            } else {
-                continue;
-            };
-            let bindings = &mut self.context.bound.stages[stage];
-            let is_srgb = self.state.stages[slot][stage::SRGB] != 0;
-            let view = surface.and_then(|surface| surface.view(device, is_srgb));
-            bindings.resources[register] = view;
-            if let Some(surface) = surface {
-                let compares = surface.format.is_some_and(LegacyFormat::compares);
-                let key = self.state.sampler(slot, compares);
-                let sampler = self.samplers.get(key, |key| Sampler::new(device, key))?;
-                bindings.samplers[register] = Some(sampler);
-            } else if bindings.samplers[register].is_none() {
-                let key = self.state.sampler(slot, false);
-                let sampler = self.samplers.get(key, |key| Sampler::new(device, key))?;
-                bindings.samplers[register] = Some(sampler);
-            }
+        while let Some(slot) = self.changed_views.first() {
+            self.settle_slot(device, slot)?;
+            self.changed_views.remove(slot);
         }
-        self.context.dirty |= Dirty::set(Stage::Vertex).and(Dirty::set(Stage::Pixel));
+        Ok(())
+    }
+
+    pub(super) fn set_texture(
+        &mut self,
+        slot: usize,
+        texture: Option<&'static Surface>,
+    ) -> Changes {
+        let before = self.textures[slot];
+        if !exchange(&mut self.textures[slot], texture) {
+            return Changes::NONE;
+        }
+        self.changed_views.add(slot);
+        let look = |surface: Option<&Surface>| {
+            surface.map(|surface| (surface.kind, surface.format.map(LegacyFormat::compares)))
+        };
+        if look(before) == look(texture) {
+            return Changes::TEXTURES;
+        }
+        self.changed_samplers.add(slot);
+        Changes::TEXTURES.and(Changes::PROGRAMS)
+    }
+
+    pub(super) fn resample(&mut self, slot: usize) {
+        self.changed_views.add(slot);
+        self.changed_samplers.add(slot);
+    }
+
+    fn settle_slot(&mut self, device: &'static Device, slot: usize) -> Result<(), Error> {
+        let (stage, register) = if slot >= FIRST_VERTEX_SLOT {
+            (Stage::Vertex, slot - FIRST_VERTEX_SLOT)
+        } else if slot < SAMPLERS {
+            (Stage::Pixel, slot)
+        } else {
+            return Ok(());
+        };
+        let surface = self.textures[slot];
+        let is_srgb = self.state.stages[slot][stage::SRGB] != 0;
+        let view = surface.and_then(|surface| surface.view(device, is_srgb));
+        let bindings = &mut self.context.bound.stages[stage as usize];
+        bindings.resources[register] = view;
+        let known = &mut bindings.samplers[register];
+        let is_seen = surface.is_some() && self.changed_samplers.has(slot);
+        if is_seen || known.is_none() {
+            let format = surface.and_then(|surface| surface.format);
+            let key = self
+                .state
+                .sampler(slot, format.is_some_and(LegacyFormat::compares));
+            *known = Some(self.samplers.get(key, |key| Sampler::new(device, key))?);
+        }
+        if is_seen {
+            self.changed_samplers.remove(slot);
+        }
+        self.context.dirty |= Dirty::views(stage);
         Ok(())
     }
 
@@ -523,13 +578,13 @@ impl Pipeline {
         let limits = &device.gpu.properties.limits;
         let alignment = limits.min_uniform_buffer_offset_alignment;
         let len = (count.max(1) * size_of::<Row>()) as u64;
-        let (slice, _) = self.context.constants.take(device, len, alignment)?;
-        let kind = vk::DescriptorType::UNIFORM_BUFFER;
-        let nothing = vk::Format::UNDEFINED;
-        let descriptor = device.descriptors.buffer(kind, slice.address, len, nothing);
-        let constants = Constants::Loose(descriptor);
+        let slice = self.context.constants.take(device, len, alignment)?;
+        let constants = Constants::Loose {
+            address: slice.address,
+            len,
+        };
         self.context.bound.stages[stage as usize].constants[register] = Some(constants);
-        self.context.dirty |= Dirty::set(stage);
+        self.context.dirty |= Dirty::constants(stage);
         Ok(unsafe { std::slice::from_raw_parts_mut(slice.mapped.cast(), count) })
     }
 
@@ -643,7 +698,7 @@ impl Pipeline {
     pub(super) fn draw(&mut self, primitives: Primitives, first: u32) -> Result<(), Error> {
         self.settle(primitives.kind)?;
         let count = primitives.vertex_count();
-        self.context.draw(false, |raw, commands| unsafe {
+        self.context.draw(Drawn::PLAIN, |raw, commands| unsafe {
             raw.cmd_draw(commands, count, 1, first, 0);
         })
     }
@@ -662,7 +717,7 @@ impl Pipeline {
         } else {
             1
         };
-        self.context.draw(true, |raw, commands| unsafe {
+        self.context.draw(Drawn::INDEXED, |raw, commands| unsafe {
             raw.cmd_draw_indexed(commands, count, instances, first, base, 0);
         })
     }
@@ -739,9 +794,11 @@ impl Pipeline {
 
     pub(super) fn forget_surface(&mut self, surface: &Surface) {
         let is_gone = |bound: &Surface| std::ptr::eq(bound, surface);
-        for texture in &mut self.textures {
+        for (slot, texture) in self.textures.iter_mut().enumerate() {
             if texture.is_some_and(is_gone) {
                 *texture = None;
+                self.changed_views.add(slot);
+                self.changed_samplers.add(slot);
                 self.changes.add(Changes::TEXTURES);
             }
         }

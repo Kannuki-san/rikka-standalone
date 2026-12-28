@@ -16,11 +16,13 @@ use super::result::{self, FAILED};
 use super::sharing::Sharing;
 use crate::driver::fields::{Address, Handles, Record, Request, read_table, requests};
 use crate::driver::immediate::bound::{
-    Constants, Dirty, IndexBuffer, Origin, Predicate, STAGES, STREAMS, StreamTarget,
-    VERTEX_BUFFERS, VIEWPORTS, VIEWS, VertexBuffer,
+    Bound, CONSTANT_BUFFERS, Constants, Dirty, IndexBuffer, Origin, Predicate, RESOURCES, SAMPLERS,
+    STAGES, STREAMS, Slotted as _, StreamTarget, VERTEX_BUFFERS, VIEWPORTS, VIEWS, VertexBuffer,
+    exchange, put,
 };
 use crate::driver::immediate::context::{Clear, Context, Garbage};
 use crate::driver::immediate::copy::{Area, Staged, bytes_of, fill_linear, write_mapped};
+use crate::driver::immediate::draw::Drawn;
 use crate::driver::immediate::query::Query;
 use crate::driver::immediate::recorder::Recorder;
 use crate::driver::immediate::resource::{
@@ -188,6 +190,32 @@ impl DeviceState {
         }
     }
 
+    fn settle_use(&self, resource: &'static Resource, waits: bool) -> Result<bool, Error> {
+        let is_followed = resource.usage == usage::STAGING && self.postponed.is_none();
+        if !is_followed {
+            return self.recorder.settled().settle(resource, waits);
+        }
+        let posted = resource.posted.load(Relaxed);
+        if waits {
+            let used = self.recorder.settled_after(posted).submit_uses(resource)?;
+            self.recorder.timeline().wait(used);
+            return Ok(true);
+        }
+        if !self.recorder.has_done(posted) {
+            return Ok(false);
+        }
+        let (used, timeline) = (resource.last_use(), self.recorder.timeline());
+        if used > timeline.submitted() {
+            let submission = self
+                .recorder
+                .post(|context| context.submit(&[], &[]).map(drop));
+            resource.posted.store(submission, Relaxed);
+            self.recorder.hand_over();
+            return Ok(false);
+        }
+        Ok(timeline.is_finished(used))
+    }
+
     fn check<T>(&self, done: Result<T, Error>) -> Option<T> {
         done.inspect_err(|error| {
             tracing::error!("driver failed: {error}");
@@ -205,7 +233,8 @@ impl DeviceState {
     ) -> Result<(), Error> {
         let staged = Staged::new(self.device, &self.uploads, to, subresource, area, from)?;
         if let Some(staged) = staged {
-            self.recorder.post(move |context| context.apply(&staged));
+            let number = self.recorder.post(move |context| context.apply(&staged));
+            to.follow_use(number);
         }
         Ok(())
     }
@@ -275,12 +304,26 @@ impl DeviceState {
     }
 }
 
+#[inline(always)]
 pub(super) fn post<W>(owner: Owner, work: W)
 where
     W: FnOnce(&mut Context) -> Result<(), Error> + Send + 'static,
 {
     if let Some(state) = owner.get() {
         state.recorder.post(work);
+    }
+}
+
+fn post_using<W, const N: usize>(owner: Owner, used: [&'static Resource; N], work: W)
+where
+    W: FnOnce(&mut Context) -> Result<(), Error> + Send + 'static,
+{
+    let Some(state) = owner.get() else {
+        return;
+    };
+    let number = state.recorder.post(work);
+    for resource in used {
+        resource.follow_use(number);
     }
 }
 
@@ -338,8 +381,9 @@ pub(super) fn throw_away<T: Send + 'static>(
 
 fn drop_later<T: Send + 'static>(owner: Owner, slot: Slot<T>) {
     if let Some(object) = slot.take() {
-        post_last(owner, move |_| {
+        post_last(owner, move |context| {
             drop(object);
+            context.dirty |= Dirty::STATE_OBJECTS;
             Ok(())
         });
     }
@@ -706,31 +750,42 @@ pub(super) fn destroy_shader(owner: Owner, slot: Slot<Shader>) {
     throw_away(owner, slot, Garbage::Shader);
 }
 
-fn bind(owner: Owner, dirty: Dirty, change: impl FnOnce(&mut Context) + Send + 'static) {
+fn replace<T: PartialEq>(slot: &mut T, value: T) -> bool {
+    let has_changed = *slot != value;
+    *slot = value;
+    has_changed
+}
+
+#[inline(always)]
+fn bind_listed<T: Copy + Send + 'static>(
+    owner: Owner,
+    items: impl ExactSizeIterator<Item = T>,
+    change: impl FnOnce(&mut Bound, &[T]) -> Dirty + Send + 'static,
+) {
+    if let Some(state) = owner.get() {
+        state.recorder.post_listed(items, move |context, items| {
+            let changed = change(&mut context.bound, items);
+            context.dirty |= changed;
+            Ok(())
+        });
+    }
+}
+
+#[inline(always)]
+fn bind(owner: Owner, change: impl FnOnce(&mut Bound) -> Dirty + Send + 'static) {
     post(owner, move |context| {
-        change(context);
-        context.dirty |= dirty;
+        let changed = change(&mut context.bound);
+        context.dirty |= changed;
         Ok(())
     });
 }
 
-fn put<T>(slots: &mut [Option<T>], first: u32, things: impl IntoIterator<Item = Option<T>>) {
-    if let Some(slots) = slots.get_mut(first as usize..) {
-        for (slot, thing) in slots.iter_mut().zip(things) {
-            *slot = thing;
-        }
-    }
-}
-
 pub(super) fn set_shader<const STAGE: usize>(owner: Owner, slot: Slot<Shader>) {
     let shader = slot.get();
-    bind(
-        owner,
-        Dirty::SHADERS.and(Dirty::set(STAGES[STAGE])),
-        move |context| {
-            context.bound.stages[STAGE].shader = shader;
-        },
-    );
+    bind(owner, move |bound| {
+        let has_changed = exchange(&mut bound.stages[STAGE].shader, shader);
+        { Dirty::SHADERS.and(Dirty::set(STAGES[STAGE])) }.when(has_changed)
+    });
 }
 
 pub(super) fn set_shader_with_classes<const STAGE: usize>(
@@ -749,20 +804,13 @@ pub(super) fn set_resources<const STAGE: usize>(
     count: u32,
     views: Handles,
 ) {
-    let dirty = Dirty::set(STAGES[STAGE]);
-    let follow = move |view: &&'static ShaderView| dirty.follows(view.resource);
-    if count == 1 {
-        let view = Slot::<ShaderView>::read_all(views, 1).next().flatten();
-        bind(owner, dirty, move |context| {
-            view.iter().for_each(follow);
-            put(&mut context.bound.stages[STAGE].resources, first, [view]);
-        });
-        return;
-    }
-    let views: Few<_> = Slot::<ShaderView>::read_all(views, count).collect();
-    bind(owner, dirty, move |context| {
-        views.iter().flatten().for_each(follow);
-        put(&mut context.bound.stages[STAGE].resources, first, views);
+    let dirty = Dirty::views(STAGES[STAGE]);
+    let views = Slot::<ShaderView>::read_all(views, RESOURCES.min(count as usize));
+    bind_listed(owner, views, move |bound, views| {
+        for view in views.iter().flatten() {
+            dirty.follows(view.resource);
+        }
+        dirty.when(put(&mut bound.stages[STAGE].resources, first, views))
     });
 }
 
@@ -772,9 +820,10 @@ pub(super) fn set_samplers<const STAGE: usize>(
     count: u32,
     samplers: Handles,
 ) {
-    let samplers: Few<_> = Slot::<Sampler>::read_all(samplers, count).collect();
-    bind(owner, Dirty::set(STAGES[STAGE]), move |context| {
-        put(&mut context.bound.stages[STAGE].samplers, first, samplers);
+    let samplers = Slot::<Sampler>::read_all(samplers, SAMPLERS.min(count as usize));
+    bind_listed(owner, samplers, move |bound, samplers| {
+        let has_changed = put(&mut bound.stages[STAGE].samplers, first, samplers);
+        Dirty::views(STAGES[STAGE]).when(has_changed)
     });
 }
 
@@ -788,28 +837,26 @@ pub(super) fn set_constants<const STAGE: usize>(
 ) {
     const VECTOR: u64 = 16;
     let part = |of: User<u32>, index: usize| of.given()?.at(index).read().ok();
-    let constants: SmallVec<[Option<Constants>; 2]> = Slot::<Resource>::read_all(buffers, count)
-        .enumerate()
-        .map(|(index, resource)| {
-            let resource = resource?;
-            let offset = part(starts, index).map_or(0, |start| u64::from(start) * VECTOR);
-            let room = resource.len.saturating_sub(offset);
-            let len = part(lens, index).map_or(room, |len| u64::from(len) * VECTOR);
-            Some(Constants::Bound {
-                resource,
-                offset,
-                len: len.min(room).min(LONGEST_CONSTANTS),
-            })
+    let buffers = Slot::<Resource>::read_all(buffers, CONSTANT_BUFFERS.min(count as usize));
+    let constants = { buffers.enumerate() }.map(|(index, resource)| {
+        let resource = resource?;
+        let offset = part(starts, index).map_or(0, |start| u64::from(start) * VECTOR);
+        let room = resource.len.saturating_sub(offset);
+        let len = part(lens, index).map_or(room, |len| u64::from(len) * VECTOR);
+        Some(Constants::Bound {
+            resource,
+            offset,
+            len: len.min(room).min(LONGEST_CONSTANTS),
         })
-        .collect();
-    let dirty = Dirty::set(STAGES[STAGE]);
-    bind(owner, dirty, move |context| {
+    });
+    let dirty = Dirty::constants(STAGES[STAGE]);
+    bind_listed(owner, constants, move |bound, constants| {
         for constants in constants.iter().flatten() {
             if let Constants::Bound { resource, .. } = constants {
                 dirty.follows(resource);
             }
         }
-        put(&mut context.bound.stages[STAGE].constants, first, constants);
+        dirty.when(put(&mut bound.stages[STAGE].constants, first, constants))
     });
 }
 
@@ -830,14 +877,14 @@ pub(super) fn set_unordered(
     views: Handles,
     counts: User<u32>,
 ) {
-    let views: Few<_> = Slot::<ShaderView>::read_all(views, count).collect();
+    let views: Few<_> = Slot::read_all(views, count as usize).collect();
     let counts = read_counts(counts, count);
     post(owner, move |context| {
         for (view, count) in views.iter().zip(counts) {
             set_counter(context, *view, count)?;
         }
-        put(&mut context.bound.compute_unordered, first, views);
-        context.dirty |= Dirty::set(Stage::Compute);
+        let has_changed = put(&mut context.bound.compute_unordered, first, &views);
+        context.dirty |= Dirty::views(Stage::Compute).when(has_changed);
         Ok(())
     });
 }
@@ -853,7 +900,7 @@ fn set_counter(
     };
     let buffer = counter.raw;
     context.plain_commands()?;
-    context.barrier()?;
+    context.show_everything()?;
     let commands = context.commands()?;
     unsafe {
         context
@@ -861,11 +908,7 @@ fn set_counter(
             .raw
             .cmd_update_buffer(commands, buffer, 0, &count.to_le_bytes());
     }
-    context.barrier()
-}
-
-fn is_same<T>(a: Option<&T>, b: Option<&T>) -> bool {
-    a.map(std::ptr::from_ref) == b.map(std::ptr::from_ref)
+    context.show_everything()
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -883,17 +926,19 @@ pub(super) fn set_targets(
     _changed: u32,
 ) {
     let mut new = [None; TARGETS];
-    put(&mut new, 0, Slot::<TargetView>::read_all(targets, count));
+    for (slot, target) in { new.iter_mut() }.zip(Slot::read_all(targets, count as usize)) {
+        *slot = target;
+    }
     let depth = depth.get();
-    let views: Few<_> = Slot::<ShaderView>::read_all(unordered, unordered_count).collect();
+    let views: Few<_> = Slot::read_all(unordered, unordered_count as usize).collect();
     let counts = read_counts(counts, unordered_count);
     let Some(state) = owner.get() else {
         return;
     };
     let work = state.recorder.post(move |context| {
         let before = &context.bound.targets;
-        let has_same = is_same(context.bound.depth, depth)
-            && before.iter().zip(&new).all(|(a, b)| is_same(*a, *b));
+        let has_same = context.bound.depth.is_same(&depth)
+            && before.iter().zip(&new).all(|(a, b)| a.is_same(b));
         if !has_same {
             context.bound.targets = new;
             context.bound.depth = depth;
@@ -905,8 +950,8 @@ pub(super) fn set_targets(
         if !views.is_empty() || context.bound.has_unordered {
             context.bound.has_unordered = !views.is_empty();
             context.bound.unordered = [None; VIEWS];
-            put(&mut context.bound.unordered, first_unordered, views);
-            context.dirty |= Dirty::set(Stage::Pixel);
+            put(&mut context.bound.unordered, first_unordered, &views);
+            context.dirty |= Dirty::views(Stage::Pixel);
         }
         Ok(())
     });
@@ -915,8 +960,9 @@ pub(super) fn set_targets(
 
 pub(super) fn set_layout(owner: Owner, slot: Slot<InputLayout>) {
     let layout = slot.get();
-    bind(owner, Dirty::INPUT, move |context| {
-        context.bound.layout = layout;
+    bind(owner, move |bound| {
+        let has_changed = exchange(&mut bound.layout, layout);
+        Dirty::INPUT.when(has_changed)
     });
 }
 
@@ -928,31 +974,27 @@ pub(super) fn set_vertices(
     strides: User<u32>,
     offsets: User<u32>,
 ) {
-    let vertices: SmallVec<[(Option<VertexBuffer>, u32); 4]> =
-        Slot::<Resource>::read_all(buffers, count)
-            .enumerate()
-            .map(|(index, resource)| {
-                let offset = offsets.at(index).read().unwrap_or_default().into();
-                (
-                    resource.map(|resource| VertexBuffer {
-                        origin: Origin::Resource(resource),
-                        offset,
-                    }),
-                    strides.at(index).read().unwrap_or_default(),
-                )
-            })
-            .collect();
-    bind(owner, Dirty::VERTICES, move |context| {
-        for (slot, (buffer, stride)) in (first as usize..VERTEX_BUFFERS).zip(vertices) {
+    let buffers = Slot::<Resource>::read_all(buffers, VERTEX_BUFFERS.min(count as usize));
+    let vertices = { buffers.enumerate() }.map(|(index, resource)| {
+        let offset = offsets.at(index).read().unwrap_or_default().into();
+        (
+            resource.map(|resource| VertexBuffer {
+                origin: Origin::Resource(resource),
+                offset,
+            }),
+            strides.at(index).read().unwrap_or_default(),
+        )
+    });
+    bind_listed(owner, vertices, move |bound, vertices| {
+        let mut dirty = Dirty::NONE;
+        for (slot, &(buffer, stride)) in (first as usize..VERTEX_BUFFERS).zip(vertices) {
             if let Some(buffer) = buffer {
                 buffer.origin.followed_by(Dirty::VERTICES);
             }
-            context.bound.vertices[slot] = buffer;
-            if context.bound.strides[slot] != stride {
-                context.bound.strides[slot] = stride;
-                context.dirty |= Dirty::INPUT;
-            }
+            dirty |= Dirty::VERTICES.when(exchange(&mut bound.vertices[slot], buffer));
+            dirty |= Dirty::INPUT.when(replace(&mut bound.strides[slot], stride));
         }
+        dirty
     });
 }
 
@@ -967,47 +1009,55 @@ pub(super) fn set_indices(owner: Owner, buffer: Slot<Resource>, format: u32, off
             vk::IndexType::UINT32
         },
     });
-    bind(owner, Dirty::INDICES, move |context| {
+    bind(owner, move |bound| {
         if let Some(indices) = indices {
             indices.origin.followed_by(Dirty::INDICES);
         }
-        context.bound.indices = indices;
+        let has_changed = exchange(&mut bound.indices, indices);
+        Dirty::INDICES.when(has_changed)
     });
 }
 
 pub(super) fn set_topology(owner: Owner, topology: u32) {
-    bind(owner, Dirty::TOPOLOGY, move |context| {
-        context.bound.topology = topology;
+    bind(owner, move |bound| {
+        Dirty::TOPOLOGY.when(replace(&mut bound.topology, topology))
     });
 }
 
 pub(super) fn set_viewports(owner: Owner, count: u32, _cleared: u32, viewports: User<[f32; 6]>) {
-    let viewports: SmallVec<[vk::Viewport; 1]> = (0..VIEWPORTS.min(count as usize))
-        .map(|index| {
-            let viewport = viewports.at(index).read().unwrap_or_default();
-            let [x, y, width, height, min_depth, max_depth] = viewport;
-            vk::Viewport {
-                x,
-                y,
-                width,
-                height,
-                min_depth,
-                max_depth,
-            }
-        })
-        .collect();
-    bind(owner, Dirty::VIEWPORTS, move |context| {
-        context.bound.viewports[..viewports.len()].copy_from_slice(&viewports);
-        context.bound.viewport_count = viewports.len();
+    let viewports = (0..VIEWPORTS.min(count as usize)).map(|index| {
+        let viewport = viewports.at(index).read().unwrap_or_default();
+        let [x, y, width, height, min_depth, max_depth] = viewport;
+        vk::Viewport {
+            x,
+            y,
+            width,
+            height,
+            min_depth,
+            max_depth,
+        }
+    });
+    bind_listed(owner, viewports, move |bound, viewports| {
+        let edges = |of: &vk::Viewport| {
+            let size = [of.width, of.height];
+            ([of.x, of.y], size, [of.min_depth, of.max_depth])
+        };
+        let known = { &bound.viewports[..bound.viewport_count] }.iter();
+        let has_changed = !known.map(edges).eq(viewports.iter().map(edges));
+        bound.viewports[..viewports.len()].copy_from_slice(viewports);
+        bound.viewport_count = viewports.len();
+        Dirty::VIEWPORTS.when(has_changed)
     });
 }
 
 pub(super) fn set_scissors(owner: Owner, count: u32, _cleared: u32, areas: User<[i32; 4]>) {
-    let scissors: SmallVec<[vk::Rect2D; 1]> = (0..VIEWPORTS.min(count as usize))
-        .map(|index| area_of(areas.at(index).read().unwrap_or_default()))
-        .collect();
-    bind(owner, Dirty::VIEWPORTS, move |context| {
-        context.bound.scissors[..scissors.len()].copy_from_slice(&scissors);
+    let scissors = (0..VIEWPORTS.min(count as usize))
+        .map(move |index| area_of(areas.at(index).read().unwrap_or_default()));
+    bind_listed(owner, scissors, move |bound, scissors| {
+        let known = &mut bound.scissors[..scissors.len()];
+        let has_changed = *known != *scissors;
+        known.copy_from_slice(scissors);
+        Dirty::VIEWPORTS.when(has_changed)
     });
 }
 
@@ -1017,28 +1067,29 @@ pub(super) fn set_blend(owner: Owner, slot: Slot<Blend>, constants: User<[f32; 4
         .given()
         .and_then(|constants| constants.read().ok())
         .unwrap_or([1.0; 4]);
-    bind(owner, Dirty::BLEND, move |context| {
-        context.bound.blend = blend;
-        context.bound.blend_constants = constants;
-        if context.bound.sample_mask != mask {
-            context.bound.sample_mask = mask;
-            context.dirty |= Dirty::RASTER;
-        }
+    bind(owner, move |bound| {
+        let has_new_state = exchange(&mut bound.blend, blend);
+        let has_new_constants = replace(&mut bound.blend_constants, constants);
+        let has_new_mask = replace(&mut bound.sample_mask, mask);
+        { Dirty::BLEND.when(has_new_state || has_new_constants) }
+            .and(Dirty::RASTER.when(has_new_mask))
     });
 }
 
 pub(super) fn set_depth_state(owner: Owner, slot: Slot<DepthRequest>, reference: u32) {
     let state = slot.get();
-    bind(owner, Dirty::DEPTH, move |context| {
-        context.bound.depth_state = state;
-        context.bound.stencil_reference = reference;
+    bind(owner, move |bound| {
+        let has_new_state = exchange(&mut bound.depth_state, state);
+        let has_new_reference = replace(&mut bound.stencil_reference, reference);
+        Dirty::DEPTH.when(has_new_state || has_new_reference)
     });
 }
 
 pub(super) fn set_raster(owner: Owner, slot: Slot<RasterRequest>) {
     let raster = slot.get();
-    bind(owner, Dirty::RASTER.and(Dirty::VIEWPORTS), move |context| {
-        context.bound.raster = raster;
+    bind(owner, move |bound| {
+        let has_changed = exchange(&mut bound.raster, raster);
+        { Dirty::RASTER.and(Dirty::VIEWPORTS) }.when(has_changed)
     });
 }
 
@@ -1050,7 +1101,7 @@ pub(super) fn set_streams(
     offsets: User<u32>,
 ) {
     let mut streams = [None; STREAMS];
-    let buffers = Slot::<Resource>::read_all(buffers, count).enumerate();
+    let buffers = Slot::<Resource>::read_all(buffers, STREAMS.min(count as usize)).enumerate();
     for (to, (index, resource)) in streams.iter_mut().zip(buffers) {
         const APPENDS: u32 = u32::MAX;
         let offset = offsets
@@ -1063,8 +1114,9 @@ pub(super) fn set_streams(
             appends: offset.is_none(),
         });
     }
-    bind(owner, Dirty::STREAMS, move |context| {
-        context.bound.streams = streams;
+    bind(owner, move |bound| {
+        bound.streams = streams;
+        Dirty::STREAMS
     });
 }
 
@@ -1099,7 +1151,7 @@ pub(super) fn draw_instanced(
     first_instance: u32,
 ) {
     post(owner, move |context| {
-        context.draw(false, |raw, commands| unsafe {
+        context.draw(Drawn::PLAIN, |raw, commands| unsafe {
             raw.cmd_draw(commands, count, instances, first, first_instance);
         })
     });
@@ -1114,7 +1166,7 @@ pub(super) fn draw_indexed_instanced(
     first_instance: u32,
 ) {
     post(owner, move |context| {
-        context.draw(true, |raw, commands| unsafe {
+        context.draw(Drawn::INDEXED, |raw, commands| unsafe {
             raw.cmd_draw_indexed(commands, count, instances, first, base, first_instance);
         })
     });
@@ -1139,7 +1191,9 @@ pub(super) fn dispatch(owner: Owner, x: u32, y: u32, z: u32) {
         return post(owner, move |context| cubin::launch_in(context, launches));
     }
     post(owner, move |context| {
-        context.dispatch(|raw, commands| unsafe { raw.cmd_dispatch(commands, x, y, z) })
+        context.dispatch(None, |raw, commands| unsafe {
+            raw.cmd_dispatch(commands, x, y, z)
+        })
     });
 }
 
@@ -1151,8 +1205,7 @@ pub(super) fn dispatch_indirect(owner: Owner, arguments: Slot<Resource>, offset:
         let Some(place) = arguments.buffer() else {
             return Ok(());
         };
-        context.transfer(&[(arguments, false)])?;
-        context.dispatch(|raw, commands| unsafe {
+        context.dispatch(Some(arguments), |raw, commands| unsafe {
             raw.cmd_dispatch_indirect(commands, place.raw, place.offset + u64::from(offset));
         })
     });
@@ -1315,11 +1368,18 @@ struct Mapped {
 
 impl Mapped {
     fn write(&self, to: u64) -> Result<(), NtStatus> {
-        let record = Record::default()
-            .pointer(self.data)
-            .word(self.row_len)
-            .word(self.slice_len);
-        copy_out(to, record.bytes())
+        let Self {
+            data,
+            row_len,
+            slice_len,
+        } = *self;
+        match Width::of_process() {
+            Width::Narrow => User::new(to).write([data as u32, row_len, slice_len]),
+            Width::Wide => {
+                let lens = u64::from(slice_len) << u32::BITS | u64::from(row_len);
+                User::new(to).write([data, lens])
+            }
+        }
     }
 }
 
@@ -1355,8 +1415,7 @@ pub(super) fn map_resource(
         map::NO_OVERWRITE => storage.latest(),
         _ => {
             let waits = flags & DOES_NOT_WAIT == 0;
-            let settled = state.recorder.settled().settle(resource, waits);
-            match state.check(settled) {
+            match state.check(state.settle_use(resource, waits)) {
                 Some(true) => storage.latest(),
                 Some(false) => {
                     state.report(STILL_DRAWING);
@@ -1418,7 +1477,7 @@ pub(super) fn is_busy(owner: Owner, slot: Slot<Resource>) -> u32 {
     let (Some(state), Some(resource)) = (owner.get(), slot.get()) else {
         return 0;
     };
-    let is_settled = state.recorder.settled().settle(resource, false);
+    let is_settled = state.settle_use(resource, false);
     state
         .check(is_settled)
         .map_or(0, |settled| u32::from(!settled))
@@ -1469,7 +1528,7 @@ pub(super) fn update(
 
 pub(super) fn copy(owner: Owner, to: Slot<Resource>, from: Slot<Resource>) {
     if let (Some(to), Some(from)) = (to.get(), from.get()) {
-        post(owner, move |context| context.copy(to, from));
+        post_using(owner, [to, from], move |context| context.copy(to, from));
     }
 }
 
@@ -1490,7 +1549,7 @@ pub(super) fn copy_region(
         return;
     };
     let area = area.given().and_then(|area| area.read().ok());
-    post(owner, move |context| {
+    post_using(owner, [to, from], move |context| {
         context.copy_region(to, to_subresource, [x, y, z], from, from_subresource, area)
     });
 }
@@ -1533,7 +1592,7 @@ pub(super) fn make_levels(owner: Owner, slot: Slot<ShaderView>) {
 pub(super) fn copy_count(owner: Owner, to: Slot<Resource>, offset: u32, view: Slot<ShaderView>) {
     let counter = view.get().and_then(|view| view.counter.as_ref());
     if let (Some(to), Some(counter)) = (to.get(), counter) {
-        post(owner, move |context| {
+        post_using(owner, [to], move |context| {
             context.copy_count(to, offset.into(), counter)
         });
     }

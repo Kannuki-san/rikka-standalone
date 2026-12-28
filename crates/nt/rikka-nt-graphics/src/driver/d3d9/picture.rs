@@ -5,6 +5,7 @@ use super::device::DeviceState;
 use super::surface::Surface;
 use crate::driver::area_of;
 use crate::driver::immediate::bound::Dirty;
+use crate::driver::immediate::hazards::{Phase, Use};
 use crate::driver::immediate::resource::Resource;
 use crate::gpu::Error;
 use crate::video::{Background, Blend, Format, Layer, Processor, Side, intersection};
@@ -82,11 +83,11 @@ impl DeviceState {
         shown: &[Shown],
     ) -> Result<(), Error> {
         let (side, target) = self.side(&to, true)?;
-        let mut uses = vec![(target, true)];
+        let mut uses = vec![Use::writing(target, Phase::Colors)];
         let mut layers = Vec::new();
         for one in shown {
             let (from, resource) = self.side(&one.from, false)?;
-            uses.push((resource, false));
+            uses.push(Use::reading(resource, Phase::Pixels));
             let conversion = Conversion::new(
                 (one.from.space, from.format.depth),
                 (to.space, side.format.depth),
@@ -124,7 +125,7 @@ impl DeviceState {
         });
         self.post(move |pipeline| {
             let context = &mut pipeline.context;
-            let commands = context.transfer(&uses)?;
+            let commands = context.use_alone(&uses)?;
             let device = context.device;
             Processor::of(device)?.record(device, commands, side, background, &layers)?;
             context.dirty = Dirty::ALL;

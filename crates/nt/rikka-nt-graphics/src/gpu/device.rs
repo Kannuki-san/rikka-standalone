@@ -13,6 +13,7 @@ use rikka_sync::Mutex;
 use super::abilities::Optional;
 use super::binaries::{self, PipelineBinaries};
 use super::generated::{self, Generated};
+use super::heaps::{self, Heaps};
 use super::kernels::Kernels;
 use super::resolving::Resolving;
 use super::samplers::Samplers;
@@ -130,6 +131,7 @@ pub(crate) struct Device {
     pub(super) reachable: Option<Mutex<Allocator>>,
     pub(super) mapping: ash::Device,
     pub(crate) descriptors: Descriptors,
+    pub(crate) heaps: Option<Heaps>,
     pub(crate) video: Option<Engine>,
 }
 
@@ -217,7 +219,11 @@ impl Device {
         if needs_reachable {
             names.extend(reachable::EXTENSIONS.map(CStr::as_ptr));
         }
-        let has_binaries = gpu.links_shaders && gpu.has_extension(binaries::EXTENSION);
+        let has_heaps = Heaps::can_serve(gpu);
+        if has_heaps {
+            names.push(heaps::EXTENSION.as_ptr());
+        }
+        let has_binaries = gpu.links_shaders() && gpu.has_extension(binaries::EXTENSION);
         if has_binaries {
             names.push(binaries::EXTENSION.as_ptr());
         }
@@ -338,6 +344,11 @@ impl Device {
             commands.next = features.p_next;
             features.p_next = (&raw mut commands).cast();
         }
+        let mut in_heaps = heaps::Features::new();
+        if has_heaps {
+            in_heaps.next = features.p_next;
+            features.p_next = (&raw mut in_heaps).cast();
+        }
         let mut captures = binaries::Features::new();
         if has_binaries {
             captures.next = features.p_next;
@@ -424,6 +435,7 @@ impl Device {
             semaphore_fd: khr::external_semaphore_fd::Device::new(instance, &raw),
             modifiers: ext::image_drm_format_modifier::Device::new(instance, &raw),
             descriptors: Descriptors::new(gpu, &raw, &descriptor_buffers)?,
+            heaps: has_heaps.then(|| Heaps::load(gpu, &raw)).flatten(),
             descriptor_buffers,
             queues: used
                 .iter()
@@ -555,6 +567,9 @@ impl Device {
     pub(crate) fn processor(&self) -> Processor {
         Processor {
             has_byte_pointers: self.abilities.has_byte_pointers,
+            keeps_special_numbers: self.abilities.keeps_special_numbers,
+            binds_root_constants: self.heaps.is_some(),
+            notes_long_texels: self.heaps.is_some(),
         }
     }
 

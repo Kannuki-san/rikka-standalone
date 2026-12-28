@@ -6,6 +6,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::thread::JoinHandle;
 
+use rikka_nt_bias::{Biased, BiasedGuard};
 use rikka_nt_kernel::subsystem::Postponed;
 use rikka_sync::{Condvar, Mutex, MutexGuard};
 
@@ -65,6 +66,28 @@ unsafe fn run<R, W: FnOnce(&mut R) -> Result<(), Error>>(
     recording.map_or(Ok(()), work)
 }
 
+struct Listed<W> {
+    work: W,
+    count: usize,
+}
+
+const fn units_of<T>(count: usize) -> usize {
+    const { assert!(align_of::<T>() <= align_of::<Unit>()) };
+    (size_of::<T>() * count).div_ceil(size_of::<Unit>())
+}
+
+unsafe fn run_listed<R, T: Copy, W>(at: *mut Unit, recording: Option<&mut R>) -> Result<(), Error>
+where
+    W: FnOnce(&mut R, &[T]) -> Result<(), Error>,
+{
+    let Listed { work, count } = unsafe { at.cast::<Listed<W>>().read() };
+    let items = unsafe {
+        let first = at.add(units_of::<Listed<W>>(1)).cast::<T>();
+        std::slice::from_raw_parts(first, count)
+    };
+    recording.map_or(Ok(()), |recording| work(recording, items))
+}
+
 struct Chunk<R> {
     memory: Box<[Unit]>,
     used: usize,
@@ -82,29 +105,51 @@ impl<R> Chunk<R> {
         }
     }
 
-    fn push<W>(&mut self, work: W, hint: usize) -> Result<(), W>
-    where
-        W: FnOnce(&mut R) -> Result<(), Error> + Send + 'static,
-    {
-        let units = const {
-            let units = HEADER_UNITS + size_of::<W>().div_ceil(size_of::<Unit>());
-            assert!(align_of::<W>() <= align_of::<Unit>() && units <= CHUNK_UNITS);
-            assert!(CHUNK_UNITS < 1 << UNIT_BITS);
-            units
-        };
-        let Some(room) = self.memory.get_mut(self.used..self.used + units) else {
-            return Err(work);
-        };
+    fn has_room(&self, units: usize) -> bool {
+        self.used + HEADER_UNITS + units <= self.memory.len()
+    }
+
+    fn begin(&mut self, run: Run<R>, units: usize, hint: usize) -> *mut Unit {
+        const { assert!(CHUNK_UNITS < 1 << UNIT_BITS) };
+        let units = HEADER_UNITS + units;
+        let room = &mut self.memory[self.used..self.used + units];
+        self.used += units;
         let at = room.as_mut_ptr();
         unsafe {
             at.cast::<Header<R>>().write(Header {
-                run: run::<R, W>,
+                run,
                 units_and_hint: (hint as u64) << UNIT_BITS | units as u64,
             });
-            at.add(HEADER_UNITS).cast::<W>().write(work);
+            at.add(HEADER_UNITS)
         }
-        self.used += units;
-        Ok(())
+    }
+
+    #[inline(always)]
+    fn push<W>(&mut self, work: W, hint: usize)
+    where
+        W: FnOnce(&mut R) -> Result<(), Error> + Send + 'static,
+    {
+        let at = self.begin(run::<R, W>, units_of::<W>(1), hint);
+        unsafe { at.cast::<W>().write(work) };
+    }
+
+    #[inline(always)]
+    fn push_listed<T, W>(
+        &mut self,
+        most: usize,
+        fill: impl FnOnce(&mut [MaybeUninit<T>]) -> usize,
+        work: W,
+    ) where
+        T: Copy + Send + 'static,
+        W: FnOnce(&mut R, &[T]) -> Result<(), Error> + Send + 'static,
+    {
+        let head = units_of::<Listed<W>>(1);
+        let at = self.begin(run_listed::<R, T, W>, head + units_of::<T>(most), 0);
+        unsafe {
+            let first = at.add(head).cast::<MaybeUninit<T>>();
+            let count = fill(std::slice::from_raw_parts_mut(first, most)).min(most);
+            at.cast::<Listed<W>>().write(Listed { work, count });
+        }
     }
 
     fn run(&mut self, mut recording: Option<&mut R>, mut fail: impl FnMut(Error)) {
@@ -243,7 +288,7 @@ impl Within {
 
 pub(in crate::driver) struct Recorder<R: Recording> {
     shared: Arc<Shared<R>>,
-    chunk: Mutex<Chunk<R>>,
+    chunk: Biased<Chunk<R>>,
     pub(in crate::driver) releases: Arc<Releases>,
     thread: Option<JoinHandle<()>>,
 }
@@ -270,7 +315,7 @@ impl<R: Recording> Recorder<R> {
         )?;
         Ok(Self {
             shared,
-            chunk: Mutex::new(Chunk::new()),
+            chunk: Biased::new(Chunk::new()),
             releases,
             thread: Some(thread),
         })
@@ -280,6 +325,7 @@ impl<R: Recording> Recorder<R> {
         self.releases.timeline()
     }
 
+    #[inline(always)]
     pub(in crate::driver) fn post<W>(&self, work: W) -> u64
     where
         W: FnOnce(&mut R) -> Result<(), Error> + Send + 'static,
@@ -287,25 +333,85 @@ impl<R: Recording> Recorder<R> {
         self.post_near(0, work)
     }
 
+    #[inline(always)]
     pub(in crate::driver) fn post_near<W>(&self, hint: usize, work: W) -> u64
     where
         W: FnOnce(&mut R) -> Result<(), Error> + Send + 'static,
     {
         if let Some(within) = self.within() {
-            let recording = unsafe { &mut *within.recording.cast::<R>() };
-            if let Err(error) = work(recording) {
-                self.shared.fail(&error);
+            let mut apart = MaybeUninit::<W>::uninit();
+            unsafe {
+                apart.as_mut_ptr().write(work);
+                self.do_within(within, apart.as_mut_ptr().cast(), run::<R, W>);
             }
             return within.number;
         }
-        let mut chunk = self.chunk.lock();
-        if let Err(work) = chunk.push(work, hint) {
-            self.give(&mut chunk);
-            if chunk.push(work, hint).is_err() {
-                unreachable!("work fits an empty chunk");
-            }
-        }
+        let mut chunk = self.chunk_with(units_of::<W>(1));
+        chunk.push(work, hint);
         chunk.number
+    }
+
+    #[inline(always)]
+    pub(in crate::driver) fn post_listed<T, W>(
+        &self,
+        items: impl ExactSizeIterator<Item = T>,
+        work: W,
+    ) -> u64
+    where
+        T: Copy + Send + 'static,
+        W: FnOnce(&mut R, &[T]) -> Result<(), Error> + Send + 'static,
+    {
+        let most = items.len();
+        let fill = |room: &mut [MaybeUninit<T>]| {
+            let mut count = 0;
+            for (to, item) in room.iter_mut().zip(items) {
+                to.write(item);
+                count += 1;
+            }
+            count
+        };
+        self.post_filled(most, fill, work)
+    }
+
+    #[inline(always)]
+    pub(in crate::driver) fn post_filled<T, W>(
+        &self,
+        most: usize,
+        fill: impl FnOnce(&mut [MaybeUninit<T>]) -> usize,
+        work: W,
+    ) -> u64
+    where
+        T: Copy + Send + 'static,
+        W: FnOnce(&mut R, &[T]) -> Result<(), Error> + Send + 'static,
+    {
+        if self.is_within() {
+            let mut items = Vec::with_capacity(most);
+            let count = fill(&mut items.spare_capacity_mut()[..most]).min(most);
+            unsafe { items.set_len(count) };
+            return self.post(move |recording| work(recording, &items));
+        }
+        let mut chunk = self.chunk_with(units_of::<Listed<W>>(1) + units_of::<T>(most));
+        chunk.push_listed(most, fill, work);
+        chunk.number
+    }
+
+    unsafe fn do_within(&self, within: Within, work: *mut Unit, run: Run<R>) {
+        let recording = unsafe { &mut *within.recording.cast::<R>() };
+        if let Err(error) = unsafe { run(work, Some(recording)) } {
+            self.shared.fail(&error);
+        }
+    }
+
+    fn chunk_with(&self, units: usize) -> BiasedGuard<'_, Chunk<R>> {
+        loop {
+            let mut chunk = self.chunk.lock();
+            if chunk.has_room(units) {
+                return chunk;
+            }
+            let given = self.give(&mut chunk);
+            drop(chunk);
+            self.keep_queue_short(given);
+        }
     }
 
     fn within(&self) -> Option<Within> {
@@ -362,20 +468,39 @@ impl<R: Recording> Recorder<R> {
             queue.given
         };
         self.shared.arrived.notify_one();
-        self.shared.wait_for(given.saturating_sub(LONGEST_QUEUE));
         given
     }
 
-    pub(in crate::driver) fn hand_over(&self) -> u64 {
-        self.give(&mut self.chunk.lock())
+    fn keep_queue_short(&self, given: u64) {
+        self.shared.wait_for(given.saturating_sub(LONGEST_QUEUE));
     }
 
-    pub(in crate::driver) fn finish(&self, work: u64) {
+    pub(in crate::driver) fn hand_over(&self) -> u64 {
+        let given = self.give(&mut self.chunk.lock());
+        self.keep_queue_short(given);
+        given
+    }
+
+    fn let_go_of(&self, work: u64) {
         let is_held_back = self.chunk.lock().number == work;
         if is_held_back {
             self.hand_over();
         }
+    }
+
+    pub(in crate::driver) fn finish(&self, work: u64) {
+        self.let_go_of(work);
         self.shared.wait_for(work);
+    }
+
+    pub(in crate::driver) fn has_done(&self, work: u64) -> bool {
+        self.let_go_of(work);
+        self.shared.queue.lock().done >= work
+    }
+
+    pub(in crate::driver) fn settled_after(&self, work: u64) -> MutexGuard<'_, R> {
+        self.finish(work);
+        self.shared.recording.lock()
     }
 
     pub(in crate::driver) fn settled(&self) -> MutexGuard<'_, R> {

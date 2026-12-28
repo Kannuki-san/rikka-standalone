@@ -8,6 +8,7 @@ use rikka_sync::{Condvar, Mutex};
 
 use super::bound::Dirty;
 use super::context::Context;
+use super::hazards::{Phase, Use};
 use super::recorder::{Recorder, Recording};
 use super::resource::Resource;
 use crate::composition::{Original, Shown, Update};
@@ -236,7 +237,12 @@ fn copy_to_window(
     };
     swapchain::cover(shown.to, place.target);
     {
-        let commands = context.transfer(&[(resource, false)])?;
+        let phase = if film.is_some() {
+            Phase::Pixels
+        } else {
+            Phase::Transfers
+        };
+        let commands = context.use_alone(&[Use::reading(resource, phase)])?;
         if let Some(film) = film {
             draw_film(device, commands, film, place, shown, &pending)?;
             context.dirty = Dirty::ALL;

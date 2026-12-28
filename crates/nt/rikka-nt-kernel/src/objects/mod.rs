@@ -4,6 +4,7 @@ mod handles;
 mod holding;
 mod job;
 mod keyed;
+mod known_dlls;
 mod names;
 mod ntsync;
 mod packets;

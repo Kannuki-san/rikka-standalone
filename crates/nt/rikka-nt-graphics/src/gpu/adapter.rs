@@ -29,7 +29,7 @@ pub(crate) struct Gpu {
     pub(crate) properties: vk::PhysicalDeviceProperties,
     pub(crate) memory: vk::PhysicalDeviceMemoryProperties,
     pub(crate) bus: Bus,
-    pub(crate) links_shaders: bool,
+    is_nvidia: bool,
     extensions: Vec<CString>,
 }
 
@@ -84,13 +84,25 @@ impl Gpu {
         Ok(Self {
             memory: unsafe { instance.get_physical_device_memory_properties(physical) },
             bus: bus_of(&instance, physical),
-            links_shaders: driver_of(&instance, physical) == vk::DriverId::NVIDIA_PROPRIETARY,
+            is_nvidia: driver_of(&instance, physical) == vk::DriverId::NVIDIA_PROPRIETARY,
             extensions: extensions_of(&instance, physical),
             entry,
             instance,
             physical,
             properties,
         })
+    }
+
+    pub(crate) fn links_shaders(&self) -> bool {
+        self.is_nvidia
+    }
+
+    pub(crate) fn finds_descriptors_in_heaps(&self) -> bool {
+        self.is_nvidia && self.has_extension(super::heaps::EXTENSION)
+    }
+
+    pub(crate) fn reads_constants_from_afar(&self) -> bool {
+        self.is_nvidia
     }
 
     pub(crate) fn entry(&self) -> &ash::Entry {

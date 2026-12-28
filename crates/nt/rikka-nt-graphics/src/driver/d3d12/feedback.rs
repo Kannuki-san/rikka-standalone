@@ -288,7 +288,7 @@ pub(super) fn create_view(owner: super::device::Owner, _of: u64, map: u64, handl
     let resource = descriptor::resource_of(map);
     if let (Some(state), Some(resource)) = (owner.get(), resource) {
         match super::view::feedback(state.gpu, resource) {
-            Ok(made) => descriptor::write(handle, &made),
+            Ok(made) => descriptor::write(state.gpu, handle, &made),
             Err(error) => tracing::error!("failed to make view: {error}"),
         }
     }

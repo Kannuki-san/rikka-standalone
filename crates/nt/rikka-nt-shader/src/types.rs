@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use crate::emit::Roots;
@@ -177,6 +177,8 @@ pub struct Compiled {
     /// What textures of Direct3D 9 look like, where the shader has them so.
     pub shapes: BTreeMap<u32, legacy::Shape>,
     pub unordered: BTreeMap<u32, Binding>,
+    /// Which of the unordered views it changes; it only reads the others.
+    pub changed: BTreeSet<u32>,
     pub counters: u64,
     pub tessellation: Tessellation,
     /// The least and the most lanes a wave may have, when the shader says so.
@@ -287,6 +289,20 @@ pub struct Processor {
     /// Pointers made of a structure's number and bytes, as
     /// `SPV_NV_raw_access_chains` has them.
     pub has_byte_pointers: bool,
+    /// Whether it can be told to keep infinities, what is no number and the
+    /// sign of zero in numbers of 32 bits, as Direct3D since 10 demands.
+    pub keeps_special_numbers: bool,
+    /// Uniform buffers whose address is in the root arguments, bound in the set
+    /// [`sets::ROOT_CONSTANTS`] under the word it starts at.
+    ///
+    /// [`sets::ROOT_CONSTANTS`]: crate::sets::ROOT_CONSTANTS
+    pub binds_root_constants: bool,
+    /// Whether the first word of a note tells where in the set
+    /// [`sets::LONG_TEXELS`] the view is, which has the index of the resource
+    /// there otherwise.
+    ///
+    /// [`sets::LONG_TEXELS`]: crate::sets::LONG_TEXELS
+    pub notes_long_texels: bool,
 }
 
 /// What a shader is made for beyond its bytecode, since Direct3D lets state

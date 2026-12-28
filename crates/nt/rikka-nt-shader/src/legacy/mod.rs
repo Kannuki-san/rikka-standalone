@@ -9,7 +9,7 @@ mod registers;
 mod textures;
 mod vertex;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::emit::Emitter;
 use crate::{
@@ -250,6 +250,7 @@ impl Machine<'_> {
             constant_buffers: self.used_buffers,
             resources,
             unordered: BTreeMap::new(),
+            changed: BTreeSet::new(),
             counters: 0,
             tessellation: Tessellation::default(),
             shapes,

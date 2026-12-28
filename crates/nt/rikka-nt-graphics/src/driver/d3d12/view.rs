@@ -3,6 +3,8 @@ use std::collections::HashMap;
 use ash::vk;
 use rikka_sync::Mutex;
 
+use super::cores;
+use super::descriptor::{self, Note};
 use super::heap::{Bytes, Resource, Texture};
 use crate::gpu::{Descriptor, Device, Error, Format, ImagePart, Numbers};
 use crate::kmt::structures;
@@ -95,31 +97,41 @@ impl Views {
 
     pub(super) fn destroy(&self, device: &Device) {
         let views: Vec<_> = self.0.lock().drain().map(|(_, view)| view).collect();
-        super::cores::forget(&views);
+        cores::forget(&views);
         for view in views {
             unsafe { device.raw.destroy_image_view(view, None) };
         }
     }
 }
 
+#[derive(Clone, Debug)]
+pub(super) struct Long {
+    pub(super) descriptor: Descriptor,
+    pub(super) owner: u32,
+}
+
 #[derive(Debug)]
 pub(super) struct Made {
     pub(super) descriptor: Descriptor,
-    pub(super) long: Option<Descriptor>,
-    pub(super) counter: u64,
-    pub(super) start: u32,
-    pub(super) len: u32,
+    pub(super) long: Option<Long>,
+    pub(super) note: Option<Note>,
     pub(super) shown: Option<Shown>,
 }
 
 impl Made {
+    fn no_memory(device: &Device) -> Self {
+        let nothing = descriptor::nothing(device, vk::DescriptorType::STORAGE_BUFFER);
+        Self {
+            note: Some(Note::default()),
+            ..Self::plain(*nothing)
+        }
+    }
+
     fn plain(descriptor: Descriptor) -> Self {
         Self {
             descriptor,
             long: None,
-            counter: 0,
-            start: 0,
-            len: 0,
+            note: None,
             shown: None,
         }
     }
@@ -164,11 +176,16 @@ fn describe_bytes(
     window: &Window,
     typed: vk::DescriptorType,
 ) -> Made {
-    let descriptors = &device.descriptors;
     let len = window.len.min(bytes.len.saturating_sub(window.offset));
     let address = bytes.address + window.offset;
     if window.format != vk::Format::UNDEFINED {
-        return Made::plain(descriptors.buffer(typed, address, len, window.format));
+        return Made::plain(descriptor::buffer(
+            device,
+            typed,
+            address,
+            len,
+            window.format,
+        ));
     }
     let kind = vk::DescriptorType::STORAGE_BUFFER;
     let alignment = device
@@ -181,10 +198,14 @@ fn describe_bytes(
     } else {
         0
     };
-    let descriptor = descriptors.buffer(kind, address - before, len + before, window.format);
+    let descriptor =
+        descriptor::buffer(device, kind, address - before, len + before, window.format);
     Made {
-        start: (before / 4) as u32,
-        len: (len / 4) as u32,
+        note: Some(Note {
+            counter: 0,
+            start: (before / 4) as u32,
+            len: (len / 4) as u32,
+        }),
         ..Made::plain(descriptor)
     }
 }
@@ -208,6 +229,32 @@ impl Shape {
             .base_array_layer(self.layer)
             .layer_count(self.layers)
     }
+
+    fn view(
+        self,
+        texture: &Texture,
+        format: vk::Format,
+        components: vk::ComponentMapping,
+    ) -> vk::ImageViewCreateInfo<'static> {
+        vk::ImageViewCreateInfo::default()
+            .image(texture.image)
+            .view_type(self.kind)
+            .format(format)
+            .components(components)
+            .subresource_range(self.range())
+    }
+}
+
+fn describe_image(
+    device: &Device,
+    kind: vk::DescriptorType,
+    information: &vk::ImageViewCreateInfo<'_>,
+    view: impl FnOnce() -> Result<vk::ImageView, Error>,
+) -> Result<Descriptor, Error> {
+    Ok(match &device.heaps {
+        Some(heaps) => heaps.image(kind, information),
+        None => device.descriptors.image(kind, view()?),
+    })
 }
 
 fn image_view(
@@ -230,17 +277,41 @@ fn image_view(
         .views
         .get_or_make((shape.kind, format, usage, part, [r, g, b, a]), || {
             let mut only = vk::ImageViewUsageCreateInfo::default().usage(usage);
-            let information = vk::ImageViewCreateInfo::default()
-                .image(texture.image)
-                .view_type(shape.kind)
-                .format(format)
-                .components(components)
-                .subresource_range(shape.range())
-                .push_next(&mut only);
+            let information = shape.view(texture, format, components).push_next(&mut only);
             let view = unsafe { device.raw.create_image_view(&information, None)? };
-            super::cores::remember(device, usage, view);
+            let kind = match usage {
+                vk::ImageUsageFlags::SAMPLED => vk::DescriptorType::SAMPLED_IMAGE,
+                vk::ImageUsageFlags::STORAGE => vk::DescriptorType::STORAGE_IMAGE,
+                _ => return Ok(view),
+            };
+            if cores::remembers() {
+                let descriptor = describe_image(device, kind, &information, || Ok(view))?;
+                cores::remember(kind, &descriptor, view);
+            }
             Ok(view)
         })
+}
+
+fn image_descriptor(
+    device: &Device,
+    texture: &Texture,
+    shape: Shape,
+    format: vk::Format,
+    components: vk::ComponentMapping,
+    usage: vk::ImageUsageFlags,
+) -> Result<Descriptor, Error> {
+    let kind = if usage == vk::ImageUsageFlags::STORAGE {
+        vk::DescriptorType::STORAGE_IMAGE
+    } else {
+        vk::DescriptorType::SAMPLED_IMAGE
+    };
+    let view = || image_view(device, texture, shape, format, components, usage);
+    if device.heaps.is_some() && cores::remembers() {
+        view()?;
+    }
+    let mut only = vk::ImageViewUsageCreateInfo::default().usage(usage);
+    let information = shape.view(texture, format, components).push_next(&mut only);
+    describe_image(device, kind, &information, view)
 }
 
 pub(super) fn part(
@@ -327,7 +398,6 @@ pub(super) fn reading(
     resource: Option<&'static Resource>,
     asked: &ShaderRequest,
 ) -> Result<Made, Error> {
-    let descriptors = &device.descriptors;
     let texels = vk::DescriptorType::UNIFORM_TEXEL_BUFFER;
     if asked.kind == dimension::BUFFER {
         let [first_low, first_high, count, stride, flags, _] = asked.words;
@@ -336,23 +406,23 @@ pub(super) fn reading(
         let window = window(first, count, stride, asked.format, is_raw);
         return Ok(match resource.and_then(Resource::bytes) {
             Some(bytes) => describe_bytes(device, bytes, &window, texels),
-            None if window.format == vk::Format::UNDEFINED => {
-                Made::plain(*descriptors.nothing(vk::DescriptorType::STORAGE_BUFFER))
-            }
-            None => Made::plain(*descriptors.nothing(texels)),
+            None if window.format == vk::Format::UNDEFINED => Made::no_memory(device),
+            None => Made::plain(*descriptor::nothing(device, texels)),
         });
     }
     if asked.kind == dimension::SCENE {
         let [low, high, ..] = asked.words;
-        let nothing = *descriptors.nothing(vk::DescriptorType::STORAGE_BUFFER);
         return Ok(Made {
-            counter: u64::from(high) << 32 | u64::from(low),
-            ..Made::plain(nothing)
+            note: Some(Note {
+                counter: u64::from(high) << 32 | u64::from(low),
+                ..Note::default()
+            }),
+            ..Made::no_memory(device)
         });
     }
     let kind = vk::DescriptorType::SAMPLED_IMAGE;
     let Some(texture) = resource.and_then(Resource::texture) else {
-        return Ok(Made::plain(*descriptors.nothing(kind)));
+        return Ok(Made::plain(*descriptor::nothing(device, kind)));
     };
     let is_array = texture.layer_count > 1;
     let [a, b, c, d, plane, _] = asked.words;
@@ -383,8 +453,8 @@ pub(super) fn reading(
     };
     let components = components(asked.mapping, asked.format);
     let usage = vk::ImageUsageFlags::SAMPLED;
-    let view = image_view(device, texture, shape, format, components, usage)?;
-    Ok(Made::plain(descriptors.image(kind, view)))
+    let descriptor = image_descriptor(device, texture, shape, format, components, usage)?;
+    Ok(Made::plain(descriptor))
 }
 
 pub(super) fn feedback(device: &Device, resource: &'static Resource) -> Result<Made, Error> {
@@ -393,7 +463,7 @@ pub(super) fn feedback(device: &Device, resource: &'static Resource) -> Result<M
         .texture()
         .and_then(|texture| Some((texture, texture.feedback?)));
     let Some((texture, feedback)) = known else {
-        return Ok(Made::plain(*device.descriptors.nothing(kind)));
+        return Ok(Made::plain(*descriptor::nothing(device, kind)));
     };
     let shape = Shape {
         kind: if texture.layer_count > 1 {
@@ -407,7 +477,7 @@ pub(super) fn feedback(device: &Device, resource: &'static Resource) -> Result<M
         layers: texture.layer_count,
         aspects: vk::ImageAspectFlags::COLOR,
     };
-    let view = image_view(
+    let descriptor = image_descriptor(
         device,
         texture,
         shape,
@@ -417,15 +487,18 @@ pub(super) fn feedback(device: &Device, resource: &'static Resource) -> Result<M
     )?;
     let [across, down] = feedback.region_bits();
     Ok(Made {
-        start: across,
-        len: down,
+        note: Some(Note {
+            counter: 0,
+            start: across,
+            len: down,
+        }),
         shown: Some(Shown::Feedback(ImagePart {
             image: texture.image,
             format: texture.format.raw,
             range: shape.range(),
             extent: texture.extent,
         })),
-        ..Made::plain(device.descriptors.image(kind, view))
+        ..Made::plain(descriptor)
     })
 }
 
@@ -438,18 +511,16 @@ pub(super) fn changing(
     resource: Option<&'static Resource>,
     asked: &UnorderedRequest,
 ) -> Result<Made, Error> {
-    let descriptors = &device.descriptors;
     let texels = vk::DescriptorType::STORAGE_TEXEL_BUFFER;
     if asked.kind == dimension::BUFFER {
         let is_raw = asked.flags & IS_RAW != 0;
         let window = window(asked.first, asked.count, asked.stride, asked.format, is_raw);
         let Some(bytes) = resource.and_then(Resource::bytes) else {
-            let kind = if window.format == vk::Format::UNDEFINED {
-                vk::DescriptorType::STORAGE_BUFFER
+            return Ok(if window.format == vk::Format::UNDEFINED {
+                Made::no_memory(device)
             } else {
-                texels
-            };
-            return Ok(Made::plain(*descriptors.nothing(kind)));
+                Made::plain(*descriptor::nothing(device, texels))
+            });
         };
         let mut made = describe_bytes(device, bytes, &window, texels);
         if has_long_form(device, window.format) {
@@ -457,11 +528,16 @@ pub(super) fn changing(
                 format: vk::Format::R64_UINT,
                 ..window
             };
-            made.long = Some(describe_bytes(device, bytes, &long, texels).descriptor);
+            made.long = resource.map(|resource| Long {
+                descriptor: describe_bytes(device, bytes, &long, texels).descriptor,
+                owner: resource.number,
+            });
         }
-        made.counter = super::descriptor::resource_of(asked.counter)
-            .and_then(Resource::bytes)
-            .map_or(0, |bytes| bytes.address + asked.counter_offset);
+        if let Some(note) = &mut made.note {
+            note.counter = descriptor::resource_of(asked.counter)
+                .and_then(Resource::bytes)
+                .map_or(0, |bytes| bytes.address + asked.counter_offset);
+        }
         made.shown = Some(Shown::Bytes {
             buffer: bytes.buffer,
             offset: bytes.offset + window.offset,
@@ -472,7 +548,7 @@ pub(super) fn changing(
     }
     let kind = vk::DescriptorType::STORAGE_IMAGE;
     let Some(texture) = resource.and_then(Resource::texture) else {
-        return Ok(Made::plain(*descriptors.nothing(kind)));
+        return Ok(Made::plain(*descriptor::nothing(device, kind)));
     };
     let is_array = texture.layer_count > 1;
     let words = [
@@ -504,11 +580,14 @@ pub(super) fn changing(
     };
     let plain = vk::ComponentMapping::default();
     let usage = vk::ImageUsageFlags::STORAGE;
-    let view = image_view(device, texture, shape, format, plain, usage)?;
-    let long = has_long_form(device, format).then(|| {
+    let descriptor = image_descriptor(device, texture, shape, format, plain, usage)?;
+    let owner = resource.filter(|_| has_long_form(device, format));
+    let long = owner.map(|resource| {
         let format = vk::Format::R64_UINT;
-        let view = image_view(device, texture, shape, format, plain, usage)?;
-        Ok::<_, Error>(descriptors.image(kind, view))
+        Ok::<_, Error>(Long {
+            descriptor: image_descriptor(device, texture, shape, format, plain, usage)?,
+            owner: resource.number,
+        })
     });
     Ok(Made {
         long: long.transpose()?,
@@ -521,7 +600,7 @@ pub(super) fn changing(
             },
             format,
         }),
-        ..Made::plain(descriptors.image(kind, view))
+        ..Made::plain(descriptor)
     })
 }
 

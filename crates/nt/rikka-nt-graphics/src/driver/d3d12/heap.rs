@@ -339,6 +339,7 @@ impl Resource {
         if let Some(known) = KNOWN.lock().as_mut() {
             known.remove(&self.number);
         }
+        super::descriptor::forget_long_texels(self.number);
         if let Contained::Texture(texture) = &self.contained {
             texture.views.destroy(device);
             unsafe { device.raw.destroy_image(texture.image, None) };

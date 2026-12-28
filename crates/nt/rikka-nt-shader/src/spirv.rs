@@ -448,6 +448,7 @@ pub(crate) mod capability {
     pub(crate) const RAY_QUERY: u32 = 4472;
     pub(crate) const RAY_CULLING: u32 = 4478;
     pub(crate) const RAY_TRACING: u32 = 4479;
+    pub(crate) const SPECIAL_NUMBERS: u32 = 4466;
 
     pub(super) fn extension_of(capability: u32) -> Option<&'static str> {
         Some(match capability {

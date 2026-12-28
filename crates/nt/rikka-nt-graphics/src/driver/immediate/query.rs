@@ -164,7 +164,7 @@ impl Query {
                     waits,
                 );
             }
-            context.barrier()?;
+            context.show_everything()?;
         }
         self.ended.store(context.submission(), Ordering::Relaxed);
         self.reached.fetch_add(1, Ordering::Release);

@@ -159,7 +159,7 @@ impl CommandSignature {
         let sequence = match &device.generated {
             Some(generated) if changes_state || work == Work::Dispatch => {
                 let stages = work.stages();
-                let layout = root.map_or(vk::PipelineLayout::null(), |root| root.layout);
+                let layout = root.map(|root| root.binding.seen());
                 Some(generated.sequence(stages, asked.stride, layout, &tokens)?)
             }
             _ => None,

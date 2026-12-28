@@ -60,8 +60,8 @@ impl<T: 'static> Slot<T> {
 
     pub(in crate::driver) fn read_all(
         at: Handles,
-        count: u32,
-    ) -> impl Iterator<Item = Option<&'static T>> {
-        (0..count as usize).map(move |index| Self::from_raw(at.get(index)?).get())
+        count: usize,
+    ) -> impl ExactSizeIterator<Item = Option<&'static T>> {
+        (0..count).map(move |index| Self::from_raw(at.get(index)?).get())
     }
 }

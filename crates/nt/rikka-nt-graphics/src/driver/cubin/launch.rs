@@ -164,10 +164,10 @@ pub(in crate::driver) fn take(height: u32, depth: u32) -> Option<Launches> {
 
 pub(in crate::driver) fn launch_in(context: &mut Context, launches: Launches) -> Result<(), Error> {
     context.plain_commands()?;
-    context.barrier()?;
+    context.show_everything()?;
     let commands = context.commands()?;
     launches.record(context.device, commands);
-    context.barrier()?;
+    context.show_everything()?;
     context.dirty |= Dirty::ALL_SETS
         .and(Dirty::SHADERS)
         .and(Dirty::DESCRIPTOR_BUFFER);

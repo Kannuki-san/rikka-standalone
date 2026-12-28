@@ -5,7 +5,7 @@ use rikka_nt_kernel::subsystem::Argument as _;
 
 use super::calls::{DeviceState, Owner};
 use crate::composition::{Shown, Update};
-use crate::driver::fields::{Address, Handles, Mailbox, Record, Request, read_table, requests};
+use crate::driver::fields::{Address, Mailbox, Record, Request, read_table, requests};
 use crate::driver::immediate::copy::Area;
 use crate::driver::immediate::resource::Resource;
 use crate::driver::immediate::stretch::{Side, Stretch};
@@ -139,9 +139,8 @@ pub(super) fn present_several(request: Request<PresentSeveral>) -> u32 {
         return FAILED;
     };
     const WORDS_EACH: usize = 2;
-    let words = Handles::new(asked.surfaces.0);
     let surfaces: Vec<u64> = (0..asked.surface_count as usize)
-        .map_while(|index| words.get(index * WORDS_EACH))
+        .map_while(|index| read_table(asked.surfaces.0, index * WORDS_EACH).ok())
         .collect();
     hand_over(asked.device.0, &surfaces, asked.runtime.0)
 }

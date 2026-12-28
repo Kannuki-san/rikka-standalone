@@ -1,10 +1,11 @@
-use std::collections::VecDeque;
+use std::collections::{BTreeSet, VecDeque};
+use std::ops::Range;
 use std::sync::Arc;
 
 use ash::vk;
 use gpu_allocator::MemoryLocation;
 
-use super::{Buffer, Device, Error, Timeline};
+use super::{Buffer, Device, Error, Timeline, put_descriptor};
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Slice {
@@ -29,20 +30,40 @@ impl Draft {
     }
 
     pub(crate) fn write(&mut self, at: usize, bytes: &[u8]) {
-        let all = self.0.as_mut_ptr().cast::<u8>();
-        let all = unsafe { std::slice::from_raw_parts_mut(all, self.0.len() * LINE) };
-        all[at..at + bytes.len()].copy_from_slice(bytes);
+        assert!(at + bytes.len() <= self.0.len() * LINE);
+        unsafe { put_descriptor(bytes, self.0.as_mut_ptr().cast::<u8>().add(at)) };
     }
 
-    pub(crate) fn copy_to(&self, slice: &Slice, len: usize) {
+    pub(crate) fn copy_to(&self, slice: &Slice, lines: &[Range<usize>]) {
         use std::arch::x86_64::{__m128i, _mm_load_si128, _mm_stream_si128};
+        const PARTS: usize = LINE / size_of::<__m128i>();
         assert!((slice.mapped as usize).is_multiple_of(LINE));
-        let from = self.0[..len.div_ceil(LINE)].as_ptr().cast::<__m128i>();
-        let to = slice.mapped.cast::<__m128i>();
-        for index in 0..len.next_multiple_of(LINE) / size_of::<__m128i>() {
-            unsafe { _mm_stream_si128(to.add(index), _mm_load_si128(from.add(index))) };
+        for run in lines {
+            for (index, line) in run.clone().zip(&self.0[run.clone()]) {
+                let from = std::ptr::from_ref(line).cast::<__m128i>();
+                let to = slice.mapped.cast::<__m128i>();
+                for part in 0..PARTS {
+                    unsafe {
+                        let bytes = _mm_load_si128(from.add(part));
+                        _mm_stream_si128(to.add(index * PARTS + part), bytes);
+                    }
+                }
+            }
         }
     }
+}
+
+pub(crate) fn lines_of(parts: impl Iterator<Item = Range<usize>>) -> Vec<Range<usize>> {
+    let lines = parts.flat_map(|part| part.start / LINE..part.end.div_ceil(LINE));
+    let lines: BTreeSet<usize> = lines.collect();
+    let mut runs: Vec<Range<usize>> = Vec::new();
+    for line in lines {
+        match runs.last_mut() {
+            Some(run) if run.end == line => run.end += 1,
+            _ => runs.push(line..line + 1),
+        }
+    }
+    runs
 }
 
 unsafe impl Send for Slice {}
@@ -79,12 +100,13 @@ impl Ring {
         self.current.as_ref().map_or(0, |buffer| buffer.address)
     }
 
+    #[inline]
     pub(crate) fn take(
         &mut self,
         device: &Device,
         len: u64,
         alignment: u64,
-    ) -> Result<(Slice, bool), Error> {
+    ) -> Result<Slice, Error> {
         let len = len.next_multiple_of(LINE as u64);
         let mut at = self.at.next_multiple_of(alignment.max(LINE as u64));
         let fits = self
@@ -92,34 +114,39 @@ impl Ring {
             .as_ref()
             .is_some_and(|buffer| at + len <= buffer.len);
         if !fits {
-            self.full.extend(self.current.take());
-            let finished = self.timeline.finished();
-            let reusable = self
-                .waiting
-                .iter()
-                .position(|(count, buffer)| *count <= finished && buffer.len >= len);
-            let block = match reusable.and_then(|index| self.waiting.remove(index)) {
-                Some((_, block)) => block,
-                None => Buffer::new(
-                    device,
-                    self.block_len.max(len),
-                    self.usage,
-                    MemoryLocation::CpuToGpu,
-                )?,
-            };
-            self.current = Some(block);
+            self.move_on(device, len)?;
             at = 0;
         }
         self.at = at + len;
         let block = self.current.as_ref().ok_or(Error::NoGpu)?;
         let mapped = block.mapped.ok_or(Error::NoGpu)?;
-        let slice = Slice {
+        Ok(Slice {
             buffer: block.raw,
             offset: at,
             address: block.address + at,
             mapped: (mapped + at) as *mut u8,
+        })
+    }
+
+    #[cold]
+    fn move_on(&mut self, device: &Device, len: u64) -> Result<(), Error> {
+        self.full.extend(self.current.take());
+        let finished = self.timeline.finished();
+        let reusable = self
+            .waiting
+            .iter()
+            .position(|(count, buffer)| *count <= finished && buffer.len >= len);
+        let block = match reusable.and_then(|index| self.waiting.remove(index)) {
+            Some((_, block)) => block,
+            None => Buffer::new(
+                device,
+                self.block_len.max(len),
+                self.usage,
+                MemoryLocation::CpuToGpu,
+            )?,
         };
-        Ok((slice, !fits))
+        self.current = Some(block);
+        Ok(())
     }
 
     pub(crate) fn submitted(&mut self, count: u64) {

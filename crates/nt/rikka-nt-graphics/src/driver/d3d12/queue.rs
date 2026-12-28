@@ -687,7 +687,7 @@ pub(super) fn execute(slot: Slot<CommandQueue>, count: u32, lists: Handles) {
             queue.line.push(Task::Run { commands, after });
         }
     };
-    for list in Slot::<List>::read_all(lists, count).flatten() {
+    for list in Slot::<List>::read_all(lists, count as usize).flatten() {
         for order in list.orders() {
             run(&mut commands);
             queue.line.push(Task::Decode { order, after });

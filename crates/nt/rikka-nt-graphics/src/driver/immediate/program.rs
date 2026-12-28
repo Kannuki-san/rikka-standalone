@@ -31,7 +31,7 @@ impl Way {
     fn of(device: &Device, stage: Stage) -> Option<Self> {
         match stage {
             Stage::Compute => Some(Self::Computation),
-            _ if !device.gpu.links_shaders => Some(Self::Object),
+            _ if !device.gpu.links_shaders() => Some(Self::Object),
             Stage::Vertex => Some(Self::Library(Part::Shapes)),
             Stage::Pixel => Some(Self::Library(Part::Pixels)),
             _ => None,

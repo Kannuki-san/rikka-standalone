@@ -1,6 +1,9 @@
+use std::sync::atomic::Ordering::Relaxed;
+
 use ash::vk;
 use rikka_nt_abi::NtStatus;
 
+use super::hazards::Phase;
 use super::resource::{Resource, Texture, dimension};
 use crate::driver::fields::{Address, Request, requests};
 use crate::gpu::{Descriptor, Device, Error, Format, ImagePart, Numbers, Plane};
@@ -55,6 +58,16 @@ pub(in crate::driver) struct TargetView {
     pub(in crate::driver) aspects: vk::ImageAspectFlags,
     pub(in crate::driver) numbers: Numbers,
     pub(in crate::driver) format: vk::Format,
+}
+
+impl TargetView {
+    pub(super) fn phase(&self) -> Phase {
+        if self.aspects.contains(vk::ImageAspectFlags::COLOR) {
+            Phase::Colors
+        } else {
+            Phase::Depths
+        }
+    }
 }
 
 pub(in crate::driver) fn part(
@@ -383,6 +396,7 @@ impl TargetView {
         } else {
             vk::ImageUsageFlags::COLOR_ATTACHMENT
         };
+        resource.can_be_target.store(true, Relaxed);
         Ok(Self {
             view: image_view(
                 device,

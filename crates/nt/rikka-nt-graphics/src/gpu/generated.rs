@@ -2,7 +2,7 @@ use std::ffi::{CStr, c_void};
 
 use ash::vk;
 
-use super::Error;
+use super::{Binding, Error};
 
 pub(crate) const EXTENSION: &CStr = c"VK_EXT_device_generated_commands";
 
@@ -178,18 +178,25 @@ impl Generated {
         &self,
         stages: vk::ShaderStageFlags,
         stride: u32,
-        layout: vk::PipelineLayout,
+        binding: Option<Binding<'_>>,
         tokens: &[(Token, u32)],
     ) -> Result<Sequence, Error> {
         const DXGI_FORMATS: u32 = 2;
         const DRAW_MESHES: u32 = 1_000_328_000;
+        const PUSH_DATA: u32 = 1_000_135_000;
+        const PUSH_DATA_INDEX: u32 = 1_000_135_001;
         const USAGES: [u32; 2] = [0, 1];
+        let (push, push_index) = match binding {
+            Some(Binding::Heaps(_)) => (PUSH_DATA, PUSH_DATA_INDEX),
+            _ => (1, 2),
+        };
+        let layout = binding.map_or(vk::PipelineLayout::null(), Binding::layout);
         let raw_tokens: Vec<RawToken> = tokens
             .iter()
             .map(|(token, offset)| {
                 let (number, data): (u32, *const c_void) = match token {
-                    Token::PushConstants(range) => (1, std::ptr::from_ref(range).cast()),
-                    Token::SequenceIndex(range) => (2, std::ptr::from_ref(range).cast()),
+                    Token::PushConstants(range) => (push, std::ptr::from_ref(range).cast()),
+                    Token::SequenceIndex(range) => (push_index, std::ptr::from_ref(range).cast()),
                     Token::IndexBuffer => (3, std::ptr::from_ref(&DXGI_FORMATS).cast()),
                     Token::VertexBuffer(slot) => (4, std::ptr::from_ref(slot).cast()),
                     Token::DrawIndexed => (5, std::ptr::null()),

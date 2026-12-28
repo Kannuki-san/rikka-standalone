@@ -246,6 +246,7 @@ impl Translator<'_> {
             Opcode::ImmAtomicExch => op::ATOMIC_EXCHANGE,
             _ => op::ATOMIC_COMPARE_EXCHANGE,
         };
+        self.note_change(&operands[0]);
         let (at, kind, scope) = self.atomic_place(&operands[0], &operands[1])?;
         let first = self.load(&operands[2], &[0], kind)?;
         let (scope, order) = (self.number(scope), self.number(NO_ORDER));
@@ -355,6 +356,12 @@ impl Translator<'_> {
         Ok(())
     }
 
+    fn note_change(&mut self, to: &Operand) {
+        if to.register == Register::UnorderedView {
+            self.changed.insert(to.number());
+        }
+    }
+
     pub(super) fn memory(&mut self, instruction: &Instruction) -> Result<bool> {
         let operands = &instruction.operands;
         match instruction.opcode {
@@ -363,9 +370,11 @@ impl Translator<'_> {
                 self.load_words(instruction, Some(&operands[1]), &operands[2], &operands[3])?;
             }
             Opcode::StoreRaw => {
+                self.note_change(&operands[0]);
                 self.store_words(&operands[0], None, &operands[1], &operands[2])?;
             }
             Opcode::StoreStructured => {
+                self.note_change(&operands[0]);
                 self.store_words(&operands[0], Some(&operands[1]), &operands[2], &operands[3])?;
             }
             Opcode::LdUavTyped => {
@@ -379,6 +388,7 @@ impl Translator<'_> {
                 self.store_texel(&operands[0], &operands[2], texel, false)?;
             }
             Opcode::StoreUavTyped => {
+                self.note_change(&operands[0]);
                 let Some((variable, texture)) = self.unordered_texture(&operands[0])? else {
                     return Err(Error::Unsupported("typed store to memory".into()));
                 };
@@ -388,7 +398,10 @@ impl Translator<'_> {
                 let image = self.load_image(variable, texture.image);
                 self.build.emit(op::IMAGE_WRITE, &[image, at.id, texel.id]);
             }
-            Opcode::ImmAtomicAlloc | Opcode::ImmAtomicConsume => self.count_entry(instruction)?,
+            Opcode::ImmAtomicAlloc | Opcode::ImmAtomicConsume => {
+                self.note_change(&operands[1]);
+                self.count_entry(instruction)?;
+            }
             Opcode::Sync => self.synchronize(instruction),
             Opcode::Emit
             | Opcode::Cut

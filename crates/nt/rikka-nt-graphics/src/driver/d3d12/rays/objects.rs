@@ -12,7 +12,7 @@ use crate::driver::d3d12::list::{ListSlot, record};
 use crate::driver::d3d12::pipeline::Pipeline;
 use crate::driver::result;
 use crate::driver::slot::Slot;
-use crate::gpu::{Device, Error, RayCommands};
+use crate::gpu::{Device, Error, RayCommands, SamplerKey};
 use crate::kmt::structures;
 
 structures! {
@@ -44,7 +44,7 @@ pub(in crate::driver::d3d12) struct StateObject {
     parts: Vec<Arc<Program>>,
     renamed: Vec<(String, String)>,
     config: Config,
-    samplers: Vec<vk::Sampler>,
+    samplers: Vec<SamplerKey>,
     program: Option<Arc<Program>>,
     pipeline: Option<Pipeline>,
 }

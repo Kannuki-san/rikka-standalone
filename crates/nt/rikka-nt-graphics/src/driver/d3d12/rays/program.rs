@@ -5,9 +5,9 @@ use ash::vk;
 use rikka_nt_shader::{Adaptation, Compiled, Library, Roots, Stage};
 
 use super::subobjects::{Config, Exported, HitGroup};
-use crate::driver::d3d12::root::{RootSignature, layout_with};
+use crate::driver::d3d12::root::{RootBinding, RootSignature};
 use crate::driver::stage_flags;
-use crate::gpu::{Device, Error, RayCommands};
+use crate::gpu::{Binding, Device, Error, RayCommands, SamplerKey};
 
 pub(super) type Identifier = [u8; 32];
 
@@ -18,7 +18,7 @@ pub(super) struct Shader {
     pub(super) stage: Stage,
     global: Arc<Roots>,
     record: Option<Arc<Roots>>,
-    record_samplers: Vec<vk::Sampler>,
+    record_samplers: Vec<SamplerKey>,
     compiled: OnceLock<Arc<Compiled>>,
 }
 
@@ -117,20 +117,15 @@ pub(super) struct Entry {
 pub(super) struct Program {
     device: &'static Device,
     pub(super) raw: vk::Pipeline,
-    layout: vk::PipelineLayout,
-    fixed: vk::DescriptorSetLayout,
+    binding: RootBinding,
     pub(super) has_samplers: bool,
     pub(super) entries: HashMap<String, Entry>,
 }
 
 impl Drop for Program {
     fn drop(&mut self) {
-        let raw = &self.device.raw;
-        unsafe {
-            raw.destroy_pipeline(self.raw, None);
-            raw.destroy_pipeline_layout(self.layout, None);
-            raw.destroy_descriptor_set_layout(self.fixed, None);
-        }
+        unsafe { self.device.raw.destroy_pipeline(self.raw, None) };
+        self.binding.destroy(self.device);
     }
 }
 
@@ -142,12 +137,12 @@ struct Stages<'a> {
 }
 
 struct Samplers {
-    all: Vec<vk::Sampler>,
-    known: Vec<(Vec<vk::Sampler>, u32)>,
+    all: Vec<SamplerKey>,
+    known: Vec<(Vec<SamplerKey>, u32)>,
 }
 
 impl Samplers {
-    fn first_of(&mut self, wanted: &[vk::Sampler]) -> u32 {
+    fn first_of(&mut self, wanted: &[SamplerKey]) -> u32 {
         if wanted.is_empty() {
             return 0;
         }
@@ -193,7 +188,7 @@ impl Program {
         contents: &Contents<'_>,
         parts: &[Arc<Self>],
         config: &Config,
-        samplers: &[vk::Sampler],
+        samplers: &[SamplerKey],
         is_part: bool,
     ) -> Result<Self, Error> {
         type Kind = vk::RayTracingShaderGroupTypeKHR;
@@ -234,12 +229,12 @@ impl Program {
             .iter()
             .map(|(shader, first)| shader.compiled(device, *first))
             .collect::<Result<Vec<_>, _>>()?;
-        let (layout, fixed) = layout_with(device, &samplers.all)?;
+        let roots = shaders.iter().map(|(shader, _)| &*shader.global);
+        let binding = RootBinding::new(device, &samplers.all, roots)?;
         let mut program = Self {
             device,
             raw: vk::Pipeline::null(),
-            layout,
-            fixed,
+            binding,
             has_samplers: !samplers.all.is_empty(),
             entries: HashMap::new(),
         };
@@ -247,16 +242,14 @@ impl Program {
             .iter()
             .map(|compiled| device.module(&compiled.spirv))
             .collect::<Result<Vec<_>, _>>()?;
-        let stages: Vec<_> = shaders
-            .iter()
-            .zip(&modules)
-            .map(|((shader, _), module)| {
-                vk::PipelineShaderStageCreateInfo::default()
-                    .stage(stage_flags(shader.stage))
-                    .module(*module)
-                    .name(c"main")
-            })
-            .collect();
+        let stages = shaders.iter().zip(&modules).map(|((shader, _), module)| {
+            vk::PipelineShaderStageCreateInfo::default()
+                .stage(stage_flags(shader.stage))
+                .module(*module)
+                .name(c"main")
+        });
+        let mut mapped = program.binding.seen().mapped(shaders.len());
+        let stages = Binding::chained(stages, &mut mapped);
         let made = program.link(device, &stages, &groups, parts, config, is_part);
         for module in modules {
             unsafe { device.raw.destroy_shader_module(module, None) };
@@ -290,7 +283,7 @@ impl Program {
             .max_pipeline_ray_hit_attribute_size(config.attribute_len);
         let dynamic = [vk::DynamicState::RAY_TRACING_PIPELINE_STACK_SIZE_KHR];
         let dynamic = vk::PipelineDynamicStateCreateInfo::default().dynamic_states(&dynamic);
-        let mut flags = vk::PipelineCreateFlags::DESCRIPTOR_BUFFER_EXT;
+        let (mut flags, more_flags) = self.binding.seen().flags();
         if is_part {
             flags |= vk::PipelineCreateFlags::LIBRARY_KHR;
         }
@@ -309,8 +302,8 @@ impl Program {
             .library_info(&libraries)
             .library_interface(&interface)
             .dynamic_state(&dynamic)
-            .layout(self.layout);
-        device.pipeline(information)
+            .layout(self.binding.seen().layout());
+        device.pipeline_flagged(information, more_flags)
     }
 
     fn name(&mut self, rays: &RayCommands, contents: &Contents<'_>) -> Result<(), Error> {
@@ -369,7 +362,10 @@ impl Program {
     }
 
     pub(super) fn sampler_layout(&self) -> Option<vk::PipelineLayout> {
-        self.has_samplers.then_some(self.layout)
+        match self.binding {
+            RootBinding::Sets { layout, .. } if self.has_samplers => Some(layout),
+            _ => None,
+        }
     }
 
     pub(super) fn stack_len(&self, depth: u32) -> u32 {

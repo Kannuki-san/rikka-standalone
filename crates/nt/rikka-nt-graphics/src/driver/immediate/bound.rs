@@ -8,7 +8,7 @@ use super::resource::Resource;
 use super::shader::Shader;
 use super::view::{ShaderView, TargetView};
 use crate::driver::state::{Blend, DepthRequest, InputLayout, RasterRequest, Sampler, TARGETS};
-use crate::gpu::{Descriptor, Numbers};
+use crate::gpu::Numbers;
 
 pub(in crate::driver) const STAGES: [Stage; 6] = [
     Stage::Vertex,
@@ -31,6 +31,8 @@ pub(in crate::driver) const STREAMS: usize = 4;
 pub(in crate::driver) struct Dirty(u32);
 
 impl Dirty {
+    const EACH_STAGE: u32 = (1 << STAGES.len()) - 1;
+    const VIEWS_SHIFT: u32 = 21;
     pub(in crate::driver) const TARGETS: Self = Self(1 << 8);
     pub(in crate::driver) const SHADERS: Self = Self(1 << 9);
     pub(in crate::driver) const VIEWPORTS: Self = Self(1 << 10);
@@ -44,11 +46,44 @@ impl Dirty {
     pub(in crate::driver) const DESCRIPTOR_BUFFER: Self = Self(1 << 18);
     pub(in crate::driver) const STATIC: Self = Self(1 << 19);
     pub(in crate::driver) const STREAMS: Self = Self(1 << 20);
-    pub(in crate::driver) const ALL_SETS: Self = Self(0x3f);
-    pub(in crate::driver) const ALL: Self = Self(0x001f_ff3f);
+    pub(in crate::driver) const ALL_SETS: Self =
+        Self(Self::EACH_STAGE | Self::EACH_STAGE << Self::VIEWS_SHIFT);
+    pub(in crate::driver) const ALL: Self = Self::ALL_SETS
+        .and(Self::TARGETS)
+        .and(Self::SHADERS)
+        .and(Self::VIEWPORTS)
+        .and(Self::RASTER)
+        .and(Self::DEPTH)
+        .and(Self::BLEND)
+        .and(Self::INPUT)
+        .and(Self::VERTICES)
+        .and(Self::INDICES)
+        .and(Self::TOPOLOGY)
+        .and(Self::DESCRIPTOR_BUFFER)
+        .and(Self::STATIC)
+        .and(Self::STREAMS);
+    pub(in crate::driver) const NONE: Self = Self(0);
+    pub(in crate::driver) const STATE_OBJECTS: Self = Self::ALL_SETS
+        .and(Self::INPUT)
+        .and(Self::RASTER)
+        .and(Self::VIEWPORTS)
+        .and(Self::DEPTH)
+        .and(Self::BLEND);
+
+    pub(in crate::driver) const fn constants(stage: Stage) -> Self {
+        Self(1 << stage as u32)
+    }
+
+    pub(in crate::driver) const fn views(stage: Stage) -> Self {
+        Self(Self::constants(stage).0 << Self::VIEWS_SHIFT)
+    }
 
     pub(in crate::driver) const fn set(stage: Stage) -> Self {
-        Self(1 << stage as u32)
+        Self::constants(stage).and(Self::views(stage))
+    }
+
+    pub(in crate::driver) const fn when(self, has_changed: bool) -> Self {
+        if has_changed { self } else { Self::NONE }
     }
 
     pub(in crate::driver) const fn and(self, other: Self) -> Self {
@@ -89,6 +124,46 @@ impl std::ops::BitOrAssign for Dirty {
     }
 }
 
+pub(in crate::driver) trait Slotted {
+    fn is_same(&self, other: &Self) -> bool;
+}
+
+impl<T> Slotted for &'static T {
+    fn is_same(&self, other: &Self) -> bool {
+        std::ptr::eq(*self, *other)
+    }
+}
+
+impl<T: Slotted> Slotted for Option<T> {
+    fn is_same(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Some(one), Some(other)) => one.is_same(other),
+            (None, None) => true,
+            _ => false,
+        }
+    }
+}
+
+pub(in crate::driver) fn exchange<T: Slotted>(slot: &mut T, thing: T) -> bool {
+    let has_changed = !slot.is_same(&thing);
+    if has_changed {
+        *slot = thing;
+    }
+    has_changed
+}
+
+pub(in crate::driver) fn put<T: Slotted + Copy>(
+    slots: &mut [Option<T>],
+    first: u32,
+    things: &[Option<T>],
+) -> bool {
+    let mut has_changed = false;
+    for (slot, thing) in slots.iter_mut().skip(first as usize).zip(things) {
+        has_changed |= exchange(slot, *thing);
+    }
+    has_changed
+}
+
 #[derive(Clone, Copy, Debug)]
 pub(in crate::driver) enum Constants {
     Bound {
@@ -96,7 +171,30 @@ pub(in crate::driver) enum Constants {
         offset: u64,
         len: u64,
     },
-    Loose(Descriptor),
+    Loose {
+        address: u64,
+        len: u64,
+    },
+}
+
+impl Slotted for Constants {
+    fn is_same(&self, other: &Self) -> bool {
+        match (self, other) {
+            (
+                Self::Bound {
+                    resource,
+                    offset,
+                    len,
+                },
+                Self::Bound {
+                    resource: other,
+                    offset: other_offset,
+                    len: other_len,
+                },
+            ) => resource.is_same(other) && (offset, len) == (other_offset, other_len),
+            _ => false,
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -128,6 +226,15 @@ pub(in crate::driver) enum Origin {
         offset: u64,
         len: u64,
     },
+}
+
+impl Slotted for Origin {
+    fn is_same(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Resource(one), Self::Resource(other)) => one.is_same(other),
+            _ => false,
+        }
+    }
 }
 
 impl Origin {
@@ -165,6 +272,12 @@ pub(in crate::driver) struct VertexBuffer {
     pub(in crate::driver) offset: u64,
 }
 
+impl Slotted for VertexBuffer {
+    fn is_same(&self, other: &Self) -> bool {
+        self.offset == other.offset && self.origin.is_same(&other.origin)
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 pub(in crate::driver) struct StreamTarget {
     pub(in crate::driver) resource: &'static Resource,
@@ -183,6 +296,12 @@ pub(in crate::driver) struct IndexBuffer {
     pub(in crate::driver) origin: Origin,
     pub(in crate::driver) offset: u64,
     pub(in crate::driver) kind: vk::IndexType,
+}
+
+impl Slotted for IndexBuffer {
+    fn is_same(&self, other: &Self) -> bool {
+        (self.offset, self.kind) == (other.offset, other.kind) && self.origin.is_same(&other.origin)
+    }
 }
 
 #[derive(Debug)]
@@ -303,6 +422,10 @@ impl Bound {
             .eq(self.shaders.iter().map(number));
         self.shaders = shaders;
         has_changed
+    }
+
+    pub(in crate::driver) fn attached(&self) -> impl Iterator<Item = &'static TargetView> {
+        self.targets.iter().flatten().copied().chain(self.depth)
     }
 
     pub(in crate::driver) fn target_count(&self) -> usize {
