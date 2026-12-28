@@ -11,8 +11,7 @@ use shell_kit::pictures::{self, Developed, Within};
 
 use crate::Choice;
 use crate::kind::Kind;
-use crate::luminance::{FirstFrame, Luminance};
-use crate::media::{Media, Picture, Still, Video};
+use crate::media::{Media, Picture};
 use crate::thumbnails::Thumbnails;
 
 const UNKNOWN_COVER: (u32, u32) = (1920, 1080);
@@ -29,8 +28,8 @@ struct Stamp {
 
 #[derive(Debug)]
 enum CachedMedia {
-    Still(Weak<Still>),
-    Video(Weak<Video>),
+    Still(Weak<Picture>),
+    Video(Weak<VideoController>),
 }
 
 impl CachedMedia {
@@ -63,7 +62,7 @@ pub(crate) fn glimpse(choice: &Choice) -> Option<Media> {
         .filter(|path| Kind::from_path(path) == Some(Kind::Still))?;
     let thumbnail = Thumbnails::shared()?.made_for(picture)?;
     match pictures::develop(&thumbnail, None, Within::Cover) {
-        Ok(image) => Some(Media::still(Arc::new(still_of(image)))),
+        Ok(image) => Some(Media::still(Arc::new(picture_of(image)))),
         Err(error) => {
             tracing::warn!(
                 "failed to read the thumbnail of {}: {error}",
@@ -89,17 +88,11 @@ fn load_file(path: &Path, covered: Option<(u32, u32)>) -> Result<Media, String> 
     }
     let (media, cached) =
         if rikka_media_format::kind(path) == Some(rikka_media_format::Kind::Picture) {
-            let still = Arc::new(still_of(pictures::develop(path, covered, Within::Cover)?));
+            let still = Arc::new(picture_of(pictures::develop(path, covered, Within::Cover)?));
             let cached = CachedMedia::Still(Arc::downgrade(&still));
             (Media::still(still), cached)
         } else {
-            let video = Arc::new(Video {
-                controller: video(path),
-                first_frame: FirstFrame {
-                    path: stamp.path.clone(),
-                    modified: stamp.modified,
-                },
-            });
+            let video = Arc::new(video(path));
             let cached = CachedMedia::Video(Arc::downgrade(&video));
             (Media::video(video), cached)
         };
@@ -111,14 +104,9 @@ fn load_file(path: &Path, covered: Option<(u32, u32)>) -> Result<Media, String> 
     Ok(media)
 }
 
-fn still_of(image: Image) -> Still {
+fn picture_of(image: Image) -> Picture {
     let (width, height) = image.dimensions();
-    let pixels = image.into_rgba8();
-    let luminance = Luminance::from_rgba8(width, height, &pixels);
-    Still {
-        picture: Picture::from(Developed::from_rgba8(width, height, pixels).source()),
-        luminance,
-    }
+    Picture::from(Developed::from_rgba8(width, height, image.into_rgba8()).source())
 }
 
 fn shared_file(path: &Path, covered: Option<(u32, u32)>) -> Option<Media> {

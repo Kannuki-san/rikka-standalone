@@ -1,5 +1,6 @@
 use rikka_battery::{DeviceKind as PeripheralKind, Gauge, Reading};
 use rikka_bluetooth::DeviceKind;
+use rikka_mpris::Control;
 use rikka_network::{AccessPoint, Bars};
 use rikka_sound::Volume;
 use rikka_ui::MaterialSymbol;
@@ -31,6 +32,13 @@ pub fn microphone(volume: Option<&Volume>) -> MaterialSymbol {
     match volume.is_some_and(|volume| !volume.muted()) {
         true => MaterialSymbol::MIC,
         false => MaterialSymbol::MIC_OFF,
+    }
+}
+
+pub fn toggle(playing: bool) -> (Control, MaterialSymbol) {
+    match playing {
+        true => (Control::Pause, MaterialSymbol::PAUSE),
+        false => (Control::Play, MaterialSymbol::PLAY_ARROW),
     }
 }
 

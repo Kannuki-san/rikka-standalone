@@ -1,12 +1,15 @@
 mod backdrop;
 mod feature;
 mod gate;
+mod glance;
 mod guard;
-mod inks;
 mod keyring;
+mod look;
+mod playing;
 mod report;
 mod service;
 mod sleep;
+mod today;
 mod view;
 mod who;
 

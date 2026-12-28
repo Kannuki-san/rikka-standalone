@@ -16,7 +16,7 @@ use crate::axis;
 use crate::glide::{glide, grows, settles};
 use crate::island::cover_transition::{CoverFrame, CoverTarget};
 use crate::island::face::{self, Face, face};
-use crate::island::live::{self, Live};
+use crate::island::live::Live;
 use crate::island::notice::{Tone, sensor_symbol, sensor_tone};
 use crate::island::pill::{self, bubble, pill};
 use crate::island::readout;
@@ -62,7 +62,7 @@ enum Middle {
 
 fn title(lead: Option<&Live>) -> Option<String> {
     match lead {
-        Some(Live::Media(player)) => Some(live::title(player)),
+        Some(Live::Media(player)) => Some(player.title().to_owned()),
         _ => None,
     }
 }
@@ -189,7 +189,7 @@ fn middle(island: &Island, lead: Option<&Live>, axis: Axis) -> Option<Element> {
             .build(),
         ),
         (Some(Live::Media(player)), Axis::Horizontal) => Some(
-            text(live::title(player))
+            text(player.title())
                 .label()
                 .no_wrap()
                 .max_width(Length::px(TITLE))

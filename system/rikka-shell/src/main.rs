@@ -57,7 +57,7 @@ fn desktop() -> Shell {
     let daemons = Daemons::start();
     let (shell, feeds) = Feeds::follow(shell, daemons.clone());
     let session_lock = SessionLock::default();
-    let lockscreen = ScreenLock::new(daemons.power().clone(), session_lock.clone());
+    let lockscreen = ScreenLock::new(daemons.power().clone(), feeds.clone(), session_lock.clone());
     let power_saving = PowerSaving::new(daemons.clone(), feeds.services.profiles().clone());
     let backdrop = Backdrop::beside_taskbar();
     let material = MaterialTheme::following(backdrop.shown_on());

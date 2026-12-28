@@ -60,16 +60,6 @@ pub(crate) fn ranked(activities: &[Activity], recording: Option<Instant>) -> Vec
 }
 
 #[must_use]
-pub(crate) fn title(player: &Player) -> String {
-    player
-        .track
-        .as_ref()
-        .map(|track| track.title.clone())
-        .filter(|title| !title.is_empty())
-        .unwrap_or_else(|| player.identity.clone())
-}
-
-#[must_use]
 pub(crate) fn player(activities: &[Activity]) -> Option<&Player> {
     activities.iter().find_map(|activity| match activity {
         Activity::Media { player } => Some(player.as_ref()),

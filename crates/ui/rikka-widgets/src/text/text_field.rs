@@ -157,6 +157,11 @@ impl TextField {
         self
     }
 
+    pub fn centered(mut self) -> Self {
+        self.editing.options.centered = true;
+        self
+    }
+
     pub fn autofocus(mut self, autofocus: bool) -> Self {
         self.autofocus = autofocus;
         self

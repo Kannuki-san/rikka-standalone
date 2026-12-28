@@ -130,4 +130,10 @@ impl Abilities {
             control: false,
         }
     }
+
+    /// Whether the player can be started or paused.
+    #[must_use]
+    pub fn toggle(self) -> bool {
+        self.play || self.pause
+    }
 }

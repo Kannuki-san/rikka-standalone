@@ -546,6 +546,8 @@ never = "从不"
 minutes = "{count} 分钟"
 before-sleep = "睡眠前锁定"
 at-login = "会话启动时锁定"
+weather = "显示天气"
+media = "显示正在播放的内容"
 unavailable = "锁屏设置不可用：{reason}"
 refused = "无法更改设置：{reason}"
 

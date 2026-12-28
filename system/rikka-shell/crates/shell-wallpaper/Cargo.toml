@@ -24,7 +24,6 @@ futures-util.workspace = true
 rikka-dirs.workspace = true
 rikka-image.workspace = true
 rikka-media-format.workspace = true
-rikka-media.workspace = true
 rikka-open.workspace = true
 rikka-seam.workspace = true
 rikka-session.workspace = true

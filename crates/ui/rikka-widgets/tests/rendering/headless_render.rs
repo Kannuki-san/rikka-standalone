@@ -4,7 +4,8 @@ use std::time::{Duration, Instant};
 
 use crate::common::{UNCOVERED, renderer};
 use rikka_renderer::Scene;
-use rikka_theme::{Theme, Translucency, builtin_themes};
+use rikka_test_renderer::TestRenderer;
+use rikka_theme::{Theme, ThemeSpec, Translucency, builtin_themes};
 use rikka_types::{Color, Size};
 use rikka_ui::*;
 use rikka_widgets::*;
@@ -37,7 +38,9 @@ fn panel_view(panel: &Panel) -> Element {
 #[derive(State)]
 struct Bare;
 
-struct Haze;
+struct Haze {
+    flat: bool,
+}
 
 impl Widget for Haze {
     type State = ();
@@ -48,28 +51,39 @@ impl Widget for Haze {
 
     fn paint(&self, _state: &mut (), ctx: &mut PaintCtx<'_>) {
         let bounds = ctx.bounds();
-        ctx.draw_quad(Quad::new(bounds).blur(4.0));
+        let haze = Quad::new(bounds).blur(4.0);
+        ctx.draw_quad(match self.flat {
+            true => haze.flat(),
+            false => haze,
+        });
     }
 }
 
+fn haze(renderer: &mut TestRenderer, flat: bool, theme: Theme) -> Vec<u8> {
+    let mut target = renderer.create_target(VIEW, VIEW).unwrap();
+    let mut scene = Scene::new();
+    let mut ui = TypedUi::new(Bare, move |_: &Bare| Element::new(Haze { flat }), theme);
+    ui.set_background(Some(Color::rgb(0.3, 0.3, 0.3)));
+    ui.set_viewport(Size::new(VIEW as f32, VIEW as f32), 1.0);
+    ui.render(&mut scene);
+    renderer.draw(&mut scene, &mut target).unwrap();
+    renderer.read_pixels(&mut target).unwrap()
+}
+
 #[test]
-fn blurred_quads_wear_no_frost() {
+fn blurred_quads_wear_the_theme_s_lens_unless_flat_and_never_its_frost() {
     let spec = &builtin_themes()[0];
     let session = Translucency::opaque().with_blur(32.0);
-    let plain = Theme::from_spec(spec);
-    let frosted = Theme::from_spec(&spec.clone().frost()).with_translucency(session);
+    let worn = |spec: ThemeSpec| Theme::from_spec(&spec).with_translucency(session);
     let mut renderer = renderer();
-    let mut drawn = |theme: Theme| {
-        let mut target = renderer.create_target(VIEW, VIEW).unwrap();
-        let mut scene = Scene::new();
-        let mut ui = TypedUi::new(Bare, |_: &Bare| Element::new(Haze), theme);
-        ui.set_background(Some(Color::rgb(0.3, 0.3, 0.3)));
-        ui.set_viewport(Size::new(VIEW as f32, VIEW as f32), 1.0);
-        ui.render(&mut scene);
-        renderer.draw(&mut scene, &mut target).unwrap();
-        renderer.read_pixels(&mut target).unwrap()
-    };
-    assert!(drawn(plain) == drawn(frosted), "frost lights only panes");
+    let plain = haze(&mut renderer, false, Theme::from_spec(spec));
+
+    let frosted = haze(&mut renderer, false, worn(spec.clone().frost()));
+    assert!(plain == frosted, "frost lights only panes");
+    let liquid = haze(&mut renderer, false, worn(spec.clone().liquid()));
+    assert!(plain != liquid, "liquid themes bend a blurred quad");
+    let flat = haze(&mut renderer, true, worn(spec.clone().liquid()));
+    assert!(plain == flat, "a flat quad only blurs");
 }
 
 #[test]

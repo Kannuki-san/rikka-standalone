@@ -3,7 +3,7 @@ use rikka_types::RoundedRect;
 use rikka_ui::{Element, Layout, Length, PaintCtx, Quad, View, Widget};
 use shell_wallpaper::Picture;
 
-const BLUR: f32 = 32.0;
+const BLUR: f32 = 64.0;
 
 #[derive(Debug)]
 pub(crate) struct Backdrop {
@@ -24,7 +24,7 @@ impl Widget for Backdrop {
                 picture.draw_restyled(ctx, bounds, restyle);
             });
         }
-        ctx.draw_quad(Quad::new(bounds).blur(BLUR));
+        ctx.draw_quad(Quad::new(bounds).blur(BLUR).flat());
     }
 
     fn debug_name(&self) -> &'static str {

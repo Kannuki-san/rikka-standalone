@@ -1,33 +1,18 @@
-use std::time::Duration;
-
 use bytemuck::{Pod, Zeroable};
-use rikka_gpu::{
-    Batch, Capability, Compute, ComputeImage, ComputedCopy, ComputedFrame, Dispatch, ImageFormat,
-};
+use rikka_gpu::{Batch, Compute, ComputeImage, ComputedCopy, ComputedFrame, Dispatch, ImageFormat};
 use rikka_material_color::Rgb;
-use rikka_picture::SharedGpu;
 
 use crate::scheme::Scheme;
 
 const WORKGROUP: u32 = 16;
-const COMPUTE_PUBLISHED_WITHIN: Duration = Duration::from_secs(10);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct Painting {
+pub(crate) struct Painting {
     pub(crate) scheme: Scheme,
     pub(crate) extent: [u32; 2],
 }
 
 impl Painting {
-    pub fn read_rgba8(self) -> rikka_gpu::Result<Vec<u8>> {
-        let compute = SharedGpu::compute(COMPUTE_PUBLISHED_WITHIN)
-            .ok_or(rikka_gpu::Error::NotEnabled(Capability::Compute))?;
-        let (image, mut batch) = self.record(&compute)?;
-        let pixels = batch.download(&image, [0, 0], self.extent);
-        batch.submit()?;
-        pixels.wait()
-    }
-
     pub(crate) fn paint(self, compute: &Compute) -> rikka_gpu::Result<ComputedFrame> {
         let (image, batch) = self.record(compute)?;
         let ticket = batch.submit()?;

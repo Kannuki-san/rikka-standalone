@@ -7,10 +7,9 @@ use rikka_ui::{
     Align, Justify, Length, MaterialSymbol, Space, Styled, TextStyled, View, motion, palette, text,
 };
 use rikka_widgets::{ControlSize, button, column, icon, row, slider};
-use shell_feeds::{cover, waveform};
+use shell_feeds::{cover, symbols, waveform};
 
 use crate::island::cover_transition::{CoverFrame, CoverTarget};
-use crate::island::live;
 use crate::island::state::Island;
 
 const ART: f32 = 56.0;
@@ -29,14 +28,14 @@ pub(crate) fn cover_target(player: &Player) -> CoverTarget {
 pub(crate) fn card(player: &Player, island: &Island) -> impl View {
     let track = player.track.as_ref();
     let tap = player.is_playing().then(|| island.tap()).flatten();
-    let title = live::title(player);
+    let title = player.title();
     column! {
         row! {
             COVER.seat().align_self(Align::Start);
             column! {
-                motion::swap(title.clone(), text(title).bold().no_wrap());
+                motion::swap(title, text(title).bold().no_wrap());
                 if let Some(artist) = track.and_then(Track::artist) {
-                    motion::swap(artist.to_owned(), text(artist).muted().no_wrap());
+                    motion::swap(artist.clone(), text(artist).muted().no_wrap());
                 }
                 text(player.identity.as_str()).caption().faint().no_wrap();
             }
@@ -76,13 +75,10 @@ fn timeline(player: &Player, length: Duration, island: &Island) -> impl View {
 
 fn controls(player: &Player) -> impl View {
     let abilities = player.abilities;
-    let (pausing, symbol) = match player.is_playing() {
-        true => (Control::Pause, MaterialSymbol::PAUSE),
-        false => (Control::Play, MaterialSymbol::PLAY_ARROW),
-    };
+    let (toggle, symbol) = symbols::toggle(player.is_playing());
     row! {
         press(MaterialSymbol::SKIP_PREVIOUS, SYMBOL, abilities.previous, Control::Previous);
-        press(symbol, PLAY, abilities.play || abilities.pause, pausing);
+        press(symbol, PLAY, abilities.toggle(), toggle);
         press(MaterialSymbol::SKIP_NEXT, SYMBOL, abilities.next, Control::Next);
     }
     .gap(Space::LOOSE)

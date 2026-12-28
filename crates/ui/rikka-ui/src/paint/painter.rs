@@ -354,6 +354,7 @@ pub struct Quad {
     radii: CornerRadii,
     stroke: Option<(f32, Ink)>,
     blur: Option<f32>,
+    flat: bool,
     cutout: Option<RoundedRect>,
 }
 
@@ -365,6 +366,7 @@ impl Quad {
             radii: CornerRadii::ZERO,
             stroke: None,
             blur: None,
+            flat: false,
             cutout: None,
         }
     }
@@ -386,6 +388,12 @@ impl Quad {
 
     pub fn blur(mut self, sigma: f32) -> Self {
         self.blur = Some(sigma);
+        self
+    }
+
+    /// Leaves a [`blur`](Self::blur) without the lens of the theme.
+    pub fn flat(mut self) -> Self {
+        self.flat = true;
         self
     }
 
@@ -1041,11 +1049,14 @@ impl PaintCtx<'_> {
 
     pub fn draw_scrim(&mut self, rect: Rect) {
         let sigma = Blur::with_radius(Translucency::SCRIM_BLUR).sigma();
-        self.push_quad(Quad::new(rect).blur(sigma), None, None);
+        self.draw_quad(Quad::new(rect).blur(sigma).flat());
     }
 
     pub fn draw_quad(&mut self, quad: Quad) {
-        let lens = quad.blur.and(self.theme.translucency().lens());
+        let lens = quad
+            .blur
+            .filter(|_| !quad.flat)
+            .and(self.theme.translucency().lens());
         self.push_quad(quad, lens, None);
     }
 
