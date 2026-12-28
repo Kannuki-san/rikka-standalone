@@ -8,6 +8,8 @@ pub enum Error {
     NotInstalled,
     #[error("unusable profile directory {path}: {source}")]
     Profile { path: PathBuf, source: io::Error },
+    #[error("another engine still uses the profile {0}")]
+    ProfileInUse(PathBuf),
     #[error("failed to start Chromium engine: {0}")]
     Spawn(io::Error),
     #[error("engine exited")]

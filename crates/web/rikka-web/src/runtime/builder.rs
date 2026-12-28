@@ -11,12 +11,13 @@ use crate::error::{Error, Result};
 use crate::preferences::Preferences;
 use crate::process::launch::{Launch, launch};
 use crate::process::locate;
-use crate::process::profile::{Profile, ProfileFolder};
+use crate::process::profile::{PreparedProfile, Profile};
 use crate::process::supervise::{self, Exit, Lifetime};
 use crate::runtime::core::RuntimeCore;
 use crate::runtime::handle::Runtime;
 
 const GPU_PATIENCE: Duration = Duration::from_secs(5);
+const PROFILE_PATIENCE: Duration = supervise::GRACE.saturating_mul(2);
 
 #[must_use]
 #[derive(Debug, Default)]
@@ -57,7 +58,7 @@ impl RuntimeBuilder {
     pub fn start(self) -> Result<Runtime> {
         let program = locate::program()?;
         let ephemeral = self.profile.is_ephemeral();
-        let folder = self.profile.prepare()?;
+        let profile = self.profile.prepare()?;
         let (socket, engine_socket) = rikka_engine_protocol::pair().map_err(Error::Spawn)?;
         let routed: Arc<OnceLock<Weak<RuntimeCore>>> = Arc::new(OnceLock::new());
         let notified = Arc::clone(&routed);
@@ -75,7 +76,7 @@ impl RuntimeBuilder {
 
         let launcher = Launcher {
             program,
-            folder,
+            profile,
             language: self.language,
             socket: engine_socket,
             gpu: self.gpu,
@@ -104,7 +105,7 @@ impl RuntimeBuilder {
 
 struct Launcher {
     program: PathBuf,
-    folder: ProfileFolder,
+    profile: PreparedProfile,
     language: Option<String>,
     socket: OwnedFd,
     gpu: Option<SharedGpu>,
@@ -120,21 +121,25 @@ impl Launcher {
         if gpu.is_none() {
             tracing::info!("no GPU published, the engine renders in software");
         }
+        let claimed = self.profile.claim(PROFILE_PATIENCE);
         if self.lifetime.is_abandoned() {
             self.lifetime.fail();
             return;
         }
-        let launched = launch(&Launch {
-            program: &self.program,
-            folder: &self.folder,
-            language: self.language.as_deref(),
-            socket: &self.socket,
-            gpu: gpu.as_ref(),
+        let launched = claimed.and_then(|folder| {
+            let child = launch(&Launch {
+                program: &self.program,
+                folder: &folder,
+                language: self.language.as_deref(),
+                socket: &self.socket,
+                gpu: gpu.as_ref(),
+            })?;
+            Ok((child, folder))
         });
         drop(self.socket);
         let core = self.core.clone();
-        let watched = launched.and_then(|child| {
-            supervise::watch(child, self.folder, move |exit| {
+        let watched = launched.and_then(|(child, folder)| {
+            supervise::watch(child, folder, move |exit| {
                 if let Some(core) = core.upgrade() {
                     core.exited(exit);
                 }

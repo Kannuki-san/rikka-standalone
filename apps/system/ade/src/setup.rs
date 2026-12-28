@@ -1,4 +1,5 @@
 use std::path::PathBuf;
+use std::time::Duration;
 
 use ade_browser::Engine;
 use ade_config::Config;
@@ -17,6 +18,8 @@ use rikka_widgets::Ratio;
 use crate::project::CANVAS;
 
 const BROWSER_PROFILE: &str = "rikka-ade/browser";
+
+const BROWSER_LINGER: Duration = Duration::from_secs(2 * 60);
 
 #[derive(Debug)]
 pub(crate) struct Setup {
@@ -50,12 +53,17 @@ impl Setup {
 fn engine() -> Engine {
     let folder: Option<PathBuf> = rikka_dirs::data_home().map(|home| home.join(BROWSER_PROFILE));
     let downloads = rikka_dirs::UserDirs::load().downloads();
-    Engine::new(folder, Some(downloads), |builder, preferences| {
-        let dark = Appearance::current().theme().is_dark();
-        builder
-            .language(rikka_i18n::current_locale().to_string())
-            .preferences(preferences.dark(dark))
-    })
+    Engine::new(
+        folder,
+        Some(downloads),
+        BROWSER_LINGER,
+        |builder, preferences| {
+            let dark = Appearance::current().theme().is_dark();
+            builder
+                .language(rikka_i18n::current_locale().to_string())
+                .preferences(preferences.dark(dark))
+        },
+    )
     .expect("the system starts threads for the agents' browser")
 }
 

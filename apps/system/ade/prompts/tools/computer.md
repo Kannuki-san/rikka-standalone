@@ -25,7 +25,7 @@ width = "Screen width for `start`; {{width}} by default."
 height = "Screen height for `start`; {{height}} by default."
 +++
 
-Controls this conversation's own Rikka machine, a desktop with its own screen that shares this filesystem but not the person's session. It starts by itself when a program started by `{{bash_tool}}` connects to its screen or when an action needs it, and runs until you `close` it; `start` starts it at once, optionally at another screen size. `close` ends it and every program on it: close it as soon as you no longer need the screen.
+Controls this conversation's own Rikka machine, a desktop with its own screen that shares this filesystem but not the person's session. It starts by itself when a program started by `{{bash_tool}}` connects to its screen or when an action needs it, and runs until you `close` it or nothing has used it and no window was open for a while; `start` starts it at once, optionally at another screen size. `close` ends it and every program on it: close it as soon as you no longer need the screen.
 
 Each call lets the screen settle (at most {{idle_timeout_ms}} ms) after each change and ends with a screenshot unless nothing changed since your last one; `screenshot` and `zoom` always return an image. The first failing action stops the rest.
 

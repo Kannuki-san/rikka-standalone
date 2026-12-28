@@ -6,6 +6,7 @@ mod mcp;
 mod offers;
 mod palette;
 mod previews;
+mod residency;
 mod sleeping;
 mod standing;
 mod waiting;
@@ -84,6 +85,8 @@ pub(crate) struct Project {
     #[untracked]
     here: PathBuf,
     workspaces: Tracked<BTreeMap<PathBuf, Workspace>>,
+    #[untracked]
+    visited: Vec<PathBuf>,
     #[state]
     runners: Runners,
     #[untracked]
@@ -147,6 +150,7 @@ impl Project {
             slept: BTreeSet::new(),
             cut_short: BTreeSet::new(),
             workspaces: Tracked::default(),
+            visited: Vec::new(),
             runners: Runners::default(),
             hub: crate::project::hub(Some(&root)),
             apps: setup.apps.clone(),

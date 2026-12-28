@@ -101,3 +101,22 @@ async fn dropped_call_kills_command() {
         .expect("failed to read the fifo");
     assert_eq!(project.toolbox().jobs().running(), 0);
 }
+
+#[tokio::test]
+async fn an_ended_job_holds_no_file_open() {
+    let project = Project::open();
+    project
+        .call(BASH, json!({ "command": "echo done", "background": true }))
+        .await
+        .expect("call input should parse");
+    project.toolbox().jobs().notices().wait().await;
+
+    let log = project.logged().pop().expect("a background job is logged");
+    let open = std::fs::read_dir("/proc/self/fd")
+        .expect("this process lists its files")
+        .flatten()
+        .filter_map(|held| std::fs::read_link(held.path()).ok())
+        .any(|held| held == log);
+    assert!(!open, "{} is still open", log.display());
+    assert_eq!(project.only_log(), "done\n");
+}

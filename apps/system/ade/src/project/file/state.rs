@@ -321,6 +321,12 @@ impl Viewer {
         self.tabs.iter().find(|shown| shown.path == asking)
     }
 
+    pub(crate) fn holds_work(&self) -> bool {
+        self.tabs
+            .iter()
+            .any(|shown| shown.is_pinned() || shown.is_unsaved() || shown.is_saving())
+    }
+
     pub(crate) fn is_unsaved(&self, path: &Path) -> bool {
         self.tab(path).is_some_and(Shown::is_unsaved)
     }

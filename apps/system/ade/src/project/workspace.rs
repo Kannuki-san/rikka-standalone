@@ -131,6 +131,18 @@ impl Workspace {
         self.built
     }
 
+    pub(crate) fn holds_work(&self) -> bool {
+        self.is_busy() || self.git.holds_work() || self.viewer.holds_work()
+    }
+
+    pub(crate) fn is_busy(&self) -> bool {
+        !self.explorer.jobs().is_empty()
+    }
+
+    pub(crate) fn close(self) {
+        dispose((self.assistant, self.paths));
+    }
+
     pub(crate) fn wither(&mut self) {
         self.stale = true;
     }

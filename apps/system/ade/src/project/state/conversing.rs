@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use ade_chat::{Attached, Builtin, Gathered, Picking, gather, invoked, mentioned, needs_mcp};
-use ade_thread::{Ask, Attachment, ConnectedModel, Desk, DeskEvent, Reply, RunOutcome, Thread};
+use ade_thread::{Ask, Attachment, ConnectedModel, DeskEvent, Reply, RunOutcome, Thread};
 use rikka_app::prelude::*;
 use rikka_llm::Effort;
 use rikka_llm_accounts::{AccountId, Selection};
@@ -231,34 +231,6 @@ impl Project {
             thread.select(selection);
         }
         self.keep(id);
-    }
-
-    pub(super) fn release_idle(&mut self) {
-        let Self {
-            threads,
-            runners,
-            open,
-            store,
-            cut_short,
-            ..
-        } = self;
-        let Some(store) = store.as_ref() else {
-            return;
-        };
-        let threads = threads.release_unless(|id| id == open.as_str());
-        let desks: Vec<Desk> = runners
-            .release_unless(|id, runner| {
-                id == open.as_str() || !runner.is_idle() || cut_short.contains(id)
-            })
-            .into_iter()
-            .map(Runner::into_desk)
-            .collect();
-        for desk in &desks {
-            store.release(desk.thread().id());
-        }
-        if !threads.is_empty() || !desks.is_empty() {
-            dispose((threads, desks));
-        }
     }
 
     pub(in crate::project) fn send(&mut self, setup: &mut Setup) {

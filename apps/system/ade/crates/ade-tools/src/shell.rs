@@ -179,6 +179,9 @@ impl Running {
     }
 
     fn end(&self, ended: Ended) {
+        if let Some(log) = &self.log {
+            log.finish();
+        }
         self.ended.lock().get_or_insert(ended);
         self.exited.notify_waiters();
     }

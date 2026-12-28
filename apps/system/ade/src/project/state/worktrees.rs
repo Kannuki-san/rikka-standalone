@@ -153,6 +153,7 @@ impl Project {
             None => self.pending.set(worktree),
         }
         self.enter(root, setup);
+        self.release_workspaces();
         let at = self.shown_root();
         self.terminals.follow(&self.open, &at);
     }

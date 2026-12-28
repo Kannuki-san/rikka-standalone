@@ -52,3 +52,6 @@ tracing.workspace = true
 
 [dev-dependencies]
 rikka-picture.workspace = true
+rikka-worker.workspace = true
+rustix.workspace = true
+tempfile.workspace = true

@@ -60,18 +60,19 @@ impl Open {
         &self.id
     }
 
-    pub(super) fn from(&self) -> usize {
+    pub(super) fn covered(&self) -> usize {
         self.covered.len()
+    }
+
+    pub(super) fn is_continued_by(&self, ledger: &Ledger) -> bool {
+        self.fingerprint == ledger.fingerprint
+            && self.covered.len() < ledger.messages.len()
+            && ledger.messages.starts_with(&self.covered)
     }
 
     pub(super) fn is_recovered(&self) -> bool {
         self.recovered
     }
-}
-
-pub(super) enum Step {
-    Create,
-    Continue(Open),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -107,17 +108,10 @@ impl Key {
         matches!(held.get(self), Some(Held::Unthreaded { .. }))
     }
 
-    pub(super) fn step(&self, ledger: &Ledger) -> Step {
-        let Some(Held::Open(open)) = HELD.lock().remove(self) else {
-            return Step::Create;
-        };
-
-        let extends = open.fingerprint == ledger.fingerprint
-            && open.covered.len() < ledger.messages.len()
-            && ledger.messages.starts_with(&open.covered);
-        match extends {
-            true => Step::Continue(open),
-            false => Step::Create,
+    pub(super) fn take(&self) -> Option<Open> {
+        match HELD.lock().remove(self)? {
+            Held::Open(open) => Some(open),
+            Held::Unthreaded { .. } => None,
         }
     }
 
@@ -136,24 +130,24 @@ impl Key {
 }
 
 impl Ledger {
-    pub(super) fn new(body: &Value, betas: &str) -> Ledger {
+    pub(super) fn new(head: &Value, betas: &str) -> Ledger {
         let mut fixed = Sha256::new();
         absorb(&mut fixed, betas.as_bytes());
-        let fields = body.as_object().into_iter().flatten();
+        let fields = head.as_object().into_iter().flatten();
         for (name, value) in fields.filter(|(name, _)| !FREE_FIELDS.contains(&name.as_str())) {
             absorb(&mut fixed, name.as_bytes());
             absorb(&mut fixed, &hash(value));
         }
 
-        let messages = body["messages"]
-            .as_array()
-            .map(|messages| messages.iter().map(hash).collect())
-            .unwrap_or_default();
-
         Ledger {
             fingerprint: fixed.finalize().into(),
-            messages,
+            messages: Vec::new(),
         }
+    }
+
+    pub(super) fn enter(&mut self, turn: &Value) -> usize {
+        self.messages.push(hash(turn));
+        self.messages.len()
     }
 }
 
@@ -202,16 +196,12 @@ pub(super) fn creation(body: &mut Value) {
     body["thread"] = json!({ "type": "create" });
 }
 
-pub(super) fn continuation(body: Value, from: usize, id: &str) -> Value {
+pub(super) fn continuation(body: Value, id: &str) -> Value {
     let mut continued = match body {
         Value::Object(fields) => fields,
         _ => Map::new(),
     };
     continued.retain(|name, _| !CREATE_ONLY_FIELDS.contains(&name.as_str()));
-    if let Some(Value::Array(messages)) = continued.get_mut("messages") {
-        messages.drain(..from);
-        messages.shrink_to_fit();
-    }
     continued.insert(
         "thread".to_owned(),
         json!({ "type": "continue", "previous_message_id": id }),

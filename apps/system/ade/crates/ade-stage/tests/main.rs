@@ -81,7 +81,7 @@ fn stage(folder: &Path) -> Stage {
             texture_formats: Vec::new(),
         })
     });
-    let engine = Engine::new(None, None, |builder, preferences| {
+    let engine = Engine::new(None, None, Duration::ZERO, |builder, preferences| {
         builder.preferences(preferences)
     })
     .expect("the browser is set up");

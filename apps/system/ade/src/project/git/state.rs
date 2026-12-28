@@ -196,6 +196,14 @@ impl Git {
         self.history.iter().find(|commit| commit.oid() == oid)
     }
 
+    pub(crate) fn holds_work(&self) -> bool {
+        self.operation.is_some()
+            || self.transferring.is_some()
+            || !self.unticked.is_empty()
+            || !self.summary.is_empty()
+            || !self.description.is_empty()
+    }
+
     pub(crate) fn is_busy(&self) -> bool {
         self.operation.is_some()
             || self
@@ -235,12 +243,7 @@ impl Git {
         let root = self.root.clone();
         spawn_blocking(
             move || repo.state().map_err(|error| error.to_string()),
-            given(
-                move |project, read: Result<RepoState, String>| match project.workspace(&root) {
-                    Some(workspace) => workspace.surveyed(read),
-                    None => skip_view(),
-                },
-            ),
+            given(move |project, read: Result<RepoState, String>| project.surveyed(&root, read)),
         );
     }
 
