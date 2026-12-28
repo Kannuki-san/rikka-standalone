@@ -24,6 +24,7 @@ use crate::wording;
 
 const DIALOG_KEY: &str = "files-dialog";
 const DENIED_KEY: &str = "files-denied";
+const TRASH_EMPTY_KEY: &str = "files-trash-empty";
 const STATUS_JOB: &str = "files-status-job";
 const STATUS_FAILURE: &str = "files-status-failure";
 const PACK_PASSWORD: &str = "files-pack-password";
@@ -244,6 +245,10 @@ fn listing(window: &WindowState) -> impl View {
                         .on_press(WindowState::open_as_admin),
                 )
                 .grow(1.0),
+        ),
+        false if tab.is_emptied_trash() => motion::swap(
+            (TRASH_EMPTY_KEY, tab.id()),
+            status_page(MaterialSymbol::DELETE, tr!("files.trash.empty")).grow(1.0),
         ),
         false => frame::browsing(tab, browser),
     };

@@ -104,6 +104,10 @@ confirm-run = "Run this program?"
 confirm-run-detail = "“{name}” is a program. Only run it if you trust its source."
 run = "Run"
 
+[files.trash]
+confirm = "Empty the trash?"
+empty = "No items in trash"
+
 [files.new]
 folder = "New folder"
 file = "New file.txt"

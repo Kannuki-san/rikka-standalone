@@ -1,14 +1,35 @@
 use std::ffi::OsString;
 use std::os::unix::ffi::OsStringExt;
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 
-use rikka_trash::{Error, entries, erase, restore, trash};
+use rikka_trash::{Error, entries, erase, holds, restore, trash};
 
 fn trashed_originals() -> Vec<PathBuf> {
-    let mut originals: Vec<PathBuf> = entries().into_iter().map(|entry| entry.original).collect();
+    let mut originals: Vec<PathBuf> = entries()
+        .into_iter()
+        .filter_map(|entry| entry.original)
+        .collect();
     originals.sort();
     originals
+}
+
+#[test]
+fn linked_trash_folder_never_reaches_outside() {
+    let home = tempfile::tempdir().expect("a temporary home");
+    unsafe { std::env::set_var("XDG_DATA_HOME", home.path().join("data")) };
+    let outside = home.path().join("documents");
+    std::fs::create_dir(&outside).expect("a folder outside every trash");
+    std::fs::write(outside.join("kept"), b"kept").expect("what it holds");
+    let uid = std::fs::metadata(&outside).expect("its owner").uid();
+    let hostile = home.path().join("drive").join(format!(".Trash-{uid}"));
+    std::fs::create_dir_all(hostile.join("info")).expect("a trash on a drive");
+    symlink(&outside, hostile.join("files")).expect("its files lead elsewhere");
+
+    let reached = hostile.join("files").join("kept");
+    assert!(!holds(&reached));
+    assert!(matches!(erase(&reached), Err(Error::Unsupported(_))));
+    assert!(outside.join("kept").exists());
 }
 
 #[test]
@@ -81,13 +102,21 @@ fn trash_records_info_and_restores() {
         "erasing a nested file must keep the record of its top-level namesake"
     );
     for entry in entries() {
-        if entry.original == kept || entry.original == tree {
+        if [Some(&kept), Some(&tree)].contains(&entry.original.as_ref()) {
             erase(&entry.path).expect("it is erased");
         }
     }
 
-    std::fs::write(trash_dir.join("files").join("stray.png"), b"stray").expect("no record");
+    let stray = trash_dir.join("files").join("stray.png");
+    std::fs::write(&stray, b"stray").expect("no record");
     assert_eq!(trashed_originals(), [raw]);
+    assert!(
+        entries().iter().any(|entry| entry.path == stray),
+        "an item without a record is still listed, or it could never be erased"
+    );
+    assert!(matches!(restore(&stray), Err(Error::Unsupported(_))));
+    erase(&stray).expect("it is erased");
+    assert!(!stray.exists());
 
     let longest = pictures.join("名".repeat(85));
     for _ in 0..2 {
@@ -100,7 +129,7 @@ fn trash_records_info_and_restores() {
     assert_eq!(
         entries()
             .iter()
-            .filter(|entry| entry.original == longest)
+            .filter(|entry| entry.original.as_ref() == Some(&longest))
             .count(),
         2
     );

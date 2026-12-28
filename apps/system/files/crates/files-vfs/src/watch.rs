@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use files_core::Location;
@@ -14,9 +14,11 @@ pub enum Change {
 
 pub type WatchSink = Arc<dyn Fn(Change) + Send + Sync>;
 
+const ARMING: &str = "rikka-files-watch";
+
 #[derive(Debug)]
 pub struct Watch {
-    _watcher: Option<Watcher>,
+    _watcher: Option<Arc<Watcher>>,
 }
 
 impl Watch {
@@ -33,6 +35,37 @@ impl Watch {
             .watch(path, Reach::Contents)
             .map_err(|error| watch_failed(error, at))?;
 
+        Ok(Self {
+            _watcher: Some(Arc::new(watcher)),
+        })
+    }
+
+    pub(crate) fn listing(
+        folders: impl FnOnce() -> Vec<PathBuf> + Send + 'static,
+        at: &Location,
+        sink: WatchSink,
+    ) -> Result<Self> {
+        let here = at.clone();
+        let report = move || sink(Change::Listing { at: here.clone() });
+        let armed = report.clone();
+        let watcher =
+            Arc::new(Watcher::spawn(move |_| report()).map_err(|error| watch_failed(error, at))?);
+        let arming = Arc::downgrade(&watcher);
+        std::thread::Builder::new()
+            .name(ARMING.to_owned())
+            .spawn(move || {
+                let folders = folders();
+                let Some(watcher) = arming.upgrade() else {
+                    return;
+                };
+                for folder in folders {
+                    if let Err(error) = watcher.watch(&folder, Reach::Contents) {
+                        tracing::warn!(%error, folder = %folder.display(), "cannot watch folder");
+                    }
+                }
+                armed();
+            })
+            .map_err(|error| Error::from_io(&error, at))?;
         Ok(Self {
             _watcher: Some(watcher),
         })

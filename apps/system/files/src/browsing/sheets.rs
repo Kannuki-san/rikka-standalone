@@ -26,6 +26,9 @@ pub(crate) enum Sheet {
         items: Vec<Location>,
         admin: bool,
     },
+    EmptyTrash {
+        items: Vec<Location>,
+    },
     Elevate(Elevation),
 }
 
@@ -152,6 +155,15 @@ fn body(sheet: &Sheet) -> Element {
         }
         .gap(Space::NORMAL)
         .build(),
+        Sheet::EmptyTrash { items } if items.is_empty() => {
+            text(tr!("files.trash.empty")).semibold().build()
+        }
+        Sheet::EmptyTrash { items } => column! {
+            text(tr!("files.trash.confirm")).semibold();
+            text(tr!("files.dialog.confirm-delete-detail", count = items.len())).caption();
+        }
+        .gap(Space::NORMAL)
+        .build(),
         Sheet::Elevate(elevation) => column! {
             text(tr!("files.admin.heading")).semibold();
             text(match elevation {
@@ -174,16 +186,9 @@ fn body(sheet: &Sheet) -> Element {
 
 fn buttons<B: Browsing>(sheet: &Sheet) -> Element {
     let confirm = match sheet {
-        Sheet::Properties { .. } => {
-            return row! {
-                spacer().grow(1.0);
-                button(text(tr!("files.dialog.close")))
-                    .primary()
-                    .on_press(B::close_sheet);
-            }
-            .gap(Space::SNUG)
-            .build();
-        }
+        Sheet::Properties { .. } => return closing::<B>(),
+        Sheet::EmptyTrash { items } if items.is_empty() => return closing::<B>(),
+        Sheet::EmptyTrash { .. } => button(text(tr!("files.menu.empty-trash"))).danger(),
         Sheet::ConfirmDelete { .. } => button(text(tr!("files.dialog.delete"))).danger(),
         Sheet::Elevate(_) => button(text(tr!("files.admin.continue"))).primary(),
     };
@@ -195,6 +200,16 @@ fn buttons<B: Browsing>(sheet: &Sheet) -> Element {
         confirm.on_press(B::confirm_sheet);
     }
     .gap(Space::SNUG)
+    .build()
+}
+
+fn closing<B: Browsing>() -> Element {
+    row! {
+        spacer().grow(1.0);
+        button(text(tr!("files.dialog.close")))
+            .primary()
+            .on_press(B::close_sheet);
+    }
     .build()
 }
 

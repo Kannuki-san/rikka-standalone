@@ -77,7 +77,7 @@ impl<S: Store> Runner<S> {
                     moving,
                 } => self.transfer(source, target, moving, &mut batch, &mut outcome),
                 Work::Trash(at) => self.trash(at, &mut outcome),
-                Work::Delete(at) => self.remove(at),
+                Work::Delete(at) => self.remove(at).map(|()| outcome.erased.push(at.clone())),
                 Work::Restore(at) => self.run_single(at, S::restore, &mut outcome),
             }
             .and_then(|()| self.flush(&mut batch, &mut outcome));
@@ -455,6 +455,7 @@ impl<S: Store> Runner<S> {
                 }
                 self.erasing.set(true);
                 self.remove_entry(&entry, false)?;
+                outcome.erased.push(entry.location().clone());
             }
             Err(error) => return Err(error),
         }

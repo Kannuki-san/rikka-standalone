@@ -1,4 +1,5 @@
 use files_convert::Target;
+use files_core::SCHEME_TRASH;
 use rikka_app::prelude::*;
 use rikka_ui::Command as Standard;
 
@@ -109,25 +110,18 @@ impl WindowState {
         items::editing(self, rows);
         items::creation(self, rows, Creating::Anything);
         items::removal(self, rows);
+        self.trash_items(rows);
         items::pin_selection(self, rows);
         items::properties::<WindowState>(rows);
     }
 
     fn folder_items(&self, rows: &mut Rows, pastable: bool) {
         let tab = self.tabs.active();
-        let allows = tab.folder_allows();
 
         items::creation(self, rows, Creating::Anything);
         items::paste(self, rows, pastable);
         items::reversal(self, rows);
-        if allows.empty && !tab.rows().is_empty() {
-            rows.command(
-                tr!("files.menu.empty-trash"),
-                MaterialSymbol::DELETE_FOREVER,
-                WindowState::empty_trash,
-            );
-            rows.rule();
-        }
+        self.trash_items(rows);
         items::arrangement(self, rows);
         if tab.at().is_local() {
             rows.command(
@@ -217,7 +211,10 @@ impl WindowState {
             return;
         };
         rows.rule();
-        items::place_pin::<WindowState>(rows, at, pinned);
+        match at.scheme() == SCHEME_TRASH {
+            true => self.empty_trash_item(rows),
+            false => items::place_pin::<WindowState>(rows, at, pinned),
+        }
     }
 
     fn disk_items(&self, rows: &mut Rows, device: &Device) {

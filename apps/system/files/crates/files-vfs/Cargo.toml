@@ -31,3 +31,7 @@ rikka-parallel.workspace = true
 rikka-sync.workspace = true
 rikka-trash.workspace = true
 rikka-watch.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+rustix.workspace = true

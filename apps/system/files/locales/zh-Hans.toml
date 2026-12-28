@@ -104,6 +104,10 @@ confirm-run = "要运行此程序吗？"
 confirm-run-detail = "“{name}”是一个程序。仅在信任其来源时才运行。"
 run = "运行"
 
+[files.trash]
+confirm = "要清空回收站吗？"
+empty = "回收站中没有项目"
+
 [files.new]
 folder = "新建文件夹"
 file = "新建文件.txt"
