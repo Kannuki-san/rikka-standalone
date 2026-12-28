@@ -10,6 +10,7 @@ mod media;
 mod places;
 mod search;
 mod strip;
+mod trash;
 mod video_compression;
 mod view;
 mod wallpaper;

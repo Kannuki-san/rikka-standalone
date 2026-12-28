@@ -110,6 +110,23 @@ impl History {
         }
     }
 
+    pub fn forget(&mut self, erased: &[Location]) {
+        if erased.is_empty() {
+            return;
+        }
+        let erased: HashSet<&Location> = erased.iter().collect();
+        let is_erased = |landed: &Location| {
+            std::iter::successors(Some(landed.clone()), Location::parent)
+                .any(|at| erased.contains(&at))
+        };
+        for steps in [&mut self.undo, &mut self.redo] {
+            for step in steps.iter_mut() {
+                step.change.retain(|landed| !is_erased(landed));
+            }
+            steps.retain(|step| !step.change.is_empty());
+        }
+    }
+
     pub fn abandon(&mut self, reversal: Reversal) {
         self.reversing = false;
         self.put(reversal.direction, reversal.step, reversal.records);

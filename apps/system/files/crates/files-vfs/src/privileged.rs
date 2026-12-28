@@ -2,7 +2,7 @@ use std::io::Read;
 use std::path::Path;
 use std::sync::Arc;
 
-use files_core::{Entry, Location};
+use files_core::{Entry, Location, SCHEME_ADMIN, SCHEME_FILE, SCHEME_TRASH};
 use rikka_file_admin::Admin;
 use rikka_file_operations::{Attributes, Landed, Sink, Store};
 use rikka_sync::Mutex;
@@ -58,18 +58,28 @@ impl Privileged {
         attempt: Result<T>,
         again: impl FnOnce(&AdminBackend, &Location) -> Result<T>,
     ) -> Result<T> {
-        if !matches!(attempt, Err(Error::Denied { .. })) || !at.is_local() || !self.is_elevated() {
+        if !matches!(attempt, Err(Error::Denied { .. })) || !self.is_elevated() {
             return attempt;
         }
-        let Some(privileged) = at.privileged() else {
+        let Some(privileged) = privileged(at) else {
             return attempt;
         };
-        again(self.vfs.admin(), &privileged).map_err(|error| error.map(|at| at.unprivileged()))
+        again(self.vfs.admin(), &privileged)
+            .map_err(|error| error.map(|refused| returned(&refused, at)))
     }
 }
 
-fn unprivileged(mut entry: Entry) -> Entry {
-    entry.location = entry.location.unprivileged();
+fn privileged(at: &Location) -> Option<Location> {
+    matches!(at.scheme(), SCHEME_FILE | SCHEME_TRASH)
+        .then(|| Location::from_scheme_and_path(SCHEME_ADMIN, at.path()))
+}
+
+fn returned(privileged: &Location, asked: &Location) -> Location {
+    Location::from_scheme_and_path(asked.scheme(), privileged.path())
+}
+
+fn unprivileged(mut entry: Entry, asked: &Location) -> Entry {
+    entry.location = returned(&entry.location, asked);
     entry
 }
 
@@ -78,16 +88,19 @@ impl Store for Privileged {
     type Item = Entry;
 
     fn stat(&self, at: &Location) -> Result<Entry> {
-        self.retry(at, self.vfs.stat(at), |admin, at| {
-            admin.stat(at).map(unprivileged)
+        self.retry(at, self.vfs.stat(at), |admin, privileged| {
+            admin.stat(privileged).map(|entry| unprivileged(entry, at))
         })
     }
 
     fn walk(&self, at: &Location) -> Result<Vec<Entry>> {
-        self.retry(at, self.vfs.walk(at), |admin, at| {
-            admin
-                .walk(at)
-                .map(|entries| entries.into_iter().map(unprivileged).collect())
+        self.retry(at, self.vfs.walk(at), |admin, privileged| {
+            admin.walk(privileged).map(|entries| {
+                entries
+                    .into_iter()
+                    .map(|entry| unprivileged(entry, at))
+                    .collect()
+            })
         })
     }
 

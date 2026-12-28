@@ -63,6 +63,20 @@ fn cancelled_reversal_keeps_untouched_items() {
 }
 
 #[test]
+fn erased_items_are_never_offered_back() {
+    let mut history = History::default();
+    history.record(moved(&["a"]));
+    history.record(moved(&["b", "folder/inner"]));
+    history.record(moved(&["c"]));
+
+    history.forget(&[at("/dst/folder"), at("/dst/c")]);
+
+    assert_eq!(top(&mut history, Direction::Undo), Some(moved(&["b"])));
+    history.forget(&[at("/dst/a"), at("/dst/b")]);
+    assert_eq!(history.next(Direction::Undo), None);
+}
+
+#[test]
 fn step_recorded_during_undo_stays_on_top() {
     let mut history = History::default();
     history.record(moved(&["a"]));

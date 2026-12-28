@@ -104,6 +104,10 @@ confirm-run = "このプログラムを実行しますか？"
 confirm-run-detail = "「{name}」はプログラムです。入手元を信頼できる場合にのみ実行してください。"
 run = "実行"
 
+[files.trash]
+confirm = "ゴミ箱を空にしますか？"
+empty = "ゴミ箱に項目はありません"
+
 [files.new]
 folder = "新しいフォルダー"
 file = "新しいファイル.txt"

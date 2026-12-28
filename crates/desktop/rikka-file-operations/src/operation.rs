@@ -136,6 +136,8 @@ pub struct Outcome<L: Address> {
     pub cancelled: bool,
     pub failures: Vec<Failure<L>>,
     pub placed: Vec<Placement<L>>,
+    /// The items deleted for good, also when the rest of the batch failed or was cancelled.
+    pub erased: Vec<L>,
 }
 
 impl<L: Address> Default for Outcome<L> {
@@ -144,6 +146,7 @@ impl<L: Address> Default for Outcome<L> {
             cancelled: false,
             failures: Vec::new(),
             placed: Vec::new(),
+            erased: Vec::new(),
         }
     }
 }

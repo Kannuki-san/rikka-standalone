@@ -75,6 +75,7 @@ pub(crate) trait Commands: Browsing {
                 }
             }
         }
+        self.services().history.borrow_mut().forget(&outcome.erased);
     }
 
     fn report(&mut self, outcome: &Outcome) {
@@ -154,6 +155,7 @@ pub(crate) trait Commands: Browsing {
         self.close_sheet();
         match sheet {
             Sheet::ConfirmDelete { items, admin } => launch(self, Job::Delete { items }, admin),
+            Sheet::EmptyTrash { items } => launch(self, Job::Delete { items }, false),
             Sheet::Elevate(elevation) => elevate(self, elevation),
             Sheet::Properties { .. } => {}
         }

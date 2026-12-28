@@ -1,4 +1,4 @@
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -68,8 +68,8 @@ fn stamp(time: SystemTime) -> String {
         .unwrap_or_default()
 }
 
-pub(crate) fn info_name(name: &Path) -> OsString {
-    let mut file = name.as_os_str().to_owned();
+pub(crate) fn info_name(name: &OsStr) -> OsString {
+    let mut file = name.to_owned();
     file.push(INFO_SUFFIX);
     file
 }

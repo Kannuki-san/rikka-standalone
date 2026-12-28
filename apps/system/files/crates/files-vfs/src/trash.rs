@@ -37,20 +37,21 @@ impl TrashBackend {
         Ok(path)
     }
 
-    fn reading(&self) -> stat::Reading<'_> {
+    fn reading(&self, detail: Detail) -> stat::Reading<'_> {
         stat::Reading {
             mime: &self.mime,
             scheme: SCHEME_TRASH,
-            detail: Detail::Typed,
+            detail,
         }
     }
 
-    fn root_listing(&self) -> Vec<Entry> {
+    fn root_listing(&self, detail: Detail) -> Vec<Entry> {
         rikka_trash::entries()
             .into_iter()
             .filter_map(|item| {
-                let name = item.original.file_name()?.to_string_lossy().into_owned();
-                let mut entry = stat::entry(&self.reading(), &item.path, name, false).ok()?;
+                let named = item.original.as_deref().unwrap_or(&item.path);
+                let name = named.file_name()?.to_string_lossy().into_owned();
+                let mut entry = stat::entry(&self.reading(detail), &item.path, name, false).ok()?;
                 entry.modified = item.deleted.or(entry.modified);
                 Some(entry)
             })
@@ -85,7 +86,7 @@ impl Store for TrashBackend {
         let name = path
             .file_name()
             .map_or_else(String::new, |name| name.to_string_lossy().into_owned());
-        stat::entry(&self.reading(), &path, name, false)
+        stat::entry(&self.reading(Detail::Typed), &path, name, false)
     }
 
     fn walk(&self, at: &Location) -> Result<Vec<Entry>> {
@@ -145,7 +146,7 @@ impl Backend for TrashBackend {
 
     fn list(&self, at: &Location, options: ListOptions) -> Result<Vec<Entry>> {
         if Self::is_root(at) {
-            return Ok(self.root_listing());
+            return Ok(self.root_listing(options.detail));
         }
         stat::list(&self.mime, SCHEME_TRASH, &Self::path_of(at)?, at, options)
     }
@@ -170,7 +171,7 @@ impl Backend for TrashBackend {
             trash: false,
             restore: !Self::is_root(at) && rikka_trash::is_top_level(&at.path()),
             empty: Self::is_root(at),
-            watch: false,
+            watch: true,
             write: false,
             admin: false,
         }
@@ -184,8 +185,18 @@ impl Backend for TrashBackend {
         Err(unsupported(at, Action::Rename))
     }
 
-    fn watch(&self, _at: &Location, _sink: WatchSink) -> Result<Watch> {
-        Ok(Watch::inert())
+    fn watch(&self, at: &Location, sink: WatchSink) -> Result<Watch> {
+        if !Self::is_root(at) {
+            let folder = Self::path_of(at)?;
+            return Watch::listing(move || vec![folder], at, sink);
+        }
+        let folders = || {
+            if let Err(error) = rikka_trash::ensure_home() {
+                tracing::warn!(%error, "cannot make the home trash");
+            }
+            rikka_trash::folders()
+        };
+        Watch::listing(folders, at, sink)
     }
 }
 

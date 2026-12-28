@@ -113,6 +113,7 @@ fn refused_trash_erases_after_consent() {
     assert!(denial.permanent);
     assert!(outcome.failures.is_empty(), "{:?}", outcome.failures);
     assert!(outcome.placed.is_empty(), "{:?}", outcome.placed);
+    assert_eq!(outcome.erased, [sandbox.at("protected/old")]);
     assert!(!sandbox.at("protected/old").exists());
 }
 

@@ -1,8 +1,10 @@
+use std::ffi::OsStr;
 use std::fs::DirBuilder;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt};
 use std::path::{Path, PathBuf};
 
 use crate::error::{Error, Result};
+use crate::info::info_name;
 
 const DIRECTORY_MODE: u32 = 0o700;
 
@@ -21,6 +23,10 @@ impl Store {
         self.root.join("info")
     }
 
+    pub(crate) fn info_of(&self, name: &OsStr) -> PathBuf {
+        self.info().join(info_name(name))
+    }
+
     pub(crate) fn ensure(&self) -> Result<()> {
         for dir in [self.files(), self.info()] {
             DirBuilder::new()
@@ -29,7 +35,7 @@ impl Store {
                 .create(&dir)
                 .map_err(Error::io(&dir))?;
         }
-        if self.top.is_some() && !is_directory_of(&self.root, current_uid()) {
+        if self.top.is_some() && !may_hold_trash(&self.root, current_uid()) {
             self.abandon();
             return Err(Error::Unsupported(self.root.clone()));
         }
@@ -100,16 +106,17 @@ impl Store {
     }
 
     pub(crate) fn containing(path: &Path) -> Option<Self> {
-        Self::all()
-            .into_iter()
-            .find(|store| path.starts_with(store.files()))
+        Self::home()
+            .filter(|home| path.starts_with(home.files()))
             .or_else(|| Self::enclosing(path))
     }
 
     fn enclosing(path: &Path) -> Option<Self> {
         let uid = current_uid();
-        path.ancestors()
-            .skip(1)
+        let folders: Vec<&Path> = path.ancestors().skip(1).collect();
+        folders
+            .into_iter()
+            .rev()
             .flat_map(|top| Self::at_top(top, uid))
             .find(|store| path.starts_with(store.files()))
     }
@@ -117,7 +124,7 @@ impl Store {
     fn at_top(top: &Path, uid: u32) -> Vec<Self> {
         roots_at(top, uid)
             .into_iter()
-            .filter(|root| is_directory_of(root, uid))
+            .filter(|root| is_directory_of(root, uid) && may_hold_trash(root, uid))
             .map(|root| Self {
                 root,
                 top: Some(top.to_path_buf()),
@@ -134,7 +141,9 @@ fn roots_at(top: &Path, uid: u32) -> Vec<PathBuf> {
 }
 
 fn may_hold_trash(root: &Path, uid: u32) -> bool {
-    std::fs::symlink_metadata(root).is_err() || is_directory_of(root, uid)
+    [root, &root.join("files"), &root.join("info")]
+        .into_iter()
+        .all(|folder| std::fs::symlink_metadata(folder).is_err() || is_directory_of(folder, uid))
 }
 
 fn is_directory_of(root: &Path, uid: u32) -> bool {

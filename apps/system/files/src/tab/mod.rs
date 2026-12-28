@@ -186,6 +186,13 @@ impl Tab {
         self.allowed(self.selected)
     }
 
+    pub(crate) fn is_emptied_trash(&self) -> bool {
+        self.at == Location::root_of(SCHEME_TRASH)
+            && self.capabilities.empty
+            && self.rows.is_empty()
+            && !self.finding.has_query()
+    }
+
     pub(crate) fn rows(&self) -> &[Row] {
         &self.rows
     }
@@ -507,10 +514,6 @@ impl Tab {
             .into_iter()
             .filter_map(|index| self.rows.get(index).map(|row| row.at.clone()))
             .collect()
-    }
-
-    pub(crate) fn everything(&self) -> Vec<Location> {
-        self.rows.iter().map(|row| row.at.clone()).collect()
     }
 
     pub(crate) fn only_selected(&self) -> Option<&Row> {

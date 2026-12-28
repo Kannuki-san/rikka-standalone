@@ -2,11 +2,10 @@ use std::path::Path;
 use std::sync::Arc;
 
 use files_core::Location;
-use files_vfs::Task as Job;
 use rikka_app::prelude::*;
 use rikka_file_admin::Admin;
 
-use crate::browsing::{After, Browsing, Commands, Finished, Sheet};
+use crate::browsing::{After, Browsing, Commands, Finished};
 use crate::window::{Dialog, WindowState};
 use crate::wording;
 
@@ -51,19 +50,6 @@ impl WindowState {
                 }
             },
         );
-    }
-
-    pub(super) fn restore(&mut self) {
-        let items = self.tabs.active().selection();
-        self.run(Job::Restore { items });
-    }
-
-    pub(super) fn empty_trash(&mut self) {
-        let items = self.tabs.active().everything();
-        self.show_sheet(Sheet::ConfirmDelete {
-            items,
-            admin: false,
-        });
     }
 
     pub(crate) fn open_as_admin(&mut self) {

@@ -3950,6 +3950,8 @@ dependencies = [
  "rikka-sync",
  "rikka-trash",
  "rikka-watch",
+ "rustix 1.1.6",
+ "tracing",
 ]
 
 [[package]]
