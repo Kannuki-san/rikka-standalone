@@ -7,27 +7,31 @@ use rikka_nt_kernel::subsystem::User;
 use rikka_sync::Mutex;
 use smallvec::SmallVec;
 
-use super::descriptor::Place;
+use super::descriptor::{self, Place};
 use super::heap::Resource;
 use crate::driver::cubin::Failure;
-use crate::gpu::Device;
 use crate::gpu::cuda::{Cuda, Known};
+use crate::gpu::{Descriptor, Device};
 
-type Key = (vk::DescriptorType, SmallVec<[u8; 16]>);
+type Bytes = SmallVec<[u8; 16]>;
+type Remembered<K, T> = LazyLock<Mutex<HashMap<K, T>>>;
 
-static VIEWS: LazyLock<Mutex<HashMap<Key, vk::ImageView>>> = LazyLock::new(Mutex::default);
+static VIEWS: Remembered<(vk::DescriptorType, Bytes), vk::ImageView> =
+    LazyLock::new(Mutex::default);
+static SAMPLERS: Remembered<Bytes, vk::Sampler> = LazyLock::new(Mutex::default);
 
-pub(super) fn remember(device: &Device, usage: vk::ImageUsageFlags, view: vk::ImageView) {
-    let kind = match usage {
-        vk::ImageUsageFlags::SAMPLED => vk::DescriptorType::SAMPLED_IMAGE,
-        vk::ImageUsageFlags::STORAGE => vk::DescriptorType::STORAGE_IMAGE,
-        _ => return,
-    };
-    if Cuda::current().is_some() {
-        let descriptor = device.descriptors.image(kind, view);
-        let bytes = SmallVec::from_slice(descriptor.bytes());
-        VIEWS.lock().insert((kind, bytes), view);
-    }
+pub(super) fn remembers() -> bool {
+    Cuda::current().is_some()
+}
+
+pub(super) fn remember(kind: vk::DescriptorType, descriptor: &Descriptor, view: vk::ImageView) {
+    let bytes = Bytes::from_slice(descriptor.bytes());
+    VIEWS.lock().insert((kind, bytes), view);
+}
+
+pub(super) fn remember_sampler(descriptor: &Descriptor, sampler: vk::Sampler) {
+    let bytes = Bytes::from_slice(descriptor.bytes());
+    SAMPLERS.lock().insert(bytes, sampler);
 }
 
 pub(super) fn forget(views: &[vk::ImageView]) {
@@ -39,16 +43,22 @@ pub(super) fn forget(views: &[vk::ImageView]) {
 fn bytes_at(handle: u64, kind: vk::DescriptorType) -> Result<&'static [u8], Failure> {
     let device = Device::current().ok_or(Failure::Unsupported)?;
     let place = Place::of(handle).ok_or(Failure::Invalid)?;
-    Ok(place.bytes(device.descriptors.len_of(kind)))
+    Ok(place.bytes(descriptor::len_of(device, kind)))
 }
 
 fn view_at(handle: u64, kind: vk::DescriptorType) -> Result<vk::ImageView, Failure> {
-    let key = (kind, SmallVec::from_slice(bytes_at(handle, kind)?));
+    let key = (kind, Bytes::from_slice(bytes_at(handle, kind)?));
     VIEWS.lock().get(&key).copied().ok_or(Failure::Invalid)
 }
 
 fn cuda() -> Result<&'static Cuda, Failure> {
     Cuda::current().ok_or(Failure::Unsupported)
+}
+
+fn sampler_at(handle: u64) -> Result<vk::Sampler, Failure> {
+    let bytes = Bytes::from_slice(bytes_at(handle, vk::DescriptorType::SAMPLER)?);
+    let known = SAMPLERS.lock().get(&bytes).copied();
+    known.ok_or(Failure::Invalid)
 }
 
 fn image(handle: u64) -> Result<Known, Failure> {
@@ -61,10 +71,7 @@ fn surface(handle: u64) -> Result<Known, Failure> {
 
 fn texture(image: u64, sampler: u64) -> Result<Known, Failure> {
     let view = view_at(image, vk::DescriptorType::SAMPLED_IMAGE)?;
-    let sampler = cuda()?
-        .sampler_behind(bytes_at(sampler, vk::DescriptorType::SAMPLER)?)
-        .ok_or(Failure::Invalid)?;
-    Ok(Known::Texture(view, sampler))
+    Ok(Known::Texture(view, sampler_at(sampler)?))
 }
 
 /// The number of an image together with a sampler.

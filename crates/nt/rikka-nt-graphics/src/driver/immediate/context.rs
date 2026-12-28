@@ -1,13 +1,15 @@
 use std::collections::VecDeque;
 use std::sync::Arc;
-use std::sync::atomic::Ordering::Relaxed;
 
 use ash::vk;
+use smallvec::SmallVec;
 
-use super::bound::{Bound, Dirty, STREAMS};
+use super::bound::{Bound, Dirty, GRAPHICS_STAGES, STAGES, STREAMS};
 use super::counting::Counters;
 use super::following::in_order;
+use super::hazards::{Phase, Use};
 use super::joined::Pipelines;
+use super::program::Made;
 use super::query::Query;
 use super::resource::Resource;
 use super::shader::Shader;
@@ -17,6 +19,7 @@ use crate::driver::cubin::Launches;
 use crate::fences::Fence;
 use crate::gpu::{Device, Draft, Error, Format, Ring, Timeline, blank_image, first_layout};
 use crate::video::Side;
+use rikka_nt_hazards::{Hazards, Phases};
 
 const DESCRIPTOR_BLOCK: u64 = 4 << 20;
 const CONSTANT_BLOCK: u64 = 4 << 20;
@@ -57,14 +60,17 @@ pub(in crate::driver) struct Context {
     garbage: VecDeque<(u64, Garbage)>,
     pub(in crate::driver) descriptors: Ring,
     pub(in crate::driver) constants: Ring,
-    pub(in crate::driver) draft: Draft,
+    pub(super) drafts: [Draft; STAGES.len()],
+    pub(super) made: [Option<&'static Made>; GRAPHICS_STAGES],
+    pub(super) writing: Dirty,
     pub(in crate::driver) draw_count: u32,
     pub(in crate::driver) counters: Counters,
     pub(in crate::driver) wants_counters: bool,
     pub(in crate::driver) pipelines: Pipelines,
     pub(in crate::driver) done: u64,
     releases: Arc<Releases>,
-    epoch: u64,
+    hazards: Hazards,
+    pub(super) uses: Vec<Use<'static>>,
     pub(in crate::driver) is_drawing: bool,
     pub(in crate::driver) is_capturing: bool,
     pub(in crate::driver) captured: [vk::Buffer; STREAMS],
@@ -79,12 +85,8 @@ pub(in crate::driver) struct Context {
     waits: Vec<vk::SemaphoreSubmitInfo<'static>>,
 }
 
-fn show_all(raw: &ash::Device, commands: vk::CommandBuffer) {
-    let barriers = [vk::MemoryBarrier2::default()
-        .src_stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)
-        .src_access_mask(vk::AccessFlags2::MEMORY_WRITE)
-        .dst_stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)
-        .dst_access_mask(vk::AccessFlags2::MEMORY_READ | vk::AccessFlags2::MEMORY_WRITE)];
+fn record_barrier(raw: &ash::Device, commands: vk::CommandBuffer, barrier: vk::MemoryBarrier2<'_>) {
+    let barriers = [barrier];
     let dependency = vk::DependencyInfo::default().memory_barriers(&barriers);
     unsafe { raw.cmd_pipeline_barrier2(commands, &dependency) };
 }
@@ -105,14 +107,17 @@ impl Context {
                 vk::BufferUsageFlags::UNIFORM_BUFFER,
                 CONSTANT_BLOCK,
             ),
-            draft: Draft::new(device.descriptors.set_len),
+            drafts: STAGES.map(|_| Draft::new(device.descriptors.set_len)),
+            made: [None; GRAPHICS_STAGES],
+            writing: Dirty::NONE,
             draw_count: 0,
             counters: Counters::new(timeline.clone()),
             wants_counters: false,
             pipelines: Pipelines::default(),
             done: 0,
             releases,
-            epoch: 1,
+            hazards: Hazards::default(),
+            uses: Vec::new(),
             is_drawing: false,
             is_capturing: false,
             captured: [vk::Buffer::null(); STREAMS],
@@ -241,7 +246,7 @@ impl Context {
             }
         }
         if fresh.iter().any(|(_, _, format)| format.is_some()) {
-            show_all(raw, commands);
+            record_barrier(raw, commands, self.hazards.show_everything());
         }
     }
 
@@ -257,44 +262,66 @@ impl Context {
         self.dirty |= Dirty::TARGETS;
     }
 
-    pub(in crate::driver) fn is_hazard(&self, resource: &Resource, writes: bool) -> bool {
-        resource.written.load(Relaxed) == self.epoch
-            || writes && resource.read.load(Relaxed) == self.epoch
+    pub(super) fn needed(&self, asked: &Use<'_>) -> Phases {
+        asked.needed(&self.hazards)
     }
 
-    pub(in crate::driver) fn touch(&self, resource: &Resource, writes: bool) {
-        if writes {
-            resource.written.store(self.epoch, Relaxed);
-        } else {
-            resource.read.store(self.epoch, Relaxed);
+    pub(super) fn note(&mut self, done: &Use<'_>) {
+        done.note(&mut self.hazards);
+        done.resource.use_in(self.submission());
+    }
+
+    pub(super) fn show(&mut self, to: Phases) -> Result<(), Error> {
+        if to.is_empty() {
+            return Ok(());
         }
-        resource.use_in(self.submission());
-    }
-
-    pub(in crate::driver) fn barrier(&mut self) -> Result<(), Error> {
         self.end_drawing();
         let commands = self.commands()?;
-        show_all(&self.device.raw, commands);
-        self.epoch += 1;
+        record_barrier(&self.device.raw, commands, self.hazards.show(to));
         Ok(())
+    }
+
+    pub(in crate::driver) fn show_everything(&mut self) -> Result<(), Error> {
+        self.end_drawing();
+        let commands = self.commands()?;
+        record_barrier(&self.device.raw, commands, self.hazards.show_everything());
+        Ok(())
+    }
+
+    pub(super) fn guard(&mut self, uses: &[Use<'_>]) -> Result<(), Error> {
+        self.admit_fresh()?;
+        let mut needed = Phases::default();
+        for asked in uses {
+            needed |= self.needed(asked);
+        }
+        self.show(needed)?;
+        for done in uses {
+            self.note(done);
+        }
+        Ok(())
+    }
+
+    pub(in crate::driver) fn use_alone(
+        &mut self,
+        uses: &[Use<'_>],
+    ) -> Result<vk::CommandBuffer, Error> {
+        self.flush_clears()?;
+        self.end_drawing();
+        self.guard(uses)?;
+        self.commands()
     }
 
     pub(in crate::driver) fn transfer(
         &mut self,
         uses: &[(&Resource, bool)],
     ) -> Result<vk::CommandBuffer, Error> {
-        self.flush_clears()?;
-        self.end_drawing();
-        if uses
-            .iter()
-            .any(|(resource, writes)| self.is_hazard(resource, *writes))
-        {
-            self.barrier()?;
-        }
-        for (resource, writes) in uses {
-            self.touch(resource, *writes);
-        }
-        self.commands()
+        let uses: SmallVec<[Use<'_>; 2]> = { uses.iter() }
+            .map(|(resource, writes)| match writes {
+                true => Use::writing(resource, Phase::Transfers),
+                false => Use::reading(resource, Phase::Transfers),
+            })
+            .collect();
+        self.use_alone(&uses)
     }
 
     pub(in crate::driver) fn note_upload(&mut self, len: u64) -> Result<(), Error> {
@@ -336,7 +363,7 @@ impl Context {
         let used = self
             .followed
             .iter()
-            .filter(|resource| resource.used.load(Relaxed) >= self.since)
+            .filter(|resource| resource.last_use() >= self.since)
             .filter_map(|resource| resource.following.as_ref());
         let count = in_order(used, |befores, afters| {
             let waits = [waits, &earlier, befores].concat();
@@ -350,9 +377,16 @@ impl Context {
         self.releases.submitted(count, self.done);
         self.draw_count = 0;
         self.uploaded = 0;
-        self.epoch += 1;
         self.collect();
         Ok(count)
+    }
+
+    pub(in crate::driver) fn submit_uses(&mut self, resource: &Resource) -> Result<u64, Error> {
+        let used = resource.last_use();
+        if used > self.timeline.submitted() {
+            self.submit(&[], &[])?;
+        }
+        Ok(used)
     }
 
     pub(in crate::driver) fn settle(
@@ -360,10 +394,7 @@ impl Context {
         resource: &Resource,
         waits: bool,
     ) -> Result<bool, Error> {
-        let used = resource.used.load(Relaxed);
-        if used > self.timeline.submitted() {
-            self.submit(&[], &[])?;
-        }
+        let used = self.submit_uses(resource)?;
         if self.timeline.is_finished(used) {
             return Ok(true);
         }
@@ -380,7 +411,7 @@ impl Context {
     ) -> Result<(), Error> {
         let grows = fence.prepare(value)?;
         let commands = self.plain_commands()?;
-        show_all(&self.device.raw, commands);
+        record_barrier(&self.device.raw, commands, self.hazards.show_everything());
         fence.record(&self.device.raw, commands, value);
         let signals = [vk::SemaphoreSubmitInfo::default()
             .semaphore(fence.semaphore())
@@ -410,7 +441,7 @@ impl Context {
 
     pub(in crate::driver) fn discard(&mut self, garbage: Garbage) {
         if let Garbage::Resource(resource) = &garbage {
-            let is_in_use = resource.used.load(Relaxed) >= self.since;
+            let is_in_use = resource.last_use() >= self.since;
             if resource.following.is_some()
                 && is_in_use
                 && let Err(error) = self.submit(&[], &[])

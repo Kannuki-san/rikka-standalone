@@ -7,7 +7,7 @@ mod opcode;
 mod texture;
 mod values;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ops::{Deref, DerefMut};
 
 use crate::emit::Emitter;
@@ -60,6 +60,7 @@ struct Translator<'a> {
     samplers: BTreeMap<u32, Place>,
     resources: BTreeMap<u32, Resource>,
     unordered: BTreeMap<u32, Resource>,
+    changed: BTreeSet<u32>,
     counters: BTreeMap<u32, Id>,
     shared: BTreeMap<u32, Shared>,
     has_ranges: bool,
@@ -116,6 +117,7 @@ pub(crate) fn compile(
         samplers: BTreeMap::new(),
         resources: BTreeMap::new(),
         unordered: BTreeMap::new(),
+        changed: BTreeSet::new(),
         counters: BTreeMap::new(),
         shared: BTreeMap::new(),
         has_ranges: program.version >= FIRST_WITH_RANGES,
@@ -126,6 +128,7 @@ pub(crate) fn compile(
         phase: control::Phase::Main,
         phases: control::Phases::default(),
     };
+    translator.keep_special_numbers();
     translator.run(&instructions)?;
     Ok(translator.finish())
 }
@@ -194,6 +197,7 @@ impl Translator<'_> {
             tessellation: self.tessellation,
             shapes: BTreeMap::new(),
             wave_sizes: None,
+            changed: self.changed,
             spirv: self.emit.build.finish(self.emit.stage.model()),
         }
     }

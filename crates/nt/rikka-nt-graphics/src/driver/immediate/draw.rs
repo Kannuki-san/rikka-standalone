@@ -1,23 +1,50 @@
+use std::sync::atomic::Ordering::Relaxed;
 use std::time::{Duration, Instant};
 
 use ash::vk;
 use rikka_nt_shader::Stage;
 use smallvec::SmallVec;
 
-use super::bound::{Constants, Dirty, GRAPHICS_STAGES, STAGES, STREAMS};
+use super::bound::{Constants, Dirty, GRAPHICS_STAGES, STAGES, STREAMS, VERTEX_BUFFERS};
 use super::context::{Clear, Context, Garbage};
+use super::hazards::{Phase, Use, phase_of};
 use super::joined::Stages;
 use super::program::{Made, Program};
 use super::resource::{LONGEST_CONSTANTS, Resource};
-use super::shader::Shader;
+use super::shader::{Shader, Used, Uses};
 use super::view::{Range, Seen, ShaderView, TargetView};
 use crate::driver::stage_flags;
 use crate::driver::state::{
     Blend, DepthRequest, RasterRequest, StencilSide, TARGETS, compare, stencil, topology,
 };
 use crate::gpu::{Attachments, Draft, Error};
+use rikka_nt_hazards::Phases;
 
 const LONG_LINK: Duration = Duration::from_millis(1);
+
+#[derive(Clone, Copy, Debug, Default)]
+pub(in crate::driver) struct Drawn {
+    is_indexed: bool,
+    arguments: Option<&'static Resource>,
+}
+
+impl Drawn {
+    pub(in crate::driver) const PLAIN: Self = Self {
+        is_indexed: false,
+        arguments: None,
+    };
+    pub(in crate::driver) const INDEXED: Self = Self {
+        is_indexed: true,
+        arguments: None,
+    };
+
+    fn with(is_indexed: bool, arguments: &'static Resource) -> Self {
+        Self {
+            is_indexed,
+            arguments: Some(arguments),
+        }
+    }
+}
 
 impl Context {
     pub(in crate::driver) fn clear_parts(
@@ -30,12 +57,7 @@ impl Context {
             value,
             aspects,
         } = clear;
-        self.plain_commands()?;
-        if self.is_hazard(target.resource, true) {
-            self.barrier()?;
-        }
-        self.touch(target.resource, true);
-        let commands = self.commands()?;
+        let commands = self.use_alone(&[Use::writing(target.resource, target.phase())])?;
         begin_alone(&self.device.raw, commands, target, aspects, None);
         let attachments = [vk::ClearAttachment {
             aspect_mask: aspects,
@@ -107,10 +129,7 @@ impl Context {
     pub(in crate::driver) fn flush_clears(&mut self) -> Result<(), Error> {
         for clear in std::mem::take(&mut self.clears) {
             self.end_drawing();
-            if self.is_hazard(clear.target.resource, true) {
-                self.barrier()?;
-            }
-            self.touch(clear.target.resource, true);
+            self.guard(&[Use::writing(clear.target.resource, clear.target.phase())])?;
             let commands = self.commands()?;
             let raw = &self.device.raw;
             begin_alone(raw, commands, clear.target, clear.aspects, Some(&clear));
@@ -136,34 +155,17 @@ impl Context {
     fn begin_drawing(&mut self) -> Result<(), Error> {
         let targets = self.bound.targets;
         let depth = self.bound.depth;
-        let attached: Vec<&'static TargetView> =
-            targets.iter().flatten().copied().chain(depth).collect();
-        let is_foreign = |clear: &Clear| {
-            !attached
-                .iter()
-                .any(|target| std::ptr::eq(*target, clear.target))
-        };
-        if self.clears.iter().any(is_foreign) {
-            self.flush_clears()?;
-        }
-        if attached
-            .iter()
-            .any(|target| self.is_hazard(target.resource, true))
-        {
-            self.barrier()?;
-        }
         let mut area = vk::Extent2D {
             width: u32::MAX,
             height: u32::MAX,
         };
         let mut layers = u32::MAX;
-        for target in &attached {
-            self.touch(target.resource, true);
+        for target in self.bound.attached() {
             area.width = area.width.min(target.extent.width);
             area.height = area.height.min(target.extent.height);
             layers = layers.min(target.layer_count);
         }
-        if attached.is_empty() {
+        if layers == u32::MAX {
             const LARGEST: u32 = 16384;
             area = vk::Extent2D {
                 width: LARGEST,
@@ -215,29 +217,83 @@ impl Context {
     }
 
     fn is_target(&self, resource: &Resource) -> bool {
-        self.bound
-            .targets
-            .iter()
-            .flatten()
-            .copied()
-            .chain(self.bound.depth)
+        resource.can_be_target.load(Relaxed) && { self.bound.attached() }
             .any(|target| std::ptr::eq(target.resource, resource))
     }
 
-    fn guard_stage(&mut self, stage: Stage) -> Result<(), Error> {
-        let Some(shader) = self.bound.shader(stage).and_then(Shader::made) else {
-            return Ok(());
-        };
-        let has_hazard = self.used_by(stage, shader).any(|(resource, writes)| {
-            self.is_hazard(resource, writes) && !self.is_target(resource)
-        });
-        if has_hazard {
-            self.barrier()?;
-        }
-        for (resource, writes) in self.used_by(stage, shader) {
-            if !self.is_target(resource) {
-                self.touch(resource, writes);
+    fn each_use(&self, parts: Dirty, drawn: Drawn, mut see: impl FnMut(Use<'static>)) {
+        for stage in &STAGES[..GRAPHICS_STAGES] {
+            if parts.has(Dirty::set(*stage))
+                && let Some(shader) = self.made(*stage)
+            {
+                self.used_by(*stage, shader, parts)
+                    .filter(|used| !self.is_target(used.resource))
+                    .for_each(&mut see);
             }
+        }
+        if parts.has(Dirty::VERTICES) {
+            let vertices = self.bound.vertices.iter().flatten();
+            let vertices = vertices.filter_map(|vertices| vertices.origin.resource());
+            vertices.for_each(|resource| see(Use::reading(resource, Phase::Inputs)));
+        }
+        if drawn.is_indexed
+            && parts.has(Dirty::INDICES)
+            && let Some(resource) = self
+                .bound
+                .indices
+                .and_then(|indices| indices.origin.resource())
+        {
+            see(Use::reading(resource, Phase::Inputs));
+        }
+        if parts.has(Dirty::TARGETS) {
+            for target in self.bound.attached() {
+                see(Use::writing(target.resource, target.phase()));
+            }
+        }
+        if parts.has(Dirty::STREAMS) {
+            for stream in self.bound.streams.iter().flatten() {
+                see(Use::writing(stream.resource, Phase::Streams));
+            }
+        }
+        if let Some(arguments) = drawn.arguments {
+            see(Use::reading(arguments, Phase::Arguments));
+        }
+    }
+
+    fn guard_draw(&mut self, drawn: Drawn) -> Result<(), Error> {
+        let mut uses = std::mem::take(&mut self.uses);
+        let mut parts = self.dirty.and(self.writing);
+        let needed = loop {
+            if !self.is_drawing {
+                self.flush_foreign_clears()?;
+                parts = Dirty::ALL;
+            }
+            uses.clear();
+            self.each_use(parts, drawn, |used| uses.push(used));
+            let mut needed = Phases::default();
+            for used in &uses {
+                needed |= self.needed(used);
+            }
+            if needed.is_empty() || !self.is_drawing {
+                break needed;
+            }
+            self.end_drawing();
+        };
+        self.show(needed)?;
+        for used in &uses {
+            self.note(used);
+        }
+        self.uses = uses;
+        Ok(())
+    }
+
+    fn flush_foreign_clears(&mut self) -> Result<(), Error> {
+        let is_foreign = |clear: &Clear| {
+            let mut attached = self.bound.attached();
+            !attached.any(|target| std::ptr::eq(target, clear.target))
+        };
+        if self.clears.iter().any(is_foreign) {
+            self.flush_clears()?;
         }
         Ok(())
     }
@@ -246,23 +302,38 @@ impl Context {
         &self,
         stage: Stage,
         shader: &'static Made,
-    ) -> impl Iterator<Item = (&'static Resource, bool)> {
+        parts: Dirty,
+    ) -> impl Iterator<Item = Use<'static>> {
+        let phase = phase_of(stage);
         let bindings = self.bound.stage(stage);
         let uses = &shader.uses;
-        let constants = uses.constants.iter().filter_map(|used| {
+        let within = |part: Dirty, used: &'static [Used]| {
+            if parts.has(part) { used } else { &[] }
+        };
+        let views = Dirty::views(stage);
+        let constants = within(Dirty::constants(stage), &uses.constants);
+        let constants = constants.iter().filter_map(move |used| {
             match bindings.constants[used.register as usize]? {
-                Constants::Bound { resource, .. } => Some((resource, false)),
-                Constants::Loose(_) => None,
+                Constants::Bound { resource, .. } => Some(Use::reading(resource, Phase::Constants)),
+                Constants::Loose { .. } => None,
             }
         });
-        let resources = uses.resources.iter().filter_map(|used| {
-            let view = bindings.resources[used.register as usize]?;
-            Some((view.resource, false))
-        });
-        let unordered = uses.unordered.iter().filter_map(move |used| {
-            let view = self.unordered_view(stage, used.register)?;
-            Some((view.resource, true))
-        });
+        let resources = within(views, &uses.resources)
+            .iter()
+            .filter_map(move |used| {
+                let view = bindings.resources[used.register as usize]?;
+                Some(Use::reading(view.resource, phase))
+            });
+        let unordered = within(views, &uses.unordered)
+            .iter()
+            .filter_map(move |used| {
+                let view = self.unordered_view(stage, used.register)?;
+                Some(if used.changes {
+                    Use::writing(view.resource, phase)
+                } else {
+                    Use::reading(view.resource, phase)
+                })
+            });
         constants.chain(resources).chain(unordered)
     }
 
@@ -312,8 +383,7 @@ impl Context {
 
     fn write_set(&mut self, stage: Stage) -> Result<Option<u64>, Error> {
         const CONSTANTS: vk::DescriptorType = vk::DescriptorType::UNIFORM_BUFFER;
-        const MEMORY: vk::DescriptorType = vk::DescriptorType::STORAGE_BUFFER;
-        let Some(shader) = self.bound.shader(stage).and_then(Shader::made) else {
+        let Some(shader) = self.made(stage) else {
             return Ok(None);
         };
         let uses = &shader.uses;
@@ -322,12 +392,13 @@ impl Context {
         }
         let device = self.device;
         let descriptors = &device.descriptors;
-        let (slice, _) = self
+        let slice = self
             .descriptors
             .take(device, uses.len as u64, descriptors.alignment)?;
-        let mut set = std::mem::take(&mut self.draft);
+        let mut set = std::mem::take(&mut self.drafts[stage as usize]);
         let bindings = self.bound.stage(stage);
         let nothing = vk::Format::UNDEFINED;
+        let has_new_views = self.dirty.has(Dirty::views(stage));
         for used in &uses.constants {
             let (address, len) = match bindings.constants[used.register as usize] {
                 Some(Constants::Bound {
@@ -345,10 +416,7 @@ impl Context {
                     }
                     (place.address + offset, len)
                 }
-                Some(Constants::Loose(descriptor)) => {
-                    set.write(used.at, descriptor.bytes());
-                    continue;
-                }
+                Some(Constants::Loose { address, len }) => (address, len),
                 None => {
                     set.write(used.at, descriptors.nothing(CONSTANTS).bytes());
                     continue;
@@ -357,6 +425,18 @@ impl Context {
             let descriptor = descriptors.buffer(CONSTANTS, address, len, nothing);
             set.write(used.at, descriptor.bytes());
         }
+        if has_new_views {
+            self.write_views(&mut set, stage, uses);
+        }
+        set.copy_to(&slice, &uses.lines);
+        self.drafts[stage as usize] = set;
+        Ok(Some(slice.offset))
+    }
+
+    fn write_views(&self, set: &mut Draft, stage: Stage, uses: &Uses) {
+        const MEMORY: vk::DescriptorType = vk::DescriptorType::STORAGE_BUFFER;
+        let descriptors = &self.device.descriptors;
+        let bindings = self.bound.stage(stage);
         for used in &uses.samplers {
             if let Some(sampler) = bindings.samplers[used.register as usize] {
                 set.write(used.at, sampler.descriptor.bytes());
@@ -365,11 +445,11 @@ impl Context {
         for used in &uses.resources {
             let blank = || Some(self.bound.blanks.as_ref()?[used.shape? as usize]);
             let view = bindings.resources[used.register as usize].or_else(blank);
-            self.write_view(&mut set, used.at, view, used.kind);
+            self.write_view(set, used.at, view, used.kind);
         }
         for used in &uses.unordered {
             let view = self.unordered_view(stage, used.register);
-            self.write_view(&mut set, used.at, view, used.kind);
+            self.write_view(set, used.at, view, used.kind);
         }
         for used in &uses.counters {
             let counter = self
@@ -377,15 +457,13 @@ impl Context {
                 .and_then(|view| view.counter.as_ref());
             match counter {
                 Some(counter) => {
+                    let nothing = vk::Format::UNDEFINED;
                     let descriptor = descriptors.buffer(MEMORY, counter.address, 4, nothing);
                     set.write(used.at, descriptor.bytes());
                 }
                 None => set.write(used.at, descriptors.nothing(MEMORY).bytes()),
             }
         }
-        set.copy_to(&slice, uses.len);
-        self.draft = set;
-        Ok(Some(slice.offset))
     }
 
     fn bind_sets(
@@ -645,9 +723,26 @@ impl Context {
         }
     }
 
+    fn made(&self, stage: Stage) -> Option<&'static Made> {
+        match stage {
+            Stage::Compute => self.bound.shader(stage)?.made(),
+            _ => self.made[stage as usize],
+        }
+    }
+
+    fn know_shaders(&mut self) {
+        self.writing = Dirty::NONE;
+        for (stage, slot) in STAGES.into_iter().zip(&mut self.made) {
+            *slot = self.bound.shader(stage).and_then(Shader::made);
+            if slot.is_some_and(|made| made.uses.has_changes()) {
+                self.writing |= Dirty::views(stage);
+            }
+        }
+    }
+
     fn bind_shaders(&mut self, commands: vk::CommandBuffer) -> Result<(), Error> {
         let shaders: Stages = std::array::from_fn(|index| self.bound.shader(STAGES[index]));
-        if self.device.gpu.links_shaders {
+        if self.device.gpu.links_shaders() {
             let begun = tracing::enabled!(tracing::Level::DEBUG).then(Instant::now);
             let pipeline = self.pipelines.of(self.device, &shaders)?;
             if let Some(took) = begun
@@ -660,10 +755,9 @@ impl Context {
             unsafe { self.device.raw.cmd_bind_pipeline(commands, point, pipeline) };
             return Ok(());
         }
-        let made = shaders.map(|shader| shader?.made());
         let stages: [vk::ShaderStageFlags; GRAPHICS_STAGES] =
             std::array::from_fn(|index| stage_flags(STAGES[index]));
-        let shaders = made.map(|made| match made.map(|made| made.program) {
+        let shaders = self.made.map(|made| match made.map(|made| made.program) {
             Some(Program::Object(raw)) => raw,
             _ => vk::ShaderEXT::null(),
         });
@@ -713,72 +807,44 @@ impl Context {
         if count == 0 {
             return;
         }
-        let (mut buffers, mut offsets) = (Vec::new(), Vec::new());
-        for vertices in &self.bound.vertices[..count] {
+        let mut buffers = [vk::Buffer::null(); VERTEX_BUFFERS];
+        let mut offsets = [0; VERTEX_BUFFERS];
+        let places = buffers.iter_mut().zip(&mut offsets);
+        for (vertices, (to, at)) in self.bound.vertices[..count].iter().zip(places) {
             let bound = vertices.and_then(|vertices| {
                 let (buffer, offset, _) = vertices.origin.place()?;
                 Some((buffer, offset + vertices.offset))
             });
-            let (buffer, offset) = bound.unwrap_or_default();
-            buffers.push(buffer);
-            offsets.push(offset);
+            (*to, *at) = bound.unwrap_or_default();
         }
         unsafe {
-            self.device
-                .raw
-                .cmd_bind_vertex_buffers(commands, 0, &buffers, &offsets);
+            self.device.raw.cmd_bind_vertex_buffers(
+                commands,
+                0,
+                &buffers[..count],
+                &offsets[..count],
+            );
         }
     }
 
-    fn guard_inputs(&mut self, has_indices: bool) -> Result<(), Error> {
-        let indices = self.bound.indices.filter(|_| has_indices);
-        let indices = indices.and_then(|indices| indices.origin.resource());
-        let vertices = self.bound.vertices.iter().flatten();
-        let vertices = vertices.filter_map(|vertices| vertices.origin.resource());
-        let inputs: SmallVec<[&'static Resource; 8]> = vertices.chain(indices).collect();
-        if inputs.iter().any(|input| self.is_hazard(input, false)) {
-            self.barrier()?;
-        }
-        for input in inputs {
-            self.touch(input, false);
-        }
-        Ok(())
-    }
-
-    fn prepare(&mut self, is_indexed: bool) -> Result<Option<vk::CommandBuffer>, Error> {
+    fn prepare(&mut self, drawn: Drawn) -> Result<Option<vk::CommandBuffer>, Error> {
         self.admit_fresh()?;
         let deciding = Dirty::SHADERS.and(Dirty::TARGETS).and(Dirty::BLEND);
         if self.dirty.has(deciding) && self.bound.settle_shaders() {
             self.dirty |= Dirty::SHADERS;
         }
-        if self
-            .bound
-            .shader(Stage::Vertex)
-            .and_then(Shader::made)
-            .is_none()
-        {
+        if self.dirty.has(Dirty::SHADERS) {
+            self.know_shaders();
+        }
+        if self.made(Stage::Vertex).is_none() {
             return Ok(None);
         }
         let captured = Dirty::STREAMS.and(Dirty::SHADERS);
         if self.dirty.has(Dirty::TARGETS) || self.is_capturing && self.dirty.has(captured) {
             self.end_drawing();
         }
-        let stages = &STAGES[..GRAPHICS_STAGES];
-        for stage in stages {
-            if self.dirty.has(Dirty::set(*stage)) || !self.is_drawing {
-                self.guard_stage(*stage)?;
-            }
-        }
-        let inputs = if is_indexed {
-            Dirty::VERTICES.and(Dirty::INDICES)
-        } else {
-            Dirty::VERTICES
-        };
-        if self.dirty.has(inputs) || !self.is_drawing {
-            self.guard_inputs(is_indexed)?;
-        }
+        self.guard_draw(drawn)?;
         if !self.is_drawing {
-            self.guard_streams()?;
             self.begin_drawing()?;
         }
         let commands = self.commands()?;
@@ -849,7 +915,7 @@ impl Context {
                     .cmd_set_patch_control_points(commands, points.max(1));
             }
         }
-        if is_indexed && self.dirty.take(Dirty::INDICES) {
+        if drawn.is_indexed && self.dirty.take(Dirty::INDICES) {
             let Some(indices) = self.bound.indices else {
                 return Ok(None);
             };
@@ -866,16 +932,20 @@ impl Context {
                 }
             }
         }
-        self.bind_sets(commands, vk::PipelineBindPoint::GRAPHICS, stages)?;
+        self.bind_sets(
+            commands,
+            vk::PipelineBindPoint::GRAPHICS,
+            &STAGES[..GRAPHICS_STAGES],
+        )?;
         Ok(Some(commands))
     }
 
     pub(in crate::driver) fn draw(
         &mut self,
-        is_indexed: bool,
+        drawn: Drawn,
         draw: impl FnOnce(&ash::Device, vk::CommandBuffer),
     ) -> Result<(), Error> {
-        let Some(commands) = self.prepare(is_indexed)? else {
+        let Some(commands) = self.prepare(drawn)? else {
             return Ok(());
         };
         if self.wants_counters {
@@ -912,18 +982,6 @@ impl Context {
         unsafe { (conditions.cmd_begin_conditional_rendering_ext)(commands, &raw const condition) };
         record(&self.device.raw);
         unsafe { (conditions.cmd_end_conditional_rendering_ext)(commands) };
-    }
-
-    fn guard_streams(&mut self) -> Result<(), Error> {
-        let streams = self.bound.streams;
-        let resources = || streams.iter().flatten().map(|stream| stream.resource);
-        if resources().any(|resource| self.is_hazard(resource, true)) {
-            self.barrier()?;
-        }
-        for resource in resources() {
-            self.touch(resource, true);
-        }
-        Ok(())
     }
 
     fn begin_capture(&mut self, commands: vk::CommandBuffer) {
@@ -1001,7 +1059,7 @@ impl Context {
         }
         let draw = self.device.streams.fp().cmd_draw_indirect_byte_count_ext;
         let offset = source.offset as u32;
-        self.draw(false, |_, commands| unsafe {
+        self.draw(Drawn::with(false, resource), |_, commands| unsafe {
             draw(commands, 1, 0, counter, 0, offset, stride);
         })
     }
@@ -1012,15 +1070,11 @@ impl Context {
         arguments: &'static Resource,
         offset: u64,
     ) -> Result<(), Error> {
-        if self.is_hazard(arguments, false) {
-            self.barrier()?;
-        }
-        self.touch(arguments, false);
         let Some(place) = arguments.buffer() else {
             return Ok(());
         };
         let (buffer, offset) = (place.raw, place.offset + offset);
-        self.draw(is_indexed, |raw, commands| unsafe {
+        self.draw(Drawn::with(is_indexed, arguments), |raw, commands| unsafe {
             if is_indexed {
                 raw.cmd_draw_indexed_indirect(commands, buffer, offset, 1, 0);
             } else {
@@ -1031,14 +1085,17 @@ impl Context {
 
     pub(in crate::driver) fn dispatch(
         &mut self,
+        arguments: Option<&'static Resource>,
         run: impl FnOnce(&ash::Device, vk::CommandBuffer),
     ) -> Result<(), Error> {
         let Some(shader) = self.bound.shader(Stage::Compute).and_then(Shader::made) else {
             return Ok(());
         };
-        self.plain_commands()?;
-        self.guard_stage(Stage::Compute)?;
-        let commands = self.commands()?;
+        let uses: SmallVec<[Use<'static>; 8]> = self
+            .used_by(Stage::Compute, shader, Dirty::ALL_SETS)
+            .chain(arguments.map(|arguments| Use::reading(arguments, Phase::Arguments)))
+            .collect();
+        let commands = self.use_alone(&uses)?;
         let point = vk::PipelineBindPoint::COMPUTE;
         if let Program::Computation(pipeline) = shader.program {
             unsafe { self.device.raw.cmd_bind_pipeline(commands, point, pipeline) };

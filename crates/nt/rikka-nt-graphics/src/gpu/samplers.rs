@@ -53,41 +53,77 @@ impl Device {
     }
 
     fn make_sampler(&self, asked: &SamplerKey) -> Result<vk::Sampler, Error> {
+        let mut border;
+        let mut mode;
+        let mut information = asked.information();
+        if let Some(color) = asked.custom_border() {
+            border =
+                vk::SamplerCustomBorderColorCreateInfoEXT::default().custom_border_color(color);
+            information = information.push_next(&mut border);
+        }
+        if let Some(reduction) = asked.reduction() {
+            mode = vk::SamplerReductionModeCreateInfo::default().reduction_mode(reduction);
+            information = information.push_next(&mut mode);
+        }
+        Ok(unsafe { self.raw.create_sampler(&information, None)? })
+    }
+}
+
+impl SamplerKey {
+    const REDUCTION: u32 = 0x180;
+
+    pub(super) fn reduction(&self) -> Option<vk::SamplerReductionMode> {
+        const MINIMUM: u32 = 0x100;
+        const MAXIMUM: u32 = 0x180;
+        match self.filter & Self::REDUCTION {
+            MINIMUM => Some(vk::SamplerReductionMode::MIN),
+            MAXIMUM => Some(vk::SamplerReductionMode::MAX),
+            _ => None,
+        }
+    }
+
+    fn border_color(&self) -> Option<vk::BorderColor> {
+        let modes = self.address.map(address);
+        if !modes.contains(&vk::SamplerAddressMode::CLAMP_TO_BORDER) {
+            return None;
+        }
+        let one = 1f32.to_bits();
+        Some(match self.border {
+            [0, 0, 0, 0] => vk::BorderColor::FLOAT_TRANSPARENT_BLACK,
+            [0, 0, 0, alpha] if alpha == one => vk::BorderColor::FLOAT_OPAQUE_BLACK,
+            color if color == [one; 4] => vk::BorderColor::FLOAT_OPAQUE_WHITE,
+            _ => vk::BorderColor::FLOAT_CUSTOM_EXT,
+        })
+    }
+
+    pub(super) fn custom_border(&self) -> Option<vk::ClearColorValue> {
+        let is_custom = self.border_color() == Some(vk::BorderColor::FLOAT_CUSTOM_EXT);
+        is_custom.then(|| vk::ClearColorValue {
+            float32: self.border.map(f32::from_bits),
+        })
+    }
+
+    pub(super) fn information(&self) -> vk::SamplerCreateInfo<'static> {
         const LINEAR_MIP: u32 = 0x01;
         const LINEAR_MAG: u32 = 0x04;
         const LINEAR_MIN: u32 = 0x10;
         const ANISOTROPIC: u32 = 0x40;
-        const REDUCTION: u32 = 0x180;
         const COMPARES: u32 = 0x080;
-        const MINIMUM: u32 = 0x100;
-        const MAXIMUM: u32 = 0x180;
         const GREATEST_BIAS: f32 = 15.99;
         let filter = |bit: u32| {
-            if asked.filter & bit != 0 {
+            if self.filter & bit != 0 {
                 vk::Filter::LINEAR
             } else {
                 vk::Filter::NEAREST
             }
         };
-        let reduction = asked.filter & REDUCTION;
-        let is_anisotropic = asked.filter & ANISOTROPIC != 0 && asked.anisotropy > 1;
-        let color = vk::ClearColorValue {
-            float32: asked.border.map(f32::from_bits),
-        };
-        let mut border =
-            vk::SamplerCustomBorderColorCreateInfoEXT::default().custom_border_color(color);
-        let mut mode =
-            vk::SamplerReductionModeCreateInfo::default().reduction_mode(if reduction == MAXIMUM {
-                vk::SamplerReductionMode::MAX
-            } else {
-                vk::SamplerReductionMode::MIN
-            });
-        let modes = asked.address.map(address);
-        let bias = f32::from_bits(asked.bias).clamp(-GREATEST_BIAS, GREATEST_BIAS);
-        let mut information = vk::SamplerCreateInfo::default()
+        let is_anisotropic = self.filter & ANISOTROPIC != 0 && self.anisotropy > 1;
+        let modes = self.address.map(address);
+        let bias = f32::from_bits(self.bias).clamp(-GREATEST_BIAS, GREATEST_BIAS);
+        vk::SamplerCreateInfo::default()
             .mag_filter(filter(LINEAR_MAG))
             .min_filter(filter(LINEAR_MIN))
-            .mipmap_mode(if asked.filter & LINEAR_MIP != 0 {
+            .mipmap_mode(if self.filter & LINEAR_MIP != 0 {
                 vk::SamplerMipmapMode::LINEAR
             } else {
                 vk::SamplerMipmapMode::NEAREST
@@ -97,29 +133,11 @@ impl Device {
             .address_mode_w(modes[2])
             .mip_lod_bias(bias)
             .anisotropy_enable(is_anisotropic)
-            .max_anisotropy(asked.anisotropy.clamp(1, 16) as f32)
-            .compare_enable(reduction == COMPARES)
-            .compare_op(compare(asked.compare))
-            .min_lod(f32::from_bits(asked.least_level).max(0.0))
-            .max_lod(f32::from_bits(asked.greatest_level).max(0.0));
-        if modes.contains(&vk::SamplerAddressMode::CLAMP_TO_BORDER) {
-            let one = 1f32.to_bits();
-            information = match asked.border {
-                [0, 0, 0, 0] => information.border_color(vk::BorderColor::FLOAT_TRANSPARENT_BLACK),
-                [0, 0, 0, alpha] if alpha == one => {
-                    information.border_color(vk::BorderColor::FLOAT_OPAQUE_BLACK)
-                }
-                color if color == [one; 4] => {
-                    information.border_color(vk::BorderColor::FLOAT_OPAQUE_WHITE)
-                }
-                _ => information
-                    .border_color(vk::BorderColor::FLOAT_CUSTOM_EXT)
-                    .push_next(&mut border),
-            };
-        }
-        if matches!(reduction, MINIMUM | MAXIMUM) {
-            information = information.push_next(&mut mode);
-        }
-        Ok(unsafe { self.raw.create_sampler(&information, None)? })
+            .max_anisotropy(self.anisotropy.clamp(1, 16) as f32)
+            .compare_enable(self.filter & Self::REDUCTION == COMPARES)
+            .compare_op(compare(self.compare))
+            .min_lod(f32::from_bits(self.least_level).max(0.0))
+            .max_lod(f32::from_bits(self.greatest_level).max(0.0))
+            .border_color(self.border_color().unwrap_or_default())
     }
 }

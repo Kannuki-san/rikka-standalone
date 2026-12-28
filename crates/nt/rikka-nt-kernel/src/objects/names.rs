@@ -5,6 +5,7 @@ use rikka_nt_abi::{Handle, NtStatus, ObjectAttributes, UnicodeString};
 use rikka_nt_hive::folded;
 use rikka_nt_shared::Mutex;
 
+use super::known_dlls::KnownDlls;
 use super::{Event, Foreign, Object, SectionContents};
 use crate::cpu::{User, copy_in};
 use crate::devices::BUILT_IN_DRIVERS;
@@ -17,10 +18,6 @@ use crate::subsystem::ObjectRef;
 use crate::text::from_utf16_bytes;
 use crate::{monitor, power, stations};
 
-const KNOWN_DLLS: [(&str, &str); 2] = [
-    ("\\KNOWNDLLS\\", "System32"),
-    ("\\KNOWNDLLS32\\", "SysWOW64"),
-];
 const LINK_LIMIT: usize = 32;
 
 /// Reads a counted string of user mode.
@@ -133,6 +130,7 @@ pub(crate) const SESSION: &str = "Session";
 #[derive(Debug)]
 pub(crate) struct Namespace {
     root: Arc<Object>,
+    known_dlls: KnownDlls,
 }
 
 fn directory(object: &Arc<Object>) -> Result<&Directory, NtStatus> {
@@ -196,7 +194,10 @@ const RESOURCE_CONDITIONS: [(&str, bool); 9] = [
 impl Namespace {
     pub(crate) fn new(build: u16) -> Result<Self, NtStatus> {
         let root = Arc::new(Object::Directory(Directory::default()));
-        let namespace = Self { root };
+        let namespace = Self {
+            root,
+            known_dlls: KnownDlls::default(),
+        };
         for path in [
             "\\ArcName",
             "\\BaseNamedObjects",
@@ -418,8 +419,9 @@ impl Namespace {
             return Ok(found);
         }
         let path = folder.child_path(&last);
-        if let Some(image) = self.known_image(&path) {
-            return image;
+        if let Some(image) = self.known_dlls.open(&path) {
+            let contents = SectionContents::Image(image?);
+            return Ok(Arc::new(Object::Section(Section::new(contents))));
         }
         session.parts.start_for(&path);
         let find = || {
@@ -447,29 +449,6 @@ impl Namespace {
             }
         }
         Ok(())
-    }
-
-    fn known_image(&self, path: &str) -> Option<Result<Arc<Object>, NtStatus>> {
-        let path = folded(path);
-        let (file, folder) = KNOWN_DLLS
-            .iter()
-            .find_map(|(prefix, folder)| Some((path.strip_prefix(prefix)?, folder)))?;
-        let path = Session::current()
-            .volume
-            .resolve(&format!("Windows\\{folder}\\{file}"));
-        if !Session::current().volume.layers().actual(&path).is_file() {
-            return None;
-        }
-        Some(
-            Session::current()
-                .images
-                .open(&path)
-                .map(|image| Arc::new(Object::Section(Section::new(SectionContents::Image(image)))))
-                .map_err(|error| {
-                    tracing::warn!("failed to load known image: {error}");
-                    NtStatus::INVALID_IMAGE_FORMAT
-                }),
-        )
     }
 
     fn at_entry(

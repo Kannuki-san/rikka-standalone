@@ -5,6 +5,7 @@ use std::sync::atomic::{AtomicPtr, AtomicU64, Ordering};
 
 use ash::vk;
 use gpu_allocator::MemoryLocation;
+use rikka_nt_bias::Biased;
 use rikka_sync::Mutex;
 
 use super::resource::LONGEST_CONSTANTS;
@@ -71,7 +72,7 @@ struct Alone<T>(T);
 pub(in crate::driver) struct Storage {
     len: u64,
     kind: Kind,
-    places: Alone<Mutex<Places>>,
+    places: Biased<Places>,
     current: Alone<AtomicPtr<Place>>,
 }
 
@@ -100,13 +101,13 @@ impl Storage {
         Ok(Self {
             len,
             kind,
-            places: Alone(Mutex::new(Places {
+            places: Biased::new(Places {
                 blocks: vec![block],
                 latest: place,
                 left: VecDeque::new(),
                 waiting: VecDeque::new(),
                 free: Vec::new(),
-            })),
+            }),
             current: Alone(AtomicPtr::new(std::ptr::from_ref(place).cast_mut())),
         })
     }
@@ -116,7 +117,7 @@ impl Storage {
     }
 
     pub(in crate::driver) fn latest(&self) -> &'static Place {
-        self.places.0.lock().latest
+        self.places.lock().latest
     }
 
     pub(in crate::driver) fn renew(
@@ -136,7 +137,7 @@ impl Storage {
         releases: &Releases,
     ) -> Result<&'static Place, Error> {
         const AHEAD: usize = 4;
-        let places = &mut *self.places.0.lock();
+        let places = &mut *self.places.lock();
         let is_free = places
             .waiting
             .front()
@@ -158,7 +159,7 @@ impl Storage {
     }
 
     pub(in crate::driver) fn follow(&self, post: impl FnOnce(&'static Place) -> u64) {
-        let places = &mut *self.places.0.lock();
+        let places = &mut *self.places.lock();
         if let Some(Move { before, next }) = places.left.pop_front() {
             places.waiting.push_back((post(next), before));
         }
@@ -180,7 +181,7 @@ impl Storage {
     }
 
     pub(in crate::driver) fn destroy(self, device: &Device) {
-        for block in self.places.0.into_inner().blocks {
+        for block in self.places.into_inner().blocks {
             block.buffer.destroy(device);
         }
     }

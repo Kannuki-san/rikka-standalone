@@ -118,9 +118,22 @@ impl Device {
         &self,
         information: impl PipelineInformation,
     ) -> Result<vk::Pipeline, Error> {
+        self.pipeline_flagged(information, 0)
+    }
+
+    pub(crate) fn pipeline_flagged(
+        &self,
+        information: impl PipelineInformation,
+        more_flags: u64,
+    ) -> Result<vk::Pipeline, Error> {
         let made = match (&self.binaries, self.kept_shaders()) {
-            (Some(binaries), Some(kept)) => self.pipeline_through(binaries, kept, information),
-            _ => information.create(self),
+            (Some(binaries), Some(kept)) => {
+                self.pipeline_through(binaries, kept, information, more_flags)
+            }
+            _ if more_flags == 0 => information.create(self),
+            _ => flagged(information, more_flags, |information| {
+                information.create(self)
+            }),
         };
         Ok(made.map_err(|(_, error)| error)?[0])
     }
@@ -130,31 +143,49 @@ impl Device {
         binaries: &PipelineBinaries,
         kept: &ShaderCache,
         information: impl PipelineInformation,
+        more_flags: u64,
     ) -> Made {
-        let Ok(key) = binaries.key_of((&raw const information).cast()) else {
-            return information.create(self);
+        let key = flagged(information, more_flags, |information| {
+            binaries.key_of((&raw const information).cast())
+        });
+        let Ok(key) = key else {
+            return flagged(information, more_flags, |information| {
+                information.create(self)
+            });
         };
         let key = ShaderKey::of(&key);
         let restored = self.restored(key, |binary| {
-            information
-                .create_from(self, &binaries.open(binary)?)
-                .inspect_err(|(_, error)| tracing::debug!("driver refuses kept pipeline: {error}"))
-                .ok()
+            let binary = binaries.open(binary)?;
+            flagged(information, more_flags, |information| {
+                information.create_from(self, &binary)
+            })
+            .inspect_err(|(_, error)| tracing::debug!("driver refuses kept pipeline: {error}"))
+            .ok()
         });
         if let Some(restored) = restored {
             return Ok(restored);
         }
-        let mut captured = information;
-        let flags = u64::from(information.flags().as_raw()) | super::binaries::CAPTURES;
-        let mut flags = vk::PipelineCreateFlags2CreateInfoKHR::default()
-            .flags(vk::PipelineCreateFlags2KHR::from_raw(flags));
-        flags.p_next = *captured.next();
-        *captured.next() = std::ptr::from_ref(&flags).cast();
-        let made = captured.create(self)?;
+        let captures = more_flags | super::binaries::CAPTURES;
+        let made = flagged(information, captures, |information| {
+            information.create(self)
+        })?;
         match binaries.capture(made[0]) {
             Ok(binary) => _ = kept.keep(key, &binary),
             Err(error) => tracing::warn!("failed to read made pipeline: {error}"),
         }
         Ok(made)
     }
+}
+
+fn flagged<T: PipelineInformation, R>(
+    mut information: T,
+    more_flags: u64,
+    make: impl FnOnce(T) -> R,
+) -> R {
+    let all = u64::from(information.flags().as_raw()) | more_flags;
+    let mut flags = vk::PipelineCreateFlags2CreateInfoKHR::default()
+        .flags(vk::PipelineCreateFlags2KHR::from_raw(all));
+    flags.p_next = *information.next();
+    *information.next() = std::ptr::from_ref(&flags).cast();
+    make(information)
 }

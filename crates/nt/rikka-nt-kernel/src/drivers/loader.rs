@@ -18,7 +18,6 @@ use crate::session::Session;
 use crate::text::to_utf16_bytes;
 
 const KERNEL_LIBRARIES: [&str; 2] = ["ntoskrnl.exe", "hal.dll"];
-const DESCRIPTOR_LEN: usize = 20;
 const BY_NUMBER: u64 = 1 << 63;
 const ENTRY_POINT_NOT_FOUND: NtStatus = NtStatus(0xc000_0263);
 const ALREADY_LOADED: NtStatus = NtStatus(0xc000_010e);
@@ -52,12 +51,6 @@ pub(super) struct Loader {
 pub(super) fn damaged(error: rikka_nt_image::Error) -> NtStatus {
     tracing::warn!("driver is damaged: {error}");
     INVALID_IMAGE_FORMAT
-}
-
-fn half(bytes: &[u8], at: usize) -> Result<u32, NtStatus> {
-    let found = bytes.get(at..).and_then(<[u8]>::first_chunk);
-    let found = found.ok_or(INVALID_IMAGE_FORMAT)?;
-    Ok(u32::from_le_bytes(*found))
 }
 
 pub(super) fn word(bytes: &[u8], at: usize) -> Result<u64, NtStatus> {
@@ -145,19 +138,11 @@ fn imports(image: &FlatImage) -> Result<Vec<Import>, NtStatus> {
     const HINT_LEN: usize = 2;
     let bytes = image.bytes();
     let mut found = Vec::new();
-    let Some((start, _)) = image.headers().directory(Directory::Import) else {
-        return Ok(found);
-    };
-    for at in (start as usize..).step_by(DESCRIPTOR_LEN) {
-        let (names, library) = (half(bytes, at)?, half(bytes, at + 12)?);
-        let places = half(bytes, at + 16)?;
-        if library == 0 {
-            break;
-        }
-        let library = text(bytes, library as usize)?.to_ascii_lowercase();
-        let names = if names == 0 { places } else { names };
+    let libraries = image.imported_libraries();
+    for library in libraries.map_err(|_| INVALID_IMAGE_FORMAT)? {
+        let name_of_library = library.name.to_ascii_lowercase();
         for index in 0.. {
-            let entry = word(bytes, (names + index * 8) as usize)?;
+            let entry = word(bytes, (library.functions + index * 8) as usize)?;
             if entry == 0 {
                 break;
             }
@@ -167,9 +152,9 @@ fn imports(image: &FlatImage) -> Result<Vec<Import>, NtStatus> {
                 text(bytes, entry as usize + HINT_LEN)?.to_owned()
             };
             found.push(Import {
-                library: library.clone(),
+                library: name_of_library.clone(),
                 name,
-                place: places + index * 8,
+                place: library.places + index * 8,
             });
         }
     }

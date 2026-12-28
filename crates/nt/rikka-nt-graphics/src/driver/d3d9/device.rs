@@ -2,6 +2,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 
 use rikka_nt_abi::NtStatus;
+use rikka_nt_bias::Biased;
 use rikka_nt_kernel::subsystem::{
     Argument as _, CONTROL_LEN, Postponed, Width, allocate_static, driver_functions,
     postponing_functions,
@@ -36,7 +37,7 @@ pub(super) struct DeviceState {
     pub(super) recorder: Recorder<Pipeline>,
     pub(super) uploads: Mutex<Uploads>,
     pub(super) locks: Mutex<Vec<Lock>>,
-    pub(super) loose: Mutex<Loose>,
+    pub(super) loose: Biased<Loose>,
     pub(super) lead: Arc<Lead>,
     pub(super) presenter: Presenter,
     postponed: Option<Postponed>,
@@ -46,6 +47,7 @@ pub(super) struct DeviceState {
 pub(super) type Owner = Slot<DeviceState>;
 
 impl DeviceState {
+    #[inline(always)]
     pub(super) fn post<W>(&self, work: W) -> u64
     where
         W: FnOnce(&mut Pipeline) -> Result<(), Error> + Send + 'static,
@@ -115,7 +117,7 @@ pub(super) fn create(_adapter: u64, request: u64) -> u32 {
             uploads: Mutex::new(Uploads::new(recorder.timeline().clone())),
             recorder,
             locks: Mutex::default(),
-            loose: Mutex::default(),
+            loose: Biased::new(Loose::default()),
             lead: Arc::default(),
             presenter: Presenter::new(runtime, callbacks)?,
             postponed: match Width::of_process() {

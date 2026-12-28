@@ -1,3 +1,5 @@
+use std::mem::MaybeUninit;
+
 use ash::vk;
 use rikka_nt_abi::{NtStatus, Plain};
 use rikka_nt_kernel::subsystem::{User, copy_in, copy_out};
@@ -46,6 +48,7 @@ pub(super) fn refuse_two(_owner: u64, _request: u64) -> u32 {
     result::NOT_IMPLEMENTED
 }
 
+#[inline(always)]
 fn change<W>(owner: Owner, work: W) -> u32
 where
     W: FnOnce(&mut Pipeline) -> Changes + Send + 'static,
@@ -61,6 +64,7 @@ where
     result::OK
 }
 
+#[inline(always)]
 fn change_by<T, W>(owner: Owner, request: User<T>, work: W) -> u32
 where
     T: Plain + Send + 'static,
@@ -93,7 +97,11 @@ pub(super) fn set_stage_state(owner: Owner, request: User<[u32; 3]>) -> u32 {
         match pipeline.state.stages[slot].get_mut(state as usize) {
             Some(known) if *known != value => {
                 *known = value;
-                affected_by_stage(state as usize)
+                let changes = affected_by_stage(state as usize);
+                if changes.has(Changes::TEXTURES) {
+                    pipeline.resample(slot);
+                }
+                changes
             }
             _ => Changes::NONE,
         }
@@ -107,18 +115,8 @@ pub(super) fn validate(_owner: u64, passes: User<u32>) -> u32 {
 pub(super) fn set_texture(owner: Owner, stage: u32, texture: Handle<Surface>) -> u32 {
     let texture = texture.get();
     change(owner, move |pipeline| {
-        let Some(slot) = slot_of(stage) else {
-            return Changes::NONE;
-        };
-        let before = std::mem::replace(&mut pipeline.textures[slot], texture);
-        let look = |surface: Option<&Surface>| {
-            surface.map(|surface| (surface.kind, surface.format.map(|format| format.compares())))
-        };
-        if look(before) == look(texture) {
-            Changes::TEXTURES
-        } else {
-            Changes::TEXTURES.and(Changes::PROGRAMS)
-        }
+        let slot = slot_of(stage);
+        slot.map_or(Changes::NONE, |slot| pipeline.set_texture(slot, texture))
     })
 }
 
@@ -145,54 +143,26 @@ fn send_rows<T, W>(
 ) -> Result<(), NtStatus>
 where
     T: Plain + Send + 'static,
-    W: Fn(&mut Pipeline, usize, &[T]) + Copy + Send + 'static,
+    W: Fn(&mut Pipeline, usize, &[T]) + Send + 'static,
 {
-    fn send<const N: usize, T, W>(
-        state: &DeviceState,
-        first: u32,
-        values: u64,
-        write: W,
-    ) -> Result<(), NtStatus>
-    where
-        T: Plain + Send + 'static,
-        W: Fn(&mut Pipeline, usize, &[T]) + Copy + Send + 'static,
-    {
-        let mut rows = std::mem::MaybeUninit::<[T; N]>::zeroed();
-        let bytes = unsafe {
-            std::slice::from_raw_parts_mut(rows.as_mut_ptr().cast::<u8>(), size_of::<[T; N]>())
-        };
-        copy_in(values, bytes)?;
-        let rows = unsafe { rows.assume_init() };
-        state.post(move |pipeline| {
-            write(pipeline, first as usize, &rows);
-            Ok(())
-        });
-        Ok(())
-    }
-
-    let [mut first, mut left] = asked.read()?;
+    const MOST: u32 = 256;
+    let [first, count] = asked.read()?;
     let Some(state) = owner.get() else {
         return Ok(());
     };
-    let mut at = values.address();
-    while left > 0 {
-        let count = match left {
-            64.. => 64,
-            16.. => 16,
-            4.. => 4,
-            _ => 1,
-        };
-        match count {
-            64 => send::<64, T, W>(state, first, at, write)?,
-            16 => send::<16, T, W>(state, first, at, write)?,
-            4 => send::<4, T, W>(state, first, at, write)?,
-            _ => send::<1, T, W>(state, first, at, write)?,
-        }
-        first += count;
-        left -= count;
-        at += u64::from(count) * size_of::<T>() as u64;
+    if count > MOST {
+        return Err(NtStatus::INVALID_PARAMETER);
     }
-    Ok(())
+    let mut copied = Ok(());
+    let fill = |room: &mut [MaybeUninit<T>]| {
+        copied = values.read_into(room);
+        if copied.is_ok() { room.len() } else { 0 }
+    };
+    { &state.recorder }.post_filled(count as usize, fill, move |pipeline, rows| {
+        write(pipeline, first as usize, rows);
+        Ok(())
+    });
+    copied
 }
 
 const CONSTANTS: [Changes; 2] = [Changes::VERTEX_CONSTANTS, Changes::PIXEL_CONSTANTS];
@@ -205,7 +175,10 @@ pub(super) fn set_reals<const STAGE: usize>(
 ) -> u32 {
     result::of(send_rows(owner, asked, values, |pipeline, first, rows| {
         let known = &mut pipeline.numbers[STAGE].rows;
-        if let Some(known) = known.get_mut(first..first + rows.len()) {
+        let bits = |row: &Row| row.map(f32::to_bits);
+        if let Some(known) = known.get_mut(first..first + rows.len())
+            && !known.iter().map(bits).eq(rows.iter().map(bits))
+        {
             known.copy_from_slice(rows);
             pipeline.changes.add(CONSTANTS[STAGE]);
         }

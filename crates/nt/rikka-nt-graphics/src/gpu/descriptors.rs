@@ -17,6 +17,26 @@ pub(crate) struct ShortDescriptor {
     len: u8,
 }
 
+#[inline]
+pub(crate) unsafe fn put_descriptor(bytes: &[u8], to: *mut u8) {
+    unsafe fn copy<const LEN: usize>(from: *const u8, to: *mut u8) {
+        unsafe {
+            to.cast::<[u8; LEN]>()
+                .write(from.cast::<[u8; LEN]>().read())
+        };
+    }
+    let from = bytes.as_ptr();
+    unsafe {
+        match bytes.len() {
+            8 => copy::<8>(from, to),
+            16 => copy::<16>(from, to),
+            32 => copy::<32>(from, to),
+            64 => copy::<64>(from, to),
+            len => to.copy_from_nonoverlapping(from, len),
+        }
+    }
+}
+
 impl ShortDescriptor {
     const LONGEST: usize = 16;
 
@@ -26,6 +46,14 @@ impl ShortDescriptor {
 }
 
 impl Descriptor {
+    pub(crate) const LONGEST: usize = LARGEST;
+
+    pub(super) fn written(len: usize, write: impl FnOnce(&mut [u8])) -> Self {
+        let mut bytes = [0; LARGEST];
+        write(&mut bytes[..len]);
+        Self { bytes, len }
+    }
+
     pub(crate) fn short(&self) -> Option<ShortDescriptor> {
         let mut bytes = [0; ShortDescriptor::LONGEST];
         bytes.get_mut(..self.len)?.copy_from_slice(self.bytes());
@@ -222,15 +250,9 @@ impl Descriptors {
     fn describe(&self, kind: vk::DescriptorType, data: vk::DescriptorDataEXT) -> Descriptor {
         let len = self.len_of(kind);
         let information = vk::DescriptorGetInfoEXT::default().ty(kind).data(data);
-        let mut descriptor = Descriptor {
-            bytes: [0; LARGEST],
-            len,
-        };
-        unsafe {
-            self.loader
-                .get_descriptor(&information, &mut descriptor.bytes[..len]);
-        }
-        descriptor
+        Descriptor::written(len, |bytes| unsafe {
+            self.loader.get_descriptor(&information, bytes);
+        })
     }
 
     pub(crate) fn buffer(

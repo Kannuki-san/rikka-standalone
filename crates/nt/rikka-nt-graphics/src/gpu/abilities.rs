@@ -89,6 +89,7 @@ pub(crate) struct Abilities {
     pub(crate) sample_grid: u32,
     pub(crate) rate_tile: u32,
     pub(crate) has_byte_pointers: bool,
+    pub(crate) keeps_special_numbers: bool,
     pub(crate) has_sparse_volumes: bool,
     pub(crate) has_sparse_images: bool,
 }
@@ -150,13 +151,15 @@ impl Abilities {
 
         let mut waves = vk::PhysicalDeviceVulkan13Properties::default();
         let mut groups = vk::PhysicalDeviceVulkan11Properties::default();
+        let mut numbers = vk::PhysicalDeviceVulkan12Properties::default();
         let mut raster = vk::PhysicalDeviceConservativeRasterizationPropertiesEXT::default();
         let mut rates = vk::PhysicalDeviceFragmentShadingRatePropertiesKHR::default();
         let mut rays = vk::PhysicalDeviceRayTracingPipelinePropertiesKHR::default();
         let mut positions = vk::PhysicalDeviceSampleLocationsPropertiesEXT::default();
         let mut properties = vk::PhysicalDeviceProperties2::default()
             .push_next(&mut waves)
-            .push_next(&mut groups);
+            .push_next(&mut groups)
+            .push_next(&mut numbers);
         if gpu.has_extension(ext::conservative_rasterization::NAME) {
             properties = properties.push_next(&mut raster);
         }
@@ -247,6 +250,7 @@ impl Abilities {
             },
             rate_tile: rates.min_fragment_shading_rate_attachment_texel_size.width,
             has_byte_pointers: is_on(optional.byte_pointers.shader_raw_access_chains),
+            keeps_special_numbers: is_on(numbers.shader_signed_zero_inf_nan_preserve_float32),
             has_sparse_images: is_on(core.sparse_binding)
                 && is_on(core.sparse_residency_buffer)
                 && is_on(core.sparse_residency_image2_d)

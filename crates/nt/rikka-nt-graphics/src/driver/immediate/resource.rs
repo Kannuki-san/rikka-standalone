@@ -1,8 +1,9 @@
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
 use ash::vk;
 use gpu_allocator::MemoryLocation;
 use rikka_nt_abi::NtStatus;
+use rikka_nt_hazards::Marks;
 use rikka_nt_kernel::subsystem::User;
 
 use super::following::Following;
@@ -134,10 +135,11 @@ pub(in crate::driver) struct Resource {
     counter: Option<Buffer>,
     pub(in crate::driver) number: u32,
     pub(in crate::driver) following: Option<Following>,
-    pub(in crate::driver) written: AtomicU64,
-    pub(in crate::driver) read: AtomicU64,
-    pub(in crate::driver) used: AtomicU64,
+    pub(super) marks: Marks,
+    used: AtomicU64,
+    pub(in crate::driver) posted: AtomicU64,
     pub(in crate::driver) users: AtomicU32,
+    pub(super) can_be_target: AtomicBool,
 }
 
 const ALLOCATION_STEP: u32 = 0x40;
@@ -157,11 +159,14 @@ const BUFFER_USAGE: vk::BufferUsageFlags = vk::BufferUsageFlags::from_raw(
 );
 
 impl Kind {
-    fn of_buffer(usage: u32, has_constants: bool) -> Self {
+    fn of_buffer(device: &Device, usage: u32, has_constants: bool) -> Self {
         Self {
             usage: BUFFER_USAGE,
             location: match usage {
                 usage::STAGING => MemoryLocation::GpuToCpu,
+                _ if has_constants && device.gpu.reads_constants_from_afar() => {
+                    MemoryLocation::GpuToCpu
+                }
                 usage::DYNAMIC => MemoryLocation::CpuToGpu,
                 _ if has_constants => MemoryLocation::CpuToGpu,
                 _ => MemoryLocation::GpuOnly,
@@ -189,10 +194,11 @@ impl Resource {
             counter: None,
             number: NEXT_NUMBER.fetch_add(ALLOCATION_STEP, Ordering::Relaxed),
             following: None,
-            written: AtomicU64::new(0),
-            read: AtomicU64::new(0),
+            marks: Marks::default(),
             used: AtomicU64::new(0),
+            posted: AtomicU64::new(0),
             users: AtomicU32::new(0),
+            can_be_target: AtomicBool::new(false),
         }
     }
 
@@ -205,7 +211,7 @@ impl Resource {
         if asked.dimension == dimension::BUFFER {
             let len = u64::from(size.width);
             let has_constants = asked.bind & bind::CONSTANTS != 0;
-            let kind = Kind::of_buffer(asked.usage, has_constants);
+            let kind = Kind::of_buffer(device, asked.usage, has_constants);
             let contained = Contained::Buffer(Storage::new(device, len, kind)?);
             let counter = if asked.bind & bind::STREAM_OUTPUT != 0 {
                 let usage = vk::BufferUsageFlags::TRANSFORM_FEEDBACK_COUNTER_BUFFER_EXT
@@ -255,7 +261,7 @@ impl Resource {
         device: &'static Device,
         len: u64,
     ) -> Result<Self, Error> {
-        let kind = Kind::of_buffer(usage::DYNAMIC, false);
+        let kind = Kind::of_buffer(device, usage::DYNAMIC, false);
         let contained = Contained::Buffer(Storage::new(device, len, kind)?);
         Ok(Self::new(contained, usage::DYNAMIC, len))
     }
@@ -291,8 +297,20 @@ impl Resource {
         }
     }
 
+    pub(in crate::driver) fn follow_use(&self, work: u64) {
+        if self.usage == usage::STAGING {
+            self.posted.store(work, Ordering::Relaxed);
+        }
+    }
+
+    pub(in crate::driver) fn last_use(&self) -> u64 {
+        self.used.load(Ordering::Relaxed)
+    }
+
     pub(in crate::driver) fn use_in(&self, submission: u64) {
-        self.used.store(submission, Ordering::Relaxed);
+        if self.used.load(Ordering::Relaxed) != submission {
+            self.used.store(submission, Ordering::Relaxed);
+        }
     }
 
     pub(in crate::driver) fn destroy(self, device: &Device) {

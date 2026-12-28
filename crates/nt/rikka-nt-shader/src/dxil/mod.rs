@@ -146,6 +146,7 @@ impl<'a> Lowering<'a> {
     }
 
     fn run(&mut self) -> Result<()> {
+        self.keep_special_numbers();
         self.survey();
         self.declare_stage()?;
         self.main()
@@ -190,6 +191,7 @@ impl<'a> Lowering<'a> {
             samplers: 0,
             resources: BTreeMap::new(),
             unordered: BTreeMap::new(),
+            changed: BTreeSet::new(),
             counters: 0,
             tessellation: self.emit.tessellation,
             shapes: BTreeMap::new(),

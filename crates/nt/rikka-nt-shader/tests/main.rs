@@ -1,4 +1,6 @@
 mod buffers;
+mod numbers;
+mod roots;
 mod views;
 
 fn instructions(spirv: &[u32]) -> Vec<(u32, &[u32])> {

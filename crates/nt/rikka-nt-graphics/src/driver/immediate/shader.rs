@@ -1,4 +1,5 @@
 use std::collections::VecDeque;
+use std::ops::Range;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
@@ -18,7 +19,7 @@ use super::program::{Made, Packed, Prepared, Turn};
 use crate::driver::dump_shader;
 use crate::driver::fields::{Address, requests};
 use crate::driver::state::TARGETS;
-use crate::gpu::{Descriptors, Device, Error};
+use crate::gpu::{Descriptors, Device, Error, lines_of};
 use crate::kmt::structures;
 
 const NOTICED_WAIT: Duration = Duration::from_millis(1);
@@ -49,6 +50,7 @@ pub(in crate::driver) struct Used {
     pub(in crate::driver) kind: vk::DescriptorType,
     pub(in crate::driver) at: usize,
     pub(in crate::driver) shape: Option<Shape>,
+    pub(in crate::driver) changes: bool,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -59,23 +61,29 @@ pub(in crate::driver) struct Uses {
     pub(in crate::driver) unordered: Vec<Used>,
     pub(in crate::driver) counters: Vec<Used>,
     pub(in crate::driver) len: usize,
+    pub(in crate::driver) lines: Vec<Range<usize>>,
 }
 
 impl Uses {
+    pub(super) fn has_changes(&self) -> bool {
+        self.unordered.iter().any(|used| used.changes)
+    }
+
     pub(super) fn new(device: &Device, compiled: &Compiled) -> Self {
         let descriptors = &device.descriptors;
         let mut uses = Self::default();
-        let mut len = 0;
+        let mut parts = Vec::new();
         let mut used = |slot: fn(u32) -> Slot, register: u32| {
             let slot = slot(register);
             let kind = Descriptors::kind_of(slot);
             let at = descriptors.offsets[slot.binding() as usize];
-            len = len.max(at + descriptors.len_of(kind));
+            parts.push(at..at + descriptors.len_of(kind));
             Used {
                 register,
                 kind,
                 at,
                 shape: compiled.shapes.get(&register).copied(),
+                changes: false,
             }
         };
         let registers = |mask: u64| (0..u64::BITS).filter(move |bit| mask & 1 << bit != 0);
@@ -103,12 +111,16 @@ impl Uses {
                 } => Slot::OpenTexels,
                 Binding::Typed { .. } => Slot::OpenTexture,
             };
-            uses.unordered.push(used(slot, *register));
+            uses.unordered.push(Used {
+                changes: compiled.changed.contains(register),
+                ..used(slot, *register)
+            });
         }
         for register in registers(compiled.counters) {
             uses.counters.push(used(Slot::Counter, register));
         }
-        uses.len = len;
+        uses.len = parts.iter().map(|part| part.end).max().unwrap_or_default();
+        uses.lines = lines_of(parts.into_iter());
         uses
     }
 }

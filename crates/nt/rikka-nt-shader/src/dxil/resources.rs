@@ -645,17 +645,7 @@ impl<'a> Lowering<'a> {
         let class = storage::UNIFORM_CONSTANT;
         let (place, register) = self.bound(handle, texture.image, class)?;
         let array = self.heap_array(texture.image, class, sets::LONG_TEXELS, Access::Changes);
-        let place = match place {
-            Place::Heap {
-                at, offset, first, ..
-            } => Place::Heap {
-                array,
-                at,
-                offset,
-                first,
-            },
-            _ => Place::Direct { array },
-        };
+        let (place, register) = self.long_texels(place, register, array)?;
         let (pointer, _) = self.descriptor(place, texture.image, class, register)?;
         Ok((pointer, texture))
     }

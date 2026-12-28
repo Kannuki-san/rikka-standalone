@@ -6,15 +6,18 @@ use gpu_allocator::MemoryLocation;
 use rikka_nt_kernel::subsystem::{User, Width};
 use rikka_nt_shader::NOTE_WORDS;
 use rikka_sync::Mutex;
+use rustc_hash::FxHashMap;
 
 use super::cores;
 use super::device::Owner;
 use super::heap::{Contained, Resource};
-use super::view::{self, Shown, TargetView};
+use super::view::{self, Long, Shown, TargetView};
 use crate::driver::result;
 use crate::driver::slot::Slot;
 use crate::driver::state::sampler_key;
-use crate::gpu::{Buffer, Descriptor, Error};
+pub(super) use crate::gpu::heaps::HEAD_LEN;
+use crate::gpu::heaps::LONG_TEXELS;
+use crate::gpu::{Buffer, Descriptor, Device, Error, HeapPlace, Heaps, SamplerKey, put_descriptor};
 use crate::kmt::structures;
 
 structures! {
@@ -34,7 +37,6 @@ structures! {
 const STEP_BITS: u32 = rikka_nt_shader::HANDLE_STEP_BITS;
 const HEAP_BITS: u32 = 40;
 const MOST_HEAPS: usize = 0x1_0000;
-pub(super) const HEAD_LEN: u64 = 256;
 const NOTE_LEN: usize = NOTE_WORDS as usize * 4;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -56,8 +58,10 @@ pub(super) struct DescriptorHeap {
     number: usize,
     kind: Kind,
     memory: Memory,
+    start: usize,
     stride: usize,
     len: usize,
+    reserve_len: u64,
     targets: Box<[Mutex<Option<TargetView>>]>,
     shown: Box<[Mutex<Option<Shown>>]>,
 }
@@ -93,21 +97,39 @@ impl Place {
     }
 
     pub(super) fn bytes(self, len: usize) -> &'static [u8] {
-        let at = self.heap.descriptors() + self.index * self.heap.stride;
-        unsafe { std::slice::from_raw_parts(at as *const u8, len.min(self.heap.stride)) }
+        unsafe { std::slice::from_raw_parts(self.at() as *const u8, len.min(self.heap.stride)) }
+    }
+
+    fn at(self) -> usize {
+        self.heap.descriptors() + self.index * self.heap.stride
     }
 
     fn write(self, descriptor: &Descriptor) {
-        let bytes = descriptor.bytes();
-        let at = self.heap.descriptors() + self.index * self.heap.stride;
-        unsafe {
-            std::ptr::copy_nonoverlapping(bytes.as_ptr(), at as *mut u8, bytes.len());
+        put(descriptor, self.at());
+    }
+
+    fn write_range(self, device: &Device, kind: vk::DescriptorType, address: u64, len: u64) {
+        if let Some(heaps) = &device.heaps
+            && address != 0
+            && len != 0
+        {
+            let room =
+                unsafe { std::slice::from_raw_parts_mut(self.at() as *mut u8, heaps.len_of(kind)) };
+            heaps.write_range(kind, address, len, room);
+        } else {
+            self.write(&buffer(device, kind, address, len, vk::Format::UNDEFINED));
         }
     }
 
     fn note(self, note: Note) {
         let at = self.heap.notes() + self.index * NOTE_LEN;
         unsafe { (at as *mut Note).write_volatile(note) };
+    }
+
+    fn leave_unread(self) {
+        if let Memory::Host(_) = self.heap.memory {
+            self.note(Note::UNREAD);
+        }
     }
 
     fn write_long(self, descriptor: &Descriptor) {
@@ -134,13 +156,168 @@ impl Place {
 
 #[derive(Clone, Copy, Debug, Default)]
 #[repr(C)]
-struct Note {
-    counter: u64,
-    start: u32,
-    len: u32,
+pub(super) struct Note {
+    pub(super) counter: u64,
+    pub(super) start: u32,
+    pub(super) len: u32,
+}
+
+impl Note {
+    const UNREAD: Self = Self {
+        counter: 0,
+        start: 0,
+        len: u32::MAX,
+    };
 }
 
 const _: () = assert!(size_of::<Note>() == NOTE_LEN);
+
+struct LongSlot {
+    descriptor: Descriptor,
+    owner_count: u32,
+}
+
+struct LongTexels {
+    slots: Vec<LongSlot>,
+    known: FxHashMap<Vec<u8>, usize>,
+    owned: FxHashMap<u32, Vec<usize>>,
+    free: Vec<usize>,
+    heaps: Vec<usize>,
+}
+
+static LONG: Mutex<Option<LongTexels>> = Mutex::new(None);
+
+fn put(descriptor: &Descriptor, at: usize) {
+    unsafe { put_descriptor(descriptor.bytes(), at as *mut u8) };
+}
+
+impl LongTexels {
+    const NOWHERE: usize = 0;
+
+    fn new(heaps: &Heaps) -> Self {
+        let nowhere = LongSlot {
+            descriptor: *heaps.nothing(vk::DescriptorType::STORAGE_IMAGE),
+            owner_count: 1,
+        };
+        Self {
+            slots: vec![nowhere],
+            known: FxHashMap::default(),
+            owned: FxHashMap::default(),
+            free: Vec::new(),
+            heaps: Vec::new(),
+        }
+    }
+
+    fn add_heap(&mut self, at: usize, step: usize) {
+        for (index, slot) in self.slots.iter().enumerate() {
+            put(&slot.descriptor, at + index * step);
+        }
+        self.heaps.push(at);
+    }
+
+    fn free_index(&mut self, descriptor: Descriptor) -> Option<usize> {
+        let slot = LongSlot {
+            descriptor,
+            owner_count: 0,
+        };
+        if let Some(index) = self.free.pop() {
+            self.slots[index] = slot;
+            return Some(index);
+        }
+        if self.slots.len() == LONG_TEXELS {
+            return None;
+        }
+        self.slots.push(slot);
+        Some(self.slots.len() - 1)
+    }
+
+    fn index(&mut self, long: &Long, step: usize) -> usize {
+        let bytes = long.descriptor.bytes();
+        let index = if let Some(known) = self.known.get(bytes) {
+            *known
+        } else {
+            let Some(index) = self.free_index(long.descriptor) else {
+                tracing::error!("too many views of texels of 64 bits");
+                return Self::NOWHERE;
+            };
+            self.known.insert(bytes.to_vec(), index);
+            for heap in &self.heaps {
+                put(&long.descriptor, heap + index * step);
+            }
+            index
+        };
+        let owned = self.owned.entry(long.owner).or_default();
+        if !owned.contains(&index) {
+            owned.push(index);
+            self.slots[index].owner_count += 1;
+        }
+        index
+    }
+
+    fn forget(&mut self, owner: u32) {
+        for index in self.owned.remove(&owner).into_iter().flatten() {
+            let slot = &mut self.slots[index];
+            slot.owner_count -= 1;
+            if slot.owner_count == 0 {
+                self.known.remove(slot.descriptor.bytes());
+                self.free.push(index);
+            }
+        }
+    }
+}
+
+pub(super) fn forget_long_texels(owner: u32) {
+    if let Some(long) = LONG.lock().as_mut() {
+        long.forget(owner);
+    }
+}
+
+pub(super) fn buffer(
+    device: &Device,
+    kind: vk::DescriptorType,
+    address: u64,
+    len: u64,
+    format: vk::Format,
+) -> Descriptor {
+    match &device.heaps {
+        Some(heaps) => heaps.buffer(kind, address, len, format),
+        None => device.descriptors.buffer(kind, address, len, format),
+    }
+}
+
+pub(super) fn nothing(device: &Device, kind: vk::DescriptorType) -> &Descriptor {
+    match &device.heaps {
+        Some(heaps) => heaps.nothing(kind),
+        None => device.descriptors.nothing(kind),
+    }
+}
+
+pub(super) fn sampler(device: &Device, key: &SamplerKey) -> Result<Descriptor, Error> {
+    match &device.heaps {
+        Some(heaps) => {
+            let descriptor = heaps.sampler(key)?;
+            if cores::remembers() {
+                cores::remember_sampler(&descriptor, device.sampler(key)?);
+            }
+            Ok(descriptor)
+        }
+        None => {
+            let sampler = device.sampler(key)?;
+            let descriptor = device.descriptors.sampler(&sampler);
+            if cores::remembers() {
+                cores::remember_sampler(&descriptor, sampler);
+            }
+            Ok(descriptor)
+        }
+    }
+}
+
+pub(super) fn len_of(device: &Device, kind: vk::DescriptorType) -> usize {
+    match &device.heaps {
+        Some(heaps) => heaps.len_of(kind),
+        None => device.descriptors.len_of(kind),
+    }
+}
 
 impl DescriptorHeap {
     fn base(&self) -> usize {
@@ -151,7 +328,7 @@ impl DescriptorHeap {
     }
 
     fn descriptors(&self) -> usize {
-        self.base() + HEAD_LEN as usize
+        self.base() + self.start
     }
 
     fn notes(&self) -> usize {
@@ -159,7 +336,22 @@ impl DescriptorHeap {
     }
 
     pub(super) fn notes_offset(&self) -> u64 {
-        HEAD_LEN + self.len as u64
+        (self.start + self.len) as u64
+    }
+
+    pub(super) fn place(&self) -> HeapPlace {
+        let end = self.notes_offset();
+        let is_for_samplers = self.kind == Kind::Samplers;
+        HeapPlace {
+            address: self.address(),
+            reserve_offset: if is_for_samplers { end } else { 0 },
+            reserve_len: self.reserve_len,
+            len: if is_for_samplers {
+                end + self.reserve_len
+            } else {
+                end
+            },
+        }
     }
 
     pub(super) fn address(&self) -> u64 {
@@ -196,10 +388,12 @@ pub(super) fn create(owner: Owner, request: User<CreateHeap>, slot: Slot<Descrip
             2 => Kind::Targets,
             _ => Kind::DepthTargets,
         };
-        let descriptors = &device.descriptors;
+        let layout = device.heaps.as_ref().map(Heaps::layout);
         let stride = match kind {
-            Kind::Resources => descriptors.resource_stride,
-            Kind::Samplers => descriptors.len_of(vk::DescriptorType::SAMPLER),
+            Kind::Resources => layout.map_or(device.descriptors.resource_stride, |layout| {
+                layout.step as usize
+            }),
+            Kind::Samplers => len_of(device, vk::DescriptorType::SAMPLER),
             Kind::Targets | Kind::DepthTargets => 0,
         };
         let count = asked.count as usize;
@@ -209,14 +403,33 @@ pub(super) fn create(owner: Owner, request: User<CreateHeap>, slot: Slot<Descrip
         } else {
             0
         };
-        let whole = HEAD_LEN as usize + len + notes_len;
-        let memory = if asked.flags & SHADER_VISIBLE != 0 {
-            let usage = vk::BufferUsageFlags::STORAGE_BUFFER
-                | if kind == Kind::Samplers {
-                    vk::BufferUsageFlags::SAMPLER_DESCRIPTOR_BUFFER_EXT
-                } else {
-                    vk::BufferUsageFlags::RESOURCE_DESCRIPTOR_BUFFER_EXT
-                };
+        let is_visible = asked.flags & SHADER_VISIBLE != 0;
+        let start = match layout.filter(|_| is_visible) {
+            Some(_) if kind == Kind::Samplers => 0,
+            Some(layout) => layout.resources as usize,
+            None => HEAD_LEN as usize,
+        };
+        let reserve_len = device.heaps.as_ref().map_or(0, |heaps| match kind {
+            Kind::Samplers => heaps.sampler_reserve_beside(count),
+            _ => heaps.resource_reserve(),
+        });
+        let behind = if kind == Kind::Samplers {
+            reserve_len as usize
+        } else {
+            notes_len
+        };
+        let whole = start + len + behind;
+        let memory = if is_visible {
+            let usage = if layout.is_some() {
+                Heaps::usage()
+            } else {
+                vk::BufferUsageFlags::STORAGE_BUFFER
+                    | if kind == Kind::Samplers {
+                        vk::BufferUsageFlags::SAMPLER_DESCRIPTOR_BUFFER_EXT
+                    } else {
+                        vk::BufferUsageFlags::RESOURCE_DESCRIPTOR_BUFFER_EXT
+                    }
+            };
             let location = MemoryLocation::CpuToGpu;
             Memory::Card(Buffer::new(device, whole as u64, usage, location)?)
         } else {
@@ -229,6 +442,8 @@ pub(super) fn create(owner: Owner, request: User<CreateHeap>, slot: Slot<Descrip
             number: free_number().ok_or(Error::NoGpu)?,
             kind,
             memory,
+            start,
+            reserve_len,
             stride,
             len,
             targets: (0..room(is_target)).map(|_| Mutex::new(None)).collect(),
@@ -238,10 +453,15 @@ pub(super) fn create(owner: Owner, request: User<CreateHeap>, slot: Slot<Descrip
             let notes = heap.address() + heap.notes_offset();
             let kind = vk::DescriptorType::STORAGE_BUFFER;
             let undefined = vk::Format::UNDEFINED;
-            let descriptor = descriptors.buffer(kind, notes, notes_len.max(4) as u64, undefined);
-            let bytes = descriptor.bytes();
-            unsafe {
-                std::ptr::copy_nonoverlapping(bytes.as_ptr(), heap.base() as *mut u8, bytes.len());
+            let descriptor = buffer(device, kind, notes, notes_len.max(4) as u64, undefined);
+            let notes_at = layout.map_or(0, |layout| layout.notes as usize);
+            put(&descriptor, heap.base() + notes_at);
+            if let Some(heaps) = &device.heaps {
+                let layout = heaps.layout();
+                let at = heap.base() + layout.long_texels as usize;
+                let mut long = LONG.lock();
+                long.get_or_insert_with(|| LongTexels::new(heaps))
+                    .add_heap(at, layout.step as usize);
             }
         }
         slot.put(Some(Box::new(heap))).map_err(Error::from)?;
@@ -258,6 +478,13 @@ pub(super) fn destroy(owner: Owner, slot: Slot<DescriptorHeap>) {
         return;
     };
     HEAPS[heap.number].store(std::ptr::null_mut(), Ordering::Release);
+    if let (Some(layout), Some(long)) = (
+        state.gpu.heaps.as_ref().map(Heaps::layout),
+        LONG.lock().as_mut(),
+    ) {
+        let at = heap.base() + layout.long_texels as usize;
+        long.heaps.retain(|known| *known != at);
+    }
     if let Memory::Card(buffer) = heap.memory {
         buffer.destroy(state.gpu);
     }
@@ -276,14 +503,9 @@ pub(super) fn create_constant_view(owner: Owner, request: User<ConstantView>, ha
     else {
         return;
     };
+    place.leave_unread();
     let kind = vk::DescriptorType::UNIFORM_BUFFER;
-    let descriptors = &state.gpu.descriptors;
-    if asked.address == 0 {
-        place.write(descriptors.nothing(kind));
-    } else {
-        let undefined = vk::Format::UNDEFINED;
-        place.write(&descriptors.buffer(kind, asked.address, asked.len.into(), undefined));
-    }
+    place.write_range(state.gpu, kind, asked.address, asked.len.into());
 }
 
 pub(super) fn create_shader_view(owner: Owner, request: User<view::ShaderRequest>, handle: u64) {
@@ -293,7 +515,7 @@ pub(super) fn create_shader_view(owner: Owner, request: User<view::ShaderRequest
     };
     let resource = resource_of(asked.resource);
     match view::reading(state.gpu, resource, &asked) {
-        Ok(made) => write_view(place, &made),
+        Ok(made) => write_view(state.gpu, place, &made),
         Err(error) => tracing::error!("failed to make view: {error}"),
     }
 }
@@ -309,27 +531,36 @@ pub(super) fn create_unordered_view(
     };
     let resource = resource_of(asked.resource);
     match view::changing(state.gpu, resource, &asked) {
-        Ok(made) => write_view(place, &made),
+        Ok(made) => write_view(state.gpu, place, &made),
         Err(error) => tracing::error!("failed to make view: {error}"),
     }
     cores::tell(resource, handle);
 }
 
-pub(super) fn write(handle: u64, made: &view::Made) {
+pub(super) fn write(device: &Device, handle: u64, made: &view::Made) {
     if let Some(place) = Place::of(handle) {
-        write_view(place, made);
+        write_view(device, place, made);
     }
 }
 
-fn write_view(place: Place, made: &view::Made) {
+fn write_view(device: &Device, place: Place, made: &view::Made) {
     place.write(&made.descriptor);
-    match &made.long {
-        Some(descriptor) => place.write_long(descriptor),
-        None => place.note(Note {
-            counter: made.counter,
-            start: made.start,
-            len: made.len,
-        }),
+    match (&made.long, &device.heaps) {
+        (Some(long), Some(heaps)) => {
+            let step = heaps.layout().step as usize;
+            let mut known = LONG.lock();
+            let known = known.get_or_insert_with(|| LongTexels::new(heaps));
+            let index = known.index(long, step);
+            place.note(Note {
+                counter: index as u64,
+                ..Note::default()
+            });
+        }
+        (Some(long), None) => place.write_long(&long.descriptor),
+        (None, _) => match made.note {
+            Some(note) => place.note(note),
+            None => place.leave_unread(),
+        },
     }
     place.show(made.shown);
 }
@@ -395,8 +626,8 @@ pub(super) fn create_sampler(owner: Owner, request: User<User<[u32; 13]>>, handl
     let Ok(words) = read else {
         return;
     };
-    match state.gpu.sampler(&sampler_key(&words)) {
-        Ok(sampler) => place.write(&state.gpu.descriptors.sampler(&sampler)),
+    match sampler(state.gpu, &sampler_key(&words)) {
+        Ok(descriptor) => place.write(&descriptor),
         Err(error) => tracing::error!("failed to make sampler: {error}"),
     }
 }
@@ -411,11 +642,7 @@ fn copy(from: Place, to: Place, count: usize) {
         }
     }
     if from.heap.kind == Kind::Resources {
-        let source = from.heap.notes() + from.index * NOTE_LEN;
-        let target = to.heap.notes() + to.index * NOTE_LEN;
-        unsafe {
-            std::ptr::copy(source as *const u8, target as *mut u8, NOTE_LEN * count);
-        }
+        copy_notes(from, to, count);
     }
     if !to.heap.shown.is_empty() {
         for index in 0..count {
@@ -459,13 +686,23 @@ extern "win64" fn copy_quickly(owner: u64, count: u32, to: u64, from: u64, kind:
         let stride = from.heap.stride;
         let descriptors = |place: Place| place.heap.descriptors() + place.index * stride;
         copy_blocks(descriptors(from), descriptors(to), stride * count);
-        let notes = |place: Place| place.heap.notes() + place.index * NOTE_LEN;
-        copy_blocks(notes(from), notes(to), NOTE_LEN * count);
+        copy_notes(from, to, count);
         return;
     }
     let usual = USUAL_COPY.load(Ordering::Acquire) as *const ();
     let usual: CopySimple = unsafe { std::mem::transmute(usual) };
     usual(owner, count, to, from, kind);
+}
+
+#[inline(always)]
+fn copy_notes(from: Place, to: Place, count: usize) {
+    for index in 0..count {
+        let source = (from.heap.notes() + (from.index + index) * NOTE_LEN) as *const Note;
+        let note = unsafe { source.read_volatile() };
+        if note.len != Note::UNREAD.len {
+            to.after(index).note(note);
+        }
+    }
 }
 
 #[inline(always)]

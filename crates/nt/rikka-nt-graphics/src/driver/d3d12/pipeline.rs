@@ -333,7 +333,7 @@ fn compute_pipeline(
     };
     let compiled = shader.translated(device, &adaptation)?;
     Ok(Pipeline {
-        raw: device.compute_pipeline(&compiled.spirv, root.layout, compiled.wave_sizes)?,
+        raw: device.compute_pipeline(&compiled.spirv, root.binding.seen(), compiled.wave_sizes)?,
         point: vk::PipelineBindPoint::COMPUTE,
         cuts_strips: false,
         has_captures: false,
@@ -619,10 +619,9 @@ fn graphics_pipeline(
         .multisample_state(&multisample)
         .depth_stencil_state(&depth)
         .color_blend_state(&color)
-        .dynamic_state(&dynamic)
-        .layout(root.layout);
+        .dynamic_state(&dynamic);
     Ok(Pipeline {
-        raw: device.pipeline_with(&modules, information, rendering)?,
+        raw: device.pipeline_with(&modules, root.binding.seen(), information, rendering)?,
         point: vk::PipelineBindPoint::GRAPHICS,
         cuts_strips: asked.strip_cut != 0,
         has_captures: capture.is_some(),

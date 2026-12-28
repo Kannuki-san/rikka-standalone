@@ -5,6 +5,7 @@ use rikka_sync::Mutex;
 
 use super::bound::Dirty;
 use super::context::{Context, Garbage};
+use super::hazards::{Phase, Use};
 use super::planes::{Parts, image_copies, linear_copies, row_copies};
 use super::resource::{Contained, Contents, Resource, Texture};
 use super::storage::{Place, Storage};
@@ -495,7 +496,10 @@ impl Context {
         let drawn = vk::ImageUsageFlags::COLOR_ATTACHMENT;
         let target_view = part(self.device, to, to_subresource, format, drawn)?;
         self.discard(Garbage::View(target_view));
-        let commands = self.transfer(&[(from, false), (to, true)])?;
+        let commands = self.use_alone(&[
+            Use::reading(from, Phase::Pixels),
+            Use::writing(to, Phase::Colors),
+        ])?;
         self.dirty = Dirty::ALL;
         self.device.resolve(
             commands,
@@ -600,7 +604,7 @@ impl Context {
         counter: &'static Buffer,
     ) -> Result<(), Error> {
         self.plain_commands()?;
-        self.barrier()?;
+        self.show_everything()?;
         let commands = self.transfer(&[(to, true)])?;
         if let Some(place) = to.buffer() {
             let copies = [vk::BufferCopy {

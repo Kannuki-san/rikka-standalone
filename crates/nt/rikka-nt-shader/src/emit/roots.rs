@@ -23,6 +23,11 @@ pub mod sets {
     ///
     /// [`Note`]: super::NOTE_WORDS
     pub const NOTES: u32 = 2;
+    /// The constants whose address is part of the root arguments, by the word it
+    /// starts at, where [`Processor`] says that they are bound.
+    ///
+    /// [`Processor`]: crate::Processor
+    pub const ROOT_CONSTANTS: u32 = 5;
 }
 
 /// The bits below the index in the handle of a descriptor.
@@ -215,6 +220,15 @@ impl Emitter<'_> {
                 at: word(at),
                 count,
             },
+            Found::Address { at }
+                if kind == RangeKind::Constants
+                    && home == Home::Root
+                    && self.processor.binds_root_constants =>
+            {
+                let variable = self.build.global(block, class);
+                self.decorate_binding(variable, sets::ROOT_CONSTANTS, at);
+                Place::Variable(variable)
+            }
             Found::Address { at } => Place::Address { at: word(at) },
             Found::Fixed(binding) => {
                 let variable = self.build.global(block, class);
@@ -420,6 +434,36 @@ impl Emitter<'_> {
         self.build.value(op::BITCAST, kind, &[both])
     }
 
+    pub(crate) fn long_texels(
+        &mut self,
+        place: Place,
+        register: Option<RegisterIndex>,
+        array: Id,
+    ) -> Result<(Place, Option<RegisterIndex>)> {
+        if self.processor.notes_long_texels {
+            let index = self.place_in_heap(place, register)?;
+            let noted = RegisterIndex {
+                id: self.note(index, 0),
+                varies: register.is_some_and(|register| register.varies),
+            };
+            return Ok((Place::Direct { array }, Some(noted)));
+        }
+        Ok(match place {
+            Place::Heap {
+                at, offset, first, ..
+            } => {
+                let place = Place::Heap {
+                    array,
+                    at,
+                    offset,
+                    first,
+                };
+                (place, register)
+            }
+            _ => (Place::Direct { array }, register),
+        })
+    }
+
     pub(super) fn note(&mut self, index: Id, word: u32) -> Id {
         let notes = if let Some(notes) = self.notes {
             notes
@@ -458,7 +502,12 @@ impl Emitter<'_> {
     }
 
     fn noted_address(&mut self, place: Place, register: Option<RegisterIndex>) -> Result<[Id; 2]> {
-        let index = match (place, register) {
+        let index = self.place_in_heap(place, register)?;
+        Ok([self.note(index, 0), self.note(index, 1)])
+    }
+
+    fn place_in_heap(&mut self, place: Place, register: Option<RegisterIndex>) -> Result<Id> {
+        Ok(match (place, register) {
             (
                 Place::Heap {
                     at, offset, first, ..
@@ -467,8 +516,7 @@ impl Emitter<'_> {
             ) => self.descriptor_index((at, offset, first), register),
             (Place::Direct { .. }, Some(register)) => register.id,
             _ => return Err(Error::UnsupportedOperand("resource without heap".into())),
-        };
-        Ok([self.note(index, 0), self.note(index, 1)])
+        })
     }
 
     pub(crate) fn scene(&mut self, place: Place, register: Option<RegisterIndex>) -> Result<Id> {

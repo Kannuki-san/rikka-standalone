@@ -400,8 +400,10 @@ rikka-notify = { path = "crates/desktop/rikka-notify" }
 rikka-nt-abi = { path = "crates/nt/rikka-nt-abi" }
 rikka-nt-assembly = { path = "crates/nt/rikka-nt-assembly" }
 rikka-nt-audio = { path = "crates/nt/rikka-nt-audio" }
+rikka-nt-bias = { path = "crates/nt/rikka-nt-bias" }
 rikka-nt-com = { path = "crates/nt/rikka-nt-com" }
 rikka-nt-files = { path = "crates/nt/rikka-nt-files" }
+rikka-nt-hazards = { path = "crates/nt/rikka-nt-hazards" }
 rikka-nt-hid = { path = "crates/nt/rikka-nt-hid" }
 rikka-nt-drag = { path = "crates/nt/rikka-nt-drag" }
 rikka-nt-journal = { path = "crates/nt/rikka-nt-journal" }

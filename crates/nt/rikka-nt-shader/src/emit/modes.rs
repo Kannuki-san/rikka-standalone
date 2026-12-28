@@ -28,6 +28,14 @@ const DERIVATIVES_IN_QUADS: u32 = 5289;
 const DERIVATIVES_IN_LINES: u32 = 5290;
 
 impl Emitter<'_> {
+    pub(crate) fn keep_special_numbers(&mut self) {
+        const KEEPS_SPECIAL_NUMBERS: u32 = 4461;
+        if self.processor.keeps_special_numbers {
+            self.build.capability(capability::SPECIAL_NUMBERS);
+            self.build.mode(&[KEEPS_SPECIAL_NUMBERS, u32::BITS]);
+        }
+    }
+
     pub(crate) fn keep_order(&mut self) {
         self.build.capability(capability::PIXEL_INTERLOCK);
         self.build.mode(&[PIXEL_INTERLOCK_ORDERED]);

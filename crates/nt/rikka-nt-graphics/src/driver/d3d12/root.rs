@@ -10,7 +10,7 @@ use rikka_nt_shader::{
 use super::device::Owner;
 use crate::driver::result;
 use crate::driver::slot::Slot;
-use crate::gpu::{Device, Error, HEAP_SETS, SamplerKey};
+use crate::gpu::{Binding, Device, Error, HEAP_SETS, Mappings, SamplerKey};
 use crate::kmt::structures;
 
 structures! {
@@ -69,14 +69,55 @@ pub(super) struct Argument {
 }
 
 #[derive(Debug)]
+pub(super) enum RootBinding {
+    Sets {
+        layout: vk::PipelineLayout,
+        fixed: vk::DescriptorSetLayout,
+    },
+    Heaps(Mappings),
+}
+
+impl RootBinding {
+    pub(super) fn new<'r>(
+        device: &Device,
+        samplers: &[SamplerKey],
+        roots: impl IntoIterator<Item = &'r Roots>,
+    ) -> Result<Self, Error> {
+        if let Some(heaps) = &device.heaps {
+            return Ok(Self::Heaps(heaps.mappings(samplers, roots)?));
+        }
+        let samplers = { samplers.iter() }
+            .map(|sampler| device.sampler(sampler))
+            .collect::<Result<Vec<_>, _>>()?;
+        let (layout, fixed) = layout_with(device, &samplers)?;
+        Ok(Self::Sets { layout, fixed })
+    }
+
+    pub(super) fn seen(&self) -> Binding<'_> {
+        match self {
+            Self::Sets { layout, .. } => Binding::Sets(*layout),
+            Self::Heaps(mappings) => Binding::Heaps(mappings),
+        }
+    }
+
+    pub(super) fn destroy(&self, device: &Device) {
+        if let Self::Sets { layout, fixed } = self {
+            unsafe {
+                device.raw.destroy_pipeline_layout(*layout, None);
+                device.raw.destroy_descriptor_set_layout(*fixed, None);
+            }
+        }
+    }
+}
+
+#[derive(Debug)]
 pub(super) struct RootSignature {
-    pub(super) layout: vk::PipelineLayout,
-    fixed: vk::DescriptorSetLayout,
+    pub(super) binding: RootBinding,
     pub(super) has_fixed_samplers: bool,
     pub(super) arguments: Vec<Argument>,
     pub(super) len: u32,
     stages: [Arc<Roots>; VISIBILITIES],
-    pub(super) samplers: Vec<vk::Sampler>,
+    pub(super) samplers: Vec<SamplerKey>,
 }
 
 fn visibility_of(stage: Stage) -> usize {
@@ -235,7 +276,7 @@ impl RootSignature {
         for index in 0..signature.sampler_count {
             let at = signature.samplers + (index as usize * step) as u64;
             let sampler = User::<FixedSampler>::new(at).read()?;
-            samplers.push(device.sampler(&sampler_key(&sampler))?);
+            samplers.push(sampler_key(&sampler));
             let root = RootSampler {
                 space: sampler.space,
                 register: sampler.register,
@@ -243,10 +284,8 @@ impl RootSignature {
             };
             reader.for_seeing(sampler.visibility, |roots| roots.samplers.push(root));
         }
-        let (layout, fixed) = layout_with(device, &samplers)?;
         Ok(Self {
-            layout,
-            fixed,
+            binding: RootBinding::new(device, &samplers, &reader.stages)?,
             has_fixed_samplers: !samplers.is_empty(),
             arguments: reader.arguments,
             len: reader.len,
@@ -266,7 +305,7 @@ pub(super) fn push_range() -> vk::PushConstantRange {
         .size(rikka_nt_shader::ROOT_WORDS * 4)
 }
 
-pub(super) fn layout_with(
+fn layout_with(
     device: &Device,
     samplers: &[vk::Sampler],
 ) -> Result<(vk::PipelineLayout, vk::DescriptorSetLayout), Error> {
@@ -328,11 +367,7 @@ pub(super) fn create(
 
 pub(super) fn destroy(owner: Owner, slot: Slot<RootSignature>) {
     if let (Some(state), Some(signature)) = (owner.get(), slot.take()) {
-        let raw = &state.gpu.raw;
-        unsafe {
-            raw.destroy_pipeline_layout(signature.layout, None);
-            raw.destroy_descriptor_set_layout(signature.fixed, None);
-        }
+        signature.binding.destroy(state.gpu);
     }
 }
 

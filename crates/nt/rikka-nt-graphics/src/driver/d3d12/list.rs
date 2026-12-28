@@ -1,4 +1,3 @@
-use std::ops::Range;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
@@ -19,7 +18,7 @@ use super::parts::{CommandBuffers, Indices, Parts, Positions, Told};
 use super::pipeline::Pipeline;
 use super::query::QueryHeap;
 use super::rays::Measures;
-use super::root::RootSignature;
+use super::root::{RootBinding, RootSignature};
 use super::tiles::{Copies, Corner, RegionSize};
 use super::view::{Shown, TargetView};
 use super::{addresses, states};
@@ -30,7 +29,9 @@ use crate::driver::slot::Slot;
 use crate::driver::solo::Solo;
 use crate::driver::state::TARGETS;
 use crate::gpu::generated::{Run, Sequence, Stored};
-use crate::gpu::{Buffer, ClearValue, Device, Error, Format, Layout, RayCommands, Slice};
+use crate::gpu::{
+    self, Buffer, ClearValue, Device, Error, Format, Heaps, Layout, RayCommands, Slice,
+};
 use crate::kmt::structures;
 
 pub(super) const VERTEX_BUFFERS: usize = 32;
@@ -38,6 +39,7 @@ const VIEWPORTS: usize = 16;
 const SAMPLE_STEPS: i8 = 16;
 const STREAMS: usize = 4;
 const ROOT_WORDS: usize = rikka_nt_shader::ROOT_WORDS as usize;
+const _: () = assert!(ROOT_WORDS == u64::BITS as usize);
 const POINTS: usize = 3;
 
 fn place_of(point: vk::PipelineBindPoint) -> usize {
@@ -251,7 +253,7 @@ type Step = Box<dyn Fn(&mut Recording) -> Result<(), Error> + Send + Sync>;
 #[derive(Debug)]
 struct Arguments {
     words: [u32; ROOT_WORDS],
-    changed: Range<usize>,
+    changed: u64,
     root: Option<&'static RootSignature>,
 }
 
@@ -259,7 +261,7 @@ impl Default for Arguments {
     fn default() -> Self {
         Self {
             words: [0; ROOT_WORDS],
-            changed: 0..0,
+            changed: 0,
             root: None,
         }
     }
@@ -267,7 +269,7 @@ impl Default for Arguments {
 
 impl Arguments {
     fn forget(&mut self) {
-        self.changed = 0..ROOT_WORDS;
+        self.changed = u64::MAX;
     }
 
     fn change(&mut self, at: usize, words: &[u32]) {
@@ -275,12 +277,15 @@ impl Arguments {
         let Some(to) = self.words.get_mut(at..end) else {
             return;
         };
-        to.copy_from_slice(words);
-        self.changed = if self.changed.is_empty() {
-            at..end
-        } else {
-            self.changed.start.min(at)..self.changed.end.max(end)
-        };
+        if *to != *words {
+            to.copy_from_slice(words);
+            self.changed |= u64::MAX >> (ROOT_WORDS - words.len()) << at;
+        }
+    }
+
+    fn take_changed(&mut self, len: u32) -> u64 {
+        let used = u64::MAX.checked_shr(u64::BITS - len).unwrap_or_default();
+        std::mem::take(&mut self.changed) & used
     }
 }
 
@@ -329,12 +334,14 @@ pub(super) struct Recording {
     has_heaps: [bool; POINTS],
     has_samplers: [bool; POINTS],
     is_heap_dirty: bool,
+    words_of_compute: Option<bool>,
     targets: [Option<TargetView>; TARGETS],
     target_count: usize,
     depth: Option<TargetView>,
     is_drawing: bool,
     is_capturing: bool,
     clears: Vec<Clear>,
+    ordered: Option<vk::MemoryBarrier2<'static>>,
     streams: [Stream; STREAMS],
     stream_count: usize,
     topology: vk::PrimitiveTopology,
@@ -376,6 +383,7 @@ impl List {
     }
 }
 
+#[inline(always)]
 pub(super) fn record<W>(list: ListSlot, work: W)
 where
     W: Fn(&mut Recording) -> Result<(), Error> + Send + Sync + 'static,
@@ -426,13 +434,15 @@ impl Recording {
             samplers: None,
             has_heaps: [false; POINTS],
             has_samplers: [false; POINTS],
-            is_heap_dirty: false,
+            is_heap_dirty: device.heaps.is_some(),
+            words_of_compute: None,
             targets: [None; TARGETS],
             target_count: 0,
             depth: None,
             is_drawing: false,
             is_capturing: false,
             clears: Vec::new(),
+            ordered: None,
             streams: [Stream::default(); STREAMS],
             stream_count: 0,
             topology: vk::PrimitiveTopology::TRIANGLE_LIST,
@@ -468,7 +478,14 @@ impl Recording {
     }
 
     fn order(&mut self, barrier: vk::MemoryBarrier2<'static>) {
-        self.barrier(barrier);
+        if self.is_drawing || !self.clears.is_empty() {
+            self.stop_drawing();
+        }
+        let ordered = self.ordered.get_or_insert_default();
+        ordered.src_stage_mask |= barrier.src_stage_mask;
+        ordered.src_access_mask |= barrier.src_access_mask;
+        ordered.dst_stage_mask |= barrier.dst_stage_mask;
+        ordered.dst_access_mask |= barrier.dst_access_mask;
         if states::shows_arguments(&barrier) {
             self.note_new_arguments();
         }
@@ -476,6 +493,16 @@ impl Recording {
 
     pub(super) fn barrier(&mut self, barrier: vk::MemoryBarrier2<'static>) {
         self.stop_drawing();
+        self.record_barrier(barrier);
+    }
+
+    fn settle_order(&mut self) {
+        if let Some(ordered) = self.ordered.take() {
+            self.record_barrier(ordered);
+        }
+    }
+
+    fn record_barrier(&self, barrier: vk::MemoryBarrier2<'static>) {
         let barriers = [barrier];
         let dependency = vk::DependencyInfo::default().memory_barriers(&barriers);
         unsafe {
@@ -487,6 +514,7 @@ impl Recording {
 
     pub(super) fn stop_drawing(&mut self) {
         self.end_drawing();
+        self.settle_order();
         for clear in std::mem::take(&mut self.clears) {
             self.clear_alone(&clear, None);
         }
@@ -592,6 +620,7 @@ impl Recording {
     }
 
     fn begin_drawing(&mut self) {
+        self.settle_order();
         let attached: SmallVec<[TargetView; TARGETS + 1]> = self.targets[..self.target_count]
             .iter()
             .flatten()
@@ -672,7 +701,6 @@ impl Recording {
 
     fn settle(&mut self, point: vk::PipelineBindPoint) -> bool {
         let is_compute = point != vk::PipelineBindPoint::GRAPHICS;
-        let place = place_of(point);
         let raw = &self.device.raw;
         let Some(pipeline) = self
             .pipeline
@@ -700,53 +728,95 @@ impl Recording {
             }
         }
         if std::mem::take(&mut self.is_heap_dirty) {
-            self.bind_heaps();
+            match &self.device.heaps {
+                Some(heaps) => self.use_heaps(heaps),
+                None => self.bind_heaps(),
+            }
         }
-        let has_heaps = self.has_heaps[place];
-        let (has_resources, has_samplers) = (self.resources.is_some(), self.samplers.is_some());
-        let arguments = if is_compute {
-            &mut self.compute
-        } else {
-            &mut self.graphics
-        };
-        let Some(root) = arguments.root else {
+        if self.words_of_compute.replace(is_compute) == Some(!is_compute) {
+            self.arguments(is_compute).forget();
+        }
+        let Some(root) = self.arguments(is_compute).root else {
             return true;
         };
-        let layout = pipeline.layout.unwrap_or(root.layout);
-        let has_fixed_samplers = root.has_fixed_samplers || pipeline.layout.is_some();
+        if let RootBinding::Sets { layout, .. } = root.binding {
+            self.bind_sets(point, pipeline, root, layout);
+        }
+        self.push_words(is_compute, pipeline, root);
+        true
+    }
+
+    fn use_heaps(&self, heaps: &Heaps) {
+        for (kind, heap) in [
+            (gpu::Heap::Resources, self.resources),
+            (gpu::Heap::Samplers, self.samplers),
+        ] {
+            let place = heap.map(DescriptorHeap::place);
+            heaps.bind(self.device, self.commands, kind, place);
+        }
+    }
+
+    fn push_words(&mut self, is_compute: bool, pipeline: &Pipeline, root: &RootSignature) {
+        let (device, commands) = (self.device, self.commands);
+        let arguments = self.arguments(is_compute);
+        let changed = arguments.take_changed(root.len);
+        if changed == 0 {
+            return;
+        }
+        let first = changed.trailing_zeros() as usize;
+        let end = (u64::BITS - changed.leading_zeros()) as usize;
+        let words = &arguments.words[first..end];
+        let layout = match (&device.heaps, &root.binding) {
+            (Some(heaps), _) => return heaps.push(commands, first, words),
+            (None, RootBinding::Sets { layout, .. }) => pipeline.layout.unwrap_or(*layout),
+            (None, RootBinding::Heaps(_)) => return,
+        };
+        let at = size_of_val(&arguments.words[..first]) as u32;
+        let bytes =
+            unsafe { std::slice::from_raw_parts(words.as_ptr().cast::<u8>(), size_of_val(words)) };
+        let stages = vk::ShaderStageFlags::ALL;
+        unsafe {
+            device
+                .raw
+                .cmd_push_constants(commands, layout, stages, at, bytes);
+        }
+    }
+
+    fn bind_sets(
+        &mut self,
+        point: vk::PipelineBindPoint,
+        pipeline: &Pipeline,
+        root: &RootSignature,
+        layout: vk::PipelineLayout,
+    ) {
+        let (commands, place) = (self.commands, place_of(point));
+        let layout = pipeline.layout.unwrap_or(layout);
         let loader = &self.device.descriptor_buffers;
-        if !has_heaps {
+        if !std::mem::replace(&mut self.has_heaps[place], true) {
             if let Some(resources) = self.resources {
-                let sets = &[(sets::RESOURCES, HEAD_LEN), (sets::NOTES, 0)];
-                for (set, offset) in sets {
-                    set_heap(self.device, commands, point, layout, *set, *offset);
+                for (set, offset) in [
+                    (sets::RESOURCES, HEAD_LEN),
+                    (sets::NOTES, 0),
+                    (sets::LONG_TEXELS, resources.notes_offset()),
+                ] {
+                    set_heap(self.device, commands, point, layout, set, offset);
                 }
-                let notes = resources.notes_offset();
-                set_heap(
-                    self.device,
-                    commands,
-                    point,
-                    layout,
-                    sets::LONG_TEXELS,
-                    notes,
-                );
             }
-            if has_samplers {
-                let set = 1;
-                let buffer = u32::from(has_resources);
+            if self.samplers.is_some() {
+                let buffer = u32::from(self.resources.is_some());
                 unsafe {
                     loader.cmd_set_descriptor_buffer_offsets(
                         commands,
                         point,
                         layout,
-                        set,
+                        sets::SAMPLERS,
                         &[buffer],
                         &[HEAD_LEN],
                     );
                 }
             }
-            self.has_heaps[place] = true;
         }
+        let has_fixed_samplers = root.has_fixed_samplers || pipeline.layout.is_some();
         if has_fixed_samplers && !std::mem::replace(&mut self.has_samplers[place], true) {
             unsafe {
                 (loader.fp().cmd_bind_descriptor_buffer_embedded_samplers_ext)(
@@ -757,18 +827,6 @@ impl Recording {
                 );
             }
         }
-        let changed = std::mem::take(&mut arguments.changed);
-        let end = changed.end.min(root.len as usize);
-        if changed.start < end {
-            let words = &arguments.words[changed.start..end];
-            let at = size_of_val(&arguments.words[..changed.start]) as u32;
-            let bytes = unsafe {
-                std::slice::from_raw_parts(words.as_ptr().cast::<u8>(), size_of_val(words))
-            };
-            let stages = vk::ShaderStageFlags::ALL;
-            unsafe { raw.cmd_push_constants(commands, layout, stages, at, bytes) };
-        }
-        true
     }
 
     fn bind_heaps(&mut self) {
@@ -950,6 +1008,8 @@ impl Recording {
 
     pub(super) fn restore_compute(&mut self) {
         self.compute.forget();
+        self.graphics.forget();
+        self.is_heap_dirty |= self.device.heaps.is_some();
         if !self.is_graphics() {
             self.pipeline.is_dirty = true;
         }
@@ -1514,7 +1574,7 @@ pub(super) fn set_heaps(slot: ListSlot, count: u32, heaps: Handles) {
     if keeps_heaps {
         return;
     }
-    let heaps: Vec<_> = Slot::<DescriptorHeap>::read_all(heaps, count)
+    let heaps: Vec<_> = Slot::<DescriptorHeap>::read_all(heaps, count as usize)
         .flatten()
         .collect();
     record(slot, move |recording| {
@@ -1718,6 +1778,7 @@ pub(super) fn order(slot: ListSlot, count: u32, barriers: User<states::Barrier>)
     if merged.src_stage_mask.is_empty() && merged.dst_stage_mask.is_empty() {
         return;
     }
+    tracing::trace!(?merged, "barrier");
     record(slot, move |recording| {
         recording.order(merged);
         Ok(())

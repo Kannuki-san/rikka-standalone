@@ -119,7 +119,7 @@ const END_INTERLOCK: u32 = 5365;
 
 fn translate(code: &[u32]) -> Vec<u32> {
     let processor = Processor {
-        has_byte_pointers: false,
+        ..Processor::default()
     };
     let compiled = compile(
         code,

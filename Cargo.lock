@@ -11333,6 +11333,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "rikka-nt-bias"
+version = "0.1.0"
+dependencies = [
+ "rustix 1.1.6",
+]
+
+[[package]]
 name = "rikka-nt-com"
 version = "0.1.0"
 dependencies = [
@@ -11381,7 +11388,9 @@ dependencies = [
  "nt_kernels",
  "rikka-file-format",
  "rikka-nt-abi",
+ "rikka-nt-bias",
  "rikka-nt-com",
+ "rikka-nt-hazards",
  "rikka-nt-kernel",
  "rikka-nt-motion",
  "rikka-nt-shader",
@@ -11398,6 +11407,13 @@ dependencies = [
  "smallvec",
  "thiserror 2.0.21",
  "tracing",
+]
+
+[[package]]
+name = "rikka-nt-hazards"
+version = "0.1.0"
+dependencies = [
+ "ash",
 ]
 
 [[package]]

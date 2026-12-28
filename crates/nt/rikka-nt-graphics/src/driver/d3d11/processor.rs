@@ -10,6 +10,7 @@ use crate::driver::area_of;
 use crate::driver::fields::{Address, Request, requests};
 use crate::driver::immediate::bound::Dirty;
 use crate::driver::immediate::context::Garbage;
+use crate::driver::immediate::hazards::{Phase, Use};
 use crate::driver::immediate::resource::Resource;
 use crate::driver::slot::Slot;
 use crate::gpu::{Device, Error};
@@ -633,9 +634,10 @@ pub(super) fn blit(
             .iter()
             .map(|shown| shown.layer(&state, space, side, target))
             .collect();
-        let mut uses: Vec<_> = shown.iter().map(|one| (one.view.resource, false)).collect();
-        uses.push((to.resource, true));
-        let commands = context.transfer(&uses)?;
+        let read = { shown.iter() }.map(|one| Use::reading(one.view.resource, Phase::Pixels));
+        let written = Use::writing(to.resource, Phase::Colors);
+        let uses: Vec<_> = read.chain([written]).collect();
+        let commands = context.use_alone(&uses)?;
         let mut color = background(&state, space, side.format);
         if state.alpha_mode != FROM_BACKGROUND && state.alpha_mode != KEEPS {
             color[3] = 1.0;

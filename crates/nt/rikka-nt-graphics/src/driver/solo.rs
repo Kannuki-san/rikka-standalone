@@ -6,6 +6,7 @@ pub(in crate::driver) struct Solo<T>(UnsafeCell<T>);
 unsafe impl<T: Send> Sync for Solo<T> {}
 
 impl<T> Solo<T> {
+    #[inline(always)]
     pub(in crate::driver) fn with<R>(&self, serve: impl FnOnce(&mut T) -> R) -> R {
         serve(unsafe { &mut *self.0.get() })
     }

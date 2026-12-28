@@ -200,15 +200,6 @@ impl Cuda {
         Ok((place.device_address, place.size))
     }
 
-    pub(crate) fn sampler_behind(&self, descriptor: &[u8]) -> Option<vk::Sampler> {
-        let samplers = self.device.samplers.lock();
-        let is_it = |sampler: &&vk::Sampler| {
-            let known = self.device.descriptors.sampler(sampler);
-            known.bytes() == descriptor
-        };
-        samplers.values().find(is_it).copied()
-    }
-
     pub(crate) fn version(&self) -> [u32; 2] {
         let gpu = self.device.gpu;
         let mut version = vk::PhysicalDeviceCudaKernelLaunchPropertiesNV::default();
