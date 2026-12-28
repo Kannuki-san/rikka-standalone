@@ -10,7 +10,7 @@ use rikka_input::DeviceEvent;
 use rikka_seat::{SeatEvent, SeatHost, Seats};
 use rikka_sync::{Condvar, Mutex};
 use rikka_syncobj::RenderNode;
-use rikka_types::{CursorShape, Point, Rect, Size, TextTarget};
+use rikka_types::{CursorShape, TextTarget};
 use rikka_wayland::{Display, EventLoop, FractionalScaleManager, output_scale};
 use rikka_wayland_client::wl_callback::{self, WlCallback};
 use rikka_wayland_client::wl_compositor::WlCompositor;
@@ -41,6 +41,7 @@ use rikka_wayland_client::{Proxy as _, Route};
 use rikka_worker::{EventFd, EventNotifier, event_fd};
 
 use crate::feedback::{Formats, Gathering};
+use crate::fit::Fit;
 use crate::seat::Seat;
 use crate::window::Window;
 use crate::{Allocator, Error, Event, Piece, Result};
@@ -88,6 +89,7 @@ enum Command {
         title: String,
         app: String,
         size: (i32, i32),
+        kept: Option<(i32, i32)>,
     },
     Resize {
         window: i32,
@@ -199,17 +201,27 @@ impl Desktop {
         }
     }
 
-    /// Opens a window of a wished size in pixels.
-    pub fn open(&self, window: i32, title: &str, app: &str, size: (i32, i32)) {
+    /// Opens a window of a wished size in pixels. With `kept` its app always
+    /// draws that many, which are shown as large as the window allows.
+    pub fn open(
+        &self,
+        window: i32,
+        title: &str,
+        app: &str,
+        size: (i32, i32),
+        kept: Option<(i32, i32)>,
+    ) {
         self.command(Command::Open {
             window,
             title: title.to_owned(),
             app: app.to_owned(),
             size,
+            kept,
         });
     }
 
     /// Gives a window another size in pixels, unless the compositor decides it.
+    /// For one whose app keeps a size it is that which changes.
     pub fn resize(&self, window: i32, size: (i32, i32)) {
         self.command(Command::Resize { window, size });
     }
@@ -378,7 +390,8 @@ fn listen_to_devices(events: &mut EventLoop<State>) {
     });
     events.on::<WlPointer>(|state, pointer, event| {
         if let Some(seat) = pointer.key().and_then(|name| state.devices.get_mut(&name)) {
-            seat.hear_pointer(event, state.screen.scale, &state.events);
+            let fit = fits(&state.windows, state.screen.scale);
+            seat.hear_pointer(event, fit, &state.events);
         }
     });
     events.on::<WlKeyboard>(|state, keyboard, event| {
@@ -388,9 +401,17 @@ fn listen_to_devices(events: &mut EventLoop<State>) {
     });
     events.on::<WlTouch>(|state, touch, event| {
         if let Some(seat) = touch.key().and_then(|name| state.devices.get_mut(&name)) {
-            seat.hear_touch(event, state.screen.scale, &state.events);
+            let fit = fits(&state.windows, state.screen.scale);
+            seat.hear_touch(event, fit, &state.events);
         }
     });
+}
+
+fn fits(windows: &HashMap<i32, Window>, scale: f64) -> impl Fn(Option<i32>) -> Fit {
+    move |window| {
+        let window = window.and_then(|window| windows.get(&window));
+        window.map_or(Fit::whole(scale), Window::fit)
+    }
 }
 
 fn listen_to_windows(events: &mut EventLoop<State>) {
@@ -439,7 +460,7 @@ fn listen_to_windows(events: &mut EventLoop<State>) {
         let size = size.unwrap_or_else(|| within(before));
         window.configure(globals, serial, size);
         if is_first || size != before {
-            let (width, height) = scaled(size, window.scale);
+            let (width, height) = window.pixels();
             state.tell(Event::Resized {
                 window: number,
                 width,
@@ -492,23 +513,6 @@ fn is_fixed(states: &[u8]) -> bool {
     states.any(|state| !matches!(state, State::Resizing | State::Activated | State::Suspended))
 }
 
-fn unscaled_target(target: TextTarget, scale: f64) -> TextTarget {
-    let len = |pixels: f32| pixels / scale as f32;
-    let Rect { origin, size } = target.caret;
-    TextTarget {
-        caret: Rect {
-            origin: Point::new(len(origin.x), len(origin.y)),
-            size: Size::new(len(size.width), len(size.height)),
-        },
-        ..target
-    }
-}
-
-fn scaled((width, height): (i32, i32), scale: f64) -> (i32, i32) {
-    let pixels = |len: i32| (f64::from(len) * scale).round() as i32;
-    (pixels(width), pixels(height))
-}
-
 fn unscaled((width, height): (i32, i32), scale: f64) -> (i32, i32) {
     let len = |pixels: i32| (f64::from(pixels) / scale).round().max(1.0) as i32;
     (len(width), len(height))
@@ -527,7 +531,7 @@ impl State {
         self.tell(Event::Scaled(scale));
         for (number, window) in &mut self.windows {
             window.scale = scale;
-            let (width, height) = scaled(window.size, scale);
+            let (width, height) = window.pixels();
             let _ = self.events.send(Event::Resized {
                 window: *number,
                 width,
@@ -555,10 +559,11 @@ impl State {
                 title,
                 app,
                 size,
+                kept,
             } => {
                 let scale = self.screen.scale;
                 let size = unscaled(size, scale);
-                let opened = Window::new(globals, window, &title, &app, size, scale);
+                let opened = Window::new(globals, window, &title, &app, size, kept, scale);
                 self.windows.insert(window, opened);
             }
             Command::Resize {
@@ -566,13 +571,16 @@ impl State {
                 size,
             } => {
                 if let Some(window) = self.windows.get_mut(&number) {
-                    let size = unscaled(size, window.scale);
+                    let size = match window.keeps() {
+                        true => window.keep(size),
+                        false => unscaled(size, window.scale),
+                    };
                     let size = match self.bounds.get(&number) {
                         Some(bounds) => (size.0.min(bounds.0), size.1.min(bounds.1)),
                         None => size,
                     };
                     if window.resize(globals, size) {
-                        let (width, height) = scaled(size, window.scale);
+                        let (width, height) = window.pixels();
                         self.tell(Event::Resized {
                             window: number,
                             width,
@@ -603,7 +611,8 @@ impl State {
             }
             Command::Write { window, target } => {
                 if let Some(window) = self.windows.get_mut(&window) {
-                    window.text = target.map(|target| unscaled_target(target, window.scale));
+                    let fit = window.fit();
+                    window.text = target.map(|target| fit.place_text(target));
                 }
             }
             Command::Close { window } => {

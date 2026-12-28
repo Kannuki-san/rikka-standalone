@@ -7,6 +7,7 @@ mod buffer;
 mod desktop;
 mod error;
 mod feedback;
+mod fit;
 mod input;
 mod plain;
 mod scene;

@@ -56,6 +56,7 @@ mod service_manager;
 mod settings;
 mod shared_files;
 mod shared_memory;
+mod sizes;
 mod small_services;
 mod storage;
 mod surfaces;

@@ -58,6 +58,7 @@ pub(crate) struct Task {
     pub(crate) affinity: Option<String>,
     pub(crate) width: i32,
     pub(crate) height: i32,
+    pub(crate) keeps_size: bool,
     pub(crate) activities: Vec<Activity>,
 }
 

@@ -389,9 +389,9 @@ impl System {
             .tasks
             .tasks
             .iter()
-            .map(|task| (task.number, (task.width, task.height)))
+            .map(|task| (task.number, (task.width, task.height), task.keeps_size))
             .collect();
-        for (task, size) in tasks {
+        for (task, size, keeps_size) in tasks {
             let pieces = state.surfaces.pieces(task, size);
             tracing::trace!(task, ?pieces, "shows layers");
             if !state.opened.contains(&task) {
@@ -399,7 +399,9 @@ impl System {
                     continue;
                 }
                 let (title, app) = self.names_of(state, task);
-                self.desktop.open(task, &title, &app, size);
+                let kept = keeps_size.then_some(size);
+                let size = kept.map_or(size, |kept| self.device.lock().first_size_of(kept));
+                self.desktop.open(task, &title, &app, size, kept);
                 state.opened.insert(task);
             }
             self.desktop.show(task, pieces);

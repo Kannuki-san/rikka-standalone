@@ -7,6 +7,7 @@ use rikka_wayland_client::wl_pointer::{self, WlPointer};
 use rikka_wayland_client::wl_seat::{Capability, WlSeat};
 use rikka_wayland_client::wl_touch::{self, WlTouch};
 
+use crate::fit::Fit;
 use crate::{Event, Input, Scroll};
 
 const MODIFIER_KEYS: [u32; 11] = [29, 42, 54, 56, 58, 69, 70, 97, 100, 125, 126];
@@ -110,7 +111,7 @@ impl Seat {
     pub(crate) fn hear_pointer(
         &mut self,
         event: wl_pointer::Event,
-        scale: f64,
+        fit: impl Fn(Option<i32>) -> Fit,
         events: &Sender<Event>,
     ) {
         match event {
@@ -121,7 +122,7 @@ impl Seat {
                 ..
             } => {
                 self.pointed = surface.key::<u32>().map(|key| key as i32);
-                let (x, y) = (surface_x * scale, surface_y * scale);
+                let (x, y) = fit(self.pointed).to_pixels(surface_x, surface_y);
                 give(events, self.pointed, Input::PointerMoved { time: 0, x, y });
             }
             wl_pointer::Event::Leave { .. } => {
@@ -133,7 +134,7 @@ impl Seat {
                 surface_x,
                 surface_y,
             } => {
-                let (x, y) = (surface_x * scale, surface_y * scale);
+                let (x, y) = fit(self.pointed).to_pixels(surface_x, surface_y);
                 give(events, self.pointed, Input::PointerMoved { time, x, y });
             }
             wl_pointer::Event::Button {
@@ -253,7 +254,7 @@ impl Seat {
     pub(crate) fn hear_touch(
         &mut self,
         event: wl_touch::Event,
-        scale: f64,
+        fit: impl Fn(Option<i32>) -> Fit,
         events: &Sender<Event>,
     ) {
         match event {
@@ -266,7 +267,8 @@ impl Seat {
                 ..
             } => {
                 self.touched = surface.key::<u32>().map(|key| key as i32);
-                let (finger, x, y) = (id, x * scale, y * scale);
+                let finger = id;
+                let (x, y) = fit(self.touched).to_pixels(x, y);
                 give(
                     events,
                     self.touched,
@@ -274,7 +276,8 @@ impl Seat {
                 );
             }
             wl_touch::Event::Motion { time, id, x, y } => {
-                let (finger, x, y) = (id, x * scale, y * scale);
+                let finger = id;
+                let (x, y) = fit(self.touched).to_pixels(x, y);
                 give(
                     events,
                     self.touched,

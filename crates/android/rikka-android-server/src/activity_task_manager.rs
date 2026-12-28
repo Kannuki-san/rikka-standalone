@@ -11,6 +11,7 @@ use rikka_android_types::{
 };
 
 use crate::activities::{Activity, ResultTo, Stage, Task, Token};
+use crate::sizes::keeps_size;
 use crate::packages::ANY_USER_GRANT;
 use crate::pickers::{chooser_target, desktop_choices, finding};
 use crate::questions::{REQUEST_PERMISSIONS, special_permission};
@@ -31,9 +32,6 @@ const LAUNCH_SINGLE_TOP: i32 = 1;
 const LAUNCH_SINGLE_TASK: i32 = 2;
 const LAUNCH_SINGLE_INSTANCE: i32 = 3;
 const FINISH_TASK_WITH_ACTIVITY: i32 = 2;
-const DEFAULT_WIDTH_DP: i32 = 420;
-const DEFAULT_HEIGHT_DP: i32 = 800;
-const DECORATION_DP: i32 = 96;
 const LANDSCAPE: [i32; 4] = [0, 6, 8, 11];
 const PORTRAIT: [i32; 4] = [1, 7, 9, 12];
 
@@ -207,17 +205,18 @@ impl System {
             }
         }
         let number = state.tasks.next_number();
-        let to_pixels = |dp: i32| dp * device.density / 160;
-        let sides = (to_pixels(DEFAULT_WIDTH_DP), to_pixels(DEFAULT_HEIGHT_DP));
-        let (width, height) = match LANDSCAPE.contains(&info.screen_orientation) {
-            true => (sides.1, sides.0),
-            false => sides,
+        let is_landscape = LANDSCAPE.contains(&info.screen_orientation);
+        let keeps_size = keeps_size(info);
+        let (width, height) = match keeps_size {
+            true => device.whole_size(is_landscape),
+            false => device.first_size(is_landscape),
         };
         state.tasks.tasks.push(Task {
             number,
             affinity,
-            width: width.min(device.width),
-            height: height.min(device.height - to_pixels(DECORATION_DP)),
+            width,
+            height,
+            keeps_size,
             activities: Vec::new(),
         });
         number

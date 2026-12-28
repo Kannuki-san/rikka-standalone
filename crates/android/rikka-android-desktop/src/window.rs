@@ -20,6 +20,7 @@ use rikka_wayland_client::zxdg_exported_v2::ZxdgExportedV2;
 use rikka_wayland_client::zxdg_toplevel_decoration_v1::ZxdgToplevelDecorationV1;
 
 use crate::desktop::Globals;
+use crate::fit::Fit;
 use crate::{Contents, Dmabuf, Piece, Released, Transform};
 
 const NO_SOURCE: f64 = -1.0;
@@ -88,6 +89,7 @@ pub(crate) struct Window {
     leaving: Vec<Layer>,
     waiting: Option<Vec<Piece>>,
     pub(crate) size: (i32, i32),
+    kept: Option<(i32, i32)>,
     pub(crate) scale: f64,
     pub(crate) scaling: Scaling,
     pub(crate) handle: Option<String>,
@@ -105,6 +107,7 @@ impl Window {
         title: &str,
         app: &str,
         size: (i32, i32),
+        kept: Option<(i32, i32)>,
         scale: f64,
     ) -> Self {
         let surface = globals.compositor.create_surface().with_key(number as u32);
@@ -140,6 +143,7 @@ impl Window {
             leaving: Vec::new(),
             waiting: None,
             size,
+            kept,
             scale,
             scaling,
             handle: None,
@@ -177,6 +181,32 @@ impl Window {
         true
     }
 
+    pub(crate) fn fit(&self) -> Fit {
+        match self.kept {
+            Some(pixels) => Fit::within(pixels, self.size),
+            None => Fit::whole(self.scale),
+        }
+    }
+
+    pub(crate) fn pixels(&self) -> (i32, i32) {
+        let pixels = |len: i32| (f64::from(len) * self.scale).round() as i32;
+        self.kept
+            .unwrap_or_else(|| (pixels(self.size.0), pixels(self.size.1)))
+    }
+
+    pub(crate) fn keep(&mut self, pixels: (i32, i32)) -> (i32, i32) {
+        self.kept = Some(pixels);
+        let (width, height) = self.size;
+        match (width > height) == (pixels.0 > pixels.1) {
+            true => (width, height),
+            false => (height, width),
+        }
+    }
+
+    pub(crate) fn keeps(&self) -> bool {
+        self.kept.is_some()
+    }
+
     fn cover(&self, globals: &Globals) {
         let black = globals.pixels.create_u32_rgba_buffer(0, 0, 0, u32::MAX);
         self.surface.attach(Some(&black), 0, 0);
@@ -203,6 +233,7 @@ impl Window {
             self.waiting = Some(pieces);
             return;
         }
+        let fit = self.fit();
         let mut below = self.surface.clone();
         let mut shown = Vec::with_capacity(pieces.len());
         for piece in pieces {
@@ -211,7 +242,7 @@ impl Window {
                 .layers
                 .entry(number)
                 .or_insert_with(|| Layer::new(globals, &self.surface));
-            layer.show(globals, piece, self.scale);
+            layer.show(globals, piece, fit);
             layer.subsurface.place_above(&below);
             below = layer.surface.clone();
             shown.push(number);
@@ -322,8 +353,8 @@ impl Layer {
         buffer
     }
 
-    fn show(&mut self, globals: &Globals, piece: Piece, scale: f64) {
-        let target = unscaled(piece.target, scale);
+    fn show(&mut self, globals: &Globals, piece: Piece, fit: Fit) {
+        let target = fit.place(piece.target);
         let [left, top, width, height] = target;
         let is_moved = self.target != Some(target);
         if is_moved {
@@ -467,17 +498,6 @@ impl Drop for Layer {
         self.subsurface.destroy();
         self.surface.destroy();
     }
-}
-
-fn unscaled([left, top, width, height]: [i32; 4], scale: f64) -> [i32; 4] {
-    let place = |pixels: i32| (f64::from(pixels) / scale).round() as i32;
-    let (from_left, from_top) = (place(left), place(top));
-    [
-        from_left,
-        from_top,
-        (place(left + width) - from_left).max(1),
-        (place(top + height) - from_top).max(1),
-    ]
 }
 
 fn turned(transform: Transform) -> wl_output::Transform {
