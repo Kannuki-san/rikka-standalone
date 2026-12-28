@@ -324,7 +324,7 @@ impl Reading<'_> {
                     (attr::SUPPORTS_RTL, false, 1 << 22),
                     (attr::IS_GAME, false, 1 << 25),
                     (attr::USES_CLEARTEXT_TRAFFIC, self.target_sdk < 28, 1 << 27),
-                    (attr::EXTRACT_NATIVE_LIBS, self.target_sdk < 23, 1 << 28),
+                    (attr::EXTRACT_NATIVE_LIBS, true, 1 << 28),
                     (attr::HARDWARE_ACCELERATED, self.target_sdk >= 14, 1 << 29),
                     (attr::MULTI_ARCH, false, 1 << 31),
                 ],
