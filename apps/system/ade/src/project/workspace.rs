@@ -18,6 +18,7 @@ use crate::project::explorer::Explorer;
 use crate::project::file::Viewer;
 use crate::project::git::Git;
 use crate::project::handle::ProjectHandle;
+use crate::project::realm::Realm;
 
 const FRESH: Duration = Duration::from_secs(5);
 
@@ -44,7 +45,10 @@ impl Workspace {
         assembly: &Assembly,
         handle: &ProjectHandle,
     ) -> (Workspace, Option<Arc<str>>) {
-        let git = Git::open(root.clone(), handle);
+        let git = match assembly.realm {
+            Realm::Chat => Git::unversioned(root.clone(), handle),
+            Realm::Project => Git::open(root.clone(), handle),
+        };
         let watching = root.clone();
         let watch = Watch::new(
             QUIET,

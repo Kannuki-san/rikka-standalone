@@ -38,6 +38,7 @@ pub struct Lift {
     rows: Range<usize>,
     stops: Vec<usize>,
     onto: Vec<usize>,
+    folded: Vec<usize>,
     offer: Offer,
     carry: Option<Carry>,
 }
@@ -51,6 +52,7 @@ impl Lift {
             rows,
             stops,
             onto: Vec::new(),
+            folded: Vec::new(),
             offer: Offer::new(),
             carry: None,
         }
@@ -63,6 +65,17 @@ impl Lift {
         self.onto = rows.into_iter().collect();
         self.onto.sort_unstable();
         self.onto.dedup();
+        self
+    }
+
+    /// Folds these rows away too while the run is over the list, so a long
+    /// list shrinks to the rows the run can land between. The shrunk list no
+    /// longer lies under the pointer, so the run lands by how far the pointer
+    /// travelled from where it was pressed.
+    pub fn folding(mut self, rows: impl IntoIterator<Item = usize>) -> Lift {
+        self.folded = rows.into_iter().collect();
+        self.folded.sort_unstable();
+        self.folded.dedup();
         self
     }
 
@@ -86,6 +99,10 @@ impl Lift {
     fn gathers(&self, row: usize) -> bool {
         !self.rows.contains(&row) && self.onto.binary_search(&row).is_ok()
     }
+
+    fn folds(&self, row: usize) -> bool {
+        self.rows.contains(&row) || self.folded.binary_search(&row).is_ok()
+    }
 }
 
 impl std::fmt::Debug for Lift {
@@ -94,6 +111,7 @@ impl std::fmt::Debug for Lift {
             .field("rows", &self.rows)
             .field("stops", &self.stops)
             .field("onto", &self.onto)
+            .field("folded", &self.folded)
             .finish_non_exhaustive()
     }
 }
@@ -140,6 +158,8 @@ struct Carried {
     resolved: Option<Resolved>,
     mime: String,
     grip: f32,
+    from: f32,
+    settled: Option<f32>,
     over: Option<Point>,
     landing: Landing,
     gap: Landing,
@@ -239,6 +259,8 @@ impl Collection {
             head: named(index),
             mime,
             grip: along.coord(from) - along.coord(rect.origin),
+            from: along.coord(from),
+            settled: None,
             over: None,
             landing: Landing::Stay,
             gap: Landing::Stay,
@@ -332,6 +354,7 @@ impl Collection {
         carried.over = at;
         if at.is_none() {
             carried.edge.stop();
+            carried.settled = None;
         }
         if carried.aim(landing) || shown {
             ctx.handle().rebuild();
@@ -415,10 +438,20 @@ impl Collection {
         let Some((_, lift)) = self.carried_lift(carried) else {
             return Landing::Stay;
         };
-        let order = self.current_order(state);
         let along = self.along();
-        let top = along.coord(at) - along.coord(body.origin) + state.viewing.scroll.rendered()
-            - carried.grip;
+        let scrolled = state.viewing.scroll.rendered();
+        let top = match lift.folded.is_empty() {
+            true => along.coord(at) - along.coord(body.origin) + scrolled - carried.grip,
+            false => {
+                let home: f32 = self
+                    .kept_rows(state, lift)
+                    .take_while(|(model, _)| *model < lift.rows.start)
+                    .map(|(_, height)| height)
+                    .sum();
+                let settled = carried.settled.unwrap_or(scrolled);
+                home + along.coord(at) - carried.from + scrolled - settled
+            }
+        };
         let mut best = (f32::INFINITY, Landing::Stay);
         let mut consider = |landing: Landing, reach: f32| {
             let distance = (reach - top).abs();
@@ -427,20 +460,14 @@ impl Collection {
             }
         };
         let mut reach = 0.0;
-        for display in 0..state.spans.count() {
-            let model = order.map_or(display, |order| order.model(display));
-            if model >= self.count {
-                break;
-            }
-            if lift.rows.contains(&model) {
-                continue;
-            }
-            let height = state.spans.height(display);
+        let mut passed_home = false;
+        for (model, height) in self.kept_rows(state, lift) {
             let inset = height * ONTO_EDGE;
             if lift.gathers(model) && (reach + inset..=reach + height - inset).contains(&top) {
                 return Landing::Onto(named(model));
             }
-            if model == lift.rows.end {
+            if !passed_home && model >= lift.rows.end {
+                passed_home = true;
                 consider(Landing::Stay, reach);
             }
             if lift.lands(model) {
@@ -448,13 +475,26 @@ impl Collection {
             }
             reach += height;
         }
-        if lift.rows.end == self.count {
+        if !passed_home {
             consider(Landing::Stay, reach);
         }
         if lift.lands(self.count) {
             consider(Landing::End, reach);
         }
         best.1
+    }
+
+    fn kept_rows<'a>(
+        &'a self,
+        state: &'a CollectionState,
+        lift: &'a Lift,
+    ) -> impl Iterator<Item = (usize, f32)> + 'a {
+        let order = self.current_order(state);
+        (0..state.spans.count())
+            .map(move |display| (order.map_or(display, |order| order.model(display)), display))
+            .take_while(move |(model, _)| *model < self.count)
+            .filter(move |(model, _)| !lift.folds(*model))
+            .map(move |(model, display)| (model, state.spans.height(display)))
     }
 
     fn current_order<'a>(&self, state: &'a CollectionState) -> Option<&'a Order> {
@@ -473,6 +513,7 @@ impl Collection {
         body: Rect,
     ) {
         let furthest = state.furthest(state.room);
+        let is_previewed = self.current_order(state).is_some();
         let CollectionState {
             reordering,
             viewing,
@@ -488,6 +529,10 @@ impl Collection {
         let Some(at) = carried.over else {
             return;
         };
+        if is_previewed {
+            let scrolled = viewing.scroll.rendered().min(furthest);
+            carried.settled.get_or_insert(scrolled);
+        }
         let edge = Edge {
             body,
             pointer: at,
@@ -557,14 +602,14 @@ impl Collection {
         }
         let (head, lift) = self.carried_lift(carried)?;
         let before = self.stop_of(carried.gap, lift);
-        let mut shown = Vec::with_capacity(self.count + 1 - lift.rows.len());
+        let mut shown = Vec::new();
         let mut hole = 0;
         for model in 0..self.count {
             if model == before {
                 hole = shown.len();
                 shown.push(head);
             }
-            if !lift.rows.contains(&model) {
+            if !lift.folds(model) {
                 shown.push(model);
             }
         }

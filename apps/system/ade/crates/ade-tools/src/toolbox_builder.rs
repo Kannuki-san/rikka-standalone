@@ -7,6 +7,7 @@ use rikka_agent::{Function, ToolKitSet};
 use crate::error::Result;
 use crate::machine::Machine;
 use crate::path_instructions::{Nothing, PathInstructions};
+use crate::sandbox::Sandbox;
 use crate::toolbox::Toolbox;
 
 #[derive(Clone, Debug)]
@@ -14,6 +15,7 @@ pub struct ToolboxBuilder {
     pub(crate) root: PathBuf,
     pub(crate) granted: Vec<PathBuf>,
     pub(crate) machine: Option<Arc<dyn Machine>>,
+    pub(crate) sandbox: Option<Sandbox>,
     pub(crate) askpass: Option<PathBuf>,
     pub(crate) web: Option<Web>,
     pub(crate) aside: Arc<dyn PathInstructions>,
@@ -29,6 +31,7 @@ impl ToolboxBuilder {
             root: root.into(),
             granted: Vec::new(),
             machine: None,
+            sandbox: None,
             askpass: None,
             web: None,
             aside: Arc::new(Nothing),
@@ -47,6 +50,14 @@ impl ToolboxBuilder {
     #[must_use]
     pub fn machine(mut self, machine: impl Machine) -> ToolboxBuilder {
         self.machine = Some(Arc::new(machine));
+        self
+    }
+
+    /// Runs every command in `sandbox` and keeps the other tools inside the folder too, for a
+    /// conversation that must not reach the person's files. Secrets are not asked for then.
+    #[must_use]
+    pub fn sandboxed(mut self, sandbox: Sandbox) -> ToolboxBuilder {
+        self.sandbox = Some(sandbox);
         self
     }
 

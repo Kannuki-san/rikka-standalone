@@ -395,13 +395,14 @@ impl Collection {
                 let surface = self.surface(state, body);
                 state.lifting = surface
                     .at(position)
-                    .filter(|index| self.reaches(*index))
-                    .map(|index| Lifting {
+                    .map(|index| (index, self.lift_at(index).is_some()))
+                    .filter(|(index, deferred)| *deferred || self.reaches(*index))
+                    .map(|(index, deferred)| Lifting {
                         index,
                         from: position,
                         rect: surface.drawn_cell(index),
                         modifiers,
-                        deferred: self.lift_at(index).is_some(),
+                        deferred,
                     });
                 false
             }
@@ -430,7 +431,11 @@ impl Collection {
                 true
             }
             Event::PointerReleased { .. } => {
-                if let Some(lifting) = state.lifting.take().filter(|lifting| lifting.deferred) {
+                if let Some(lifting) = state
+                    .lifting
+                    .take()
+                    .filter(|lifting| lifting.deferred && self.reaches(lifting.index))
+                {
                     self.choose(lifting.index, lifting.modifiers, ctx);
                 }
                 false
@@ -600,7 +605,7 @@ impl Collection {
             .at(position)
             .filter(|index| self.reaches(*index))
         else {
-            if self.sweeps() {
+            if !deferred && self.sweeps() {
                 self.begin_sweep(state, position, modifiers, body, ctx);
             }
             return;
@@ -1082,6 +1087,33 @@ impl Collection {
             || shed
     }
 
+    fn reveal_seat(
+        &self,
+        state: &mut CollectionState,
+        ctx: &mut PaintCtx<'_>,
+        body: Rect,
+        arriving: bool,
+    ) {
+        let revealing = self.seat();
+        let is_pending = match (revealing, state.revealed) {
+            (Some(seat), Some(was)) => seat.moved(was),
+            (Some(_), None) => true,
+            (None, _) => false,
+        };
+        state.revealed = revealing;
+        if !is_pending {
+            return;
+        }
+        let Some(seat) = revealing.filter(|seat| !state.is_pressed_in_flight(*seat)) else {
+            return;
+        };
+        match state.furthest(state.room) > 0.0 {
+            true => self.aim_at_band(state, seat.index / state.across.max(1), state.room),
+            false if arriving => {}
+            false => ctx.reveal(self.surface(state, body).cell(seat.index), Reveal::Nearest),
+        }
+    }
+
     fn paint_window(&self, state: &mut CollectionState, ctx: &mut PaintCtx<'_>) {
         let along = self.along();
         let bounds = ctx.bounds();
@@ -1106,21 +1138,8 @@ impl Collection {
             state.retries = 0;
         }
 
-        let revealing = self.seat();
-        let reveal_pending = match (revealing, state.revealed) {
-            (Some(seat), Some(was)) => seat.moved(was),
-            (Some(_), None) => true,
-            (None, _) => false,
-        };
-        state.revealed = revealing;
-        if reveal_pending
-            && let Some(seat) = revealing.filter(|seat| !state.is_pressed_in_flight(*seat))
-        {
-            match state.furthest(state.room) > 0.0 {
-                true => self.aim_at_band(state, seat.index / state.across.max(1), state.room),
-                false if arriving => {}
-                false => ctx.reveal(self.surface(state, body).cell(seat.index), Reveal::Nearest),
-            }
+        if self.props.hole.is_none() {
+            self.reveal_seat(state, ctx, body, arriving);
         }
 
         let furthest = state.furthest(state.room);

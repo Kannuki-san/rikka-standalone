@@ -1,4 +1,4 @@
-use ade_chat::{Draft, mentioned};
+use ade_chat::Draft;
 use ade_thread::Ask;
 use rikka_app::prelude::*;
 
@@ -9,7 +9,7 @@ use super::conversing::StartError;
 
 impl Project {
     pub(super) fn interject(&mut self, ask: Ask) -> Result<(), StartError> {
-        let pointed = self.apps.mentioned(&mentioned(ask.text()));
+        let pointed = self.pointed_apps(&ask);
         let Some(runner) = self.runner_mut() else {
             return Err(StartError::Silent);
         };

@@ -6,8 +6,10 @@ mod mcp;
 mod offers;
 mod palette;
 mod previews;
+mod realms;
 mod sleeping;
 mod standing;
+mod titling;
 mod waiting;
 mod worktrees;
 
@@ -36,6 +38,7 @@ use crate::project::git::Git;
 use crate::project::handle::ProjectHandle;
 use crate::project::palette::Palette;
 use crate::project::places::Places;
+use crate::project::realm::{Lifetime, Realm};
 use crate::project::runner::Runner;
 use crate::project::runners::Runners;
 use crate::project::screens::Screens;
@@ -49,8 +52,6 @@ use crate::project::worktree::{Making, canonical_path};
 use crate::roster::Roster;
 use crate::setup::Setup;
 use crate::workbench::ProjectId;
-
-const THREADS: &str = "rikka-ade/projects";
 
 const MINUTE: Duration = Duration::from_secs(60);
 const AGE: &str = "ade-minute";
@@ -71,6 +72,10 @@ struct Offered {
 pub(crate) struct Project {
     #[untracked]
     id: ProjectId,
+    #[untracked]
+    realm: Realm,
+    lifetime: Tracked<Lifetime>,
+    temporary: Tracked<BTreeSet<String>>,
     #[untracked]
     reported: bool,
     #[untracked]
@@ -140,15 +145,22 @@ impl Project {
         setup: &Setup,
         handle: &ProjectHandle,
     ) -> Project {
+        let realm = Realm::of(&root);
         Project {
             id,
+            realm,
+            lifetime: Tracked::new(Lifetime::Kept),
+            temporary: Tracked::default(),
             reported: false,
             asleep: false,
             slept: BTreeSet::new(),
             cut_short: BTreeSet::new(),
             workspaces: Tracked::default(),
             runners: Runners::default(),
-            hub: crate::project::hub(Some(&root)),
+            hub: crate::project::hub(match realm {
+                Realm::Chat => None,
+                Realm::Project => Some(&root),
+            }),
             apps: setup.apps.clone(),
             instruction: String::new(),
             unreached: BTreeSet::new(),
@@ -195,7 +207,12 @@ impl Project {
     }
 
     pub(crate) fn listed(&self) -> Vec<Summary> {
-        self.threads.listed().to_vec()
+        self.threads
+            .listed()
+            .iter()
+            .filter(|summary| self.lifetime_of(summary.id()) == Lifetime::Kept)
+            .cloned()
+            .collect()
     }
 
     pub(crate) fn show_tool_details(&mut self, shown: bool) {
@@ -262,6 +279,10 @@ impl Project {
     }
 
     pub(super) fn turn_to(&mut self, tab: Tab) {
+        if !tab.is_in(self.realm) {
+            skip_view();
+            return;
+        }
         self.tab.set(tab);
         self.uncover();
     }
@@ -274,6 +295,7 @@ impl Project {
 
     pub(crate) fn begin(&mut self, setup: &Setup) {
         self.error_message.set(None);
+        self.lifetime.set(Lifetime::Kept);
         self.show(String::new(), setup);
     }
 
@@ -329,7 +351,7 @@ impl Project {
     }
 
     pub(super) fn raise_terminal(&mut self, act: impl FnOnce(&mut Terminal, &Path)) {
-        if self.runner().and_then(Runner::asking).is_some() {
+        if self.realm == Realm::Chat || self.runner().and_then(Runner::asking).is_some() {
             skip_view();
             return;
         }
@@ -370,15 +392,20 @@ impl Project {
                         tr!("ade.chat.unwritable", reason = &error_message.to_string()).into();
                     handle.say(move |project| project.report_error(message, None));
                 });
+                let temporary = &self.temporary;
                 for thread in self.threads.loaded() {
-                    store.keep(thread);
+                    if !temporary.contains(thread.id()) {
+                        store.keep(thread);
+                    }
                 }
                 for runner in self.runners.iter_mut() {
-                    runner.keep_in(store.clone());
+                    if !temporary.contains(runner.thread().id()) {
+                        runner.keep_in(store.clone());
+                    }
                 }
                 self.store = Some(store);
                 self.threads.recall(listed);
-                if self.open.is_empty() {
+                if self.open.is_empty() && self.realm == Realm::Project {
                     let first = self.threads.first();
                     self.show(first, setup);
                     return;
@@ -448,7 +475,9 @@ impl Project {
         }
         self.stash_draft();
         self.settle_selection(&id, setup);
+        let left = self.open.to_string();
         self.open.set(id);
+        self.discard_temporary(left);
         self.screens.leave_thread();
         self.restore_draft();
         self.transcript.forget();
@@ -516,8 +545,9 @@ fn recall(project: PathBuf) {
 }
 
 fn kept_in(project: &Path) -> Result<PathBuf, String> {
-    let home = rikka_dirs::data_home().ok_or_else(|| tr!("ade.chat.homeless").to_string())?;
-    Ok(home.join(THREADS).join(ade_thread::named(project)))
+    Realm::of(project)
+        .store(project)
+        .ok_or_else(|| tr!("ade.chat.homeless").to_string())
 }
 
 fn detail_of(shows_tool_details: bool) -> Detail {

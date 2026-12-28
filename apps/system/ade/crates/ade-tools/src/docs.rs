@@ -12,6 +12,7 @@ pub const COMPUTER: &str = "computer";
 pub(crate) const DEFERRED: &str = "deferred";
 pub const EDIT: &str = "edit";
 pub const JOB: &str = "job";
+pub(crate) const SANDBOX: &str = "sandbox";
 pub const SECRET: &str = "secret";
 pub const TOOL_SEARCH: &str = "tool_search";
 pub(crate) const TOOL_SEARCH_SERVERS: &str = "tool_search_servers";
@@ -20,15 +21,16 @@ pub const WEB_FETCH: &str = "web_fetch";
 pub const WEB_SEARCH: &str = "web_search";
 pub const WRITE: &str = "write";
 
-const UNLISTED: [&str; 2] = [DEFERRED, TOOL_SEARCH_SERVERS];
+const UNLISTED: [&str; 3] = [DEFERRED, SANDBOX, TOOL_SEARCH_SERVERS];
 
-const DOCUMENTS: [(&str, &str); 13] = [
+const DOCUMENTS: [(&str, &str); 14] = [
     (ASK, include_str!("../../../prompts/tools/ask.md")),
     (BASH, include_str!("../../../prompts/tools/bash.md")),
     (COMPUTER, include_str!("../../../prompts/tools/computer.md")),
     (DEFERRED, include_str!("../../../prompts/deferred.md")),
     (EDIT, include_str!("../../../prompts/tools/edit.md")),
     (JOB, include_str!("../../../prompts/tools/job.md")),
+    (SANDBOX, include_str!("../../../prompts/tools/sandbox.md")),
     (SECRET, include_str!("../../../prompts/tools/secret.md")),
     (
         TOOL_SEARCH,

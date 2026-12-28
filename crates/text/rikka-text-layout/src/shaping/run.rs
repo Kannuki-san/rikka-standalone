@@ -24,6 +24,7 @@ pub(crate) struct RunStyle {
     pub(crate) size: Option<f32>,
     pub(crate) underline: bool,
     pub(crate) strikethrough: bool,
+    pub(crate) box_width: Option<f32>,
     pub(crate) primary: Option<u16>,
 }
 
@@ -31,5 +32,13 @@ impl RunStyle {
     #[inline]
     pub(crate) fn size(&self, font_size: f32) -> f32 {
         self.size.unwrap_or(font_size)
+    }
+
+    #[inline]
+    pub(crate) fn strut_size(&self, font_size: f32) -> f32 {
+        match self.box_width {
+            Some(_) => font_size,
+            None => self.size(font_size),
+        }
     }
 }

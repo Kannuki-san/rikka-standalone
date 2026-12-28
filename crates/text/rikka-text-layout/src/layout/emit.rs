@@ -112,7 +112,7 @@ impl Emitter<'_> {
             .iter()
             .fold((0.0_f32, 0.0_f32), |(ascent, descent), piece| {
                 let metrics = shaped.strut_metrics(piece.style, piece.face);
-                let size = shaped.styles[usize::from(piece.style)].size(font_size);
+                let size = shaped.styles[usize::from(piece.style)].strut_size(font_size);
                 (
                     ascent.max(metrics.ascent * size),
                     descent.max(metrics.descent * size),

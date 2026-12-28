@@ -1,10 +1,15 @@
 use ade_chat::Offer;
 use rikka_ui::MaterialSymbol;
 
+use crate::project::realm::Realm;
+
 use super::Project;
 
 impl Project {
     pub(super) fn named_paths(&self, mentions: Vec<String>) -> Vec<String> {
+        if self.realm == Realm::Chat {
+            return mentions;
+        }
         let running = self.apps.running();
         mentions
             .into_iter()
@@ -13,7 +18,7 @@ impl Project {
     }
 
     pub(super) fn app_offers(&self, typed: &str) -> Vec<Offer> {
-        if typed.contains('/') {
+        if self.realm == Realm::Chat || typed.contains('/') {
             return Vec::new();
         }
         let needle = typed.to_lowercase();

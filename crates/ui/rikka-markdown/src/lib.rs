@@ -1,6 +1,7 @@
 mod blocks;
 mod build;
 mod document;
+mod formula;
 mod inline;
 mod rendering;
 mod stream;

@@ -7,6 +7,7 @@ use rikka_app::prelude::*;
 
 use crate::labels;
 use crate::project::act::given_with_setup;
+use crate::project::realm::Realm;
 use crate::project::workspace::Workspace;
 use crate::project::worktree::{self, Making, canonical_path};
 use crate::setup::Setup;
@@ -18,7 +19,7 @@ impl Project {
         &self,
         offers: &'a [worktree::Offer],
     ) -> Option<worktree::Choosing<'a>> {
-        if self.worktrees().is_empty() {
+        if self.realm == Realm::Chat || self.worktrees().is_empty() {
             return None;
         }
 

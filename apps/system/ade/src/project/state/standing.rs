@@ -1,5 +1,6 @@
 use ade_thread::{Summary, Thread, Unseen};
 
+use crate::project::realm::Lifetime;
 use crate::project::runner::Runner;
 use crate::project::sidebar::{Line, Standing};
 
@@ -14,6 +15,7 @@ impl Project {
             self.threads
                 .listed()
                 .iter()
+                .filter(|summary| self.lifetime_of(summary.id()) == Lifetime::Kept)
                 .map(|summary| Line {
                     thread: summary,
                     standing: self.standing_of(summary),

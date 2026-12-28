@@ -16,6 +16,7 @@ pub struct Segmented {
     selected: usize,
     segments: Vec<Label>,
     glyphs: Vec<IconGlyph>,
+    disabled: Vec<usize>,
     labelled: bool,
     size: ControlSize,
     on_select: Action<(usize,)>,
@@ -30,6 +31,7 @@ pub fn segmented(selected: usize) -> Segmented {
         selected,
         segments: Vec::new(),
         glyphs: Vec::new(),
+        disabled: Vec::new(),
         labelled: false,
         size: ControlSize::default(),
         on_select: Action::default(),
@@ -52,6 +54,12 @@ impl Segmented {
 
     pub fn glyphs<G: Into<IconGlyph>>(mut self, glyphs: impl IntoIterator<Item = G>) -> Self {
         self.glyphs = glyphs.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// Shows these segments dimmed; neither the pointer nor the keyboard can choose them.
+    pub fn disabled(mut self, segments: impl IntoIterator<Item = usize>) -> Self {
+        self.disabled = segments.into_iter().collect();
         self
     }
 
@@ -88,7 +96,20 @@ impl Segmented {
     }
 
     fn is_active(&self) -> bool {
-        self.on_select.active(self.enabled) && self.segments.len() > 1
+        let chosen = self.chosen();
+        self.on_select.active(self.enabled) && self.choices().any(|index| index != chosen)
+    }
+
+    fn chosen(&self) -> usize {
+        self.selected.min(self.segments.len().saturating_sub(1))
+    }
+
+    fn is_disabled(&self, index: usize) -> bool {
+        !self.enabled || self.disabled.contains(&index)
+    }
+
+    fn choices(&self) -> impl DoubleEndedIterator<Item = usize> {
+        (0..self.segments.len()).filter(|index| !self.is_disabled(*index))
     }
 
     fn facet(&self, index: usize) -> Facet {
@@ -142,7 +163,7 @@ impl Widget for Segmented {
             bounds,
             |index| self.facet(index),
             self.selected,
-            !self.enabled,
+            |index| self.is_disabled(index),
         );
     }
 
@@ -154,7 +175,10 @@ impl Widget for Segmented {
         let at = |x: f32| self.track().spans(bounds).at(x);
         match event {
             Event::PointerMoved(position) => {
-                let hovered = self.is_active().then(|| at(position.x));
+                let hovered = self
+                    .is_active()
+                    .then(|| at(position.x))
+                    .filter(|index| !self.is_disabled(*index));
                 if state.track.hover(hovered) {
                     ctx.request_paint();
                 }
@@ -166,8 +190,7 @@ impl Widget for Segmented {
         if !self.is_active() {
             return;
         }
-        let last = self.segments.len() - 1;
-        let selected = self.selected.min(last);
+        let selected = self.chosen();
         let next = match event {
             Event::PointerPressed {
                 button: PointerButton::Primary,
@@ -175,19 +198,19 @@ impl Widget for Segmented {
                 ..
             } => {
                 ctx.set_handled();
-                at(position.x)
+                Some(at(position.x)).filter(|index| !self.is_disabled(*index))
             }
             Event::KeyPressed { key, .. } if ctx.focused() => match key {
-                Key::ArrowLeft | Key::ArrowUp => selected.saturating_sub(1),
-                Key::ArrowRight | Key::ArrowDown => (selected + 1).min(last),
-                Key::Home => 0,
-                Key::End => last,
+                Key::ArrowLeft | Key::ArrowUp => self.choices().rfind(|index| *index < selected),
+                Key::ArrowRight | Key::ArrowDown => self.choices().find(|index| *index > selected),
+                Key::Home => self.choices().next(),
+                Key::End => self.choices().next_back(),
                 _ => return,
             },
             _ => return,
         };
         ctx.set_handled();
-        if next != selected {
+        if let Some(next) = next.filter(|next| *next != selected) {
             ctx.act(&self.on_select, (next,));
         }
     }

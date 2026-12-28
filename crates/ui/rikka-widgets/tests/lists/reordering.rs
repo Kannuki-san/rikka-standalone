@@ -51,6 +51,7 @@ impl Widget for Row {
 #[derive(State)]
 struct Shelf {
     rows: Vec<&'static str>,
+    selected: Option<&'static str>,
     chosen: Vec<usize>,
     dropped_onto: Vec<DroppedOnto>,
     drawings: Drawings,
@@ -75,7 +76,26 @@ fn takes_drops(row: &str) -> bool {
     row.starts_with('+')
 }
 
+fn is_section(row: &str) -> bool {
+    row.starts_with('%')
+}
+
+fn section_lift(rows: &[&'static str], index: usize) -> Lift {
+    let first = rows.iter().position(|row| is_section(row)).unwrap_or(0);
+    let (sections, contents): (Vec<usize>, Vec<usize>) =
+        (first..rows.len()).partition(|at| is_section(rows[*at]));
+    let end = sections
+        .iter()
+        .copied()
+        .find(|section| *section > index)
+        .unwrap_or(rows.len());
+    Lift::new(index..end, sections.into_iter().chain([rows.len()])).folding(contents)
+}
+
 fn lift(rows: &[&'static str], index: usize) -> Option<Lift> {
+    if is_section(rows.get(index)?) {
+        return Some(section_lift(rows, index));
+    }
     if !is_head(rows.get(index)?) {
         return None;
     }
@@ -91,6 +111,7 @@ fn lift(rows: &[&'static str], index: usize) -> Option<Lift> {
 fn shelf_view(shelf: &Shelf) -> Element {
     let rows: Rc<[&'static str]> = shelf.rows.clone().into();
     let naming = Rc::clone(&rows);
+    let selected = rows.iter().position(|row| Some(*row) == shelf.selected);
     let lifting = Rc::clone(&rows);
     let drawings = Rc::clone(&shelf.drawings);
     lazy_column(rows.len(), move |slot| {
@@ -100,6 +121,7 @@ fn shelf_view(shelf: &Shelf) -> Element {
         })
     })
     .uniform(ROW)
+    .selected(selected)
     .named(move |index| hash_of(naming[index]))
     .reorders(move |index| lift(&lifting, index))
     .on_reorder(Shelf::reorder)
@@ -119,6 +141,7 @@ impl Harness {
     fn new(rows: &[&'static str]) -> Harness {
         let shelf = Shelf {
             rows: rows.to_vec(),
+            selected: None,
             chosen: Vec::new(),
             dropped_onto: Vec::new(),
             drawings: Drawings::default(),
@@ -150,6 +173,24 @@ impl Harness {
         self.ui.request_frame();
         self.render_after(FRAME);
         self.ui.state().drawings.borrow().clone()
+    }
+
+    fn scroll(&mut self, by: f32) {
+        self.ui.handle_event(Event::Scroll {
+            source: ScrollSource::Wheel,
+            position: row_center(1),
+            delta: ScrollDelta::from_offset(Point::new(0.0, by)),
+            modifiers: Modifiers::NONE,
+        });
+        self.settle();
+    }
+
+    fn top_of(&mut self, row: &str) -> Option<f32> {
+        let drawn = self.frame();
+        drawn
+            .iter()
+            .find(|drawn| drawn.row == row)
+            .map(|drawn| drawn.at)
     }
 
     fn rows(&self) -> Vec<&'static str> {
@@ -388,6 +429,78 @@ fn group_carries_its_rows_and_lands_only_between_groups() {
     harness.drop_at(over, &mime);
 
     assert_eq!(harness.rows(), ["#two", "z", "#one", "x", "y", "#three"]);
+}
+
+#[test]
+fn folded_rows_leave_only_the_places_a_section_can_land_between() {
+    const ROWS: [&str; 8] = ["%one", "a", "b", "%two", "c", "d", "e", "f"];
+    const SWAPPED: [&str; 8] = ["%two", "c", "d", "e", "f", "%one", "a", "b"];
+    for (lifted, top, landed) in [
+        (0, ROW, SWAPPED),
+        (3, 0.0, SWAPPED),
+        (0, 0.0, ROWS),
+        (3, ROW * 3.0, ROWS),
+    ] {
+        let mut harness = Harness::new(&ROWS);
+        let mime = harness.lift(lifted);
+        let over = carried_top_at(top);
+
+        harness.hover(over, &mime);
+        let mut visible: Vec<&str> = harness
+            .frame()
+            .into_iter()
+            .filter(|drawn| drawn.visible.height() > NUDGE)
+            .map(|drawn| drawn.row)
+            .collect();
+        visible.sort_unstable();
+        visible.dedup();
+        assert!(
+            visible.iter().all(|row| is_section(row)),
+            "{visible:?} shows while {} is carried",
+            ROWS[lifted]
+        );
+        harness.drop_at(over, &mime);
+
+        assert_eq!(harness.rows(), landed, "{} dropped at {top}", ROWS[lifted]);
+    }
+}
+
+const LONG: [&str; 26] = [
+    "p", "q", "r", "s", "%one", "a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "%two", "k", "l",
+    "m", "n", "o", "t", "u", "v", "w", "x",
+];
+
+#[test]
+fn a_section_lifted_from_a_scrolled_list_moves_only_when_it_is_carried() {
+    for (travel, is_moved) in [(0.0, false), (-ROW, true), (ROW, false)] {
+        let mut harness = Harness::new(&LONG);
+        harness.scroll(ROW * 13.0);
+        assert_eq!(harness.top_of("%two"), Some(ROW * 2.0));
+        let mime = harness.lift(2);
+        let over = carried_top_at(ROW * 2.0 + travel);
+
+        harness.hover(over, &mime);
+        harness.hover(over, &mime);
+        harness.drop_at(over, &mime);
+
+        assert_eq!(harness.rows()[4] == "%two", is_moved, "carried by {travel}");
+        assert_eq!(harness.rows() == LONG, !is_moved, "carried by {travel}");
+    }
+}
+
+#[test]
+fn folding_the_selected_row_away_does_not_scroll_back_to_it() {
+    let mut harness = Harness::new(&LONG);
+    harness.ui.update(|shelf| shelf.selected = Some("x"));
+    harness.settle();
+    harness.scroll(-ROW * LONG.len() as f32);
+    assert_eq!(harness.top_of("p"), Some(0.0));
+
+    let mime = harness.lift(4);
+    harness.hover(carried_top_at(ROW * 4.0), &mime);
+    harness.end(DragEnd::Aborted);
+
+    assert_eq!(harness.top_of("p"), Some(0.0));
 }
 
 #[test]

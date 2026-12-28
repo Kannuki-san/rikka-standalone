@@ -217,6 +217,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "ade-shelf"
+version = "0.1.0"
+dependencies = [
+ "rikka-fuzzy",
+]
+
+[[package]]
 name = "ade-skill"
 version = "0.1.0"
 dependencies = [
@@ -299,6 +306,7 @@ dependencies = [
  "ade-web",
  "base64 0.23.1",
  "jiff 1.1.1",
+ "libc",
  "memchr",
  "percent-encoding",
  "rikka-agent",
@@ -309,6 +317,8 @@ dependencies = [
  "rikka-llm",
  "rikka-net",
  "rikka-prompt",
+ "rikka-seccomp",
+ "rikka-shipped",
  "rikka-sync",
  "rikka-test-llm",
  "rikka-types",
@@ -6078,6 +6088,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "mathrax"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "37d3becc32b9cabc1f2a7ef9228d3807f7736f1ab8354912267e71cd4a5f9a57"
+dependencies = [
+ "ttf-parser",
+]
+
+[[package]]
 name = "mcf"
 version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -8561,6 +8580,7 @@ dependencies = [
  "ade-paths",
  "ade-prompt",
  "ade-scope",
+ "ade-shelf",
  "ade-skill",
  "ade-stage",
  "ade-thread",
@@ -8583,6 +8603,7 @@ dependencies = [
  "rikka-file-operations",
  "rikka-file-view",
  "rikka-format",
+ "rikka-fs",
  "rikka-i18n",
  "rikka-ime",
  "rikka-input",
@@ -10734,6 +10755,7 @@ version = "0.1.0"
 dependencies = [
  "pulldown-cmark",
  "rikka-cache",
+ "rikka-math",
  "rikka-renderer",
  "rikka-symbols",
  "rikka-sync",
@@ -10753,6 +10775,17 @@ version = "0.1.0"
 dependencies = [
  "material-colors",
  "rikka-test-property",
+]
+
+[[package]]
+name = "rikka-math"
+version = "0.1.0"
+dependencies = [
+ "mathrax",
+ "rikka-cache",
+ "rikka-text-catalog",
+ "rikka-text-font",
+ "rikka-types",
 ]
 
 [[package]]
@@ -13095,6 +13128,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "rikka-seccomp"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "rustix 1.1.6",
+ "tempfile",
+]
+
+[[package]]
 name = "rikka-secrets"
 version = "0.1.0"
 dependencies = [
@@ -14410,6 +14452,7 @@ dependencies = [
  "libc",
  "rikka-image",
  "rikka-media",
+ "rikka-seccomp",
  "rikka-video",
  "rustix 1.1.6",
  "tempfile",
@@ -17050,6 +17093,12 @@ name = "try-lock"
 version = "0.2.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e421abadd41a4225275504ea4d6566923418b7f05506fbc9c0fe86ba7396114b"
+
+[[package]]
+name = "ttf-parser"
+version = "0.25.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d2df906b07856748fa3f6e0ad0cbaa047052d4a7dd609e231c4f72cee8c36f31"
 
 [[package]]
 name = "tungstenite"

@@ -141,6 +141,7 @@ impl Project {
             ..gathered
         });
         let root = self.selected_root();
+        let realm = self.realm;
         spawn_blocking(
             move || {
                 let Resending {
@@ -175,7 +176,7 @@ impl Project {
                     unsent: failed,
                     refused: read.refused,
                     rewound,
-                    catalogs: Catalogs::find(&root),
+                    catalogs: Catalogs::find(realm, &root),
                     root,
                 }
             },
@@ -236,8 +237,7 @@ impl Project {
     }
 
     fn history(&self) -> Option<History> {
-        let store = self.store.as_ref()?;
-        Some(store.history(&self.open))
+        Some(self.store_of(&self.open)?.history(&self.open))
     }
 }
 

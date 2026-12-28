@@ -8,6 +8,7 @@ use rikka_app::prelude::*;
 use crate::project::act::given_with_setup;
 use crate::project::assembly::Assembly;
 use crate::project::catalogs::Catalogs;
+use crate::project::realm::Realm;
 use crate::project::tool_call::ToolCallLabels;
 use crate::project::workspace::Workspace;
 use crate::setup::Setup;
@@ -93,7 +94,7 @@ impl Project {
         let reread = folders.contains(root);
         workspace.changed(folders);
         if reread {
-            recatalogue(root.to_owned());
+            recatalogue(self.realm, root.to_owned());
         }
     }
     pub(in crate::project) fn walked(&mut self, root: &Path, paths: Arc<Paths>) {
@@ -109,7 +110,7 @@ impl Project {
     }
 
     fn assembly(&self, setup: &Setup) -> Assembly {
-        Assembly::new(self.hub.clone(), setup)
+        Assembly::new(self.realm, self.hub.clone(), setup)
     }
 
     pub(super) fn refresh(&mut self, root: &Path, setup: &Setup) {
@@ -147,7 +148,7 @@ impl Project {
         let (workspace, error_message) =
             Workspace::open(root.clone(), &self.assembly(setup), &self.handle);
         self.workspaces.insert(root.clone(), workspace);
-        recatalogue(root);
+        recatalogue(self.realm, root);
         if let Some(message) = error_message {
             self.report_error(message, None);
         }
@@ -167,10 +168,10 @@ impl Project {
     }
 }
 
-fn recatalogue(root: PathBuf) {
+fn recatalogue(realm: Realm, root: PathBuf) {
     let finding = root.clone();
     spawn_blocking(
-        move || Catalogs::find(&finding),
+        move || Catalogs::find(realm, &finding),
         given_with_setup(move |project, setup, catalogs: Catalogs| {
             if !project.catalogued(&root, catalogs, setup) {
                 skip_view();

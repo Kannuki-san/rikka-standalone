@@ -109,6 +109,8 @@ rec {
 
   hrtf = callPackage ./packages/hrtf.nix { };
 
+  sandbox = callPackage ./packages/sandbox.nix { };
+
   shipped = {
     icon-fonts = "${iconFonts}/share/rikka/fonts";
     icon-listings = "${iconFonts}/share/rikka/listings";
@@ -116,6 +118,7 @@ rec {
     hrtf = "${hrtf}/share/rikka/hrtf";
     mesa = "${mesa}";
     poppler = "${poppler-utils}/bin";
+    sandbox = "${sandbox}/bin";
   };
 
   runtimeTools = [

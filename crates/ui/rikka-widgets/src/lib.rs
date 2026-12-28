@@ -119,7 +119,7 @@ pub use text::fitting::{FittedLine, fitted_line, fitted_lines};
 pub use text::menu::text_menu;
 pub use text::number_field::{NumberField, number_field};
 pub use text::revealable::revealable;
-pub use text::rich_text::{RichText, SpanFill, rich_text};
+pub use text::rich_text::{Inlay, RichText, SpanFill, rich_text};
 pub use text::shortcut_field::{ShortcutField, shortcut_field};
 pub use text::text_field::{TextField, search_field, text_field};
 

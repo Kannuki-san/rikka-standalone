@@ -64,9 +64,33 @@ pinned = "Pinned"
 projects = "Projects"
 pin = "Pin"
 unpin = "Unpin"
+rename = "Rename…"
 move-up = "Move up"
 move-down = "Move down"
 delete = "Delete"
+more = "Show more"
+fewer = "Show less"
+all = "All threads"
+
+[ade.chats]
+title = "Chat"
+new = "New chat"
+none = "No chats"
+reading = "Loading chats…"
+all = "All chats"
+start = "What’s on your mind?"
+placeholder = "Ask anything"
+temporary = "Temporary chat"
+temporary-start = "This chat isn’t saved. It’s gone once you leave it."
+
+[ade.rename]
+title = "Rename"
+cancel = "Cancel"
+accept = "Rename"
+
+[ade.library]
+search = "Search threads in {project}"
+nothing = "No matches"
 
 [ade.sidebar]
 show = "Show the sidebar"
@@ -74,7 +98,7 @@ hide = "Hide the sidebar"
 files = "Files"
 threads = "Threads"
 git = "Git"
-new = "New thread"
+in-projects = "{name}: available in projects"
 untitled = "New thread"
 no-threads = "No threads"
 no-files = "This folder is empty"

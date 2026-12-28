@@ -28,6 +28,7 @@ use crate::project::state::Project;
 pub(crate) struct Runner {
     root: PathBuf,
     built: u64,
+    hired: Option<ConnectedModel>,
     desk: Desk,
     connection: Connection,
     machine: Tracked<Machine>,
@@ -75,6 +76,7 @@ impl Runner {
         let mut runner = Runner {
             root: PathBuf::new(),
             built: 0,
+            hired: None,
             desk,
             connection,
             machine: Tracked::default(),
@@ -282,7 +284,12 @@ impl Runner {
         self.desk.connect(llm)
     }
 
+    pub(crate) fn hired(&self) -> Option<&ConnectedModel> {
+        self.hired.as_ref()
+    }
+
     pub(crate) fn ask(&mut self, hired: ConnectedModel, ask: Ask) -> ade_thread::Result<()> {
+        self.hired = Some(hired.clone());
         let replies = self
             .desk
             .ask(hired, ask)

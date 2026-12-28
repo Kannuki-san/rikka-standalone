@@ -7,7 +7,7 @@ const DOMAIN: &str = "rikka.ade";
 const PROJECTS: &str = "projects";
 const FOLDED: &str = "folded";
 const PINNED: &str = "pinned";
-const LAST: &str = "last";
+const PROJECTS_FIRST: &str = "projects-first";
 const TRUSTED: &str = "trusted";
 const SIDEBAR_HIDDEN: &str = "sidebar-hidden";
 const TOOL_DETAILS: &str = "tool-details";
@@ -17,7 +17,7 @@ const EVEN_SHARE: f32 = 0.5;
 
 const WORKTREES: &str = ".rikka/worktrees";
 
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct Pin {
     pub project: PathBuf,
     pub thread: String,
@@ -30,7 +30,7 @@ pub struct Config {
     folded: Vec<PathBuf>,
     pinned: Vec<Pin>,
     trusted: Vec<PathBuf>,
-    last: Option<PathBuf>,
+    projects_first: bool,
     sidebar_hidden: bool,
     tool_details: bool,
 }
@@ -47,13 +47,12 @@ impl Config {
                 .map(PathBuf::from)
                 .collect()
         };
-        let last = read_setting::<String>(settings.as_ref(), LAST);
         Config {
             projects: paths(PROJECTS),
             folded: paths(FOLDED),
             trusted: paths(TRUSTED),
             pinned: read_setting(settings.as_ref(), PINNED),
-            last: (!last.is_empty()).then(|| PathBuf::from(last)),
+            projects_first: read_setting(settings.as_ref(), PROJECTS_FIRST),
             sidebar_hidden: read_setting(settings.as_ref(), SIDEBAR_HIDDEN),
             tool_details: read_setting(settings.as_ref(), TOOL_DETAILS),
             settings,
@@ -85,8 +84,8 @@ impl Config {
                     .role(Role::State),
             )
             .key(
-                Key::string(LAST, "")
-                    .summary("Project shown when ADE last opened a window")
+                Key::bool(PROJECTS_FIRST, false)
+                    .summary("Whether the sidebar lists projects above chats")
                     .role(Role::State),
             )
             .key(
@@ -142,10 +141,6 @@ impl Config {
         self.pinned.retain(|pin| pin.project != project);
         if self.pinned.len() != pins {
             write_setting(self.settings.as_mut(), PINNED, &self.pinned);
-        }
-        if self.last.as_deref() == Some(project) {
-            self.last = None;
-            write_setting(self.settings.as_mut(), LAST, &String::new());
         }
     }
 
@@ -276,20 +271,13 @@ impl Config {
     }
 
     #[must_use]
-    pub fn last(&self) -> Option<&Path> {
-        self.last.as_deref()
+    pub fn lists_projects_first(&self) -> bool {
+        self.projects_first
     }
 
-    pub fn set_last(&mut self, project: &Path) {
-        if self.last.as_deref() == Some(project) {
-            return;
-        }
-        self.last = Some(project.to_owned());
-        write_setting(
-            self.settings.as_mut(),
-            LAST,
-            &project.to_string_lossy().into_owned(),
-        );
+    pub fn set_lists_projects_first(&mut self, first: bool) {
+        self.projects_first = first;
+        write_setting(self.settings.as_mut(), PROJECTS_FIRST, &first);
     }
 }
 
