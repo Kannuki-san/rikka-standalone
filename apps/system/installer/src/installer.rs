@@ -525,6 +525,10 @@ impl Installer {
         self.answers.allow_unfree = on;
     }
 
+    pub(crate) fn windows(&mut self, on: bool) {
+        self.answers.windows = on;
+    }
+
     pub(crate) fn openssh(&mut self, on: bool) {
         motion::reshape();
         self.answers.openssh = on;

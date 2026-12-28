@@ -9,6 +9,7 @@ pub enum Stage {
     Scan,
     Configure,
     Install,
+    Windows,
     Handover,
     Finish,
 }
@@ -28,6 +29,7 @@ impl Stage {
             Stage::Scan,
             Stage::Configure,
             Stage::Install,
+            Stage::Windows,
             Stage::Handover,
             Stage::Finish,
         ]
@@ -39,6 +41,7 @@ impl Stage {
                 .any(|plan| layout.rewrites_table(plan)),
             Stage::Encrypt => layout.encrypts(),
             Stage::Format => !layout.formatted().is_empty(),
+            Stage::Windows => answers.windows,
             Stage::Handover => hands_over,
             _ => true,
         })

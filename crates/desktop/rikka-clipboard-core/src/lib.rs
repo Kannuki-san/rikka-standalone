@@ -7,6 +7,7 @@ mod session;
 
 pub mod dib;
 pub mod hdrop;
+pub mod html_format;
 
 pub use error::{Error, Result};
 pub use files::{COPIED_FILES, Files, files_in, offers_files};

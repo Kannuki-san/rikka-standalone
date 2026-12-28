@@ -56,6 +56,10 @@ impl<'a> Os2<'a> {
         self.u16(0)
     }
 
+    pub fn average_char_width(&self) -> i16 {
+        self.u16(2).cast_signed()
+    }
+
     pub fn weight_class(&self) -> u16 {
         self.u16(4)
     }

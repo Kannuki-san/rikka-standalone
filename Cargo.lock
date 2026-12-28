@@ -3876,6 +3876,7 @@ dependencies = [
  "rikka-fs",
  "rikka-sync",
  "rikka-types",
+ "rikka-wim",
  "rikka-worker",
  "rustix 1.1.6",
  "sha2 0.11.3",
@@ -5539,6 +5540,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "kvm-bindings"
+version = "0.14.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e3819cba3d5b448587dbed4b186fb61b0a8d02c5eb88846c9463aa514afe61a8"
+dependencies = [
+ "vmm-sys-util",
+]
+
+[[package]]
+name = "kvm-ioctls"
+version = "0.25.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d7a59b7ac62625a405112180b56a99acb4498e1d18f5a7c0cd0916c79a076b0a"
+dependencies = [
+ "bitflags 2.13.2",
+ "kvm-bindings",
+ "libc",
+ "vmm-sys-util",
+]
+
+[[package]]
 name = "launcher-sums"
 version = "0.1.0"
 dependencies = [
@@ -6756,6 +6778,14 @@ dependencies = [
  "jiff 0.2.46",
  "rand 0.10.5",
  "time",
+]
+
+[[package]]
+name = "nt_kernels"
+version = "0.1.0"
+dependencies = [
+ "rikka-shader-build",
+ "rikka-spirv",
 ]
 
 [[package]]
@@ -9247,15 +9277,24 @@ version = "0.1.0"
 dependencies = [
  "clap",
  "cli-command",
+ "futures-util",
+ "rikka-format",
  "rikka-log",
+ "rikka-notify",
+ "rikka-nt-home",
+ "rikka-nt-launch",
+ "rikka-nt-provision",
+ "rikka-open",
  "rikka-seam",
  "rikka-session",
  "rikka-settings",
  "rikka-test-seam",
+ "rikka-worker",
  "serde",
  "serde_json",
  "tempfile",
  "thiserror 2.0.21",
+ "tokio",
 ]
 
 [[package]]
@@ -11235,6 +11274,541 @@ dependencies = [
 ]
 
 [[package]]
+name = "rikka-nt"
+version = "0.1.0"
+dependencies = [
+ "rikka-dirs",
+ "rikka-log",
+ "rikka-nt-audio",
+ "rikka-nt-drag",
+ "rikka-nt-graphics",
+ "rikka-nt-home",
+ "rikka-nt-ime",
+ "rikka-nt-kernel",
+ "rikka-nt-links",
+ "rikka-nt-media",
+ "rikka-nt-nvapi",
+ "rikka-nt-opengl",
+ "rikka-nt-restart",
+ "rikka-nt-shared",
+ "rikka-nt-taskbar",
+ "rikka-nt-toast",
+ "rikka-nt-vulkan",
+ "rikka-nt-win32k",
+ "rikka-shipped",
+ "tracing",
+]
+
+[[package]]
+name = "rikka-nt-abi"
+version = "0.1.0"
+
+[[package]]
+name = "rikka-nt-assembly"
+version = "0.1.0"
+dependencies = [
+ "rikka-nt-image",
+ "rikka-xml",
+ "tempfile",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "rikka-nt-audio"
+version = "0.1.0"
+dependencies = [
+ "async-io",
+ "futures-util",
+ "libspa",
+ "pipewire",
+ "rikka-nt-abi",
+ "rikka-nt-com",
+ "rikka-nt-kernel",
+ "rikka-nt-shared",
+ "rikka-pipewire",
+ "rikka-sound",
+ "tracing",
+]
+
+[[package]]
+name = "rikka-nt-com"
+version = "0.1.0"
+dependencies = [
+ "rikka-nt-abi",
+ "rikka-nt-kernel",
+ "rikka-nt-shared",
+ "tracing",
+]
+
+[[package]]
+name = "rikka-nt-drag"
+version = "0.1.0"
+dependencies = [
+ "rikka-nt-abi",
+ "rikka-nt-com",
+ "rikka-nt-kernel",
+ "rikka-nt-shared",
+ "rikka-nt-win32k",
+ "tracing",
+]
+
+[[package]]
+name = "rikka-nt-etl"
+version = "0.1.0"
+
+[[package]]
+name = "rikka-nt-executive"
+version = "0.1.0"
+
+[[package]]
+name = "rikka-nt-files"
+version = "0.1.0"
+dependencies = [
+ "rikka-fs",
+ "rikka-types",
+ "rustix 1.1.6",
+ "tempfile",
+]
+
+[[package]]
+name = "rikka-nt-graphics"
+version = "0.1.0"
+dependencies = [
+ "ash",
+ "gpu-allocator",
+ "nt_kernels",
+ "rikka-file-format",
+ "rikka-nt-abi",
+ "rikka-nt-com",
+ "rikka-nt-kernel",
+ "rikka-nt-motion",
+ "rikka-nt-shader",
+ "rikka-nt-shader-cache",
+ "rikka-nt-shared",
+ "rikka-nt-video",
+ "rikka-spirv",
+ "rikka-sync",
+ "rikka-syncobj",
+ "rikka-types",
+ "rikka-vector",
+ "rustc-hash 2.1.4",
+ "rustix 1.1.6",
+ "smallvec",
+ "thiserror 2.0.21",
+ "tracing",
+]
+
+[[package]]
+name = "rikka-nt-hid"
+version = "0.1.0"
+dependencies = [
+ "rustix 1.1.6",
+ "tracing",
+]
+
+[[package]]
+name = "rikka-nt-hive"
+version = "0.1.0"
+dependencies = [
+ "rikka-encoding",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "rikka-nt-home"
+version = "0.1.0"
+dependencies = [
+ "rikka-dirs",
+ "rikka-encoding",
+ "rikka-file-format",
+ "rikka-fs",
+ "rikka-image",
+ "rikka-nt-files",
+ "rikka-nt-hive",
+ "rikka-nt-program",
+ "rikka-nt-shortcut",
+ "rustix 1.1.6",
+ "serde",
+ "tempfile",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "rikka-nt-image"
+version = "0.1.0"
+dependencies = [
+ "rikka-encoding",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "rikka-nt-ime"
+version = "0.1.0"
+dependencies = [
+ "rikka-nt-com",
+ "rikka-nt-kernel",
+ "rikka-nt-shared",
+ "rikka-nt-win32k",
+ "tracing",
+]
+
+[[package]]
+name = "rikka-nt-journal"
+version = "0.1.0"
+
+[[package]]
+name = "rikka-nt-kernel"
+version = "0.1.0"
+dependencies = [
+ "base64 0.23.1",
+ "libc",
+ "rikka-encoding",
+ "rikka-fs",
+ "rikka-mounts",
+ "rikka-nt-abi",
+ "rikka-nt-assembly",
+ "rikka-nt-etl",
+ "rikka-nt-files",
+ "rikka-nt-hid",
+ "rikka-nt-hive",
+ "rikka-nt-image",
+ "rikka-nt-journal",
+ "rikka-nt-layers",
+ "rikka-nt-machine",
+ "rikka-nt-names",
+ "rikka-nt-ring0-abi",
+ "rikka-nt-shared",
+ "rikka-nt-signature",
+ "rikka-sync",
+ "rikka-xml",
+ "rustix 1.1.6",
+ "sha1 0.11.0",
+ "thiserror 2.0.21",
+ "tracing",
+]
+
+[[package]]
+name = "rikka-nt-launch"
+version = "0.1.0"
+dependencies = [
+ "jiff 1.1.1",
+ "rikka-dirs",
+ "rikka-file-format",
+ "rikka-fs",
+ "rikka-mime",
+ "rikka-net",
+ "rikka-nt-hive",
+ "rikka-nt-home",
+ "rikka-nt-shortcut",
+ "rikka-open",
+ "rikka-power-profiles",
+ "rikka-xdg",
+ "rustix 1.1.6",
+ "serde",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tracing",
+]
+
+[[package]]
+name = "rikka-nt-layers"
+version = "0.1.0"
+dependencies = [
+ "rikka-fs",
+ "rikka-nt-files",
+ "rikka-nt-shared",
+ "rustix 1.1.6",
+ "tempfile",
+ "tracing",
+]
+
+[[package]]
+name = "rikka-nt-links"
+version = "0.1.0"
+dependencies = [
+ "rikka-nt-kernel",
+ "rikka-nt-shared",
+ "rikka-open",
+ "tracing",
+]
+
+[[package]]
+name = "rikka-nt-machine"
+version = "0.1.0"
+dependencies = [
+ "kvm-bindings",
+ "kvm-ioctls",
+ "rikka-nt-executive",
+ "rikka-nt-image",
+ "rikka-nt-ring0-abi",
+ "rustix 1.1.6",
+ "thiserror 2.0.21",
+ "tracing",
+]
+
+[[package]]
+name = "rikka-nt-measures"
+version = "0.1.0"
+
+[[package]]
+name = "rikka-nt-media"
+version = "0.1.0"
+dependencies = [
+ "rikka-ffmpeg",
+ "rikka-nt-abi",
+ "rikka-nt-com",
+ "rikka-nt-kernel",
+ "rikka-nt-shared",
+ "tracing",
+]
+
+[[package]]
+name = "rikka-nt-motion"
+version = "0.1.0"
+dependencies = [
+ "rikka-types",
+ "rikka-vector",
+ "tracing",
+]
+
+[[package]]
+name = "rikka-nt-names"
+version = "0.1.0"
+
+[[package]]
+name = "rikka-nt-nvapi"
+version = "0.1.0"
+dependencies = [
+ "rikka-nt-abi",
+ "rikka-nt-graphics",
+ "rikka-nt-kernel",
+ "rikka-nt-shared",
+ "rikka-nvml",
+ "rikka-sync",
+ "tracing",
+]
+
+[[package]]
+name = "rikka-nt-opengl"
+version = "0.1.0"
+dependencies = [
+ "libloading 0.9.1",
+ "rikka-nt-abi",
+ "rikka-nt-graphics",
+ "rikka-nt-kernel",
+ "rikka-sync",
+ "thiserror 2.0.21",
+ "tracing",
+]
+
+[[package]]
+name = "rikka-nt-program"
+version = "0.1.0"
+dependencies = [
+ "rikka-test-property",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "rikka-nt-provision"
+version = "0.1.0"
+dependencies = [
+ "futures-util",
+ "rikka-nt-home",
+ "rikka-nt-setup",
+ "rikka-worker",
+ "serde",
+ "thiserror 2.0.21",
+ "tracing",
+ "zbus",
+]
+
+[[package]]
+name = "rikka-nt-restart"
+version = "0.1.0"
+dependencies = [
+ "rikka-nt-kernel",
+]
+
+[[package]]
+name = "rikka-nt-ring0"
+version = "0.1.0"
+dependencies = [
+ "rikka-nt-abi",
+ "rikka-nt-executive",
+ "rikka-nt-ring0-abi",
+]
+
+[[package]]
+name = "rikka-nt-ring0-abi"
+version = "0.1.0"
+
+[[package]]
+name = "rikka-nt-setup"
+version = "0.1.0"
+dependencies = [
+ "futures-util",
+ "rikka-fs",
+ "rikka-i18n",
+ "rikka-net",
+ "rikka-nt-files",
+ "rikka-nt-home",
+ "rikka-sync",
+ "rikka-wim",
+ "rikka-worker",
+ "rustix 1.1.6",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tracing",
+]
+
+[[package]]
+name = "rikka-nt-shader"
+version = "0.1.0"
+dependencies = [
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "rikka-nt-shader-cache"
+version = "0.1.0"
+dependencies = [
+ "rikka-file-format",
+ "rikka-sync",
+ "rustc-hash 2.1.4",
+ "sha2 0.11.3",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tracing",
+ "zstd 0.13.6",
+]
+
+[[package]]
+name = "rikka-nt-shared"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "rustix 1.1.6",
+ "tracing",
+]
+
+[[package]]
+name = "rikka-nt-shortcut"
+version = "0.1.0"
+dependencies = [
+ "rikka-test-property",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "rikka-nt-signature"
+version = "0.1.0"
+dependencies = [
+ "rand 0.10.5",
+ "rsa 0.10.0",
+ "sha1 0.11.0",
+ "sha2 0.11.3",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "rikka-nt-taskbar"
+version = "0.1.0"
+dependencies = [
+ "futures-util",
+ "rikka-bus",
+ "rikka-notify",
+ "rikka-nt-abi",
+ "rikka-nt-kernel",
+ "rikka-nt-shared",
+ "rikka-nt-win32k",
+ "rikka-tray",
+ "tracing",
+ "zbus",
+]
+
+[[package]]
+name = "rikka-nt-toast"
+version = "0.1.0"
+dependencies = [
+ "rikka-notify",
+ "rikka-nt-abi",
+ "rikka-nt-com",
+ "rikka-nt-kernel",
+ "rikka-nt-shared",
+ "rikka-nt-taskbar",
+ "rikka-xml",
+ "tracing",
+]
+
+[[package]]
+name = "rikka-nt-video"
+version = "0.1.0"
+dependencies = [
+ "ash",
+]
+
+[[package]]
+name = "rikka-nt-vulkan"
+version = "0.1.0"
+dependencies = [
+ "ash",
+ "rikka-nt-abi",
+ "rikka-nt-graphics",
+ "rikka-nt-kernel",
+ "rikka-nt-vulkan-registry",
+ "rikka-sync",
+ "rikka-syncobj",
+ "rustix 1.1.6",
+ "tracing",
+]
+
+[[package]]
+name = "rikka-nt-vulkan-registry"
+version = "0.1.0"
+dependencies = [
+ "ash",
+ "rustix 1.1.6",
+ "tracing",
+]
+
+[[package]]
+name = "rikka-nt-win32k"
+version = "0.1.0"
+dependencies = [
+ "rikka-blur",
+ "rikka-clipboard",
+ "rikka-clipboard-core",
+ "rikka-ddc",
+ "rikka-encoding",
+ "rikka-nt-abi",
+ "rikka-nt-files",
+ "rikka-nt-graphics",
+ "rikka-nt-image",
+ "rikka-nt-kernel",
+ "rikka-nt-measures",
+ "rikka-nt-shared",
+ "rikka-open",
+ "rikka-png",
+ "rikka-simd",
+ "rikka-sync",
+ "rikka-text-font",
+ "rikka-text-raster",
+ "rikka-types",
+ "rikka-vector",
+ "rikka-wayland",
+ "rikka-wayland-client",
+ "rikka-worker",
+ "rustc-hash 2.1.4",
+ "rustix 1.1.6",
+ "smallvec",
+ "tracing",
+ "xkbcommon",
+]
+
+[[package]]
 name = "rikka-nvml"
 version = "0.1.0"
 dependencies = [
@@ -11730,15 +12304,14 @@ dependencies = [
 name = "rikka-present"
 version = "0.1.0"
 dependencies = [
- "drm",
  "libc",
  "rikka-gpu",
  "rikka-renderer",
  "rikka-sync",
+ "rikka-syncobj",
  "rikka-types",
  "rikka-wayland",
  "rikka-wayland-client",
- "rikka-worker",
  "thiserror 2.0.21",
  "tracing",
 ]
@@ -12620,6 +13193,8 @@ dependencies = [
  "rikka-mime",
  "rikka-network",
  "rikka-nix",
+ "rikka-nt-home",
+ "rikka-nt-launch",
  "rikka-open",
  "rikka-pam",
  "rikka-power",
@@ -12637,6 +13212,7 @@ dependencies = [
  "rikka-tzdata",
  "rikka-ui",
  "rikka-usage-bar",
+ "rikka-watch",
  "rikka-weather",
  "rikka-widgets",
  "rikka-xdg",
@@ -13005,6 +13581,17 @@ dependencies = [
 [[package]]
 name = "rikka-sync"
 version = "0.1.0"
+
+[[package]]
+name = "rikka-syncobj"
+version = "0.1.0"
+dependencies = [
+ "drm",
+ "libc",
+ "rikka-sync",
+ "rikka-worker",
+ "tracing",
+]
 
 [[package]]
 name = "rikka-syntax"
@@ -14044,6 +14631,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "rikka-wim"
+version = "0.1.0"
+dependencies = [
+ "rikka-encoding",
+ "rikka-fs",
+ "rikka-sync",
+ "rikka-test-property",
+ "rikka-xml",
+ "sha1 0.11.0",
+ "sha2 0.11.3",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "rikka-win32-identity"
 version = "0.1.0"
 dependencies = [
@@ -14060,6 +14661,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "rikka-windows"
+version = "0.1.0"
+dependencies = [
+ "rikka-app",
+ "rikka-format",
+ "rikka-i18n",
+ "rikka-nt-home",
+ "rikka-nt-launch",
+ "rikka-nt-provision",
+ "rikka-open",
+ "rikka-ui",
+ "rikka-widgets",
+]
+
+[[package]]
 name = "rikka-windows-resource"
 version = "0.1.0"
 dependencies = [
@@ -14067,29 +14683,22 @@ dependencies = [
 ]
 
 [[package]]
-name = "rikka-wine"
+name = "rikka-windows-setup"
 version = "0.1.0"
 dependencies = [
- "jiff 1.1.1",
- "rikka-app",
- "rikka-dialog",
- "rikka-dirs",
- "rikka-format",
- "rikka-i18n",
- "rikka-net",
- "rikka-notify",
- "rikka-open",
+ "async-io",
+ "futures-channel",
+ "futures-util",
+ "rikka-bus",
+ "rikka-log",
+ "rikka-nt-home",
+ "rikka-nt-provision",
+ "rikka-nt-setup",
  "rikka-sync",
- "rikka-ui",
- "rikka-watch",
- "rikka-widgets",
- "tokio",
+ "rikka-xml",
+ "thiserror 2.0.21",
  "tracing",
- "wine-bottles",
- "wine-install",
- "wine-launch",
- "wine-runners",
- "wine-runtime",
+ "zbus",
 ]
 
 [[package]]
@@ -16944,6 +17553,16 @@ name = "viewer-pacing"
 version = "0.1.0"
 
 [[package]]
+name = "vmm-sys-util"
+version = "0.15.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "506c62fdf617a5176827c2f9afbcf1be155b03a9b4bf9617a60dbc07e3a1642f"
+dependencies = [
+ "bitflags 1.3.2",
+ "libc",
+]
+
+[[package]]
 name = "vte"
 version = "0.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -17507,120 +18126,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "589f6da84c646204747d1270a2a5661ea66ed1cced2631d546fdfb155959f9ec"
 
 [[package]]
-name = "wine-bottles"
-version = "0.1.0"
-dependencies = [
- "rikka-file-format",
- "rikka-fs",
- "rikka-image",
- "rikka-xdg",
- "rustix 1.1.6",
- "serde",
- "tempfile",
- "thiserror 2.0.21",
- "wine-pe",
- "wine-registry",
- "wine-shell-link",
-]
-
-[[package]]
-name = "wine-install"
-version = "0.1.0"
-dependencies = [
- "flate2",
- "rikka-archive",
- "rikka-fs",
- "rikka-net",
- "rikka-types",
- "sha2 0.11.3",
- "tar",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "tracing",
-]
-
-[[package]]
-name = "wine-launch"
-version = "0.1.0"
-dependencies = [
- "md-5 0.11.0",
- "rikka-file-format",
- "rikka-power-profiles",
- "rikka-shipped",
- "rikka-types",
- "rikka-worker",
- "rustix 1.1.6",
- "serde",
- "tempfile",
- "thiserror 2.0.21",
- "tracing",
- "wine-bottles",
- "wine-runners",
- "wine-runtime",
-]
-
-[[package]]
-name = "wine-pe"
-version = "0.1.0"
-dependencies = [
- "rikka-test-property",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "wine-registry"
-version = "0.1.0"
-dependencies = [
- "rikka-test-property",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "wine-runners"
-version = "0.1.0"
-dependencies = [
- "rikka-file-format",
- "rikka-format",
- "rikka-fuzzy",
- "rikka-net",
- "serde",
- "serde_json",
- "tempfile",
- "thiserror 2.0.21",
- "tracing",
- "wine-install",
- "wine-runtime",
- "wine-vdf",
-]
-
-[[package]]
-name = "wine-runtime"
-version = "0.1.0"
-dependencies = [
- "rikka-net",
- "serde",
- "thiserror 2.0.21",
- "wine-install",
-]
-
-[[package]]
-name = "wine-shell-link"
-version = "0.1.0"
-dependencies = [
- "rikka-test-property",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "wine-vdf"
-version = "0.1.0"
-dependencies = [
- "rikka-test-property",
- "thiserror 2.0.21",
-]
-
-[[package]]
 name = "winnow"
 version = "1.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -17786,6 +18291,7 @@ dependencies = [
  "rikka-types",
  "rikka-virtual-input",
  "rikka-worker",
+ "rikka-xml",
  "rustix 1.1.6",
  "serde",
  "serde_json",

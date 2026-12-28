@@ -28,6 +28,7 @@ rikka-symbols-scanner.workspace = true
 rikka-types.workspace = true
 rikka-virtual-input.workspace = true
 rikka-worker.workspace = true
+rikka-xml.workspace = true
 rustix.workspace = true
 serde.workspace = true
 serde_json.workspace = true

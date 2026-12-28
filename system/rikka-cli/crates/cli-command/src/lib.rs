@@ -6,6 +6,7 @@ mod seam;
 mod settings;
 mod wallpaper;
 mod window;
+mod windows;
 mod workspace;
 
 pub use clap_complete::Shell;
@@ -18,4 +19,5 @@ pub use crate::seam::SeamCommand;
 pub use crate::settings::SettingsCommand;
 pub use crate::wallpaper::WallpaperCommand;
 pub use crate::window::WindowCommand;
+pub use crate::windows::WindowsCommand;
 pub use crate::workspace::WorkspaceCommand;

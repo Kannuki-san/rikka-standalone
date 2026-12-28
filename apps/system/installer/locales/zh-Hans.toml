@@ -235,6 +235,8 @@ reserved = "“{name}”是系统保留名称。"
 title = "应用"
 required = "始终安装：{apps}"
 later = "之后可在“软件包”中更改。"
+windows = "立即准备好 Windows 应用"
+windows-detail = "从 Microsoft 下载所需文件（约 2.5 GiB）。启用即表示你接受 Windows 的许可条款。关闭时，将在首次使用时进行准备。"
 
 [installer.system]
 title = "系统"
@@ -294,6 +296,7 @@ mount = "正在挂载"
 scan = "正在检测硬件"
 configure = "正在写入配置"
 install = "正在安装系统"
+windows = "正在设置 Windows 应用"
 handover = "正在复制备份"
 finish = "正在完成"
 

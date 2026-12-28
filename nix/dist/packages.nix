@@ -36,7 +36,6 @@ let
     icon-fonts = "${pkgs.callPackage ./icon-fonts.nix { }}/share/rikka/fonts";
     mesa = "${pkgs.mesa}";
     poppler = "${pkgs.poppler-utils}/bin";
-    wine = "${pkgs.callPackage ./wine-host.nix { }}/lib/rikka-wine";
   };
 
   linked = link: if link ? flake then flake.${link.flake} else "${asset link.asset}";

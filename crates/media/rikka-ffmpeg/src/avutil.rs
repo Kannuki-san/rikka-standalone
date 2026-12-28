@@ -221,6 +221,7 @@ pub const AV_NUM_DATA_POINTERS: usize = 8;
 pub const AV_FRAME_FLAG_CORRUPT: c_int = 1 << 0;
 pub const AV_FRAME_FLAG_KEY: c_int = 1 << 1;
 pub const AV_FRAME_FLAG_INTERLACED: c_int = 1 << 3;
+pub const AV_FRAME_FLAG_TOP_FIELD_FIRST: c_int = 1 << 4;
 
 #[repr(C)]
 pub struct AVFrame {

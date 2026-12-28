@@ -40,6 +40,7 @@ pub const AV_CODEC_ID_H264: i32 = 27;
 pub const AV_CODEC_ID_VP8: i32 = 139;
 pub const AV_CODEC_ID_VP9: i32 = 166;
 pub const AV_CODEC_ID_HEVC: i32 = 172;
+pub const AV_CODEC_ID_AAC: i32 = 86018;
 pub const AV_CODEC_ID_AV1: i32 = 222;
 pub const AV_CODEC_ID_JPEG2000: i32 = 88;
 pub const AV_CODEC_ID_TIFF: i32 = 96;
@@ -552,6 +553,19 @@ pub struct AVPacket {
     pub time_base: AVRational,
 }
 
+#[repr(C)]
+pub struct AVCodecParserContext {
+    pub priv_data: *mut c_void,
+    pub parser: *const c_void,
+    pub frame_offset: i64,
+    pub cur_offset: i64,
+    pub next_frame_offset: i64,
+    pub pict_type: c_int,
+    pub repeat_pict: c_int,
+    pub pts: i64,
+    pub dts: i64,
+}
+
 pub type AVPacketSideDataType = c_int;
 pub const AV_PKT_DATA_DISPLAYMATRIX: AVPacketSideDataType = 5;
 pub const AV_PKT_DATA_STEREO3D: AVPacketSideDataType = 6;
@@ -599,6 +613,20 @@ symbols::symbols! {
     fn avcodec_find_decoder_by_name(name: *const c_char) -> *const AVCodec;
     fn avcodec_find_encoder(id: AVCodecID) -> *const AVCodec;
     fn avcodec_find_encoder_by_name(name: *const c_char) -> *const AVCodec;
+
+    fn av_parser_init(codec_id: AVCodecID) -> *mut AVCodecParserContext;
+    fn av_parser_parse2(
+        s: *mut AVCodecParserContext,
+        avctx: *mut AVCodecContext,
+        poutbuf: *mut *mut u8,
+        poutbuf_size: *mut c_int,
+        buf: *const u8,
+        buf_size: c_int,
+        pts: i64,
+        dts: i64,
+        pos: i64,
+    ) -> c_int;
+    fn av_parser_close(s: *mut AVCodecParserContext);
 
     fn avcodec_get_hw_config(
         codec: *const AVCodec,

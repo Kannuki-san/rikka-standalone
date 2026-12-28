@@ -2,12 +2,12 @@ use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
+use rikka_wim::{Split, swm_name};
 use sha2::{Digest, Sha256};
 
 use crate::error::Error;
 use crate::raw::CHUNK;
 use crate::status::{Phase, Reporter};
-use crate::wim::{check_splittable, split_wim, swm_name};
 
 pub(crate) const FAT32_LARGEST: u64 = u32::MAX as u64;
 const PART_LIMIT: u64 = 4000 * 1024 * 1024;
@@ -66,9 +66,9 @@ fn walk(root: &Path, relative: &Path, plan: &mut Plan) -> Result<(), Error> {
                     size,
                 }
             } else if is_splittable(&child) {
-                let mut wim = File::open(root.join(&child)).map_err(read_error)?;
-                check_splittable(&mut wim, PART_LIMIT)
-                    .map_err(|error| unsplittable(&child, error))?;
+                let wim = File::open(root.join(&child)).map_err(read_error)?;
+                Split::plan(&wim, PART_LIMIT)
+                    .map_err(|error| unsplittable(&child, error.into()))?;
                 Item::Split {
                     relative: child,
                     size,
@@ -202,23 +202,21 @@ fn split(
         .file_stem()
         .map(|stem| stem.to_string_lossy().into_owned())
         .unwrap_or_default();
-    let mut source = File::open(from.join(relative)).map_err(read_error)?;
+    let source = File::open(from.join(relative)).map_err(read_error)?;
     let mut names = Vec::new();
-    let parts = split_wim(
-        &mut source,
-        PART_LIMIT,
-        |part| {
-            let part_name = folder.join(swm_name(&stem, part));
-            let file = File::create_new(to.join(&part_name))?;
-            names.push(part_name);
-            Ok(Hashing {
-                inner: file,
-                hasher: Sha256::new(),
-            })
-        },
-        copied,
-    )
-    .map_err(|error| unsplittable(relative, error))?;
+    let open = |part| {
+        let part_name = folder.join(swm_name(&stem, part));
+        let file = File::create_new(to.join(&part_name))?;
+        names.push(part_name);
+        Ok(Hashing {
+            inner: file,
+            hasher: Sha256::new(),
+        })
+    };
+    let parts = Split::plan(&source, PART_LIMIT)
+        .map_err(Error::from)
+        .and_then(|split| split.write(&source, open, copied))
+        .map_err(|error| unsplittable(relative, error))?;
     Ok(names
         .into_iter()
         .zip(parts)

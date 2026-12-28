@@ -98,6 +98,15 @@ application/xhtml+xml=rikka-browser.desktop
 x-scheme-handler/http=rikka-browser.desktop
 x-scheme-handler/https=rikka-browser.desktop
 inode/directory=rikka-files.desktop
+application/x-ms-dos-executable=rikka-windows.desktop
+application/x-msdownload=rikka-windows.desktop
+application/x-dosexec=rikka-windows.desktop
+application/vnd.microsoft.portable-executable=rikka-windows.desktop
+application/x-msi=rikka-windows.desktop
+application/x-ms-shortcut=rikka-windows.desktop
+application/x-bat=rikka-windows.desktop
+application/x-powershell=rikka-windows.desktop
+text/x-ms-regedit=rikka-windows.desktop
 
 # Everything an application can open, by default or not: what a person is
 # offered under "open with".
@@ -196,3 +205,12 @@ application/xml=rikka-viewer.desktop;rikka-notepad.desktop;
 application/toml=rikka-viewer.desktop;rikka-notepad.desktop;
 application/yaml=rikka-viewer.desktop;rikka-notepad.desktop;
 application/x-shellscript=rikka-viewer.desktop;rikka-notepad.desktop;
+application/x-ms-dos-executable=rikka-windows.desktop
+application/x-msdownload=rikka-windows.desktop
+application/x-dosexec=rikka-windows.desktop
+application/vnd.microsoft.portable-executable=rikka-windows.desktop
+application/x-msi=rikka-windows.desktop
+application/x-ms-shortcut=rikka-windows.desktop
+application/x-bat=rikka-windows.desktop
+application/x-powershell=rikka-windows.desktop
+text/x-ms-regedit=rikka-windows.desktop

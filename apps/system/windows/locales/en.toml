@@ -1,0 +1,45 @@
+[i18n]
+locale = "en"
+name = "English"
+
+[windows]
+title = "Windows apps"
+reading = "Loading…"
+preparing = "Getting ready for first use…"
+preparing-runtimes = "Installing runtimes… {place} of {count}"
+
+[windows.action]
+again = "Try again"
+cancel = "Cancel"
+close = "Close"
+run = "Run"
+stop = "Stop"
+
+[windows.offer]
+title = "Set up Windows apps"
+body = "Files that Windows apps need are downloaded from Microsoft. This takes about {download} of data and {disk} of disk space, and only happens once."
+terms = "By continuing, you accept the terms of Windows and of the common runtimes (Visual C++, .NET, DirectX)."
+read-terms = "Read the terms"
+accept = "Accept and download"
+
+[windows.download]
+connecting = "Connecting to Microsoft…"
+running = "Downloading…"
+finishing = "Finishing…"
+seconds-left = "About {count} s left"
+minutes-left = "About {count} min left"
+
+[windows.stranger]
+title = "Run this file?"
+maker = "Company named in the file: {name}"
+no-maker = "The file doesn’t name a company"
+body = "The app will be able to read and change your files. Run it only if you trust where it came from."
+
+[windows.failed]
+title = "Couldn’t continue"
+download = "Couldn’t download from Microsoft. Check your network connection. What was downloaded so far is kept."
+changed = "The file on offer isn’t the one Rikka was tested with. Update Rikka."
+space = "Not enough disk space: {needed} needed, {free} free."
+busy = "Another window is already setting this up."
+other = "Error: {reason}"
+refused = "You aren’t allowed to set up Windows apps on this computer."

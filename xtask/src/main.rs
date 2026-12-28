@@ -14,6 +14,7 @@ mod dist;
 mod environment;
 mod ffmpeg_layout;
 mod grammars;
+mod graphics_commands;
 mod host;
 mod ltc;
 mod monkey;
@@ -158,6 +159,8 @@ enum Task {
     ModelerBodies,
     #[command(about = "refresh the committed public suffix list and its test vectors")]
     PublicSuffix,
+    #[command(about = "refresh the tables of the Vulkan and OpenGL commands Windows programs call")]
+    GraphicsCommands,
 }
 
 #[derive(Subcommand)]
@@ -330,5 +333,6 @@ fn main() -> Result<()> {
         Task::GrammarQueries => grammars::queries(&workspace),
         Task::ModelerBodies => bodies::run(&workspace),
         Task::PublicSuffix => public_suffix::refresh(&workspace),
+        Task::GraphicsCommands => graphics_commands::refresh(&workspace),
     }
 }

@@ -6,6 +6,7 @@ mod identity;
 mod modified;
 mod normalized;
 mod permissions;
+mod read_at;
 mod relocate;
 mod rename;
 mod replace;
@@ -22,6 +23,7 @@ pub use modified::set_modified;
 pub use normalized::normalized;
 #[cfg(unix)]
 pub use permissions::set_mode;
+pub use read_at::ReadAt;
 pub use relocate::{Catalog, Relocation, locate, relative_path};
 pub use rename::rename_new;
 pub use replace::{Replace, replace};

@@ -10,6 +10,8 @@ use rikka_backup::{HOME_STATE, PENDING};
 use crate::{backups::mounted_drives, command::Command, error::Result, host::Host, stage::Stage};
 
 const UDEV_TIMEOUT: &str = "--timeout=30";
+const WINDOWS_SETUP: &str = "rikka-windows-setup";
+const WINDOWS_DIR: &str = "/var/lib/rikka/windows";
 
 #[derive(Clone, Debug)]
 pub enum Event {
@@ -77,6 +79,7 @@ impl Run<'_> {
                 Stage::Scan => self.scan()?,
                 Stage::Configure => self.configure()?,
                 Stage::Install => self.nixos_install()?,
+                Stage::Windows => self.get_windows(),
                 Stage::Handover => self.hand_over()?,
                 Stage::Finish => self.finish()?,
             }
@@ -399,6 +402,15 @@ impl Run<'_> {
             report(Event::Log(line.to_owned()));
         })?;
         Ok(())
+    }
+
+    fn get_windows(&mut self) {
+        let folder = format!("{TARGET_ROOT}{WINDOWS_DIR}");
+        if let Err(error) = self.mkdir(&folder, 0o755) {
+            return self.log(format!("failed: {error}"));
+        }
+        let language = self.answers.locale.language_tag();
+        self.run_best_effort(Command::new(WINDOWS_SETUP).args(["--into", &folder, &language]));
     }
 
     fn hand_over(&mut self) -> Result<()> {

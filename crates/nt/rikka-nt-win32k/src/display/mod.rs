@@ -1,0 +1,557 @@
+mod awake;
+mod buffers;
+mod colors;
+mod dragging;
+mod floating;
+mod meter;
+mod moments;
+mod pictures;
+mod seat;
+mod stretch;
+mod toplevel;
+mod worker;
+mod writing;
+
+use std::os::fd::OwnedFd;
+use std::sync::Arc;
+
+use rikka_nt_abi::NtStatus;
+use rikka_nt_graphics::{ColorSpace, Frame, Light};
+use rikka_nt_kernel::subsystem::{process_id, wants_display};
+use rikka_nt_shared::{Descriptor, Mutex, OnceLock};
+use rustc_hash::{FxHashMap, FxHashSet};
+
+use crate::dragging::Start;
+use crate::gdi::{Format, Surface};
+use crate::geometry::{Point, Rect};
+use crate::input::Hold;
+use crate::metrics::Screen;
+use crate::windows::Look;
+use crate::worlds::{Fineness, World};
+use crate::writing::Field;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Role {
+    Toplevel {
+        owner: u32,
+    },
+    Popup {
+        parent: u32,
+        at: Point,
+        otherwise: Floating,
+    },
+    Floating(Floating),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Floating {
+    pub(crate) at: Point,
+    pub(crate) keyboard: Keyboard,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Keyboard {
+    None,
+    Own,
+    Owner(u32),
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct Contents {
+    pub(crate) surface: Arc<Mutex<Surface>>,
+    pub(crate) part: Rect,
+    pub(crate) casts_shadow: bool,
+    pub(crate) has_frame: bool,
+    pub(crate) is_resizable: bool,
+    pub(crate) is_sized_by_program: bool,
+    pub(crate) look: Look,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Arrangement {
+    Normal,
+    Maximized,
+    Minimized,
+    Fullscreen,
+}
+
+pub(crate) type Edge = u32;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Pointer {
+    Hidden,
+    Picture {
+        width: i32,
+        height: i32,
+        hotspot: Point,
+        pixels: Arc<Vec<u32>>,
+    },
+}
+
+#[derive(Debug)]
+enum Command {
+    Show {
+        window: u32,
+        role: Role,
+        title: String,
+        contents: Contents,
+    },
+    Fit {
+        window: u32,
+        contents: Contents,
+        serial: Option<u32>,
+    },
+    Hide(u32),
+    Title(u32, String),
+    Arrange(u32, Arrangement),
+    StartMove(u32),
+    StartResize(u32, Edge),
+    Pointer(Pointer),
+    Warp(u32, Point),
+    Demand(u32),
+    Attend(Option<Field>),
+    KeepAwake(bool),
+    Caret(u32, Rect),
+    Drag(Start),
+    CancelDrag,
+    AnswerDrag(u32),
+    FetchDrag(String, OwnedFd),
+    FinishDrag(u32),
+    Hold(u32, Hold, Point),
+    Picture {
+        window: u32,
+        target: u32,
+        client: Option<Rect>,
+        frame: Frame,
+    },
+    Layers {
+        window: u32,
+        target: u32,
+        layers: Vec<PlacedLayer>,
+    },
+    Parts(u32, Vec<Part>),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Part {
+    pub(crate) window: u32,
+    pub(crate) client: Rect,
+    pub(crate) clip: Rect,
+    pub(crate) is_visible: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct PlacedLayer {
+    pub(crate) surface: u32,
+    pub(crate) area: Rect,
+    pub(crate) source: [f32; 4],
+    pub(crate) opacity: f32,
+}
+
+#[derive(Debug, Default)]
+struct Shared {
+    commands: Vec<Command>,
+    damage: FxHashMap<u32, Rect>,
+    wants_flush: bool,
+}
+
+#[derive(Debug)]
+struct Link {
+    shared: Mutex<Shared>,
+    notifier: Descriptor,
+}
+
+impl Link {
+    fn wake(&self) {
+        if let Err(error) = rustix::io::write(&self.notifier, &1u64.to_ne_bytes()) {
+            tracing::error!(%error, "failed to wake display thread");
+        }
+    }
+
+    fn send(&self, command: Command) {
+        self.shared.lock().commands.push(command);
+        self.wake();
+    }
+}
+
+#[derive(Clone, Debug)]
+struct Features {
+    screen: Screen,
+    fineness: Fineness,
+    modifiers: Vec<(u32, u64)>,
+    spaces: Vec<ColorSpace>,
+    is_headless: bool,
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct Display {
+    features: OnceLock<Features>,
+    light: Mutex<Option<Light>>,
+    links: Mutex<FxHashMap<u32, Arc<Link>>>,
+    homes: Mutex<FxHashMap<u32, u32>>,
+    surfaces: Mutex<FxHashMap<u32, Arc<Mutex<Surface>>>>,
+    pictured: Mutex<FxHashSet<u32>>,
+    chosen: Mutex<Option<Chosen>>,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Chosen {
+    screen: Screen,
+    process: u32,
+}
+
+pub(crate) const HEADLESS: Screen = Screen {
+    width: 1920,
+    height: 1080,
+    refresh: 60_000,
+};
+
+impl Display {
+    pub(crate) fn open(&self) {
+        let known = self.features.get();
+        if known.is_some_and(|features| features.is_headless) {
+            return;
+        }
+        let features = match worker::start() {
+            Ok((link, features)) => {
+                self.links.lock().insert(process_id(), link);
+                self.keep_awake(wants_display());
+                features
+            }
+            Err(error) => {
+                tracing::warn!(%error, "no display: windows stay unseen");
+                Features {
+                    screen: HEADLESS,
+                    fineness: Fineness::default(),
+                    modifiers: Vec::new(),
+                    spaces: Vec::new(),
+                    is_headless: true,
+                }
+            }
+        };
+        self.features.get_or_init(|| features);
+    }
+
+    pub(crate) fn screen(&self) -> Screen {
+        self.screen_in(World::current())
+    }
+
+    pub(crate) fn screen_in(&self, world: World) -> Screen {
+        self.chosen().unwrap_or_else(|| {
+            let own = self.own_screen();
+            let whole = Rect::from_size(0, 0, own.width, own.height);
+            let seen = self.fineness().rect(whole, World::Exact, world);
+            Screen {
+                width: seen.width(),
+                height: seen.height(),
+                refresh: own.refresh,
+            }
+        })
+    }
+
+    pub(crate) fn fineness(&self) -> Fineness {
+        let features = self.features.get();
+        features.map_or_else(Fineness::default, |features| features.fineness)
+    }
+
+    pub(crate) fn grain(&self) -> f64 {
+        self.fineness().grain(World::current())
+    }
+
+    pub(crate) fn chosen(&self) -> Option<Screen> {
+        self.chosen.lock().map(|chosen| chosen.screen)
+    }
+
+    pub(crate) fn choose(&self, screen: Option<Screen>) -> bool {
+        let screen = screen.filter(|screen| *screen != self.own_screen());
+        let mut chosen = self.chosen.lock();
+        let has_changed = chosen.map(|chosen| chosen.screen) != screen;
+        *chosen = screen.map(|screen| Chosen {
+            screen,
+            process: process_id(),
+        });
+        has_changed
+    }
+
+    pub(crate) fn is_chosen_by(&self, process: u32) -> bool {
+        let chosen = *self.chosen.lock();
+        chosen.is_some_and(|chosen| chosen.process == process)
+    }
+
+    pub(crate) fn light(&self) -> Light {
+        self.light.lock().unwrap_or(Light::USUAL)
+    }
+
+    pub(crate) fn set_light(&self, light: Light) -> bool {
+        let before = self.light.lock().replace(light);
+        before.is_some_and(|before| before != light)
+    }
+
+    pub(crate) fn takes(&self, space: ColorSpace) -> bool {
+        let features = self.features.get();
+        space == ColorSpace::Srgb
+            || features.is_some_and(|features| features.spaces.contains(&space))
+    }
+
+    pub(crate) fn own_screen(&self) -> Screen {
+        self.features
+            .get()
+            .map_or(HEADLESS, |features| features.screen)
+    }
+
+    pub(crate) fn is_headless(&self) -> bool {
+        self.features
+            .get()
+            .is_none_or(|features| features.is_headless)
+    }
+
+    pub(crate) fn forget_process(&self, process: u32) {
+        self.links.lock().remove(&process);
+        self.homes.lock().retain(|_, home| *home != process);
+    }
+
+    fn link_of(&self, process: u32) -> Option<Arc<Link>> {
+        self.links.lock().get(&process).cloned()
+    }
+
+    fn link_to(&self, window: u32) -> Option<Arc<Link>> {
+        let home = self.homes.lock().get(&window).copied()?;
+        self.link_of(home)
+    }
+
+    fn send(&self, window: u32, command: Command) {
+        if let Some(link) = self.link_to(window) {
+            link.send(command);
+        }
+    }
+
+    pub(crate) fn surface(&self, window: u32) -> Option<Arc<Mutex<Surface>>> {
+        self.surfaces.lock().get(&window).cloned()
+    }
+
+    pub(crate) fn resize_surface(
+        &self,
+        window: u32,
+        width: i32,
+        height: i32,
+        keep: Option<(Rect, Point)>,
+    ) -> Result<Arc<Mutex<Surface>>, NtStatus> {
+        let (width, height) = (width.max(1), height.max(1));
+        if let Some(present) = self.surface(window) {
+            let size = present.lock().bounds();
+            if (size.width(), size.height()) == (width, height) {
+                return Ok(present);
+            }
+        }
+        let mut fresh = Surface::new(width, height, Format::Rgb32, false);
+        if let (Some(old), Some((from, to))) = (self.surface(window), keep) {
+            fresh.take_from(&old.lock(), from, to);
+        }
+        let fresh = Arc::new(Mutex::new(fresh));
+        self.surfaces.lock().insert(window, fresh.clone());
+        Ok(fresh)
+    }
+
+    pub(crate) fn show(&self, window: u32, role: Role, title: String, contents: Contents) {
+        self.homes.lock().insert(window, process_id());
+        self.send(
+            window,
+            Command::Show {
+                window,
+                role,
+                title,
+                contents,
+            },
+        );
+    }
+
+    pub(crate) fn fit(&self, window: u32, contents: Contents, serial: Option<u32>) {
+        self.send(
+            window,
+            Command::Fit {
+                window,
+                contents,
+                serial,
+            },
+        );
+    }
+
+    pub(crate) fn hide(&self, window: u32) {
+        self.send(window, Command::Hide(window));
+    }
+
+    pub(crate) fn forget(&self, window: u32) {
+        self.hide(window);
+        self.homes.lock().remove(&window);
+        self.surfaces.lock().remove(&window);
+        self.pictured.lock().remove(&window);
+    }
+
+    pub(crate) fn set_title(&self, window: u32, title: String) {
+        self.send(window, Command::Title(window, title));
+    }
+
+    pub(crate) fn arrange(&self, window: u32, arrangement: Arrangement) {
+        self.send(window, Command::Arrange(window, arrangement));
+    }
+
+    pub(crate) fn start_move(&self, window: u32) {
+        self.send(window, Command::StartMove(window));
+    }
+
+    pub(crate) fn start_resize(&self, window: u32, edge: Edge) {
+        self.send(window, Command::StartResize(window, edge));
+    }
+
+    pub(crate) fn set_pointer(&self, window: Option<u32>, pointer: Pointer) {
+        let link = window.and_then(|window| self.link_to(window));
+        if let Some(link) = link.or_else(|| self.link_of(process_id())) {
+            link.send(Command::Pointer(pointer));
+        }
+    }
+
+    pub(crate) fn demand_attention(&self, window: u32) {
+        self.send(window, Command::Demand(window));
+    }
+
+    pub(crate) fn warp(&self, window: u32, at: Point) {
+        self.send(window, Command::Warp(window, at));
+    }
+
+    pub(crate) fn attend(&self, field: Option<Field>) {
+        self.send_own(Command::Attend(field));
+    }
+
+    fn send_own(&self, command: Command) -> bool {
+        let link = self.link_of(process_id());
+        let is_there = link.is_some();
+        if let Some(link) = link {
+            link.send(command);
+        }
+        is_there
+    }
+
+    pub(crate) fn start_drag(&self, start: Start) -> bool {
+        self.send_own(Command::Drag(start))
+    }
+
+    pub(crate) fn cancel_drag(&self) {
+        self.send_own(Command::CancelDrag);
+    }
+
+    pub(crate) fn answer_drag(&self, effect: u32) {
+        self.send_own(Command::AnswerDrag(effect));
+    }
+
+    pub(crate) fn fetch_drag(&self, mime: String, to: OwnedFd) -> bool {
+        self.send_own(Command::FetchDrag(mime, to))
+    }
+
+    pub(crate) fn finish_drag(&self, effect: u32) {
+        self.send_own(Command::FinishDrag(effect));
+    }
+
+    pub(crate) fn keep_awake(&self, is_wanted: bool) {
+        if let Some(link) = self.link_of(process_id()) {
+            link.send(Command::KeepAwake(is_wanted));
+        }
+    }
+
+    pub(crate) fn show_caret(&self, window: u32, area: Rect) {
+        self.send(window, Command::Caret(window, area));
+    }
+
+    pub(crate) fn hold(&self, window: u32, hold: Hold, at: Point) {
+        self.send(window, Command::Hold(window, hold, at));
+    }
+
+    pub(crate) fn modifiers(&self, format: u32) -> Vec<u64> {
+        let features = self.features.get();
+        features
+            .map_or(&[][..], |features| &features.modifiers)
+            .iter()
+            .filter(|(known, _)| *known == format)
+            .map(|(_, modifier)| *modifier)
+            .collect()
+    }
+
+    pub(crate) fn show_picture(
+        &self,
+        window: u32,
+        target: u32,
+        client: Option<Rect>,
+        frame: Frame,
+    ) -> bool {
+        let link = self.link_to(window);
+        let is_shown = link.is_some();
+        if let Some(link) = link {
+            link.send(Command::Picture {
+                window,
+                target,
+                client,
+                frame,
+            });
+        }
+        is_shown
+    }
+
+    pub(crate) fn arrange_layers(
+        &self,
+        window: u32,
+        target: u32,
+        layers: Vec<PlacedLayer>,
+    ) -> bool {
+        let link = self.link_to(window);
+        let is_shown = link.is_some();
+        if let Some(link) = link {
+            link.send(Command::Layers {
+                window,
+                target,
+                layers,
+            });
+        }
+        is_shown
+    }
+
+    pub(crate) fn has_pictures(&self, window: u32) -> bool {
+        self.pictured.lock().contains(&window)
+    }
+
+    pub(crate) fn note_pictures(&self, window: u32) -> bool {
+        !self.has_pictures(window) && self.pictured.lock().insert(window)
+    }
+
+    pub(crate) fn set_parts(&self, window: u32, parts: Vec<Part>) {
+        self.send(window, Command::Parts(window, parts));
+    }
+
+    pub(crate) fn damage(&self, window: u32, area: Rect) {
+        if area.is_empty() {
+            return;
+        }
+        let Some(link) = self.link_to(window) else {
+            return;
+        };
+        let mut shared = link.shared.lock();
+        let is_first = shared.damage.is_empty();
+        let damage = shared.damage.entry(window).or_default();
+        *damage = damage.union(&area);
+        drop(shared);
+        if is_first {
+            link.wake();
+        }
+    }
+
+    pub(crate) fn flush(&self) {
+        let Some(link) = self.link_of(process_id()) else {
+            return;
+        };
+        let mut shared = link.shared.lock();
+        if shared.damage.is_empty() || shared.wants_flush {
+            return;
+        }
+        shared.wants_flush = true;
+        drop(shared);
+        link.wake();
+    }
+}

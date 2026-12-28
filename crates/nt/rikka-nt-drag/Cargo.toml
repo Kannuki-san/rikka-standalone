@@ -1,0 +1,26 @@
+[package]
+name = "rikka-nt-drag"
+version.workspace = true
+edition.workspace = true
+
+[package.metadata.rikka]
+visibility = [
+    "crates/**",
+    "system/rikka-nt/**",
+]
+platforms = ["linux"]
+
+[lints]
+workspace = true
+
+[lib]
+test = false
+doctest = false
+
+[dependencies]
+rikka-nt-abi.workspace = true
+rikka-nt-com.workspace = true
+rikka-nt-kernel.workspace = true
+rikka-nt-shared.workspace = true
+rikka-nt-win32k.workspace = true
+tracing.workspace = true

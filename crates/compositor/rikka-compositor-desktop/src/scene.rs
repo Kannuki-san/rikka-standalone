@@ -1,4 +1,4 @@
-use rikka_compositor_geometry::{Logical, Point, Rect};
+use rikka_compositor_geometry::{Logical, Point, Rect, Size};
 use rikka_compositor_protocols::zwlr_layer_shell_v1::Layer as Level;
 use rikka_compositor_shell::LayerId;
 use rikka_compositor_types::OutputId;
@@ -14,6 +14,13 @@ use crate::target::Target;
 use crate::trees::SurfaceTrees;
 use crate::visibility::Visibility;
 use crate::window::{Placement, Window};
+
+/// Where a surface smaller than the display it was given all of goes on it.
+pub fn centred(area: Rect<i32, Logical>, size: Size<i32, Logical>) -> Rect<i32, Logical> {
+    let spare = area.size - size;
+    let corner = Point::new(spare.w.max(0) / 2, spare.h.max(0) / 2);
+    Rect::new(area.loc + corner, size)
+}
 
 impl<P> Desktop<P> {
     pub fn drawn_into(

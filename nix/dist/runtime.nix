@@ -6,6 +6,7 @@
   fontconfig,
   libdrm,
   libgbm,
+  libglvnd,
   libinput,
   libopus,
   libx11,
@@ -58,4 +59,6 @@ in
     wayland
     libxkbcommon
   ];
+
+  dlopenedOnceInstalled = [ libglvnd ];
 }

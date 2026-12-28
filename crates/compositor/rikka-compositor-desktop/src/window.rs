@@ -5,6 +5,7 @@ use rikka_compositor_types::OutputId;
 use rikka_compositor_types::XWindowId;
 
 use crate::frame::Frame;
+use crate::scene::centred;
 use crate::tags::Tags;
 use crate::visibility::Visibility;
 use crate::workspace::Workspace;
@@ -141,7 +142,10 @@ impl Window {
 
     pub(crate) fn fills(&self, display: Rect<i32, Logical>) -> bool {
         match self.placement {
-            Placement::Fullscreen => self.geometry.loc == display.loc,
+            Placement::Fullscreen => {
+                self.geometry.loc == display.loc
+                    || self.geometry == centred(display, self.geometry.size)
+            }
             Placement::Floating => self.frame.is_none() && self.geometry.contains_rect(display),
             Placement::Tiled | Placement::Maximized => false,
         }

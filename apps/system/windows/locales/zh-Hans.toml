@@ -1,0 +1,45 @@
+[i18n]
+locale = "zh-Hans"
+name = "简体中文"
+
+[windows]
+title = "Windows 应用"
+reading = "正在加载…"
+preparing = "正在为首次使用做准备…"
+preparing-runtimes = "正在安装所需的运行库… {place} / {count}"
+
+[windows.action]
+again = "重试"
+cancel = "取消"
+close = "关闭"
+run = "运行"
+stop = "停止"
+
+[windows.offer]
+title = "设置 Windows 应用"
+body = "将从 Microsoft 下载 Windows 应用所需的文件。约需 {download} 流量和 {disk} 磁盘空间，仅首次需要。"
+terms = "继续即表示你接受 Windows 及常用运行库（Visual C++、.NET、DirectX）的许可条款。"
+read-terms = "阅读条款"
+accept = "接受并下载"
+
+[windows.download]
+connecting = "正在连接 Microsoft…"
+running = "正在下载…"
+finishing = "正在完成…"
+seconds-left = "剩余约 {count} 秒"
+minutes-left = "剩余约 {count} 分钟"
+
+[windows.stranger]
+title = "运行此文件？"
+maker = "文件中注明的公司：{name}"
+no-maker = "文件未注明公司"
+body = "该应用将能够读取和更改你的文件。仅在信任其来源时运行。"
+
+[windows.failed]
+title = "无法继续"
+download = "无法从 Microsoft 下载。请检查网络连接。已下载的部分会保留。"
+changed = "提供的文件与 Rikka 测试过的不同。请更新 Rikka。"
+space = "磁盘空间不足：需要 {needed}，可用 {free}。"
+busy = "另一个窗口正在进行设置。"
+other = "错误：{reason}"
+refused = "你没有在此电脑上设置 Windows 应用的权限。"

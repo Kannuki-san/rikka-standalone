@@ -1,0 +1,25 @@
+[package]
+name = "rikka-nt-ime"
+version.workspace = true
+edition.workspace = true
+
+[package.metadata.rikka]
+visibility = [
+    "crates/**",
+    "system/rikka-nt/**",
+]
+platforms = ["linux"]
+
+[lints]
+workspace = true
+
+[lib]
+test = false
+doctest = false
+
+[dependencies]
+rikka-nt-com.workspace = true
+rikka-nt-kernel.workspace = true
+rikka-nt-shared.workspace = true
+rikka-nt-win32k.workspace = true
+tracing.workspace = true

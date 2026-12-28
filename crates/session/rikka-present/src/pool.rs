@@ -1,14 +1,15 @@
+use std::io;
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::sync::Arc;
 use std::task::Waker;
 use std::time::{Duration, Instant};
 
-use drm::control::syncobj;
 use rikka_gpu::{DRM_FORMAT_MOD_LINEAR, DrmFormat, DrmNodeIds};
 use rikka_renderer::{
     Acquired, DmabufFence, DmabufFrame, DmabufOutput, DmabufTarget, ExportedDmabuf, FrameStart,
     Recorded, Renderer, Scene, SharedRows, Sizing, Transform,
 };
+use rikka_syncobj::{Handle, RenderNode, readers_of, wait_signalled, written_by};
 use rikka_types::Rect;
 use rikka_wayland::{Display, EventLoop};
 use rikka_wayland_client::wl_buffer::WlBuffer;
@@ -24,7 +25,6 @@ use crate::error::{Error, Result};
 use crate::events::{Events, Signal, on_wl_buffer, on_zwp_linux_dmabuf_feedback_v1};
 use crate::feedback::{Choice, Feedback, Route};
 use crate::staging::Staging;
-use crate::sync::{RenderNode, readers_of, wait_signalled, written_by};
 
 #[derive(Debug)]
 pub(crate) enum Acquisition {
@@ -42,7 +42,7 @@ enum State {
 
 #[derive(Debug)]
 struct Timeline {
-    handle: syncobj::Handle,
+    handle: Handle,
     proxy: WpLinuxDrmSyncobjTimelineV1,
     released_at: u64,
 }
@@ -449,7 +449,7 @@ impl Pool {
         let busy: Vec<usize> = (0..self.buffers.len())
             .filter(|&index| self.buffers[index].state == State::Attached)
             .collect();
-        let (timelines, points): (Vec<syncobj::Handle>, Vec<u64>) = busy
+        let (timelines, points): (Vec<Handle>, Vec<u64>) = busy
             .iter()
             .filter_map(|&index| self.buffers[index].timeline.as_ref())
             .map(|timeline| (timeline.handle, timeline.released_at))
@@ -711,7 +711,10 @@ fn explicit_sync(
 ) -> Option<Explicit> {
     let manager = display.bind_optional::<WpLinuxDrmSyncobjManagerV1>(1..=1)?;
     let (major, minor) = nodes.and_then(|nodes| nodes.render.or(nodes.primary))?;
-    let node = match RenderNode::open(major, minor) {
+    let opened = rikka_gpu::device_node(major, minor)
+        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no node of the renderer"))
+        .and_then(|path| RenderNode::open(&path));
+    let node = match opened {
         Ok(node) => node,
         Err(error) => {
             tracing::info!("explicit sync unavailable: {error}");

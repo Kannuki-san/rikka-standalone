@@ -1,0 +1,824 @@
+use std::sync::atomic::Ordering;
+
+use std::sync::Arc;
+
+use rikka_nt_abi::Plain;
+use rikka_nt_kernel::subsystem::process_id;
+use rikka_nt_shared::Mutex;
+
+use crate::activation;
+use crate::child_frame;
+use crate::composed::EXTENDED_NO_BITMAP;
+use crate::create;
+use crate::display::{Arrangement, Contents, Floating, Keyboard, Role};
+use crate::events::{self, event, object};
+use crate::frame;
+use crate::gdi::Surface;
+use crate::geometry::{Point, Rect, Region};
+use crate::input::Configured;
+use crate::layout::class;
+use crate::messages::{
+    Parcel, WM_CHILDACTIVATE, WM_MOVE, WM_SHOWWINDOW, WM_SIZE, WM_WINDOWPOSCHANGED,
+    WM_WINDOWPOSCHANGING, send, send_parcel, send_structure,
+};
+use crate::mouse::packed;
+use crate::paint;
+use crate::session::Session;
+use crate::tasks::Task;
+use crate::windows::{
+    EXTENDED_LAYERED, EXTENDED_MDI_CHILD, EXTENDED_NO_ACTIVATE, EXTENDED_TOOL_WINDOW,
+    EXTENDED_TOPMOST, EXTENDED_TRANSPARENT, Look, Place, STYLE_CAPTION, STYLE_CHILD,
+    STYLE_MAXIMIZED, STYLE_MINIMIZED, STYLE_POPUP, STYLE_THICK_FRAME, STYLE_VISIBLE, Window,
+};
+
+pub(crate) const NO_SIZE: u32 = 0x0001;
+pub(crate) const NO_MOVE: u32 = 0x0002;
+pub(crate) const NO_ORDER: u32 = 0x0004;
+const UNCHANGED: u32 = NO_SIZE | NO_MOVE | NO_ORDER;
+pub(crate) const NO_REDRAW: u32 = 0x0008;
+pub(crate) const NO_ACTIVATE: u32 = 0x0010;
+pub(crate) const FRAME_CHANGED: u32 = 0x0020;
+pub(crate) const SHOW: u32 = 0x0040;
+pub(crate) const HIDE: u32 = 0x0080;
+const NO_COPY: u32 = 0x0100;
+const NO_CHANGING: u32 = 0x0400;
+const NO_CLIENT_SIZE: u32 = 0x0800;
+const NO_CLIENT_MOVE: u32 = 0x1000;
+const STATE_CHANGED: u32 = 0x8000;
+
+const AFTER_TOP: u64 = 0;
+const AFTER_BOTTOM: u64 = 1;
+const AFTER_TOPMOST: u64 = u64::MAX;
+const AFTER_NOT_TOPMOST: u64 = u64::MAX - 1;
+
+const REDRAWS_ON_RESIZE: u32 = 0x0001 | 0x0002;
+
+#[derive(Clone, Copy, Debug, Default)]
+#[repr(C)]
+pub(crate) struct WindowPosition {
+    pub(crate) window: u64,
+    pub(crate) after: u64,
+    pub(crate) x: i32,
+    pub(crate) y: i32,
+    pub(crate) width: i32,
+    pub(crate) height: i32,
+    pub(crate) flags: u32,
+    pub(crate) padding: u32,
+}
+
+unsafe impl Plain for WindowPosition {}
+
+fn place_of(after: u64) -> Place {
+    match after {
+        AFTER_TOP | AFTER_TOPMOST | AFTER_NOT_TOPMOST => Place::Top,
+        AFTER_BOTTOM => Place::Bottom,
+        after => Place::Behind(after as u32),
+    }
+}
+
+fn origin_of(session: &Session, window: &Window) -> Point {
+    if window.style & STYLE_CHILD == 0 {
+        return Point::default();
+    }
+    session
+        .windows
+        .lock()
+        .get(window.parent)
+        .map_or(Point::default(), |parent| parent.client.origin())
+}
+
+fn client_for(session: &Session, window: &Window, rect: Rect, position: WindowPosition) -> Rect {
+    let mut parcel = Parcel::frame(vec![rect, window.rect, window.client], Some(position));
+    send_parcel(session, window.handle, &mut parcel);
+    let Some(client) = parcel.into_client() else {
+        return rect;
+    };
+    Rect::new(
+        client.left,
+        client.top,
+        client.right.max(client.left),
+        client.bottom.max(client.top),
+    )
+}
+
+fn is_popup(window: &Window) -> bool {
+    const NOT_IN_TASKBAR: u32 = EXTENDED_TOOL_WINDOW | EXTENDED_NO_ACTIVATE | EXTENDED_TOPMOST;
+    let is_list = window.style & STYLE_CHILD != 0;
+    let is_bare = window.style & (STYLE_POPUP | STYLE_CHILD) != 0
+        && window.style & STYLE_CAPTION != STYLE_CAPTION;
+    is_bare && (is_list || window.owner != 0 || window.extended_style & NOT_IN_TASKBAR != 0)
+}
+
+const MENU_CLASS: &str = "#32768";
+
+fn floating_of(session: &Session, window: &Window) -> Floating {
+    let windows = session.windows.lock();
+    let class = windows.classes.get(window.class);
+    let is_menu = class.is_some_and(|class| windows.atoms.text(class.atom) == MENU_CLASS);
+    let keyboard = if is_menu {
+        Keyboard::Owner(window.owner)
+    } else if window.extended_style & EXTENDED_NO_ACTIVATE != 0 {
+        Keyboard::None
+    } else {
+        Keyboard::Own
+    };
+    Floating {
+        at: windows.shown_origin(window.handle).unwrap_or_default(),
+        keyboard,
+    }
+}
+
+fn role_of(session: &Session, window: &Window) -> Role {
+    let own = Role::Toplevel {
+        owner: window.owner,
+    };
+    if !is_popup(window) {
+        return own;
+    }
+    let floating = floating_of(session, window);
+    let windows = session.windows.lock();
+    let is_shown = |handle: &u32| {
+        let shown = windows.get(*handle);
+        *handle != window.handle && shown.is_some_and(|shown| shown.style & STYLE_VISIBLE != 0)
+    };
+    let owner = windows.top_level(window.owner);
+    let candidates = [owner, windows.attention().active, windows.foreground];
+    if let Some(parent) = candidates.into_iter().find(is_shown) {
+        let from = windows.shown_origin(parent).unwrap_or_default();
+        return Role::Popup {
+            parent,
+            at: Point {
+                x: floating.at.x - from.x,
+                y: floating.at.y - from.y,
+            },
+            otherwise: floating,
+        };
+    }
+    if window.extended_style & (EXTENDED_TOOL_WINDOW | EXTENDED_NO_ACTIVATE) != 0 {
+        Role::Floating(floating)
+    } else {
+        own
+    }
+}
+
+fn covers_screen(session: &Session, window: &Window) -> bool {
+    let screen = session.screen();
+    let covers = window.rect.intersection(&screen) == screen;
+    covers && window.style & STYLE_CAPTION != STYLE_CAPTION
+}
+
+fn contents_of(session: &Session, window: &Window, surface: Arc<Mutex<Surface>>) -> Contents {
+    const CLICKED_THROUGH: u32 = EXTENDED_LAYERED | EXTENDED_TRANSPARENT;
+    const DROP_SHADOW: u32 = 0x0002_0000;
+    let glass = window.composition.glass(window);
+    let casts_shadow = || {
+        let windows = session.windows.lock();
+        let class = windows.classes.get(window.class);
+        class.is_some_and(|class| class.style & DROP_SHADOW != 0)
+    };
+    Contents {
+        surface,
+        part: frame::shown_part(window),
+        casts_shadow: glass.is_some_and(|glass| glass.corners.radius > 0) || casts_shadow(),
+        has_frame: frame::is_framed(window),
+        is_resizable: window.style & STYLE_THICK_FRAME != 0,
+        is_sized_by_program: window.style & STYLE_MAXIMIZED == 0 && !covers_screen(session, window),
+        look: Look {
+            is_untouchable: window.extended_style & CLICKED_THROUGH == CLICKED_THROUGH,
+            glass,
+            ..window.look.clone()
+        },
+    }
+}
+
+pub(crate) fn refresh_look(session: &Session, handle: u32) {
+    let window = session.windows.lock().get(handle).cloned();
+    if let Some(window) = window
+        && window.parent == session.root()
+        && window.style & STYLE_VISIBLE != 0
+        && let Some(surface) = session.display.surface(handle)
+    {
+        session
+            .display
+            .fit(handle, contents_of(session, &window, surface), None);
+    }
+}
+
+fn update_display(
+    session: &Session,
+    handle: u32,
+    before: &Window,
+    has_new_frame: bool,
+    serial: Option<u32>,
+) {
+    let was_visible = before.style & STYLE_VISIBLE != 0;
+    let before = before.rect;
+    let Some(window) = session.windows.lock().get(handle).cloned() else {
+        return;
+    };
+    if window.parent != session.root() {
+        return;
+    }
+    let is_visible = window.style & STYLE_VISIBLE != 0;
+    if !is_visible {
+        if was_visible {
+            session.display.hide(handle);
+        }
+        return;
+    }
+    if window.style & STYLE_MINIMIZED != 0 {
+        return;
+    }
+    let (width, height) = (window.rect.width(), window.rect.height());
+    let keep = Rect::from_size(0, 0, before.width(), before.height());
+    let surface =
+        session
+            .display
+            .resize_surface(handle, width, height, Some((keep, Point::default())));
+    let surface = match surface {
+        Ok(surface) => surface,
+        Err(status) => {
+            tracing::error!(%status, width, height, "failed to size window");
+            return;
+        }
+    };
+    let contents = contents_of(session, &window, surface);
+    let role = role_of(session, &window);
+    let is_moved_popup =
+        !matches!(role, Role::Toplevel { .. }) && before.origin() != window.rect.origin();
+    if !was_visible || is_moved_popup {
+        session
+            .display
+            .show(handle, role, window.title.clone(), contents);
+        if window.style & STYLE_MAXIMIZED != 0 {
+            session.display.arrange(handle, Arrangement::Maximized);
+        } else if covers_screen(session, &window) {
+            session.display.arrange(handle, Arrangement::Fullscreen);
+        }
+    } else if serial.is_some()
+        || has_new_frame
+        || (before.width(), before.height()) != (width, height)
+    {
+        session.display.fit(handle, contents, serial);
+        if serial.is_none() && window.style & STYLE_MAXIMIZED == 0 {
+            let screen = session.screen();
+            let covers = |rect: Rect| rect.intersection(&screen) == screen;
+            let is_bare = window.style & STYLE_CAPTION != STYLE_CAPTION;
+            match (covers(before), covers(window.rect)) {
+                (_, true) if is_bare => session.display.arrange(handle, Arrangement::Fullscreen),
+                (true, false) => session.display.arrange(handle, Arrangement::Normal),
+                _ => {}
+            }
+        }
+    }
+    if window.extended_style & EXTENDED_NO_BITMAP != 0 {
+        let nothing_drawn = Rect::from_size(0, 0, width, height);
+        session.display.damage(handle, nothing_drawn);
+    }
+}
+
+fn repaint(session: &Session, handle: u32, before: &Window, flags: u32) {
+    let Some(window) = session.windows.lock().get(handle).cloned() else {
+        return;
+    };
+    let is_child = window.style & STYLE_CHILD != 0;
+    let was_visible = before.style & STYLE_VISIBLE != 0;
+    let is_visible = window.style & STYLE_VISIBLE != 0;
+    if is_child && was_visible && (window.rect != before.rect || !is_visible) {
+        let mut uncovered = Region::from(before.rect);
+        if is_visible {
+            uncovered.subtract(&window.rect);
+        }
+        paint::invalidate(session, window.parent, uncovered, true, true);
+    }
+    if !is_visible {
+        return;
+    }
+    let class_style = {
+        let windows = session.windows.lock();
+        windows
+            .classes
+            .get(window.class)
+            .map_or(0, |class| class.style & !class::GLOBAL_STYLE)
+    };
+    let has_new_size =
+        (window.rect.width(), window.rect.height()) != (before.rect.width(), before.rect.height());
+    let has_new_client = (window.client.width(), window.client.height())
+        != (before.client.width(), before.client.height());
+    let is_all_new = !was_visible
+        || is_child && window.rect != before.rect
+        || flags & (FRAME_CHANGED | NO_COPY) != 0
+        || has_new_client && class_style & REDRAWS_ON_RESIZE != 0;
+    let mut region = Region::from(window.rect);
+    if !is_all_new {
+        if !has_new_size {
+            return;
+        }
+        let moved = Point {
+            x: window.rect.left - before.rect.left,
+            y: window.rect.top - before.rect.top,
+        };
+        let kept = before.client.offset(moved).intersection(&window.client);
+        region.subtract(&kept);
+    }
+    paint::invalidate(session, handle, region, true, true);
+}
+
+pub(crate) fn set(
+    session: &Session,
+    handle: u32,
+    wanted: WindowPosition,
+    serial: Option<u32>,
+) -> bool {
+    let Some(before) = session.windows.lock().get(handle).cloned() else {
+        return false;
+    };
+    session.arrangements.fetch_add(1, Ordering::Relaxed);
+    let origin = origin_of(session, &before);
+    let mut position = wanted;
+    position.window = handle.into();
+    if position.flags & NO_MOVE != 0 {
+        position.x = before.rect.left - origin.x;
+        position.y = before.rect.top - origin.y;
+    }
+    if position.flags & NO_SIZE != 0 {
+        position.width = before.rect.width();
+        position.height = before.rect.height();
+    }
+    if position.flags & NO_CHANGING == 0 {
+        position = send_structure(session, handle, WM_WINDOWPOSCHANGING, 0, position).1;
+    }
+    let Some(before) = session.windows.lock().get(handle).cloned() else {
+        return false;
+    };
+    position.width = position.width.clamp(0, i32::from(i16::MAX));
+    position.height = position.height.clamp(0, i32::from(i16::MAX));
+    let rect = Rect::from_size(
+        position.x.saturating_add(origin.x),
+        position.y.saturating_add(origin.y),
+        position.width,
+        position.height,
+    );
+    let is_visible = before.style & STYLE_VISIBLE != 0;
+    let mut flags = position.flags;
+    if rect.origin() == before.rect.origin() {
+        flags |= NO_MOVE;
+    } else {
+        flags &= !NO_MOVE;
+    }
+    if (rect.width(), rect.height()) == (before.rect.width(), before.rect.height()) {
+        flags |= NO_SIZE;
+    } else {
+        flags &= !NO_SIZE;
+    }
+    if is_visible {
+        flags &= !SHOW;
+    } else {
+        flags &= !HIDE;
+    }
+    let client = if flags & NO_SIZE == 0 || flags & FRAME_CHANGED != 0 {
+        position.flags = flags;
+        client_for(session, &before, rect, position)
+    } else {
+        before.client.offset(Point {
+            x: rect.left - before.rect.left,
+            y: rect.top - before.rect.top,
+        })
+    };
+    tracing::debug!(
+        handle = format_args!("{handle:#x}"),
+        ?rect,
+        ?client,
+        flags = format_args!("{flags:#x}"),
+        "window placed"
+    );
+    {
+        let mut windows = session.windows.lock();
+        let children = match windows.get_mut(handle) {
+            Some(window) => {
+                window.rect = rect;
+                window.client = client;
+                if flags & SHOW != 0 {
+                    window.style |= STYLE_VISIBLE;
+                }
+                if flags & HIDE != 0 {
+                    window.style &= !STYLE_VISIBLE;
+                    window.update = Region::default();
+                }
+                match position.after {
+                    AFTER_TOPMOST if flags & NO_ORDER == 0 => {
+                        window.extended_style |= EXTENDED_TOPMOST;
+                    }
+                    AFTER_NOT_TOPMOST if flags & NO_ORDER == 0 => {
+                        window.extended_style &= !EXTENDED_TOPMOST;
+                    }
+                    _ => {}
+                }
+                if window.style & (STYLE_MAXIMIZED | STYLE_MINIMIZED) == 0 {
+                    window.normal = rect;
+                }
+                window.children.clone()
+            }
+            None => return false,
+        };
+        let moved = Point {
+            x: client.left - before.client.left,
+            y: client.top - before.client.top,
+        };
+        if moved != Point::default() {
+            for child in children {
+                windows.translate(&session.desktop, child, moved);
+            }
+        }
+        windows.publish(&session.desktop, handle);
+        if flags & NO_ORDER == 0 {
+            windows.restack(&session.desktop, handle, place_of(position.after));
+        }
+    }
+    update_display(session, handle, &before, flags & FRAME_CHANGED != 0, serial);
+    if flags & (NO_SIZE | NO_MOVE) != NO_SIZE | NO_MOVE || flags & SHOW != 0 {
+        place_visuals(session, handle);
+    }
+    if flags & UNCHANGED != UNCHANGED || flags & (SHOW | HIDE | FRAME_CHANGED) != 0 {
+        update_parts(session, handle);
+    }
+    if flags & NO_REDRAW == 0 {
+        repaint(session, handle, &before, flags);
+    }
+    let is_child = before.style & STYLE_CHILD != 0;
+    if flags & (NO_ACTIVATE | HIDE) == 0 {
+        if is_child {
+            send(session, handle, WM_CHILDACTIVATE, 0, 0);
+        } else {
+            activation::activate(session, handle, false);
+        }
+    }
+    if flags & HIDE != 0 {
+        lose_focus(session, handle);
+    }
+    let size = |rect: &Rect| (rect.width(), rect.height());
+    if size(&client) == size(&before.client) {
+        flags |= NO_CLIENT_SIZE;
+    }
+    if client.origin() == before.client.origin() {
+        flags |= NO_CLIENT_MOVE;
+    }
+    let has_changed = flags & UNCHANGED != UNCHANGED
+        || flags & (SHOW | HIDE | FRAME_CHANGED | STATE_CHANGED) != 0;
+    if has_changed {
+        position.flags = flags;
+        position.x = rect.left - origin.x;
+        position.y = rect.top - origin.y;
+        send_structure(session, handle, WM_WINDOWPOSCHANGED, 0, position);
+        raise_events(session, handle, before.parent, flags);
+    }
+    true
+}
+
+fn raise_events(session: &Session, handle: u32, parent: u32, flags: u32) {
+    let raise = |number, window| events::raise(session, number, window, object::WINDOW);
+    if flags & SHOW != 0 {
+        raise(event::SHOWN, handle);
+    }
+    if flags & HIDE != 0 {
+        raise(event::HIDDEN, handle);
+    }
+    if flags & (NO_SIZE | NO_MOVE) != NO_SIZE | NO_MOVE {
+        raise(event::PLACE_CHANGED, handle);
+    }
+    if flags & NO_ORDER == 0 {
+        raise(event::REORDERED, parent);
+    }
+}
+
+pub(crate) fn update_parts(session: &Session, handle: u32) {
+    let (top, parts) = {
+        let windows = session.windows.lock();
+        let top = windows.top_level(handle);
+        if !session.display.has_pictures(top) {
+            return;
+        }
+        (top, windows.parts(top))
+    };
+    session.display.set_parts(top, parts);
+}
+
+fn place_visuals(session: &Session, handle: u32) {
+    let family = session.windows.lock().family(handle);
+    let own = process_id();
+    for (window, thread) in family {
+        let Some(thread) = session.threads.get(thread) else {
+            continue;
+        };
+        let task = Task::PlaceVisuals(window);
+        if thread.process == own {
+            task.perform(session);
+        } else {
+            thread.queue.post_task(task);
+        }
+    }
+}
+
+fn lose_focus(session: &Session, handle: u32) {
+    let (focus, active, owner) = {
+        let windows = session.windows.lock();
+        let owner = windows.get(handle).map_or(0, |window| window.owner);
+        (
+            windows.is_within(windows.attention().focus, handle),
+            windows.attention().active == handle,
+            owner,
+        )
+    };
+    if active {
+        let next = {
+            let windows = session.windows.lock();
+            let is_shown = |handle: &u32| {
+                windows
+                    .get(*handle)
+                    .is_some_and(|window| window.style & STYLE_VISIBLE != 0)
+            };
+            Some(owner).filter(is_shown)
+        };
+        match next {
+            Some(next) => activation::activate(session, next, false),
+            None => activation::deactivate(session, handle),
+        }
+    } else if focus {
+        activation::set_focus(session, 0);
+    }
+}
+
+pub(crate) const SHOW_HIDE: u32 = 0;
+pub(crate) const SHOW_NORMAL: u32 = 1;
+pub(crate) const SHOW_MINIMIZED: u32 = 2;
+pub(crate) const SHOW_MAXIMIZED: u32 = 3;
+pub(crate) const SHOW_NO_ACTIVATE: u32 = 4;
+pub(crate) const SHOW_SHOW: u32 = 5;
+const SHOW_MINIMIZE: u32 = 6;
+const SHOW_MIN_NO_ACTIVE: u32 = 7;
+const SHOW_NA: u32 = 8;
+pub(crate) const SHOW_RESTORE: u32 = 9;
+const SHOW_DEFAULT: u32 = 10;
+
+pub(crate) fn show(session: &Session, handle: u32, how: u32) -> bool {
+    let Some(before) = session.windows.lock().get(handle).cloned() else {
+        return false;
+    };
+    let was_visible = before.style & STYLE_VISIBLE != 0;
+    let is_child = before.style & STYLE_CHILD != 0;
+    let arrangement = match how {
+        SHOW_HIDE => {
+            if was_visible {
+                send(session, handle, WM_SHOWWINDOW, 0, 0);
+                let flags = HIDE | NO_SIZE | NO_MOVE | NO_ORDER | NO_ACTIVATE;
+                let position = WindowPosition {
+                    flags,
+                    ..WindowPosition::default()
+                };
+                set(session, handle, position, None);
+            }
+            return was_visible;
+        }
+        SHOW_MAXIMIZED => Some(Arrangement::Maximized),
+        SHOW_MINIMIZED | SHOW_MINIMIZE | SHOW_MIN_NO_ACTIVE => Some(Arrangement::Minimized),
+        SHOW_NORMAL | SHOW_NO_ACTIVATE | SHOW_RESTORE | SHOW_DEFAULT => Some(Arrangement::Normal),
+        _ => None,
+    };
+    let mut flags = SHOW | NO_SIZE | NO_MOVE;
+    if is_child && before.extended_style & EXTENDED_MDI_CHILD == 0 {
+        flags |= NO_ACTIVATE | NO_ORDER;
+    }
+    if matches!(how, SHOW_NO_ACTIVATE | SHOW_NA | SHOW_MIN_NO_ACTIVE) {
+        flags |= NO_ACTIVATE | NO_ORDER;
+    }
+    let present = arrangement_of(&before);
+    let wanted = match arrangement {
+        Some(Arrangement::Normal)
+            if present == Arrangement::Minimized && before.returns_to_maximized =>
+        {
+            Some(Arrangement::Maximized)
+        }
+        wanted => wanted,
+    };
+    if let Some(wanted) = wanted
+        && (wanted != present || !was_visible && wanted == Arrangement::Maximized)
+    {
+        if was_visible {
+            let keeps_place = NO_ACTIVATE | NO_ORDER;
+            let flags = if wanted == Arrangement::Minimized {
+                keeps_place
+            } else {
+                flags & keeps_place
+            };
+            rearrange(session, handle, Change::to(wanted, flags));
+            if !is_child {
+                session.display.arrange(handle, wanted);
+            }
+            if wanted == Arrangement::Minimized {
+                events::raise(session, event::MINIMIZE_BEGAN, handle, object::WINDOW);
+                if !is_child {
+                    activation::deactivate(session, handle);
+                }
+            } else if present == Arrangement::Minimized {
+                events::raise(session, event::MINIMIZE_ENDED, handle, object::WINDOW);
+            }
+            return true;
+        }
+        if wanted != Arrangement::Minimized || is_child {
+            rearrange(
+                session,
+                handle,
+                Change::to(wanted, NO_ACTIVATE | NO_ORDER | NO_REDRAW),
+            );
+        }
+    }
+    if !was_visible {
+        send(session, handle, WM_SHOWWINDOW, 1, 0);
+    } else if flags & NO_ACTIVATE != 0 {
+        return true;
+    }
+    let position = WindowPosition {
+        flags,
+        ..WindowPosition::default()
+    };
+    set(session, handle, position, None);
+    let awaits_size = {
+        let mut windows = session.windows.lock();
+        let window = windows.get_mut(handle);
+        window.is_some_and(|window| std::mem::take(&mut window.awaits_size))
+    };
+    if awaits_size {
+        tell_size(session, handle);
+    }
+    was_visible
+}
+
+pub(crate) fn tell_size(session: &Session, handle: u32) {
+    const MAXIMIZED: u64 = 2;
+    let (window, parent) = {
+        let windows = session.windows.lock();
+        let Some(window) = windows.get(handle).cloned() else {
+            return;
+        };
+        let parent = windows.get(window.parent).map(|parent| parent.client);
+        (window, parent)
+    };
+    let how = match arrangement_of(&window) {
+        Arrangement::Maximized => MAXIMIZED,
+        _ => 0,
+    };
+    let client = window.client;
+    let size = u64::from(client.width() as u16) | u64::from(client.height() as u16) << 16;
+    send(session, handle, WM_SIZE, how, size);
+    let mut corner = client.origin();
+    if window.style & STYLE_CHILD != 0
+        && let Some(parent) = parent
+    {
+        corner.x -= parent.left;
+        corner.y -= parent.top;
+    }
+    send(session, handle, WM_MOVE, 0, packed(corner));
+}
+
+pub(crate) fn arrangement_of(window: &Window) -> Arrangement {
+    if window.style & STYLE_MINIMIZED != 0 {
+        Arrangement::Minimized
+    } else if window.style & STYLE_MAXIMIZED != 0 {
+        Arrangement::Maximized
+    } else {
+        Arrangement::Normal
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Change {
+    arrangement: Arrangement,
+    size: Option<(i32, i32)>,
+    flags: u32,
+    serial: Option<u32>,
+}
+
+impl Change {
+    fn to(arrangement: Arrangement, flags: u32) -> Self {
+        Self {
+            arrangement,
+            size: None,
+            flags,
+            serial: None,
+        }
+    }
+}
+
+fn rect_for(session: &Session, window: &Window, arrangement: Arrangement) -> Rect {
+    const MINIMIZED_CORNER: i32 = -32000;
+    const MINIMIZED_WIDTH: i32 = 160;
+    const MINIMIZED_HEIGHT: i32 = 31;
+    match arrangement {
+        Arrangement::Normal => window.normal,
+        Arrangement::Minimized if window.style & STYLE_CHILD != 0 => {
+            child_frame::minimized_place(session, window)
+        }
+        Arrangement::Minimized => Rect::from_size(
+            MINIMIZED_CORNER,
+            MINIMIZED_CORNER,
+            MINIMIZED_WIDTH,
+            MINIMIZED_HEIGHT,
+        ),
+        Arrangement::Fullscreen => session.screen(),
+        Arrangement::Maximized => {
+            let [_, _, width, height, x, y, ..] = create::size_limits(session, window.handle);
+            Rect::from_size(x, y, width, height).offset(origin_of(session, window))
+        }
+    }
+}
+
+fn rearrange(session: &Session, handle: u32, change: Change) {
+    let (window, before) = {
+        let mut windows = session.windows.lock();
+        let Some(window) = windows.get_mut(handle) else {
+            return;
+        };
+        let before = arrangement_of(window);
+        window.style &= !(STYLE_MINIMIZED | STYLE_MAXIMIZED);
+        match change.arrangement {
+            Arrangement::Maximized => window.style |= STYLE_MAXIMIZED,
+            Arrangement::Minimized => {
+                window.style |= STYLE_MINIMIZED;
+                window.returns_to_maximized = before == Arrangement::Maximized;
+            }
+            Arrangement::Normal | Arrangement::Fullscreen => {}
+        }
+        let window = window.clone();
+        windows.publish(&session.desktop, handle);
+        (window, before)
+    };
+    let has_changed = before != arrangement_of(&window);
+    let mut rect = if has_changed || change.arrangement == Arrangement::Fullscreen {
+        rect_for(session, &window, change.arrangement)
+    } else {
+        window.rect
+    };
+    if let Some((width, height)) = change.size {
+        let mut sized = window.clone();
+        if change.arrangement == Arrangement::Maximized {
+            sized.rect = rect;
+        }
+        let shown = frame::shown_part(&sized);
+        let shares = |asked: i32, whole: i32, shown: i32, present: i32| {
+            if asked == 0 {
+                present
+            } else {
+                asked + whole - shown
+            }
+        };
+        let width = shares(width, sized.rect.width(), shown.width(), rect.width());
+        let height = shares(height, sized.rect.height(), shown.height(), rect.height());
+        rect = Rect::from_size(rect.left, rect.top, width, height);
+    }
+    let mut flags = change.flags;
+    if has_changed {
+        flags |= FRAME_CHANGED | STATE_CHANGED;
+    }
+    let origin = origin_of(session, &window);
+    let position = WindowPosition {
+        x: rect.left - origin.x,
+        y: rect.top - origin.y,
+        width: rect.width(),
+        height: rect.height(),
+        flags,
+        ..WindowPosition::default()
+    };
+    set(session, handle, position, change.serial);
+}
+
+pub(crate) fn follow(session: &Session, handle: u32, configured: Configured) {
+    let window = session.windows.lock().get(handle).cloned();
+    let Some(window) = window else {
+        return;
+    };
+    let arrangement = if configured.is_fullscreen {
+        Arrangement::Fullscreen
+    } else if configured.is_maximized {
+        Arrangement::Maximized
+    } else {
+        Arrangement::Normal
+    };
+    let present = arrangement_of(&window);
+    if present == Arrangement::Minimized && !configured.is_active {
+        return;
+    }
+    let is_same = match arrangement {
+        Arrangement::Fullscreen => present == Arrangement::Normal,
+        arrangement => present == arrangement,
+    };
+    if configured.size.is_none() && is_same {
+        return;
+    }
+    let change = Change {
+        arrangement,
+        size: configured.size,
+        flags: NO_ORDER | NO_ACTIVATE,
+        serial: configured.size.map(|_| configured.serial),
+    };
+    rearrange(session, handle, change);
+}

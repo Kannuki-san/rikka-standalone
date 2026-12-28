@@ -1,0 +1,20 @@
+[Desktop Entry]
+Type=Application
+Version=1.5
+Name=Windows
+Name[ja]=Windows
+Name[zh_CN]=Windows
+GenericName=Windows Programs
+GenericName[ja]=Windows プログラム
+GenericName[zh_CN]=Windows 程序
+Comment=Run Windows programs and games
+Comment[ja]=Windows のプログラムやゲームを実行します
+Comment[zh_CN]=运行 Windows 程序和游戏
+Exec=rikka-windows %f
+Icon=rikka-windows
+Terminal=false
+NoDisplay=true
+MimeType=application/x-ms-dos-executable;application/x-msdownload;application/x-dosexec;application/vnd.microsoft.portable-executable;application/x-msi;application/x-ms-shortcut;application/x-bat;application/x-powershell;text/x-ms-regedit;
+Keywords=windows;exe;msi;games;environments;
+Keywords[ja]=Windows;ウィンドウズ;ゲーム;環境;
+StartupNotify=true

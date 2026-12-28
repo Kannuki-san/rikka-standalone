@@ -22,13 +22,22 @@ path = "tests/main.rs"
 [dependencies]
 clap.workspace = true
 cli-command.workspace = true
+futures-util.workspace = true
+rikka-format.workspace = true
 rikka-log.workspace = true
+rikka-notify.workspace = true
+rikka-nt-home.workspace = true
+rikka-nt-launch.workspace = true
+rikka-nt-provision.workspace = true
+rikka-open.workspace = true
 rikka-seam.workspace = true
 rikka-session.workspace = true
 rikka-settings.workspace = true
+rikka-worker.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+tokio.workspace = true
 
 [dev-dependencies]
 rikka-test-seam.workspace = true

@@ -7,6 +7,7 @@ use crate::seam::SeamCommand;
 use crate::settings::SettingsCommand;
 use crate::wallpaper::WallpaperCommand;
 use crate::window::WindowCommand;
+use crate::windows::WindowsCommand;
 use crate::workspace::WorkspaceCommand;
 
 #[derive(Debug, Parser)]
@@ -45,6 +46,9 @@ pub enum Command {
 
     #[command(subcommand, about = "Manage the remote desktop")]
     Remote(RemoteCommand),
+
+    #[command(subcommand, about = "Run Windows programs")]
+    Windows(WindowsCommand),
 
     #[command(subcommand, about = "Call session capabilities directly")]
     Seam(SeamCommand),

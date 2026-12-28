@@ -89,12 +89,14 @@ fn layers_around(
     let (Some(display), Some(window)) = (desktop.output(output), desktop.window(window)) else {
         return SceneLayers::ALL;
     };
-    let area = display.geometry();
+    let Some(shown) = window.geometry().intersection(display.geometry()) else {
+        return SceneLayers::ALL;
+    };
     let hides = window.surface().is_some_and(|surface| {
         surfaces.get(surface).is_some_and(|state| {
             let corner = window.surface_location();
             state.opaque().iter().any(|region| {
-                Rect::<i32, Logical>::new(region.loc + corner, region.size).contains_rect(area)
+                Rect::<i32, Logical>::new(region.loc + corner, region.size).contains_rect(shown)
             })
         })
     });

@@ -99,6 +99,14 @@ impl Frame {
         self.get().flags & avutil::AV_FRAME_FLAG_CORRUPT != 0
     }
 
+    pub fn is_interlaced(&self) -> bool {
+        self.get().flags & avutil::AV_FRAME_FLAG_INTERLACED != 0
+    }
+
+    pub fn is_top_field_first(&self) -> bool {
+        self.get().flags & avutil::AV_FRAME_FLAG_TOP_FIELD_FIRST != 0
+    }
+
     pub fn is_damaged(&self) -> bool {
         self.is_corrupt() || self.get().decode_error_flags != 0
     }

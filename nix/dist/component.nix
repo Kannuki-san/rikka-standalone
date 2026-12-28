@@ -19,7 +19,7 @@ stdenv.mkDerivation {
 
   buildInputs = runtime.linked ++ [ stdenv.cc.cc.lib ];
 
-  runtimeDependencies = runtime.dlopened;
+  runtimeDependencies = runtime.dlopened ++ runtime.dlopenedOnceInstalled;
 
   appendRunpaths = [ "${addDriverRunpath.driverLink}/lib" ];
 

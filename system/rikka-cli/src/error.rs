@@ -28,6 +28,33 @@ pub(crate) enum Error {
     #[error(transparent)]
     Settings(#[from] rikka_settings::Error),
 
+    #[error("no software `{0}`")]
+    NoSuchSoftware(String),
+
+    #[error("no component `{0}`")]
+    NoSuchComponent(String),
+
+    #[error("unknown program")]
+    UnknownProgram,
+
+    #[error("program ended with {0}")]
+    ProgramFailed(i32),
+
+    #[error("cannot run rikka-nt: {0}")]
+    Runtime(io::Error),
+
+    #[error(transparent)]
+    Launch(#[from] rikka_nt_launch::Error),
+
+    #[error(transparent)]
+    WindowsHome(#[from] rikka_nt_home::Error),
+
+    #[error(transparent)]
+    Open(#[from] rikka_open::Error),
+
+    #[error("cannot install Windows: {0}")]
+    Provision(rikka_nt_provision::Failure),
+
     #[error("cannot write output")]
     Output(#[from] io::Error),
 

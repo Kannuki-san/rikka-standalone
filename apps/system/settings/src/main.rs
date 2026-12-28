@@ -40,6 +40,7 @@ mod typed;
 mod users;
 mod weather;
 mod windows;
+mod windows_apps;
 
 use rikka_app::prelude::*;
 
