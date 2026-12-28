@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::io::IoSlice;
 use std::os::fd::OwnedFd;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicI64, Ordering};
 
 use rikka_android_binder::{Binder, Writer};
 use rikka_android_desktop::{Contents, Dmabuf, Piece, Released, Transform};
@@ -14,6 +15,7 @@ use crate::completions::{HeldFrames, Told};
 use crate::surfaces::{Layer, Surfaces};
 use crate::system::State;
 use crate::transactions::{Buffer, Change, Transaction};
+use crate::vsync::Vsync;
 use crate::{System, packages};
 
 pub(crate) const LISTENER: &str = "android.gui.ITransactionComposerListener";
@@ -32,8 +34,21 @@ const TURNED: u32 = 4;
 pub(crate) struct Shown {
     buffer: Arc<Dmabuf>,
     has_alpha: bool,
+    replaced: Replaced,
     /// What is still to be told about it, until the desktop has it.
     pending: Mutex<Option<Pending>>,
+}
+
+/// The frame another buffer shows in place of one, before which apps may not
+/// have it back: they draw as fast as buffers return.
+#[derive(Clone, Debug, Default)]
+struct Replaced(Arc<AtomicI64>);
+
+impl Shown {
+    /// Notes that another buffer takes its place at the frame of `time`.
+    pub(crate) fn replace_at(&self, time: i64) {
+        self.replaced.0.store(time, Ordering::Relaxed);
+    }
 }
 
 #[derive(Debug)]
@@ -50,11 +65,17 @@ struct Release {
     listener: Option<Binder>,
     channel: Option<Arc<OwnedFd>>,
     held: HeldFrames,
+    replaced: Replaced,
+    vsync: Arc<Vsync>,
 }
 
 impl Release {
     fn tell(self) {
-        self.held.release(self.frame);
+        let vsync = Arc::clone(&self.vsync);
+        vsync.at(self.replaced.0.load(Ordering::Relaxed), move || self.hand_back());
+    }
+
+    fn hand_back(self) {
         if let Some(channel) = &self.channel {
             let mut message = Vec::with_capacity(24);
             message.extend(0_u32.to_le_bytes());
@@ -83,6 +104,7 @@ impl Release {
                 tracing::debug!(%error, "app takes no buffer back");
             }
         }
+        self.held.release(self.frame);
     }
 }
 
@@ -107,6 +129,7 @@ impl BufferCache {
         buffer: Buffer,
         channel: Option<Arc<OwnedFd>>,
         held: &HeldFrames,
+        vsync: &Arc<Vsync>,
     ) -> Option<Shown> {
         if let Some(graphic) = buffer.graphic {
             let description = Description::read(&graphic.numbers)?;
@@ -121,7 +144,9 @@ impl BufferCache {
         }
         let (identity, memory, has_alpha) = self.known.get(&buffer.key)?;
         held.hold(buffer.frame);
+        let replaced = Replaced::default();
         Some(Shown {
+            replaced: replaced.clone(),
             buffer: Arc::clone(memory),
             has_alpha: *has_alpha,
             pending: Mutex::new(Some(Pending {
@@ -132,6 +157,8 @@ impl BufferCache {
                     listener: buffer.release_listener,
                     channel,
                     held: held.clone(),
+                    replaced,
+                    vsync: Arc::clone(vsync),
                 },
             })),
         })
@@ -358,12 +385,12 @@ impl System {
                     listeners, surface, ..
                 } = &change;
                 let (listeners, surface) = (listeners.clone(), surface.clone());
-                state.surfaces.apply(change);
+                state.surfaces.apply(change, &self.vsync);
                 let changed = surface.and_then(|surface| state.surfaces.changed(&surface));
                 told.add(&listeners, changed.as_ref());
             }
             self.show(&mut state);
-            told.commit(&mut state)
+            told.commit(&mut state, &self.vsync)
         };
         ready.tell();
     }

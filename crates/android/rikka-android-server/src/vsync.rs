@@ -28,8 +28,38 @@ pub(crate) fn now() -> i64 {
 pub(crate) struct Vsync {
     /// How long a frame takes, in nanoseconds.
     interval: i64,
-    waiting: Mutex<Vec<Weak<Channel>>>,
+    waiting: Mutex<Waiting>,
     wished: Condvar,
+}
+
+/// Who waits for the next frame.
+#[derive(Default)]
+struct Waiting {
+    apps: Vec<Weak<Channel>>,
+    /// What to do from a time on.
+    later: Vec<(i64, Box<dyn FnOnce() + Send>)>,
+    /// Whether transactions wait for it as well.
+    has_transactions: bool,
+}
+
+impl std::fmt::Debug for Waiting {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.debug_struct("Waiting").finish_non_exhaustive()
+    }
+}
+
+impl Waiting {
+    fn is_empty(&self) -> bool {
+        self.apps.is_empty() && self.later.is_empty() && !self.has_transactions
+    }
+
+    /// Takes what is due at the frame of `time`, and leaves the rest.
+    fn take(&mut self, time: i64) -> Self {
+        let all = std::mem::take(self);
+        let (due, later) = all.later.into_iter().partition(|(due, _)| *due <= time);
+        self.later = later;
+        Self { later: due, ..all }
+    }
 }
 
 #[derive(Debug)]
@@ -38,20 +68,50 @@ struct Channel {
 }
 
 impl Vsync {
-    pub(crate) fn start(refresh_rate: f32) -> io::Result<Arc<Self>> {
-        let vsync = Arc::new(Self {
+    pub(crate) fn new(refresh_rate: f32) -> Arc<Self> {
+        Arc::new(Self {
             interval: (NANOSECONDS as f64 / f64::from(refresh_rate.max(1.0))) as i64,
             waiting: Mutex::default(),
             wished: Condvar::new(),
-        });
-        let served = Arc::clone(&vsync);
-        thread::Builder::new()
-            .name(THREAD.to_owned())
-            .spawn(move || served.run())?;
-        Ok(vsync)
+        })
     }
 
-    fn run(&self) {
+    /// Tells apps of frames from now on, and `on_frame` of those that were asked
+    /// for.
+    pub(crate) fn start(self: &Arc<Self>, on_frame: impl Fn() + Send + 'static) -> io::Result<()> {
+        let vsync = Arc::clone(self);
+        thread::Builder::new()
+            .name(THREAD.to_owned())
+            .spawn(move || vsync.run(on_frame))
+            .map(|_| ())
+    }
+
+    /// Lets the next frame be told, and says when it is.
+    pub(crate) fn ask_for_frame(&self) -> i64 {
+        self.waiting.lock().has_transactions = true;
+        self.wished.notify_one();
+        self.next_frame()
+    }
+
+    /// Does something at the frame of `time`, or now if that is over.
+    pub(crate) fn at(&self, time: i64, deed: impl FnOnce() + Send + 'static) {
+        if time <= now() {
+            return deed();
+        }
+        self.waiting.lock().later.push((time, Box::new(deed)));
+        self.wished.notify_one();
+    }
+
+    /// When the next frame begins.
+    pub(crate) fn next_frame(&self) -> i64 {
+        self.next_after(now())
+    }
+
+    fn next_after(&self, time: i64) -> i64 {
+        (time / self.interval + 1) * self.interval
+    }
+
+    fn run(&self, on_frame: impl Fn()) {
         let mut count = 0;
         loop {
             let mut waiting = self.waiting.lock();
@@ -60,16 +120,21 @@ impl Vsync {
             }
             drop(waiting);
             let time = now();
-            let next = (time / self.interval + 1) * self.interval;
+            let next = self.next_after(time);
             thread::sleep(Duration::from_nanos((next - time) as u64));
             count += 1;
             let event = self.event(next, count);
-            let waiting = std::mem::take(&mut *self.waiting.lock());
-            for channel in waiting.iter().filter_map(Weak::upgrade) {
+            let waiting = self.waiting.lock().take(next);
+            for channel in waiting.apps.iter().filter_map(Weak::upgrade) {
                 let flags = SendFlags::DONTWAIT | SendFlags::NOSIGNAL;
                 if let Err(error) = rustix::net::send(&channel.socket, &event, flags) {
                     tracing::debug!(%error, "app misses a frame");
                 }
+            }
+            let has_changed = waiting.has_transactions || !waiting.later.is_empty();
+            waiting.later.into_iter().for_each(|(_, deed)| deed());
+            if has_changed {
+                on_frame();
             }
         }
     }
@@ -147,8 +212,8 @@ impl IDisplayEventConnection for Connection {
     fn request_next_vsync(&self, _: Caller) -> Result<()> {
         let mut waiting = self.vsync.waiting.lock();
         let channel = Arc::downgrade(&self.channel);
-        if !waiting.iter().any(|known| known.ptr_eq(&channel)) {
-            waiting.push(channel);
+        if !waiting.apps.iter().any(|known| known.ptr_eq(&channel)) {
+            waiting.apps.push(channel);
         }
         self.vsync.wished.notify_one();
         Ok(())

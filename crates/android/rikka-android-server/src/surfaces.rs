@@ -14,6 +14,7 @@ use crate::activities::Token;
 use crate::completions::{Changed, HeldFrames};
 use crate::presenter::{BufferCache, MOST_ACQUIRED, Shown};
 use crate::transactions::{Change, Transaction};
+use crate::vsync::Vsync;
 
 const DESCRIPTOR: &str = "android.ui.ISurfaceComposer";
 const SET_TRANSACTION_STATE: u32 = 8;
@@ -189,7 +190,7 @@ impl Surfaces {
         })
     }
 
-    pub(crate) fn apply(&mut self, change: Change) {
+    pub(crate) fn apply(&mut self, change: Change, vsync: &Arc<Vsync>) {
         let of_handle =
             |handle: &Option<Binder>| handle.as_ref().and_then(|handle| self.find(handle));
         let Some(number) = of_handle(&change.surface) else {
@@ -242,7 +243,11 @@ impl Surfaces {
             if let Some(buffer) = &buffer {
                 layer.previous_frame = std::mem::replace(&mut layer.frame, buffer.frame);
             }
-            let shown = buffer.and_then(|buffer| self.cache.take(buffer, channel, &layer.held));
+            let shown =
+                buffer.and_then(|buffer| self.cache.take(buffer, channel, &layer.held, vsync));
+            if let Some(replaced) = &layer.buffer {
+                replaced.replace_at(vsync.next_frame());
+            }
             layer.buffer = shown.map(Arc::new);
         }
     }

@@ -175,7 +175,7 @@ impl System {
             packages: Mutex::new(packages),
             state: Mutex::default(),
             pending_intents: Default::default(),
-            vsync: Vsync::start(device.refresh_rate)?,
+            vsync: Vsync::new(device.refresh_rate),
             desktop,
             clipboard: Clipboard::connect()?,
             copied: Mutex::default(),
@@ -291,6 +291,12 @@ impl System {
             system: Arc::downgrade(&system),
         }))?;
         connection.serve()?;
+        let told = Arc::downgrade(&system);
+        system.vsync.start(move || {
+            if let Some(system) = told.upgrade() {
+                system.tell_completions();
+            }
+        })?;
         system.watch_clipboard()?;
         system.serve_alarms()?;
         system.serve_jobs()?;

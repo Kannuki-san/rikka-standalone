@@ -8,7 +8,7 @@ use crate::System;
 use crate::presenter::{LISTENER, MOST_ACQUIRED};
 use crate::system::State;
 use crate::transactions::Listener;
-use crate::vsync::now;
+use crate::vsync::{Vsync, now};
 
 const ON_TRANSACTION_COMPLETED: u32 = 1;
 const ON_COMPLETE: i32 = 0;
@@ -48,16 +48,19 @@ struct Completion {
     listener: Binder,
     callbacks: Vec<(i64, i32)>,
     layers: Vec<Changed>,
+    /// The frame it shows in, before which apps may not hear of it.
+    due: i64,
 }
 
 impl Completion {
     /// Apps take buffers of older frames back when they hear of a newer one,
     /// so they may not hear of it before those are free.
-    fn is_ready(&self) -> bool {
-        !self
-            .layers
-            .iter()
-            .any(|layer| layer.held.has_before(layer.frame))
+    fn is_ready(&self, time: i64) -> bool {
+        self.due <= time
+            && !self
+                .layers
+                .iter()
+                .any(|layer| layer.held.has_before(layer.frame))
     }
 
     fn tell(self) {
@@ -136,6 +139,7 @@ impl Told {
                             listener: listener.clone(),
                             callbacks: Vec::new(),
                             layers: Vec::new(),
+                            due: 0,
                         });
                         list.len() - 1
                     }
@@ -152,8 +156,15 @@ impl Told {
     }
 
     /// Tells what was taken over, and leaves the rest until it has shown.
-    pub(crate) fn commit(self, state: &mut State) -> Ready {
-        state.completions.0.extend(self.completed);
+    pub(crate) fn commit(self, state: &mut State, vsync: &Vsync) -> Ready {
+        if !self.completed.is_empty() {
+            let due = vsync.ask_for_frame();
+            let completed = self.completed.into_iter();
+            state
+                .completions
+                .0
+                .extend(completed.map(|completion| Completion { due, ..completion }));
+        }
         let mut ready = state.completions.take_ready();
         ready.0.splice(0..0, self.committed);
         ready
@@ -165,13 +176,19 @@ impl Told {
 pub(crate) struct Completions(VecDeque<Completion>);
 
 impl Completions {
+    fn waits_for_frame(&self) -> bool {
+        let time = now();
+        self.0.iter().any(|completion| completion.due > time)
+    }
+
     fn take_ready(&mut self) -> Ready {
+        let time = now();
         let (mut ready, mut waiting) = (Vec::new(), VecDeque::new());
         for completion in self.0.drain(..) {
             let is_behind = waiting
                 .iter()
                 .any(|other: &Completion| other.listener == completion.listener);
-            match !is_behind && completion.is_ready() {
+            match !is_behind && completion.is_ready(time) {
                 true => ready.push(completion),
                 false => waiting.push_back(completion),
             }
@@ -193,9 +210,17 @@ impl Ready {
 }
 
 impl System {
-    /// Tells apps what waited for buffers that the desktop gave back.
-    pub(crate) fn buffers_came_back(&self) {
-        let ready = self.state.lock().completions.take_ready();
+    /// Tells apps what waited for a frame, or for buffers that the desktop gave
+    /// back.
+    pub(crate) fn tell_completions(&self) {
+        let ready = {
+            let mut state = self.state.lock();
+            let ready = state.completions.take_ready();
+            if state.completions.waits_for_frame() {
+                self.vsync.ask_for_frame();
+            }
+            ready
+        };
         ready.tell();
     }
 }
