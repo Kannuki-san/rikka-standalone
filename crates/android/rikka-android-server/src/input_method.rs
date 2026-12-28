@@ -109,6 +109,7 @@ impl System {
     fn with_view(&self, task: i32, act: impl FnOnce(&mut View) -> Result<()>) {
         let mut writing = self.writing.lock();
         let Some(view) = writing.view.as_mut().filter(|view| view.task == task) else {
+            tracing::debug!(task, "no view takes text");
             return;
         };
         if let Err(error) = act(view) {
@@ -130,6 +131,7 @@ impl System {
 
     fn stop_writing(&self, process: i32) {
         let mut writing = self.writing.lock();
+        tracing::debug!(process, "stops input");
         if let Some(view) = writing.view.take_if(|view| view.process == process) {
             self.desktop.write(view.task, None);
         }
@@ -185,6 +187,12 @@ impl IInputMethodManager for InputMethodManager {
             found.map(|window| window.task)
         };
         let editor = editor.filter(|editor| editor.input_type & KIND != 0);
+        tracing::debug!(
+            ?task,
+            ?editor,
+            has_connection = connection.is_some(),
+            "starts input"
+        );
         let mut session = None;
         if let (Some(editor), Some(connection), Some(task)) = (editor, connection, task) {
             let view = View {

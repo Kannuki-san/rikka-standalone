@@ -8,4 +8,4 @@ mod layout;
 pub use character_map::{KeyCharacterMap, Modifiers};
 pub use error::{Error, Result};
 pub use keys::key_code;
-pub use layout::Layout;
+pub use layout::{Layout, Meaning};

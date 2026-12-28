@@ -177,7 +177,7 @@ impl KeyCharacterMap {
     /// type nothing keep what they do.
     pub fn follow(&mut self, layout: &Layout, group: u32) {
         for (code, typed) in layout.characters(group) {
-            let key = self.keys.entry(*code).or_default();
+            let key = self.keys.entry(code).or_default();
             key.behaviors.retain(|behavior| behavior.character == 0);
             if let Some((_, first)) = typed.first() {
                 let mut letters = char::from_u32(u32::from(*first)).into_iter();
@@ -208,6 +208,21 @@ impl KeyCharacterMap {
             held.0 & wanted == wanted && (held.0 & EXACT) & !wanted == 0
         })?;
         char::from_u32(behavior.character.into()).filter(|character| *character != '\0')
+    }
+
+    /// The key that types a character, and what must be held with it.
+    #[must_use]
+    pub fn key_for(&self, character: char) -> Option<(i32, Modifiers)> {
+        let wanted = u16::try_from(u32::from(character)).ok()?;
+        let keys = self.keys.iter().flat_map(|(code, key)| {
+            let behaviors = key.behaviors.iter();
+            behaviors.map(move |behavior| (*code, behavior))
+        });
+        keys.filter(|(code, behavior)| {
+            behavior.character == wanted && self.typed(*code, behavior.modifiers) == Some(character)
+        })
+        .map(|(code, behavior)| (code, behavior.modifiers))
+        .min_by_key(|(code, held)| (held.0.count_ones(), held.0, *code))
     }
 
     /// Writes it as Android's own class reads it.

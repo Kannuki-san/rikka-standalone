@@ -1,9 +1,15 @@
+use std::collections::{BTreeMap, BTreeSet};
+
+use xkbcommon::xkb::keysyms::KEY_Escape;
 use xkbcommon::xkb::{self, Keycode, Keymap, Keysym, State};
 
-use crate::keys::all_keys;
+use crate::keys::{all_keys, code_of};
 use crate::{Error, Modifiers, Result};
 
 const FIRST_KEYCODE: u32 = 8;
+const ESCAPE: u32 = 1;
+/// Numbers for keys whose own number another key of the layout has taken.
+const OTHER_KEYS: i32 = 0x1000;
 const NUMBER_PAD: std::ops::RangeInclusive<i32> = 144..=163;
 const NONE: Modifiers = Modifiers(0);
 const COMBINATIONS: [Modifiers; 6] = [
@@ -37,17 +43,35 @@ const DEAD_KEYS: [(u32, u16); 17] = [
 /// What a key types, by the keys that are held with it.
 type Typed = Vec<(Modifiers, u16)>;
 
-/// What the keys of the person's keyboard type, for each of the layouts the
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Key {
+    code: i32,
+    sym: Keysym,
+    typed: Typed,
+}
+
+/// What the keys of the person's keyboard mean, for each of the layouts the
 /// person switches between.
-#[derive(Clone, Debug)]
-pub struct Layout(Vec<Vec<(i32, Typed)>>);
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Layout(Vec<BTreeMap<u32, Key>>);
+
+/// What one press of a key means.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Meaning {
+    /// A key by Android's number.
+    Key(i32),
+    /// A character, whichever key it is on.
+    Character(char),
+}
 
 fn typed(sym: Keysym) -> Option<u16> {
     let dead = DEAD_KEYS.iter().find(|(key, _)| *key == sym.raw());
-    dead.map(|(_, accent)| *accent).or_else(|| {
-        let character = sym.key_char().filter(|character| !character.is_control())?;
-        u16::try_from(u32::from(character)).ok()
-    })
+    dead.map(|(_, accent)| *accent)
+        .or_else(|| u16::try_from(u32::from(letter(sym)?)).ok())
+}
+
+fn letter(sym: Keysym) -> Option<char> {
+    sym.key_char().filter(|character| !character.is_control())
 }
 
 impl Layout {
@@ -60,20 +84,53 @@ impl Layout {
             .map(|keymap| {
                 Self(
                     (0..keymap.num_layouts())
-                        .map(|group| characters(&keymap, group))
+                        .map(|group| keys(&keymap, group))
                         .collect(),
                 )
             })
             .ok_or(Error::Keymap)
     }
 
+    /// Whether no keyboard looks like this: programs that type for the person
+    /// lay out what they need as they go, on keys that mean nothing.
+    #[must_use]
+    pub fn is_made_up(&self) -> bool {
+        let first = self.0.first().and_then(|keys| keys.get(&ESCAPE));
+        first.is_none_or(|key| key.sym.raw() != KEY_Escape)
+    }
+
+    /// The number Android has for a key of Linux, which follows what is on the
+    /// key and not where it is.
+    #[must_use]
+    pub fn code(&self, key: u32, group: u32) -> Option<i32> {
+        Some(self.key(key, group)?.code)
+    }
+
+    /// What a key of a made up layout stands for.
+    #[must_use]
+    pub fn meaning(&self, key: u32, group: u32) -> Option<Meaning> {
+        let sym = self.key(key, group)?.sym;
+        let character = letter(sym).map(Meaning::Character);
+        character.or_else(|| code_of(sym.raw()).map(Meaning::Key))
+    }
+
+    fn key(&self, key: u32, group: u32) -> Option<&Key> {
+        self.0.get(group as usize)?.get(&key)
+    }
+
     /// The characters of each key that types some, by Android's numbers.
-    pub(crate) fn characters(&self, group: u32) -> &[(i32, Typed)] {
-        self.0.get(group as usize).map_or(&[], Vec::as_slice)
+    pub(crate) fn characters(&self, group: u32) -> impl Iterator<Item = (i32, &Typed)> {
+        let keys = self
+            .0
+            .get(group as usize)
+            .into_iter()
+            .flat_map(BTreeMap::values);
+        keys.filter(|key| !key.typed.is_empty())
+            .map(|key| (key.code, &key.typed))
     }
 }
 
-fn characters(keymap: &Keymap, group: u32) -> Vec<(i32, Typed)> {
+fn keys(keymap: &Keymap, group: u32) -> BTreeMap<u32, Key> {
     let bit = |name: &str| match keymap.mod_get_index(name) {
         xkb::MOD_INVALID => 0,
         index => 1 << index,
@@ -84,20 +141,45 @@ fn characters(keymap: &Keymap, group: u32) -> Vec<(i32, Typed)> {
         bit(xkb::MOD_NAME_ISO_LEVEL3_SHIFT),
     );
     let mut state = State::new(keymap);
-    let mut type_with = |key: u32, held: Modifiers| {
+    let mut sym_with = |key: u32, held: Modifiers| {
         let mask = |modifier: Modifiers, bit: u32| {
             if held.0 & modifier.0 != 0 { bit } else { 0 }
         };
         let pressed = mask(Modifiers::SHIFT, shift) | mask(Modifiers::RIGHT_ALT, third);
         state.update_mask(pressed, 0, mask(Modifiers::CAPS_LOCK, lock), 0, 0, group);
-        typed(state.key_get_one_sym(Keycode::new(key + FIRST_KEYCODE)))
+        state.key_get_one_sym(Keycode::new(key + FIRST_KEYCODE))
     };
-    let keys = all_keys().filter(|(_, code)| !NUMBER_PAD.contains(code));
-    keys.filter_map(|(key, code)| {
-        let base = type_with(key, NONE)?;
-        let others = COMBINATIONS.into_iter().skip(1);
-        let others = others.filter_map(|held| Some((held, type_with(key, held)?)));
-        Some((code, std::iter::once((NONE, base)).chain(others).collect()))
-    })
-    .collect()
+    let mut keys: BTreeMap<_, _> = all_keys()
+        .map(|(key, code)| {
+            let mut typed_with = |held| Some((held, typed(sym_with(key, held))?));
+            let typed = match NUMBER_PAD.contains(&code) || typed_with(NONE).is_none() {
+                true => Vec::new(),
+                false => COMBINATIONS.into_iter().filter_map(typed_with).collect(),
+            };
+            let sym = sym_with(key, NONE);
+            (key, Key { code, sym, typed })
+        })
+        .collect();
+    number(&mut keys);
+    keys
+}
+
+/// Gives keys the numbers of what is on them. Those that have none keep the
+/// number of their place, unless another key has it now.
+fn number(keys: &mut BTreeMap<u32, Key>) {
+    let mut taken = BTreeSet::new();
+    let mut others = Vec::new();
+    for (number, key) in keys.iter_mut().filter(|(_, key)| !key.typed.is_empty()) {
+        match code_of(key.sym.raw()).filter(|code| taken.insert(*code)) {
+            Some(code) => key.code = code,
+            None => others.push(*number),
+        }
+    }
+    for number in others {
+        if let Some(key) = keys.get_mut(&number)
+            && !taken.insert(key.code)
+        {
+            key.code = OTHER_KEYS + number as i32;
+        }
+    }
 }

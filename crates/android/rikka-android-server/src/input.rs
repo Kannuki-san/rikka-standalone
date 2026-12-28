@@ -3,10 +3,11 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 use rikka_android_binder::Binder;
 use rikka_android_desktop::{Input, Scroll};
-use rikka_android_keyboard::key_code;
+use rikka_android_keyboard::Modifiers;
 use rustix::net::{RecvFlags, SendFlags};
 
 use crate::System;
+use crate::keyboard::Stroke;
 use crate::system::State;
 use crate::vsync::now;
 use crate::windows::Window;
@@ -315,6 +316,18 @@ impl State {
 
 impl System {
     pub(crate) fn hear_input(&self, task: i32, input: Input) {
+        if let Input::Modifiers { layout, .. } = input {
+            self.switch_layout(layout);
+        }
+        if let Input::Key {
+            key,
+            is_pressed: true,
+            ..
+        } = input
+            && let Some(Stroke::Character(character)) = self.keyboard.lock().stroke(key)
+        {
+            return self.write_text(task, character.encode_utf8(&mut [0; 4]));
+        }
         let mut state = self.state.lock();
         let state = &mut *state;
         let mut gestures = std::mem::take(&mut state.gestures);
@@ -351,13 +364,14 @@ impl System {
             }
             Input::Key {
                 key, is_pressed, ..
-            } => gestures.key(state, key, is_pressed),
-            Input::Modifiers {
-                held,
-                locked,
-                layout,
             } => {
-                self.switch_layout(layout);
+                if let Some(Stroke::Key(code, Modifiers(modifiers))) =
+                    self.keyboard.lock().stroke(key)
+                {
+                    gestures.key(state, key, code, modifiers, is_pressed);
+                }
+            }
+            Input::Modifiers { held, locked, .. } => {
                 gestures.modifiers = android_modifiers(held, locked);
             }
             Input::TouchDown { finger, x, y, .. } => gestures.touch(state, task, finger, x, y),
@@ -541,10 +555,7 @@ impl Gestures {
         self.fingers.remove(index);
     }
 
-    fn key(&mut self, state: &State, key: u32, is_pressed: bool) {
-        let Some(code) = key_code(key) else {
-            return;
-        };
+    fn key(&mut self, state: &State, key: u32, code: i32, modifiers: i32, is_pressed: bool) {
         let repeat = match (is_pressed, self.held_key) {
             (true, Some((held, count))) if held == key => count + 1,
             _ => 0,
@@ -561,9 +572,11 @@ impl Gestures {
             .focused_window
             .as_ref()
             .and_then(|client| state.window(client));
+        tracing::trace!(key, code, is_pressed, has_window = focused.is_some(), "key");
         if let Some(window) = focused {
             let down = self.key_down_time;
-            window.tell_key(code, key, is_pressed, repeat, self.modifiers, down);
+            let modifiers = self.modifiers | modifiers;
+            window.tell_key(code, key, is_pressed, repeat, modifiers, down);
         }
     }
 }

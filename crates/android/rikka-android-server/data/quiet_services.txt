@@ -3,7 +3,6 @@ appwidget com.android.internal.appwidget.IAppWidgetService
 batteryproperties android.os.IBatteryPropertiesRegistrar
 batterystats com.android.internal.app.IBatteryStats
 companiondevice android.companion.ICompanionDeviceManager
-credential android.credentials.ICredentialManager
 crossprofileapps android.content.pm.ICrossProfileApps
 device_policy android.app.admin.IDevicePolicyManager
 device_state android.hardware.devicestate.IDeviceStateManager

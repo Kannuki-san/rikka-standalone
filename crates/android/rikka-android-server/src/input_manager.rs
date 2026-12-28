@@ -146,6 +146,7 @@ impl IInputManager for InputManager {
     fn get_input_device(&self, _: Caller, data: &mut Reader, answer: &mut Writer) -> Result<()> {
         let number = data.i32()?;
         let found = MACHINES.iter().find(|machine| machine.number == number);
+        tracing::trace!(number, "app reads device");
         answer.optional(found, |answer, machine| self.describe(machine, answer));
         Ok(())
     }
@@ -164,12 +165,20 @@ impl IInputManager for InputManager {
         keys: Vec<i32>,
         _: usize,
     ) -> Result<(bool, Vec<bool>)> {
-        let known: Vec<_> = (0..u32::from(u8::MAX)).filter_map(key_code).collect();
+        let known: Vec<_> = {
+            let keyboard = self.0.keyboard.lock();
+            (0..u32::from(u8::MAX))
+                .filter_map(|key| keyboard.code(key))
+                .collect()
+        };
         Ok((true, keys.iter().map(|key| known.contains(key)).collect()))
     }
 
-    fn get_key_code_for_key_location(&self, _: Caller, _: i32, key: i32) -> Result<i32> {
-        Ok(key)
+    fn get_key_code_for_key_location(&self, _: Caller, _: i32, place: i32) -> Result<i32> {
+        let key = (0..u32::from(u8::MAX)).find(|key| key_code(*key) == Some(place));
+        Ok(key
+            .and_then(|key| self.0.keyboard.lock().code(key))
+            .unwrap_or(place))
     }
 
     fn register_input_devices_changed_listener(
@@ -212,14 +221,19 @@ impl System {
     /// Lets apps know that keys type something else from now on.
     pub(crate) fn follow_layout(&self, keymap: &str) {
         match Layout::parse(keymap) {
-            Ok(layout) => self.keyboard.lock().follow(layout),
-            Err(error) => return tracing::error!(%error, "keyboard keeps its layout"),
+            Ok(layout) => {
+                let is_other = self.keyboard.lock().follow(layout);
+                if is_other {
+                    self.tell_devices_changed();
+                }
+            }
+            Err(error) => tracing::error!(%error, "keyboard keeps its layout"),
         }
-        self.tell_devices_changed();
     }
 
     pub(crate) fn switch_layout(&self, group: u32) {
-        if self.keyboard.lock().switch(group) {
+        let is_other = self.keyboard.lock().switch(group);
+        if is_other {
             self.tell_devices_changed();
         }
     }
@@ -237,6 +251,7 @@ impl System {
             .values()
             .cloned()
             .collect();
+        tracing::trace!(generation, "devices change");
         for listener in listeners {
             let told =
                 IInputDevicesChangedListenerProxy(listener).on_input_devices_changed(&changed);

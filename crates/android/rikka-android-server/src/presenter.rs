@@ -72,7 +72,9 @@ struct Release {
 impl Release {
     fn tell(self) {
         let vsync = Arc::clone(&self.vsync);
-        vsync.at(self.replaced.0.load(Ordering::Relaxed), move || self.hand_back());
+        vsync.at(self.replaced.0.load(Ordering::Relaxed), move || {
+            self.hand_back()
+        });
     }
 
     fn hand_back(self) {

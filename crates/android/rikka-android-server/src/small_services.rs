@@ -23,10 +23,6 @@ use rikka_android_interfaces::android::system::suspend::{
 use rikka_android_interfaces::android::view::accessibility::{
     IAccessibilityManager, IAccessibilityManagerServer,
 };
-use rikka_android_interfaces::android::view::autofill::{IAutoFillManager, IAutoFillManagerServer};
-use rikka_android_interfaces::android::view::contentcapture::{
-    IContentCaptureManager, IContentCaptureManagerServer,
-};
 use rikka_android_interfaces::com::android::internal::app::{IAppOpsService, IAppOpsServiceServer};
 use rikka_android_interfaces::com::android::internal::compat::{
     IPlatformCompat, IPlatformCompatServer,
@@ -42,7 +38,7 @@ const GRANTED: i32 = 0;
 const DENIED: i32 = -1;
 
 /// All of them by the names they are found by.
-pub(crate) fn small_services(system: &Arc<System>) -> [(&'static str, Binder); 16] {
+pub(crate) fn small_services(system: &Arc<System>) -> [(&'static str, Binder); 14] {
     let shared = || Shared(Arc::clone(system));
     [
         (
@@ -50,12 +46,7 @@ pub(crate) fn small_services(system: &Arc<System>) -> [(&'static str, Binder); 1
             Binder::new(IAccessibilityManagerServer(shared())),
         ),
         ("appops", Binder::new(IAppOpsServiceServer(shared()))),
-        ("autofill", Binder::new(IAutoFillManagerServer(shared()))),
         ("content", Binder::new(IContentServiceServer(shared()))),
-        (
-            "content_capture",
-            Binder::new(IContentCaptureManagerServer(shared())),
-        ),
         ("locale", Binder::new(ILocaleManagerServer(shared()))),
         (
             "media_metrics",
@@ -91,10 +82,6 @@ pub(crate) fn small_services(system: &Arc<System>) -> [(&'static str, Binder); 1
 struct Shared(Arc<System>);
 
 impl IAccessibilityManager for Shared {}
-
-impl IAutoFillManager for Shared {}
-
-impl IContentCaptureManager for Shared {}
 
 impl IContentService for Shared {}
 
