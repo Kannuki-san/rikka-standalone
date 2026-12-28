@@ -29,9 +29,22 @@ fn only_its_own_user_owns_the_name() {
 }
 
 #[test]
+fn polkit_lets_its_user_check_the_callers() {
+    let policy = parsed(include_str!("../os.rikka.windows-setup.policy"));
+    let mut actions = policy.children_named("action");
+    let action = actions.next().expect("there is an action");
+    let owners: Vec<_> = action
+        .children_named("annotate")
+        .filter(|note| note.attribute("key") == Some("org.freedesktop.policykit.owner"))
+        .map(|note| note.text().into_owned())
+        .collect();
+    assert_eq!(owners, [format!("unix-user:{USER}")]);
+}
+
+#[test]
 fn whoever_sits_at_the_machine_may_ask() {
     let policy = parsed(include_str!("../os.rikka.windows-setup.policy"));
-    let mut actions = policy.descendants().filter(|node| node.name() == "action");
+    let mut actions = policy.children_named("action");
     let action = actions.next().expect("there is an action");
     assert_eq!(action.attribute("id"), Some(ACTION));
     let answer = |tag: &str| {
