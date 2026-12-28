@@ -8651,6 +8651,175 @@ dependencies = [
 ]
 
 [[package]]
+name = "rikka-android"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "rikka-android-binder",
+ "rikka-android-cpu",
+ "rikka-android-desktop",
+ "rikka-android-graphics",
+ "rikka-android-properties",
+ "rikka-android-root",
+ "rikka-android-server",
+ "rikka-dirs",
+ "rikka-log",
+ "serde",
+ "serde_json",
+ "tracing",
+]
+
+[[package]]
+name = "rikka-android-aidl"
+version = "0.1.0"
+dependencies = [
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "rikka-android-binder"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "rikka-sync",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tracing",
+]
+
+[[package]]
+name = "rikka-android-cpu"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "rikka-android-elf",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "rikka-android-desktop"
+version = "0.1.0"
+dependencies = [
+ "gbm",
+ "rikka-input",
+ "rikka-seat",
+ "rikka-sync",
+ "rikka-syncobj",
+ "rikka-types",
+ "rikka-wayland",
+ "rikka-wayland-client",
+ "rikka-worker",
+ "rustix 1.1.6",
+ "thiserror 2.0.21",
+ "tracing",
+]
+
+[[package]]
+name = "rikka-android-elf"
+version = "0.1.0"
+dependencies = [
+ "tempfile",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "rikka-android-gralloc"
+version = "0.1.0"
+
+[[package]]
+name = "rikka-android-graphics"
+version = "0.1.0"
+dependencies = [
+ "ash",
+ "libc",
+ "rikka-android-cpu",
+ "rikka-android-elf",
+ "rikka-android-gralloc",
+ "rikka-gpu-drivers",
+ "rikka-nt-vulkan-registry",
+ "rikka-sync",
+ "serde_json",
+ "tracing",
+]
+
+[[package]]
+name = "rikka-android-interfaces"
+version = "0.1.0"
+dependencies = [
+ "rikka-android-aidl",
+ "rikka-android-binder",
+ "rikka-android-types",
+]
+
+[[package]]
+name = "rikka-android-keyboard"
+version = "0.1.0"
+dependencies = [
+ "rikka-android-binder",
+ "thiserror 2.0.21",
+ "xkbcommon",
+]
+
+[[package]]
+name = "rikka-android-package"
+version = "0.1.0"
+dependencies = [
+ "p256 0.14.0",
+ "rikka-android-types",
+ "rikka-archive",
+ "rsa 0.10.0",
+ "sha2 0.11.3",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "rikka-android-properties"
+version = "0.1.0"
+dependencies = [
+ "rustix 1.1.6",
+ "tempfile",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "rikka-android-root"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "rikka-android-server"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "rikka-android-binder",
+ "rikka-android-desktop",
+ "rikka-android-gralloc",
+ "rikka-android-interfaces",
+ "rikka-android-keyboard",
+ "rikka-android-package",
+ "rikka-android-root",
+ "rikka-android-types",
+ "rikka-clipboard",
+ "rikka-sync",
+ "rikka-types",
+ "rustix 1.1.6",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tracing",
+]
+
+[[package]]
+name = "rikka-android-types"
+version = "0.1.0"
+dependencies = [
+ "rikka-android-binder",
+]
+
+[[package]]
 name = "rikka-animation"
 version = "0.1.0"
 dependencies = [

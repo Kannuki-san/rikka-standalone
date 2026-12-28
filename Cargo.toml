@@ -21,6 +21,7 @@ members = [
     "crates/*/*/shaders",
     "crates/ai/providers/*",
     "crates/ai/rikka-*",
+    "crates/android/*",
     "crates/compositor/*",
     "crates/daemons/*",
     "crates/desktop/*",
@@ -232,6 +233,20 @@ rikka-accounts = { path = "crates/daemons/rikka-accounts" }
 rikka-activation = { path = "crates/session/rikka-activation" }
 rikka-age = { path = "crates/foundation/rikka-age" }
 rikka-agent = { path = "crates/ai/rikka-agent" }
+rikka-android-aidl = { path = "crates/android/rikka-android-aidl" }
+rikka-android-binder = { path = "crates/android/rikka-android-binder" }
+rikka-android-cpu = { path = "crates/android/rikka-android-cpu" }
+rikka-android-desktop = { path = "crates/android/rikka-android-desktop" }
+rikka-android-elf = { path = "crates/android/rikka-android-elf" }
+rikka-android-gralloc = { path = "crates/android/rikka-android-gralloc" }
+rikka-android-keyboard = { path = "crates/android/rikka-android-keyboard" }
+rikka-android-graphics = { path = "crates/android/rikka-android-graphics" }
+rikka-android-interfaces = { path = "crates/android/rikka-android-interfaces" }
+rikka-android-package = { path = "crates/android/rikka-android-package" }
+rikka-android-properties = { path = "crates/android/rikka-android-properties" }
+rikka-android-root = { path = "crates/android/rikka-android-root" }
+rikka-android-server = { path = "crates/android/rikka-android-server" }
+rikka-android-types = { path = "crates/android/rikka-android-types" }
 rikka-animation = { path = "crates/ui/rikka-animation" }
 rikka-annexb = { path = "crates/media/rikka-annexb" }
 rikka-apm = { path = "crates/media/rikka-apm" }
@@ -896,6 +911,9 @@ codegen-backend = "llvm"
 codegen-backend = "llvm"
 
 [profile.dev.package.rikka-material-color]
+codegen-backend = "llvm"
+
+[profile.dev.package.rikka-android-cpu]
 codegen-backend = "llvm"
 
 [profile.dev.package.rikka-nt-kernel]

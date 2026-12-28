@@ -1,0 +1,89 @@
+use std::collections::BTreeSet;
+use std::fs::File;
+use std::path::{Path, PathBuf};
+
+use rikka_archive::Archive;
+
+use crate::document::Document;
+use crate::manifest::Manifest;
+use crate::resources::{Resources, Selection};
+use crate::signature::{Signer, verify};
+use crate::{Error, Result};
+
+const MANIFEST: &str = "AndroidManifest.xml";
+const RESOURCES: &str = "resources.arsc";
+const LIBRARIES: &str = "lib/";
+
+/// A package file, whose signature nobody has checked yet.
+#[derive(Debug)]
+pub struct Package {
+    path: PathBuf,
+    archive: Archive,
+    resources: Resources,
+    manifest: Manifest,
+}
+
+impl Package {
+    /// Opens a package and reads its manifest for a device.
+    pub fn open(path: &Path, selection: &Selection) -> Result<Self> {
+        let mut archive = Archive::open(path)?;
+        let manifest = read(&mut archive, MANIFEST)?.ok_or(Error::Missing("manifest"))?;
+        let resources = match read(&mut archive, RESOURCES)? {
+            Some(bytes) => Resources::read(&bytes)?,
+            None => Resources::default(),
+        };
+        let manifest = Manifest::read(&Document::read(&manifest)?, &resources, selection)?;
+        Ok(Self {
+            path: path.to_owned(),
+            archive,
+            resources,
+            manifest,
+        })
+    }
+
+    pub fn manifest(&self) -> &Manifest {
+        &self.manifest
+    }
+
+    pub fn resources(&self) -> &Resources {
+        &self.resources
+    }
+
+    /// Checks the whole file, and tells who signed it.
+    pub fn verify(&self) -> Result<Vec<Signer>> {
+        verify(&mut File::open(&self.path)?)
+    }
+
+    /// The bytes of a file in the package.
+    pub fn read(&mut self, name: &str) -> Result<Option<Vec<u8>>> {
+        read(&mut self.archive, name)
+    }
+
+    /// The kinds of processors the package has libraries for.
+    pub fn processors(&self) -> BTreeSet<String> {
+        let names = self.archive.entries().iter().map(|entry| entry.name());
+        names
+            .filter_map(|name| name.strip_prefix(LIBRARIES)?.split_once('/'))
+            .map(|(processor, _)| processor.to_owned())
+            .collect()
+    }
+
+    /// The names of the libraries for a kind of processor.
+    pub fn libraries(&self, processor: &str) -> Vec<String> {
+        let folder = format!("{LIBRARIES}{processor}/");
+        let names = self.archive.entries().iter().map(|entry| entry.name());
+        names
+            .filter_map(|name| name.strip_prefix(&folder))
+            .filter(|name| !name.is_empty() && !name.contains('/'))
+            .map(str::to_owned)
+            .collect()
+    }
+}
+
+fn read(archive: &mut Archive, name: &str) -> Result<Option<Vec<u8>>> {
+    let index = archive.entries().iter().position(|entry| entry.name() == name);
+    index
+        .map(|index| archive.read_entry(index))
+        .transpose()
+        .map_err(Error::from)
+}

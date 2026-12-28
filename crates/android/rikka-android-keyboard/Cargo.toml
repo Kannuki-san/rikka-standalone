@@ -1,0 +1,29 @@
+[package]
+name = "rikka-android-keyboard"
+version.workspace = true
+edition.workspace = true
+autotests = false
+
+[package.metadata.rikka]
+visibility = [
+    "crates/**",
+    "system/rikka-android/**",
+]
+platforms = ["linux"]
+
+[lints]
+workspace = true
+
+[lib]
+test = false
+doctest = false
+
+[[test]]
+name = "main"
+path = "tests/main.rs"
+
+
+[dependencies]
+rikka-android-binder.workspace = true
+thiserror.workspace = true
+xkbcommon.workspace = true

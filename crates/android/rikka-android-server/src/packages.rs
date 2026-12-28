@@ -1,0 +1,533 @@
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::io::{self, Write as _};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use rikka_android_package::{Declared, Manifest, Package, Resources, Selection, Signer, Value};
+use rikka_android_root::{APP_START, SYSTEM};
+use rikka_android_types::{
+    ActivityInfo, ApplicationInfo, ComponentInfo, PackageInfo, PermissionInfo, ProviderInfo,
+    ServiceInfo, Signature, SigningInfo,
+};
+
+use crate::{Device, Error, Keeper, Result};
+
+pub(crate) const ANDROID: &str = "android";
+const APPS: &str = "app";
+const RECORDS: &str = "system/packages.json";
+const BASE: &str = "base.apk";
+const NATIVE_PROCESSOR: &str = "x86_64";
+const TRANSLATED_PROCESSOR: &str = "arm64-v8a";
+const FRAMEWORK: &str = "framework/framework-res.apk";
+const SYSTEM_APPS: [&str; 4] = [
+    "system/app",
+    "system/priv-app",
+    "product/app",
+    "product/priv-app",
+];
+
+const IS_SYSTEM: i32 = 1;
+const IS_PRIVILEGED: i32 = 1 << 3;
+const EXTRACTS_LIBRARIES: i32 = 1 << 28;
+const PRIVATE_FOLDER: u32 = 0o700;
+
+const PROTECTION_MASK: i32 = 0xf;
+const NORMAL: i32 = 0;
+const DANGEROUS: i32 = 1;
+
+/// What is kept about an app beside its package.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+struct Record {
+    user: u32,
+    /// The certificates of the signer in base 16.
+    certificates: Vec<String>,
+    scheme: i32,
+    granted: BTreeSet<String>,
+    installed_at: i64,
+    updated_at: i64,
+}
+
+/// An app that is there to be run.
+#[derive(Clone, Debug)]
+pub(crate) struct Installed {
+    pub(crate) manifest: Manifest,
+    pub(crate) resources: Resources,
+    pub(crate) application: ApplicationInfo,
+    record: Record,
+}
+
+/// All apps, by the names of their packages.
+#[derive(Debug)]
+pub(crate) struct Packages {
+    android: PathBuf,
+    data: PathBuf,
+    installed: BTreeMap<String, Arc<Installed>>,
+    permissions: BTreeMap<String, PermissionInfo>,
+}
+
+fn now() -> i64 {
+    let since = SystemTime::now().duration_since(UNIX_EPOCH);
+    since.map_or(0, |since| since.as_millis() as i64)
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+fn from_hex(text: &str) -> Vec<u8> {
+    let digits = text.as_bytes().chunks(2);
+    digits
+        .filter_map(|pair| u8::from_str_radix(std::str::from_utf8(pair).ok()?, 16).ok())
+        .collect()
+}
+
+impl Packages {
+    /// Finds the apps that come with Android, and those the person installed.
+    pub(crate) fn load(android: &Path, data: &Path, device: &Device) -> Result<Self> {
+        let mut packages = Self {
+            android: android.to_owned(),
+            data: data.to_owned(),
+            installed: BTreeMap::new(),
+            permissions: BTreeMap::new(),
+        };
+        let selection = device.selection();
+        let framework = android.join("system").join(FRAMEWORK);
+        packages.add_system(&framework, &format!("/system/{FRAMEWORK}"), &selection)?;
+        for folder in SYSTEM_APPS {
+            let Ok(apps) = fs::read_dir(android.join(folder)) else {
+                continue;
+            };
+            for app in apps.flatten() {
+                let name = app.file_name().to_string_lossy().into_owned();
+                let file = app.path().join(format!("{name}.apk"));
+                let inside = format!("/{folder}/{name}/{name}.apk");
+                if let Err(error) = packages.add_system(&file, &inside, &selection) {
+                    tracing::warn!(%error, name, "failed to read app of android");
+                }
+            }
+        }
+        for (name, record) in packages.records()? {
+            let file = packages.data.join(APPS).join(&name).join(BASE);
+            match Package::open(&file, &selection) {
+                Ok(package) => packages.insert(&package, record),
+                Err(error) => tracing::warn!(%error, name, "failed to read installed app"),
+            }
+        }
+        Ok(packages)
+    }
+
+    fn records(&self) -> Result<BTreeMap<String, Record>> {
+        match fs::read(self.data.join(RECORDS)) {
+            Ok(bytes) => Ok(serde_json::from_slice(&bytes)?),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(BTreeMap::new()),
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    fn save(&self) -> Result<()> {
+        let records: BTreeMap<_, _> = self
+            .installed
+            .iter()
+            .filter(|(_, app)| !app.is_system())
+            .map(|(name, app)| (name, &app.record))
+            .collect();
+        let path = self.data.join(RECORDS);
+        let draft = path.with_extension("draft");
+        let mut file = fs::File::create(&draft)?;
+        file.write_all(&serde_json::to_vec_pretty(&records)?)?;
+        file.sync_all()?;
+        Ok(fs::rename(draft, path)?)
+    }
+
+    fn add_system(&mut self, file: &Path, inside: &str, selection: &Selection) -> Result<()> {
+        let package = Package::open(file, selection)?;
+        let manifest = package.manifest();
+        let user = match manifest.shared_user.as_deref() {
+            Some("android.uid.system") => SYSTEM,
+            _ if manifest.package == ANDROID => SYSTEM,
+            _ => self.free_user(),
+        };
+        for permission in &manifest.permissions {
+            if let Some(name) = &permission.item.name {
+                self.permissions
+                    .entry(name.clone())
+                    .or_insert_with(|| permission.clone());
+            }
+        }
+        let record = Record {
+            user,
+            certificates: Vec::new(),
+            scheme: 0,
+            granted: manifest.requested_permissions.iter().cloned().collect(),
+            installed_at: 0,
+            updated_at: 0,
+        };
+        let mut application = manifest.application.clone();
+        application.flags |= IS_SYSTEM;
+        if inside.contains("/priv-app/") {
+            application.private_flags |= IS_PRIVILEGED;
+        }
+        let folder = inside.rsplit_once('/').map_or(inside, |(folder, _)| folder);
+        complete(&mut application, manifest, user, inside, folder, None);
+        let app = Installed {
+            manifest: manifest.clone(),
+            resources: package.resources().clone(),
+            application,
+            record,
+        };
+        self.installed.insert(manifest.package.clone(), Arc::new(app));
+        Ok(())
+    }
+
+    fn insert(&mut self, package: &Package, record: Record) {
+        let manifest = package.manifest();
+        let folder = format!("/data/{APPS}/{}", manifest.package);
+        let mut application = manifest.application.clone();
+        let processor = processor(package);
+        let file = format!("{folder}/{BASE}");
+        complete(&mut application, manifest, record.user, &file, &folder, processor);
+        let app = Installed {
+            manifest: manifest.clone(),
+            resources: package.resources().clone(),
+            application,
+            record,
+        };
+        self.installed.insert(manifest.package.clone(), Arc::new(app));
+    }
+
+    fn free_user(&self) -> u32 {
+        let taken: BTreeSet<u32> = self.installed.values().map(|app| app.record.user).collect();
+        (APP_START..).find(|user| !taken.contains(user)).unwrap_or(APP_START)
+    }
+
+    /// Installs a package, or updates the app that is there already.
+    pub(crate) fn install(
+        &mut self,
+        file: &Path,
+        device: &Device,
+        keeper: &dyn Keeper,
+    ) -> Result<Arc<Installed>> {
+        let selection = device.selection();
+        let mut package = Package::open(file, &selection)?;
+        let signers = package.verify()?;
+        let manifest = package.manifest().clone();
+        let name = manifest.package.clone();
+        if manifest.application.min_sdk > Device::SDK {
+            return Err(Error::TooNew(name));
+        }
+        let processors = package.processors();
+        let processor = processor(&package);
+        if processor.is_none() && !processors.is_empty() {
+            return Err(Error::Processor {
+                name,
+                processors: Vec::from_iter(processors).join(", "),
+            });
+        }
+        let before = self.installed.get(&name).cloned();
+        let certificates = certificates(&signers);
+        if let Some(before) = &before
+            && (before.is_system() || before.record.certificates != certificates)
+        {
+            return Err(Error::OtherSigner(name));
+        }
+        let folder = self.data.join(APPS).join(&name);
+        let draft = self.data.join(APPS).join(format!("{name}.draft"));
+        let _ = fs::remove_dir_all(&draft);
+        fs::create_dir_all(&draft)?;
+        fs::copy(file, draft.join(BASE))?;
+        if let Some(processor) = processor {
+            extract_libraries(&mut package, processor, &draft)?;
+        }
+        let _ = fs::remove_dir_all(&folder);
+        fs::rename(&draft, &folder)?;
+        let user = before
+            .as_ref()
+            .map_or_else(|| self.free_user(), |before| before.record.user);
+        let mut granted = before
+            .as_ref()
+            .map(|before| before.record.granted.clone())
+            .unwrap_or_default();
+        granted.extend(self.granted_at_once(&manifest));
+        let record = Record {
+            user,
+            certificates,
+            scheme: signers.first().map_or(0, |signer| signer.scheme),
+            granted,
+            installed_at: before.map_or_else(now, |before| before.record.installed_at),
+            updated_at: now(),
+        };
+        for parent in ["user/0", "user_de/0"] {
+            keeper.make_folder(&format!("/data/{parent}/{name}"), user, PRIVATE_FOLDER)?;
+        }
+        self.insert(&package, record);
+        self.save()?;
+        Ok(Arc::clone(&self.installed[&name]))
+    }
+
+    /// Permissions nobody has to be asked for.
+    fn granted_at_once<'a>(&self, manifest: &'a Manifest) -> impl Iterator<Item = String> {
+        let requested: Vec<String> = manifest
+            .requested_permissions
+            .iter()
+            .filter(|name| {
+                let known = self.permissions.get(*name);
+                known.is_some_and(|known| known.protection_level & PROTECTION_MASK == NORMAL)
+            })
+            .cloned()
+            .collect();
+        requested.into_iter()
+    }
+
+    pub(crate) fn remove(&mut self, name: &str, keeper: &dyn Keeper) -> Result<()> {
+        let is_removable = self.installed.get(name).is_some_and(|app| !app.is_system());
+        if !is_removable {
+            return Err(Error::NotInstalled(name.to_owned()));
+        }
+        self.installed.remove(name);
+        self.save()?;
+        let _ = fs::remove_dir_all(self.data.join(APPS).join(name));
+        for parent in ["user/0", "user_de/0"] {
+            keeper.remove_folder(&format!("/data/{parent}/{name}"))?;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn grant(&mut self, name: &str, permission: &str, is_granted: bool) -> Result<()> {
+        let app = self
+            .installed
+            .get_mut(name)
+            .ok_or_else(|| Error::NotInstalled(name.to_owned()))?;
+        let app = Arc::make_mut(app);
+        match is_granted {
+            true => app.record.granted.insert(permission.to_owned()),
+            false => app.record.granted.remove(permission),
+        };
+        self.save()
+    }
+
+    pub(crate) fn get(&self, name: &str) -> Option<&Arc<Installed>> {
+        self.installed.get(name)
+    }
+
+    pub(crate) fn all(&self) -> impl Iterator<Item = &Arc<Installed>> {
+        self.installed.values()
+    }
+
+    pub(crate) fn of_user(&self, user: u32) -> impl Iterator<Item = &Arc<Installed>> {
+        self.all().filter(move |app| app.record.user == user)
+    }
+
+    pub(crate) fn permission(&self, name: &str) -> Option<&PermissionInfo> {
+        self.permissions.get(name)
+    }
+
+    pub(crate) fn permissions(&self) -> impl Iterator<Item = &PermissionInfo> {
+        self.permissions.values()
+    }
+
+    pub(crate) fn provider(&self, authority: &str) -> Option<(Arc<Installed>, ProviderInfo)> {
+        self.all().find_map(|app| {
+            let provider = app.manifest.providers.iter().find(|provider| {
+                let authorities = provider.info.authority.as_deref().unwrap_or_default();
+                authorities.split(';').any(|known| known == authority)
+            })?;
+            Some((Arc::clone(app), app.provider(&provider.info)))
+        })
+    }
+
+    pub(crate) fn android_folder(&self) -> &Path {
+        &self.android
+    }
+}
+
+fn certificates(signers: &[Signer]) -> Vec<String> {
+    signers.iter().map(|signer| hex(&signer.certificate)).collect()
+}
+
+/// The kind of processor an app is run for, if it has code for any.
+fn processor(package: &Package) -> Option<&'static str> {
+    let known = package.processors();
+    [NATIVE_PROCESSOR, TRANSLATED_PROCESSOR]
+        .into_iter()
+        .find(|processor| known.contains(*processor))
+}
+
+fn extract_libraries(package: &mut Package, processor: &str, folder: &Path) -> Result<()> {
+    if package.manifest().application.flags & EXTRACTS_LIBRARIES == 0 {
+        return Ok(());
+    }
+    let libraries = folder.join("lib").join(processor);
+    fs::create_dir_all(&libraries)?;
+    for name in package.libraries(processor) {
+        let bytes = package.read(&format!("lib/{processor}/{name}"))?;
+        fs::write(libraries.join(&name), bytes.unwrap_or_default())?;
+    }
+    Ok(())
+}
+
+fn complete(
+    application: &mut ApplicationInfo,
+    manifest: &Manifest,
+    user: u32,
+    file: &str,
+    folder: &str,
+    processor: Option<&str>,
+) {
+    let name = &manifest.package;
+    let some = |text: String| Some(text);
+    application.uid = user as i32;
+    application.source_dir = some(file.to_owned());
+    application.public_source_dir = some(file.to_owned());
+    application.scan_source_dir = some(folder.to_owned());
+    application.scan_public_source_dir = some(folder.to_owned());
+    application.data_dir = some(format!("/data/user/0/{name}"));
+    application.credential_protected_data_dir = application.data_dir.clone();
+    application.device_protected_data_dir = some(format!("/data/user_de/0/{name}"));
+    application.primary_abi = processor.map(str::to_owned);
+    application.native_library_root_dir = some(format!("{folder}/lib"));
+    application.native_library_root_requires_isa = true;
+    application.native_library_dir =
+        some(format!("{folder}/lib/{}", processor.unwrap_or(NATIVE_PROCESSOR)));
+    application.security_info =
+        some(format!("default:targetSdkVersion={}", application.target_sdk));
+    application.security_info_user = some(":complete".to_owned());
+    let files: Vec<_> = manifest
+        .used_libraries
+        .iter()
+        .filter(|(library, _)| library.starts_with("org.apache.") || library.starts_with("android."))
+        .map(|(library, _)| Some(format!("/system/framework/{library}.jar")))
+        .collect();
+    application.shared_library_files = (!files.is_empty()).then_some(files);
+}
+
+impl Installed {
+    /// The name of the app in the language of the person.
+    pub(crate) fn label(&self, device: &Device) -> Option<String> {
+        let item = &self.application.item;
+        match self.resources.get(item.label as u32, &device.selection()) {
+            Some(Value::Text(label)) => Some(label.clone()),
+            _ => item.label_text.clone(),
+        }
+    }
+
+    pub(crate) fn user(&self) -> u32 {
+        self.record.user
+    }
+
+    pub(crate) fn name(&self) -> &str {
+        &self.manifest.package
+    }
+
+    pub(crate) fn is_system(&self) -> bool {
+        self.application.flags & IS_SYSTEM != 0
+    }
+
+    pub(crate) fn has_signer_of(&self, other: &Self) -> bool {
+        self.record.certificates == other.record.certificates
+    }
+
+    pub(crate) fn is_granted(&self, permission: &str) -> bool {
+        self.record.granted.contains(permission)
+    }
+
+    fn component(&self, info: &ComponentInfo) -> ComponentInfo {
+        ComponentInfo {
+            application: self.application.clone(),
+            ..info.clone()
+        }
+    }
+
+    pub(crate) fn activity(&self, info: &ActivityInfo) -> ActivityInfo {
+        ActivityInfo {
+            component: self.component(&info.component),
+            ..info.clone()
+        }
+    }
+
+    pub(crate) fn service(&self, info: &ServiceInfo) -> ServiceInfo {
+        ServiceInfo {
+            component: self.component(&info.component),
+            ..info.clone()
+        }
+    }
+
+    pub(crate) fn provider(&self, info: &ProviderInfo) -> ProviderInfo {
+        ProviderInfo {
+            component: self.component(&info.component),
+            ..info.clone()
+        }
+    }
+
+    /// What the package manager tells about the app, as far as `flags` ask.
+    pub(crate) fn package_info(&self, flags: i64) -> PackageInfo {
+        const ACTIVITIES: i64 = 1;
+        const RECEIVERS: i64 = 1 << 1;
+        const SERVICES: i64 = 1 << 2;
+        const PROVIDERS: i64 = 1 << 3;
+        const SIGNATURES: i64 = 1 << 6;
+        const PERMISSIONS: i64 = 1 << 12;
+        const SIGNING: i64 = 1 << 27;
+        const GRANTED: i32 = 2;
+        const REQUIRED: i32 = 1;
+        let manifest = &self.manifest;
+        let is_asked = |flag| flags & flag != 0;
+        fn all<T, U>(
+            is_asked: bool,
+            parts: &[Declared<T>],
+            complete: impl Fn(&T) -> U,
+        ) -> Option<Vec<Option<U>>> {
+            let is_there = is_asked && !parts.is_empty();
+            is_there.then(|| parts.iter().map(|part| Some(complete(&part.info))).collect())
+        }
+        let signatures = || -> Vec<_> {
+            let certificates = self.record.certificates.iter();
+            certificates
+                .map(|certificate| {
+                    Some(Signature {
+                        certificate: from_hex(certificate),
+                    })
+                })
+                .collect()
+        };
+        let requested = &manifest.requested_permissions;
+        let has_permissions = is_asked(PERMISSIONS) && !requested.is_empty();
+        PackageInfo {
+            package_name: Some(manifest.package.clone()),
+            version_code: manifest.version_code as i32,
+            version_code_major: (manifest.version_code >> 32) as i32,
+            version_name: manifest.version_name.clone(),
+            application: Some(self.application.clone()),
+            first_install_time: self.record.installed_at,
+            last_update_time: self.record.updated_at,
+            activities: all(is_asked(ACTIVITIES), &manifest.activities, |info| self.activity(info)),
+            receivers: all(is_asked(RECEIVERS), &manifest.receivers, |info| self.activity(info)),
+            services: all(is_asked(SERVICES), &manifest.services, |info| self.service(info)),
+            providers: all(is_asked(PROVIDERS), &manifest.providers, |info| self.provider(info)),
+            permissions: (is_asked(PERMISSIONS) && !manifest.permissions.is_empty())
+                .then(|| manifest.permissions.iter().cloned().map(Some).collect()),
+            requested_permissions: has_permissions
+                .then(|| requested.iter().cloned().map(Some).collect()),
+            requested_permissions_flags: has_permissions.then(|| {
+                let flag = |name: &String| REQUIRED | if self.is_granted(name) { GRANTED } else { 0 };
+                requested.iter().map(flag).collect()
+            }),
+            signatures: is_asked(SIGNATURES).then(signatures),
+            signing: is_asked(SIGNING).then(|| SigningInfo {
+                signatures: Some(signatures()),
+                scheme: self.record.scheme,
+                past: None,
+            }),
+            install_location: -1,
+            compile_sdk: self.application.compile_sdk,
+            compile_sdk_codename: self.application.compile_sdk_codename.clone(),
+            ..PackageInfo::default()
+        }
+    }
+}
+
+/// Whether an app may ask the person for a permission.
+pub(crate) fn is_asked_for(permission: &PermissionInfo) -> bool {
+    permission.protection_level & PROTECTION_MASK == DANGEROUS
+}

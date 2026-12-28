@@ -1,0 +1,424 @@
+use std::collections::HashMap;
+use std::os::fd::AsFd as _;
+use std::sync::Arc;
+
+use rikka_syncobj::{Handle, RenderNode};
+use rikka_types::{CursorShape, TextTarget};
+use rikka_wayland_client::wl_buffer::WlBuffer;
+use rikka_wayland_client::wl_output;
+use rikka_wayland_client::wl_subsurface::WlSubsurface;
+use rikka_wayland_client::wl_surface::WlSurface;
+use rikka_wayland_client::wp_alpha_modifier_surface_v1::WpAlphaModifierSurfaceV1;
+use rikka_wayland_client::wp_linux_drm_syncobj_surface_v1::WpLinuxDrmSyncobjSurfaceV1;
+use rikka_wayland_client::wp_linux_drm_syncobj_timeline_v1::WpLinuxDrmSyncobjTimelineV1;
+use rikka_wayland_client::wp_viewport::WpViewport;
+use rikka_wayland_client::xdg_surface::XdgSurface;
+use rikka_wayland_client::xdg_toplevel::XdgToplevel;
+
+use crate::desktop::Globals;
+use crate::{Contents, Dmabuf, Piece, Released, Transform};
+
+const NO_SOURCE: f64 = -1.0;
+
+/// A line of moments the graphics processor reaches one after the other.
+struct Timeline {
+    node: Arc<RenderNode>,
+    handle: Handle,
+    proxy: WpLinuxDrmSyncobjTimelineV1,
+    point: u64,
+}
+
+impl Timeline {
+    fn new(globals: &Globals) -> Option<Self> {
+        let explicit = globals.explicit.as_ref()?;
+        let (handle, file) = explicit
+            .node
+            .timeline()
+            .inspect_err(|error| tracing::warn!(%error, "failed to create timeline"))
+            .ok()?;
+        Some(Self {
+            node: Arc::clone(&explicit.node),
+            handle,
+            proxy: explicit.manager.import_timeline(file.as_fd()),
+            point: 0,
+        })
+    }
+}
+
+impl Drop for Timeline {
+    fn drop(&mut self) {
+        self.proxy.destroy();
+        self.node.forget(self.handle);
+    }
+}
+
+struct Explicit {
+    /// There while the layer shows a buffer that comes with fences. A plain
+    /// color may not have them.
+    surface: Option<WpLinuxDrmSyncobjSurfaceV1>,
+    acquire: Timeline,
+    release: Timeline,
+}
+
+/// A buffer the compositor may still read.
+struct Held {
+    point: u64,
+    released: Released,
+}
+
+/// A layer as the compositor knows it.
+struct Layer {
+    surface: WlSurface,
+    subsurface: WlSubsurface,
+    viewport: WpViewport,
+    alpha: Option<WpAlphaModifierSurfaceV1>,
+    explicit: Option<Explicit>,
+    held: Vec<Held>,
+    buffers: Vec<(Arc<Dmabuf>, WlBuffer)>,
+    target: Option<[i32; 4]>,
+}
+
+/// A window of the desktop with the layers of a task.
+pub(crate) struct Window {
+    number: u32,
+    pub(crate) surface: WlSurface,
+    xdg: XdgSurface,
+    pub(crate) toplevel: XdgToplevel,
+    viewport: WpViewport,
+    layers: HashMap<i32, Layer>,
+    /// Layers that are gone but for the buffers the compositor still reads.
+    leaving: Vec<Layer>,
+    /// What has to be drawn once the window has its size.
+    waiting: Option<Vec<Piece>>,
+    pub(crate) size: (i32, i32),
+    pub(crate) is_configured: bool,
+    pub(crate) cursor: CursorShape,
+    /// Where the input method writes, if somewhere.
+    pub(crate) text: Option<TextTarget>,
+}
+
+impl Window {
+    pub(crate) fn new(
+        globals: &Globals,
+        number: i32,
+        title: &str,
+        app: &str,
+        size: (i32, i32),
+    ) -> Self {
+        let surface = globals.compositor.create_surface().with_key(number as u32);
+        let xdg = globals.shell.get_xdg_surface(&surface).with_key(number as u32);
+        let toplevel = xdg.get_toplevel().with_key(number as u32);
+        toplevel.set_title(title);
+        toplevel.set_app_id(app);
+        if let Some(manager) = &globals.decorations {
+            manager.get_toplevel_decoration(&toplevel).set_mode(
+                rikka_wayland_client::zxdg_toplevel_decoration_v1::Mode::ServerSide,
+            );
+        }
+        let viewport = globals.viewporter.get_viewport(&surface);
+        surface.commit();
+        Self {
+            number: number as u32,
+            surface,
+            xdg,
+            toplevel,
+            viewport,
+            layers: HashMap::new(),
+            leaving: Vec::new(),
+            waiting: None,
+            size,
+            is_configured: false,
+            cursor: CursorShape::Default,
+            text: None,
+        }
+    }
+
+    /// Takes the size the compositor gave the window, and draws what waited
+    /// for it.
+    pub(crate) fn configure(&mut self, globals: &Globals, serial: u32, size: (i32, i32)) {
+        tracing::debug!(self.number, ?size, "window has its size");
+        self.xdg.ack_configure(serial);
+        let is_first = !self.is_configured;
+        self.is_configured = true;
+        if is_first || size != self.size {
+            self.size = size;
+            self.cover(globals);
+        }
+        match self.waiting.take() {
+            Some(pieces) => self.show(globals, pieces),
+            None => self.surface.commit(),
+        }
+    }
+
+    /// Fills the window behind all layers.
+    fn cover(&self, globals: &Globals) {
+        let black = globals.pixels.create_u32_rgba_buffer(0, 0, 0, u32::MAX);
+        self.surface.attach(Some(&black), 0, 0);
+        self.surface.damage_buffer(0, 0, i32::MAX, i32::MAX);
+        self.viewport.set_destination(self.size.0.max(1), self.size.1.max(1));
+        self.xdg.set_window_geometry(0, 0, self.size.0.max(1), self.size.1.max(1));
+    }
+
+    /// Shows layers, from the bottom to the top, all at once.
+    pub(crate) fn show(&mut self, globals: &Globals, pieces: Vec<Piece>) {
+        if !self.is_configured {
+            let mut pieces = pieces;
+            for before in self.waiting.take().into_iter().flatten() {
+                let same = pieces.iter_mut().find(|piece| piece.layer == before.layer);
+                match (same, before.contents) {
+                    (Some(same), contents) if matches!(same.contents, Contents::Unchanged) => {
+                        same.contents = contents;
+                    }
+                    (_, Contents::Buffer { released, .. }) => (released.0)(),
+                    _ => {}
+                }
+            }
+            self.waiting = Some(pieces);
+            return;
+        }
+        let mut below = self.surface.clone();
+        let mut shown = Vec::with_capacity(pieces.len());
+        for piece in pieces {
+            let number = piece.layer;
+            let layer = self
+                .layers
+                .entry(number)
+                .or_insert_with(|| Layer::new(globals, &self.surface));
+            layer.show(globals, piece);
+            layer.subsurface.place_above(&below);
+            below = layer.surface.clone();
+            shown.push(number);
+        }
+        let gone: Vec<_> = self.layers.keys().filter(|number| !shown.contains(number)).copied().collect();
+        for number in gone {
+            if let Some(layer) = self.layers.remove(&number) {
+                layer.hide();
+                self.leaving.push(layer);
+            }
+        }
+        self.surface.frame().with_key(self.number);
+        self.surface.commit();
+    }
+
+    /// Hands back the buffers the compositor has finished with.
+    pub(crate) fn release(&mut self, globals: &Globals) {
+        for layer in self.layers.values_mut().chain(&mut self.leaving) {
+            layer.release(globals);
+        }
+        self.leaving.retain(|layer| !layer.held.is_empty());
+    }
+}
+
+impl Drop for Window {
+    fn drop(&mut self) {
+        for piece in self.waiting.take().into_iter().flatten() {
+            if let Contents::Buffer { released, .. } = piece.contents {
+                (released.0)();
+            }
+        }
+        self.layers.clear();
+        self.leaving.clear();
+        self.toplevel.destroy();
+        self.xdg.destroy();
+        self.viewport.destroy();
+        self.surface.destroy();
+    }
+}
+
+impl Layer {
+    fn new(globals: &Globals, parent: &WlSurface) -> Self {
+        let surface = globals.compositor.create_surface();
+        let subsurface = globals.subcompositor.get_subsurface(&surface, parent);
+        let nothing = globals.compositor.create_region();
+        surface.set_input_region(Some(&nothing));
+        nothing.destroy();
+        let explicit = globals.explicit.is_some().then_some(()).and_then(|()| {
+            Some(Explicit {
+                acquire: Timeline::new(globals)?,
+                release: Timeline::new(globals)?,
+                surface: None,
+            })
+        });
+        Self {
+            viewport: globals.viewporter.get_viewport(&surface),
+            alpha: globals.alpha.as_ref().map(|alpha| alpha.get_surface(&surface)),
+            surface,
+            subsurface,
+            explicit,
+            held: Vec::new(),
+            buffers: Vec::new(),
+            target: None,
+        }
+    }
+
+    fn wayland_buffer(&mut self, globals: &Globals, dmabuf: &Arc<Dmabuf>) -> WlBuffer {
+        const KEPT: usize = 8;
+        let known = self.buffers.iter().find(|(known, _)| Arc::ptr_eq(known, dmabuf));
+        if let Some((_, buffer)) = known {
+            return buffer.clone();
+        }
+        let parameters = globals.dmabuf.create_params();
+        let [high, low] = [(dmabuf.modifier >> 32) as u32, dmabuf.modifier as u32];
+        for (index, plane) in dmabuf.planes.iter().enumerate() {
+            let file = dmabuf.file.as_fd();
+            parameters.add(file, index as u32, plane.offset, plane.stride, high, low);
+        }
+        let buffer = parameters.create_immed(
+            dmabuf.width as i32,
+            dmabuf.height as i32,
+            dmabuf.fourcc,
+            rikka_wayland_client::zwp_linux_buffer_params_v1::Flags::empty(),
+        );
+        parameters.destroy();
+        if self.buffers.len() == KEPT {
+            self.buffers.remove(0).1.destroy();
+        }
+        self.buffers.push((Arc::clone(dmabuf), buffer.clone()));
+        buffer
+    }
+
+    fn show(&mut self, globals: &Globals, piece: Piece) {
+        let [left, top, width, height] = piece.target;
+        let is_moved = self.target != Some(piece.target);
+        if is_moved {
+            self.subsurface.set_position(left, top);
+            self.viewport.set_destination(width.max(1), height.max(1));
+            self.target = Some(piece.target);
+        }
+        let [x, y, across, down] = piece.source.unwrap_or([NO_SOURCE; 4]);
+        self.viewport.set_source(x, y, across, down);
+        self.surface.set_buffer_transform(turned(piece.transform));
+        if let Some(alpha) = &self.alpha {
+            alpha.set_multiplier((f64::from(piece.alpha.clamp(0.0, 1.0)) * f64::from(u32::MAX)) as u32);
+        }
+        let region = piece.is_opaque.then(|| {
+            let region = globals.compositor.create_region();
+            region.add(0, 0, width, height);
+            region
+        });
+        self.surface.set_opaque_region(region.as_ref());
+        if let Some(region) = region {
+            region.destroy();
+        }
+        match piece.contents {
+            Contents::Unchanged => {}
+            Contents::Color(color) => {
+                let [red, green, blue, alpha] =
+                    color.map(|part| (f64::from(part.clamp(0.0, 1.0)) * f64::from(u32::MAX)) as u32);
+                let pixel = globals.pixels.create_u32_rgba_buffer(red, green, blue, alpha);
+                self.surface.attach(Some(&pixel), 0, 0);
+                if let Some(synced) = self.explicit.as_mut().and_then(|own| own.surface.take()) {
+                    synced.destroy();
+                }
+                self.surface.damage_buffer(0, 0, i32::MAX, i32::MAX);
+            }
+            Contents::Buffer {
+                buffer,
+                acquire,
+                released,
+            } => {
+                let shown = self.wayland_buffer(globals, &buffer);
+                self.surface.attach(Some(&shown), 0, 0);
+                self.surface.damage_buffer(0, 0, i32::MAX, i32::MAX);
+                if let (None, Some(acquire)) = (&self.explicit, &acquire) {
+                    let _ = rikka_syncobj::written_by(buffer.file.as_fd(), acquire.as_fd());
+                }
+                let point = self.mark(globals, acquire);
+                self.held.push(Held { point, released });
+            }
+        }
+        self.surface.commit();
+    }
+
+    /// Tells when the buffer of the next commit is drawn, and asks when it is
+    /// free again. Returns the moment of that.
+    fn mark(&mut self, globals: &Globals, acquire: Option<std::os::fd::OwnedFd>) -> u64 {
+        let (Some(own), Some(device)) = (&mut self.explicit, &globals.explicit) else {
+            return 0;
+        };
+        own.acquire.point += 1;
+        own.release.point += 1;
+        let (handle, point) = (own.acquire.handle, own.acquire.point);
+        let signaled = match &acquire {
+            Some(fence) => device.node.signal_after(handle, point, fence.as_fd()),
+            None => device.node.signal(handle, point),
+        };
+        if let Err(error) = signaled {
+            tracing::warn!(%error, "failed to pass fence on");
+            let _ = device.node.signal(handle, point);
+        }
+        let split = |point: u64| ((point >> 32) as u32, point as u32);
+        let (high, low) = split(point);
+        let synced = own.surface.get_or_insert_with(|| device.manager.get_surface(&self.surface));
+        synced.set_acquire_point(&own.acquire.proxy, high, low);
+        let (high, low) = split(own.release.point);
+        synced.set_release_point(&own.release.proxy, high, low);
+        let event = globals.woken.as_fd();
+        if let Err(error) = device.node.notify(own.release.handle, own.release.point, event) {
+            tracing::warn!(%error, "failed to wait for release");
+        }
+        own.release.point
+    }
+
+    fn release(&mut self, globals: &Globals) {
+        let reached = |held: &Held| match (&self.explicit, &globals.explicit) {
+            (Some(own), Some(device)) => device
+                .node
+                .is_signaled(own.release.handle, held.point)
+                .unwrap_or(true),
+            _ => true,
+        };
+        let last = self.held.len().saturating_sub(1);
+        let mut kept = Vec::new();
+        let mut freed = Vec::new();
+        for (index, held) in self.held.drain(..).enumerate() {
+            let is_free = match self.explicit {
+                Some(_) => reached(&held),
+                None => index != last,
+            };
+            if is_free { freed.push(held) } else { kept.push(held) }
+        }
+        self.held = kept;
+        for held in freed {
+            (held.released.0)();
+        }
+    }
+
+    fn hide(&self) {
+        self.surface.attach(None, 0, 0);
+        self.surface.commit();
+    }
+}
+
+impl Drop for Layer {
+    fn drop(&mut self) {
+        for held in self.held.drain(..) {
+            (held.released.0)();
+        }
+        for (_, buffer) in self.buffers.drain(..) {
+            buffer.destroy();
+        }
+        if let Some(synced) = self.explicit.take().and_then(|explicit| explicit.surface) {
+            synced.destroy();
+        }
+        if let Some(alpha) = self.alpha.take() {
+            alpha.destroy();
+        }
+        self.viewport.destroy();
+        self.subsurface.destroy();
+        self.surface.destroy();
+    }
+}
+
+fn turned(transform: Transform) -> wl_output::Transform {
+    match transform {
+        Transform::Normal => wl_output::Transform::Normal,
+        Transform::Turned90 => wl_output::Transform::_90,
+        Transform::Turned180 => wl_output::Transform::_180,
+        Transform::Turned270 => wl_output::Transform::_270,
+        Transform::Flipped => wl_output::Transform::Flipped,
+        Transform::Flipped90 => wl_output::Transform::Flipped90,
+        Transform::Flipped180 => wl_output::Transform::Flipped180,
+        Transform::Flipped270 => wl_output::Transform::Flipped270,
+    }
+}

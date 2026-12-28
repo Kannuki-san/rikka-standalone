@@ -1,0 +1,572 @@
+use std::sync::Arc;
+
+use rikka_android_binder::{Binder, Caller, CharSequence, Reader, Result, Writer};
+use rikka_android_interfaces::android::content::pm::IPackageManager;
+use rikka_android_types::{
+    ActivityInfo, Answer, ApplicationInfo, ComponentInfo, ComponentName, FeatureInfo, Intent,
+    IntentFilter, PackageInfo, ParceledList, ProviderInfo, ResolveInfo, ServiceInfo,
+};
+
+use crate::matching::quality;
+use crate::packages::Installed;
+use crate::system::FEATURES;
+use crate::System;
+
+const DEFAULT_ONLY: i64 = 1 << 16;
+const GRANTED: i32 = 0;
+const DENIED: i32 = -1;
+const SAME_SIGNERS: i32 = 0;
+const OTHER_SIGNERS: i32 = -3;
+const GLES: i32 = 0x0003_0002;
+const RESOLVE_INFO: &str = "android.content.pm.ResolveInfo";
+
+/// A part of an app that answers an intent, with how well it does.
+struct Found {
+    app: Arc<Installed>,
+    answer: Answer,
+    filter: Option<IntentFilter>,
+    quality: i32,
+}
+
+impl Found {
+    fn into_info(self) -> ResolveInfo {
+        let item = match &self.answer {
+            Answer::Activity(info) => &info.component.item,
+            Answer::Service(info) => &info.component.item,
+            Answer::Provider(info) => &info.component.item,
+        };
+        let filter = self.filter.as_ref();
+        ResolveInfo {
+            priority: filter.map_or(0, |filter| filter.priority),
+            match_quality: self.quality,
+            specific_index: -1,
+            label: item.label,
+            label_text: item.label_text.clone(),
+            icon: item.icon,
+            icon_resource: item.icon,
+            target_user: -2,
+            is_system: self.app.is_system(),
+            filter: self.filter,
+            component: Some(self.answer),
+            ..ResolveInfo::default()
+        }
+    }
+}
+
+fn is_named(component: &ComponentInfo, name: &ComponentName) -> bool {
+    component.item.name.as_ref() == Some(&name.class)
+}
+
+impl System {
+    fn find<T: Clone>(
+        &self,
+        intent: &Intent,
+        mime_type: Option<&str>,
+        needs_default: bool,
+        parts: impl Fn(&Installed) -> &[rikka_android_package::Declared<T>],
+        component: impl Fn(&T) -> &ComponentInfo,
+        answer: impl Fn(&Installed, &T) -> Answer,
+    ) -> Vec<Found> {
+        let intent = intent.selector.as_deref().unwrap_or(intent);
+        let packages = self.packages.lock();
+        let mut found = Vec::new();
+        for app in packages.all() {
+            let is_meant = match (&intent.component, &intent.package) {
+                (Some(name), _) => name.package == app.name(),
+                (None, Some(package)) => package == app.name(),
+                (None, None) => true,
+            };
+            if !is_meant || !app.application.is_enabled {
+                continue;
+            }
+            for part in parts(app).iter().filter(|part| component(&part.info).is_enabled) {
+                let best = match &intent.component {
+                    Some(name) if is_named(component(&part.info), name) => Some((None, 0)),
+                    Some(_) => None,
+                    None => part
+                        .filters
+                        .iter()
+                        .filter_map(|filter| {
+                            let quality = quality(filter, intent, mime_type, needs_default)?;
+                            Some((Some(filter.clone()), quality))
+                        })
+                        .max_by_key(|(filter, quality)| {
+                            (filter.as_ref().map_or(0, |filter| filter.priority), *quality)
+                        }),
+                };
+                if let Some((filter, quality)) = best {
+                    found.push(Found {
+                        app: Arc::clone(app),
+                        answer: answer(app, &part.info),
+                        filter,
+                        quality,
+                    });
+                }
+            }
+        }
+        found.sort_by_key(|found| {
+            let priority = found.filter.as_ref().map_or(0, |filter| filter.priority);
+            std::cmp::Reverse((priority, found.quality))
+        });
+        found
+    }
+
+    fn activities(&self, intent: &Intent, mime_type: Option<&str>, needs_default: bool) -> Vec<Found> {
+        self.find(
+            intent,
+            mime_type,
+            needs_default,
+            |app| &app.manifest.activities,
+            |info: &ActivityInfo| &info.component,
+            |app, info| Answer::Activity(app.activity(info)),
+        )
+    }
+
+    fn receivers(&self, intent: &Intent, mime_type: Option<&str>) -> Vec<Found> {
+        self.find(
+            intent,
+            mime_type,
+            false,
+            |app| &app.manifest.receivers,
+            |info: &ActivityInfo| &info.component,
+            |app, info| Answer::Activity(app.activity(info)),
+        )
+    }
+
+    fn services(&self, intent: &Intent, mime_type: Option<&str>) -> Vec<Found> {
+        self.find(
+            intent,
+            mime_type,
+            false,
+            |app| &app.manifest.services,
+            |info: &ServiceInfo| &info.component,
+            |app, info| Answer::Service(app.service(info)),
+        )
+    }
+
+    pub(crate) fn resolve_activity(
+        &self,
+        intent: &Intent,
+        mime_type: Option<&str>,
+    ) -> Option<ActivityInfo> {
+        let needs_default = intent.component.is_none();
+        let found = self.activities(intent, mime_type, needs_default);
+        match found.into_iter().next()?.answer {
+            Answer::Activity(info) => Some(info),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn resolve_service(
+        &self,
+        intent: &Intent,
+        mime_type: Option<&str>,
+    ) -> Option<ServiceInfo> {
+        match self.services(intent, mime_type).into_iter().next()?.answer {
+            Answer::Service(info) => Some(info),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn query_receivers(
+        &self,
+        intent: &Intent,
+        mime_type: Option<&str>,
+    ) -> Vec<ActivityInfo> {
+        let found = self.receivers(intent, mime_type).into_iter();
+        found
+            .filter_map(|found| match found.answer {
+                Answer::Activity(info) => Some(info),
+                _ => None,
+            })
+            .collect()
+    }
+}
+
+pub(crate) struct PackageManager(pub(crate) Arc<System>);
+
+impl PackageManager {
+    fn app(&self, name: Option<&str>) -> Option<Arc<Installed>> {
+        self.0.packages.lock().get(name?).cloned()
+    }
+
+    fn part<T>(
+        &self,
+        name: Option<ComponentName>,
+        read: impl FnOnce(&Installed, &ComponentName) -> Option<T>,
+    ) -> Option<T> {
+        let name = name?;
+        let app = self.app(Some(&name.package))?;
+        read(&app, &name)
+    }
+}
+
+fn list(found: Vec<Found>) -> Option<ParceledList> {
+    let infos: Vec<_> = found.into_iter().map(Found::into_info).collect();
+    Some(ParceledList::new(RESOLVE_INFO, &infos))
+}
+
+impl IPackageManager for PackageManager {
+    fn is_package_available(&self, _: Caller, name: Option<String>, _: i32) -> Result<bool> {
+        Ok(self.app(name.as_deref()).is_some())
+    }
+
+    fn get_package_info(
+        &self,
+        _: Caller,
+        name: Option<String>,
+        flags: i64,
+        _: i32,
+    ) -> Result<Option<PackageInfo>> {
+        Ok(self.app(name.as_deref()).map(|app| app.package_info(flags)))
+    }
+
+    fn get_package_uid(&self, _: Caller, name: Option<String>, _: i64, _: i32) -> Result<i32> {
+        Ok(self.app(name.as_deref()).map_or(-1, |app| app.user() as i32))
+    }
+
+    fn get_application_info(
+        &self,
+        _: Caller,
+        name: Option<String>,
+        _: i64,
+        _: i32,
+    ) -> Result<Option<ApplicationInfo>> {
+        Ok(self.app(name.as_deref()).map(|app| app.application.clone()))
+    }
+
+    fn get_target_sdk_version(&self, _: Caller, name: Option<String>) -> Result<i32> {
+        Ok(self.app(name.as_deref()).map_or(-1, |app| app.application.target_sdk))
+    }
+
+    fn get_activity_info(
+        &self,
+        _: Caller,
+        name: Option<ComponentName>,
+        _: i64,
+        _: i32,
+    ) -> Result<Option<ActivityInfo>> {
+        Ok(self.part(name, |app, name| {
+            let mut all = app.manifest.activities.iter();
+            let found = all.find(|part| is_named(&part.info.component, name))?;
+            Some(app.activity(&found.info))
+        }))
+    }
+
+    fn get_receiver_info(
+        &self,
+        _: Caller,
+        name: Option<ComponentName>,
+        _: i64,
+        _: i32,
+    ) -> Result<Option<ActivityInfo>> {
+        Ok(self.part(name, |app, name| {
+            let mut all = app.manifest.receivers.iter();
+            let found = all.find(|part| is_named(&part.info.component, name))?;
+            Some(app.activity(&found.info))
+        }))
+    }
+
+    fn get_service_info(
+        &self,
+        _: Caller,
+        name: Option<ComponentName>,
+        _: i64,
+        _: i32,
+    ) -> Result<Option<ServiceInfo>> {
+        Ok(self.part(name, |app, name| {
+            let mut all = app.manifest.services.iter();
+            let found = all.find(|part| is_named(&part.info.component, name))?;
+            Some(app.service(&found.info))
+        }))
+    }
+
+    fn get_provider_info(
+        &self,
+        _: Caller,
+        name: Option<ComponentName>,
+        _: i64,
+        _: i32,
+    ) -> Result<Option<ProviderInfo>> {
+        Ok(self.part(name, |app, name| {
+            let mut all = app.manifest.providers.iter();
+            let found = all.find(|part| is_named(&part.info.component, name))?;
+            Some(app.provider(&found.info))
+        }))
+    }
+
+    fn resolve_intent(
+        &self,
+        _: Caller,
+        intent: Option<Intent>,
+        mime_type: Option<String>,
+        flags: i64,
+        _: i32,
+    ) -> Result<Option<ResolveInfo>> {
+        let Some(intent) = intent else {
+            return Ok(None);
+        };
+        let found = self.0.activities(&intent, mime_type.as_deref(), flags & DEFAULT_ONLY != 0);
+        Ok(found.into_iter().next().map(Found::into_info))
+    }
+
+    fn query_intent_activities(
+        &self,
+        _: Caller,
+        intent: Option<Intent>,
+        mime_type: Option<String>,
+        flags: i64,
+        _: i32,
+    ) -> Result<Option<ParceledList>> {
+        let needs_default = flags & DEFAULT_ONLY != 0;
+        let found = intent.map(|intent| self.0.activities(&intent, mime_type.as_deref(), needs_default));
+        Ok(list(found.unwrap_or_default()))
+    }
+
+    fn query_intent_receivers(
+        &self,
+        _: Caller,
+        intent: Option<Intent>,
+        mime_type: Option<String>,
+        _: i64,
+        _: i32,
+    ) -> Result<Option<ParceledList>> {
+        let found = intent.map(|intent| self.0.receivers(&intent, mime_type.as_deref()));
+        Ok(list(found.unwrap_or_default()))
+    }
+
+    fn query_intent_services(
+        &self,
+        _: Caller,
+        intent: Option<Intent>,
+        mime_type: Option<String>,
+        _: i64,
+        _: i32,
+    ) -> Result<Option<ParceledList>> {
+        let found = intent.map(|intent| self.0.services(&intent, mime_type.as_deref()));
+        Ok(list(found.unwrap_or_default()))
+    }
+
+    fn query_intent_content_providers(
+        &self,
+        _: Caller,
+        _: Option<Intent>,
+        _: Option<String>,
+        _: i64,
+        _: i32,
+    ) -> Result<Option<ParceledList>> {
+        Ok(Some(ParceledList::empty()))
+    }
+
+    fn resolve_service(
+        &self,
+        _: Caller,
+        intent: Option<Intent>,
+        mime_type: Option<String>,
+        _: i64,
+        _: i32,
+    ) -> Result<Option<ResolveInfo>> {
+        let found = intent.map(|intent| self.0.services(&intent, mime_type.as_deref()));
+        Ok(found.unwrap_or_default().into_iter().next().map(Found::into_info))
+    }
+
+    fn resolve_content_provider(
+        &self,
+        _: Caller,
+        authority: Option<String>,
+        _: i64,
+        _: i32,
+    ) -> Result<Option<ProviderInfo>> {
+        let packages = self.0.packages.lock();
+        let found = authority.and_then(|authority| packages.provider(&authority));
+        Ok(found.map(|(_, info)| info))
+    }
+
+    fn get_installed_applications(
+        &self,
+        _: Caller,
+        _: i64,
+        _: i32,
+    ) -> Result<Option<ParceledList>> {
+        let packages = self.0.packages.lock();
+        let infos: Vec<_> = packages.all().map(|app| app.application.clone()).collect();
+        Ok(Some(ParceledList::new("android.content.pm.ApplicationInfo", &infos)))
+    }
+
+    fn check_permission(
+        &self,
+        _: Caller,
+        permission: Option<String>,
+        name: Option<String>,
+        _: i32,
+    ) -> Result<i32> {
+        let app = self.app(name.as_deref());
+        let is_granted =
+            app.zip(permission).is_some_and(|(app, permission)| app.is_granted(&permission));
+        Ok(if is_granted { GRANTED } else { DENIED })
+    }
+
+    fn check_uid_permission(
+        &self,
+        _: Caller,
+        permission: Option<String>,
+        user: i32,
+    ) -> Result<i32> {
+        let is_granted =
+            permission.is_some_and(|permission| self.0.is_permitted(&permission, user as u32));
+        Ok(if is_granted { GRANTED } else { DENIED })
+    }
+
+    fn check_signatures(
+        &self,
+        _: Caller,
+        one: Option<String>,
+        other: Option<String>,
+        _: i32,
+    ) -> Result<i32> {
+        let [one, other] = [one, other].map(|name| self.app(name.as_deref()));
+        let is_same = one.zip(other).is_some_and(|(one, other)| one.has_signer_of(&other));
+        Ok(if is_same { SAME_SIGNERS } else { OTHER_SIGNERS })
+    }
+
+    fn get_packages_for_uid(&self, _: Caller, user: i32) -> Result<Vec<String>> {
+        let packages = self.0.packages.lock();
+        Ok(packages.of_user(user as u32).map(|app| app.name().to_owned()).collect())
+    }
+
+    fn get_name_for_uid(&self, _: Caller, user: i32) -> Result<Option<String>> {
+        let packages = self.0.packages.lock();
+        let mut of_user = packages.of_user(user as u32);
+        Ok(of_user.next().map(|app| app.name().to_owned()))
+    }
+
+    fn has_system_feature(&self, _: Caller, name: Option<String>, version: i32) -> Result<bool> {
+        Ok(FEATURES.iter().any(|(known, known_version)| {
+            Some(*known) == name.as_deref() && *known_version >= version
+        }))
+    }
+
+    fn get_system_available_features(&self, _: Caller) -> Result<Option<ParceledList>> {
+        let mut features: Vec<_> = FEATURES
+            .iter()
+            .map(|(name, version)| FeatureInfo {
+                name: Some((*name).to_owned()),
+                version: *version,
+                ..FeatureInfo::default()
+            })
+            .collect();
+        features.push(FeatureInfo {
+            required_gles_version: GLES,
+            ..FeatureInfo::default()
+        });
+        Ok(Some(ParceledList::new("android.content.pm.FeatureInfo", &features)))
+    }
+
+    fn get_system_shared_library_names(&self, _: Caller) -> Result<Vec<String>> {
+        const LIBRARIES: [&str; 4] = [
+            "android.test.base",
+            "android.test.mock",
+            "android.test.runner",
+            "org.apache.http.legacy",
+        ];
+        Ok(LIBRARIES.map(str::to_owned).to_vec())
+    }
+
+    fn get_component_enabled_setting(
+        &self,
+        _: Caller,
+        _: Option<ComponentName>,
+        _: i32,
+    ) -> Result<i32> {
+        Ok(0)
+    }
+
+    fn get_application_enabled_setting(&self, _: Caller, _: Option<String>, _: i32) -> Result<i32> {
+        Ok(0)
+    }
+
+    fn is_package_suspended_for_user(&self, _: Caller, _: Option<String>, _: i32) -> Result<bool> {
+        Ok(false)
+    }
+
+    fn is_instant_app(&self, _: Caller, _: Option<String>, _: i32) -> Result<bool> {
+        Ok(false)
+    }
+
+    fn is_safe_mode(&self, _: Caller) -> Result<bool> {
+        Ok(false)
+    }
+
+    fn is_protected_broadcast(&self, _: Caller, _: Option<String>) -> Result<bool> {
+        Ok(false)
+    }
+
+    fn can_request_package_installs(&self, _: Caller, _: Option<String>, _: i32) -> Result<bool> {
+        Ok(false)
+    }
+
+    fn notify_package_use(&self, _: Caller, _: Option<String>, _: i32) -> Result<()> {
+        Ok(())
+    }
+
+    fn notify_dex_load(&self, _: Caller, _: &mut Reader, _: &mut Writer) -> Result<()> {
+        Ok(())
+    }
+
+    fn get_installer_package_name(&self, _: Caller, _: Option<String>) -> Result<Option<String>> {
+        Ok(None)
+    }
+
+    fn get_install_source_info(&self, _: Caller, _: &mut Reader, answer: &mut Writer) -> Result<()> {
+        answer.i32(1);
+        (0..4).for_each(|_| answer.optional_string(None));
+        answer.string8(None);
+        answer.i32(0);
+        Ok(())
+    }
+
+    fn get_splash_screen_theme(&self, _: Caller, _: Option<String>, _: i32) -> Result<Option<String>> {
+        Ok(None)
+    }
+
+    fn get_harmful_app_warning(&self, _: Caller, _: Option<String>, _: i32) -> Result<Option<CharSequence>> {
+        Ok(None)
+    }
+
+    fn get_home_activities(
+        &self,
+        _: Caller,
+    ) -> Result<(Option<ComponentName>, Vec<ResolveInfo>)> {
+        Ok((None, Vec::new()))
+    }
+
+    fn get_property_as_user(&self, _: Caller, _: &mut Reader, answer: &mut Writer) -> Result<()> {
+        answer.i32(0);
+        Ok(())
+    }
+
+    fn activity_supports_intent_as_user(
+        &self,
+        _: Caller,
+        name: Option<ComponentName>,
+        intent: Option<Intent>,
+        mime_type: Option<String>,
+        _: i32,
+    ) -> Result<bool> {
+        let (Some(name), Some(mut intent)) = (name, intent) else {
+            return Ok(false);
+        };
+        intent.component = None;
+        intent.package = Some(name.package.clone());
+        let found = self.0.activities(&intent, mime_type.as_deref(), false);
+        Ok(found.iter().any(|found| match &found.answer {
+            Answer::Activity(info) => is_named(&info.component, &name),
+            _ => false,
+        }))
+    }
+
+    fn get_package_installer(&self, _: Caller) -> Result<Option<Binder>> {
+        Ok(None)
+    }
+}
+

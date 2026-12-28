@@ -1,0 +1,33 @@
+[package]
+name = "rikka-android-desktop"
+version.workspace = true
+edition.workspace = true
+
+[package.metadata.rikka]
+visibility = [
+    "crates/**",
+    "system/rikka-android/**",
+]
+platforms = ["linux"]
+
+[lints]
+workspace = true
+
+[lib]
+test = false
+doctest = false
+
+[dependencies]
+
+gbm.workspace = true
+rikka-input.workspace = true
+rikka-seat.workspace = true
+rikka-sync.workspace = true
+rikka-syncobj.workspace = true
+rikka-types.workspace = true
+rikka-wayland.workspace = true
+rikka-wayland-client.workspace = true
+rikka-worker.workspace = true
+rustix.workspace = true
+thiserror.workspace = true
+tracing.workspace = true

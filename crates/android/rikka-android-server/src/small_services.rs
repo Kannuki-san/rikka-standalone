@@ -1,0 +1,244 @@
+//! Services of a device that a desktop has no use for, answered with what is
+//! true for it: one person, no battery to save, nothing locked.
+
+use std::sync::Arc;
+
+use rikka_android_binder::{Binder, Caller, Reader, Result, Writer};
+use rikka_android_interfaces::android::app::{
+    IAlarmManager, IAlarmManagerServer, INotificationManager, INotificationManagerServer,
+    IUiModeManager, IUiModeManagerServer, IUriGrantsManager, IUriGrantsManagerServer,
+};
+use rikka_android_interfaces::android::content::{IContentService, IContentServiceServer};
+use rikka_android_interfaces::android::os::{
+    IPowerManager, IPowerManagerServer, IThermalService, IThermalServiceServer, IUserManager,
+    IUserManagerServer, IVibratorManagerService, IVibratorManagerServiceServer,
+};
+use rikka_android_interfaces::android::permission::{
+    IPermissionManager, IPermissionManagerServer,
+};
+use rikka_android_interfaces::android::view::accessibility::{
+    IAccessibilityManager, IAccessibilityManagerServer,
+};
+use rikka_android_interfaces::android::view::autofill::{
+    IAutoFillManager, IAutoFillManagerServer,
+};
+use rikka_android_interfaces::android::view::contentcapture::{
+    IContentCaptureManager, IContentCaptureManagerServer,
+};
+use rikka_android_interfaces::com::android::internal::app::{
+    IAppOpsService, IAppOpsServiceServer,
+};
+use rikka_android_interfaces::com::android::internal::compat::{
+    IPlatformCompat, IPlatformCompatServer,
+};
+use rikka_android_types::PermissionInfo;
+
+use crate::System;
+use crate::packages::is_asked_for;
+
+const ALLOWED: i32 = 0;
+const GRANTED: i32 = 0;
+const DENIED: i32 = -1;
+
+/// All of them by the names they are found by.
+pub(crate) fn small_services(system: &Arc<System>) -> [(&'static str, Binder); 15] {
+    let shared = || Shared(Arc::clone(system));
+    [
+        ("accessibility", Binder::new(IAccessibilityManagerServer(shared()))),
+        ("alarm", Binder::new(IAlarmManagerServer(shared()))),
+        ("appops", Binder::new(IAppOpsServiceServer(shared()))),
+        ("autofill", Binder::new(IAutoFillManagerServer(shared()))),
+        ("content", Binder::new(IContentServiceServer(shared()))),
+        ("content_capture", Binder::new(IContentCaptureManagerServer(shared()))),
+        ("notification", Binder::new(INotificationManagerServer(shared()))),
+        ("permissionmgr", Binder::new(IPermissionManagerServer(shared()))),
+        ("platform_compat", Binder::new(IPlatformCompatServer(shared()))),
+        ("power", Binder::new(IPowerManagerServer(shared()))),
+        ("thermalservice", Binder::new(IThermalServiceServer(shared()))),
+        ("uimode", Binder::new(IUiModeManagerServer(shared()))),
+        ("ugrants", Binder::new(IUriGrantsManagerServer(shared()))),
+        ("user", Binder::new(IUserManagerServer(shared()))),
+        ("vibrator_manager", Binder::new(IVibratorManagerServiceServer(shared()))),
+    ]
+}
+
+struct Shared(Arc<System>);
+
+impl IAccessibilityManager for Shared {}
+
+impl IAlarmManager for Shared {}
+
+impl IAutoFillManager for Shared {}
+
+impl IContentCaptureManager for Shared {}
+
+impl IContentService for Shared {}
+
+impl IUriGrantsManager for Shared {}
+
+impl IVibratorManagerService for Shared {}
+
+impl INotificationManager for Shared {
+    fn are_notifications_enabled_for_package(
+        &self,
+        _: Caller,
+        _: Option<String>,
+        _: i32,
+    ) -> Result<bool> {
+        Ok(true)
+    }
+}
+
+impl IAppOpsService for Shared {
+    fn check_operation(&self, _: Caller, _: i32, _: i32, _: Option<String>) -> Result<i32> {
+        Ok(ALLOWED)
+    }
+
+    fn check_package(&self, _: Caller, _: i32, _: Option<String>) -> Result<i32> {
+        Ok(ALLOWED)
+    }
+}
+
+impl IPlatformCompat for Shared {
+    fn is_change_enabled_by_package_name(
+        &self,
+        _: Caller,
+        _: i64,
+        _: Option<String>,
+        _: i32,
+    ) -> Result<bool> {
+        Ok(true)
+    }
+
+    fn is_change_enabled_by_uid(&self, _: Caller, _: i64, _: i32) -> Result<bool> {
+        Ok(true)
+    }
+}
+
+impl IPermissionManager for Shared {
+    fn check_permission(
+        &self,
+        _: Caller,
+        package: Option<String>,
+        permission: Option<String>,
+        _: Option<String>,
+        _: i32,
+    ) -> Result<i32> {
+        let packages = self.0.packages.lock();
+        let app = package.and_then(|package| packages.get(&package));
+        let is_granted =
+            app.zip(permission).is_some_and(|(app, permission)| app.is_granted(&permission));
+        Ok(if is_granted { GRANTED } else { DENIED })
+    }
+
+    fn check_uid_permission(
+        &self,
+        _: Caller,
+        user: i32,
+        permission: Option<String>,
+        _: i32,
+    ) -> Result<i32> {
+        let is_granted =
+            permission.is_some_and(|permission| self.0.is_permitted(&permission, user as u32));
+        Ok(if is_granted { GRANTED } else { DENIED })
+    }
+
+    fn get_permission_info(
+        &self,
+        _: Caller,
+        name: Option<String>,
+        _: Option<String>,
+        _: i32,
+    ) -> Result<Option<PermissionInfo>> {
+        let packages = self.0.packages.lock();
+        Ok(name.and_then(|name| packages.permission(&name).cloned()))
+    }
+
+    fn should_show_request_permission_rationale(
+        &self,
+        _: Caller,
+        _: Option<String>,
+        permission: Option<String>,
+        _: i32,
+        _: i32,
+    ) -> Result<bool> {
+        let packages = self.0.packages.lock();
+        let known = permission.and_then(|permission| packages.permission(&permission).cloned());
+        Ok(known.is_some_and(|known| !is_asked_for(&known)))
+    }
+}
+
+impl IPowerManager for Shared {
+    fn is_interactive(&self, _: Caller) -> Result<bool> {
+        Ok(true)
+    }
+
+    fn is_display_interactive(&self, _: Caller, _: i32) -> Result<bool> {
+        Ok(true)
+    }
+}
+
+impl IThermalService for Shared {}
+
+impl IUiModeManager for Shared {
+    fn get_current_mode_type(&self, _: Caller, _: i32) -> Result<i32> {
+        const NORMAL: i32 = 1;
+        Ok(NORMAL)
+    }
+
+    fn get_night_mode(&self, _: Caller, _: i32) -> Result<i32> {
+        const NO: i32 = 1;
+        const YES: i32 = 2;
+        Ok(if self.0.device.lock().is_night { YES } else { NO })
+    }
+}
+
+impl IUserManager for Shared {
+    fn is_user_unlocked(&self, _: Caller, _: i32) -> Result<bool> {
+        Ok(true)
+    }
+
+    fn is_user_running(&self, _: Caller, _: i32) -> Result<bool> {
+        Ok(true)
+    }
+
+    fn is_user_unlocking_or_unlocked(&self, _: Caller, _: i32) -> Result<bool> {
+        Ok(true)
+    }
+
+    fn get_user_serial_number(&self, _: Caller, user: i32) -> Result<i32> {
+        Ok(user)
+    }
+
+    fn get_user_handle(&self, _: Caller, serial: i32) -> Result<i32> {
+        Ok(serial)
+    }
+
+    fn is_same_profile_group(&self, _: Caller, one: i32, other: i32) -> Result<bool> {
+        Ok(one == other)
+    }
+
+    fn get_profile_ids(&self, _: Caller, user: i32, _: bool) -> Result<Vec<i32>> {
+        Ok(vec![user])
+    }
+
+    fn get_user_info(&self, _: Caller, data: &mut Reader, answer: &mut Writer) -> Result<()> {
+        const OWNER: i32 = 0x13;
+        let user = data.i32()?;
+        answer.i32(1);
+        answer.i32(user);
+        answer.string8(Some("Rikka"));
+        answer.string8(None);
+        answer.i32(OWNER | 0x400);
+        answer.string8(Some("android.os.usertype.full.SYSTEM"));
+        answer.i32(user);
+        (0..2).for_each(|_| answer.i64(0));
+        answer.string8(None);
+        (0..2).for_each(|_| answer.bool(false));
+        answer.i32(-10_000);
+        answer.bool(false);
+        answer.i32(-10_000);
+        answer.i32(0);
+        Ok(())
+    }
+}

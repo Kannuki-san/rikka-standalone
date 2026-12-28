@@ -1,0 +1,261 @@
+use std::collections::{BTreeMap, BTreeSet};
+use std::os::fd::OwnedFd;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicI32, Ordering};
+
+use rikka_android_binder::{Binder, Connection};
+use rikka_android_desktop::Desktop;
+use rikka_android_interfaces::android::app::{IActivityManagerServer, IActivityTaskManagerServer};
+use rikka_android_interfaces::android::content::IClipboardServer;
+use rikka_android_interfaces::android::content::pm::IPackageManagerServer;
+use rikka_android_interfaces::android::hardware::display::IDisplayManagerServer;
+use rikka_android_interfaces::android::gui::ISurfaceComposerServer;
+use rikka_android_interfaces::android::hardware::graphics::allocator::IAllocatorServer;
+use rikka_android_interfaces::android::hardware::input::IInputManagerServer;
+use rikka_android_interfaces::com::android::internal::view::IInputMethodManagerServer;
+use rikka_android_interfaces::android::os::IServiceManagerServer;
+use rikka_android_interfaces::android::view::IWindowManagerServer;
+use rikka_android_types::{ComponentName, Intent};
+use rikka_clipboard::Clipboard;
+use rikka_sync::Mutex;
+
+use crate::activities::Tasks;
+use crate::activity_manager::ActivityManager;
+use crate::activity_task_manager::ActivityTaskManager;
+use crate::allocator::BufferAllocator;
+use crate::clipboard::{ClipboardService, Copied};
+use crate::displays::DisplayManager;
+use crate::input_manager::InputManager;
+use crate::input_method::{InputMethodManager, Writing};
+use crate::keyboard::Keyboard;
+use crate::package_manager::PackageManager;
+use crate::packages::{Installed, Packages};
+use crate::processes::Processes;
+use crate::quiet_services::quiet_services;
+use crate::service_manager::{ServiceManager, Services};
+use crate::settings::Settings;
+use crate::shared_memory::application_shared_memory;
+use crate::small_services::small_services;
+use crate::surfaces::{Composer, LegacyComposer};
+use crate::vsync::Vsync;
+use crate::windows::WindowManager;
+use crate::{Device, Error, Keeper, Result};
+
+const MAIN: &str = "android.intent.action.MAIN";
+const LAUNCHER: &str = "android.intent.category.LAUNCHER";
+const NEW_TASK: i32 = 0x1000_0000;
+
+/// What the device can do, and in which version.
+pub(crate) const FEATURES: [(&str, i32); 28] = [
+    ("android.hardware.audio.low_latency", 0),
+    ("android.hardware.audio.output", 0),
+    ("android.hardware.audio.pro", 0),
+    ("android.hardware.ethernet", 0),
+    ("android.hardware.faketouch", 0),
+    ("android.hardware.faketouch.multitouch.distinct", 0),
+    ("android.hardware.gamepad", 0),
+    ("android.hardware.microphone", 0),
+    ("android.hardware.ram.normal", 0),
+    ("android.hardware.screen.landscape", 0),
+    ("android.hardware.screen.portrait", 0),
+    ("android.hardware.touchscreen", 0),
+    ("android.hardware.touchscreen.multitouch", 0),
+    ("android.hardware.touchscreen.multitouch.distinct", 0),
+    ("android.hardware.touchscreen.multitouch.jazzhand", 0),
+    ("android.hardware.type.pc", 0),
+    ("android.hardware.vulkan.compute", 0),
+    ("android.hardware.vulkan.level", 1),
+    ("android.hardware.vulkan.version", 0x0040_3000),
+    ("android.hardware.wifi", 0),
+    ("android.software.activities_on_secondary_displays", 0),
+    ("android.software.app_widgets", 0),
+    ("android.software.freeform_window_management", 0),
+    ("android.software.input_methods", 0),
+    ("android.software.opengles.deqp.level", 0x07e9_0301),
+    ("android.software.vulkan.deqp.level", 0x07e9_0301),
+    ("android.software.webview", 0),
+    ("android.software.midi", 0),
+];
+
+/// Where Android and its data lie, as the services see them.
+#[derive(Clone, Debug)]
+pub struct Place {
+    /// The folder with the partitions of Android.
+    pub android: PathBuf,
+    /// The folder apps know as `/data`.
+    pub data: PathBuf,
+}
+
+/// All services, and what they know about the apps.
+#[derive(Debug)]
+pub struct System {
+    pub(crate) device: Mutex<Device>,
+    pub(crate) keeper: Arc<dyn Keeper>,
+    pub(crate) services: Services,
+    pub(crate) settings: Settings,
+    pub(crate) packages: Mutex<Packages>,
+    pub(crate) state: Mutex<State>,
+    pub(crate) pending_intents: crate::activity_manager::PendingIntents,
+    pub(crate) shared_memory: OwnedFd,
+    pub(crate) desktop: Desktop,
+    pub(crate) clipboard: Clipboard,
+    pub(crate) copied: Mutex<Copied>,
+    pub(crate) keyboard: Mutex<Keyboard>,
+    pub(crate) writing: Mutex<Writing>,
+    pub(crate) vsync: Arc<Vsync>,
+    identity: AtomicI32,
+}
+
+/// What changes while apps run. Nobody calls an app and waits for it while
+/// holding this.
+#[derive(Debug, Default)]
+pub(crate) struct State {
+    pub(crate) processes: Processes,
+    pub(crate) tasks: Tasks,
+    /// Who hears of changes of the display, by process.
+    pub(crate) display_listeners: BTreeMap<i32, Binder>,
+    /// Who hears of changes of the devices the person uses, by process.
+    pub(crate) device_listeners: BTreeMap<i32, Binder>,
+    pub(crate) windows: Vec<crate::windows::Window>,
+    pub(crate) surfaces: crate::surfaces::Surfaces,
+    /// The tasks that have a window on the desktop.
+    pub(crate) opened: BTreeSet<i32>,
+    pub(crate) focused_task: Option<i32>,
+    pub(crate) focused_window: Option<Binder>,
+    pub(crate) gestures: crate::input::Gestures,
+    pub(crate) receivers: Vec<crate::activity_manager::Receiver>,
+    pub(crate) bindings: Vec<crate::activity_manager::Binding>,
+    pub(crate) running: Vec<crate::activity_manager::Running>,
+    pub(crate) provider_waits: Vec<crate::activity_manager::ProviderWait>,
+}
+
+impl System {
+    /// Starts all services, which apps find over `connection` from now on.
+    pub fn start(
+        connection: &Connection,
+        place: &Place,
+        device: Device,
+        desktop: Desktop,
+        keeper: impl Keeper,
+    ) -> Result<Arc<Self>> {
+        let packages = Packages::load(&place.android, &place.data, &device)?;
+        let services = Services::default();
+        let system = Arc::new(Self {
+            shared_memory: application_shared_memory(&FEATURES, 1.0)?,
+            keeper: Arc::new(keeper),
+            services: services.clone(),
+            settings: Settings::new(),
+            packages: Mutex::new(packages),
+            state: Mutex::default(),
+            pending_intents: Default::default(),
+            vsync: Vsync::start(device.refresh_rate)?,
+            desktop,
+            clipboard: Clipboard::connect()?,
+            copied: Mutex::default(),
+            keyboard: Mutex::new(Keyboard::load(&place.android)?),
+            writing: Mutex::default(),
+            device: Mutex::new(device),
+            identity: AtomicI32::new(1),
+        });
+        let named = [
+            ("activity", Binder::new(IActivityManagerServer(ActivityManager(Arc::clone(&system))))),
+            (
+                "activity_task",
+                Binder::new(IActivityTaskManagerServer(ActivityTaskManager(Arc::clone(&system)))),
+            ),
+            ("display", Binder::new(IDisplayManagerServer(DisplayManager(Arc::clone(&system))))),
+            ("SurfaceFlinger", Binder::new(LegacyComposer(Arc::clone(&system)))),
+            ("SurfaceFlingerAIDL", Binder::new(ISurfaceComposerServer(Composer(Arc::clone(&system))))),
+            ("window", Binder::new(IWindowManagerServer(WindowManager(Arc::clone(&system))))),
+            (
+                "android.hardware.graphics.allocator.IAllocator/default",
+                Binder::new(IAllocatorServer(BufferAllocator(Arc::clone(
+                    system.desktop.allocator(),
+                )))),
+            ),
+            ("clipboard", Binder::new(IClipboardServer(ClipboardService(Arc::clone(&system))))),
+            ("input", Binder::new(IInputManagerServer(InputManager(Arc::clone(&system))))),
+            (
+                "input_method",
+                Binder::new(IInputMethodManagerServer(InputMethodManager(Arc::clone(&system)))),
+            ),
+            ("package", Binder::new(IPackageManagerServer(PackageManager(Arc::clone(&system))))),
+        ];
+        let named = named.into_iter().chain(small_services(&system));
+        for (name, service) in quiet_services().chain(named) {
+            services.add(name, service);
+        }
+        system.state.lock().surfaces.serve(Composer::client(&system));
+        connection.manage(IServiceManagerServer(ServiceManager(services)))?;
+        connection.serve()?;
+        system.watch_clipboard()?;
+        Ok(system)
+    }
+
+    pub(crate) fn next_identity(&self) -> i32 {
+        self.identity.fetch_add(1, Ordering::Relaxed)
+    }
+
+    /// Installs a package file, or updates the app in it. Returns the name of
+    /// the app's package.
+    pub fn install(&self, file: &Path) -> Result<String> {
+        let device = self.device.lock().clone();
+        let mut packages = self.packages.lock();
+        let app = packages.install(file, &device, &*self.keeper)?;
+        Ok(app.name().to_owned())
+    }
+
+    /// Removes an app and all it has stored.
+    pub fn uninstall(&self, package: &str) -> Result<()> {
+        self.packages.lock().remove(package, &*self.keeper)
+    }
+
+    /// Opens an app as its icon would.
+    pub fn open(self: &Arc<Self>, package: &str) -> Result<()> {
+        let app = self
+            .packages
+            .lock()
+            .get(package)
+            .cloned()
+            .ok_or_else(|| Error::NotInstalled(package.to_owned()))?;
+        let component =
+            launched(&app).ok_or_else(|| Error::NothingToOpen(package.to_owned()))?;
+        let mut intent = Intent::new(MAIN).category(LAUNCHER).component(component);
+        intent.flags = NEW_TASK;
+        self.start_activity(crate::activity_task_manager::Beginning {
+            intent,
+            caller: None,
+            mime_type: None,
+            result_to: None,
+        })?;
+        Ok(())
+    }
+
+    /// Whether any app still runs.
+    pub fn has_processes(&self) -> bool {
+        self.state.lock().processes.all().next().is_some()
+    }
+
+    /// Forgets a process that has ended, with all it did.
+    pub fn process_ended(self: &Arc<Self>, process: i32) {
+        self.forget_process(process);
+    }
+}
+
+fn launched(app: &Installed) -> Option<ComponentName> {
+    let activities = app.manifest.activities.iter();
+    let found = activities.filter(|activity| activity.info.component.is_enabled).find(|activity| {
+        activity.filters.iter().any(|filter| {
+            let has = |texts: &[Option<String>], wanted: &str| {
+                texts.iter().flatten().any(|text| text == wanted)
+            };
+            has(&filter.actions, MAIN)
+                && has(filter.categories.as_deref().unwrap_or_default(), LAUNCHER)
+        })
+    })?;
+    Some(ComponentName {
+        package: app.name().to_owned(),
+        class: found.info.component.item.name.clone()?,
+    })
+}

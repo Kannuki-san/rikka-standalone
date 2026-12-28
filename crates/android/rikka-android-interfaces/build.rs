@@ -1,0 +1,55 @@
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+
+use rikka_android_aidl::Definitions;
+
+const DEFINITIONS: &str = "aidl";
+
+/// Parcelables that Java writes by itself, and their counterparts here.
+const KNOWN: [(&str, &str); 36] = [
+    ("android.app.ContentProviderHolder", "::rikka_android_types::ContentProviderHolder"),
+    ("android.app.ProfilerInfo", "::rikka_android_types::ProfilerInfo"),
+    ("android.app.servertransaction.ClientTransaction", "::rikka_android_types::ClientTransaction"),
+    ("android.content.ClipData", "::rikka_android_types::ClipData"),
+    ("android.content.ClipDescription", "::rikka_android_types::ClipDescription"),
+    ("android.content.ComponentName", "::rikka_android_types::ComponentName"),
+    ("android.content.Intent", "::rikka_android_types::Intent"),
+    ("android.content.IntentFilter", "::rikka_android_types::IntentFilter"),
+    ("android.content.pm.ActivityInfo", "::rikka_android_types::ActivityInfo"),
+    ("android.content.pm.ApplicationInfo", "::rikka_android_types::ApplicationInfo"),
+    ("android.content.pm.InstrumentationInfo", "::rikka_android_types::InstrumentationInfo"),
+    ("android.content.pm.PackageInfo", "::rikka_android_types::PackageInfo"),
+    ("android.content.pm.ParceledListSlice", "::rikka_android_types::ParceledList"),
+    ("android.content.pm.PermissionInfo", "::rikka_android_types::PermissionInfo"),
+    ("android.content.pm.ProviderInfo", "::rikka_android_types::ProviderInfo"),
+    ("android.content.pm.ProviderInfoList", "::rikka_android_types::ProviderInfoList"),
+    ("android.content.pm.ResolveInfo", "::rikka_android_types::ResolveInfo"),
+    ("android.content.pm.ServiceInfo", "::rikka_android_types::ServiceInfo"),
+    ("android.content.pm.SigningInfo", "::rikka_android_types::SigningInfo"),
+    ("android.content.pm.VersionedPackage", "::rikka_android_types::VersionedPackage"),
+    ("android.content.res.CompatibilityInfo", "::rikka_android_types::CompatibilityInfo"),
+    ("android.content.res.Configuration", "::rikka_android_types::Configuration"),
+    ("android.graphics.Point", "::rikka_android_types::Point"),
+    ("android.graphics.Rect", "::rikka_android_types::Rect"),
+    ("android.graphics.Region", "::rikka_android_types::Region"),
+    ("android.view.InputChannel", "::rikka_android_types::InputChannel"),
+    ("android.view.InsetsSourceControl.Array", "::rikka_android_types::InsetsControls"),
+    ("android.view.InsetsState", "::rikka_android_types::InsetsState"),
+    ("android.view.SurfaceControl", "::rikka_android_types::SurfaceControl"),
+    ("android.view.WindowManager.LayoutParams", "::rikka_android_types::LayoutParams"),
+    ("android.view.WindowRelayoutResult", "::rikka_android_types::WindowLayoutResult"),
+    ("android.view.DisplayInfo", "::rikka_android_types::DisplayInfo"),
+    ("android.net.Uri", "::rikka_android_types::Uri"),
+    ("android.os.Bundle", "::rikka_android_types::Bundle"),
+    ("android.os.LocaleList", "::rikka_android_types::LocaleList"),
+    ("android.os.PersistableBundle", "::rikka_android_types::Bundle"),
+];
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    println!("cargo::rerun-if-changed={DEFINITIONS}");
+    let definitions = Definitions::read(DEFINITIONS.as_ref())?;
+    let code = definitions.generate(&BTreeMap::from(KNOWN));
+    let out = PathBuf::from(std::env::var("OUT_DIR")?);
+    std::fs::write(out.join("interfaces.rs"), code)?;
+    Ok(())
+}

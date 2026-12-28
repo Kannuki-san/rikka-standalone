@@ -1,0 +1,39 @@
+[package]
+name = "rikka-android-server"
+version.workspace = true
+edition.workspace = true
+
+[package.metadata.rikka]
+visibility = [
+    "crates/**",
+    "system/rikka-android/**",
+]
+platforms = ["linux"]
+
+[lints]
+workspace = true
+
+[lib]
+test = false
+doctest = false
+
+
+[dependencies]
+libc.workspace = true
+rikka-android-binder.workspace = true
+rikka-android-desktop.workspace = true
+rikka-android-gralloc.workspace = true
+rikka-android-interfaces.workspace = true
+rikka-android-keyboard.workspace = true
+rikka-android-package.workspace = true
+rikka-android-root.workspace = true
+rikka-android-types.workspace = true
+rikka-clipboard.workspace = true
+rikka-sync.workspace = true
+rikka-types.workspace = true
+rustix.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+
