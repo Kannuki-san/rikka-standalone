@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use rikka_agent::{Function, Reply};
-use rikka_file_edit::{Edit, EditOutcome, EditRequest};
+use rikka_file_edit::{Change, Edit, EditOutcome, EditRequest};
 use rikka_llm::{Schema, Tool, Value};
 use rikka_prompt::{Facts, Prompt};
 use serde::Deserialize;
@@ -132,8 +132,12 @@ fn edit_reply(aside: &dyn PathInstructions, outcome: EditOutcome) -> Reply {
         summary = format!("{summary}\n\n{guides}");
     }
 
+    changed(summary, &outcome.change)
+}
+
+pub(crate) fn changed(summary: String, change: &Change) -> Reply {
     let reply = Reply::new(summary);
-    match serde_json::to_value(&outcome.change) {
+    match serde_json::to_value(change) {
         Ok(change) => reply.detail(change),
         Err(_) => reply,
     }

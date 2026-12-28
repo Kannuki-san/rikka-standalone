@@ -60,6 +60,7 @@ missing_safety_doc = "allow"
 
 [workspace.dependencies]
 ade-browser = { path = "apps/system/ade/crates/ade-browser" }
+ade-changes = { path = "apps/system/ade/crates/ade-changes" }
 ade-chat = { path = "apps/system/ade/crates/ade-chat" }
 ade-command = { path = "apps/system/ade/crates/ade-command" }
 ade-computer = { path = "apps/system/ade/crates/ade-computer" }

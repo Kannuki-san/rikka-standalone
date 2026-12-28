@@ -31,7 +31,7 @@ pub use editing::{EditOutcome, EditRequest};
 pub use error::{Error, Result};
 pub use excerpt::Excerpt;
 pub use files::{Files, WriteOutcome};
-pub use history::{History, RewindReport};
+pub use history::{History, RewindReport, Snapshot};
 pub use mark::{Mark, Marks};
 pub use recorded_files::RecordedFiles;
 pub use text::{NotText, Text};

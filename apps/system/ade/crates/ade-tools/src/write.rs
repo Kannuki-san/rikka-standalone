@@ -5,6 +5,7 @@ use rikka_llm::{Tool, Value};
 use rikka_prompt::{Facts, Prompt};
 use serde::Deserialize;
 
+use crate::edit::changed;
 use crate::error::{Error, Result};
 use crate::file_access::FileAccess;
 
@@ -56,10 +57,9 @@ fn run(access: &FileAccess, input: Value) -> std::result::Result<Reply, String> 
             outcome.relative_path, outcome.lines
         ),
     };
-    Ok(Reply::new(
-        match access.aside.instructions_for(&[outcome.path]) {
-            Some(guides) => format!("{summary}\n\n{guides}"),
-            None => summary,
-        },
-    ))
+    let summary = match access.aside.instructions_for(&[outcome.path]) {
+        Some(guides) => format!("{summary}\n\n{guides}"),
+        None => summary,
+    };
+    Ok(changed(summary, &outcome.change))
 }

@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use ade_changes::apart_from_all_commands;
 use ade_chat::{Attached, Gathered, gather, kept_attachments, mentioned, needs_mcp};
 use ade_thread::{Ask, Attachment, History, RewindReport, Speaker, Turn};
 use rikka_app::prelude::*;
@@ -151,7 +152,8 @@ impl Project {
                     restoring,
                 } = resending;
                 let rewound = restoring.map(|(history, since)| {
-                    history.rewind(since).map_err(|error| error.to_string())
+                    apart_from_all_commands(|| history.rewind(since))
+                        .map_err(|error| error.to_string())
                 });
                 let (ask, read, failed) = match gathered {
                     Ok(Gathered {

@@ -1,7 +1,9 @@
 mod sync;
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::ffi::OsStr;
 use std::io::Write;
+use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
 use crate::branch::{Branch, Kind};
@@ -15,6 +17,8 @@ use crate::repo_state::RepoState;
 use crate::stat::{self, Stat};
 use crate::status::Status;
 use crate::worktree::{Worktree, canonical_path};
+
+const GIT_DIR: &str = ".git";
 
 const CONTEXT: &str = "-U3";
 
@@ -48,8 +52,9 @@ impl Repo {
         let output = git(at)
             .args([
                 "rev-parse",
+                "--path-format=absolute",
                 "--show-toplevel",
-                "--absolute-git-dir",
+                "--git-dir",
                 "--git-common-dir",
             ])
             .read()
@@ -62,10 +67,8 @@ impl Repo {
         };
         let git_dir = lines
             .next()
-            .map_or_else(|| root.join(".git"), |dir| root.join(dir));
-        let common_dir = lines
-            .next()
-            .map_or_else(|| git_dir.clone(), |dir| root.join(dir));
+            .map_or_else(|| root.join(GIT_DIR), PathBuf::from);
+        let common_dir = lines.next().map_or_else(|| git_dir.clone(), PathBuf::from);
 
         Ok(Repo {
             root,
@@ -77,6 +80,35 @@ impl Repo {
     #[must_use]
     pub fn root(&self) -> &Path {
         &self.root
+    }
+
+    pub(crate) fn git_dir(&self) -> &Path {
+        &self.git_dir
+    }
+
+    pub(crate) fn common_dir(&self) -> &Path {
+        &self.common_dir
+    }
+
+    /// The folders this repository is checked out in, without asking git.
+    #[must_use]
+    pub fn checkouts(&self) -> Vec<PathBuf> {
+        let main = (self.common_dir.file_name() == Some(OsStr::new(GIT_DIR)))
+            .then(|| self.common_dir.parent().map(Path::to_owned))
+            .flatten();
+        let linked = std::fs::read_dir(self.common_dir.join("worktrees"))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|entry| {
+                let link = std::fs::read(entry.path().join("gitdir")).ok()?;
+                let link = PathBuf::from(OsStr::from_bytes(link.trim_ascii_end()));
+                link.parent().map(Path::to_owned)
+            });
+        main.into_iter()
+            .chain(linked)
+            .filter(|root| root.is_dir())
+            .collect()
     }
 
     pub fn state(&self) -> Result<RepoState> {

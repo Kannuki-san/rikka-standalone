@@ -7,6 +7,7 @@ mod call;
 mod call_details;
 mod call_summary;
 mod card;
+mod changed_files;
 mod chat;
 mod code;
 mod command;

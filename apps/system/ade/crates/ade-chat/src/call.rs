@@ -232,9 +232,14 @@ fn folding<C: Chat>(
         false => heading,
     };
     let details = open.then(|| {
-        container(call_details::view::<C>(call, summary, context.documents))
-            .padding(nested())
-            .fill_width()
+        container(call_details::view::<C>(
+            call,
+            summary,
+            context.documents,
+            context.expanded,
+        ))
+        .padding(nested())
+        .fill_width()
     });
 
     column! {

@@ -2,13 +2,12 @@ use std::collections::BTreeSet;
 use std::fmt;
 use std::ops::Range;
 
-use crate::text::cut_line;
+use crate::text::{MAX_LINE_CHARS, cut_line};
 
 const CONTEXT_LINES: usize = 2;
 const EDGE_LINES: usize = 2;
 const MAX_FULL_SPAN: usize = 6;
 const MAX_LINES: usize = 160;
-const MAX_LINE_CHARS: usize = 2000;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Row {

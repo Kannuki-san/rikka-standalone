@@ -95,5 +95,9 @@ named = "{name} × {count}"
 failed = "{count} failed"
 others = "+{count} more"
 
+[chat.changes]
+unlisted = "{count, plural, one {# more file} other {# more files}}"
+binary = "Binary"
+
 [chat.attachment]
 unseen = "{model} can’t view images. It will only know that one is attached."

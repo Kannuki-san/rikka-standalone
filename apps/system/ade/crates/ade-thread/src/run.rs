@@ -75,6 +75,13 @@ impl Run {
         }
     }
 
+    pub(crate) fn answer_mut(&mut self) -> Option<&mut Answer> {
+        match &mut self.phase {
+            Phase::Answering { answer, .. } => Some(answer),
+            Phase::Idle | Phase::Stopped => None,
+        }
+    }
+
     pub(crate) fn is_answering(&self) -> bool {
         matches!(self.phase, Phase::Answering { .. })
     }

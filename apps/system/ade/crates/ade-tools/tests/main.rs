@@ -1,4 +1,5 @@
 mod bash;
+mod changing;
 mod dev_shell;
 mod files;
 mod masks;

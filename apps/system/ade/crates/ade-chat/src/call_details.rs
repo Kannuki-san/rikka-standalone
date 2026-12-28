@@ -5,7 +5,9 @@ use ade_tools::ToolAction;
 
 use crate::call_summary::CallSummary;
 use crate::card::{CARD_INSET, card};
+use crate::changed_files;
 use crate::chat::Labels;
+use crate::expanded::Expanded;
 use crate::file_change::FileChange;
 use crate::mono::{CODE_FONT_SIZE, LINE_HEIGHT_FACTOR};
 use crate::prelude::*;
@@ -25,9 +27,21 @@ pub(crate) fn view<C: Labels>(
     call: &Call,
     summary: &CallSummary<'_>,
     documents: &PrintedDocuments,
+    expanded: &Expanded,
 ) -> Element {
-    let diff = FileChange::of(call, &summary.action).and_then(|change| change.view::<C>());
-    diff.unwrap_or_else(|| exchange(call, summary, documents))
+    let change = FileChange::of(call, &summary.action);
+    if let Some(FileChange::Ran(changes)) = change {
+        return column! {
+            exchange(call, summary, documents);
+            changed_files::view::<C>(call.id(), changes, expanded);
+        }
+        .gap(Space::SNUG)
+        .fill_width()
+        .build();
+    }
+    change
+        .and_then(|change| change.view::<C>())
+        .unwrap_or_else(|| exchange(call, summary, documents))
 }
 
 fn exchange(call: &Call, summary: &CallSummary<'_>, documents: &PrintedDocuments) -> Element {
@@ -115,7 +129,7 @@ fn output_log(call: &Call) -> Option<&OutputLog> {
 
 fn fetch_log(call: &str, log: &OutputLog) -> Fetch<String> {
     let reader = log.clone();
-    fetch_blocking((call, log.at.as_str()), move || reader.read(MAX_LOG_BYTES))
+    fetch_blocking((call, log.path()), move || reader.read(MAX_LOG_BYTES))
 }
 
 fn fetched_text(fetch: &Fetch<String>) -> Option<&str> {
