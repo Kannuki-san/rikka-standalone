@@ -13,7 +13,7 @@ use crate::completions::{HeldFrames, Told};
 use crate::allocator::dmabuf;
 use crate::surfaces::{Layer, Surfaces};
 use crate::system::State;
-use crate::transactions::{Buffer, Change, Listener, Transaction};
+use crate::transactions::{Buffer, Change, Transaction};
 use crate::{System, packages};
 
 pub(crate) const LISTENER: &str = "android.gui.ITransactionComposerListener";

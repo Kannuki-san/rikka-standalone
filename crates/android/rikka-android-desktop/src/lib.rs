@@ -8,6 +8,7 @@ mod desktop;
 mod error;
 mod feedback;
 mod input;
+mod plain;
 mod scene;
 mod seat;
 mod window;

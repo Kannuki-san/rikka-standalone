@@ -70,9 +70,14 @@ impl Daemons {
         }
     }
 
+    /// All that programs serve.
+    pub(crate) fn names() -> impl Iterator<Item = &'static str> {
+        DAEMONS.iter().flat_map(|daemon| daemon.services.iter().copied())
+    }
+
     /// Whether a program serves something of this name.
     pub(crate) fn serve(name: &str) -> bool {
-        DAEMONS.iter().any(|daemon| daemon.services.contains(&name))
+        Self::names().any(|known| known == name)
     }
 
     /// Starts the program that serves a name, unless it runs already.

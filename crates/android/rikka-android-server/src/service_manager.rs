@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Weak};
 
 use rikka_android_binder::{Binder, Caller, Error, Exception, Result};
@@ -172,11 +172,12 @@ impl IServiceManager for ServiceManager {
             return Ok(Vec::new());
         };
         let known = self.services.known.lock();
-        let instances = known
-            .services
-            .keys()
-            .filter_map(|name| name.strip_prefix(&interface)?.strip_prefix('/'));
-        Ok(instances.map(str::to_owned).collect())
+        let served = Daemons::names().map(str::to_owned);
+        let names = known.services.keys().cloned().chain(served);
+        let instances: BTreeSet<_> = names
+            .filter_map(|name| Some(name.strip_prefix(&interface)?.strip_prefix('/')?.to_owned()))
+            .collect();
+        Ok(instances.into_iter().collect())
     }
 
     fn add_service(

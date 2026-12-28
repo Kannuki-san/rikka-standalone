@@ -133,6 +133,11 @@ fn folder(path: &Path, mode: u32) -> Result<()> {
         .map_err(|error| Error::Create(path.to_owned(), error))
 }
 
+/// Shows a file in the place of another one, which programs only read.
+pub fn bind_file(file: &Path, place: &Path) -> Result<()> {
+    mount(file, place, "", libc::MS_BIND, "")
+}
+
 fn bind(from: &Path, to: &Path, flags: libc::c_ulong) -> Result<()> {
     if from.is_dir() {
         folder(to, 0o755)?;

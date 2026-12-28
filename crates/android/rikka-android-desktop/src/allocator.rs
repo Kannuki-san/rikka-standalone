@@ -6,6 +6,7 @@ use gbm::{BufferObjectFlags, Device, Format, Modifier};
 use rikka_sync::Mutex;
 
 use crate::feedback::Formats;
+use crate::plain::plain_memory;
 use crate::{Dmabuf, Error, Plane, Result};
 
 const LINEAR: u64 = 0;
@@ -53,6 +54,29 @@ impl std::fmt::Debug for Allocator {
     }
 }
 
+fn pixel_len(fourcc: u32) -> u32 {
+    match &fourcc.to_le_bytes() {
+        b"R8  " => 1,
+        b"RG16" => 2,
+        b"AB4H" => 8,
+        _ => 4,
+    }
+}
+
+/// An image in memory of the processor, one row behind the other.
+fn plain_image(width: u32, height: u32, fourcc: u32, pixel_len: u32) -> Result<Dmabuf> {
+    const ROW_ALIGNMENT: u32 = 256;
+    let stride = (width * pixel_len).next_multiple_of(ROW_ALIGNMENT);
+    Ok(Dmabuf {
+        width,
+        height,
+        fourcc,
+        modifier: LINEAR,
+        file: plain_memory(u64::from(stride) * u64::from(height))?,
+        planes: vec![Plane { offset: 0, stride }],
+    })
+}
+
 impl Allocator {
     pub(crate) fn open(node: &Path, formats: Formats) -> Result<Self> {
         let file = File::options().read(true).write(true).open(node)?;
@@ -72,9 +96,7 @@ impl Allocator {
 
     /// Makes room for bytes that are no image.
     pub fn allocate_bytes(&self, len: u32) -> Result<Dmabuf> {
-        const ROW: u32 = 4096;
-        let usage = Usage { is_mapped: true };
-        self.allocate_whole(ROW, len.div_ceil(ROW).max(1), BYTES, usage)
+        plain_image(len, 1, BYTES, 1)
     }
 
     /// Makes an image whose colors lie in planes of their own, one behind the
@@ -128,7 +150,10 @@ impl Allocator {
         );
         let object = match object {
             Ok(object) => object,
-            Err(error) if usage.is_mapped => return Err(error.into()),
+            Err(error) if usage.is_mapped => {
+                tracing::debug!(%error, "graphics device makes no image the processor can use");
+                return plain_image(width, height, fourcc, pixel_len(fourcc));
+            }
             Err(_) => device.create_buffer_object::<()>(
                 width,
                 height,

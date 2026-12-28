@@ -13,7 +13,7 @@ use rikka_dirs::Paths;
 
 use crate::place::Place;
 
-const USAGE: &str = "usage: rikka-android [--install <file.apk>] [--open <package>]
+const USAGE: &str = "usage: rikka-android [--uninstall <package>] [--install <file.apk>] [--open <package>]
        rikka-android --run [--user <number>] <program> [arguments]";
 
 type Outcome<T> = Result<T, Box<dyn std::error::Error>>;
@@ -21,8 +21,9 @@ type Outcome<T> = Result<T, Box<dyn std::error::Error>>;
 /// What somebody wants of Android.
 #[derive(Debug)]
 enum Wish {
-    /// Install packages, then open an app.
+    /// Remove apps, install packages, then open an app.
     Apps {
+        uninstall: Vec<String>,
         install: Vec<PathBuf>,
         open: Option<String>,
     },
@@ -51,15 +52,21 @@ impl Wish {
                 arguments: arguments.collect::<Option<_>>()?,
             });
         }
-        let (mut install, mut open) = (Vec::new(), None);
+        let (mut uninstall, mut install, mut open) = (Vec::new(), Vec::new(), None);
         while let Some(option) = arguments.next() {
             match option.to_str()? {
+                "--uninstall" => uninstall.push(arguments.next()?.into_string().ok()?),
                 "--install" => install.push(std::path::absolute(arguments.next()?).ok()?),
                 "--open" => open = Some(arguments.next()?.into_string().ok()?),
                 _ => return None,
             }
         }
-        (!install.is_empty() || open.is_some()).then_some(Self::Apps { install, open })
+        let is_empty = uninstall.is_empty() && install.is_empty() && open.is_none();
+        (!is_empty).then_some(Self::Apps {
+            uninstall,
+            install,
+            open,
+        })
     }
 }
 

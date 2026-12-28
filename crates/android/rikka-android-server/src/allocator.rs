@@ -21,6 +21,7 @@ static NEXT: AtomicU64 = AtomicU64::new(1);
 pub(crate) struct BufferAllocator(pub(crate) Arc<Allocator>);
 
 /// What an app asks for.
+#[derive(Debug)]
 struct Wish {
     width: u32,
     height: u32,
@@ -62,7 +63,10 @@ impl BufferAllocator {
             PixelFormat::BLOB => self.0.allocate_bytes(wish.width),
             _ => self.0.allocate(wish.width, wish.height, fourcc, usage),
         };
-        let buffer = made.map_err(|error| Error::service_specific(NO_RESOURCES, error.to_string()))?;
+        let buffer = made.map_err(|error| {
+            tracing::warn!(?error, ?wish, "failed to allocate a buffer");
+            Error::service_specific(NO_RESOURCES, error.to_string())
+        })?;
         let notes = rustix::fs::memfd_create(NOTES, MemfdFlags::CLOEXEC)
             .map_err(std::io::Error::from)?;
         rustix::fs::ftruncate(&notes, NOTES_LEN as u64).map_err(std::io::Error::from)?;

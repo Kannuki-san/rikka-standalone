@@ -6,6 +6,7 @@ mod commands;
 mod device;
 mod driver;
 mod handle;
+mod heap;
 mod images;
 mod instance;
 mod mapper;
@@ -23,9 +24,38 @@ const MODULE_VERSION: u64 = 1;
 const HARDWARE_VERSION: u64 = 0x100;
 const MODULE_WORDS: usize = 16;
 const VULKAN: &str = "vulkan";
+const HEAP: &str = "libdmabufheap.so";
+/// The functions of that library, all of which take the length third.
+const HEAP_ALLOCATE: [&str; 8] = [
+    "_ZN15BufferAllocator5AllocERKNSt3__112basic_stringIcNS0_11char_traitsIcEENS0_9allocatorIcEEEEmj",
+    "_ZN15BufferAllocator5AllocERKNSt3__112basic_stringIcNS0_11char_traitsIcEENS0_9allocatorIcEEEEmjm",
+    "_ZN15BufferAllocator11AllocSystemEbmj",
+    "_ZN15BufferAllocator11AllocSystemEbmjm",
+    "DmabufHeapAlloc",
+    "DmabufHeapAlloc2",
+    "DmabufHeapAllocSystem",
+    "DmabufHeapAllocSystem2",
+];
+const HEAP_NOTHING: [&str; 6] = [
+    "_ZN15BufferAllocatorC1Ev",
+    "_ZN15BufferAllocatorC2Ev",
+    "_ZN15BufferAllocatorD1Ev",
+    "_ZN15BufferAllocatorD2Ev",
+    "_ZN15BufferAllocator12CpuSyncStartEj8SyncType",
+    "_ZN15BufferAllocator10CpuSyncEndEj8SyncType",
+];
 
-/// The files of the libraries, by their names.
-pub fn libraries() -> Result<[(String, Vec<u8>); 2], Error> {
+/// A library of ours for programs of Android.
+#[derive(Clone, Debug)]
+pub struct Shared {
+    pub name: String,
+    pub bytes: Vec<u8>,
+    /// Whether it takes the place of one of Android's own.
+    pub is_replacement: bool,
+}
+
+/// The libraries programs find.
+pub fn libraries() -> Result<[Shared; 3], Error> {
     let mut numbers = FIRST_FUNCTION..;
     let mut number = || numbers.next().unwrap_or_default();
     let name = format!("{VULKAN}.{HARDWARE}.so");
@@ -46,7 +76,22 @@ pub fn libraries() -> Result<[(String, Vec<u8>); 2], Error> {
     let library = Library::new(mapper.clone(), GATE)
         .function("AIMapper_loadIMapper", number())
         .write()?;
-    Ok([(name, vulkan), (mapper, library)])
+    let (allocate, nothing) = (number(), number());
+    let heap = HEAP_ALLOCATE.into_iter().fold(
+        Library::new(HEAP, GATE),
+        |library, name| library.function(name, allocate),
+    );
+    let heap = HEAP_NOTHING.into_iter().fold(heap, |library, name| library.function(name, nothing));
+    let shared = |name: String, bytes, is_replacement| Shared {
+        name,
+        bytes,
+        is_replacement,
+    };
+    Ok([
+        shared(name, vulkan, false),
+        shared(mapper, library, false),
+        shared(HEAP.to_owned(), heap.write()?, true),
+    ])
 }
 
 /// The number of the first of our functions in every program.
@@ -58,6 +103,8 @@ pub fn serve(launch: &mut Launch) {
     let functions = [
         HostFunction::new(instance::open as *const (), 0),
         HostFunction::new(mapper::load as *const (), 0),
+        HostFunction::new(heap::allocate as *const (), 0),
+        HostFunction::new(heap::nothing as *const (), 0),
     ];
     for (function, expected) in functions.into_iter().zip(FIRST_FUNCTION..) {
         let number = launch.serve(function);

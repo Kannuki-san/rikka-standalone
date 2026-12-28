@@ -6,7 +6,7 @@ use std::path::Path;
 use rikka_android_cpu::Launch;
 use rikka_android_graphics::{HARDWARE, libraries, serve};
 use rikka_android_properties::{Area, Properties};
-use rikka_android_root::{ROOT, SYSTEM};
+use rikka_android_root::{ROOT, SYSTEM, bind_file};
 use rikka_android_server::Start;
 
 use crate::Outcome;
@@ -16,8 +16,9 @@ use crate::process::{Child, become_user, forget_surroundings, fork};
 const PROPERTIES: &str = "/dev/__properties__";
 const PROPERTIES_LEN: usize = 1 << 20;
 /// What the maker of a device and the programs that start it set.
-const PROPERTY_VALUES: [(&str, &str); 15] = [
-    ("debug.stagefright.c2-poolmask", "786432"),
+const PROPERTY_VALUES: [(&str, &str); 16] = [
+    ("media.c2.hal.selection", "aidl"),
+    ("ro.vendor.api_level", "202604"),
     ("sys.use_memfd", "true"),
     ("servicemanager.ready", "true"),
     ("sys.boot_completed", "1"),
@@ -154,8 +155,24 @@ fn share_properties(custom: &Custom) -> Outcome<Area> {
 fn write_libraries() -> Outcome<()> {
     let folder = Path::new(VENDOR_LIBRARIES);
     fs::create_dir_all(folder)?;
-    for (name, bytes) in libraries()? {
-        fs::write(folder.join(name), bytes)?;
+    for library in libraries()? {
+        let file = folder.join(&library.name);
+        fs::write(&file, library.bytes)?;
+        if library.is_replacement {
+            replace(&library.name, &file)?;
+        }
+    }
+    Ok(())
+}
+
+/// Lets programs find a file wherever Android has a library of a name.
+fn replace(name: &str, file: &Path) -> Outcome<()> {
+    let packages = fs::read_dir("/apex")?.flatten().map(|package| package.path());
+    for folder in packages.chain([Path::new("/system").to_owned()]) {
+        let own = folder.join("lib64").join(name);
+        if own.exists() {
+            bind_file(file, &own)?;
+        }
     }
     Ok(())
 }

@@ -20,6 +20,7 @@ doctest = false
 [dependencies]
 
 gbm.workspace = true
+libc.workspace = true
 rikka-input.workspace = true
 rikka-seat.workspace = true
 rikka-sync.workspace = true

@@ -42,9 +42,13 @@ pub(crate) fn run(place: &Place, wish: Wish) -> Outcome<u8> {
             };
             Ok(Android::start(&custom)?.start_program(&start)?.wait()?)
         }
-        Wish::Apps { install, open } => {
+        Wish::Apps {
+            uninstall,
+            install,
+            open,
+        } => {
             let (requests, remote) = keeper::channel()?;
-            let server = fork(|| serve(place, remote, custom.clone(), &install, open.as_deref()))?;
+            let server = fork(|| serve(place, remote, custom.clone(), &uninstall, &install, open.as_deref()))?;
             separate_mounts()?;
             enter(place)?;
             keeper::keep(&Android::start(&custom)?, &requests, &server)
@@ -75,6 +79,7 @@ fn serve(
     place: &Place,
     remote: keeper::Channel,
     custom: Custom,
+    uninstall: &[String],
     install: &[PathBuf],
     open: Option<&str>,
 ) -> Outcome<u8> {
@@ -95,6 +100,10 @@ fn serve(
     let device = device(desktop.screen(), custom.languages);
     let system = System::start(&connection, &place, device, desktop, keeper)?;
     system.hear_desktop(happenings)?;
+    for package in uninstall {
+        system.uninstall(package)?;
+        println!("removed {package}");
+    }
     for file in install {
         println!("installed {}", system.install(file)?);
     }
