@@ -19,6 +19,7 @@ doctest = false
 
 
 [dependencies]
+futures-util.workspace = true
 libc.workspace = true
 rikka-android-binder.workspace = true
 rikka-android-desktop.workspace = true
@@ -26,11 +27,14 @@ rikka-android-gralloc.workspace = true
 rikka-android-interfaces.workspace = true
 rikka-android-keyboard.workspace = true
 rikka-android-package.workspace = true
+rikka-android-resolver.workspace = true
 rikka-android-root.workspace = true
 rikka-android-types.workspace = true
 rikka-clipboard.workspace = true
+rikka-notify.workspace = true
 rikka-sync.workspace = true
 rikka-types.workspace = true
+rikka-worker.workspace = true
 rustix.workspace = true
 serde.workspace = true
 serde_json.workspace = true

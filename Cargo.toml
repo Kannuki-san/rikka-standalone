@@ -246,6 +246,7 @@ rikka-android-package = { path = "crates/android/rikka-android-package" }
 rikka-android-properties = { path = "crates/android/rikka-android-properties" }
 rikka-android-root = { path = "crates/android/rikka-android-root" }
 rikka-android-server = { path = "crates/android/rikka-android-server" }
+rikka-android-resolver = { path = "crates/android/rikka-android-resolver" }
 rikka-android-types = { path = "crates/android/rikka-android-types" }
 rikka-animation = { path = "crates/ui/rikka-animation" }
 rikka-annexb = { path = "crates/media/rikka-annexb" }

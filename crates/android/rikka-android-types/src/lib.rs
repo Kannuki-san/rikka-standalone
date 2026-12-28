@@ -8,6 +8,9 @@ mod configuration;
 mod display;
 mod geometry;
 mod intent;
+mod job;
+mod network;
+mod notification;
 mod package;
 mod window;
 mod writing;
@@ -26,6 +29,16 @@ pub use display::{
 pub use geometry::{Point, Rect, Region};
 pub use intent::{
     ClipData, ClipDescription, ClipItem, ComponentName, Host, Intent, IntentFilter, PatternMatcher, Uri,
+};
+pub use job::{
+    AlarmClock, ContentTrigger, GrantedClip, JobInfo, JobParameters, JobWorkItem, WorkSource,
+};
+pub use network::{
+    LinkAddress, LinkProperties, Message, Network, NetworkCapabilities, NetworkInfo, NetworkRequest,
+};
+pub use notification::{
+    AudioAttributes, Bitmap, Icon, IntentTarget, ListOfClass, Name, Notification,
+    NotificationAction, NotificationChannel, NotificationChannelGroup, RemoteInput,
 };
 pub use package::{
     ActivityInfo, Answer, ApplicationInfo, Attribution, ComponentInfo, FeatureInfo, InstrumentationInfo,

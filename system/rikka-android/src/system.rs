@@ -10,12 +10,14 @@ use rikka_android_root::{ROOT, SYSTEM};
 use rikka_android_server::Start;
 
 use crate::Outcome;
+use crate::custom::Custom;
 use crate::process::{Child, become_user, forget_surroundings, fork};
 
 const PROPERTIES: &str = "/dev/__properties__";
 const PROPERTIES_LEN: usize = 1 << 20;
 /// What the maker of a device and the programs that start it set.
-const PROPERTY_VALUES: [(&str, &str); 13] = [
+const PROPERTY_VALUES: [(&str, &str); 14] = [
+    ("sys.use_memfd", "true"),
     ("servicemanager.ready", "true"),
     ("sys.boot_completed", "1"),
     ("ro.hardware.egl", "angle"),
@@ -38,9 +40,15 @@ const PARTITION_PROPERTIES: [&str; 3] = [
 ];
 const LINKER_CONFIG: &str = "/apex/com.android.runtime/bin/linkerconfig";
 const CLASSPATH_TOOL: &str = "/apex/com.android.sdkext/bin/derive_classpath";
+/// What a program does when its main function returns, which for an app means
+/// that it crashed and still has to tell so.
+const BINDER_LIBRARY: &str = "libbinder.so";
+const STOP_CALLS: &str = "_ZN7android14IPCThreadState11stopProcessEb";
 const CLASSPATHS: &str = "/data/system/environ/classpath";
 const FLAGS: &str = "/metadata/aconfig";
-const SYSTEM_FOLDERS: [&str; 5] = [
+const SYSTEM_FOLDERS: [&str; 7] = [
+    "/data/dalvik-cache",
+    "/data/dalvik-cache/x86_64",
     "/data/system",
     "/data/system/environ",
     "/data/misc",
@@ -55,8 +63,8 @@ pub(crate) struct Android {
 }
 
 impl Android {
-    pub(crate) fn start() -> Outcome<Self> {
-        let properties = share_properties()?;
+    pub(crate) fn start(custom: &Custom) -> Outcome<Self> {
+        let properties = share_properties(custom)?;
         for folder in SYSTEM_FOLDERS.map(Path::new) {
             fs::create_dir_all(folder)?;
             chown(folder, Some(SYSTEM), Some(SYSTEM))?;
@@ -93,6 +101,7 @@ impl Android {
             let mut launch = Launch::new(&start.program)
                 .arguments([&start.program])
                 .arguments(&start.arguments)
+                .without(BINDER_LIBRARY, STOP_CALLS)
                 .variable("PATH", "/system/bin")
                 .variable("ANDROID_ROOT", "/system")
                 .variable("ANDROID_DATA", "/data")
@@ -111,7 +120,7 @@ impl Android {
     }
 }
 
-fn share_properties() -> Outcome<Area> {
+fn share_properties(custom: &Custom) -> Outcome<Area> {
     let mut properties = Properties::default();
     for file in PARTITION_PROPERTIES {
         properties.read(&fs::read_to_string(file)?);
@@ -119,6 +128,12 @@ fn share_properties() -> Outcome<Area> {
     properties.derive();
     for (name, value) in PROPERTY_VALUES {
         properties.set(name, value);
+    }
+    if let Some(zone) = &custom.time_zone {
+        properties.set("persist.sys.timezone", zone);
+    }
+    if let Some(language) = custom.languages.first() {
+        properties.set("persist.sys.locale", language);
     }
     for name in ["ro.hardware.vulkan", "ro.hardware.gralloc"] {
         properties.set(name, HARDWARE);

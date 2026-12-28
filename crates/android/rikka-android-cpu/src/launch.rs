@@ -2,14 +2,16 @@ use std::arch::{asm, naked_asm};
 use std::convert::Infallible;
 use std::ffi::{CString, OsStr, OsString};
 use std::io;
+use std::ops::Range;
 use std::os::unix::ffi::OsStrExt as _;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use crate::command::show_command;
 use crate::gate::{GATE, HostFunction, enter_host, serve};
 use crate::mapping::{Mapped, map_at};
 use crate::patches::{name_program, redirect_set_action};
-use crate::prepare::{SET_ACTION_DOOR, prepare};
+use crate::prepare::{LEFT_OUT, SET_ACTION_DOOR, prepare};
 use crate::signals::{reset, set_action_entry};
 use crate::thread::{Thread, start_usher};
 
@@ -47,6 +49,7 @@ pub struct Launch {
     arguments: Vec<OsString>,
     environment: Vec<OsString>,
     functions: Vec<HostFunction>,
+    left_out: Vec<(&'static str, &'static str)>,
 }
 
 impl Launch {
@@ -58,6 +61,7 @@ impl Launch {
             arguments: Vec::new(),
             environment: Vec::new(),
             functions: vec![HostFunction::new(prepare as *const (), 0)],
+            left_out: Vec::new(),
         }
     }
 
@@ -65,6 +69,14 @@ impl Launch {
     #[must_use]
     pub fn arguments(mut self, arguments: impl IntoIterator<Item: Into<OsString>>) -> Self {
         self.arguments.extend(arguments.into_iter().map(Into::into));
+        self
+    }
+
+    /// Makes a function of a library do nothing. The program has to be linked
+    /// with the library.
+    #[must_use]
+    pub fn without(mut self, library: &'static str, function: &'static str) -> Self {
+        self.left_out.push((library, function));
         self
     }
 
@@ -103,6 +115,9 @@ impl Launch {
         .map_err(Error::Memory)?;
         let block = Block::new(&self.program, &self.arguments, &self.environment)?;
         let auxiliary = auxiliary(&program, &linker, &block);
+        show_command(block.argument_text.clone(), block.environment_text.clone())
+            .map_err(Error::Memory)?;
+        LEFT_OUT.set(self.left_out).ok();
         PROGRAM_ENTRY.store(program.entry(), Ordering::Relaxed);
         begin_quietly().map_err(Error::Thread)?;
         reset();
@@ -177,6 +192,9 @@ struct Block {
     environment: Vec<u64>,
     program: u64,
     platform: u64,
+    /// Where the texts of the arguments and of the environment lie.
+    argument_text: Range<u64>,
+    environment_text: Range<u64>,
 }
 
 impl Block {
@@ -200,6 +218,7 @@ impl Block {
             .iter()
             .map(|variable| add(variable))
             .collect::<Result<_, Error>>()?;
+        let environment_start = environment.first().copied();
         let program = add(program.as_os_str())?;
         let platform = add(PLATFORM.as_ref())?;
         let start = text.leak().as_ptr() as u64;
@@ -211,6 +230,8 @@ impl Block {
             environment,
             program: start + program,
             platform: start + platform,
+            argument_text: start..start + environment_start.unwrap_or(program),
+            environment_text: start + environment_start.unwrap_or(program)..start + program,
         })
     }
 

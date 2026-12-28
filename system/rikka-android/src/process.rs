@@ -104,10 +104,12 @@ impl ChildSignals {
 }
 
 /// Undoes what was set for this process alone, before it becomes another
-/// program: blocked signals and open files.
+/// program: its environment, blocked signals and open files.
 pub(crate) fn forget_surroundings() {
     const FIRST_OWN_FILE: libc::c_uint = 3;
+    let variables: Vec<_> = std::env::vars_os().map(|(name, _)| name).collect();
     unsafe {
+        variables.into_iter().for_each(|name| std::env::remove_var(name));
         let mut signals = std::mem::zeroed();
         libc::sigemptyset(&mut signals);
         libc::pthread_sigmask(libc::SIG_SETMASK, &signals, std::ptr::null_mut());

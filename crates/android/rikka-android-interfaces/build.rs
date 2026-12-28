@@ -6,7 +6,13 @@ use rikka_android_aidl::Definitions;
 const DEFINITIONS: &str = "aidl";
 
 /// Parcelables that Java writes by itself, and their counterparts here.
-const KNOWN: [(&str, &str); 36] = [
+const KNOWN: [(&str, &str); 47] = [
+    ("android.app.AlarmManager.AlarmClockInfo", "::rikka_android_types::AlarmClock"),
+    ("android.app.PendingIntent", "::rikka_android_types::IntentTarget"),
+    ("android.app.job.JobInfo", "::rikka_android_types::JobInfo"),
+    ("android.app.job.JobParameters", "::rikka_android_types::JobParameters"),
+    ("android.app.job.JobWorkItem", "::rikka_android_types::JobWorkItem"),
+    ("android.os.WorkSource", "::rikka_android_types::WorkSource"),
     ("android.app.ContentProviderHolder", "::rikka_android_types::ContentProviderHolder"),
     ("android.app.ProfilerInfo", "::rikka_android_types::ProfilerInfo"),
     ("android.app.servertransaction.ClientTransaction", "::rikka_android_types::ClientTransaction"),
@@ -40,6 +46,11 @@ const KNOWN: [(&str, &str); 36] = [
     ("android.view.WindowRelayoutResult", "::rikka_android_types::WindowLayoutResult"),
     ("android.view.DisplayInfo", "::rikka_android_types::DisplayInfo"),
     ("android.net.Uri", "::rikka_android_types::Uri"),
+    ("android.net.LinkProperties", "::rikka_android_types::LinkProperties"),
+    ("android.net.Network", "::rikka_android_types::Network"),
+    ("android.net.NetworkCapabilities", "::rikka_android_types::NetworkCapabilities"),
+    ("android.net.NetworkInfo", "::rikka_android_types::NetworkInfo"),
+    ("android.net.NetworkRequest", "::rikka_android_types::NetworkRequest"),
     ("android.os.Bundle", "::rikka_android_types::Bundle"),
     ("android.os.LocaleList", "::rikka_android_types::LocaleList"),
     ("android.os.PersistableBundle", "::rikka_android_types::Bundle"),

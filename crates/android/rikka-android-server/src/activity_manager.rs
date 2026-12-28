@@ -40,7 +40,7 @@ const ANY_USER_GRANT: u32 = 1000;
 const PROVIDER_WAIT: Duration = Duration::from_secs(20);
 const SECONDS_24: &str = "24";
 
-const CREATES: i64 = 1;
+pub(crate) const CREATES: i64 = 1;
 const EXPORTED_RECEIVER: i32 = 2;
 const PENDING_BROADCAST: i32 = 1;
 const PENDING_ACTIVITY: i32 = 2;
@@ -260,6 +260,8 @@ impl System {
     pub(crate) fn forget_process(self: &Arc<Self>, number: i32) {
         self.forget_writing(number);
         self.copied.lock().forget_process(number);
+        self.alarms.forget_process(number);
+        self.connectivity.lock().forget_process(number);
         let mut state = self.state.lock();
         let Some(process) = state.processes.remove(number) else {
             return;
@@ -850,6 +852,99 @@ impl PendingIntents {
     }
 }
 
+impl System {
+    /// Lets somebody hear of a service, which is started for that if `flags` say
+    /// so. Tells whether there is one.
+    pub(crate) fn bind_to_service(
+        self: &Arc<Self>,
+        caller: Caller,
+        intent: Intent,
+        mime_type: Option<String>,
+        connection: Binder,
+        flags: i64,
+    ) -> Result<bool> {
+        let mut state = self
+            .state.lock();
+        let is_running = self
+            .resolve_service(&intent, mime_type.as_deref())
+            .is_some_and(|info| {
+                let name = full_name(&info.component);
+                state.running.iter().any(|running| running.name == name)
+            });
+        if !is_running && flags & CREATES == 0 {
+            return Ok(false);
+        }
+        let found = self
+            .run_service(&mut state, caller, &intent, mime_type.as_deref())
+            .map_err(into_exception)?;
+        let Some(service) = found else {
+            return Ok(false);
+        };
+        let running = state.running.iter_mut().find(|running| running.token == service);
+        let Some(running) = running else {
+            return Ok(false);
+        };
+        let process = running.process;
+        let known = running.binds.iter().find(|bind| same_intent(&bind.intent, &intent)).cloned();
+        let is_new = known.is_none();
+        let bind = known.unwrap_or_else(|| Bind {
+            token: Binder::new(Token("android.app.IBindToken")),
+            intent,
+            answer: None,
+        });
+        let name = running.name.clone();
+        let is_made = running.is_made;
+        if is_new {
+            running.binds.push(bind.clone());
+        }
+        state.bindings.push(Binding {
+            service: service.clone(),
+            bind: bind.token.clone(),
+            connection: connection.clone(),
+            process: caller.process,
+        });
+        if let Some(answer) = bind.answer {
+            IServiceConnectionProxy(connection).connected(&Some(name), &answer, &None, &false)?;
+        } else if is_new && is_made {
+            let thread = state.processes.get(process).and_then(|process| process.thread.as_ref());
+            if let Some(thread) = thread {
+                ask_for_binding(thread, &service, &bind);
+            }
+        }
+        Ok(true)
+    }
+
+    /// Forgets who heard of services over a connection.
+    pub(crate) fn unbind_from_service(self: &Arc<Self>, connection: &Binder) -> bool {
+        let mut state = self.state.lock();
+        let of_connection = |binding: &Binding| binding.connection == *connection;
+        let services: Vec<_> = state
+            .bindings
+            .iter()
+            .filter(|binding| of_connection(binding))
+            .map(|binding| binding.service.clone())
+            .collect();
+        state.bindings.retain(|binding| !of_connection(binding));
+        for service in &services {
+            self.stop_if_unused(&mut state, service);
+        }
+        !services.is_empty()
+    }
+
+    /// The package of an app by its user.
+    pub(crate) fn package_of(&self, user: u32) -> Option<String> {
+        let packages = self.packages.lock();
+        packages.all().find(|app| app.user() == user).map(|app| app.name().to_owned())
+    }
+
+    /// Sends what an app has prepared, on behalf of the person.
+    pub(crate) fn send_pending(&self, sender: &Binder, filling: Option<Intent>) {
+        if let Some(pending) = self.pending_intents.find(sender) {
+            pending.fire(0, filling, None);
+        }
+    }
+}
+
 pub(crate) struct ActivityManager(pub(crate) Arc<System>);
 
 impl IActivityManager for ActivityManager {
@@ -1205,56 +1300,8 @@ impl IActivityManager for ActivityManager {
         let (Some(intent), Some(connection)) = (intent, connection) else {
             return Ok(0);
         };
-        let mut state = self.0.state.lock();
-        let is_running = self
-            .0
-            .resolve_service(&intent, mime_type.as_deref())
-            .is_some_and(|info| {
-                let name = full_name(&info.component);
-                state.running.iter().any(|running| running.name == name)
-            });
-        if !is_running && flags & CREATES == 0 {
-            return Ok(0);
-        }
-        let found = self
-            .0
-            .run_service(&mut state, caller, &intent, mime_type.as_deref())
-            .map_err(into_exception)?;
-        let Some(service) = found else {
-            return Ok(0);
-        };
-        let running = state.running.iter_mut().find(|running| running.token == service);
-        let Some(running) = running else {
-            return Ok(0);
-        };
-        let process = running.process;
-        let known = running.binds.iter().find(|bind| same_intent(&bind.intent, &intent)).cloned();
-        let is_new = known.is_none();
-        let bind = known.unwrap_or_else(|| Bind {
-            token: Binder::new(Token("android.app.IBindToken")),
-            intent,
-            answer: None,
-        });
-        let name = running.name.clone();
-        let is_made = running.is_made;
-        if is_new {
-            running.binds.push(bind.clone());
-        }
-        state.bindings.push(Binding {
-            service: service.clone(),
-            bind: bind.token.clone(),
-            connection: connection.clone(),
-            process: caller.process,
-        });
-        if let Some(answer) = bind.answer {
-            IServiceConnectionProxy(connection).connected(&Some(name), &answer, &None, &false)?;
-        } else if is_new && is_made {
-            let thread = state.processes.get(process).and_then(|process| process.thread.as_ref());
-            if let Some(thread) = thread {
-                ask_for_binding(thread, &service, &bind);
-            }
-        }
-        Ok(1)
+        let is_bound = self.0.bind_to_service(caller, intent, mime_type, connection, flags)?;
+        Ok(is_bound.into())
     }
 
     fn update_service_group(&self, _: Caller, _: Option<Binder>, _: i32, _: i32) -> Result<()> {
@@ -1262,19 +1309,7 @@ impl IActivityManager for ActivityManager {
     }
 
     fn unbind_service(&self, _: Caller, connection: Option<Binder>) -> Result<bool> {
-        let mut state = self.0.state.lock();
-        let of_connection = |binding: &Binding| Some(&binding.connection) == connection.as_ref();
-        let services: Vec<_> = state
-            .bindings
-            .iter()
-            .filter(|binding| of_connection(binding))
-            .map(|binding| binding.service.clone())
-            .collect();
-        state.bindings.retain(|binding| !of_connection(binding));
-        for service in &services {
-            self.0.stop_if_unused(&mut state, service);
-        }
-        Ok(!services.is_empty())
+        Ok(connection.is_some_and(|connection| self.0.unbind_from_service(&connection)))
     }
 
     fn publish_service(

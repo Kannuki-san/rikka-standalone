@@ -8660,10 +8660,12 @@ dependencies = [
  "rikka-android-desktop",
  "rikka-android-graphics",
  "rikka-android-properties",
+ "rikka-android-resolver",
  "rikka-android-root",
  "rikka-android-server",
  "rikka-dirs",
  "rikka-log",
+ "rikka-types",
  "serde",
  "serde_json",
  "tracing",
@@ -8782,6 +8784,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "rikka-android-resolver"
+version = "0.1.0"
+dependencies = [
+ "base64 0.23.1",
+ "libc",
+ "tempfile",
+ "tracing",
+]
+
+[[package]]
 name = "rikka-android-root"
 version = "0.1.0"
 dependencies = [
@@ -8793,6 +8805,7 @@ dependencies = [
 name = "rikka-android-server"
 version = "0.1.0"
 dependencies = [
+ "futures-util",
  "libc",
  "rikka-android-binder",
  "rikka-android-desktop",
@@ -8800,11 +8813,14 @@ dependencies = [
  "rikka-android-interfaces",
  "rikka-android-keyboard",
  "rikka-android-package",
+ "rikka-android-resolver",
  "rikka-android-root",
  "rikka-android-types",
  "rikka-clipboard",
+ "rikka-notify",
  "rikka-sync",
  "rikka-types",
+ "rikka-worker",
  "rustix 1.1.6",
  "serde",
  "serde_json",

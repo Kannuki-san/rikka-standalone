@@ -4,8 +4,8 @@
 use std::sync::Arc;
 
 use rikka_android_binder::{Binder, Caller, Reader, Result, Writer};
-use rikka_android_interfaces::android::app::{
-    IAlarmManager, IAlarmManagerServer, INotificationManager, INotificationManagerServer,
+use rikka_android_interfaces::android::app::{ILocaleManager, ILocaleManagerServer, 
+    IAlarmManager, IAlarmManagerServer,
     IUiModeManager, IUiModeManagerServer, IUriGrantsManager, IUriGrantsManagerServer,
 };
 use rikka_android_interfaces::android::content::{IContentService, IContentServiceServer};
@@ -31,7 +31,7 @@ use rikka_android_interfaces::com::android::internal::app::{
 use rikka_android_interfaces::com::android::internal::compat::{
     IPlatformCompat, IPlatformCompatServer,
 };
-use rikka_android_types::PermissionInfo;
+use rikka_android_types::{LocaleList, PermissionInfo};
 
 use crate::System;
 use crate::packages::is_asked_for;
@@ -41,16 +41,15 @@ const GRANTED: i32 = 0;
 const DENIED: i32 = -1;
 
 /// All of them by the names they are found by.
-pub(crate) fn small_services(system: &Arc<System>) -> [(&'static str, Binder); 15] {
+pub(crate) fn small_services(system: &Arc<System>) -> [(&'static str, Binder); 14] {
     let shared = || Shared(Arc::clone(system));
     [
         ("accessibility", Binder::new(IAccessibilityManagerServer(shared()))),
-        ("alarm", Binder::new(IAlarmManagerServer(shared()))),
         ("appops", Binder::new(IAppOpsServiceServer(shared()))),
         ("autofill", Binder::new(IAutoFillManagerServer(shared()))),
         ("content", Binder::new(IContentServiceServer(shared()))),
         ("content_capture", Binder::new(IContentCaptureManagerServer(shared()))),
-        ("notification", Binder::new(INotificationManagerServer(shared()))),
+        ("locale", Binder::new(ILocaleManagerServer(shared()))),
         ("permissionmgr", Binder::new(IPermissionManagerServer(shared()))),
         ("platform_compat", Binder::new(IPlatformCompatServer(shared()))),
         ("power", Binder::new(IPowerManagerServer(shared()))),
@@ -66,8 +65,6 @@ struct Shared(Arc<System>);
 
 impl IAccessibilityManager for Shared {}
 
-impl IAlarmManager for Shared {}
-
 impl IAutoFillManager for Shared {}
 
 impl IContentCaptureManager for Shared {}
@@ -77,17 +74,6 @@ impl IContentService for Shared {}
 impl IUriGrantsManager for Shared {}
 
 impl IVibratorManagerService for Shared {}
-
-impl INotificationManager for Shared {
-    fn are_notifications_enabled_for_package(
-        &self,
-        _: Caller,
-        _: Option<String>,
-        _: i32,
-    ) -> Result<bool> {
-        Ok(true)
-    }
-}
 
 impl IAppOpsService for Shared {
     fn check_operation(&self, _: Caller, _: i32, _: i32, _: Option<String>) -> Result<i32> {
@@ -112,6 +98,22 @@ impl IPlatformCompat for Shared {
 
     fn is_change_enabled_by_uid(&self, _: Caller, _: i64, _: i32) -> Result<bool> {
         Ok(true)
+    }
+}
+
+impl ILocaleManager for Shared {
+    fn get_application_locales(
+        &self,
+        _: Caller,
+        _: Option<String>,
+        _: i32,
+    ) -> Result<Option<LocaleList>> {
+        Ok(Some(LocaleList::default()))
+    }
+
+    fn get_system_locales(&self, _: Caller) -> Result<Option<LocaleList>> {
+        let device = self.0.device.lock();
+        Ok(device.configuration(device.width, device.height).locales)
     }
 }
 

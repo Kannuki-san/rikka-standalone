@@ -60,6 +60,7 @@ impl Layout {
             bind(&self.android.join(name), &place.join(name), READ_ONLY)?;
         }
         bind(&self.data, &place.join("data"), libc::MS_NOSUID | libc::MS_NODEV)?;
+        shared_folder(place)?;
         for path in HOST_FOLDERS.map(Path::new) {
             if path.exists() {
                 bind(path, &inside(place, path), READ_ONLY)?;
@@ -76,6 +77,17 @@ impl Layout {
         }
         change_root(place)
     }
+}
+
+/// Makes the folder all apps share, which lies with their data.
+fn shared_folder(place: &Path) -> Result<()> {
+    let media = place.join("data/media");
+    folder(&media.join("0"), 0o2777)?;
+    let storage = place.join("storage");
+    bind(&media, &storage.join("emulated"), libc::MS_NOSUID | libc::MS_NODEV)?;
+    let link = storage.join("self/primary");
+    folder(&storage.join("self"), 0o755)?;
+    symlink("/storage/emulated/0", &link).map_err(|error| Error::Create(link, error))
 }
 
 fn devices(place: &Path) -> Result<()> {

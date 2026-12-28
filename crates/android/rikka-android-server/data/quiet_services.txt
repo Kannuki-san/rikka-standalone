@@ -15,15 +15,13 @@ game android.app.IGameManagerService
 gpu android.graphicsenv.IGpuService
 grammatical_inflection android.app.IGrammaticalInflectionManager
 graphicsstats android.view.IGraphicsStats
-jobscheduler android.app.job.IJobScheduler
 launcherapps android.content.pm.ILauncherApps
-locale android.app.ILocaleManager
+legacy_permission android.permission.ILegacyPermissionManager
 location android.location.ILocationManager
 media_metrics android.media.metrics.IMediaMetricsManager
 media_projection android.media.projection.IMediaProjectionManager
 media_router android.media.IMediaRouterService
 media_session android.media.session.ISessionManager
-mount android.os.storage.IStorageManager
 netpolicy android.net.INetworkPolicyManager
 netstats android.net.INetworkStatsService
 network_management android.os.INetworkManagementService

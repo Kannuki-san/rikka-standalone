@@ -6,7 +6,8 @@ use std::sync::atomic::{AtomicI32, Ordering};
 
 use rikka_android_binder::{Binder, Connection};
 use rikka_android_desktop::Desktop;
-use rikka_android_interfaces::android::app::{IActivityManagerServer, IActivityTaskManagerServer};
+use rikka_android_interfaces::android::app::job::IJobSchedulerServer;
+use rikka_android_interfaces::android::app::{IAlarmManagerServer, IActivityManagerServer, IActivityTaskManagerServer, INotificationManagerServer};
 use rikka_android_interfaces::android::content::IClipboardServer;
 use rikka_android_interfaces::android::content::pm::IPackageManagerServer;
 use rikka_android_interfaces::android::hardware::display::IDisplayManagerServer;
@@ -14,7 +15,9 @@ use rikka_android_interfaces::android::gui::ISurfaceComposerServer;
 use rikka_android_interfaces::android::hardware::graphics::allocator::IAllocatorServer;
 use rikka_android_interfaces::android::hardware::input::IInputManagerServer;
 use rikka_android_interfaces::com::android::internal::view::IInputMethodManagerServer;
+use rikka_android_interfaces::android::net::IConnectivityManagerServer;
 use rikka_android_interfaces::android::os::IServiceManagerServer;
+use rikka_android_interfaces::android::os::storage::IStorageManagerServer;
 use rikka_android_interfaces::android::view::IWindowManagerServer;
 use rikka_android_types::{ComponentName, Intent};
 use rikka_clipboard::Clipboard;
@@ -23,12 +26,16 @@ use rikka_sync::Mutex;
 use crate::activities::Tasks;
 use crate::activity_manager::ActivityManager;
 use crate::activity_task_manager::ActivityTaskManager;
+use crate::alarms::{AlarmManager, Alarms};
 use crate::allocator::BufferAllocator;
 use crate::clipboard::{ClipboardService, Copied};
+use crate::connectivity::{Connectivity, ConnectivityService};
 use crate::displays::DisplayManager;
 use crate::input_manager::InputManager;
 use crate::input_method::{InputMethodManager, Writing};
+use crate::jobs::{JobScheduler, Jobs};
 use crate::keyboard::Keyboard;
+use crate::notifications::{NotificationManager, Notifications};
 use crate::package_manager::PackageManager;
 use crate::packages::{Installed, Packages};
 use crate::processes::Processes;
@@ -36,6 +43,7 @@ use crate::quiet_services::quiet_services;
 use crate::service_manager::{ServiceManager, Services};
 use crate::settings::Settings;
 use crate::shared_memory::application_shared_memory;
+use crate::storage::StorageManager;
 use crate::small_services::small_services;
 use crate::surfaces::{Composer, LegacyComposer};
 use crate::vsync::Vsync;
@@ -90,6 +98,7 @@ pub struct Place {
 /// All services, and what they know about the apps.
 #[derive(Debug)]
 pub struct System {
+    pub(crate) place: Place,
     pub(crate) device: Mutex<Device>,
     pub(crate) keeper: Arc<dyn Keeper>,
     pub(crate) services: Services,
@@ -100,6 +109,10 @@ pub struct System {
     pub(crate) shared_memory: OwnedFd,
     pub(crate) desktop: Desktop,
     pub(crate) clipboard: Clipboard,
+    pub(crate) connectivity: Mutex<Connectivity>,
+    pub(crate) notifications: Mutex<Notifications>,
+    pub(crate) alarms: Arc<Alarms>,
+    pub(crate) jobs: Arc<Jobs>,
     pub(crate) copied: Mutex<Copied>,
     pub(crate) keyboard: Mutex<Keyboard>,
     pub(crate) writing: Mutex<Writing>,
@@ -143,6 +156,7 @@ impl System {
         let packages = Packages::load(&place.android, &place.data, &device)?;
         let services = Services::default();
         let system = Arc::new(Self {
+            place: place.clone(),
             shared_memory: application_shared_memory(&FEATURES, 1.0)?,
             keeper: Arc::new(keeper),
             services: services.clone(),
@@ -154,6 +168,10 @@ impl System {
             desktop,
             clipboard: Clipboard::connect()?,
             copied: Mutex::default(),
+            alarms: Arc::default(),
+            jobs: Arc::default(),
+            notifications: Mutex::default(),
+            connectivity: Mutex::default(),
             keyboard: Mutex::new(Keyboard::load(&place.android)?),
             writing: Mutex::default(),
             device: Mutex::new(device),
@@ -175,11 +193,19 @@ impl System {
                     system.desktop.allocator(),
                 )))),
             ),
+            ("connectivity", Binder::new(IConnectivityManagerServer(ConnectivityService(Arc::clone(&system))))),
+            ("alarm", Binder::new(IAlarmManagerServer(AlarmManager(Arc::clone(&system))))),
+            ("jobscheduler", Binder::new(IJobSchedulerServer(JobScheduler(Arc::clone(&system))))),
             ("clipboard", Binder::new(IClipboardServer(ClipboardService(Arc::clone(&system))))),
             ("input", Binder::new(IInputManagerServer(InputManager(Arc::clone(&system))))),
             (
                 "input_method",
                 Binder::new(IInputMethodManagerServer(InputMethodManager(Arc::clone(&system)))),
+            ),
+            ("mount", Binder::new(IStorageManagerServer(StorageManager(Arc::clone(&system))))),
+            (
+                "notification",
+                Binder::new(INotificationManagerServer(NotificationManager(Arc::clone(&system)))),
             ),
             ("package", Binder::new(IPackageManagerServer(PackageManager(Arc::clone(&system))))),
         ];
@@ -191,6 +217,10 @@ impl System {
         connection.manage(IServiceManagerServer(ServiceManager(services)))?;
         connection.serve()?;
         system.watch_clipboard()?;
+        system.serve_alarms()?;
+        system.serve_jobs()?;
+        system.serve_notifications()?;
+        system.watch_network()?;
         Ok(system)
     }
 

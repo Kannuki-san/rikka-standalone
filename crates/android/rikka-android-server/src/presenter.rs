@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, HashMap};
 use std::io::IoSlice;
-use std::os::fd::{AsFd as _, OwnedFd};
+use std::os::fd::OwnedFd;
 use std::sync::Arc;
 
 use rikka_android_binder::{Binder, Writer};

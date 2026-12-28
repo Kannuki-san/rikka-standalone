@@ -675,10 +675,12 @@ impl Parcelable for SigningInfo {
 }
 
 /// A list too long for one parcel, a `ParceledListSlice` of Java.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct ParceledList {
     class: &'static str,
     items: Vec<Writer>,
+    /// What another program sent, whose items nobody has looked at yet.
+    received: Option<Writer>,
 }
 
 impl ParceledList {
@@ -696,16 +698,49 @@ impl ParceledList {
         Self {
             class,
             items: items.collect(),
+            received: None,
         }
     }
 
     /// A list without anything in it.
     #[must_use]
     pub fn empty() -> Self {
-        Self {
-            class: "",
-            items: Vec::new(),
+        Self::default()
+    }
+
+    /// The items another program sent.
+    pub fn read_items<T: Parcelable>(&self) -> Result<Vec<T>> {
+        const MORE: u32 = 1;
+        let Some(received) = &self.received else {
+            return Ok(Vec::new());
+        };
+        let mut parcel = Reader::from(received.clone());
+        let count = parcel.len()?.unwrap_or(0);
+        if count == 0 {
+            return Ok(Vec::new());
         }
+        let _class = parcel.optional_string()?;
+        let mut items = Vec::new();
+        while items.len() < count && parcel.bool()? {
+            items.push(T::read(&mut parcel)?);
+        }
+        if items.len() < count {
+            let rest = parcel.binder()?.ok_or(Error::Parcel)?;
+            while items.len() < count {
+                let mut question = Writer::new();
+                question.i32(items.len() as i32);
+                let mut answer = rest.call(MORE, question)?;
+                answer.status()?;
+                let before = items.len();
+                while items.len() < count && answer.bool()? {
+                    items.push(T::read(&mut answer)?);
+                }
+                if items.len() == before {
+                    return Err(Error::Parcel);
+                }
+            }
+        }
+        Ok(items)
     }
 
     fn write_from(&self, start: usize, parcel: &mut Writer) -> usize {
@@ -755,7 +790,12 @@ impl Parcelable for ParceledList {
         }
     }
 
-    fn read(_: &mut Reader) -> Result<Self> {
-        Err(Error::Parcel)
+    /// Takes all that is left, for a list is the last thing in any call.
+    fn read(parcel: &mut Reader) -> Result<Self> {
+        let received = parcel.section(parcel.remaining())?;
+        Ok(Self {
+            received: Some(received),
+            ..Self::empty()
+        })
     }
 }

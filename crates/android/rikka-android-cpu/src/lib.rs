@@ -5,6 +5,7 @@
 //! therefore has a twin, a sleeping thread of the host, whose state and stack
 //! it borrows for as long as the call takes.
 
+mod command;
 mod gate;
 mod launch;
 mod mapping;

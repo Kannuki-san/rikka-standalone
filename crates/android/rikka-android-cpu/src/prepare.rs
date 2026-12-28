@@ -1,16 +1,20 @@
 use std::fs;
 use std::io;
+use std::sync::OnceLock;
 use std::sync::atomic::AtomicU64;
 
 use rikka_android_elf::{Image, Symbols};
 
 use crate::gate::call_guest;
 use crate::mapping::Mapped;
-use crate::patches::redirect_set_action;
+use crate::patches::{overwrite, redirect_set_action};
 use crate::thread::{release, release_with};
 
 const C_LIBRARY: &str = "/bionic/libc.so";
+const RETURN: u8 = 0xc3;
 
+/// Functions that do nothing, by their libraries.
+pub(crate) static LEFT_OUT: OnceLock<Vec<(&str, &str)>> = OnceLock::new();
 
 /// Where the program finds the address of our own way to set one.
 pub(crate) static SET_ACTION_DOOR: AtomicU64 = AtomicU64::new(0);
@@ -21,6 +25,12 @@ pub(crate) extern "C" fn prepare() {
     if let Err(error) = share_c_library() {
         eprintln!("failed to prepare the c library of android: {error}");
         std::process::abort();
+    }
+    for (library, function) in LEFT_OUT.get().into_iter().flatten() {
+        let place = guest_symbol(library, function);
+        if let Some(Err(error)) = place.map(|place| overwrite(place, &[RETURN])) {
+            eprintln!("failed to leave {function} out: {error}");
+        }
     }
 }
 

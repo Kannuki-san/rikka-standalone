@@ -1,5 +1,5 @@
 use std::os::unix::fs::PermissionsExt as _;
-use std::os::unix::net::UnixDatagram;
+use std::os::unix::net::{UnixDatagram, UnixListener};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver};
@@ -10,6 +10,7 @@ use rikka_android_desktop::{Desktop, Screen};
 use rikka_android_root::{Identities, Layout, SYSTEM, separate, separate_mounts};
 use rikka_android_server::{Device, Start, System, receive_logs};
 
+use crate::custom::Custom;
 use crate::keeper::{self, RemoteKeeper};
 use crate::place::Place;
 use crate::process::{become_user, fork};
@@ -17,12 +18,14 @@ use crate::system::Android;
 use crate::{Outcome, Wish};
 
 const LOG_SOCKET: &str = "dev/socket/logdw";
+const NAMES_SOCKET: &str = "dev/socket/dnsproxyd";
 const BINDER: &str = "dev/binderfs/binder";
 const ENDS_THREAD: &str = "rikka-android-ends";
 
 /// Puts Android's surroundings up, and does what is wished in them. All its
 /// processes end with this call.
 pub(crate) fn run(place: &Place, wish: Wish) -> Outcome<u8> {
+    let custom = Custom::of_person();
     separate(&Identities::of_person()?)?;
     let first = fork(|| match wish {
         Wish::Program {
@@ -37,14 +40,14 @@ pub(crate) fn run(place: &Place, wish: Wish) -> Outcome<u8> {
                 program,
                 arguments,
             };
-            Ok(Android::start()?.start_program(&start)?.wait()?)
+            Ok(Android::start(&custom)?.start_program(&start)?.wait()?)
         }
         Wish::Apps { install, open } => {
             let (requests, remote) = keeper::channel()?;
-            let server = fork(|| serve(place, remote, &install, open.as_deref()))?;
+            let server = fork(|| serve(place, remote, custom.clone(), &install, open.as_deref()))?;
             separate_mounts()?;
             enter(place)?;
-            keeper::keep(&Android::start()?, &requests, &server)
+            keeper::keep(&Android::start(&custom)?, &requests, &server)
         }
     })?;
     Ok(first.wait()?)
@@ -71,12 +74,14 @@ fn enter(place: &Place) -> Outcome<()> {
 fn serve(
     place: &Place,
     remote: keeper::Channel,
+    custom: Custom,
     install: &[PathBuf],
     open: Option<&str>,
 ) -> Outcome<u8> {
     let (keeper, ends) = RemoteKeeper::connect(remote)?;
     let android = root_of_parent()?;
     let connection = Connection::open(&android.join(BINDER))?;
+    rikka_android_resolver::serve(open_socket(&android.join(NAMES_SOCKET))?)?;
     let log = android.join(LOG_SOCKET);
     receive_logs(UnixDatagram::bind(&log)?)?;
     fs::set_permissions(&log, fs::Permissions::from_mode(0o666))?;
@@ -87,7 +92,7 @@ fn serve(
     };
     let (happening, happenings) = mpsc::channel();
     let desktop = Desktop::connect(happening)?;
-    let device = device(desktop.screen());
+    let device = device(desktop.screen(), custom.languages);
     let system = System::start(&connection, &place, device, desktop, keeper)?;
     system.hear_desktop(happenings)?;
     for file in install {
@@ -98,6 +103,13 @@ fn serve(
     };
     system.open(package)?;
     hear_ends(&system, ends)
+}
+
+/// Makes a socket that all programs may connect to.
+fn open_socket(path: &Path) -> Outcome<UnixListener> {
+    let socket = UnixListener::bind(path)?;
+    fs::set_permissions(path, fs::Permissions::from_mode(0o666))?;
+    Ok(socket)
 }
 
 /// Tells the services which processes end, until there are none left.
@@ -117,13 +129,13 @@ fn hear_ends(system: &Arc<System>, ends: Receiver<i32>) -> Outcome<u8> {
 }
 
 /// What the person's screen is as a device.
-fn device(screen: Screen) -> Device {
+fn device(screen: Screen, languages: Vec<String>) -> Device {
     Device {
         width: screen.width,
         height: screen.height,
         density: 160,
         refresh_rate: screen.refresh as f32 / 1000.0,
-        languages: vec!["en-US".to_owned()],
+        languages,
         is_night: false,
         font_scale: 1.0,
     }
