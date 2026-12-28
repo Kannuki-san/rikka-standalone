@@ -67,7 +67,6 @@ fn view(social: &Social, pane: PaneId) -> Element {
         desk::pane_content(social, pane).grow(1.0).fill_width();
     }
     .fill()
-    .background(palette().surface)
     .any()
 }
 

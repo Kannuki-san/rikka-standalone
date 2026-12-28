@@ -70,11 +70,7 @@ fn view(twitter: &Twitter) -> Element {
             component(|twitter: &Twitter| twitter, desk).any(),
         ),
     };
-    page_stack(rank, page.fill())
-        .named(name)
-        .fill()
-        .background(palette().background)
-        .any()
+    page_stack(rank, page.fill()).named(name).fill().any()
 }
 
 fn desk(twitter: &Twitter) -> Element {

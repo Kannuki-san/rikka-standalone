@@ -45,11 +45,7 @@ fn view(fanbox: &Fanbox) -> Element {
         ),
         Stage::Desk => (3, "desk", component(|fanbox: &Fanbox| fanbox, desk).any()),
     };
-    page_stack(rank, page.fill())
-        .named(name)
-        .fill()
-        .background(palette().background)
-        .any()
+    page_stack(rank, page.fill()).named(name).fill().any()
 }
 
 fn checking(fanbox: &Fanbox) -> Element {

@@ -63,5 +63,4 @@ pub fn view(chat: &Chat) -> impl View {
     }
     .width(WIDTH)
     .fill_height()
-    .background(palette().background)
 }
