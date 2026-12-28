@@ -20,6 +20,7 @@ use crate::jobs::Jobs;
 use crate::known;
 use crate::logs::{Log, Logs};
 use crate::machine::{Entry, Machine};
+use crate::sandbox::Sandbox;
 use crate::secrets::Secrets;
 use crate::shell::{CommandSpec, Ended, KillOnDrop, Launch, Limits, Running};
 
@@ -37,6 +38,7 @@ pub(crate) struct Bash {
     pub(crate) jobs: Jobs,
     pub(crate) logs: Logs,
     pub(crate) machine: Option<Arc<dyn Machine>>,
+    pub(crate) sandbox: Option<Sandbox>,
     pub(crate) secrets: Secrets,
     pub(crate) askpass: Option<Askpass>,
     pub(crate) told_failure: Mutex<Option<Arc<str>>>,
@@ -183,10 +185,10 @@ impl Bash {
 
     async fn prepare(self: Arc<Self>) -> std::result::Result<Prepared, String> {
         let developing = async {
-            match DevShell::of(self.files.root()) {
-                Some(dev_shell) => Some(dev_shell.enter().await),
-                None => None,
+            if self.sandbox.is_some() {
+                return None;
             }
+            Some(DevShell::of(self.files.root())?.enter().await)
         };
         let (entry, entered) = tokio::join!(self.enter(), developing);
         let (environment, dev_shell_failure) = match entered {
@@ -230,6 +232,7 @@ impl Bash {
         launch.start(CommandSpec {
             command,
             at: self.files.root(),
+            sandbox: self.sandbox.as_ref(),
             environment: prepared.environment.as_deref(),
             entry: prepared.entry.as_deref(),
             secrets: &self.secrets,

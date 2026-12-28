@@ -36,6 +36,7 @@ let
     icon-fonts = "${pkgs.callPackage ./icon-fonts.nix { }}/share/rikka/fonts";
     mesa = "${pkgs.mesa}";
     poppler = "${pkgs.poppler-utils}/bin";
+    sandbox = "${pkgs.callPackage ../packages/sandbox.nix { }}/bin";
   };
 
   linked = link: if link ? flake then flake.${link.flake} else "${asset link.asset}";

@@ -10,9 +10,8 @@ use crate::ask::Ask;
 use crate::attachment::Attachment;
 use crate::replaying::{self, ResidentBodies};
 use crate::round::Round;
+use crate::title::{LONGEST, TitledBy};
 use crate::turn::{Body, Speaker, Turn, TurnText, asked_amid};
-
-const TITLE: usize = 60;
 
 static MINTED: AtomicU64 = AtomicU64::new(0);
 
@@ -30,6 +29,8 @@ pub struct Summary {
     id: String,
     #[serde(default)]
     title: String,
+    #[serde(default, skip_serializing_if = "TitledBy::is_first_words")]
+    titled_by: TitledBy,
     created: u64,
     #[serde(rename = "updated")]
     sent_at: u64,
@@ -99,6 +100,7 @@ impl Summary {
     pub(crate) fn lists_like(&self, other: &Summary) -> bool {
         self.id == other.id
             && self.title == other.title
+            && self.titled_by == other.titled_by
             && self.created == other.created
             && self.sent_at == other.sent_at
             && self.worktree == other.worktree
@@ -112,6 +114,7 @@ impl Summary {
 pub struct Thread {
     id: String,
     title: String,
+    titled_by: TitledBy,
     created: u64,
     sent_at: u64,
     worktree: Option<PathBuf>,
@@ -132,6 +135,7 @@ impl Thread {
                 MINTED.fetch_add(1, Ordering::Relaxed) % 10_000
             ),
             title: String::new(),
+            titled_by: TitledBy::default(),
             created: at,
             sent_at: at,
             worktree: None,
@@ -201,6 +205,27 @@ impl Thread {
         &self.title
     }
 
+    /// Gives the thread the title the person chose; a blank one changes nothing.
+    pub fn rename(&mut self, title: &str) {
+        let title = title.trim().lines().next().unwrap_or_default().trim_end();
+        if !title.is_empty() {
+            self.title = rikka_format::truncate(title, LONGEST).into_owned();
+            self.titled_by = TitledBy::Person;
+        }
+    }
+
+    /// Takes the title a model gave, unless the thread was given one before.
+    pub fn accept_title(&mut self, title: &str) {
+        if self.titled_by == TitledBy::FirstWords {
+            title.clone_into(&mut self.title);
+            self.titled_by = TitledBy::Model;
+        }
+    }
+
+    pub(crate) fn titled_by(&self) -> TitledBy {
+        self.titled_by
+    }
+
     #[must_use]
     pub fn sent_at(&self) -> u64 {
         self.sent_at
@@ -233,6 +258,7 @@ impl Thread {
         Summary {
             id: self.id.clone(),
             title: self.title.clone(),
+            titled_by: self.titled_by,
             created: self.created,
             sent_at: self.sent_at,
             worktree: self.worktree.clone(),
@@ -248,6 +274,7 @@ impl Thread {
         Thread {
             id: summary.id,
             title: summary.title,
+            titled_by: summary.titled_by,
             created: summary.created,
             sent_at: summary.sent_at,
             worktree: summary.worktree,
@@ -327,12 +354,13 @@ impl Thread {
             return false;
         };
         self.turns.truncate(from);
-        if !self
+        let was_asked = self
             .turns
             .iter()
-            .any(|turn| turn.speaker() == Speaker::User)
-        {
+            .any(|turn| turn.speaker() == Speaker::User);
+        if !was_asked && self.titled_by != TitledBy::Person {
             self.title.clear();
+            self.titled_by = TitledBy::FirstWords;
         }
         self.filled = 0;
         true
@@ -480,5 +508,5 @@ fn title_of(text: &str, attachments: &[Attachment]) -> String {
         true => attachments.first().map(Attachment::name).unwrap_or(""),
         false => typed,
     };
-    rikka_format::truncate(line, TITLE).into_owned()
+    rikka_format::truncate(line, LONGEST).into_owned()
 }

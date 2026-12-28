@@ -3,8 +3,7 @@ use rikka_app::prelude::*;
 use rikka_widgets::{column, row};
 
 use crate::caption_button::caption_button;
-use crate::frame;
-use crate::project::act::{given, with_setup};
+use crate::project::act::given;
 use crate::project::state::Project;
 use crate::project::tab::Tab;
 use crate::project::{explorer, git, shelf};
@@ -35,6 +34,7 @@ impl From<Option<Unseen>> for Standing {
     }
 }
 
+#[derive(Clone, Copy)]
 pub(super) struct Line<'a> {
     pub(super) thread: &'a Summary,
     pub(super) standing: Standing,
@@ -65,7 +65,7 @@ pub(crate) fn toggle(workbench: &Workbench) -> impl View {
 }
 
 fn view(project: &Project, frame: &FrameId) -> impl View {
-    let tab = project.tab();
+    let (tab, realm) = (project.tab(), project.realm());
     let body = match tab {
         Tab::Threads => component_with(|workbench: &Workbench| workbench, *frame, threads_pane),
         Tab::Files => component(|project: &Project| project, files_pane),
@@ -74,8 +74,14 @@ fn view(project: &Project, frame: &FrameId) -> impl View {
     container(
         column! {
             segmented(tab.at())
-                .segments(Tab::ALL.map(Tab::label))
+                .segments(Tab::ALL.map(|tab| tab.label(realm)))
                 .glyphs(Tab::ALL.map(Tab::glyph))
+                .disabled(
+                    Tab::ALL
+                        .into_iter()
+                        .filter(|tab| !tab.is_in(realm))
+                        .map(Tab::at),
+                )
                 .on_select(given(|project, index: usize| {
                     project.turn_to(Tab::ALL[index.min(Tab::ALL.len() - 1)]);
                 }))
@@ -97,13 +103,7 @@ fn threads_pane(workbench: &Workbench, frame: &FrameId) -> Element {
     };
     let _minute = project.minute();
     column! {
-        row! {
-            new();
-            add_project(*frame);
-        }
-        .gap(Space::TIGHT)
-        .align_items(Align::Center)
-        .fill_width();
+        new_chat(*frame);
         shelf::view(workbench, project, *frame);
     }
     .gap(Space::SNUG)
@@ -121,26 +121,17 @@ fn git_pane(project: &Project) -> impl View {
     git::sidebar(project.shown().git(), project.places())
 }
 
-fn new() -> impl View {
+fn new_chat(frame: FrameId) -> impl View {
     button(
         row! {
             icon(MaterialSymbol::ADD).extent(Length::px(GLYPH));
-            text(tr!("ade.sidebar.new"));
+            text(tr!("ade.chats.new"));
         }
         .gap(Space::TIGHT)
         .align_items(Align::Center),
     )
     .secondary()
     .small()
-    .on_press(with_setup(|project, setup| project.begin(setup)))
-    .grow(1.0)
-}
-
-fn add_project(frame: FrameId) -> impl View {
-    button(icon(MaterialSymbol::CREATE_NEW_FOLDER).extent(Length::px(GLYPH)))
-        .icon_only()
-        .secondary()
-        .small()
-        .on_press(move || frame::choose_folder(frame))
-        .tooltip(tr!("ade.shelf.add"))
+    .on_press(move |workbench: &mut Workbench| workbench.begin_chat(frame))
+    .fill_width()
 }

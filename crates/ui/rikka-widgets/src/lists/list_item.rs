@@ -524,19 +524,20 @@ impl Row {
         }
     }
 
-    fn paint_header(&self, ctx: &mut PaintCtx<'_>, row: Rect) {
+    fn paint_header(&self, state: &RowState, ctx: &mut PaintCtx<'_>, row: Rect) {
         let palette = ctx.theme().palette();
         let inset = self.metrics.size.gap();
         let font_size = self.metrics.size.font_size(ctx.theme());
         let run = TextRun::new(self.item.label.clone(), font_size * HEADER_FONT)
             .medium()
             .no_wrap();
-        let rect = Rect::new(
-            row.x() + inset,
-            row.max_y() - run.line_height,
-            (row.width() - inset * 2.0).max(0.0),
-            run.line_height,
-        );
+        let (edge, top) = match self.metrics.action_rect(row, &self.item) {
+            Some(target) => (target.x(), row.center().y - run.line_height / 2.0),
+            None => (row.max_x() - inset, row.max_y() - run.line_height),
+        };
+        self.paint_action(state, ctx, row);
+        let x = row.x() + inset;
+        let rect = Rect::new(x, top, (edge - x).max(0.0), run.line_height);
         draw_cell(ctx, rect, rect.x(), rect.width(), run, palette.text_muted);
     }
 }
@@ -557,7 +558,7 @@ impl Widget for Row {
     fn paint(&self, state: &mut RowState, ctx: &mut PaintCtx<'_>) {
         let row = ctx.bounds();
         if self.item.header {
-            self.paint_header(ctx, row);
+            self.paint_header(state, ctx, row);
             return;
         }
 

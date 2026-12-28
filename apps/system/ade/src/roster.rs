@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rikka_app::prelude::*;
 
+use crate::project;
 use crate::screen::Screen;
 use crate::vigil::Vigil;
 use crate::workbench::{self, FrameId, ProjectId, Workbench};
@@ -214,6 +215,7 @@ impl Roster {
         let unseen = !self.windows.is_empty() && self.windows.values().all(|window| window.hidden);
         let idle = self.occupied.is_empty();
         if unseen && idle {
+            project::clear_temporary();
             rikka_app::quit();
         }
     }

@@ -12,6 +12,8 @@ pub const SKILL: &str = "skill";
 
 const SYSTEM: &str = include_str!("../../../prompts/system.md");
 const ENVIRONMENT: &str = include_str!("../../../prompts/environment.md");
+const CHAT: &str = include_str!("../../../prompts/chat.md");
+const CHAT_ENVIRONMENT: &str = include_str!("../../../prompts/chat_environment.md");
 const GUIDES: &str = include_str!("../../../prompts/guides.md");
 const MEMORY: &str = include_str!("../../../prompts/memory.md");
 const SKILLS: &str = include_str!("../../../prompts/skills.md");
@@ -32,6 +34,8 @@ const TOOLS: [(&str, &str); 2] = [
 pub struct Prompts {
     system: Prompt,
     environment: Prompt,
+    chat: Prompt,
+    chat_environment: Prompt,
     guides: Prompt,
     memory: Prompt,
     skills: Prompt,
@@ -53,6 +57,8 @@ impl Prompts {
         Ok(Prompts {
             system: Prompt::read("system", SYSTEM)?,
             environment: Prompt::read("environment", ENVIRONMENT)?,
+            chat: Prompt::read("chat", CHAT)?,
+            chat_environment: Prompt::read("chat_environment", CHAT_ENVIRONMENT)?,
             guides: Prompt::read("guides", GUIDES)?,
             memory: Prompt::read("memory", MEMORY)?,
             skills: Prompt::read("skills", SKILLS)?,
@@ -97,6 +103,16 @@ impl Prompts {
     #[must_use]
     pub fn environment(&self) -> &Prompt {
         &self.environment
+    }
+
+    #[must_use]
+    pub fn chat(&self) -> &Prompt {
+        &self.chat
+    }
+
+    #[must_use]
+    pub fn chat_environment(&self) -> &Prompt {
+        &self.chat_environment
     }
 
     #[must_use]

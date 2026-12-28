@@ -3,16 +3,12 @@ use std::io;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::path::Path;
 
-use libc::{c_long, c_uint, sock_filter, sock_fprog};
+use libc::{c_long, c_uint};
+use rikka_seccomp::Filter;
 use rustix::process::{Resource, Rlimit, setrlimit};
 
 const MOST_MEMORY: u64 = 3 << 30;
 
-const ARCHITECTURE_AT: u32 = 4;
-const CALL_AT: u32 = 0;
-const X86_64: u32 = 0xC000_003E;
-const X32_CALLS: u32 = 0x4000_0000;
-const DENIED: c_uint = libc::SECCOMP_RET_ERRNO | libc::EPERM as c_uint;
 const DENIED_CALLS: &[c_long] = &[
     libc::SYS_socket,
     libc::SYS_socketpair,
@@ -63,7 +59,7 @@ pub(crate) fn enter(output: &Path) -> io::Result<()> {
     setrlimit(Resource::Data, memory)?;
     rustix::thread::set_no_new_privs(true)?;
     write_only_beside(output)?;
-    deny_calls()
+    Filter::denying(DENIED_CALLS).apply()
 }
 
 fn write_only_beside(output: &Path) -> io::Result<()> {
@@ -114,57 +110,6 @@ fn write_only_beside(output: &Path) -> io::Result<()> {
     })?;
     checked(unsafe { libc::syscall(libc::SYS_landlock_restrict_self, rules.as_raw_fd(), 0) })
         .map(drop)
-}
-
-fn deny_calls() -> io::Result<()> {
-    let mut filter = program();
-    let program = sock_fprog {
-        len: filter.len() as u16,
-        filter: filter.as_mut_ptr(),
-    };
-    checked(c_long::from(unsafe {
-        libc::prctl(
-            libc::PR_SET_SECCOMP,
-            libc::SECCOMP_MODE_FILTER,
-            &raw const program,
-        )
-    }))
-    .map(drop)
-}
-
-fn program() -> Vec<sock_filter> {
-    let load = |at| step(libc::BPF_LD | libc::BPF_W | libc::BPF_ABS, at, 0, 0);
-    let answer = |verdict| step(libc::BPF_RET | libc::BPF_K, verdict, 0, 0);
-    let equal = |value, yes, no| step(libc::BPF_JMP | libc::BPF_JEQ | libc::BPF_K, value, yes, no);
-    let denied_after = |checks: usize| checks as u8 + 1;
-
-    let mut filter = vec![
-        load(ARCHITECTURE_AT),
-        equal(X86_64, 1, 0),
-        answer(libc::SECCOMP_RET_KILL_PROCESS),
-        load(CALL_AT),
-        step(
-            libc::BPF_JMP | libc::BPF_JGE | libc::BPF_K,
-            X32_CALLS,
-            denied_after(DENIED_CALLS.len()),
-            0,
-        ),
-    ];
-    for (index, call) in DENIED_CALLS.iter().enumerate() {
-        let left = DENIED_CALLS.len() - index - 1;
-        filter.push(equal(*call as u32, denied_after(left), 0));
-    }
-    filter.extend([answer(libc::SECCOMP_RET_ALLOW), answer(DENIED)]);
-    filter
-}
-
-fn step(code: u32, k: u32, jt: u8, jf: u8) -> sock_filter {
-    sock_filter {
-        code: code as u16,
-        jt,
-        jf,
-        k,
-    }
 }
 
 fn checked(result: c_long) -> io::Result<c_long> {

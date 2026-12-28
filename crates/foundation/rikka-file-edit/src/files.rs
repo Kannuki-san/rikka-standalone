@@ -51,7 +51,9 @@ impl Files {
         self.workspace.resolve(path)
     }
 
-    pub(crate) fn resolve_inside(&self, path: &str) -> Result<PathBuf> {
+    /// Resolves `path` like [`Files::resolve`], refusing one that leads out of the project,
+    /// through a link too.
+    pub fn resolve_inside(&self, path: &str) -> Result<PathBuf> {
         self.workspace.resolve_inside(path)
     }
 

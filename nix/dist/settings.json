@@ -29,9 +29,9 @@
           "role": "state"
         },
         {
-          "name": "last",
-          "default": "",
-          "summary": "Project shown when ADE last opened a window",
+          "name": "projects-first",
+          "default": false,
+          "summary": "Whether the sidebar lists projects above chats",
           "role": "state"
         },
         {

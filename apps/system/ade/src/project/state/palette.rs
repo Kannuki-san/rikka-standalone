@@ -4,6 +4,7 @@ use rikka_app::prelude::*;
 
 use crate::project::act::given;
 use crate::project::palette::{self, Choice, Palette};
+use crate::project::realm::Realm;
 use crate::project::tab::Tab;
 
 use super::Project;
@@ -16,6 +17,10 @@ impl Project {
     }
 
     pub(in crate::project) fn summon_palette(&mut self) {
+        if self.realm == Realm::Chat {
+            skip_view();
+            return;
+        }
         if let Some(workspace) = self.shown_workspace() {
             workspace.freshen();
         }

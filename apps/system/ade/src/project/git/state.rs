@@ -61,8 +61,30 @@ pub(crate) struct Git {
 }
 
 impl Git {
+    pub(crate) fn unversioned(root: PathBuf, handle: &ProjectHandle) -> Git {
+        Git {
+            standing: Standing::Unversioned,
+            ..Git::undiscovered(root, handle)
+        }
+    }
+
     pub(crate) fn open(root: PathBuf, handle: &ProjectHandle) -> Git {
-        let git = Git {
+        let discovering = root.clone();
+        spawn_blocking(
+            move || match Repo::discover(&discovering) {
+                Ok(repo) => Some(repo),
+                Err(error) => {
+                    tracing::debug!(%error, path = %discovering.display(), "not a git repository");
+                    None
+                }
+            },
+            landing(&root, Git::discovered),
+        );
+        Git::undiscovered(root, handle)
+    }
+
+    fn undiscovered(root: PathBuf, handle: &ProjectHandle) -> Git {
+        Git {
             repo: None,
             handle: handle.clone(),
             watch: Watch::disabled(),
@@ -88,21 +110,8 @@ impl Git {
             fetch_due: None,
             transferring: None,
             error_message: None,
-            root: root.clone(),
-        };
-
-        let discovering = root.clone();
-        spawn_blocking(
-            move || match Repo::discover(&discovering) {
-                Ok(repo) => Some(repo),
-                Err(error) => {
-                    tracing::debug!(%error, path = %discovering.display(), "not a git repository");
-                    None
-                }
-            },
-            landing(&root, Git::discovered),
-        );
-        git
+            root,
+        }
     }
 
     pub(crate) fn repo(&self) -> Option<&Repo> {

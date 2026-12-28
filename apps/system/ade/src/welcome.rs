@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 use rikka_app::prelude::*;
-use rikka_widgets::column;
+use rikka_widgets::{column, row};
 
 use crate::frame;
 use crate::labels;
@@ -33,7 +33,15 @@ pub(crate) fn view(workbench: &Workbench, frame: FrameId) -> impl View {
 
 fn head(workbench: &Workbench, frame: FrameId) -> impl View {
     column! {
-        tile(frame);
+        row! {
+            tile(MaterialSymbol::FORUM, tr!("ade.chats.new"), move |workbench: &mut Workbench| {
+                workbench.begin_chat(frame);
+            });
+            tile(MaterialSymbol::FOLDER_OPEN, tr!("ade.welcome.open"), move || {
+                frame::choose_folder(frame);
+            });
+        }
+        .gap(Space::ROOMY);
         text(tr!("ade.welcome.hint")).label().muted();
         if workbench.setup().llm.selected_account().is_none() {
             motion::unfold(
@@ -48,14 +56,18 @@ fn head(workbench: &Workbench, frame: FrameId) -> impl View {
     .shrink(0.0)
 }
 
-fn tile(frame: FrameId) -> impl View {
+fn tile<Marker>(
+    symbol: MaterialSymbol,
+    label: Label,
+    press: impl IntoHandler<(), (), Marker>,
+) -> impl View {
     column! {
-        button(icon(MaterialSymbol::FOLDER_OPEN).extent(Length::px(GLYPH)))
+        button(icon(symbol).extent(Length::px(GLYPH)))
             .icon_only()
-            .on_press(move || frame::choose_folder(frame))
+            .on_press(press)
             .width(TILE)
             .height(TILE);
-        text(tr!("ade.welcome.open")).label().medium();
+        text(label).label().medium();
     }
     .gap(Space::SNUG)
     .align_items(Align::Center)

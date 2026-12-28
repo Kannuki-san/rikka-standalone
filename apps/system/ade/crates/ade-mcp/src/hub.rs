@@ -383,9 +383,22 @@ impl Hub {
 
     #[must_use]
     pub fn equip(&self, toolbox: ToolboxBuilder) -> ToolboxBuilder {
+        self.lend(toolbox).deferred([self.tool()])
+    }
+
+    /// Gives `toolbox` the servers' tools without the one that adds and changes servers, since a
+    /// local server is a program that runs with all the person's rights.
+    #[must_use]
+    pub fn lend(&self, toolbox: ToolboxBuilder) -> ToolboxBuilder {
         toolbox
             .toolkit_set(self.toolkit_set())
-            .deferred([self.resources_tool(), self.tool()])
+            .deferred([self.resources_tool()])
+    }
+
+    /// What to tell a conversation the servers are lent to, or `None` while none is connected.
+    #[must_use]
+    pub fn lent_instruction(&self) -> Option<String> {
+        instruction::lent(self)
     }
 
     #[must_use]

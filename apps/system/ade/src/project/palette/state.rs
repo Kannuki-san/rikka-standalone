@@ -3,8 +3,9 @@ use std::rc::Rc;
 use ade_paths::{PathMatch, Paths};
 use rikka_app::prelude::*;
 
+use crate::project::stepping::{paged, stepped};
+
 pub(crate) const MOST: usize = 200;
-const PAGE: isize = 10;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Choice {
@@ -57,18 +58,11 @@ impl Palette {
     }
 
     pub(crate) fn step(&mut self, by: isize) {
-        let count = self.choices.len() as isize;
-        if count == 0 {
-            return;
-        }
-        self.chosen = match by.unsigned_abs() > 1 {
-            true => (self.chosen as isize + by).clamp(0, count - 1) as usize,
-            false => (self.chosen as isize + by).rem_euclid(count) as usize,
-        };
+        self.chosen = stepped(self.chosen, by, self.choices.len());
     }
 
     pub(crate) fn page(&mut self, down: bool) {
-        self.step(if down { PAGE } else { -PAGE });
+        self.chosen = paged(self.chosen, down, self.choices.len());
     }
 
     pub(crate) fn choose(&mut self, at: usize) -> Option<&Choice> {

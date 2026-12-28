@@ -8,9 +8,6 @@ use tempfile::TempDir;
 struct Plain;
 
 impl Labels for Plain {
-    fn placeholder() -> Label {
-        Label::from("")
-    }
     fn answering() -> Label {
         Label::from("")
     }

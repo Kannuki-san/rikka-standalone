@@ -3,6 +3,7 @@ mod coasting;
 mod conversation;
 mod drawn;
 mod growing;
+mod headers;
 mod highlights;
 mod history;
 mod list;

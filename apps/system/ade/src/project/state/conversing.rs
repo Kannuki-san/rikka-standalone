@@ -14,6 +14,7 @@ use crate::project::attaching;
 use crate::project::catalogs::Catalogs;
 use crate::project::chat::AdeChat;
 use crate::project::machine_input::MachineInput;
+use crate::project::realm::{Realm, chat_folder, remove_folder};
 use crate::project::runner::{Fitted, Runner};
 use crate::project::workspace::Workspace;
 use crate::setup::Setup;
@@ -304,9 +305,10 @@ impl Project {
         self.sending.set(true);
         let running = self.is_running();
         let root = self.selected_root();
+        let realm = self.realm;
         spawn_blocking(
             move || Collected {
-                catalogs: (!running).then(|| Catalogs::find(&root)),
+                catalogs: (!running).then(|| Catalogs::find(realm, &root)),
                 mentioned: match mentions.is_empty() {
                     true => attached,
                     false => attached.join(attaching::mentioned(&root, &mentions)),
@@ -381,7 +383,7 @@ impl Project {
 
     pub(super) fn converse(&mut self, ask: Ask, setup: &Setup) -> Result<(), StartError> {
         let (id, hired) = self.prepare(setup)?;
-        let pointed = self.apps.mentioned(&mentioned(ask.text()));
+        let pointed = self.pointed_apps(&ask);
         let Some(runner) = self.runners.get_mut(&id) else {
             return Err(StartError::Silent);
         };
@@ -404,28 +406,8 @@ impl Project {
     }
 
     fn prepare(&mut self, setup: &Setup) -> Result<(String, ConnectedModel), StartError> {
-        let root = self.selected_root();
-        if !root.is_dir() {
-            let message = tr!(
-                "ade.chat.worktree.gone",
-                worktree = &labels::file_name(&root)
-            );
-            return Err(StartError::Message(message.into()));
-        }
-
-        if !self.enter(root.clone(), setup) {
-            self.refresh(&root, setup);
-        }
-        let ready = self
-            .workspaces
-            .get(&root)
-            .is_some_and(|workspace| workspace.assistant().is_some());
-        if !ready {
-            return Err(StartError::Silent);
-        }
-
         let open = self.open.to_string();
-        let mut fresh = (!self.holds(&open)).then(|| self.fresh_at(&root));
+        let mut fresh = (!self.holds(&open)).then(|| self.fresh());
         let hired = match fresh.as_mut() {
             Some(thread) => thread.connect_model(&setup.llm),
             None => match self.thread_mut_of(&open) {
@@ -434,6 +416,25 @@ impl Project {
             },
         }
         .map_err(|error| StartError::Message(labels::account_error(&error)))?;
+
+        let root = match &fresh {
+            Some(thread) => thread.worktree().unwrap_or(&self.root).to_owned(),
+            None => self.selected_root(),
+        };
+        self.make_ready(&root)?;
+        if !self.enter(root.clone(), setup) {
+            self.refresh(&root, setup);
+        }
+        let ready = self
+            .workspaces
+            .get(&root)
+            .is_some_and(|workspace| workspace.assistant().is_some());
+        if !ready {
+            if fresh.is_some() {
+                self.abandon(&root);
+            }
+            return Err(StartError::Silent);
+        }
         if let Some(thread) = fresh {
             self.begin_with(thread);
         }
@@ -441,6 +442,21 @@ impl Project {
         let id = self.open.to_string();
         self.attach_runner(&id, &root)?;
         Ok((id, hired))
+    }
+
+    fn make_ready(&self, root: &Path) -> Result<(), StartError> {
+        let message = match self.realm {
+            Realm::Chat => match std::fs::create_dir_all(root) {
+                Ok(()) => return Ok(()),
+                Err(error) => tr!("ade.chat.unready", reason = &error.to_string()),
+            },
+            Realm::Project if root.is_dir() => return Ok(()),
+            Realm::Project => tr!(
+                "ade.chat.worktree.gone",
+                worktree = &labels::file_name(root)
+            ),
+        };
+        Err(StartError::Message(message.into()))
     }
 
     pub(super) fn start_failed(&mut self, error: StartError) {
@@ -487,14 +503,17 @@ impl Project {
         let Some(held) = self.threads.take(thread) else {
             return Err(StartError::Silent);
         };
-        let runner = Runner::open(held, fitted, connection, self.store.clone(), &self.handle);
+        let store = self.store_of(thread).cloned();
+        let runner = Runner::open(held, fitted, connection, store, &self.handle);
         self.runners.insert(thread.to_owned(), runner);
         Ok(())
     }
 
     pub(super) fn select(&mut self, selection: Selection) {
-        let root = self.selected_root();
-        let thread = self.open_at(&root);
+        if self.is_blank_chat() {
+            return;
+        }
+        let thread = self.open_or_begin();
         let Some(thread_state) = self.thread_mut_of(&thread) else {
             return;
         };
@@ -504,17 +523,21 @@ impl Project {
         }
     }
 
-    fn open_at(&mut self, root: &Path) -> String {
+    fn open_or_begin(&mut self) -> String {
         if self.holds(&self.open) {
             return self.open.to_string();
         }
-        let thread = self.fresh_at(root);
+        let thread = self.fresh();
         self.begin_with(thread)
     }
 
-    fn fresh_at(&self, root: &Path) -> Thread {
+    fn fresh(&self) -> Thread {
         let mut thread = Thread::new();
-        thread.set_worktree((root != self.root).then(|| root.to_owned()));
+        let folder = match self.realm {
+            Realm::Chat => chat_folder(thread.id(), *self.lifetime),
+            Realm::Project => Some(self.selected_root()).filter(|root| *root != self.root),
+        };
+        thread.set_worktree(folder);
         thread
     }
 
@@ -522,6 +545,7 @@ impl Project {
         let id = thread.id().to_owned();
         self.terminals.rekey(&self.open, &id);
         self.open.set(id.clone());
+        self.begun(&id);
         self.threads.begin(thread);
         id
     }
@@ -565,6 +589,9 @@ impl Project {
                 self.unheard(thread, carried_on);
                 self.wake(thread);
                 self.concluded(thread, working);
+                if carried_on {
+                    self.request_title(thread);
+                }
                 self.release_idle();
                 self.sync_agent_folder();
                 self.settle();
@@ -573,6 +600,9 @@ impl Project {
     }
 
     fn sync_agent_folder(&self) {
+        if self.realm == Realm::Chat {
+            return;
+        }
         let root = self.root.clone();
         spawn_blocking(move || agent_folder::sync(&root), |(): ()| skip_view());
     }
@@ -619,23 +649,36 @@ impl Project {
     }
 
     pub(crate) fn delete(&mut self, thread: String) {
-        if let Some(mut runner) = self.runners.remove(&thread) {
+        let desk = self.runners.remove(&thread).map(|mut runner| {
             runner.halt();
-            dispose(runner.into_desk());
-        }
-        self.forget(thread);
+            runner.into_desk()
+        });
+        let folder = self.release_folder(&thread);
+        self.forget(&thread);
+        spawn_blocking(
+            move || {
+                drop(desk);
+                if let Some(folder) = folder {
+                    remove_folder(&folder);
+                }
+            },
+            |(): ()| skip_view(),
+        );
     }
 
-    pub(super) fn forget(&mut self, thread: String) {
+    fn forget(&mut self, thread: &str) {
         if let Some(store) = self.store.as_ref() {
-            store.discard(&thread);
+            store.discard(thread);
         }
-        self.threads.forget(&thread);
-        self.drafts.forget(&thread);
-        self.terminals.close(&thread);
+        self.threads.forget(thread);
+        self.drafts.forget(thread);
+        self.terminals.close(thread);
         if *self.open == thread {
-            let first = self.threads.first();
-            self.open.set(first);
+            let next = match self.realm {
+                Realm::Chat => String::new(),
+                Realm::Project => self.threads.first(),
+            };
+            self.open.set(next);
             self.uncover();
             self.screens.leave_thread();
             self.restore_draft();
@@ -650,7 +693,10 @@ impl Project {
                 runner.keep();
                 self.list(id);
             }
-            None => self.threads.keep(id, self.store.as_ref()),
+            None => {
+                let store = self.store_of(id).cloned();
+                self.threads.keep(id, store.as_ref());
+            }
         }
     }
 

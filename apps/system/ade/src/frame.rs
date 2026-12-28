@@ -4,12 +4,12 @@ use std::rc::Rc;
 
 use rikka_app::prelude::*;
 use rikka_dialog::{Chooser, ChooserResponse};
+use rikka_input::Chord;
 use rikka_types::{Key, Modifiers};
 use rikka_widgets::row;
 
 use crate::caption_button::caption_button;
-use crate::labels;
-use crate::project;
+use crate::project::{self, Realm};
 use crate::roster::Roster;
 use crate::screen::{Page, Screen};
 use crate::settings::{self, Section};
@@ -133,6 +133,15 @@ fn started(
     if first {
         workbench.roster_mut().start_vigil(sender);
         workbench.glance_shelf();
+        let leftovers = project::leftovers();
+        spawn_blocking(
+            move || {
+                leftovers
+                    .iter()
+                    .for_each(|folder| project::remove_folder(folder))
+            },
+            |(): ()| skip_view(),
+        );
         if let Some(changes) = workbench.setup().llm.changes() {
             stream(changes, |workbench: &mut Workbench, announced| {
                 workbench.accounts_changed(announced);
@@ -143,27 +152,28 @@ fn started(
     match arrival {
         Arrival::Launch(request) => {
             let mut roots = roots_of(&request).into_iter();
-            let last = workbench
-                .setup()
-                .config
-                .last()
-                .map(PathBuf::from)
-                .filter(|_| !request.has_flag(NEW_WINDOW));
-            if let Some(root) = roots.next().or(last) {
-                workbench.show(frame, root);
+            match roots.next() {
+                Some(root) => workbench.show(frame, root),
+                None => greet(workbench, frame),
             }
             more.extend(roots);
         }
         Arrival::Show(root) => {
             workbench.show(frame, root);
         }
-        Arrival::Empty => {}
+        Arrival::Empty => greet(workbench, frame),
     }
     for root in more {
         open_frame(shared, Some(root), Summons::Token(None));
     }
     for request in waiting {
         launched(shared, request);
+    }
+}
+
+fn greet(workbench: &mut Workbench, frame: FrameId) {
+    if !workbench.shows_chats() {
+        workbench.begin_chat(frame);
     }
 }
 
@@ -202,11 +212,9 @@ fn summon(shared: &mut Shared<Workbench>, root: Option<PathBuf>, token: Option<S
         return;
     };
     let hidden = roster.is_hidden(frame);
-    let fallback = workbench.setup().config.last().map(PathBuf::from);
-    match root.or_else(|| fallback.filter(|_| hidden)) {
-        Some(root) if shown.is_none() => {
-            workbench.show(frame, root);
-        }
+    match root {
+        Some(root) if shown.is_none() => workbench.show(frame, root),
+        None if hidden => greet(workbench, frame),
         _ => {}
     }
     workbench.roster_mut().activate(frame, token);
@@ -248,6 +256,7 @@ fn open_frame(shared: &mut Shared<Workbench>, root: Option<PathBuf>, summons: Su
             }
             None => {
                 workbench.roster_mut().show(frame, None);
+                greet(workbench, frame);
             }
         }
         match summons {
@@ -272,6 +281,10 @@ fn project_root(path: PathBuf) -> Option<PathBuf> {
         false => path.parent()?.to_owned(),
     };
     folder.canonicalize().ok().filter(|folder| folder.is_dir())
+}
+
+pub(crate) fn choose_folder_shortcut() -> Chord {
+    Chord::new(Modifiers::CONTROL | Modifiers::SHIFT, Key::Char('o'))
 }
 
 pub(crate) fn choose_folder(frame: FrameId) {
@@ -314,7 +327,7 @@ fn title(workbench: &Workbench, frame: FrameId) -> Label {
     match shown {
         Some(project) => tr!(
             "ade.window-title",
-            project = &labels::file_name(project.root())
+            project = &project::name_of(project.root())
         ),
         None => tr!("ade.title"),
     }
@@ -374,8 +387,12 @@ fn bar(workbench: &Workbench, frame: FrameId) -> Option<CaptionBar> {
                     Projects::project_of,
                     row! {
                         project::sidebar_toggle(workbench);
-                        icon(MaterialSymbol::FOLDER_OPEN).extent(Length::px(16.0));
-                        text(root.as_deref().map(labels::file_name).unwrap_or_default())
+                        icon(match root.as_deref().map(Realm::of) {
+                            Some(Realm::Chat) => MaterialSymbol::FORUM,
+                            Some(Realm::Project) | None => MaterialSymbol::FOLDER_OPEN,
+                        })
+                        .extent(Length::px(16.0));
+                        text(root.as_deref().map(project::name_of).unwrap_or_default())
                             .label()
                             .medium()
                             .no_wrap();

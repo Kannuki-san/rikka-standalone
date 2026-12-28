@@ -5,6 +5,7 @@ use ade_thread::Desk;
 use rikka_app::prelude::*;
 
 use crate::project::act::dispose;
+use crate::project::realm::Realm;
 use crate::project::runner::Runner;
 use crate::project::workspace::Workspace;
 
@@ -48,6 +49,10 @@ impl Project {
 
     pub(super) fn release_workspaces(&mut self) {
         let shown = self.shown_root();
+        let recent = match self.realm {
+            Realm::Chat => 0,
+            Realm::Project => RECENT_WORKTREES,
+        };
         let Self {
             workspaces,
             visited,
@@ -59,7 +64,7 @@ impl Project {
         if shown != *home {
             visited.insert(0, shown.clone());
         }
-        visited.truncate(RECENT_WORKTREES);
+        visited.truncate(recent);
 
         let is_released = |root: &Path, workspace: &Workspace| {
             let is_needed = root == home.as_path()

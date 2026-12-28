@@ -361,3 +361,7 @@ FITNESS FOR A PARTICULAR PURPOSE.  THE SOFTWARE PROVIDED HEREUNDER IS
 ON AN "AS IS" BASIS, AND THE COPYRIGHT HOLDER HAS NO OBLIGATION TO
 PROVIDE MAINTENANCE, SUPPORT, UPDATES, ENHANCEMENTS, OR MODIFICATIONS.
 ```
+
+## rikka-math: New Computer Modern Math
+
+`rikka-math` embeds `NewCMMath-Book.otf` of the [New Computer Modern](https://ctan.org/pkg/newcomputermodern) fonts, unchanged, through the `mathrax` crate (MIT). Copyright (C) 2019-2026 Antonis Tsolomitis, released under the [GUST Font License](http://tug.org/fonts/licenses/GUST-FONT-LICENSE.txt).
