@@ -264,9 +264,9 @@ parcelables! {
         description_text: Styled,
         known_certificates: List<Text>,
         purpose_target_sdk: Int,
-        purposes: Extras,
+        purposes: Always<Bundle>,
         general_purpose_target_sdk: Int,
-        general_purposes: Extras,
+        general_purposes: Always<Bundle>,
         purpose_string_target_sdk: Int,
     }
 

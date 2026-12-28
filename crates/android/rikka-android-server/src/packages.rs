@@ -16,6 +16,7 @@ use crate::{Device, Error, Keeper, Result};
 
 pub(crate) const ANDROID: &str = "android";
 const APPS: &str = "app";
+const USERS: &str = "system/users.json";
 const RECORDS: &str = "system/packages.json";
 const BASE: &str = "base.apk";
 const NATIVE_PROCESSOR: &str = "x86_64";
@@ -65,6 +66,8 @@ pub(crate) struct Packages {
     data: PathBuf,
     installed: BTreeMap<String, Arc<Installed>>,
     permissions: BTreeMap<String, PermissionInfo>,
+    /// The user of each package.
+    users: BTreeMap<String, u32>,
 }
 
 fn now() -> i64 {
@@ -91,9 +94,13 @@ impl Packages {
             data: data.to_owned(),
             installed: BTreeMap::new(),
             permissions: BTreeMap::new(),
+            users: BTreeMap::new(),
         };
         let selection = device.selection();
         let framework = android.join("system").join(FRAMEWORK);
+        packages.users = packages.stored(USERS)?;
+        let records: BTreeMap<String, Record> = packages.stored(RECORDS)?;
+        packages.users.extend(records.iter().map(|(name, record)| (name.clone(), record.user)));
         packages.add_system(&framework, &format!("/system/{FRAMEWORK}"), &selection)?;
         for folder in SYSTEM_APPS {
             let Ok(apps) = fs::read_dir(android.join(folder)) else {
@@ -108,7 +115,8 @@ impl Packages {
                 }
             }
         }
-        for (name, record) in packages.records()? {
+        packages.store(USERS, &packages.users)?;
+        for (name, record) in records {
             let file = packages.data.join(APPS).join(&name).join(BASE);
             match Package::open(&file, &selection) {
                 Ok(package) => packages.insert(&package, record),
@@ -118,10 +126,10 @@ impl Packages {
         Ok(packages)
     }
 
-    fn records(&self) -> Result<BTreeMap<String, Record>> {
-        match fs::read(self.data.join(RECORDS)) {
+    fn stored<T: Default + serde::de::DeserializeOwned>(&self, name: &str) -> Result<T> {
+        match fs::read(self.data.join(name)) {
             Ok(bytes) => Ok(serde_json::from_slice(&bytes)?),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(BTreeMap::new()),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(T::default()),
             Err(error) => Err(error.into()),
         }
     }
@@ -133,21 +141,26 @@ impl Packages {
             .filter(|(_, app)| !app.is_system())
             .map(|(name, app)| (name, &app.record))
             .collect();
-        let path = self.data.join(RECORDS);
+        self.store(RECORDS, &records)
+    }
+
+    fn store(&self, name: &str, value: &impl serde::Serialize) -> Result<()> {
+        let path = self.data.join(name);
         let draft = path.with_extension("draft");
         let mut file = fs::File::create(&draft)?;
-        file.write_all(&serde_json::to_vec_pretty(&records)?)?;
+        file.write_all(&serde_json::to_vec_pretty(value)?)?;
         file.sync_all()?;
         Ok(fs::rename(draft, path)?)
     }
 
     fn add_system(&mut self, file: &Path, inside: &str, selection: &Selection) -> Result<()> {
         let package = Package::open(file, selection)?;
+        let signers = package.signers()?;
         let manifest = package.manifest();
         let user = match manifest.shared_user.as_deref() {
             Some("android.uid.system") => SYSTEM,
             _ if manifest.package == ANDROID => SYSTEM,
-            _ => self.free_user(),
+            _ => self.user_of(&manifest.package),
         };
         for permission in &manifest.permissions {
             if let Some(name) = &permission.item.name {
@@ -158,8 +171,8 @@ impl Packages {
         }
         let record = Record {
             user,
-            certificates: Vec::new(),
-            scheme: 0,
+            certificates: certificates(&signers),
+            scheme: signers.first().map_or(0, |signer| signer.scheme),
             granted: manifest.requested_permissions.iter().cloned().collect(),
             installed_at: 0,
             updated_at: 0,
@@ -197,9 +210,15 @@ impl Packages {
         self.installed.insert(manifest.package.clone(), Arc::new(app));
     }
 
-    fn free_user(&self) -> u32 {
-        let taken: BTreeSet<u32> = self.installed.values().map(|app| app.record.user).collect();
-        (APP_START..).find(|user| !taken.contains(user)).unwrap_or(APP_START)
+    /// The user a package has for good, which is a new one for a new package.
+    fn user_of(&mut self, package: &str) -> u32 {
+        if let Some(user) = self.users.get(package) {
+            return *user;
+        }
+        let taken: BTreeSet<_> = self.users.values().copied().collect();
+        let free = (APP_START..).find(|user| !taken.contains(user)).unwrap_or(APP_START);
+        self.users.insert(package.to_owned(), free);
+        free
     }
 
     /// Installs a package, or updates the app that is there already.
@@ -244,7 +263,7 @@ impl Packages {
         fs::rename(&draft, &folder)?;
         let user = before
             .as_ref()
-            .map_or_else(|| self.free_user(), |before| before.record.user);
+            .map_or_else(|| self.user_of(&name), |before| before.record.user);
         let mut granted = before
             .as_ref()
             .map(|before| before.record.granted.clone())

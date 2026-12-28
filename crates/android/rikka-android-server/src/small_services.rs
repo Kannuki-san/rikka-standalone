@@ -9,6 +9,9 @@ use rikka_android_interfaces::android::app::{ILocaleManager, ILocaleManagerServe
     IUiModeManager, IUiModeManagerServer, IUriGrantsManager, IUriGrantsManagerServer,
 };
 use rikka_android_interfaces::android::content::{IContentService, IContentServiceServer};
+use rikka_android_interfaces::android::media::metrics::{
+    IMediaMetricsManager, IMediaMetricsManagerServer,
+};
 use rikka_android_interfaces::android::os::{
     IPowerManager, IPowerManagerServer, IThermalService, IThermalServiceServer, IUserManager,
     IUserManagerServer, IVibratorManagerService, IVibratorManagerServiceServer,
@@ -41,7 +44,7 @@ const GRANTED: i32 = 0;
 const DENIED: i32 = -1;
 
 /// All of them by the names they are found by.
-pub(crate) fn small_services(system: &Arc<System>) -> [(&'static str, Binder); 14] {
+pub(crate) fn small_services(system: &Arc<System>) -> [(&'static str, Binder); 15] {
     let shared = || Shared(Arc::clone(system));
     [
         ("accessibility", Binder::new(IAccessibilityManagerServer(shared()))),
@@ -50,6 +53,7 @@ pub(crate) fn small_services(system: &Arc<System>) -> [(&'static str, Binder); 1
         ("content", Binder::new(IContentServiceServer(shared()))),
         ("content_capture", Binder::new(IContentCaptureManagerServer(shared()))),
         ("locale", Binder::new(ILocaleManagerServer(shared()))),
+        ("media_metrics", Binder::new(IMediaMetricsManagerServer(shared()))),
         ("permissionmgr", Binder::new(IPermissionManagerServer(shared()))),
         ("platform_compat", Binder::new(IPlatformCompatServer(shared()))),
         ("power", Binder::new(IPowerManagerServer(shared()))),
@@ -114,6 +118,35 @@ impl ILocaleManager for Shared {
     fn get_system_locales(&self, _: Caller) -> Result<Option<LocaleList>> {
         let device = self.0.device.lock();
         Ok(device.configuration(device.width, device.height).locales)
+    }
+}
+
+/// Nobody measures anything, but every measurement has a name.
+impl IMediaMetricsManager for Shared {
+    fn get_playback_session_id(&self, _: Caller, _: i32) -> Result<Option<String>> {
+        self.0.session_name()
+    }
+
+    fn get_recording_session_id(&self, _: Caller, _: i32) -> Result<Option<String>> {
+        self.0.session_name()
+    }
+
+    fn get_transcoding_session_id(&self, _: Caller, _: i32) -> Result<Option<String>> {
+        self.0.session_name()
+    }
+
+    fn get_editing_session_id(&self, _: Caller, _: i32) -> Result<Option<String>> {
+        self.0.session_name()
+    }
+
+    fn get_bundle_session_id(&self, _: Caller, _: i32) -> Result<Option<String>> {
+        self.0.session_name()
+    }
+}
+
+impl System {
+    fn session_name(&self) -> Result<Option<String>> {
+        Ok(Some(format!("rikka-{}", self.next_identity())))
     }
 }
 

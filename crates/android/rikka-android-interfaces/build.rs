@@ -6,7 +6,7 @@ use rikka_android_aidl::Definitions;
 const DEFINITIONS: &str = "aidl";
 
 /// Parcelables that Java writes by itself, and their counterparts here.
-const KNOWN: [(&str, &str); 47] = [
+const KNOWN: [(&str, &str); 53] = [
     ("android.app.AlarmManager.AlarmClockInfo", "::rikka_android_types::AlarmClock"),
     ("android.app.PendingIntent", "::rikka_android_types::IntentTarget"),
     ("android.app.job.JobInfo", "::rikka_android_types::JobInfo"),
@@ -46,6 +46,12 @@ const KNOWN: [(&str, &str); 47] = [
     ("android.view.WindowRelayoutResult", "::rikka_android_types::WindowLayoutResult"),
     ("android.view.DisplayInfo", "::rikka_android_types::DisplayInfo"),
     ("android.net.Uri", "::rikka_android_types::Uri"),
+    ("android.hardware.common.fmq.MQDescriptor", "::rikka_android_fmq::Descriptor"),
+    ("android.media.AudioAttributes", "::rikka_android_types::AudioAttributes"),
+    ("android.media.MediaMetadata", "::rikka_android_types::MediaMetadata"),
+    ("android.media.Rating", "::rikka_android_types::Rating"),
+    ("android.media.session.MediaController.PlaybackInfo", "::rikka_android_types::PlaybackInfo"),
+    ("android.media.session.PlaybackState", "::rikka_android_types::PlaybackState"),
     ("android.net.LinkProperties", "::rikka_android_types::LinkProperties"),
     ("android.net.Network", "::rikka_android_types::Network"),
     ("android.net.NetworkCapabilities", "::rikka_android_types::NetworkCapabilities"),

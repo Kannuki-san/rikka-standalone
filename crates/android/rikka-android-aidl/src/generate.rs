@@ -299,7 +299,7 @@ impl Context<'_> {
 
     fn structure(&self, scope: &Scope<'_>, item: &Item, fields: &[Field], code: &mut String) {
         let name = &item.name;
-        let _ = writeln!(code, "#[derive(Debug, Default)]\npub struct {name} {{");
+        let _ = writeln!(code, "#[derive(Clone, Debug, Default)]\npub struct {name} {{");
         for field in fields {
             if let Some(kind) = self.rust_type(scope, &field.kind) {
                 let _ = writeln!(code, "pub {}: {kind},", snake(&field.name));
@@ -344,7 +344,7 @@ impl Context<'_> {
                 Some((pascal(&field.name), kind))
             })
             .collect();
-        let _ = writeln!(code, "#[derive(Debug)]\npub enum {name} {{");
+        let _ = writeln!(code, "#[derive(Clone, Debug)]\npub enum {name} {{");
         for (variant, kind) in &variants {
             let _ = writeln!(code, "{variant}({kind}),");
         }

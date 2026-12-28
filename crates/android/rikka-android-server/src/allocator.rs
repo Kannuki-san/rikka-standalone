@@ -58,17 +58,18 @@ impl BufferAllocator {
         let usage = Usage {
             is_mapped: wish.usage.is_mapped(),
         };
-        let buffer = self
-            .0
-            .allocate(wish.width, wish.height, fourcc, usage)
-            .map_err(|error| Error::service_specific(NO_RESOURCES, error.to_string()))?;
+        let made = match wish.format {
+            PixelFormat::BLOB => self.0.allocate_bytes(wish.width),
+            _ => self.0.allocate(wish.width, wish.height, fourcc, usage),
+        };
+        let buffer = made.map_err(|error| Error::service_specific(NO_RESOURCES, error.to_string()))?;
         let notes = rustix::fs::memfd_create(NOTES, MemfdFlags::CLOEXEC)
             .map_err(std::io::Error::from)?;
         rustix::fs::ftruncate(&notes, NOTES_LEN as u64).map_err(std::io::Error::from)?;
         let len = rustix::fs::seek(&buffer.file, rustix::fs::SeekFrom::End(0)).unwrap_or(0);
         let mut description = Description {
-            width: buffer.width,
-            height: buffer.height,
+            width: wish.width,
+            height: wish.height,
             layers: wish.layers,
             format: wish.format.0,
             fourcc,

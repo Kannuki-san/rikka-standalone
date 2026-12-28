@@ -8679,6 +8679,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "rikka-android-audio"
+version = "0.1.0"
+dependencies = [
+ "rikka-android-binder",
+ "rikka-android-fmq",
+ "rikka-android-interfaces",
+ "rikka-audio",
+ "rikka-sync",
+ "rustix 1.1.6",
+ "tracing",
+]
+
+[[package]]
 name = "rikka-android-binder"
 version = "0.1.0"
 dependencies = [
@@ -8725,6 +8738,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "rikka-android-fmq"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "rikka-android-binder",
+ "rustix 1.1.6",
+]
+
+[[package]]
 name = "rikka-android-gralloc"
 version = "0.1.0"
 
@@ -8750,6 +8772,7 @@ version = "0.1.0"
 dependencies = [
  "rikka-android-aidl",
  "rikka-android-binder",
+ "rikka-android-fmq",
  "rikka-android-types",
 ]
 
@@ -8807,6 +8830,7 @@ version = "0.1.0"
 dependencies = [
  "futures-util",
  "libc",
+ "rikka-android-audio",
  "rikka-android-binder",
  "rikka-android-desktop",
  "rikka-android-gralloc",
@@ -8817,6 +8841,7 @@ dependencies = [
  "rikka-android-root",
  "rikka-android-types",
  "rikka-clipboard",
+ "rikka-mpris",
  "rikka-notify",
  "rikka-sync",
  "rikka-types",

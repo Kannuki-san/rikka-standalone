@@ -21,6 +21,7 @@ doctest = false
 [dependencies]
 futures-util.workspace = true
 libc.workspace = true
+rikka-android-audio.workspace = true
 rikka-android-binder.workspace = true
 rikka-android-desktop.workspace = true
 rikka-android-gralloc.workspace = true
@@ -31,6 +32,7 @@ rikka-android-resolver.workspace = true
 rikka-android-root.workspace = true
 rikka-android-types.workspace = true
 rikka-clipboard.workspace = true
+rikka-mpris.workspace = true
 rikka-notify.workspace = true
 rikka-sync.workspace = true
 rikka-types.workspace = true

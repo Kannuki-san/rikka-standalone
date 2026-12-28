@@ -7,7 +7,7 @@ use rikka_archive::Archive;
 use crate::document::Document;
 use crate::manifest::Manifest;
 use crate::resources::{Resources, Selection};
-use crate::signature::{Signer, verify};
+use crate::signature::{Signer, signers};
 use crate::{Error, Result};
 
 const MANIFEST: &str = "AndroidManifest.xml";
@@ -51,7 +51,12 @@ impl Package {
 
     /// Checks the whole file, and tells who signed it.
     pub fn verify(&self) -> Result<Vec<Signer>> {
-        verify(&mut File::open(&self.path)?)
+        signers(&mut File::open(&self.path)?, false)
+    }
+
+    /// Who signed the package, for one that comes from a trusted place.
+    pub fn signers(&self) -> Result<Vec<Signer>> {
+        signers(&mut File::open(&self.path)?, true)
     }
 
     /// The bytes of a file in the package.

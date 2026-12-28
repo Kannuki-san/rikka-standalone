@@ -86,12 +86,7 @@ pub mod codecs {
     }
 
     fn read_styled(parcel: &mut Reader) -> Result<Option<String>> {
-        let is_plain = parcel.bool()?;
-        let text = parcel.string8()?;
-        if !is_plain && parcel.i32()? != 0 {
-            return Err(rikka_android_binder::Error::Parcel);
-        }
-        Ok(text)
+        rikka_android_binder::CharSequence::read(parcel).map(|text| text.0)
     }
 
     /// An object that may be missing, behind a mark.

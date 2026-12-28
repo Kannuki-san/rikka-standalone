@@ -931,6 +931,12 @@ impl System {
         !services.is_empty()
     }
 
+    /// The name a person knows an app by.
+    pub(crate) fn label_of(&self, package: &str) -> Option<String> {
+        let device = self.device.lock().clone();
+        self.packages.lock().get(package)?.label(&device)
+    }
+
     /// The package of an app by its user.
     pub(crate) fn package_of(&self, user: u32) -> Option<String> {
         let packages = self.packages.lock();

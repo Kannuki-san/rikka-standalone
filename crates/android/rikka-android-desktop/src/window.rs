@@ -13,6 +13,7 @@ use rikka_wayland_client::wp_linux_drm_syncobj_surface_v1::WpLinuxDrmSyncobjSurf
 use rikka_wayland_client::wp_linux_drm_syncobj_timeline_v1::WpLinuxDrmSyncobjTimelineV1;
 use rikka_wayland_client::wp_viewport::WpViewport;
 use rikka_wayland_client::xdg_surface::XdgSurface;
+use rikka_wayland_client::zxdg_toplevel_decoration_v1::ZxdgToplevelDecorationV1;
 use rikka_wayland_client::xdg_toplevel::XdgToplevel;
 
 use crate::desktop::Globals;
@@ -85,6 +86,7 @@ pub(crate) struct Window {
     xdg: XdgSurface,
     pub(crate) toplevel: XdgToplevel,
     viewport: WpViewport,
+    decoration: Option<ZxdgToplevelDecorationV1>,
     layers: HashMap<i32, Layer>,
     /// Layers that are gone but for the buffers the compositor still reads.
     leaving: Vec<Layer>,
@@ -110,11 +112,13 @@ impl Window {
         let toplevel = xdg.get_toplevel().with_key(number as u32);
         toplevel.set_title(title);
         toplevel.set_app_id(app);
-        if let Some(manager) = &globals.decorations {
-            manager.get_toplevel_decoration(&toplevel).set_mode(
+        let decoration = globals.decorations.as_ref().map(|manager| {
+            let decoration = manager.get_toplevel_decoration(&toplevel);
+            decoration.set_mode(
                 rikka_wayland_client::zxdg_toplevel_decoration_v1::Mode::ServerSide,
             );
-        }
+            decoration
+        });
         let viewport = globals.viewporter.get_viewport(&surface);
         surface.commit();
         Self {
@@ -123,6 +127,7 @@ impl Window {
             xdg,
             toplevel,
             viewport,
+            decoration,
             layers: HashMap::new(),
             leaving: Vec::new(),
             waiting: None,
@@ -221,6 +226,9 @@ impl Drop for Window {
         }
         self.layers.clear();
         self.leaving.clear();
+        if let Some(decoration) = self.decoration.take() {
+            decoration.destroy();
+        }
         self.toplevel.destroy();
         self.xdg.destroy();
         self.viewport.destroy();

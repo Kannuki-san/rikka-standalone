@@ -19,6 +19,7 @@ doctest = false
 
 [dependencies]
 rikka-android-binder.workspace = true
+rikka-android-fmq.workspace = true
 rikka-android-types.workspace = true
 
 [build-dependencies]

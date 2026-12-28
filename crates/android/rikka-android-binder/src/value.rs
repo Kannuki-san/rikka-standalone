@@ -197,6 +197,14 @@ impl Parcelable for CharSequence {
 #[derive(Debug)]
 pub struct ParcelFile(pub OwnedFd);
 
+/// Another descriptor of the same file. It panics when the process has no room
+/// for one more, as Rust does when there is no memory.
+impl Clone for ParcelFile {
+    fn clone(&self) -> Self {
+        Self(self.0.try_clone().expect("process has room for another file"))
+    }
+}
+
 impl Parcelable for ParcelFile {
     fn write(&self, parcel: &mut Writer) {
         parcel.i32(0);

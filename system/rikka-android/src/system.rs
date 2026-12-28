@@ -16,7 +16,8 @@ use crate::process::{Child, become_user, forget_surroundings, fork};
 const PROPERTIES: &str = "/dev/__properties__";
 const PROPERTIES_LEN: usize = 1 << 20;
 /// What the maker of a device and the programs that start it set.
-const PROPERTY_VALUES: [(&str, &str); 14] = [
+const PROPERTY_VALUES: [(&str, &str); 15] = [
+    ("debug.stagefright.c2-poolmask", "786432"),
     ("sys.use_memfd", "true"),
     ("servicemanager.ready", "true"),
     ("sys.boot_completed", "1"),

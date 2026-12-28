@@ -60,7 +60,9 @@ struct Layout {
 
 /// Checks that nobody changed a package since it was signed, and tells who
 /// signed it.
-pub(crate) fn verify(file: &mut File) -> Result<Vec<Signer>> {
+/// Reads who signed a file, and whether they signed what is in it unless the
+/// caller trusts that anyway.
+pub(crate) fn signers(file: &mut File, is_trusted: bool) -> Result<Vec<Signer>> {
     let layout = Layout::find(file)?.ok_or(Error::Unsigned)?;
     let pairs = pairs(&layout.block).ok_or(Error::Broken("signature"))?;
     let newest = [(THIRD, 3), (SECOND, 2)]
@@ -79,7 +81,7 @@ pub(crate) fn verify(file: &mut File) -> Result<Vec<Signer>> {
         .into_iter()
         .map(|signer| {
             let (hash, digest, certificate) = check(signer, scheme)?;
-            if layout.digest(file, hash)? != digest {
+            if !is_trusted && layout.digest(file, hash)? != digest {
                 return Err(Error::Signature);
             }
             Ok(Signer {

@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI32, Ordering};
 
+use rikka_android_audio::DesktopSound;
 use rikka_android_binder::{Binder, Connection};
 use rikka_android_desktop::Desktop;
 use rikka_android_interfaces::android::app::job::IJobSchedulerServer;
@@ -15,6 +16,7 @@ use rikka_android_interfaces::android::gui::ISurfaceComposerServer;
 use rikka_android_interfaces::android::hardware::graphics::allocator::IAllocatorServer;
 use rikka_android_interfaces::android::hardware::input::IInputManagerServer;
 use rikka_android_interfaces::com::android::internal::view::IInputMethodManagerServer;
+use rikka_android_interfaces::android::media::session::ISessionManagerServer;
 use rikka_android_interfaces::android::net::IConnectivityManagerServer;
 use rikka_android_interfaces::android::os::IServiceManagerServer;
 use rikka_android_interfaces::android::os::storage::IStorageManagerServer;
@@ -35,6 +37,7 @@ use crate::input_manager::InputManager;
 use crate::input_method::{InputMethodManager, Writing};
 use crate::jobs::{JobScheduler, Jobs};
 use crate::keyboard::Keyboard;
+use crate::media_sessions::SessionManager;
 use crate::notifications::{NotificationManager, Notifications};
 use crate::package_manager::PackageManager;
 use crate::packages::{Installed, Packages};
@@ -154,11 +157,12 @@ impl System {
         keeper: impl Keeper,
     ) -> Result<Arc<Self>> {
         let packages = Packages::load(&place.android, &place.data, &device)?;
-        let services = Services::default();
+        let keeper: Arc<dyn Keeper> = Arc::new(keeper);
+        let services = Services::new(Arc::clone(&keeper));
         let system = Arc::new(Self {
             place: place.clone(),
             shared_memory: application_shared_memory(&FEATURES, 1.0)?,
-            keeper: Arc::new(keeper),
+            keeper,
             services: services.clone(),
             settings: Settings::new(),
             packages: Mutex::new(packages),
@@ -202,6 +206,10 @@ impl System {
                 "input_method",
                 Binder::new(IInputMethodManagerServer(InputMethodManager(Arc::clone(&system)))),
             ),
+            (
+                "media_session",
+                Binder::new(ISessionManagerServer(SessionManager(Arc::clone(&system)))),
+            ),
             ("mount", Binder::new(IStorageManagerServer(StorageManager(Arc::clone(&system))))),
             (
                 "notification",
@@ -214,6 +222,9 @@ impl System {
             services.add(name, service);
         }
         system.state.lock().surfaces.serve(Composer::client(&system));
+        for (name, service) in rikka_android_audio::services(DesktopSound::default()) {
+            services.add(name, service);
+        }
         connection.manage(IServiceManagerServer(ServiceManager(services)))?;
         connection.serve()?;
         system.watch_clipboard()?;
@@ -270,6 +281,7 @@ impl System {
 
     /// Forgets a process that has ended, with all it did.
     pub fn process_ended(self: &Arc<Self>, process: i32) {
+        self.services.process_ended(process);
         self.forget_process(process);
     }
 }

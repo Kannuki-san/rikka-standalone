@@ -234,10 +234,12 @@ rikka-activation = { path = "crates/session/rikka-activation" }
 rikka-age = { path = "crates/foundation/rikka-age" }
 rikka-agent = { path = "crates/ai/rikka-agent" }
 rikka-android-aidl = { path = "crates/android/rikka-android-aidl" }
+rikka-android-audio = { path = "crates/android/rikka-android-audio" }
 rikka-android-binder = { path = "crates/android/rikka-android-binder" }
 rikka-android-cpu = { path = "crates/android/rikka-android-cpu" }
 rikka-android-desktop = { path = "crates/android/rikka-android-desktop" }
 rikka-android-elf = { path = "crates/android/rikka-android-elf" }
+rikka-android-fmq = { path = "crates/android/rikka-android-fmq" }
 rikka-android-gralloc = { path = "crates/android/rikka-android-gralloc" }
 rikka-android-keyboard = { path = "crates/android/rikka-android-keyboard" }
 rikka-android-graphics = { path = "crates/android/rikka-android-graphics" }

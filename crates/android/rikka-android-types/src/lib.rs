@@ -9,6 +9,7 @@ mod display;
 mod geometry;
 mod intent;
 mod job;
+mod media;
 mod network;
 mod notification;
 mod package;
@@ -33,6 +34,7 @@ pub use intent::{
 pub use job::{
     AlarmClock, ContentTrigger, GrantedClip, JobInfo, JobParameters, JobWorkItem, WorkSource,
 };
+pub use media::{MediaMetadata, PlaybackAction, PlaybackInfo, PlaybackState, Rating};
 pub use network::{
     LinkAddress, LinkProperties, Message, Network, NetworkCapabilities, NetworkInfo, NetworkRequest,
 };
