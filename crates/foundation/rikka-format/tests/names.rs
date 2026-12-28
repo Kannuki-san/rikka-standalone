@@ -1,6 +1,6 @@
 use std::cmp::Ordering;
 
-use rikka_format::{natural_cmp, safe_file_name, truncate, unique_name};
+use rikka_format::{natural_cmp, safe_file_name, truncate, truncate_start, unique_name};
 
 const CORPUS: &[&str] = &[
     "",
@@ -213,4 +213,7 @@ fn truncate_counts_chars_with_ellipsis() {
     assert_eq!(truncate("short", 8), "short");
     assert_eq!(truncate("abcdefgh", 4), "abcd…");
     assert_eq!(truncate("ありがとうございます", 3), "ありが…");
+    assert_eq!(truncate_start("short", 5), "short");
+    assert_eq!(truncate_start("abcdefgh", 4), "…efgh");
+    assert_eq!(truncate_start("ありがとうございます", 3), "…います");
 }

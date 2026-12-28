@@ -19,4 +19,4 @@ pub use natural::natural_cmp;
 pub use percent::percent;
 pub use relative_time::{RelativeTime, relative_time, time_ago};
 pub use timestamp::format_timestamp;
-pub use truncate::truncate;
+pub use truncate::{truncate, truncate_start};

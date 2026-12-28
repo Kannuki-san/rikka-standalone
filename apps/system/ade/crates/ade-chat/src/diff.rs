@@ -3,16 +3,17 @@ use std::sync::Arc;
 use rikka_file_edit::{Change, Line};
 use rikka_syntax::Language;
 
-use crate::card::{CARD_INSET, card};
+use crate::card::card;
 use crate::chat::Labels;
 use crate::code::{self, BESIDE, Ink, Rows};
+use crate::file_change::Replacement;
 use crate::mono::{CODE_FONT_SIZE, mono};
 use crate::prelude::*;
-use rikka_widgets::{column, row};
+use rikka_widgets::column;
 
 const GUTTER: f32 = 16.0;
 
-pub(crate) fn changed<C: Labels>(change: &Change, tallest: f32) -> Container {
+pub(crate) fn changed<C: Labels>(change: &Change) -> Option<Element> {
     let mut rows = Rows::upto(BESIDE);
     let language = Language::from_path(&change.path);
 
@@ -30,15 +31,10 @@ pub(crate) fn changed<C: Labels>(change: &Change, tallest: f32) -> Container {
         }
     }
 
-    file::<C>(
-        change.path.clone(),
-        code::diff_stat(change.added, change.removed),
-        rows,
-        tallest,
-    )
+    file::<C>(rows)
 }
 
-pub(crate) fn arriving<C: Labels>(path: &str, text: &str, tallest: f32) -> Container {
+pub(crate) fn written<C: Labels>(path: &str, text: &str) -> Option<Element> {
     let mut rows = Rows::upto(BESIDE);
     let language = Language::from_path(path);
     let lines: Vec<(Ink, &str)> = text.lines().map(|line| (Ink::Arriving, line)).collect();
@@ -48,29 +44,22 @@ pub(crate) fn arriving<C: Labels>(path: &str, text: &str, tallest: f32) -> Conta
         rows.push(move || marked("+", &line, Ink::Arriving, spans.clone()));
     }
 
-    let total = rows.total();
-    file::<C>(path.to_owned(), code::diff_stat(total, 0), rows, tallest)
+    file::<C>(rows)
 }
 
-pub(crate) fn replacing<C: Labels>(
-    path: &str,
-    edits: &[(String, &str)],
-    tallest: f32,
-) -> Container {
+pub(crate) fn replacing<C: Labels>(path: &str, edits: &[Replacement<'_>]) -> Option<Element> {
     let mut rows = Rows::upto(BESIDE);
     let language = Language::from_path(path);
-    let (mut added, mut removed) = (0, 0);
-    for (index, (old, new)) in edits.iter().enumerate() {
+    for (index, edit) in edits.iter().enumerate() {
         if index > 0 {
             rows.push(rule);
         }
-        let inked: Vec<(Ink, &str)> = old
+        let inked: Vec<(Ink, &str)> = edit
+            .old
             .lines()
             .map(|line| (Ink::Leaving, line))
-            .chain(new.lines().map(|line| (Ink::Arriving, line)))
+            .chain(edit.new.lines().map(|line| (Ink::Arriving, line)))
             .collect();
-        removed += old.lines().count();
-        added += new.lines().count();
         let painted = code::highlighted_code(language, theme().syntax(), &inked);
         for (&(ink, line), spans) in inked.iter().zip(painted) {
             let line = line.to_owned();
@@ -82,26 +71,20 @@ pub(crate) fn replacing<C: Labels>(
         }
     }
 
-    file::<C>(
-        path.to_owned(),
-        code::diff_stat(added, removed),
-        rows,
-        tallest,
-    )
+    file::<C>(rows)
 }
 
-fn file<C: Labels>(title: String, stat: impl View, rows: Rows, tallest: f32) -> Container {
-    let body = rows.into_body::<C>(tallest);
-    card(
-        column! {
-            heading(title, stat);
-            if let Some(body) = body {
-                rule();
+fn file<C: Labels>(rows: Rows) -> Option<Element> {
+    let body = rows.into_body::<C>()?;
+    Some(
+        card(
+            column! {
                 body;
-            }
-        },
-        Inset::xy(0.0, 6.0),
-        palette().outline,
+            },
+            Inset::xy(0.0, 6.0),
+            palette().outline,
+        )
+        .any(),
     )
 }
 
@@ -135,15 +118,4 @@ fn marked(mark: &'static str, text: &str, ink: Ink, spans: Arc<[TextSpan]>) -> E
         .no_wrap()
         .width(GUTTER);
     code::line(gutter, text, ink, spans)
-}
-
-fn heading(title: String, stat: impl View) -> impl View {
-    row! {
-        mono(title, CODE_FONT_SIZE).medium().color(palette().text).grow(1.0);
-        stat;
-    }
-    .gap(Space::SNUG)
-    .align_items(Align::Center)
-    .padding(Inset::edges(2.0, CARD_INSET, 8.0, CARD_INSET))
-    .fill_width()
 }
