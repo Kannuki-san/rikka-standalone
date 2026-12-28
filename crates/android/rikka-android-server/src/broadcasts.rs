@@ -68,7 +68,9 @@ impl System {
         let (ready, others) = all.partition(|waiting| waiting.process == process);
         state.waiting_broadcasts = others;
         let ready: Vec<Waiting> = ready;
-        ready.into_iter().for_each(|waiting| waiting.deliver(thread));
+        ready
+            .into_iter()
+            .for_each(|waiting| waiting.deliver(thread));
     }
 
     /// Tells an intent to everybody who listens for it.
@@ -135,18 +137,15 @@ impl System {
             let known = state.processes.find(name, user);
             let process = match known.map(|(number, _)| number) {
                 Some(process) => process,
-                None => match self.start_process(
-                    &mut state,
-                    name,
-                    &info.component.application,
-                    user,
-                ) {
-                    Ok(process) => process,
-                    Err(error) => {
-                        tracing::warn!(%error, name, "failed to start process for broadcast");
-                        continue;
+                None => {
+                    match self.start_process(&mut state, name, &info.component.application, user) {
+                        Ok(process) => process,
+                        Err(error) => {
+                            tracing::warn!(%error, name, "failed to start process for broadcast");
+                            continue;
+                        }
                     }
-                },
+                }
             };
             let mut intent = intent.clone();
             intent.component = Some(full_name(&info.component));

@@ -19,7 +19,10 @@ const KNOWN: [(&str, &str); 57] = [
         "android.content.IntentSender",
         "::rikka_android_types::IntentSender",
     ),
-    ("android.app.SyncNotedAppOp", "::rikka_android_types::NotedOperation"),
+    (
+        "android.app.SyncNotedAppOp",
+        "::rikka_android_types::NotedOperation",
+    ),
     (
         "android.app.AlarmManager.AlarmClockInfo",
         "::rikka_android_types::AlarmClock",

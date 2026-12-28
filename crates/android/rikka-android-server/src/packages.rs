@@ -500,7 +500,10 @@ pub(crate) fn make_folders(keeper: &dyn Keeper, package: &str, user: u32) -> io:
 }
 
 fn apex_app_folders(android: &Path) -> impl Iterator<Item = String> {
-    let packages = fs::read_dir(android.join(APEX)).into_iter().flatten().flatten();
+    let packages = fs::read_dir(android.join(APEX))
+        .into_iter()
+        .flatten()
+        .flatten();
     packages.flat_map(|package| {
         let name = package.file_name().to_string_lossy().into_owned();
         ["app", "priv-app"].map(|kind| format!("{APEX}/{name}/{kind}"))

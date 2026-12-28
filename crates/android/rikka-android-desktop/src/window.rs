@@ -4,6 +4,8 @@ use std::sync::Arc;
 
 use rikka_syncobj::{Handle, RenderNode};
 use rikka_types::{CursorShape, TextTarget};
+use rikka_wayland::Scaling;
+use rikka_wayland_client::Proxy as _;
 use rikka_wayland_client::wl_buffer::WlBuffer;
 use rikka_wayland_client::wl_output;
 use rikka_wayland_client::wl_subsurface::WlSubsurface;
@@ -14,8 +16,6 @@ use rikka_wayland_client::wp_linux_drm_syncobj_timeline_v1::WpLinuxDrmSyncobjTim
 use rikka_wayland_client::wp_viewport::WpViewport;
 use rikka_wayland_client::xdg_surface::XdgSurface;
 use rikka_wayland_client::xdg_toplevel::XdgToplevel;
-use rikka_wayland::Scaling;
-use rikka_wayland_client::Proxy as _;
 use rikka_wayland_client::zxdg_exported_v2::ZxdgExportedV2;
 use rikka_wayland_client::zxdg_toplevel_decoration_v1::ZxdgToplevelDecorationV1;
 
@@ -136,11 +136,10 @@ impl Window {
         let viewport = globals.viewporter.get_viewport(&surface);
         let mut scaling = Scaling::new(globals.scales.as_ref(), &surface, number as u32);
         scaling.set_initial_factor(scale);
-        let exported = globals.exporter.as_ref().map(|exporter| {
-            exporter
-                .export_toplevel(&surface)
-                .with_key(number as u32)
-        });
+        let exported = globals
+            .exporter
+            .as_ref()
+            .map(|exporter| exporter.export_toplevel(&surface).with_key(number as u32));
         surface.commit();
         Self {
             number: number as u32,

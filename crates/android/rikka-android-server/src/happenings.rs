@@ -8,8 +8,8 @@ use rikka_android_desktop::Event;
 use rikka_android_types::{ActivityWindowInfo, Configuration, Rect, TransactionItem};
 
 use crate::activities::{Stage, Task};
-use crate::{Device, System};
 use crate::activity_task_manager::schedule;
+use crate::{Device, System};
 
 const THREAD: &str = "rikka-android-events";
 
@@ -38,9 +38,7 @@ impl System {
         let state = self.state.lock();
         let is_own = |task: &&Task| {
             let mut activities = task.activities.iter();
-            activities.any(|activity| {
-                activity.info.component.application.uid as u32 == user
-            })
+            activities.any(|activity| activity.info.component.application.uid as u32 == user)
         };
         let focused = state.focused_task.and_then(|task| state.tasks.task(task));
         let own = focused

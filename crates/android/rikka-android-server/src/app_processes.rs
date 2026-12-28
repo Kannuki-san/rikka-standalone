@@ -53,7 +53,9 @@ impl System {
         let own = user.saturating_sub(APP_START);
         let is_for_media = package.is_some_and(|package| {
             let packages = self.packages.lock();
-            packages.get(package).is_some_and(|app| app.is_granted(WRITES_MEDIA))
+            packages
+                .get(package)
+                .is_some_and(|app| app.is_granted(WRITES_MEDIA))
         });
         let mut groups = match user {
             ISOLATED_START.. => vec![EVERYBODY],
@@ -215,7 +217,11 @@ impl System {
             return;
         };
         tracing::info!(name = process.name, number, "process ended");
-        if state.processes.all().all(|(_, other)| other.user != process.user) {
+        if state
+            .processes
+            .all()
+            .all(|(_, other)| other.user != process.user)
+        {
             self.uri_grants.lock().rest(process.user);
         }
         state.device_listeners.remove(&number);

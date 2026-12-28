@@ -81,8 +81,7 @@ impl Installed {
             .filter(|activity| self.is_enabled(&activity.info.component))
             .find(|activity| {
                 activity.filters.iter().any(|filter| {
-                    has(Some(&filter.actions), MAIN)
-                        && has(filter.categories.as_deref(), LAUNCHER)
+                    has(Some(&filter.actions), MAIN) && has(filter.categories.as_deref(), LAUNCHER)
                 })
             })?;
         Some(&found.info)
@@ -143,7 +142,10 @@ impl System {
             return false;
         };
         let packages = self.packages.lock();
-        let app = item.package_name.as_deref().and_then(|name| packages.get(name));
+        let app = item
+            .package_name
+            .as_deref()
+            .and_then(|name| packages.get(name));
         let activities = app.map(|app| app.manifest.activities.iter());
         activities
             .into_iter()
@@ -229,8 +231,7 @@ impl System {
         let mut permissions: Vec<_> = {
             let packages = self.packages.lock();
             let requested = manifest.requested_permissions.iter();
-            let is_asked =
-                |name: &&String| packages.permission(name).is_some_and(is_asked_for);
+            let is_asked = |name: &&String| packages.permission(name).is_some_and(is_asked_for);
             requested.filter(is_asked).cloned().collect()
         };
         for name in &mut permissions {
@@ -397,7 +398,10 @@ impl System {
     /// ended, as it takes for granted what it was told.
     pub fn grant(
         self: &Arc<Self>,
-        package: &str, permission: &str, is_granted: bool) -> Result<()> {
+        package: &str,
+        permission: &str,
+        is_granted: bool,
+    ) -> Result<()> {
         self.packages
             .lock()
             .grant(package, permission, is_granted)?;

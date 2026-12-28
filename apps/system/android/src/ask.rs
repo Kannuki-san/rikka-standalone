@@ -55,9 +55,8 @@ impl Asker {
 /// How high the window has to be for a question.
 pub(crate) fn height(question: &Question) -> f32 {
     match question {
-        Question::Choice { choices } => {
-            LEAST_HEIGHT.max(AROUND_CHOICES + CHOICE_HEIGHT * choices.len().min(MOST_CHOICES) as f32)
-        }
+        Question::Choice { choices } => LEAST_HEIGHT
+            .max(AROUND_CHOICES + CHOICE_HEIGHT * choices.len().min(MOST_CHOICES) as f32),
         _ => LEAST_HEIGHT,
     }
 }
@@ -114,7 +113,11 @@ fn ask_permission(app: &str, icon: Option<&Path>, permissions: &[String]) -> Ele
         choices(
             tr!("android.action.deny"),
             Asker::turn_away,
-            action(MaterialSymbol::CHECK, tr!("android.action.allow"), Asker::allow),
+            action(
+                MaterialSymbol::CHECK,
+                tr!("android.action.allow"),
+                Asker::allow,
+            ),
         ),
     )
 }
@@ -150,8 +153,7 @@ fn ask_install(app: &str, version: &str, by: &str, is_update: bool) -> Element {
 
 fn ask_uninstall(app: &str, icon: Option<&Path>) -> Element {
     page(
-        picture(icon, APP_PICTURE)
-            .or_else(|| emblem(MaterialSymbol::DELETE, palette().danger)),
+        picture(icon, APP_PICTURE).or_else(|| emblem(MaterialSymbol::DELETE, palette().danger)),
         tr!("android.ask.uninstall", name = app),
         text(tr!("android.ask.uninstall-body")).label().fill_width(),
         choices(

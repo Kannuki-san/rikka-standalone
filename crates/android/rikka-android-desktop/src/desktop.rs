@@ -23,6 +23,7 @@ use rikka_wayland_client::wl_subcompositor::WlSubcompositor;
 use rikka_wayland_client::wl_surface::WlSurface;
 use rikka_wayland_client::wl_touch::WlTouch;
 use rikka_wayland_client::wp_alpha_modifier_v1::WpAlphaModifierV1;
+use rikka_wayland_client::wp_fractional_scale_v1::WpFractionalScaleV1;
 use rikka_wayland_client::wp_linux_drm_syncobj_manager_v1::WpLinuxDrmSyncobjManagerV1;
 use rikka_wayland_client::wp_single_pixel_buffer_manager_v1::WpSinglePixelBufferManagerV1;
 use rikka_wayland_client::wp_viewporter::WpViewporter;
@@ -32,7 +33,6 @@ use rikka_wayland_client::xdg_wm_base::{self, XdgWmBase};
 use rikka_wayland_client::zwp_linux_dmabuf_feedback_v1::ZwpLinuxDmabufFeedbackV1;
 use rikka_wayland_client::zwp_linux_dmabuf_v1::ZwpLinuxDmabufV1;
 use rikka_wayland_client::zxdg_decoration_manager_v1::ZxdgDecorationManagerV1;
-use rikka_wayland_client::wp_fractional_scale_v1::WpFractionalScaleV1;
 use rikka_wayland_client::zxdg_exported_v2::{self, ZxdgExportedV2};
 use rikka_wayland_client::zxdg_exporter_v2::ZxdgExporterV2;
 use rikka_wayland_client::zxdg_output_manager_v1::ZxdgOutputManagerV1;
@@ -499,12 +499,7 @@ fn is_fixed(states: &[u8]) -> bool {
     let mut states = states
         .iter()
         .filter_map(|state| State::try_from(u32::from_ne_bytes(*state)).ok());
-    states.any(|state| {
-        !matches!(
-            state,
-            State::Resizing | State::Activated | State::Suspended
-        )
-    })
+    states.any(|state| !matches!(state, State::Resizing | State::Activated | State::Suspended))
 }
 
 fn unscaled_target(target: TextTarget, scale: f64) -> TextTarget {
@@ -579,7 +574,10 @@ impl State {
                 let opened = Window::new(globals, window, &title, &app, size, scale);
                 self.windows.insert(window, opened);
             }
-            Command::Resize { window: number, size } => {
+            Command::Resize {
+                window: number,
+                size,
+            } => {
                 if let Some(window) = self.windows.get_mut(&number) {
                     let size = unscaled(size, window.scale);
                     let size = match self.bounds.get(&number) {

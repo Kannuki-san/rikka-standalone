@@ -128,7 +128,11 @@ impl IClipboard for ClipboardService {
     ) -> Result<Option<ClipData>> {
         let clip = self.may_read(caller).then(|| self.clip()).flatten();
         let from = self.0.copied.lock().by;
-        for address in clip.iter().flat_map(|clip| &clip.items).filter_map(|item| item.uri.as_ref()) {
+        for address in clip
+            .iter()
+            .flat_map(|clip| &clip.items)
+            .filter_map(|item| item.uri.as_ref())
+        {
             self.0.let_open(from, caller.user, address, READ);
         }
         Ok(clip)

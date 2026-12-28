@@ -39,7 +39,9 @@ impl Folders {
     /// Whether a path is one of the folders that are kept elsewhere, which stay
     /// where they are.
     pub(crate) fn is_fixed(&self, path: &Path) -> bool {
-        self.elsewhere.iter().any(|(name, _)| path == Path::new(name))
+        self.elsewhere
+            .iter()
+            .any(|(name, _)| path == Path::new(name))
     }
 
     /// The shared path of a file that lies in one of the folders kept elsewhere.
@@ -101,5 +103,6 @@ pub(crate) fn other_case(folder: &Path, name: &OsStr) -> Option<Vec<u8>> {
 }
 
 pub(crate) fn c_path(path: &Path) -> io::Result<CString> {
-    CString::new(path.as_os_str().as_bytes()).map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))
+    CString::new(path.as_os_str().as_bytes())
+        .map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))
 }

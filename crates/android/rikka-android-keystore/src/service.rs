@@ -7,9 +7,10 @@ use rikka_android_interfaces::android::hardware::security::keymint::{
     KeyOrigin, KeyParameter, KeyParameterValue, KeyPurpose, SecurityLevel, Tag,
 };
 use rikka_android_interfaces::android::system::keystore2::{
-    AuthenticatorSpec, Authorization, CreateOperationResponse, Domain, IKeystoreOperation, IKeystoreOperationServer,
-    IKeystoreSecurityLevel, IKeystoreSecurityLevelServer, IKeystoreService,
-    IKeystoreServiceServer, KeyDescriptor, KeyEntryResponse, KeyMetadata, KeyParameters,
+    AuthenticatorSpec, Authorization, CreateOperationResponse, Domain, IKeystoreOperation,
+    IKeystoreOperationServer, IKeystoreSecurityLevel, IKeystoreSecurityLevelServer,
+    IKeystoreService, IKeystoreServiceServer, KeyDescriptor, KeyEntryResponse, KeyMetadata,
+    KeyParameters,
 };
 use rikka_sync::Mutex;
 
@@ -58,12 +59,13 @@ impl Entry {
     }
 
     fn metadata(&self) -> KeyMetadata {
-        let authorizations = self.parameters().into_iter().map(|parameter| {
-            Authorization {
+        let authorizations = self
+            .parameters()
+            .into_iter()
+            .map(|parameter| Authorization {
                 security_level: SecurityLevel::SOFTWARE,
                 key_parameter: Some(parameter),
-            }
-        });
+            });
         KeyMetadata {
             key: Some(self.descriptor()),
             key_security_level: SecurityLevel::SOFTWARE,
@@ -152,10 +154,15 @@ impl Keystore {
         ];
         let size = KeyParameterValue::Integer(material.size());
         let size = (!parameters.has(tag::KEY_SIZE)).then_some((Tag::KEY_SIZE, size));
-        kept.extend(added.into_iter().chain(size).map(|(tag, value)| KeyParameter {
-            tag,
-            value: Some(value),
-        }));
+        kept.extend(
+            added
+                .into_iter()
+                .chain(size)
+                .map(|(tag, value)| KeyParameter {
+                    tag,
+                    value: Some(value),
+                }),
+        );
         let can_sign = parameters.has_purpose(KeyPurpose::SIGN);
         let entry = Entry {
             secret: Some(material.export()?),

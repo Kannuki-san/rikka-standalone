@@ -170,10 +170,7 @@ impl System {
         intent: &'a Intent,
         found: Option<&ActivityInfo>,
     ) -> Option<&'a str> {
-        const VIEW: [&str; 2] = [
-            "android.intent.action.VIEW",
-            "android.intent.action.SENDTO",
-        ];
+        const VIEW: [&str; 2] = ["android.intent.action.VIEW", "android.intent.action.SENDTO"];
         const SCHEMES: [&str; 3] = ["http", "https", "mailto"];
         let is_view = VIEW.contains(&intent.action.as_deref()?);
         let address = intent.data.as_ref()?;
@@ -509,8 +506,8 @@ impl State {
         let Some(window) = window else {
             return;
         };
-        let has_all = window.attributes.width == MATCH_PARENT
-            && window.attributes.height == MATCH_PARENT;
+        let has_all =
+            window.attributes.width == MATCH_PARENT && window.attributes.height == MATCH_PARENT;
         if window.attributes.format != OPAQUE || !has_all {
             return;
         }

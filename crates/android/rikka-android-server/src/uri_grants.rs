@@ -151,8 +151,16 @@ impl UriGrants {
         let meant = self.grants.iter().filter(|grant| is_meant(grant));
         let listed = meant.map(|grant| UriPermission {
             uri: Some(Uri(grant.address.clone())),
-            modes: if grant.kept != 0 { grant.kept } else { grant.modes },
-            kept_at: if grant.kept != 0 { grant.kept_at } else { i64::MIN },
+            modes: if grant.kept != 0 {
+                grant.kept
+            } else {
+                grant.modes
+            },
+            kept_at: if grant.kept != 0 {
+                grant.kept_at
+            } else {
+                i64::MIN
+            },
         });
         ParceledList::new(PERMISSION, &listed.collect::<Vec<_>>())
     }
@@ -183,7 +191,13 @@ impl System {
 
     /// Whether an app has the permissions a provider asks for, which the
     /// provider itself has the last word on if it wants that.
-    fn may_use(self: &Arc<Self>, info: &ProviderInfo, address: &Uri, user: u32, modes: i32) -> bool {
+    fn may_use(
+        self: &Arc<Self>,
+        info: &ProviderInfo,
+        address: &Uri,
+        user: u32,
+        modes: i32,
+    ) -> bool {
         let needed = [
             (READ, &info.read_permission),
             (WRITE, &info.write_permission),
@@ -206,14 +220,25 @@ impl System {
     }
 
     /// Lets an app open something, if the one who lets it may do so.
-    pub(crate) fn let_open(self: &Arc<Self>, from: u32, to: u32, address: &Uri, flags: i32) -> bool {
+    pub(crate) fn let_open(
+        self: &Arc<Self>,
+        from: u32,
+        to: u32,
+        address: &Uri,
+        flags: i32,
+    ) -> bool {
         if from == to || address.scheme() != Some(CONTENT) || flags & MODES == 0 {
             return true;
         }
         let may = self.may_hand_on(address, from, flags & MODES);
         match may {
             true => self.uri_grants.lock().add(&address.0, to, flags),
-            false => tracing::debug!(address = address.0, from, to, "app cannot let others open it"),
+            false => tracing::debug!(
+                address = address.0,
+                from,
+                to,
+                "app cannot let others open it"
+            ),
         }
         may
     }
@@ -224,7 +249,10 @@ impl System {
             return;
         }
         let handed = intent.clip.iter().flat_map(|clip| &clip.items);
-        for address in handed.filter_map(|item| item.uri.as_ref()).chain(&intent.data) {
+        for address in handed
+            .filter_map(|item| item.uri.as_ref())
+            .chain(&intent.data)
+        {
             self.let_open(from, to, address, intent.flags);
         }
         let nested = intent.clip.iter().flat_map(|clip| &clip.items);
@@ -276,7 +304,11 @@ impl IUriGrantsManager for UriGrantsManager {
     ) -> Result<()> {
         let user = self.user_of(caller, package.as_deref());
         let address = address.unwrap_or_default();
-        let is_kept = self.0.uri_grants.lock().keep(&address.0, user, modes & MODES);
+        let is_kept = self
+            .0
+            .uri_grants
+            .lock()
+            .keep(&address.0, user, modes & MODES);
         match is_kept {
             true => {
                 self.0.documents.keep(&address);
@@ -299,7 +331,10 @@ impl IUriGrantsManager for UriGrantsManager {
     ) -> Result<()> {
         let user = self.user_of(caller, package.as_deref());
         let address = address.unwrap_or_default();
-        self.0.uri_grants.lock().release(&address.0, user, modes & MODES);
+        self.0
+            .uri_grants
+            .lock()
+            .release(&address.0, user, modes & MODES);
         Ok(())
     }
 

@@ -284,15 +284,13 @@ impl System {
     ) -> Result<bool> {
         self.hand_to_service(caller, &wanted)?;
         let mut state = self.state.lock();
-        let is_running = self
-            .wanted_service(caller, &wanted)?
-            .is_some_and(|info| {
-                let name = full_name(&info.component);
-                state
-                    .running
-                    .iter()
-                    .any(|running| running.is(&name, &wanted))
-            });
+        let is_running = self.wanted_service(caller, &wanted)?.is_some_and(|info| {
+            let name = full_name(&info.component);
+            state
+                .running
+                .iter()
+                .any(|running| running.is(&name, &wanted))
+        });
         if !is_running && flags & CREATES == 0 {
             return Ok(false);
         }
@@ -368,7 +366,11 @@ impl System {
 
     /// Lets a service go on while nothing of its app is shown, for as long as a
     /// notification tells of it.
-    pub(crate) fn set_foreground(&self, token: &Binder, notification: Option<(i32, &Notification)>) {
+    pub(crate) fn set_foreground(
+        &self,
+        token: &Binder,
+        notification: Option<(i32, &Notification)>,
+    ) {
         let mut state = self.state.lock();
         let mut running = state.running.iter_mut();
         let Some(running) = running.find(|running| running.token == *token) else {

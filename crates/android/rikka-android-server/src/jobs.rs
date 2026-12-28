@@ -133,7 +133,9 @@ impl Jobs {
         let now = Instant::now();
         let mut jobs = self.jobs.lock();
         for job in jobs.iter_mut() {
-            let heard = addresses.iter().filter(|address| job.info.waits_for(address));
+            let heard = addresses
+                .iter()
+                .filter(|address| job.info.waits_for(address));
             let before = job.changed.len();
             job.changed.extend(heard.cloned());
             if job.changed.len() == before {
@@ -234,7 +236,10 @@ impl Jobs {
         loop {
             let now = Instant::now();
             let mut next = None;
-            for job in jobs.iter_mut().filter(|job| job.run.is_none() && job.may_begin()) {
+            for job in jobs
+                .iter_mut()
+                .filter(|job| job.run.is_none() && job.may_begin())
+            {
                 if let Some(ends) = self.ends(&job.key, now) {
                     next = next.map_or(Some(ends), |next: Instant| Some(next.min(ends)));
                     continue;

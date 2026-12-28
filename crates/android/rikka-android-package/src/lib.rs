@@ -1,8 +1,8 @@
 //! Reads the packages Android apps come in: what their manifest declares, the
 //! values of their resources, and who signed them.
 
-mod attributes;
 mod app_files;
+mod attributes;
 mod container;
 mod document;
 mod error;

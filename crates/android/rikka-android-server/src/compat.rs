@@ -22,7 +22,9 @@ pub(crate) struct Changes(Vec<Change>);
 
 impl Changes {
     pub(crate) fn load(android: &Path) -> Self {
-        let files = FOLDERS.iter().filter_map(|folder| fs::read_dir(android.join(folder)).ok());
+        let files = FOLDERS
+            .iter()
+            .filter_map(|folder| fs::read_dir(android.join(folder)).ok());
         let mut changes = Vec::new();
         for file in files.flatten().flatten() {
             let Ok(text) = fs::read_to_string(file.path()) else {

@@ -9,9 +9,9 @@ use rikka_android_types::{
     IntentFilter, PackageInfo, ParceledList, ProviderInfo, ResolveInfo, ServiceInfo,
 };
 
-use crate::documents;
 use crate::System;
 use crate::activity_task_manager::into_exception;
+use crate::documents;
 use crate::installer::{INSTALLS, Installer};
 use crate::matching::quality;
 use crate::packages::Installed;
@@ -147,7 +147,9 @@ impl System {
         mime_type: Option<&str>,
     ) -> Vec<ActivityInfo> {
         let needs_default = intent.component.is_none();
-        let found = self.activities(intent, mime_type, needs_default).into_iter();
+        let found = self
+            .activities(intent, mime_type, needs_default)
+            .into_iter();
         found
             .filter_map(|found| match found.answer {
                 Answer::Activity(info) => Some(info),
@@ -431,7 +433,9 @@ impl IPackageManager for PackageManager {
         _: i64,
         _: i32,
     ) -> Result<Option<ProviderInfo>> {
-        let own = authority.as_deref().and_then(|name| self.0.own_provider(name));
+        let own = authority
+            .as_deref()
+            .and_then(|name| self.0.own_provider(name));
         if let Some((info, _)) = own {
             return Ok(Some(info));
         }
@@ -565,7 +569,10 @@ impl IPackageManager for PackageManager {
         let app = name.as_ref().and_then(|name| self.app(Some(&name.package)));
         let is_own = app.is_some_and(|app| app.user() == caller.user);
         let Some(name) = name.filter(|_| is_own) else {
-            return Err(Error::exception(Exception::Security, "not a part of the app"));
+            return Err(Error::exception(
+                Exception::Security,
+                "not a part of the app",
+            ));
         };
         let mut packages = self.0.packages.lock();
         let changed = packages.enable(&name.package, &name.class, setting);

@@ -1,13 +1,12 @@
 use std::os::fd::OwnedFd;
 
 use rikka_android_binder::{
-    Binder, Call, Caller, Error, Exception, Object, ParcelFile, Parcelable as _, Reader,
-    Stability, Writer,
+    Binder, Call, Caller, Error, Exception, Object, ParcelFile, Parcelable as _, Reader, Stability,
+    Writer,
 };
 use rikka_android_interfaces::android::os::IRemoteCallbackProxy;
 use rikka_android_types::codecs::Extras;
 use rikka_android_types::{Bundle, Codec as _, Uri, Variant};
-
 
 use crate::table::Table;
 use crate::{INTERFACE, call, cursor};

@@ -69,11 +69,8 @@ impl Material {
                 };
                 let exponent = parameters.number(tag::RSA_PUBLIC_EXPONENT);
                 let exponent = exponent.map_or(USUAL_EXPONENT, |exponent| exponent as u64);
-                let key = PrivateKey::new_with_exp(
-                    &mut rand::rng(),
-                    size,
-                    BoxedUint::from(exponent),
-                );
+                let key =
+                    PrivateKey::new_with_exp(&mut rand::rng(), size, BoxedUint::from(exponent));
                 Ok(Self::Rsa(Box::new(
                     key.map_err(|_| Refusal::InvalidArgument)?,
                 )))

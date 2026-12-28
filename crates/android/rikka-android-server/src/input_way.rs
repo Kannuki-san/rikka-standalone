@@ -69,7 +69,8 @@ impl Way {
     fn take_answers(&self) {
         let mut answer = [0; LONGEST_ANSWER];
         while recv(&self.socket, &mut answer[..], RecvFlags::DONTWAIT).is_ok_and(|(len, _)| len > 0)
-        {}
+        {
+        }
     }
 
     fn catch_up(&self) {
@@ -103,7 +104,10 @@ impl Way {
         let mut files = [PollFd::from_borrowed_fd(self.socket.as_fd(), events)];
         match poll(&mut files, Some(&PATIENCE))? {
             0 => Err(io::ErrorKind::TimedOut.into()),
-            _ if files[0].revents().intersects(PollFlags::HUP | PollFlags::ERR) => {
+            _ if files[0]
+                .revents()
+                .intersects(PollFlags::HUP | PollFlags::ERR) =>
+            {
                 Err(io::ErrorKind::BrokenPipe.into())
             }
             _ => Ok(()),

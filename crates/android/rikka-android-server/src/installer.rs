@@ -6,17 +6,13 @@ use std::sync::{Arc, Weak};
 use std::thread;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use rikka_android_binder::{
-    Binder, Caller, Error, Exception, ParcelFile, Reader, Result, Writer,
-};
+use rikka_android_binder::{Binder, Caller, Error, Exception, ParcelFile, Reader, Result, Writer};
 use rikka_android_interfaces::android::content::pm::{
     IPackageInstaller, IPackageInstallerCallbackProxy, IPackageInstallerSession,
     IPackageInstallerSessionServer,
 };
 use rikka_android_session::Question;
-use rikka_android_types::{
-    Bundle, Intent, IntentSender, ParceledList, Variant, VersionedPackage,
-};
+use rikka_android_types::{Bundle, Intent, IntentSender, ParceledList, Variant, VersionedPackage};
 use rikka_sync::Mutex;
 
 use crate::System;
@@ -74,7 +70,9 @@ impl Session {
         parcel.i32(self.is_committed.into());
         parcel.i32(PRESENT);
 
-        [FULL_INSTALL, 0, 0].into_iter().for_each(|word| parcel.i32(word));
+        [FULL_INSTALL, 0, 0]
+            .into_iter()
+            .for_each(|word| parcel.i32(word));
         parcel.i64(NOTHING.into());
         parcel.optional_string(self.package.as_deref());
         parcel.optional_string(None);
@@ -119,7 +117,9 @@ impl Installations {
     }
 
     fn own(&self, number: i32, caller: Caller) -> Result<Session> {
-        let session = self.get(number).filter(|session| session.user == caller.user);
+        let session = self
+            .get(number)
+            .filter(|session| session.user == caller.user);
         session.ok_or_else(|| Error::exception(Exception::Security, "no such session"))
     }
 
@@ -251,19 +251,18 @@ impl Installer {
     fn list(&self, is_meant: impl Fn(&Session) -> bool) -> Option<ParceledList> {
         let sessions = self.0.installations.sessions.lock();
         let meant = sessions.values().filter(|session| is_meant(session));
-        Some(ParceledList::written(INFO_CLASS, meant, |parcel, session| {
-            session.write(parcel);
-        }))
+        Some(ParceledList::written(
+            INFO_CLASS,
+            meant,
+            |parcel, session| {
+                session.write(parcel);
+            },
+        ))
     }
 }
 
 impl IPackageInstaller for Installer {
-    fn create_session(
-        &self,
-        caller: Caller,
-        data: &mut Reader,
-        answer: &mut Writer,
-    ) -> Result<()> {
+    fn create_session(&self, caller: Caller, data: &mut Reader, answer: &mut Writer) -> Result<()> {
         let package = data.optional(|data| {
             (0..5).try_for_each(|_| data.i32().map(drop))?;
             data.i64()?;
@@ -310,12 +309,7 @@ impl IPackageInstaller for Installer {
         Ok(())
     }
 
-    fn get_session_info(
-        &self,
-        _: Caller,
-        data: &mut Reader,
-        answer: &mut Writer,
-    ) -> Result<()> {
+    fn get_session_info(&self, _: Caller, data: &mut Reader, answer: &mut Writer) -> Result<()> {
         let session = self.0.installations.get(data.i32()?);
         answer.optional(session.as_ref(), |answer, session| session.write(answer));
         Ok(())

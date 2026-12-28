@@ -225,9 +225,7 @@ impl AndroidApps {
             move |android| android.permissions(&package),
             move |page, permissions| {
                 let unfolded = page.unfolded.as_mut();
-                if let Some(unfolded) =
-                    unfolded.filter(|unfolded| unfolded.package == of_package)
-                {
+                if let Some(unfolded) = unfolded.filter(|unfolded| unfolded.package == of_package) {
                     motion::reshape();
                     unfolded.permissions = Some(permissions);
                 }

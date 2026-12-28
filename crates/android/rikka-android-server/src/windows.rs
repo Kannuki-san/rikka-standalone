@@ -377,7 +377,9 @@ impl IWindowSession for WindowSession {
         let above = of_parent.map(|parent| parent.layer);
         let order = match (of_parent, of_activity) {
             (Some(parent), _) => parent.order,
-            (None, Some(activity)) => activity.identity * 2 + i32::from(attributes.kind != BASE_WINDOW),
+            (None, Some(activity)) => {
+                activity.identity * 2 + i32::from(attributes.kind != BASE_WINDOW)
+            }
             (None, None) => ABOVE_ACTIVITIES,
         };
         let height = match is_inside {
@@ -396,31 +398,32 @@ impl IWindowSession for WindowSession {
             }
             _ => (None, Some(InputChannel::default())),
         };
-        let layer = state
-            .surfaces
-            .add_window(&name, task, above, height);
+        let layer = state.surfaces.add_window(&name, task, above, height);
         let identified = client.clone();
         let at = state
             .windows
             .partition_point(|window| window.order <= order);
-        state.windows.insert(at, Window {
-            order,
-            client: IWindowProxy(client),
-            process: caller.process,
-            task,
-            attributes,
-            parent,
-            frame: Rect::default(),
-            requested: (0, 0),
-            is_visible: false,
-            layer,
-            input,
-            sequence: 0,
-            identity: Binder::new(IWindowIdServer(WindowIdentity {
-                system: Arc::downgrade(&self.0),
-                client: identified,
-            })),
-        });
+        state.windows.insert(
+            at,
+            Window {
+                order,
+                client: IWindowProxy(client),
+                process: caller.process,
+                task,
+                attributes,
+                parent,
+                frame: Rect::default(),
+                requested: (0, 0),
+                is_visible: false,
+                layer,
+                input,
+                sequence: 0,
+                identity: Binder::new(IWindowIdServer(WindowIdentity {
+                    system: Arc::downgrade(&self.0),
+                    client: identified,
+                })),
+            },
+        );
         self.0.move_window(&mut state, at);
         let result = self.0.layout(&state, &state.windows[at]);
         let _ = visibility;

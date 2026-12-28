@@ -5,6 +5,7 @@ use rikka_session::settings_app::{Link, Spot};
 use rikka_sound::NodeKind;
 use rikka_widgets::column;
 
+use crate::android_apps::{self, AndroidApps};
 use crate::appearance::{self, Appearance};
 use crate::audio::{self, Audio};
 use crate::backup::{self, Backup, Fetched, Restored};
@@ -35,7 +36,6 @@ use crate::users::{self, Users};
 use crate::weather::{self, WeatherPage};
 use crate::windows::{self, Windows};
 use crate::windows_apps::{self, WindowsApps};
-use crate::android_apps::{self, AndroidApps};
 
 const PANEL: &str = "settings-panel";
 

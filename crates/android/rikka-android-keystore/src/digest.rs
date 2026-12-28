@@ -65,9 +65,9 @@ macro_rules! with_hash {
                 type $kind = sha2::Sha512;
                 Ok($what)
             }
-            crate::digest::Hash::None => {
-                Err(rikka_android_binder::Error::from(crate::error::Refusal::UnsupportedDigest))
-            }
+            crate::digest::Hash::None => Err(rikka_android_binder::Error::from(
+                crate::error::Refusal::UnsupportedDigest,
+            )),
         }
     };
 }

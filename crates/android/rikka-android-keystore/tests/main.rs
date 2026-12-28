@@ -148,16 +148,35 @@ fn changed_messages_are_refused() {
     let service = service(folder.path());
     let gcm = || block(BlockMode::GCM, PaddingMode::NONE);
     let both = meant_for(&[KeyPurpose::ENCRYPT, KeyPurpose::DECRYPT]);
-    make(&service, "secret", vec![kind(Algorithm::AES, 256), both, gcm()]).unwrap();
+    make(
+        &service,
+        "secret",
+        vec![kind(Algorithm::AES, 256), both, gcm()],
+    )
+    .unwrap();
 
-    let hiding = begin(&service, "secret", vec![meant_for(&[KeyPurpose::ENCRYPT]), gcm()]);
+    let hiding = begin(
+        &service,
+        "secret",
+        vec![meant_for(&[KeyPurpose::ENCRYPT]), gcm()],
+    );
     let hiding = hiding.unwrap();
-    hiding.operation.update_aad(&Some(b"to you".to_vec())).unwrap();
-    let hidden = hiding.operation.finish(&Some(MESSAGE.to_vec()), &None).unwrap();
+    hiding
+        .operation
+        .update_aad(&Some(b"to you".to_vec()))
+        .unwrap();
+    let hidden = hiding
+        .operation
+        .finish(&Some(MESSAGE.to_vec()), &None)
+        .unwrap();
 
     let reveal = |associated: &[u8]| {
         let decrypt = meant_for(&[KeyPurpose::DECRYPT]);
-        let revealing = begin(&service, "secret", vec![decrypt, gcm(), hiding.told.clone()])?;
+        let revealing = begin(
+            &service,
+            "secret",
+            vec![decrypt, gcm(), hiding.told.clone()],
+        )?;
         revealing.operation.update_aad(&Some(associated.to_vec()))?;
         revealing.operation.finish(&hidden, &None)
     };
@@ -169,8 +188,16 @@ fn changed_messages_are_refused() {
 fn signatures_fit_the_certificate() {
     let folder = tempfile::tempdir().unwrap();
     let service = service(folder.path());
-    let signing = || vec![meant_for(&[KeyPurpose::SIGN]), vec![digest(Digest::SHA_2_256)]];
-    let curve = vec![wish(Tag::EC_CURVE, KeyParameterValue::EcCurve(EcCurve::P_256))];
+    let signing = || {
+        vec![
+            meant_for(&[KeyPurpose::SIGN]),
+            vec![digest(Digest::SHA_2_256)],
+        ]
+    };
+    let curve = vec![wish(
+        Tag::EC_CURVE,
+        KeyParameterValue::EcCurve(EcCurve::P_256),
+    )];
     let made = [vec![kind(Algorithm::EC, 256), curve], signing()].concat();
     let made = make(&service, "me", made).unwrap();
 
@@ -213,7 +240,9 @@ fn rsa_keys_sign_and_reveal() {
     let signature = signing.operation.finish(&Some(MESSAGE.to_vec()), &None);
     let scheme = rsa::Pkcs1v15Sign::new::<sha2::Sha512>();
     let digest = sha2::Sha512::digest(MESSAGE);
-    known.verify(scheme, &digest, &signature.unwrap().unwrap()).unwrap();
+    known
+        .verify(scheme, &digest, &signature.unwrap().unwrap())
+        .unwrap();
 
     let scheme = rsa::Oaep::<sha2::Sha256, sha1::Sha1>::new_with_mgf_hash();
     let hidden = known.encrypt(&mut rand::rng(), scheme, MESSAGE).unwrap();
@@ -239,7 +268,9 @@ fn both_sides_agree_on_one_secret() {
     let other = p256::SecretKey::from_slice(&[7; 32]).unwrap();
     let theirs = other.public_key().to_public_key_der().unwrap();
     let agreed = begin(&service, "me", vec![agreeing()]).unwrap();
-    let agreed = agreed.operation.finish(&Some(theirs.as_bytes().to_vec()), &None);
+    let agreed = agreed
+        .operation
+        .finish(&Some(theirs.as_bytes().to_vec()), &None);
     let expected = p256::ecdh::diffie_hellman(other.to_nonzero_scalar(), mine.as_affine());
     assert_eq!(
         agreed.unwrap().as_deref(),
@@ -252,9 +283,17 @@ fn keys_are_only_used_for_what_they_were_made_for() {
     let folder = tempfile::tempdir().unwrap();
     let service = service(folder.path());
     let gcm = || block(BlockMode::GCM, PaddingMode::NONE);
-    let made = vec![kind(Algorithm::AES, 256), meant_for(&[KeyPurpose::ENCRYPT]), gcm()];
+    let made = vec![
+        kind(Algorithm::AES, 256),
+        meant_for(&[KeyPurpose::ENCRYPT]),
+        gcm(),
+    ];
     make(&service, "secret", made).unwrap();
-    let revealing = begin(&service, "secret", vec![meant_for(&[KeyPurpose::DECRYPT]), gcm()]);
+    let revealing = begin(
+        &service,
+        "secret",
+        vec![meant_for(&[KeyPurpose::DECRYPT]), gcm()],
+    );
     assert_eq!(code(&revealing.err().unwrap()), -3);
 }
 
@@ -271,7 +310,11 @@ fn keys_outlive_the_store_until_they_are_deleted() {
         signing.operation.finish(&Some(MESSAGE.to_vec()), &None)
     };
     let first = service(folder.path());
-    let made = vec![kind(Algorithm::HMAC, 256), meant_for(&[KeyPurpose::SIGN]), hmac()];
+    let made = vec![
+        kind(Algorithm::HMAC, 256),
+        meant_for(&[KeyPurpose::SIGN]),
+        hmac(),
+    ];
     make(&first, "mark", made).unwrap();
     let mark = authenticate(&first).unwrap();
 
@@ -293,7 +336,12 @@ fn uninstalled_apps_leave_no_keys() {
     let (keys, service): (_, Binder) = keystore(folder.path());
     let service = IKeystoreServiceProxy(service);
     let purposes = meant_for(&[KeyPurpose::ENCRYPT]);
-    make(&service, "secret", vec![kind(Algorithm::AES, 128), purposes]).unwrap();
+    make(
+        &service,
+        "secret",
+        vec![kind(Algorithm::AES, 128), purposes],
+    )
+    .unwrap();
     keys.forget(Caller::own().user).unwrap();
     assert_eq!(service.get_number_of_entries(&Domain::APP, &-1).unwrap(), 0);
     assert_eq!(fs::read_dir(folder.path()).unwrap().count(), 0);

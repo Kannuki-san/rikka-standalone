@@ -7,8 +7,8 @@ use rikka_android_session::Request;
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::session::Happening;
 use crate::explain;
+use crate::session::Happening;
 
 /// Does what the person wants through other programs.
 #[derive(Debug)]

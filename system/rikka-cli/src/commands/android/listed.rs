@@ -58,11 +58,7 @@ pub(super) fn permissions(permissions: Vec<Permission>) -> Listed<Permission, 3>
         header: ["PERMISSION", "NAME", "STATE"],
         items: permissions,
         cells: |permission| {
-            let state = if permission.is_granted {
-                "allowed"
-            } else {
-                ""
-            };
+            let state = if permission.is_granted { "allowed" } else { "" };
             [
                 permission.name.clone(),
                 permission.label.clone(),

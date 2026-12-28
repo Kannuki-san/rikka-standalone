@@ -21,7 +21,9 @@ pub enum Wish {
     },
     Folder,
     /// A place for a file that is made now.
-    NewFile { name: String },
+    NewFile {
+        name: String,
+    },
 }
 
 /// What the desktop does for apps that takes windows of its own.

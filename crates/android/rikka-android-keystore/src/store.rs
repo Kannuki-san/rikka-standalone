@@ -62,7 +62,10 @@ mod bytes {
         bytes: &Option<Vec<u8>>,
         to: S,
     ) -> Result<S::Ok, S::Error> {
-        bytes.as_ref().map(|bytes| STANDARD.encode(bytes)).serialize(to)
+        bytes
+            .as_ref()
+            .map(|bytes| STANDARD.encode(bytes))
+            .serialize(to)
     }
 
     pub(super) fn deserialize<'de, D: Deserializer<'de>>(
@@ -178,7 +181,9 @@ impl Store {
         fs::create_dir_all(&self.folder)?;
         let entries = self.known.get(&user);
         let bytes = serde_json::to_vec(&entries.map(Vec::as_slice).unwrap_or_default())?;
-        rikka_fs::Replace::new(self.file(user)).private().write(bytes)
+        rikka_fs::Replace::new(self.file(user))
+            .private()
+            .write(bytes)
     }
 
     pub(crate) fn forget(&mut self, user: u32) -> io::Result<()> {

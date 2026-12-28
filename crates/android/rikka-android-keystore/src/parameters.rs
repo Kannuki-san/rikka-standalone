@@ -48,7 +48,9 @@ pub(crate) mod tag {
 
 impl<'a> Parameters<'a> {
     fn values(self) -> impl Iterator<Item = &'a KeyParameterValue> {
-        self.0.iter().filter_map(|parameter| parameter.value.as_ref())
+        self.0
+            .iter()
+            .filter_map(|parameter| parameter.value.as_ref())
     }
 
     first! {
@@ -60,7 +62,10 @@ impl<'a> Parameters<'a> {
     }
 
     fn tagged(self, tag: i32) -> impl Iterator<Item = &'a KeyParameterValue> {
-        let tagged = self.0.iter().filter(move |parameter| parameter.tag.0 == tag);
+        let tagged = self
+            .0
+            .iter()
+            .filter(move |parameter| parameter.tag.0 == tag);
         tagged.filter_map(|parameter| parameter.value.as_ref())
     }
 
@@ -102,9 +107,10 @@ impl<'a> Parameters<'a> {
     }
 
     pub(crate) fn mask_digest(self) -> Option<Digest> {
-        self.tagged(tag::OAEP_MGF_DIGEST).find_map(|value| match value {
-            KeyParameterValue::Digest(digest) => Some(*digest),
-            _ => None,
-        })
+        self.tagged(tag::OAEP_MGF_DIGEST)
+            .find_map(|value| match value {
+                KeyParameterValue::Digest(digest) => Some(*digest),
+                _ => None,
+            })
     }
 }

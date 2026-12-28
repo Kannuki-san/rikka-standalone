@@ -91,7 +91,10 @@ impl System {
     }
 
     /// A provider that is ours and not that of an app.
-    pub(crate) fn own_provider(self: &Arc<Self>, authority: &str) -> Option<(ProviderInfo, Binder)> {
+    pub(crate) fn own_provider(
+        self: &Arc<Self>,
+        authority: &str,
+    ) -> Option<(ProviderInfo, Binder)> {
         let system = Arc::clone(self);
         let (provider, class) = match authority {
             settings::AUTHORITY => (
@@ -114,7 +117,9 @@ impl System {
         if let Some(android) = packages.get(crate::packages::ANDROID) {
             info.component.application = android.application.clone();
         }
-        let package = class.rsplit_once('.').map(|(package, _)| package.to_owned());
+        let package = class
+            .rsplit_once('.')
+            .map(|(package, _)| package.to_owned());
         info.component.item.package_name = package;
         info.component.item.name = Some(class.to_owned());
         info.grants_uri_permissions = true;
@@ -124,7 +129,11 @@ impl System {
     }
 
     /// Keeps the providers a process has made, for those who wait for them.
-    pub(crate) fn publish_providers(self: &Arc<Self>, number: i32, providers: Vec<ContentProviderHolder>) {
+    pub(crate) fn publish_providers(
+        self: &Arc<Self>,
+        number: i32,
+        providers: Vec<ContentProviderHolder>,
+    ) {
         let mut state = self.state.lock();
         let Some(process) = state.processes.get_mut(number) else {
             return;

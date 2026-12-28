@@ -49,12 +49,7 @@ impl Provider for Shelf {
         Ok(Some("text/plain".to_owned()))
     }
 
-    fn open(
-        &self,
-        _: &Asking,
-        address: &Uri,
-        mode: &str,
-    ) -> std::result::Result<OwnedFd, Refusal> {
+    fn open(&self, _: &Asking, address: &Uri, mode: &str) -> std::result::Result<OwnedFd, Refusal> {
         assert_eq!(mode, "r");
         match address.path() {
             Some("/file") => {
@@ -114,13 +109,19 @@ fn files_and_their_types_are_told() {
     let mut contents = String::new();
     File::from(file).read_to_string(&mut contents).unwrap();
     assert_eq!(contents, "中身");
-    assert_eq!(shelf().kind(&at("file")).unwrap().as_deref(), Some("text/plain"));
+    assert_eq!(
+        shelf().kind(&at("file")).unwrap().as_deref(),
+        Some("text/plain")
+    );
 }
 
 #[test]
 fn refusals_say_why() {
     assert_eq!(number_of(&shelf().open(&at("gone"), "r").unwrap_err()), 1);
-    assert_eq!(number_of(&shelf().query(&at("gone"), &["name"]).unwrap_err()), 2);
+    assert_eq!(
+        number_of(&shelf().query(&at("gone"), &["name"]).unwrap_err()),
+        2
+    );
     let secret = shelf().open(&at("secret"), "r").unwrap_err();
     assert!(matches!(
         secret,
@@ -135,13 +136,18 @@ fn refusals_say_why() {
 fn own_methods_of_a_provider_take_and_give_values() {
     let mut data = Writer::for_interface(INTERFACE);
     data.sized(|data| {
-        [1, 10_000, 0].into_iter().for_each(|number| data.i32(number));
+        [1, 10_000, 0]
+            .into_iter()
+            .for_each(|number| data.i32(number));
         data.string8(Some("sh.rikka.test"));
     });
     data.string("shelf");
     data.string("add");
     data.string("two");
-    Extras::write(&Some(Bundle::new().with("given", Variant::Int(40))), &mut data);
+    Extras::write(
+        &Some(Bundle::new().with("given", Variant::Int(40))),
+        &mut data,
+    );
     let answer: Result<Reader> = shelf().0.call(CALL, data);
     let mut answer = answer.unwrap();
     answer.status().unwrap();

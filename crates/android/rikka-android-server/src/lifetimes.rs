@@ -62,7 +62,10 @@ impl State {
         loop {
             let before = needed.len();
             let is_needed = |process: i32| process == System::PROCESS || needed.contains(&process);
-            let bound = self.bindings.iter().filter(|binding| is_needed(binding.process));
+            let bound = self
+                .bindings
+                .iter()
+                .filter(|binding| is_needed(binding.process));
             let serving = bound.filter_map(|binding| {
                 let mut running = self.running.iter();
                 let service = running.find(|service| service.token == binding.service)?;
@@ -125,6 +128,9 @@ impl System {
     /// Whether apps run, or want to be woken later.
     pub fn is_needed(&self) -> bool {
         let has_processes = self.state.lock().processes.all().next().is_some();
-        has_processes || self.alarms.has_any() || self.jobs.are_running() || self.drawing.lock().is_some()
+        has_processes
+            || self.alarms.has_any()
+            || self.jobs.are_running()
+            || self.drawing.lock().is_some()
     }
 }

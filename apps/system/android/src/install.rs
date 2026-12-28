@@ -75,11 +75,7 @@ impl Installer {
     fn download(&mut self) {
         self.step = Step::Downloading(None);
         self.cancel = CancelToken::new();
-        let (home, cancel, sender) = (
-            self.home.clone(),
-            self.cancel.clone(),
-            self.sender.clone(),
-        );
+        let (home, cancel, sender) = (self.home.clone(), self.cancel.clone(), self.sender.clone());
         spawn_blocking(
             move || {
                 home.install(&Release::pinned(), &cancel, move |progress| {
@@ -244,7 +240,11 @@ fn ask(candidate: &Candidate) -> Element {
     let (heading, version, accept) = match &candidate.installed {
         Some(before) => (
             tr!("android.app.update", name = name),
-            tr!("android.app.versions", before = before.as_str(), version = version),
+            tr!(
+                "android.app.versions",
+                before = before.as_str(),
+                version = version
+            ),
             tr!("android.action.update"),
         ),
         None => (

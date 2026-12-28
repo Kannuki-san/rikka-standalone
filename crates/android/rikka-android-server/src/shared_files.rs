@@ -6,8 +6,8 @@ use std::sync::{Arc, Weak};
 use rikka_android_files::{Folders, Owner, Rules, Subject, Wish};
 
 use crate::System;
-use crate::storage::SHARED_FOLDER;
 use crate::packages::Installed;
+use crate::storage::SHARED_FOLDER;
 
 /// The folder in which each app has some of its own.
 pub(crate) const APPS: &str = "Android";
@@ -52,7 +52,9 @@ fn may_read(app: &Installed, path: &Path) -> bool {
         return false;
     };
     let kind = kind.to_lowercase();
-    let known = MEDIA.iter().find(|(_, kinds)| kinds.contains(&kind.as_str()));
+    let known = MEDIA
+        .iter()
+        .find(|(_, kinds)| kinds.contains(&kind.as_str()));
     known.is_some_and(|(permission, _)| app.is_granted(permission))
 }
 

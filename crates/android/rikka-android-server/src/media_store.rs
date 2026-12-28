@@ -9,8 +9,8 @@ use rikka_android_binder::Binder;
 use rikka_android_content::Remote;
 use rikka_watch::{Event, Reach, Watcher};
 
-use crate::storage::SHARED_FOLDER;
 use crate::System;
+use crate::storage::SHARED_FOLDER;
 
 pub(crate) const AUTHORITY: &str = "media";
 const THREAD: &str = "rikka-android-media";
@@ -43,7 +43,10 @@ impl System {
         let Some(folders) = self.shared_folders.get().cloned() else {
             return;
         };
-        let watched: Vec<_> = folders.tops().map(|top| folders.real(top.as_ref())).collect();
+        let watched: Vec<_> = folders
+            .tops()
+            .map(|top| folders.real(top.as_ref()))
+            .collect();
         let watcher = Watcher::spawn(move |event| {
             let next = match event {
                 Event::Changed(change) => folders.shared(&change.path).map(Look::At),
@@ -57,7 +60,9 @@ impl System {
             .inspect_err(|error| tracing::warn!(%error, "failed to watch media"))
             .ok();
         for folder in watched {
-            let watching = watcher.as_ref().map(|watcher| watcher.watch(&folder, Reach::Tree));
+            let watching = watcher
+                .as_ref()
+                .map(|watcher| watcher.watch(&folder, Reach::Tree));
             if let Some(Err(error)) = watching {
                 tracing::warn!(%error, ?folder, "failed to watch media");
             }

@@ -133,10 +133,9 @@ impl Operation {
                     verifies: purpose == KeyPurpose::VERIFY,
                 }
             }
-            (
-                Material::P256(_) | Material::P384(_) | Material::P521(_),
-                KeyPurpose::AGREE_KEY,
-            ) => Deed::Agree,
+            (Material::P256(_) | Material::P384(_) | Material::P521(_), KeyPurpose::AGREE_KEY) => {
+                Deed::Agree
+            }
             _ => return Err(Refusal::UnsupportedPurpose.into()),
         };
         let operation = Self {

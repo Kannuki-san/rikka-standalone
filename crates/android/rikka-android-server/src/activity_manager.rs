@@ -1,9 +1,7 @@
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
-use rikka_android_binder::{
-    Binder, Caller, Error, Exception, Reader, Result, Value as _, Writer,
-};
+use rikka_android_binder::{Binder, Caller, Error, Exception, Reader, Result, Value as _, Writer};
 use rikka_android_interfaces::android::app::IActivityManager;
 use rikka_android_interfaces::android::content::IIntentReceiverProxy;
 use rikka_android_types::{
@@ -16,9 +14,9 @@ use crate::activity_task_manager::into_exception;
 use crate::broadcasts::Receiver;
 use crate::packages::ANY_USER_GRANT;
 use crate::pending_intents::Pending;
-use crate::uri_grants::{READ, WRITE};
 use crate::running_services::{Wanted, full_name};
 use crate::system::State;
+use crate::uri_grants::{READ, WRITE};
 
 const PRESENT: i32 = 1;
 const GRANTED: i32 = 0;
@@ -79,9 +77,10 @@ impl IActivityManager for ActivityManager {
         answer: &mut Writer,
     ) -> Result<()> {
         let state = self.0.state.lock();
-        let own = state.processes.all().filter(|(_, process)| {
-            process.user == caller.user || caller.user <= ANY_USER_GRANT
-        });
+        let own = state
+            .processes
+            .all()
+            .filter(|(_, process)| process.user == caller.user || caller.user <= ANY_USER_GRANT);
         let own: Vec<_> = own.map(|(number, _)| number).collect();
         answer.list(own, |answer, number| {
             answer.i32(PRESENT);
@@ -300,10 +299,15 @@ impl IActivityManager for ActivityManager {
         _: Option<Binder>,
     ) -> Result<i32> {
         let address = address.unwrap_or_default();
-        Ok(match self.0.may_open(&address, user as u32, modes & (READ | WRITE)) {
-            true => GRANTED,
-            false => DENIED,
-        })
+        Ok(
+            match self
+                .0
+                .may_open(&address, user as u32, modes & (READ | WRITE))
+            {
+                true => GRANTED,
+                false => DENIED,
+            },
+        )
     }
 
     fn check_uri_permissions(
@@ -412,12 +416,7 @@ impl IActivityManager for ActivityManager {
         started.map_err(into_exception)
     }
 
-    fn set_service_foreground(
-        &self,
-        _: Caller,
-        data: &mut Reader,
-        _: &mut Writer,
-    ) -> Result<()> {
+    fn set_service_foreground(&self, _: Caller, data: &mut Reader, _: &mut Writer) -> Result<()> {
         let _name: Option<ComponentName> = rikka_android_binder::Value::read(data)?;
         let (token, number) = (data.binder()?, data.i32()?);
         let notification = data.optional(Notification::read)?;

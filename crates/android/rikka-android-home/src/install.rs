@@ -86,10 +86,12 @@ impl Home {
                     Flow::Continue
                 })
                 .spawn();
-            transfer.join().map_err(|error| match cancel.is_cancelled() {
-                true => Error::Cancelled,
-                false => Error::Download(error),
-            })?;
+            transfer
+                .join()
+                .map_err(|error| match cancel.is_cancelled() {
+                    true => Error::Cancelled,
+                    false => Error::Download(error),
+                })?;
         }
 
         let folder = releases.join(&release.name);

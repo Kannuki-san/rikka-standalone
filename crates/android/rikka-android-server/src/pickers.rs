@@ -143,12 +143,19 @@ impl System {
 
     fn caller_label(&self, caller: Option<Caller>) -> String {
         let package = caller.and_then(|caller| self.package_of(caller.user));
-        let label = package.as_deref().and_then(|package| self.label_of(package));
+        let label = package
+            .as_deref()
+            .and_then(|package| self.label_of(package));
         label.or(package).unwrap_or_default()
     }
 
     /// Lets the person pick files for an app, which then may open these.
-    pub(crate) fn find_for(self: &Arc<Self>, finding: Finding, caller: Caller, to: Option<ResultTo>) {
+    pub(crate) fn find_for(
+        self: &Arc<Self>,
+        finding: Finding,
+        caller: Caller,
+        to: Option<ResultTo>,
+    ) {
         self.in_background(move |system| {
             let is_folder = matches!(finding.wish, Wish::Folder);
             let paths = system.desk.pick(&Pick {
@@ -197,7 +204,10 @@ impl System {
             beginning.mime_type = address.and_then(|address| self.type_at(&address));
         }
         if found.is_empty() {
-            let mime_type = beginning.mime_type.clone().or(beginning.intent.mime_type.clone());
+            let mime_type = beginning
+                .mime_type
+                .clone()
+                .or(beginning.intent.mime_type.clone());
             found = self.activities_for(&beginning.intent, mime_type.as_deref());
         }
         let own = beginning.caller.map(|caller| caller.user as i32);
@@ -208,7 +218,9 @@ impl System {
         let extra = desktop_choices(&beginning.intent);
         let apps = found.iter().map(|info| self.choice_of(info));
         let choices: Vec<_> = apps.chain(extra).collect();
-        let over = beginning.caller.and_then(|caller| self.handle_of(caller.user));
+        let over = beginning
+            .caller
+            .and_then(|caller| self.handle_of(caller.user));
         let picked = match choices.len() {
             0 => None,
             1 => Some(0),
@@ -272,7 +284,9 @@ impl System {
                     let name = self.name_at(&address);
                     let paths = self.desk.pick(&Pick {
                         title: self.caller_label(beginning.caller),
-                        over: beginning.caller.and_then(|caller| self.handle_of(caller.user)),
+                        over: beginning
+                            .caller
+                            .and_then(|caller| self.handle_of(caller.user)),
                         wish: Wish::NewFile { name },
                     });
                     if let Some(path) = paths.first() {
@@ -328,7 +342,11 @@ impl System {
         let own = match address.scheme() {
             Some(FILE) => address
                 .path()
-                .and_then(|path| percent_encoding::percent_decode_str(path).decode_utf8().ok())
+                .and_then(|path| {
+                    percent_encoding::percent_decode_str(path)
+                        .decode_utf8()
+                        .ok()
+                })
                 .and_then(|path| self.shared_path(&path)),
             _ => self.documents.path_of(address),
         };

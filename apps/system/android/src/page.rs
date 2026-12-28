@@ -5,10 +5,7 @@ use rikka_widgets::{column, row};
 const EMBLEM: f32 = 44.0;
 
 pub(crate) fn emblem(symbol: MaterialSymbol, tint: Color) -> Option<Element> {
-    let emblem = icon(symbol)
-        .filled()
-        .extent(Length::px(EMBLEM))
-        .color(tint);
+    let emblem = icon(symbol).filled().extent(Length::px(EMBLEM)).color(tint);
     Some(emblem.any())
 }
 

@@ -28,7 +28,9 @@ impl System {
 
     fn has_icon(&self, app: &Installed) -> bool {
         let drawn = fs::metadata(self.icon_path(app.name())).and_then(|file| file.modified());
-        let since = drawn.ok().and_then(|time| time.duration_since(UNIX_EPOCH).ok());
+        let since = drawn
+            .ok()
+            .and_then(|time| time.duration_since(UNIX_EPOCH).ok());
         since.is_some_and(|since| since.as_millis() as i64 >= app.updated_at())
     }
 
@@ -67,7 +69,12 @@ impl System {
     }
 
     pub(crate) fn icons_drawn(&self, process: i32) {
-        if self.drawing.lock().take_if(|known| *known == process).is_some() {
+        if self
+            .drawing
+            .lock()
+            .take_if(|known| *known == process)
+            .is_some()
+        {
             self.apps_changed();
         }
     }
@@ -102,6 +109,8 @@ pub(crate) struct AppsListener(Mutex<Option<Arc<dyn Fn() + Send + Sync>>>);
 
 impl std::fmt::Debug for AppsListener {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.debug_struct("AppsListener").finish_non_exhaustive()
+        formatter
+            .debug_struct("AppsListener")
+            .finish_non_exhaustive()
     }
 }

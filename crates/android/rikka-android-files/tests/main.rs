@@ -70,7 +70,9 @@ impl Kernel {
             device,
             _folder: folder,
         };
-        let begun = kernel.ask(APP, INIT, 0, &words(&[7, 45, 4096, u32::MAX])).unwrap();
+        let begun = kernel
+            .ask(APP, INIT, 0, &words(&[7, 45, 4096, u32::MAX]))
+            .unwrap();
         assert_eq!(begun[..4], 7_u32.to_le_bytes());
         kernel
     }

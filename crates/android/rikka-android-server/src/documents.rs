@@ -117,10 +117,7 @@ impl Documents {
     }
 
     pub(crate) fn address_of(&self, path: &Path) -> Uri {
-        Uri(format!(
-            "content://{AUTHORITY}/document/{}",
-            self.key(path)
-        ))
+        Uri(format!("content://{AUTHORITY}/document/{}", self.key(path)))
     }
 
     pub(crate) fn tree_address_of(&self, path: &Path) -> Uri {
@@ -173,7 +170,8 @@ impl Documents {
         let is_folder = kind == FOLDER_TYPE;
         let globs = self.types.globs_for(kind);
         let has_ending = Path::new(&name).extension().is_some();
-        if !is_folder && !has_ending
+        if !is_folder
+            && !has_ending
             && let Some(ending) = globs.first().and_then(|glob| glob.strip_prefix('*'))
         {
             name.push_str(ending);
@@ -184,8 +182,8 @@ impl Documents {
             }
             _ => (name.clone(), String::new()),
         };
-        let names = std::iter::once(name)
-            .chain((1..).map(|number| format!("{stem} ({number}){ending}")));
+        let names =
+            std::iter::once(name).chain((1..).map(|number| format!("{stem} ({number}){ending}")));
         let mut paths = names.map(|name| folder.join(name));
         paths
             .find(|path| fs::symlink_metadata(path).is_err())
@@ -260,7 +258,12 @@ impl Place {
 pub(crate) struct DocumentsProvider(pub(crate) Arc<System>);
 
 impl DocumentsProvider {
-    fn place(&self, asking: &Asking, address: &Uri, modes: i32) -> Result<(Place, PathBuf), Refusal> {
+    fn place(
+        &self,
+        asking: &Asking,
+        address: &Uri,
+        modes: i32,
+    ) -> Result<(Place, PathBuf), Refusal> {
         let place = Place::parse(address).ok_or_else(|| missing(&address.0))?;
         if !self.0.may_open(address, asking.caller.user, modes) {
             return Err(Refusal::Forbidden(format!(

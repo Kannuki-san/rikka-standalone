@@ -5,7 +5,6 @@ use serde::{Serialize, Serializer};
 use crate::printer::Report;
 use crate::table::Table;
 
-
 pub(crate) struct Listed<T, const N: usize> {
     pub(crate) header: [&'static str; N],
     pub(crate) items: Vec<T>,

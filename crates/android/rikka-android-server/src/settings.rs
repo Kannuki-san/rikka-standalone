@@ -138,7 +138,12 @@ impl SettingsProvider {
         digest.update(key.as_bytes());
         digest.update(package.as_bytes());
         let digest = digest.finalize();
-        Some(digest[..8].iter().map(|byte| format!("{byte:02x}")).collect())
+        Some(
+            digest[..8]
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect(),
+        )
     }
 
     fn read(&self, table: &str, name: &str, user: u32) -> Option<String> {

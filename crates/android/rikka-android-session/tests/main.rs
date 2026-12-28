@@ -53,5 +53,8 @@ fn nothing_starts_before_android_is_installed() {
     let folder = tempfile::tempdir().unwrap();
     let home = home(&folder);
     assert!(home.system(&Release::pinned()).is_none());
-    assert!(matches!(Session::new(home).apps(), Err(Error::NotInstalled)));
+    assert!(matches!(
+        Session::new(home).apps(),
+        Err(Error::NotInstalled)
+    ));
 }

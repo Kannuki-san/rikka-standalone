@@ -5,8 +5,7 @@ use std::sync::Arc;
 
 use rikka_android_binder::{Binder, Caller, ParcelFile, Reader, Result, Writer};
 use rikka_android_interfaces::android::app::{
-    ILocaleManager, ILocaleManagerServer, IUiModeManager,
-    IUiModeManagerServer,
+    ILocaleManager, ILocaleManagerServer, IUiModeManager, IUiModeManagerServer,
 };
 use rikka_android_interfaces::android::media::metrics::{
     IMediaMetricsManager, IMediaMetricsManagerServer,
@@ -19,22 +18,22 @@ use rikka_android_interfaces::android::permission::{IPermissionManager, IPermiss
 use rikka_android_interfaces::android::system::suspend::{
     ISystemSuspend, ISystemSuspendServer, WakeLockType,
 };
-use rikka_android_interfaces::android::view::{IGraphicsStats, IGraphicsStatsServer};
 use rikka_android_interfaces::android::view::accessibility::{
     IAccessibilityManager, IAccessibilityManagerServer,
 };
+use rikka_android_interfaces::android::view::{IGraphicsStats, IGraphicsStatsServer};
 use rikka_android_interfaces::android::webkit::{
     IWebViewUpdateService, IWebViewUpdateServiceServer,
 };
 use rikka_android_interfaces::com::android::internal::compat::{
     IPlatformCompat, IPlatformCompatServer,
 };
-use rustix::fs::MemfdFlags;
 use rikka_android_types::{LocaleList, PackageInfo, PermissionInfo, WebViewProviderResponse};
+use rustix::fs::MemfdFlags;
 
-use crate::{Device, System};
 use crate::packages::is_asked_for;
 use crate::quiet_services::quiet;
+use crate::{Device, System};
 
 /// The app that shows the web pages other apps have in them.
 const WEB_VIEW: &str = "com.android.webview";
@@ -49,10 +48,7 @@ pub(crate) fn small_services(system: &Arc<System>) -> [(&'static str, Binder); 1
             "accessibility",
             Binder::new(IAccessibilityManagerServer(shared())),
         ),
-        (
-            "graphicsstats",
-            Binder::new(IGraphicsStatsServer(shared())),
-        ),
+        ("graphicsstats", Binder::new(IGraphicsStatsServer(shared()))),
         ("locale", Binder::new(ILocaleManagerServer(shared()))),
         (
             "media_metrics",
@@ -91,7 +87,6 @@ pub(crate) fn small_services(system: &Arc<System>) -> [(&'static str, Binder); 1
 struct Shared(Arc<System>);
 
 impl IAccessibilityManager for Shared {}
-
 
 impl Shared {
     fn web_view(&self) -> Option<PackageInfo> {

@@ -5,10 +5,10 @@ use rikka_android_binder::Caller;
 use rikka_android_session::Question;
 use rikka_android_types::{Bundle, Intent, ResultInfo, TransactionItem, Variant};
 
+use crate::System;
 use crate::activities::ResultTo;
 use crate::activity_task_manager::schedule;
 use crate::packages::{Installed, is_asked_for};
-use crate::System;
 
 pub(crate) const REQUEST_PERMISSIONS: &str = "android.content.pm.action.REQUEST_PERMISSIONS";
 const NAMES: &str = "android.content.pm.extra.REQUEST_PERMISSIONS_NAMES";
@@ -140,7 +140,10 @@ impl System {
     }
 
     fn ask_person(&self, app: &Installed, open: &[String]) {
-        let mut labels: Vec<_> = open.iter().map(|name| self.permission_label(name)).collect();
+        let mut labels: Vec<_> = open
+            .iter()
+            .map(|name| self.permission_label(name))
+            .collect();
         let of_names = labels.clone();
         labels.sort_unstable();
         labels.dedup();

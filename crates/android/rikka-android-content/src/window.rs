@@ -98,7 +98,8 @@ fn slot(cell: &Cell, heap: &mut Vec<u8>) -> [u8; SLOT] {
 pub(crate) fn read(parcel: &mut Reader) -> Result<Vec<Vec<Cell>>> {
     let _start = parcel.i32()?;
     let _name = parcel.string8()?;
-    let [rows, columns, len] = [parcel.u32()?, parcel.u32()?, parcel.u32()?].map(|len| len as usize);
+    let [rows, columns, len] =
+        [parcel.u32()?, parcel.u32()?, parcel.u32()?].map(|len| len as usize);
     let contents = match parcel.bool()? {
         true => {
             let mut file = std::fs::File::from(parcel.file()?);
@@ -116,7 +117,11 @@ pub(crate) fn read(parcel: &mut Reader) -> Result<Vec<Vec<Cell>>> {
         read_cell(slot, &contents)
     };
     (0..rows)
-        .map(|row| (0..columns).map(|column| cell(row * columns + column)).collect())
+        .map(|row| {
+            (0..columns)
+                .map(|column| cell(row * columns + column))
+                .collect()
+        })
         .collect()
 }
 

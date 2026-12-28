@@ -95,13 +95,20 @@ struct Arguments<'a>(&'a [u8]);
 
 impl<'a> Arguments<'a> {
     fn take<T: Pod>(&mut self) -> Outcome<T> {
-        let (part, rest) = self.0.split_at_checked(size_of::<T>()).ok_or(libc::EINVAL)?;
+        let (part, rest) = self
+            .0
+            .split_at_checked(size_of::<T>())
+            .ok_or(libc::EINVAL)?;
         self.0 = rest;
         Ok(pod_read_unaligned(part))
     }
 
     fn name(&mut self) -> Outcome<&'a OsStr> {
-        let end = self.0.iter().position(|byte| *byte == 0).ok_or(libc::EINVAL)?;
+        let end = self
+            .0
+            .iter()
+            .position(|byte| *byte == 0)
+            .ok_or(libc::EINVAL)?;
         let name = OsStr::from_bytes(&self.0[..end]);
         self.0 = &self.0[end + 1..];
         match name.as_bytes() {
@@ -184,7 +191,11 @@ impl<R: Rules> Server<R> {
     }
 
     fn answer(&self, request: &Incoming, mut arguments: Arguments<'_>) {
-        tracing::trace!(operation = request.operation, node = request.node, user = request.user);
+        tracing::trace!(
+            operation = request.operation,
+            node = request.node,
+            user = request.user
+        );
         match request.operation {
             operation::FORGET => {
                 if let Ok(forget) = arguments.take::<Forget>() {
@@ -302,7 +313,9 @@ impl<R: Rules> Server<R> {
             }
             operation::FSYNC => {
                 let sync: Sync = arguments.take()?;
-                file(&*self.handle(sync.handle)?)?.sync_all().map_err(failed)?;
+                file(&*self.handle(sync.handle)?)?
+                    .sync_all()
+                    .map_err(failed)?;
                 Ok(Vec::new())
             }
             operation::FLUSH | operation::FSYNCDIR => Ok(Vec::new()),
@@ -544,9 +557,7 @@ impl<R: Rules> Server<R> {
             Err(_) => self.permit(request.user, &to, is_folder, None, Wish::Create)?,
         }
         fs::rename(self.folders.real(&from), self.folders.real(&to)).map_err(failed)?;
-        self.nodes
-            .lock()
-            .rename((request.node, old), (folder, new));
+        self.nodes.lock().rename((request.node, old), (folder, new));
         Ok(Vec::new())
     }
 
@@ -623,7 +634,11 @@ impl<R: Rules> Server<R> {
                 let entry = self.look_up(request, name).unwrap_or_default();
                 listed.extend_from_slice(bytes_of(&entry));
             }
-            let kind = if *is_folder { libc::DT_DIR } else { libc::DT_REG };
+            let kind = if *is_folder {
+                libc::DT_DIR
+            } else {
+                libc::DT_REG
+            };
             listed.extend_from_slice(bytes_of(&FolderEntry {
                 inode: u64::MAX,
                 offset: index as u64 + 1,

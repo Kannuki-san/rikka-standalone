@@ -44,7 +44,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-fn ask(question: Question, over: Option<WindowIdentifier>) -> Result<(), Box<dyn std::error::Error>> {
+fn ask(
+    question: Question,
+    over: Option<WindowIdentifier>,
+) -> Result<(), Box<dyn std::error::Error>> {
     let height = ask::height(&question);
     let window = Window::new(move |_| Asker::new(question.clone()), ask::view);
     let window = window

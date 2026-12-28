@@ -54,7 +54,11 @@ fn date(days: i64) -> (i64, i64, i64) {
         (day_of_era - day_of_era / 1460 + day_of_era / 36524 - day_of_era / 146_096) / 365;
     let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
     let shifted = (5 * day_of_year + 2) / 153;
-    let month = if shifted < 10 { shifted + 3 } else { shifted - 9 };
+    let month = if shifted < 10 {
+        shifted + 3
+    } else {
+        shifted - 9
+    };
     let year = year_of_era + era * 400 + i64::from(month <= 2);
     (year, month, day_of_year - (153 * shifted + 2) / 5 + 1)
 }
@@ -95,7 +99,9 @@ pub(crate) fn certificate(
     };
     let serial = parameters.bytes(tag::CERTIFICATE_SERIAL).unwrap_or(&[1]);
     let from = parameters.number(tag::CERTIFICATE_NOT_BEFORE).unwrap_or(0);
-    let until = parameters.number(tag::CERTIFICATE_NOT_AFTER).unwrap_or(NEVER);
+    let until = parameters
+        .number(tag::CERTIFICATE_NOT_AFTER)
+        .unwrap_or(NEVER);
     let contents = value(
         SEQUENCE,
         &[

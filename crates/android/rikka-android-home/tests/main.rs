@@ -14,7 +14,9 @@ fn keeps_what_was_chosen() {
     let folder = tempfile::tempdir().unwrap();
     let home = Home::new(folder.path().join("home"), folder.path().join("run"));
     assert_eq!(home.config().unwrap(), Config::default());
-    let changed = home.update(|config| config.starts_with_desktop = true).unwrap();
+    let changed = home
+        .update(|config| config.starts_with_desktop = true)
+        .unwrap();
     assert!(changed.starts_with_desktop);
     assert_eq!(home.config().unwrap(), changed);
 }

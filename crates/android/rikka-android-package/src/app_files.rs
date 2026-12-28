@@ -28,7 +28,9 @@ pub struct AppFiles {
 fn processor_of(split: &str) -> Option<&'static str> {
     let at = split.rfind(CONFIGURATION)?;
     let name = split[at + CONFIGURATION.len()..].replace('_', "-");
-    let known = PROCESSORS.iter().find(|known| known.replace('_', "-") == name);
+    let known = PROCESSORS
+        .iter()
+        .find(|known| known.replace('_', "-") == name);
     known.copied()
 }
 
