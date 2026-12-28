@@ -46,6 +46,7 @@ impl Device {
                 high: rate,
             }),
             supported_refresh_rates: vec![rate],
+            frame_rate_velocities: Some(Vec::new()),
             default_mode: MODE,
             user_mode: -1,
             modes: vec![DisplayMode {

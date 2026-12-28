@@ -680,8 +680,10 @@ pub(crate) struct WindowManager(pub(crate) Arc<System>);
 impl WindowManager {
     fn context_info(&self, answer: &mut Writer) {
         use rikka_android_binder::Parcelable as _;
+        const PRESENT: i32 = 1;
         let device = self.0.device.lock();
-        answer.i32(1);
+        answer.i32(PRESENT);
+        answer.i32(PRESENT);
         device
             .configuration(device.width, device.height)
             .write(answer);

@@ -582,6 +582,15 @@ impl IActivityManager for ActivityManager {
         Ok(self.0.pending_intents.get(pending))
     }
 
+    fn register_intent_sender_cancel_listener_ex(
+        &self,
+        _: Caller,
+        _: Option<Binder>,
+        _: Option<Binder>,
+    ) -> Result<bool> {
+        Ok(true)
+    }
+
     fn cancel_intent_sender(&self, _: Caller, sender: Option<Binder>) -> Result<()> {
         if let Some(pending) = sender.and_then(|sender| self.0.pending_intents.find(&sender)) {
             pending.is_canceled.store(true, Ordering::Relaxed);

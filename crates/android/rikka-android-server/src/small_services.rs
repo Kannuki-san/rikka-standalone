@@ -313,7 +313,42 @@ impl IGraphicsStats for Shared {
     }
 }
 
-impl IThermalService for Shared {}
+/// A computer keeps itself cool. Apps only want to know that they would hear if
+/// it did not.
+impl IThermalService for Shared {
+    fn register_thermal_event_listener_with_type(
+        &self,
+        _: Caller,
+        _: Option<Binder>,
+        _: i32,
+    ) -> Result<bool> {
+        Ok(true)
+    }
+
+    fn register_thermal_event_listener(&self, _: Caller, _: Option<Binder>) -> Result<bool> {
+        Ok(true)
+    }
+
+    fn unregister_thermal_event_listener(&self, _: Caller, _: Option<Binder>) -> Result<bool> {
+        Ok(true)
+    }
+
+    fn register_thermal_status_listener(&self, _: Caller, _: Option<Binder>) -> Result<bool> {
+        Ok(true)
+    }
+
+    fn unregister_thermal_status_listener(&self, _: Caller, _: Option<Binder>) -> Result<bool> {
+        Ok(true)
+    }
+
+    fn register_thermal_headroom_listener(&self, _: Caller, _: Option<Binder>) -> Result<bool> {
+        Ok(true)
+    }
+
+    fn unregister_thermal_headroom_listener(&self, _: Caller, _: Option<Binder>) -> Result<bool> {
+        Ok(true)
+    }
+}
 
 impl IUiModeManager for Shared {
     fn get_current_mode_type(&self, _: Caller, _: i32) -> Result<i32> {
