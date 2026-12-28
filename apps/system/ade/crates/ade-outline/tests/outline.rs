@@ -4,7 +4,7 @@ use ade_outline::{Detail, Outline, Piece};
 use ade_thread::{Answer, Call, CallResult, Reply, Round, RoundSummary};
 use rikka_llm::json;
 
-const EDIT: &str = "Edit";
+const ASK: &str = "AskUserQuestion";
 
 enum Step {
     Say(&'static str),
@@ -39,7 +39,7 @@ fn answered(steps: &[Step]) -> Answer {
 
 fn outlined(rounds: &[Arc<Round>], detail: Detail) -> Outline {
     let summaries = rounds.iter().map(|round| RoundSummary::new(round));
-    Outline::new(summaries.enumerate(), detail, |tool| tool == EDIT)
+    Outline::new(summaries.enumerate(), detail, |tool| tool == ASK)
 }
 
 fn drawn(answer: &Answer, detail: Detail) -> Vec<String> {
@@ -90,7 +90,7 @@ fn calls_run_together_until_something_stands_between_them() {
         (
             vec![
                 Start("a", "Bash"),
-                Start("b", EDIT),
+                Start("b", ASK),
                 Start("c", "Bash"),
                 Finish("a"),
                 Finish("b"),
@@ -117,7 +117,7 @@ fn calls_run_together_until_something_stands_between_them() {
 
 #[test]
 fn a_running_call_joins_its_run_once_it_finished() {
-    let mut steps = vec![Start("a", "Bash"), Start("b", "Bash"), Start("c", EDIT)];
+    let mut steps = vec![Start("a", "Bash"), Start("b", "Bash"), Start("c", ASK)];
     let answer = answered(&steps);
     assert_eq!(drawn(&answer, Detail::Grouped), ["call c"]);
     assert_eq!(running(&answer, Detail::Grouped), ["a", "b"]);

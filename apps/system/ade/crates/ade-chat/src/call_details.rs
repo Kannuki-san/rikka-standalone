@@ -5,6 +5,8 @@ use ade_tools::ToolAction;
 
 use crate::call_summary::CallSummary;
 use crate::card::{CARD_INSET, card};
+use crate::chat::Labels;
+use crate::file_change::FileChange;
 use crate::mono::{CODE_FONT_SIZE, LINE_HEIGHT_FACTOR};
 use crate::prelude::*;
 use crate::printed::PrintedDocuments;
@@ -19,11 +21,16 @@ pub(crate) fn has_any(call: &Call, summary: &CallSummary<'_>) -> bool {
     has_input(call, &summary.action) || inline_output(call).is_some() || has_pictures(call, summary)
 }
 
-pub(crate) fn view(
+pub(crate) fn view<C: Labels>(
     call: &Call,
     summary: &CallSummary<'_>,
     documents: &PrintedDocuments,
-) -> impl View {
+) -> Element {
+    let diff = FileChange::of(call, &summary.action).and_then(|change| change.view::<C>());
+    diff.unwrap_or_else(|| exchange(call, summary, documents))
+}
+
+fn exchange(call: &Call, summary: &CallSummary<'_>, documents: &PrintedDocuments) -> Element {
     let input = has_input(call, &summary.action).then(|| input(call, &summary.action));
     let log = output_log(call).map(|log| fetch_log(call.id(), log));
     let output = log
@@ -65,6 +72,7 @@ pub(crate) fn view(
     }
     .gap(Space::SNUG)
     .fill_width()
+    .build()
 }
 
 fn has_input(call: &Call, action: &ToolAction<'_>) -> bool {

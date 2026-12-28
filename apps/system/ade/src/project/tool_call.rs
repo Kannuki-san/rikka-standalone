@@ -3,13 +3,14 @@ use ade_mcp::ToolCall;
 use ade_prompt::{AGENT, SKILL};
 use ade_scope::strings::{collapse_whitespace, first_line};
 use ade_thread::Call;
-use ade_tools::{ASK, EDIT, TOOL_SEARCH, ToolAction, WRITE};
+use ade_tools::{ASK, TOOL_SEARCH, ToolAction};
 use rikka_assist::{Apps, UsedTool};
-use rikka_format::truncate;
+use rikka_format::{truncate, truncate_start};
 use rikka_llm::Value;
 use rikka_ui::MaterialSymbol;
 
 const GIST: usize = 200;
+const PATH: usize = 72;
 
 pub(crate) struct ToolCallLabels {
     apps: Apps,
@@ -41,7 +42,7 @@ impl SummarizeCall for ToolCallLabels {
     }
 
     fn stands_alone(&self, tool: &str) -> bool {
-        matches!(ade_prompt::naming().stem(tool), Some(EDIT | WRITE | ASK))
+        ade_prompt::naming().stem(tool) == Some(ASK)
     }
 }
 
@@ -100,9 +101,10 @@ fn kind(deed: &ToolAction<'_>, tool: &str) -> CallKind {
 fn gist(deed: &ToolAction<'_>) -> Option<String> {
     match deed {
         ToolAction::Command { command } => first_line(command).map(shorten),
-        ToolAction::Write { path, .. } | ToolAction::Edit { path } => Some(shorten(path)),
+        ToolAction::Write { path, .. } | ToolAction::Edit { path } | ToolAction::View { path } => {
+            Some(truncate_start(path, PATH).into_owned())
+        }
         ToolAction::Inspect { look, .. } => look.subject().map(shorten),
-        ToolAction::View { path } => Some(shorten(path)),
         ToolAction::Search { query } => Some(shorten(query)),
         ToolAction::Tool { stem: AGENT, input } => labelled(input),
         ToolAction::Tool { stem: SKILL, input } => Some(shorten(string_field(input, "skill"))),

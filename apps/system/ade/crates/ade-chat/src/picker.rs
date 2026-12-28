@@ -1,5 +1,7 @@
 use std::sync::Arc;
 
+use rikka_format::truncate_start;
+
 use crate::chat::Chat;
 use crate::offer::{Look, Offer};
 use crate::offering::Offering;
@@ -83,9 +85,10 @@ fn quiet(selected: bool) -> Color {
 }
 
 fn path(under: &str, leaf: &str, selected: bool) -> Flex {
+    let room = LETTERS.saturating_sub(leaf.chars().count());
     row! {
         if !under.is_empty() {
-            text(shortened(under, leaf))
+            text(truncate_start(under, room).into_owned())
                 .label()
                 .color(quiet(selected))
                 .no_wrap();
@@ -115,17 +118,4 @@ fn named(name: &str, hint: Option<Label>, about: Label, selected: bool) -> Flex 
             .grow(1.0);
     }
     .gap(Space::SNUG)
-}
-
-fn shortened(under: &str, leaf: &str) -> String {
-    let room = LETTERS.saturating_sub(leaf.chars().count());
-    let folders = under.chars().count();
-    if folders <= room {
-        return under.to_owned();
-    }
-    let from = under
-        .char_indices()
-        .nth(folders - room.saturating_sub(1))
-        .map_or(under.len(), |(at, _)| at);
-    format!("…{}", &under[from..])
 }

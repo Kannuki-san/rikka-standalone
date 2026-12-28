@@ -193,7 +193,7 @@ fn row_for(change: &Change, git: &Git) -> ListItem {
         .tint(tint(change.state(), palette()));
     match change.stat() {
         Some(stat) => ade_chat::diff_counts(stat.added(), stat.removed())
-            .fold(item, |item, (label, color)| item.tag(label, color)),
+            .fold(item, |item, counted| item.tag(counted.label, counted.color)),
         None => item,
     }
 }

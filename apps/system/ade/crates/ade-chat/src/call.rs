@@ -1,19 +1,19 @@
-use ade_outline::Detail;
-use ade_thread::{Call, SideEffect};
+use ade_thread::Call;
 use ade_tools::ToolAction;
-use rikka_llm::Value;
 
 use crate::call_details;
 use crate::call_summary::{CallSummary, SummarizeCall};
 use crate::chat::Chat;
+use crate::code::diff_stat;
 use crate::elapsed::elapsed;
 use crate::expanded::Expanded;
+use crate::file_change::{ChangedLines, FileChange};
 use crate::mono::{CODE_FONT_SIZE, mono};
 use crate::prelude::*;
 use crate::printed::PrintedDocuments;
+use crate::question_answers;
 use crate::tally::Tally;
 use crate::transcript::Transcript;
-use crate::{diff, question_answers};
 use rikka_widgets::{column, row};
 
 const GLYPH: f32 = 15.0;
@@ -25,8 +25,9 @@ const NEST: f32 = GLYPH + LINE_INSET;
 const RUNNING: &str = "chat-running-call";
 const STATUS: &str = "chat-status";
 
-const GLANCE_HEIGHT: f32 = 240.0;
-const FULL_HEIGHT: f32 = 420.0;
+const TALLIED_LINES: &str = "chat-tallied-lines";
+const TALLIED_REST: &str = "chat-tallied-rest";
+const TALLIED_FAILURES: &str = "chat-tallied-failures";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum CallState {
@@ -48,32 +49,24 @@ impl CallContext<'_> {
             CallState::Arriving => element.transition(fade() + offset(0.0, RISE)),
         }
     }
-
-    fn tallest_change(&self) -> f32 {
-        match self.expanded.detail() {
-            Detail::Grouped => GLANCE_HEIGHT,
-            Detail::Every => FULL_HEIGHT,
-        }
-    }
 }
 
 pub(crate) fn view<C: Chat>(call: &Call, context: &CallContext<'_>) -> Element {
     let summary = context.summarizer.summarize(call);
-    let body = match context.summarizer.stands_alone(call.tool()) {
-        true => body::<C>(call, &summary, context),
-        false => None,
-    };
-    let content = match body {
-        Some(body) => column! {
+    let stands_alone = context.summarizer.stands_alone(call.tool()) && !call.is_failed();
+    let content = match &summary.action {
+        ToolAction::Ask { questions } if stands_alone => column! {
             line(mark(call, &summary, context.state), &summary, None, None);
-            container(body).padding(nested()).fill_width();
+            container(question_answers::view(questions, call.output()))
+                .padding(nested())
+                .fill_width();
         }
         .gap(Space::TIGHT)
         .fill_width()
         .build(),
-        None => {
+        _ => {
             let id = call.id().to_owned();
-            folding(call, &summary, context, move |transcript| {
+            folding::<C>(call, &summary, context, move |transcript| {
                 transcript.toggle_call(id.clone());
             })
         }
@@ -81,18 +74,18 @@ pub(crate) fn view<C: Chat>(call: &Call, context: &CallContext<'_>) -> Element {
     context.arrives(content.keyed(call.id()))
 }
 
-pub(crate) fn run(first: &str, calls: &[&Call], context: &CallContext<'_>) -> Element {
+pub(crate) fn run<C: Chat>(first: &str, calls: &[&Call], context: &CallContext<'_>) -> Element {
     let content = match calls {
         [only] => {
             let id = only.id().to_owned();
-            folding(
+            folding::<C>(
                 only,
                 &context.summarizer.summarize(only),
                 context,
                 move |transcript| transcript.toggle_only_call(id.clone()),
             )
         }
-        _ => group(calls, context),
+        _ => group::<C>(calls, context),
     };
     context.arrives(content.keyed(first))
 }
@@ -142,14 +135,14 @@ pub(crate) fn status(label: Label) -> Element {
     )
 }
 
-fn group(calls: &[&Call], context: &CallContext<'_>) -> Element {
+fn group<C: Chat>(calls: &[&Call], context: &CallContext<'_>) -> Element {
     let summaries: Vec<CallSummary<'_>> = calls
         .iter()
         .map(|call| context.summarizer.summarize(call))
         .collect();
     let mut tally = Tally::default();
     for (call, summary) in calls.iter().zip(&summaries) {
-        tally.add(&summary.kind, call.is_failed());
+        tally.add(call, summary);
     }
     let open = context
         .expanded
@@ -158,13 +151,15 @@ fn group(calls: &[&Call], context: &CallContext<'_>) -> Element {
     let heading = pressable(
         row! {
             glyph(MaterialSymbol::CONSTRUCTION, palette().text_muted);
-            text(tally.summary())
-                .label()
-                .muted()
-                .no_wrap()
-                .odometer(Counting::Up);
+            tallied(tally.upto_edits()).muted();
+            if tally.lines() != ChangedLines::default() {
+                context.arrives(stat(tally.lines()).keyed(TALLIED_LINES));
+            }
+            if let Some(rest) = tally.past_edits() {
+                context.arrives(tallied(rest).muted().build().keyed(TALLIED_REST));
+            }
             if let Some(failures) = tally.failures() {
-                text(failures).label().danger().no_wrap().odometer(Counting::Up);
+                context.arrives(tallied(failures).danger().build().keyed(TALLIED_FAILURES));
             }
             expand_chevron(open, CHEVRON, palette().text_muted);
         }
@@ -179,7 +174,7 @@ fn group(calls: &[&Call], context: &CallContext<'_>) -> Element {
         container(
             column_of(calls.iter().zip(&summaries).map(|(call, summary)| {
                 let id = call.id().to_owned();
-                let member = folding(call, summary, context, move |transcript| {
+                let member = folding::<C>(call, summary, context, move |transcript| {
                     transcript.toggle_call(id.clone());
                 });
                 context.arrives(member.keyed(call.id()))
@@ -198,7 +193,15 @@ fn group(calls: &[&Call], context: &CallContext<'_>) -> Element {
     .build()
 }
 
-fn folding(
+fn tallied(content: impl Into<Label>) -> Text {
+    text(content).label().no_wrap().odometer(Counting::Up)
+}
+
+fn stat(lines: ChangedLines) -> Element {
+    diff_stat(lines.added, lines.removed).shrink(0.0).build()
+}
+
+fn folding<C: Chat>(
     call: &Call,
     summary: &CallSummary<'_>,
     context: &CallContext<'_>,
@@ -206,19 +209,30 @@ fn folding(
 ) -> Element {
     let has_details = call_details::has_any(call, summary);
     let open = has_details && context.expanded.holds(call.id());
-    let chevron = has_details.then(|| expand_chevron(open, CHEVRON, palette().text_muted));
+    let change = FileChange::of(call, &summary.action);
+    let trailing = has_details.then(|| {
+        row! {
+            if let Some(change) = change {
+                stat(change.lines());
+            }
+            expand_chevron(open, CHEVRON, palette().text_muted);
+        }
+        .gap(Space::SNUG)
+        .align_items(Align::Center)
+        .any()
+    });
     let heading = line(
         mark(call, summary, context.state),
         summary,
         summary.gist.clone(),
-        chevron,
+        trailing,
     );
     let heading = match has_details {
         true => heading.on_press(toggle).focusless(),
         false => heading,
     };
     let details = open.then(|| {
-        container(call_details::view(call, summary, context.documents))
+        container(call_details::view::<C>(call, summary, context.documents))
             .padding(nested())
             .fill_width()
     });
@@ -232,50 +246,6 @@ fn folding(
     }
     .fill_width()
     .build()
-}
-
-fn body<C: Chat>(
-    call: &Call,
-    summary: &CallSummary<'_>,
-    context: &CallContext<'_>,
-) -> Option<Element> {
-    if call.is_failed() {
-        return None;
-    }
-    let tallest = context.tallest_change();
-    match &summary.action {
-        ToolAction::Write { path, content } => {
-            Some(diff::arriving::<C>(path, content, tallest).any())
-        }
-        ToolAction::Edit { path } => {
-            let change = call.detail().and_then(SideEffect::file_change);
-            Some(match change {
-                Some(change) => diff::changed::<C>(change, tallest).any(),
-                None => diff::replacing::<C>(path, &proposed(call.input()), tallest).any(),
-            })
-        }
-        ToolAction::Ask { questions } => {
-            Some(question_answers::view(questions, call.output()).any())
-        }
-        _ => None,
-    }
-}
-
-fn proposed(input: &Value) -> Vec<(String, &str)> {
-    input
-        .get("edits")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(|edit| {
-            let text = |field: &str| edit.get(field).and_then(Value::as_str);
-            let old = match (text("old_string")?, text("old_string_end")) {
-                (head, Some(end)) => format!("{head}\n…\n{end}"),
-                (head, None) => head.to_owned(),
-            };
-            Some((old, text("new_string").unwrap_or_default()))
-        })
-        .collect()
 }
 
 fn line(

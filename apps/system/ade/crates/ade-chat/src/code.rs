@@ -14,6 +14,8 @@ pub const CODE_ROW_HEIGHT: f32 = 18.0;
 
 pub(crate) const BESIDE: usize = 240;
 
+const TALLEST: f32 = 420.0;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Ink {
     Arriving,
@@ -164,11 +166,7 @@ impl Rows {
         }
     }
 
-    pub(crate) fn total(&self) -> usize {
-        self.visible_rows.len() + self.rest
-    }
-
-    pub(crate) fn into_body<C: Labels>(mut self, tallest: f32) -> Option<Element> {
+    pub(crate) fn into_body<C: Labels>(mut self) -> Option<Element> {
         if self.visible_rows.is_empty() {
             return None;
         }
@@ -183,26 +181,44 @@ impl Rows {
             lazy_column(rows.len(), move |slot| rows[slot.index]())
                 .estimate(CODE_ROW_HEIGHT)
                 .fill_width()
-                .max_height(tallest)
+                .max_height(TALLEST)
                 .any(),
         )
     }
 }
 
+#[derive(Clone, Debug)]
+pub struct DiffCount {
+    pub count: usize,
+    pub label: String,
+    pub color: Color,
+}
+
 pub fn diff_stat(added: usize, removed: usize) -> Flex {
-    row_of(
-        diff_counts(added, removed)
-            .map(|(label, color)| mono(label, CHIP).medium().color(color).no_wrap()),
-    )
+    row_of(diff_counts(added, removed).map(|counted| {
+        mono(counted.label, CHIP)
+            .medium()
+            .color(counted.color)
+            .no_wrap()
+            .odometer(Counting::Value(counted.count as f64))
+    }))
     .gap(Space::SNUG)
     .align_items(Align::Center)
 }
 
-pub fn diff_counts(added: usize, removed: usize) -> impl Iterator<Item = (String, Color)> {
+pub fn diff_counts(added: usize, removed: usize) -> impl Iterator<Item = DiffCount> {
     let palette = palette();
-    let added = (added > 0).then(|| (format!("+{added}"), palette.success));
-    let removed = (removed > 0).then(|| (format!("-{removed}"), palette.danger));
-    added.into_iter().chain(removed)
+    [
+        (added, "+", palette.success),
+        (removed, "-", palette.danger),
+    ]
+    .into_iter()
+    .filter(|(count, ..)| *count > 0)
+    .map(|(count, sign, color)| DiffCount {
+        count,
+        label: format!("{sign}{count}"),
+        color,
+    })
 }
 
 fn folded<C: Labels>(rest: usize) -> Container {

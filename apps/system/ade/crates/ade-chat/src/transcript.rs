@@ -864,7 +864,7 @@ impl<C: Chat> Arriving<C> {
             Part::Said(round) => prose(markdown(round_text(rounds, round)), named, found),
             Part::Noticed(..) => noticed::<C>().any(),
             Part::Call(at) => called::<C, _>(rounds, at, &context),
-            Part::Run(run) => ran(rounds, run, &context),
+            Part::Run(run) => ran::<C, _>(rounds, run, &context),
             Part::Running { call, others } => match call.of(rounds) {
                 Some(call) => call::running(call, others, context.summarizer),
                 None => spacer().any(),
@@ -938,10 +938,10 @@ fn called<C: Chat, R: Borrow<Round>>(
     }
 }
 
-fn ran<R: Borrow<Round>>(rounds: &[R], run: Run, context: &CallContext<'_>) -> Element {
+fn ran<C: Chat, R: Borrow<Round>>(rounds: &[R], run: Run, context: &CallContext<'_>) -> Element {
     let calls: Vec<&Call> = run.finished(rounds).collect();
     match run.first().of(rounds) {
-        Some(first) if !calls.is_empty() => call::run(first.id(), &calls, context),
+        Some(first) if !calls.is_empty() => call::run::<C>(first.id(), &calls, context),
         _ => spacer().any(),
     }
 }
@@ -960,7 +960,7 @@ fn settled_turn<C: Chat>(
         Part::Said(round) => prose(markdown(round_text(body.rounds(), round)), named, found),
         Part::Noticed(..) => noticed::<C>().any(),
         Part::Call(at) => called::<C, _>(body.rounds(), at, &context),
-        Part::Run(run) => ran(body.rounds(), run, &context),
+        Part::Run(run) => ran::<C, _>(body.rounds(), run, &context),
         Part::Running { .. } | Part::Waiting | Part::Folding => spacer().any(),
     }
 }
