@@ -29,6 +29,12 @@ parcelables! {
         extra: Text,
     }
 
+    /// Users in a row, the first and the last.
+    UserRange {
+        first: Int,
+        last: Int,
+    }
+
     /// What a network can do, or what a program wants it to.
     NetworkCapabilities {
         capabilities: Long,
@@ -39,7 +45,7 @@ parcelables! {
         specifier: Named<Unknown>,
         transport: Named<Unknown>,
         signal: Int,
-        users: List<Always<Unknown>>,
+        users: List<Named<UserRange>>,
         allowed_users: List<Int>,
         wireless_name: Text,
         has_broken_private_names: Bool,
@@ -73,6 +79,7 @@ macro_rules! named {
 
 named! {
     Network: "android.net.Network",
+    UserRange: "android.net.UidRange",
     NetworkCapabilities: "android.net.NetworkCapabilities",
     NetworkRequest: "android.net.NetworkRequest",
     LinkProperties: "android.net.LinkProperties",

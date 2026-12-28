@@ -446,6 +446,7 @@ impl Conversation {
                 (status, driver::TF_STATUS_CODE)
             }
             Err(error) => {
+                tracing::debug!(%error, code = transaction.code, "call failed");
                 let mut status = Writer::new();
                 status.status(Some(&error));
                 (status, 0)

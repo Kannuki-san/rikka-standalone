@@ -67,6 +67,7 @@ impl System {
             tracing::info!(?intent, "nothing answers intent");
             return Ok(NOT_FOUND);
         };
+        tracing::debug!(name = ?info.component.item.name, ?intent, "starts activity");
         let user = info.component.application.uid as u32;
         let is_foreign = caller.is_some_and(|caller| caller.user != user);
         if is_foreign && !info.component.is_exported {
@@ -702,7 +703,10 @@ impl IActivityClientController for ActivityClientController {
 
     fn activity_destroyed(&self, _: Caller, token: Option<Binder>) -> Result<()> {
         if let Some(token) = token {
-            self.0.state.lock().tasks.remove(&token);
+            let mut state = self.0.state.lock();
+            state.tasks.remove(&token);
+            self.0.show(&mut state);
+            drop(state);
             self.0.lifetimes.look_again();
         }
         Ok(())

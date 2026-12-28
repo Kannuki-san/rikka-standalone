@@ -30,6 +30,7 @@ use rikka_android_interfaces::com::android::internal::compat::{
 use rikka_android_types::{LocaleList, PermissionInfo};
 
 use crate::{Device, System};
+use crate::packages::is_asked_for;
 use crate::quiet_services::quiet;
 
 const ALLOWED: i32 = 0;
@@ -194,6 +195,30 @@ impl IPermissionManager for Shared {
         let is_granted =
             permission.is_some_and(|permission| self.0.is_permitted(&permission, user as u32));
         Ok(if is_granted { GRANTED } else { DENIED })
+    }
+
+    fn get_permission_request_state(
+        &self,
+        _: Caller,
+        package: Option<String>,
+        permission: Option<String>,
+        _: i32,
+    ) -> Result<i32> {
+        const HAS_IT: i32 = 0;
+        const MAY_ASK: i32 = 1;
+        const MAY_NOT_ASK: i32 = 2;
+        let packages = self.0.packages.lock();
+        let app = package.and_then(|package| packages.get(&package));
+        let (Some(app), Some(permission)) = (app, permission) else {
+            return Ok(MAY_NOT_ASK);
+        };
+        let is_known = packages.permission(&permission).is_some_and(is_asked_for);
+        let is_wanted = app.manifest.requested_permissions.contains(&permission);
+        Ok(match app.is_granted(&permission) {
+            true => HAS_IT,
+            false if is_known && is_wanted && !app.is_refused_for_good(&permission) => MAY_ASK,
+            false => MAY_NOT_ASK,
+        })
     }
 
     fn get_permission_info(

@@ -342,7 +342,7 @@ impl System {
                     .take()
                     .and_then(|client| state.window(&client))
                 {
-                    window.tell_motion(&gestures.pointer_motion(HOVER_EXIT, 0));
+                    gestures.tell_pointer(window, HOVER_EXIT, 0);
                 }
                 gestures.pointer = None;
             }

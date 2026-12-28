@@ -274,6 +274,7 @@ impl System {
             for token in tokens {
                 tasks.remove(&token);
             }
+            self.show(&mut state);
             state
                 .processes
                 .all()

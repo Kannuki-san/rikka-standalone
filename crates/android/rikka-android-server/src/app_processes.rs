@@ -230,6 +230,7 @@ impl System {
                 .bindings
                 .retain(|binding| binding.service != service.token);
         }
+        self.show(&mut state);
     }
 
     pub(crate) fn is_permitted(&self, permission: &str, user: u32) -> bool {

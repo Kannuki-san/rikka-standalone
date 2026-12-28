@@ -474,6 +474,7 @@ impl IPackageManager for PackageManager {
     }
 
     fn has_system_feature(&self, _: Caller, name: Option<String>, version: i32) -> Result<bool> {
+        tracing::trace!(?name, version, "app asks for feature");
         Ok(FEATURES.iter().any(|(known, known_version)| {
             Some(*known) == name.as_deref() && *known_version >= version
         }))
