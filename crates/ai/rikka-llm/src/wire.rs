@@ -3,7 +3,7 @@ use serde_json::Value;
 use crate::allowance::{Meter, Scope, Span, Window};
 
 pub use crate::builder::{ResolvedSettings, Settings, endpoint, endpoint_under, key};
-pub use crate::completions::{Completions, CompletionsDialect};
+pub use crate::completions::{Completions, CompletionsDialect, Opening, Sealing};
 pub use crate::failure::translate;
 pub use crate::headers::{Headers, headers};
 pub use crate::listing::{ListedModel, lineup};
@@ -17,7 +17,7 @@ pub mod random {
 }
 
 pub mod listing {
-    pub use crate::listing::{anthropic, codex};
+    pub use crate::listing::{anthropic, codex, lumo};
 }
 
 pub type Reader = fn(&Value) -> Vec<Window>;
@@ -29,7 +29,13 @@ pub fn meter(transport: Transport, read: Reader) -> Meter {
 
 #[must_use]
 pub fn window(scope: Scope, span: Span, used_percent: f64, resets_at: Option<u64>) -> Window {
-    Window::new(scope, span, used_percent, resets_at)
+    Window::used(scope, span, used_percent, resets_at)
+}
+
+/// A window whose provider tells only how many uses are left.
+#[must_use]
+pub fn remaining(scope: Scope, span: Span, left: u64) -> Window {
+    Window::left(scope, span, left)
 }
 
 #[must_use]

@@ -2,4 +2,4 @@ mod meter;
 mod window;
 
 pub use meter::Meter;
-pub use window::{Scope, Span, UsageLevel, Window};
+pub use window::{Amount, Scope, Span, UsageLevel, Window};
