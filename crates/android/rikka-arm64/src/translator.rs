@@ -247,13 +247,16 @@ impl Translator {
             return false;
         }
         let address = context.cpu.pc;
+        if start.tagged.contains(&address) {
+            return false;
+        }
         let mut tagged = self.tagged.lock().unwrap_or_else(PoisonError::into_inner);
         let is_new = tagged.insert(address);
         drop(tagged);
         if is_new {
             self.invalidate(address..address + 1);
         }
-        is_new
+        true
     }
 
     /// Forgets code made from addresses whose instructions have changed.

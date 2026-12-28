@@ -205,11 +205,11 @@ impl System {
             }
         }
         let number = state.tasks.next_number();
-        let is_landscape = LANDSCAPE.contains(&info.screen_orientation);
+        let orientation = info.screen_orientation;
         let keeps_size = keeps_size(info);
         let (width, height) = match keeps_size {
-            true => device.whole_size(is_landscape),
-            false => device.first_size(is_landscape),
+            true => device.whole_size(!PORTRAIT.contains(&orientation)),
+            false => device.first_size(LANDSCAPE.contains(&orientation)),
         };
         state.tasks.tasks.push(Task {
             number,

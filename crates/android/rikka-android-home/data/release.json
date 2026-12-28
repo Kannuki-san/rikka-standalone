@@ -1,7 +1,7 @@
 {
-  "release": "15885347-11",
-  "url": "https://github.com/project-rikka/rikka-android/releases/download/15885347-11/rikka-android.tar.zst",
-  "sha256": "8a238769aeb82472ee5f1e23d7c2db9c388b9a39273f7c6d33f3f396392d097b",
-  "bytes": 413185111,
-  "unpacked_bytes": 1176637567
+  "release": "15885347-17",
+  "url": "https://github.com/project-rikka/rikka-android/releases/download/15885347-17/rikka-android.tar.zst",
+  "sha256": "25cb5bb66a0a46e7fecb031421b529774e8ca3af5f71a841a3dbee1643e63c72",
+  "bytes": 410250452,
+  "unpacked_bytes": 1167419450
 }

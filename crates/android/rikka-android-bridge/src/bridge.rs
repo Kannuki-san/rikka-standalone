@@ -1,6 +1,6 @@
 use std::ffi::{CStr, CString, c_char};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Mutex, Once, PoisonError};
 use std::collections::HashMap;
 
 use rikka_android_cpu::{
@@ -16,6 +16,7 @@ use crate::{Error, Result, jni, pages, signals};
 /// The name by which Android's runtime is told of the bridge.
 pub const LIBRARY: &str = "librikka_bridge.so";
 const VERSION: u64 = 8;
+const PROCESSOR: &CStr = c"arm64-v8a";
 const FIRST_FUNCTION: u32 = 5;
 
 type Function = (&'static str, *const ());
@@ -25,7 +26,7 @@ const FUNCTIONS: [Function; 20] = [
     ("load_library", load_library as *const ()),
     ("get_trampoline", get_trampoline as *const ()),
     ("is_supported", is_supported as *const ()),
-    ("get_app_env", nothing as *const ()),
+    ("get_app_env", get_environment as *const ()),
     ("is_compatible_with", is_compatible_with as *const ()),
     ("get_signal_handler", nothing as *const ()),
     ("unload_library", unload_library as *const ()),
@@ -62,6 +63,33 @@ pub fn serve(launch: &mut Launch) {
         let number = launch.serve(HostFunction::new(function, 0));
         debug_assert_eq!(number, expected);
     }
+}
+
+#[repr(C)]
+struct Environment {
+    architecture: *const c_char,
+    processor: *const c_char,
+    second_processor: *const c_char,
+    processors: *const [*const c_char; 1],
+    processor_count: i32,
+}
+
+unsafe impl Sync for Environment {}
+
+struct Names([*const c_char; 1]);
+
+unsafe impl Sync for Names {}
+
+extern "C" fn get_environment() -> *const Environment {
+    static PROCESSORS: Names = Names([PROCESSOR.as_ptr()]);
+    static ENVIRONMENT: Environment = Environment {
+        architecture: c"aarch64".as_ptr(),
+        processor: PROCESSOR.as_ptr(),
+        second_processor: c"".as_ptr(),
+        processors: &raw const PROCESSORS.0,
+        processor_count: 1,
+    };
+    &raw const ENVIRONMENT
 }
 
 #[repr(C)]
@@ -164,6 +192,12 @@ extern "C" fn create_namespace(
     permitted: u64,
     parent: u64,
 ) -> u64 {
+    static TELLING: Once = Once::new();
+    TELLING.call_once(|| {
+        if jni::tell_processor(PROCESSOR).is_none() {
+            tracing::warn!("the app is not told that it runs on ARM64");
+        }
+    });
     let arguments = [name, first_folders, folders, kind, permitted, parent];
     ask(program().create_namespace, arguments)
 }
@@ -223,7 +257,7 @@ unsafe extern "C" fn get_trampoline_for_pointer(
 }
 
 fn learn_runtime() {
-    static ONCE: std::sync::Once = std::sync::Once::new();
+    static ONCE: Once = Once::new();
     ONCE.call_once(|| {
         if jni::learn(GET_SHORTY.load(Ordering::Acquire)).is_none() {
             tracing::error!("the runtime does not tell its functions");

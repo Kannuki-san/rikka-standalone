@@ -248,6 +248,9 @@ pub(crate) fn raise_fault(thread: &mut Thread) {
         return;
     };
     if ACTIONS[signal as usize].get().handler > IGNORED {
+        if tracing::enabled!(tracing::Level::DEBUG) {
+            report(thread.cpu(), signal, unsafe { information.si_addr() } as u64);
+        }
         unsafe { answer(thread, signal, &information) };
         return;
     }

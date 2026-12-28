@@ -1,10 +1,11 @@
 use std::fs;
 
-use rikka_arm64::Cpu;
+use rikka_arm64::{Cpu, Op, decode};
 
 use crate::pages;
 
-const MOST_CALLS: usize = 24;
+const MOST_CALLS: usize = 32;
+const STACK_WORDS: u64 = 2048;
 
 struct Mapping<'a> {
     start: u64,
@@ -41,6 +42,17 @@ fn describe(mappings: &[Mapping<'_>], address: u64) -> String {
     }
 }
 
+fn is_return(address: u64) -> bool {
+    const LEN: u64 = 4;
+    let before = address.wrapping_sub(LEN);
+    address % LEN == 0
+        && pages::contain(before)
+        && matches!(
+            decode(unsafe { (before as *const u32).read() }),
+            Op::Branch { links: true, .. } | Op::BranchTo { links: true, .. }
+        )
+}
+
 pub(crate) fn report(cpu: &Cpu, signal: i32, address: u64) {
     let text = fs::read_to_string("/proc/self/maps").unwrap_or_default();
     let mappings = mappings(&text);
@@ -52,17 +64,13 @@ pub(crate) fn report(cpu: &Cpu, signal: i32, address: u64) {
     for (row, registers) in cpu.x.chunks(4).enumerate() {
         tracing::error!("x{:<2} {registers:016x?}", row * 4);
     }
-    let mut calls = vec![cpu.pc, cpu.x[30]];
-    let mut frame = cpu.x[29];
-    while calls.len() < MOST_CALLS && frame % 8 == 0 && is_there(frame) {
-        let [next, back] = unsafe { (frame as *const [u64; 2]).read() };
-        if next <= frame || !pages::contain(back) {
-            break;
-        }
-        calls.push(back);
-        frame = next;
-    }
-    for call in calls {
+    let stack = cpu.x[Cpu::STACK] & !15;
+    let words = (0..STACK_WORDS).map(|index| stack + index * 8);
+    let words = words.take_while(|at| is_there(*at));
+    let returns = words
+        .map(|at| unsafe { (at as *const u64).read() })
+        .filter(|word| is_return(*word));
+    for call in [cpu.pc, cpu.x[30]].into_iter().chain(returns).take(MOST_CALLS) {
         tracing::error!("  {}", describe(&mappings, call));
     }
 }

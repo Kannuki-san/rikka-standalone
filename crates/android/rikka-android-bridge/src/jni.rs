@@ -74,26 +74,70 @@ fn kinds(shorty: &CStr) -> Vec<Kind> {
 static TABLE: OnceLock<[u64; TABLE_LEN]> = OnceLock::new();
 static GET_SHORTY: AtomicU64 = AtomicU64::new(0);
 
+struct Environment(*const *const u64);
+
+impl Environment {
+    fn current() -> Option<Self> {
+        let get_runtimes = find_symbol(RUNTIME, "JNI_GetCreatedJavaVMs")?;
+        let mut runtime: *const *const u64 = ptr::null();
+        let mut count = 0_i32;
+        let mut environment: *const *const u64 = ptr::null();
+        unsafe {
+            let place = &raw mut runtime as u64;
+            call_guest(get_runtimes, [place, 1, &raw mut count as u64, 0, 0, 0]);
+            if count < 1 || runtime.is_null() {
+                return None;
+            }
+            let get_environment = (*runtime).add(GET_ENVIRONMENT).read();
+            let place = &raw mut environment as u64;
+            call_guest(get_environment, [runtime as u64, place, VERSION, 0, 0, 0]);
+        }
+        (!environment.is_null()).then_some(Self(environment))
+    }
+
+    fn call<const LEN: usize>(&self, function: usize, arguments: [u64; LEN]) -> u64 {
+        let mut all = [self.0 as u64, 0, 0, 0, 0, 0];
+        all[1..=LEN].copy_from_slice(&arguments);
+        unsafe { call_guest((*self.0).add(function).read(), all) }
+    }
+}
+
+pub(crate) fn tell_processor(name: &CStr) -> Option<()> {
+    const FIND_CLASS: usize = 6;
+    const CLEAR_EXCEPTION: usize = 17;
+    const FIND_STATIC_FIELD: usize = 144;
+    const SET_STATIC_OBJECT: usize = 154;
+    const NEW_TEXT: usize = 167;
+    const NEW_ARRAY: usize = 172;
+    const PUSH_FRAME: usize = 19;
+    const POP_FRAME: usize = 20;
+    const ROOM: u64 = 16;
+    let text = |text: &CStr| text.as_ptr() as u64;
+    let environment = Environment::current()?;
+    environment.call(PUSH_FRAME, [ROOM]);
+    let build = environment.call(FIND_CLASS, [text(c"android/os/Build")]);
+    let texts = environment.call(FIND_CLASS, [text(c"java/lang/String")]);
+    let name = environment.call(NEW_TEXT, [text(name)]);
+    let names = environment.call(NEW_ARRAY, [1, texts, name]);
+    for (field, kind, value) in [
+        (c"CPU_ABI", c"Ljava/lang/String;", name),
+        (c"SUPPORTED_ABIS", c"[Ljava/lang/String;", names),
+        (c"SUPPORTED_64_BIT_ABIS", c"[Ljava/lang/String;", names),
+    ] {
+        match environment.call(FIND_STATIC_FIELD, [build, text(field), text(kind)]) {
+            0 => _ = environment.call(CLEAR_EXCEPTION, []),
+            field => _ = environment.call(SET_STATIC_OBJECT, [build, field, value]),
+        }
+    }
+    environment.call(POP_FRAME, [0]);
+    Some(())
+}
+
 pub(crate) fn learn(get_shorty: u64) -> Option<()> {
     GET_SHORTY.store(get_shorty, Ordering::Release);
-    let get_runtimes = find_symbol(RUNTIME, "JNI_GetCreatedJavaVMs")?;
-    let mut runtime: *const *const u64 = ptr::null();
-    let mut count = 0_i32;
-    let places = [&raw mut runtime as u64, 1, &raw mut count as u64, 0, 0, 0];
-    unsafe {
-        call_guest(get_runtimes, places);
-        if count < 1 || runtime.is_null() {
-            return None;
-        }
-        let mut environment: *const *const [u64; TABLE_LEN] = ptr::null();
-        let get_environment = (*runtime).add(GET_ENVIRONMENT).read();
-        let place = &raw mut environment as u64;
-        call_guest(get_environment, [runtime as u64, place, VERSION, 0, 0, 0]);
-        if environment.is_null() {
-            return None;
-        }
-        TABLE.set((*environment).read()).ok();
-    }
+    let environment = Environment::current()?;
+    let table = unsafe { (*environment.0).cast::<[u64; TABLE_LEN]>().read() };
+    TABLE.set(table).ok();
     Some(())
 }
 
