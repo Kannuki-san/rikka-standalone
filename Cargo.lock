@@ -9216,6 +9216,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "rikka-arm64"
+version = "0.1.0"
+dependencies = [
+ "libc",
+]
+
+[[package]]
 name = "rikka-assist"
 version = "0.1.0"
 dependencies = [

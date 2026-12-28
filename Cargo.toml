@@ -264,6 +264,7 @@ rikka-apm-audio = { path = "crates/media/rikka-apm-audio" }
 rikka-apm-ns = { path = "crates/media/rikka-apm-ns" }
 rikka-app = { path = "crates/ui/rikka-app" }
 rikka-appearance = { path = "crates/session/rikka-appearance" }
+rikka-arm64 = { path = "crates/android/rikka-arm64" }
 rikka-archive = { path = "crates/foundation/rikka-archive" }
 rikka-assist = { path = "crates/ai/rikka-assist" }
 rikka-assist-connect = { path = "crates/ai/rikka-assist-connect" }
