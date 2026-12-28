@@ -720,8 +720,29 @@ impl ParceledList {
         items: impl IntoIterator<Item = T>,
         write: impl Fn(&mut Writer, T),
     ) -> Self {
+        Self::laid_out(class, items, Writer::new, write)
+    }
+
+    /// A list of a kind whose readers know texts they have read before by their
+    /// numbers, a `PackageInfoList` of Java.
+    #[must_use]
+    pub fn numbering_values<T: Parcelable>(
+        class: &'static str,
+        items: impl IntoIterator<Item = T>,
+    ) -> Self {
+        Self::laid_out(class, items, Writer::numbering_values, |parcel, item| {
+            item.write(parcel);
+        })
+    }
+
+    fn laid_out<T>(
+        class: &'static str,
+        items: impl IntoIterator<Item = T>,
+        begin: impl Fn() -> Writer,
+        write: impl Fn(&mut Writer, T),
+    ) -> Self {
         let items = items.into_iter().map(|item| {
-            let mut parcel = Writer::new();
+            let mut parcel = begin();
             write(&mut parcel, item);
             parcel
         });

@@ -48,7 +48,7 @@ impl Installed {
     pub(crate) fn launched(&self) -> Option<&ActivityInfo> {
         let activities = self.manifest.activities.iter();
         let found = activities
-            .filter(|activity| activity.info.component.is_enabled)
+            .filter(|activity| self.is_enabled(&activity.info.component))
             .find(|activity| {
                 activity.filters.iter().any(|filter| {
                     has(Some(&filter.actions), MAIN)

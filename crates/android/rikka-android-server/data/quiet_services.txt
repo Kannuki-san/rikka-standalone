@@ -13,7 +13,6 @@ font com.android.internal.graphics.fonts.IFontManager
 game android.app.IGameManagerService
 gpu android.graphicsenv.IGpuService
 grammatical_inflection android.app.IGrammaticalInflectionManager
-graphicsstats android.view.IGraphicsStats
 launcherapps android.content.pm.ILauncherApps
 legacy_permission android.permission.ILegacyPermissionManager
 location android.location.ILocationManager

@@ -12,9 +12,12 @@ use rikka_android_types::{
 use crate::System;
 use crate::activity_task_manager::into_exception;
 use crate::broadcasts::Receiver;
+use crate::packages::ANY_USER_GRANT;
 use crate::pending_intents::Pending;
 use crate::running_services::full_name;
+use crate::system::State;
 
+const PRESENT: i32 = 1;
 const GRANTED: i32 = 0;
 const DENIED: i32 = -1;
 const EXPORTED_RECEIVER: i32 = 2;
@@ -64,6 +67,39 @@ impl IActivityManager for ActivityManager {
 
     fn is_user_a_monkey(&self, _: Caller) -> Result<bool> {
         Ok(false)
+    }
+
+    fn get_running_app_processes(
+        &self,
+        caller: Caller,
+        _: &mut Reader,
+        answer: &mut Writer,
+    ) -> Result<()> {
+        let state = self.0.state.lock();
+        let own = state.processes.all().filter(|(_, process)| {
+            process.user == caller.user || caller.user <= ANY_USER_GRANT
+        });
+        let own: Vec<_> = own.map(|(number, _)| number).collect();
+        answer.list(own, |answer, number| {
+            answer.i32(PRESENT);
+            write_process(answer, &state, number);
+        });
+        Ok(())
+    }
+
+    fn get_my_memory_state(
+        &self,
+        caller: Caller,
+        _: &mut Reader,
+        answer: &mut Writer,
+    ) -> Result<()> {
+        answer.i32(PRESENT);
+        write_process(answer, &self.0.state.lock(), caller.process);
+        Ok(())
+    }
+
+    fn set_render_thread(&self, _: Caller, _: i32) -> Result<()> {
+        Ok(())
     }
 
     fn get_process_limit(&self, _: Caller) -> Result<i32> {
@@ -490,4 +526,44 @@ impl IActivityManager for ActivityManager {
         let pending = sender.and_then(|sender| self.0.pending_intents.find(&sender));
         Ok(pending.map_or(-1, |pending| pending.fire(code, intent, finished)))
     }
+}
+
+/// Tells an app how one of its processes matters to the person.
+fn write_process(answer: &mut Writer, state: &State, number: i32) {
+    const FOREGROUND: i32 = 100;
+    const FOREGROUND_SERVICE: i32 = 125;
+    const CACHED: i32 = 400;
+    const TOP: i32 = 2;
+    const SERVICE: i32 = 4;
+    const EMPTY: i32 = 19;
+    let mut activities = state.tasks.activities();
+    let mut services = state.running.iter();
+    let is_shown = activities.any(|activity| activity.process == number);
+    let serves = services.any(|service| service.process == number && service.is_foreground);
+    let (importance, process_state) = match (is_shown, serves) {
+        (true, _) => (FOREGROUND, TOP),
+        (_, true) => (FOREGROUND_SERVICE, SERVICE),
+        _ => (CACHED, EMPTY),
+    };
+    let process = state.processes.get(number);
+    answer.sized(|answer| {
+        answer.optional_string(process.map(|process| process.name.as_str()));
+        answer.i32(number);
+        answer.i32(process.map_or(0, |process| process.user as i32));
+        answer.list(process, |answer, process| {
+            answer.string(&process.package);
+        });
+        answer.i32(0);
+        answer.i32(0);
+        answer.i32(0);
+        answer.i32(importance);
+        answer.i32(0);
+        answer.i32(0);
+        answer.i32(0);
+        answer.optional_string(None);
+        answer.i32(0);
+        answer.i32(process_state);
+        answer.bool(is_shown);
+        answer.i64(0);
+    });
 }

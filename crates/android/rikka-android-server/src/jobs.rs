@@ -22,9 +22,13 @@ const SUCCESS: i32 = 1;
 const FAILURE: i32 = 0;
 const LINEAR: i32 = 0;
 const NO_REASON: i32 = -1;
+const CANCELED: i32 = 0;
+const CANCELED_BY_APP: i32 = 1;
 /// The bits of `JobInfo` for work that should begin at once.
 const IS_EXPEDITED: i32 = 1 << 4;
 const IS_WISHED_BY_PERSON: i32 = 1 << 5;
+/// How long an app may take to stop work before it is started anew.
+const STOP_PATIENCE: Duration = Duration::from_secs(8);
 const LEAST_BACKOFF: u64 = 10_000;
 const LONGEST_BACKOFF: Duration = Duration::from_secs(5 * 60 * 60);
 /// How long work that needs the network waits before it looks again.
@@ -62,6 +66,9 @@ struct Run {
 #[derive(Debug, Default)]
 pub(crate) struct Jobs {
     jobs: Mutex<Vec<Job>>,
+    /// Work that was told to stop and may still be going on, with when nobody
+    /// waits for it any more.
+    ending: Mutex<Vec<(Arc<Run>, Instant)>>,
     changed: Condvar,
 }
 
@@ -84,7 +91,7 @@ impl Jobs {
         let (mut waiting, run) = match known {
             Some(known) if work.is_some() => (known.waiting, known.run),
             Some(known) => {
-                known.run.inspect(|run| run.stop(&known.info));
+                known.run.inspect(|run| self.stop(run, &known.info));
                 (Vec::new(), None)
             }
             None => (Vec::new(), None),
@@ -107,8 +114,41 @@ impl Jobs {
         let gone: Vec<_> = jobs.extract_if(.., |job| is_meant(&job.key)).collect();
         drop(jobs);
         for job in gone {
-            job.run.inspect(|run| run.stop(&job.info));
+            job.run.inspect(|run| self.stop(run, &job.info));
         }
+    }
+
+    /// Asks an app to stop its work, which cannot begin again before it has.
+    fn stop(&self, run: &Arc<Run>, info: &JobInfo) {
+        if run.stop(info) {
+            let until = Instant::now() + STOP_PATIENCE;
+            self.ending.lock().push((Arc::clone(run), until));
+        } else {
+            run.leave();
+        }
+    }
+
+    /// Notes that work which was told to stop is over.
+    fn ended(&self, run: &Run) {
+        self.ending
+            .lock()
+            .retain(|(ending, _)| !std::ptr::eq(&**ending, run));
+        let _jobs = self.jobs.lock();
+        self.changed.notify_all();
+    }
+
+    /// When work is over that an app was told to stop, at the latest.
+    fn ends(&self, key: &Key, now: Instant) -> Option<Instant> {
+        let mut ending = self.ending.lock();
+        ending.retain(|(run, until)| {
+            let is_late = *until <= now;
+            if is_late {
+                run.leave();
+            }
+            !is_late
+        });
+        let own = ending.iter().filter(|(run, _)| run.key == *key);
+        own.map(|(_, until)| *until).max()
     }
 
     /// Whether any work is being done now.
@@ -157,6 +197,10 @@ impl Jobs {
             let now = Instant::now();
             let mut next = None;
             for job in jobs.iter_mut().filter(|job| job.run.is_none()) {
+                if let Some(ends) = self.ends(&job.key, now) {
+                    next = next.map_or(Some(ends), |next: Instant| Some(next.min(ends)));
+                    continue;
+                }
                 if job.due <= now && job.info.network.is_some() && !is_connected() {
                     job.due = now + NETWORK_PATIENCE;
                 }
@@ -193,12 +237,18 @@ impl Run {
         }
     }
 
-    fn stop(self: &Arc<Self>, info: &JobInfo) {
+    /// Asks for an end of the work, and tells whether it had begun.
+    fn stop(self: &Arc<Self>, info: &JobInfo) -> bool {
         let service = self.service.lock().clone();
-        if let (Some(service), Some(system)) = (service, self.system.upgrade()) {
-            let _ = service.stop_job(&Some(self.parameters(info, &system)));
-        }
-        self.leave();
+        let (Some(service), Some(system)) = (service, self.system.upgrade()) else {
+            return false;
+        };
+        let parameters = JobParameters {
+            stop_reason: CANCELED_BY_APP,
+            internal_stop_reason: CANCELED,
+            ..self.parameters(info, &system)
+        };
+        service.stop_job(&Some(parameters)).is_ok()
     }
 
     fn leave(&self) {
@@ -233,6 +283,9 @@ impl IServiceConnection for Connection {
     ) -> Result<()> {
         let Some(service) = service.filter(|_| !is_dead).map(IJobServiceProxy) else {
             self.run.finish(true);
+            if let Some(system) = self.run.system.upgrade() {
+                system.jobs.ended(&self.run);
+            }
             return Ok(());
         };
         if self.run.has_begun.swap(true, Ordering::Relaxed) {
@@ -262,6 +315,14 @@ impl IJobCallback for Callback {
         if !goes_on {
             self.0.finish(false);
         }
+        Ok(())
+    }
+
+    fn acknowledge_stop_message(&self, _: Caller, _: i32, _: bool) -> Result<()> {
+        if let Some(system) = self.0.system.upgrade() {
+            system.jobs.ended(&self.0);
+        }
+        self.0.leave();
         Ok(())
     }
 

@@ -3,12 +3,11 @@
 
 use std::sync::Arc;
 
-use rikka_android_binder::{Binder, Caller, Reader, Result, Writer};
+use rikka_android_binder::{Binder, Caller, ParcelFile, Reader, Result, Writer};
 use rikka_android_interfaces::android::app::{
     ILocaleManager, ILocaleManagerServer, IUiModeManager,
     IUiModeManagerServer, IUriGrantsManager, IUriGrantsManagerServer,
 };
-use rikka_android_interfaces::android::content::{IContentService, IContentServiceServer};
 use rikka_android_interfaces::android::media::metrics::{
     IMediaMetricsManager, IMediaMetricsManagerServer,
 };
@@ -20,12 +19,14 @@ use rikka_android_interfaces::android::permission::{IPermissionManager, IPermiss
 use rikka_android_interfaces::android::system::suspend::{
     ISystemSuspend, ISystemSuspendServer, WakeLockType,
 };
+use rikka_android_interfaces::android::view::{IGraphicsStats, IGraphicsStatsServer};
 use rikka_android_interfaces::android::view::accessibility::{
     IAccessibilityManager, IAccessibilityManagerServer,
 };
 use rikka_android_interfaces::com::android::internal::compat::{
     IPlatformCompat, IPlatformCompatServer,
 };
+use rustix::fs::MemfdFlags;
 use rikka_android_types::{LocaleList, PermissionInfo};
 
 use crate::{Device, System};
@@ -43,7 +44,10 @@ pub(crate) fn small_services(system: &Arc<System>) -> [(&'static str, Binder); 1
             "accessibility",
             Binder::new(IAccessibilityManagerServer(shared())),
         ),
-        ("content", Binder::new(IContentServiceServer(shared()))),
+        (
+            "graphicsstats",
+            Binder::new(IGraphicsStatsServer(shared())),
+        ),
         ("locale", Binder::new(ILocaleManagerServer(shared()))),
         (
             "media_metrics",
@@ -79,8 +83,6 @@ pub(crate) fn small_services(system: &Arc<System>) -> [(&'static str, Binder); 1
 struct Shared(Arc<System>);
 
 impl IAccessibilityManager for Shared {}
-
-impl IContentService for Shared {}
 
 impl IUriGrantsManager for Shared {}
 
@@ -257,6 +259,22 @@ impl ISystemSuspend for Shared {
         _: Option<String>,
     ) -> Result<Option<Binder>> {
         Ok(Some(quiet("android.system.suspend.IWakeLock")))
+    }
+}
+
+/// Nobody looks at how long frames take, but apps note it somewhere.
+impl IGraphicsStats for Shared {
+    fn request_buffer_for_process(
+        &self,
+        _: Caller,
+        _: Option<String>,
+        _: Option<Binder>,
+    ) -> Result<Option<ParcelFile>> {
+        const LEN: u64 = 64 * 1024;
+        let notes = rustix::fs::memfd_create("graphics-stats", MemfdFlags::CLOEXEC)
+            .map_err(std::io::Error::from)?;
+        rustix::fs::ftruncate(&notes, LEN).map_err(std::io::Error::from)?;
+        Ok(Some(ParcelFile(notes)))
     }
 }
 

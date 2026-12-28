@@ -1,6 +1,8 @@
 use std::sync::Arc;
 
-use rikka_android_binder::{Binder, Caller, CharSequence, Reader, Result, Writer};
+use rikka_android_binder::{
+    Binder, Caller, CharSequence, Error, Exception, Reader, Result, Writer,
+};
 use rikka_android_interfaces::android::content::pm::{IPackageInstallerServer, IPackageManager};
 use rikka_android_types::{
     ActivityInfo, Answer, ApplicationInfo, ComponentInfo, ComponentName, FeatureInfo, Intent,
@@ -8,6 +10,7 @@ use rikka_android_types::{
 };
 
 use crate::System;
+use crate::activity_task_manager::into_exception;
 use crate::installer::{INSTALLS, Installer};
 use crate::matching::quality;
 use crate::packages::Installed;
@@ -19,6 +22,8 @@ const DENIED: i32 = -1;
 const SAME_SIGNERS: i32 = 0;
 const OTHER_SIGNERS: i32 = -3;
 const GLES: i32 = 0x0003_0002;
+const PACKAGE_INFO: &str = "android.content.pm.PackageInfo";
+const PERMISSION_CONTROLLER: &str = "com.android.permissioncontroller";
 const RESOLVE_INFO: &str = "android.content.pm.ResolveInfo";
 
 /// A part of an app that answers an intent, with how well it does.
@@ -82,7 +87,7 @@ impl System {
             }
             for part in parts(app)
                 .iter()
-                .filter(|part| component(&part.info).is_enabled)
+                .filter(|part| app.is_enabled(component(&part.info)))
             {
                 let best = match &intent.component {
                     Some(name) if is_named(component(&part.info), name) => Some((None, 0)),
@@ -513,10 +518,47 @@ impl IPackageManager for PackageManager {
     fn get_component_enabled_setting(
         &self,
         _: Caller,
-        _: Option<ComponentName>,
+        name: Option<ComponentName>,
         _: i32,
     ) -> Result<i32> {
-        Ok(0)
+        let setting = self.part(name, |app, name| Some(app.setting(&name.class)));
+        Ok(setting.unwrap_or(0))
+    }
+
+    fn set_component_enabled_setting(
+        &self,
+        caller: Caller,
+        name: Option<ComponentName>,
+        setting: i32,
+        _: i32,
+        _: i32,
+        _: Option<String>,
+    ) -> Result<()> {
+        let app = name.as_ref().and_then(|name| self.app(Some(&name.package)));
+        let is_own = app.is_some_and(|app| app.user() == caller.user);
+        let Some(name) = name.filter(|_| is_own) else {
+            return Err(Error::exception(Exception::Security, "not a part of the app"));
+        };
+        let mut packages = self.0.packages.lock();
+        let changed = packages.enable(&name.package, &name.class, setting);
+        drop(packages);
+        self.0.apps_changed();
+        changed.map_err(into_exception)
+    }
+
+    fn get_installed_packages(
+        &self,
+        _: Caller,
+        flags: i64,
+        _: i32,
+    ) -> Result<Option<ParceledList>> {
+        let packages = self.0.packages.lock();
+        let all = packages.all().map(|app| app.package_info(flags));
+        Ok(Some(ParceledList::numbering_values(PACKAGE_INFO, all)))
+    }
+
+    fn get_permission_controller_package_name(&self, _: Caller) -> Result<Option<String>> {
+        Ok(Some(PERMISSION_CONTROLLER.to_owned()))
     }
 
     fn get_application_enabled_setting(&self, _: Caller, _: Option<String>, _: i32) -> Result<i32> {

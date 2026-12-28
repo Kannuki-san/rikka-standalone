@@ -85,7 +85,7 @@ impl System {
         };
         let providers = app.manifest.providers.iter().filter(|provider| {
             let component = &provider.info.component;
-            component.is_enabled && component.process_name.as_deref() == Some(&process.name)
+            app.is_enabled(component) && component.process_name.as_deref() == Some(&process.name)
         });
         let providers: Vec<_> = providers
             .map(|provider| app.provider(&provider.info))

@@ -12,7 +12,7 @@ use rikka_android_interfaces::android::app::{
     IActivityManagerServer, IActivityTaskManagerServer, IAlarmManagerServer,
     INotificationManagerServer,
 };
-use rikka_android_interfaces::android::content::IClipboardServer;
+use rikka_android_interfaces::android::content::{IClipboardServer, IContentServiceServer};
 use rikka_android_interfaces::android::content::pm::IPackageManagerServer;
 use rikka_android_interfaces::android::gui::ISurfaceComposerServer;
 use rikka_android_interfaces::android::hardware::display::IDisplayManagerServer;
@@ -45,6 +45,7 @@ use crate::installer::Installations;
 use crate::jobs::{JobScheduler, Jobs};
 use crate::keyboard::Keyboard;
 use crate::media_sessions::SessionManager;
+use crate::observers::{ContentService, Observers};
 use crate::notifications::{NotificationManager, Notifications};
 use crate::package_manager::PackageManager;
 use crate::packages::Packages;
@@ -114,6 +115,7 @@ pub struct System {
     pub(crate) changes: Changes,
     pub(crate) lifetimes: Arc<Lifetimes>,
     /// The process that draws icons at the moment.
+    pub(crate) observers: Observers,
     pub(crate) installations: Arc<Installations>,
     pub(crate) drawing: Mutex<Option<i32>>,
     pub(crate) apps_listener: AppsListener,
@@ -184,6 +186,7 @@ impl System {
             desk: Arc::new(desk),
             changes: Changes::load(&place.android),
             lifetimes: Arc::default(),
+            observers: Observers::default(),
             installations: Arc::default(),
             drawing: Mutex::default(),
             apps_listener: AppsListener::default(),
@@ -261,6 +264,10 @@ impl System {
             (
                 "appops",
                 Binder::new(IAppOpsServiceServer(AppOps(Arc::clone(&system)))),
+            ),
+            (
+                "content",
+                Binder::new(IContentServiceServer(ContentService(Arc::clone(&system)))),
             ),
             (
                 "clipboard",

@@ -36,6 +36,7 @@ mod matching;
 mod media_sessions;
 mod network_link;
 mod notifications;
+mod observers;
 mod package_manager;
 mod packages;
 mod pending_intents;

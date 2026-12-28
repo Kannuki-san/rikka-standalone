@@ -17,6 +17,9 @@ pub struct Writer {
     pub(crate) objects: Vec<u64>,
     pub(crate) binders: Vec<Binder>,
     pub(crate) files: Vec<Arc<OwnedFd>>,
+    /// Whether texts and binders are marked as new, for a reader that knows
+    /// those of before by their number.
+    numbers_values: bool,
 }
 
 impl Writer {
@@ -35,6 +38,23 @@ impl Writer {
         parcel.i32(HEADER);
         parcel.string(descriptor);
         parcel
+    }
+
+    /// A parcel for a reader that remembers the texts and binders it has read, so
+    /// that others may name them again.
+    #[must_use]
+    pub fn numbering_values() -> Self {
+        Self {
+            numbers_values: true,
+            ..Self::default()
+        }
+    }
+
+    fn mark_value(&mut self) {
+        const NEW: i32 = -1;
+        if self.numbers_values {
+            self.i32(NEW);
+        }
     }
 
     /// How many bytes the parcel has.
@@ -77,6 +97,7 @@ impl Writer {
 
     /// Writes a text in UTF-16, as Java and most native code do.
     pub fn string(&mut self, text: &str) {
+        self.mark_value();
         let at = self.data.len();
         self.i32(0);
         let mut units = 0;
@@ -93,12 +114,16 @@ impl Writer {
     pub fn optional_string(&mut self, text: Option<&str>) {
         match text {
             Some(text) => self.string(text),
-            None => self.i32(-1),
+            None => {
+                self.mark_value();
+                self.i32(-1);
+            }
         }
     }
 
     /// Writes a text in UTF-8.
     pub fn string8(&mut self, text: Option<&str>) {
+        self.mark_value();
         let Some(text) = text else {
             return self.i32(-1);
         };
@@ -162,6 +187,7 @@ impl Writer {
 
     /// Writes an object that can be called.
     pub fn binder(&mut self, binder: Option<&Binder>) {
+        self.mark_value();
         let object = match binder {
             None => FlatObject {
                 kind: TYPE_BINDER,

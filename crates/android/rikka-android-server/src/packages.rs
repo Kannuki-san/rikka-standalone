@@ -40,6 +40,9 @@ const SYSTEM_APPS: [&str; 4] = [
 const IS_SYSTEM: i32 = 1;
 const IS_PRIVILEGED: i32 = 1 << 3;
 const EXTRACTS_LIBRARIES: i32 = 1 << 28;
+/// How a part of an app is turned on or off.
+const AS_DECLARED: i32 = 0;
+const ENABLED: i32 = 1;
 const PRIVATE_FOLDER: u32 = 0o700;
 
 const PROTECTION_MASK: i32 = 0xf;
@@ -59,6 +62,9 @@ struct Record {
     refusals: BTreeMap<String, u32>,
     installed_at: i64,
     updated_at: i64,
+    /// Which of its parts the app has turned on or off, by their names.
+    #[serde(default)]
+    components: BTreeMap<String, i32>,
     /// The app that installed it.
     #[serde(default)]
     installer: Option<String>,
@@ -207,6 +213,7 @@ impl Packages {
             refusals: BTreeMap::new(),
             installed_at: 0,
             updated_at: 0,
+            components: BTreeMap::new(),
             installer: None,
         };
         let mut application = manifest.application.clone();
@@ -356,6 +363,10 @@ impl Packages {
                 .as_ref()
                 .map_or_else(now, |before| before.record.installed_at),
             updated_at: now(),
+            components: before
+                .as_ref()
+                .map(|before| before.record.components.clone())
+                .unwrap_or_default(),
             installer: before.and_then(|before| before.record.installer.clone()),
         };
         for parent in ["user/0", "user_de/0"] {
@@ -378,6 +389,18 @@ impl Packages {
             .cloned()
             .collect();
         requested.into_iter()
+    }
+
+    /// Turns a part of an app on or off, or leaves it to the app again.
+    pub(crate) fn enable(&mut self, name: &str, class: &str, setting: i32) -> Result<()> {
+        if let Some(app) = self.installed.get_mut(name) {
+            let components = &mut Arc::make_mut(app).record.components;
+            match setting {
+                AS_DECLARED => components.remove(class),
+                setting => components.insert(class.to_owned(), setting),
+            };
+        }
+        self.save()
     }
 
     /// Notes which app installed another one.
@@ -620,9 +643,24 @@ impl Installed {
         self.record.granted.contains(permission)
     }
 
+    /// What the app has set for one of its parts.
+    pub(crate) fn setting(&self, class: &str) -> i32 {
+        let setting = self.record.components.get(class);
+        setting.copied().unwrap_or(AS_DECLARED)
+    }
+
+    /// Whether a part of the app can be used.
+    pub(crate) fn is_enabled(&self, info: &ComponentInfo) -> bool {
+        match self.setting(info.item.name.as_deref().unwrap_or_default()) {
+            AS_DECLARED => info.is_enabled,
+            setting => setting == ENABLED,
+        }
+    }
+
     fn component(&self, info: &ComponentInfo) -> ComponentInfo {
         ComponentInfo {
             application: self.application.clone(),
+            is_enabled: self.is_enabled(info),
             ..info.clone()
         }
     }
