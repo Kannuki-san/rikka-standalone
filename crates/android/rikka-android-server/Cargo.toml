@@ -24,6 +24,7 @@ libc.workspace = true
 rikka-android-audio.workspace = true
 rikka-android-binder.workspace = true
 rikka-android-desktop.workspace = true
+rikka-android-files.workspace = true
 rikka-android-gralloc.workspace = true
 rikka-android-interfaces.workspace = true
 rikka-android-keyboard.workspace = true

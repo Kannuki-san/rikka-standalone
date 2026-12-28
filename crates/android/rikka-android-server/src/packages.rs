@@ -18,6 +18,7 @@ pub(crate) const ANDROID: &str = "android";
 /// The user the system runs as, and the last one that may do everything.
 pub(crate) const ANY_USER_GRANT: u32 = 1000;
 const APPS: &str = "app";
+const APEX: &str = "apex";
 const USERS: &str = "system/users.json";
 const RECORDS: &str = "system/packages.json";
 const BASE: &str = "base.apk";
@@ -121,14 +122,16 @@ impl Packages {
                 .map(|(name, record)| (name.clone(), record.user)),
         );
         packages.add_system(&framework, &format!("/system/{FRAMEWORK}"), &selection)?;
-        for folder in SYSTEM_APPS {
-            let Ok(apps) = fs::read_dir(android.join(folder)) else {
+        let system_apps = SYSTEM_APPS.map(str::to_owned).into_iter();
+        for folder in system_apps.chain(apex_app_folders(android)) {
+            let Ok(apps) = fs::read_dir(android.join(&folder)) else {
                 continue;
             };
             for app in apps.flatten() {
                 let name = app.file_name().to_string_lossy().into_owned();
-                let file = app.path().join(format!("{name}.apk"));
-                let inside = format!("/{folder}/{name}/{name}.apk");
+                let base = name.split('@').next().unwrap_or_default();
+                let file = app.path().join(format!("{base}.apk"));
+                let inside = format!("/{folder}/{name}/{base}.apk");
                 if let Err(error) = packages.add_system(&file, &inside, &selection) {
                     tracing::warn!(%error, name, "failed to read app of android");
                 }
@@ -423,6 +426,15 @@ impl Packages {
     pub(crate) fn android_folder(&self) -> &Path {
         &self.android
     }
+}
+
+/// The folders with the apps of the packages Android is made of.
+fn apex_app_folders(android: &Path) -> impl Iterator<Item = String> {
+    let packages = fs::read_dir(android.join(APEX)).into_iter().flatten().flatten();
+    packages.flat_map(|package| {
+        let name = package.file_name().to_string_lossy().into_owned();
+        ["app", "priv-app"].map(|kind| format!("{APEX}/{name}/{kind}"))
+    })
 }
 
 fn certificates(signers: &[Signer]) -> Vec<String> {

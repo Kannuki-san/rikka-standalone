@@ -6,7 +6,8 @@ use rikka_android_aidl::Definitions;
 const DEFINITIONS: &str = "aidl";
 
 /// Parcelables that Java writes by itself, and their counterparts here.
-const KNOWN: [(&str, &str); 53] = [
+const KNOWN: [(&str, &str); 54] = [
+    ("android.app.SyncNotedAppOp", "::rikka_android_types::NotedOperation"),
     (
         "android.app.AlarmManager.AlarmClockInfo",
         "::rikka_android_types::AlarmClock",

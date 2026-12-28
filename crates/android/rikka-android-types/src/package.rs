@@ -64,6 +64,13 @@ impl Codec for Uuid {
 }
 
 parcelables! {
+    /// What became of something an app wanted to do.
+    NotedOperation {
+        flags: Int,
+        mode: Int,
+        operation: Int,
+    }
+
     /// What everything in a package has.
     PackageItemInfo {
         name: Text8,

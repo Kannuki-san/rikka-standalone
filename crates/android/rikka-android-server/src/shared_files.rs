@@ -1,0 +1,109 @@
+use std::fs::File;
+use std::io;
+use std::path::Path;
+use std::sync::{Arc, Weak};
+
+use rikka_android_files::{Folders, Owner, Rules, Subject, Wish};
+
+use crate::System;
+use crate::packages::Installed;
+
+/// The folder in which each app has some of its own.
+pub(crate) const APPS: &str = "Android";
+/// The kinds of those, where others may see only what is in the last one.
+const PRIVATE: [&str; 2] = ["data", "obb"];
+const SHOWN: &str = "media";
+
+const MANAGES: &str = "android.permission.MANAGE_EXTERNAL_STORAGE";
+const READS: &str = "android.permission.READ_EXTERNAL_STORAGE";
+const WRITES: &str = "android.permission.WRITE_EXTERNAL_STORAGE";
+/// Since these versions of Android the permissions for all files mean nothing.
+const WRITES_UNTIL_SDK: i32 = 30;
+const READS_UNTIL_SDK: i32 = 33;
+
+const SOUNDS: [&str; 11] = [
+    "aac", "amr", "flac", "m4a", "mid", "mp3", "oga", "ogg", "opus", "wav", "wma",
+];
+const PICTURES: [&str; 10] = [
+    "avif", "bmp", "dng", "gif", "heic", "heif", "jpeg", "jpg", "png", "webp",
+];
+const FILMS: [&str; 10] = [
+    "3gp", "avi", "flv", "m4v", "mkv", "mov", "mp4", "mpeg", "ts", "webm",
+];
+/// Which permission lets apps read files of a kind that others have made.
+const MEDIA: [(&str, &[&str]); 3] = [
+    ("android.permission.READ_MEDIA_AUDIO", &SOUNDS),
+    ("android.permission.READ_MEDIA_IMAGES", &PICTURES),
+    ("android.permission.READ_MEDIA_VIDEO", &FILMS),
+];
+
+/// The rules of Android for the files its apps share.
+struct SharedFiles(Weak<System>);
+
+fn may_read(app: &Installed, path: &Path) -> bool {
+    if app.is_granted(MANAGES) {
+        return true;
+    }
+    if app.application.target_sdk < READS_UNTIL_SDK {
+        return app.is_granted(READS) || app.is_granted(WRITES);
+    }
+    let Some(kind) = path.extension().and_then(|kind| kind.to_str()) else {
+        return false;
+    };
+    let kind = kind.to_lowercase();
+    let known = MEDIA.iter().find(|(_, kinds)| kinds.contains(&kind.as_str()));
+    known.is_some_and(|(permission, _)| app.is_granted(permission))
+}
+
+fn may_write(app: &Installed) -> bool {
+    app.is_granted(MANAGES)
+        || app.application.target_sdk < WRITES_UNTIL_SDK && app.is_granted(WRITES)
+}
+
+/// Whether an app may do something with a file.
+fn allows(app: &Installed, subject: Subject<'_>, wish: Wish) -> bool {
+    let mut parts = subject.path.iter().map(|part| part.to_str().unwrap_or(""));
+    let looks = matches!(wish, Wish::See | Wish::Read);
+    if parts.next() == Some(APPS) {
+        let (kind, package) = (parts.next(), parts.next());
+        return match (kind, package) {
+            (_, Some(package)) if package == app.name() => true,
+            (Some(kind), Some(_)) if PRIVATE.contains(&kind) => false,
+            (Some(SHOWN), Some(_)) => looks && (subject.is_folder || may_read(app, subject.path)),
+            (_, Some(_)) => false,
+            (_, None) => looks,
+        };
+    }
+    let is_own = subject
+        .owner
+        .is_some_and(|Owner(package)| package == app.name());
+    let is_at_top = subject.path.components().count() < 2;
+    match wish {
+        _ if is_own => true,
+        Wish::See | Wish::Read => subject.is_folder || may_read(app, subject.path),
+        Wish::Create => !is_at_top || may_write(app),
+        Wish::Write => may_write(app),
+    }
+}
+
+impl Rules for SharedFiles {
+    fn allow(&self, user: u32, subject: Subject<'_>, wish: Wish) -> bool {
+        let Some(system) = self.0.upgrade() else {
+            return false;
+        };
+        let packages = system.packages.lock();
+        let mut apps = packages.of_user(user);
+        apps.any(|app| app.is_system() || allows(app, subject, wish))
+    }
+
+    fn package_of(&self, user: u32) -> Option<Owner> {
+        self.0.upgrade()?.package_of(user).map(Owner)
+    }
+}
+
+impl System {
+    /// Serves the files all apps share from now on.
+    pub fn serve_shared_files(self: &Arc<Self>, device: File, folders: Folders) -> io::Result<()> {
+        rikka_android_files::serve(device, folders, SharedFiles(Arc::downgrade(self)))
+    }
+}

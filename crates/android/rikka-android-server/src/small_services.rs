@@ -23,7 +23,6 @@ use rikka_android_interfaces::android::system::suspend::{
 use rikka_android_interfaces::android::view::accessibility::{
     IAccessibilityManager, IAccessibilityManagerServer,
 };
-use rikka_android_interfaces::com::android::internal::app::{IAppOpsService, IAppOpsServiceServer};
 use rikka_android_interfaces::com::android::internal::compat::{
     IPlatformCompat, IPlatformCompatServer,
 };
@@ -33,19 +32,17 @@ use crate::{Device, System};
 use crate::packages::is_asked_for;
 use crate::quiet_services::quiet;
 
-const ALLOWED: i32 = 0;
 const GRANTED: i32 = 0;
 const DENIED: i32 = -1;
 
 /// All of them by the names they are found by.
-pub(crate) fn small_services(system: &Arc<System>) -> [(&'static str, Binder); 14] {
+pub(crate) fn small_services(system: &Arc<System>) -> [(&'static str, Binder); 13] {
     let shared = || Shared(Arc::clone(system));
     [
         (
             "accessibility",
             Binder::new(IAccessibilityManagerServer(shared())),
         ),
-        ("appops", Binder::new(IAppOpsServiceServer(shared()))),
         ("content", Binder::new(IContentServiceServer(shared()))),
         ("locale", Binder::new(ILocaleManagerServer(shared()))),
         (
@@ -88,16 +85,6 @@ impl IContentService for Shared {}
 impl IUriGrantsManager for Shared {}
 
 impl IVibratorManagerService for Shared {}
-
-impl IAppOpsService for Shared {
-    fn check_operation(&self, _: Caller, _: i32, _: i32, _: Option<String>) -> Result<i32> {
-        Ok(ALLOWED)
-    }
-
-    fn check_package(&self, _: Caller, _: i32, _: Option<String>) -> Result<i32> {
-        Ok(ALLOWED)
-    }
-}
 
 impl IPlatformCompat for Shared {
     fn is_change_enabled_by_package_name(

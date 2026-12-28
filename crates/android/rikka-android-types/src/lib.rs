@@ -43,7 +43,7 @@ pub use notification::{
 };
 pub use package::{
     ActivityInfo, Answer, ApplicationInfo, Attribution, ComponentInfo, FeatureInfo,
-    InstrumentationInfo, PackageInfo, PackageItemInfo, ParceledList, PathPermission,
+    InstrumentationInfo, NotedOperation, PackageInfo, PackageItemInfo, ParceledList, PathPermission,
     PermissionInfo, ProviderInfo, ProviderInfoList, ResolveInfo, ServiceInfo, SharedLibraryInfo,
     Signature, SigningInfo, VersionedPackage, WindowLayout,
 };

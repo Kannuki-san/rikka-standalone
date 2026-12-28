@@ -1,6 +1,7 @@
 use std::ffi::{CString, OsStr};
 use std::fs;
 use std::io;
+use std::os::fd::RawFd;
 use std::os::unix::ffi::OsStrExt as _;
 use std::os::unix::fs::{PermissionsExt as _, symlink};
 use std::path::{Path, PathBuf};
@@ -48,6 +49,9 @@ const LINKS: [(&str, &str); 9] = [
     ("/storage/self/primary", "sdcard"),
     ("/data/user/0", "data_mirror"),
 ];
+const SHARED_FILES: &str = "rikka-android";
+/// Where the files all apps share lie among their data.
+const SHARED_FOLDER: &str = "data/media/0";
 const READ_ONLY: libc::c_ulong = libc::MS_RDONLY | libc::MS_NOSUID | libc::MS_NODEV;
 
 /// Where the parts of the file system come from.
@@ -57,6 +61,9 @@ pub struct Layout {
     pub android: PathBuf,
     /// The folder that becomes `/data`.
     pub data: PathBuf,
+    /// The device over which the files all apps share are served. Without it
+    /// the folder they lie in is shown as it is.
+    pub shared_files: Option<RawFd>,
 }
 
 impl Layout {
@@ -82,7 +89,7 @@ impl Layout {
             &place.join("data"),
             libc::MS_NOSUID | libc::MS_NODEV,
         )?;
-        shared_folder(place)?;
+        shared_folder(place, self.shared_files)?;
         for path in HOST_FOLDERS.map(Path::new) {
             if path.exists() {
                 bind(path, &inside(place, path), READ_ONLY)?;
@@ -102,15 +109,18 @@ impl Layout {
 }
 
 /// Makes the folder all apps share, which lies with their data.
-fn shared_folder(place: &Path) -> Result<()> {
-    let media = place.join("data/media");
-    folder(&media.join("0"), 0o2777)?;
+fn shared_folder(place: &Path, device: Option<RawFd>) -> Result<()> {
     let storage = place.join("storage");
-    bind(
-        &media,
-        &storage.join("emulated"),
-        libc::MS_NOSUID | libc::MS_NODEV,
-    )?;
+    let shared = storage.join("emulated/0");
+    let flags = libc::MS_NOSUID | libc::MS_NODEV;
+    match device {
+        Some(device) => {
+            folder(&shared, 0o755)?;
+            let options = format!("fd={device},rootmode=40000,user_id=0,group_id=0,allow_other");
+            mount(SHARED_FILES, &shared, "fuse", flags, &options)?;
+        }
+        None => bind(&place.join(SHARED_FOLDER), &shared, flags)?,
+    }
     let link = storage.join("self/primary");
     folder(&storage.join("self"), 0o755)?;
     symlink("/storage/emulated/0", &link).map_err(|error| Error::Create(link, error))

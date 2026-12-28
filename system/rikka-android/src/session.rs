@@ -1,3 +1,5 @@
+use std::fs::File;
+use std::os::fd::{AsRawFd as _, RawFd};
 use std::os::unix::fs::PermissionsExt as _;
 use std::os::unix::net::{UnixDatagram, UnixListener};
 use std::path::{Path, PathBuf};
@@ -8,10 +10,12 @@ use std::{fs, thread};
 
 use rikka_android_binder::Connection;
 use rikka_android_desktop::{Desktop, Screen};
+use rikka_android_files::{Folders, open_device};
 use rikka_android_home::{Home, Release};
 use rikka_android_root::{Identities, Layout, SYSTEM, separate, separate_mounts};
 use rikka_android_server::{Device, Place, Start, System, receive_logs};
 use rikka_android_session::Service;
+use rikka_dirs::{UserDir, UserDirs};
 
 use crate::custom::Custom;
 use crate::desk::Windows;
@@ -22,6 +26,7 @@ use crate::requests::Requests;
 use crate::system::Android;
 use crate::{Begun, Outcome, Wish};
 
+const SHARED_FOLDER: &str = "media/0";
 const LOG_SOCKET: &str = "dev/socket/logdw";
 const NAMES_SOCKET: &str = "dev/socket/dnsproxyd";
 const BINDER: &str = "dev/binderfs/binder";
@@ -49,7 +54,8 @@ pub(crate) fn run(home: &Home, wish: Wish) -> Outcome<u8> {
         data: home.data(),
     };
     let root = home.root();
-    for folder in [&place.data, &root] {
+    let shared = home.data().join(SHARED_FOLDER);
+    for folder in [&place.data, &root, &shared] {
         fs::create_dir_all(folder)?;
     }
     separate(&Identities::of_person()?)?;
@@ -59,7 +65,7 @@ pub(crate) fn run(home: &Home, wish: Wish) -> Outcome<u8> {
             program,
             arguments,
         } => {
-            enter(&place, &root)?;
+            enter(&place, &root, None)?;
             let start = Start {
                 user,
                 groups: Vec::new(),
@@ -70,9 +76,14 @@ pub(crate) fn run(home: &Home, wish: Wish) -> Outcome<u8> {
         }
         Wish::Session(begun) => {
             let (requests, remote) = keeper::channel()?;
-            let server = fork(|| serve(home, &place, remote, custom.clone(), begun))?;
+            let device = open_device()?;
+            let shared_files = device.as_raw_fd();
+            let server = fork(|| {
+                let device = device.try_clone()?;
+                serve(home, &place, remote, device, custom.clone(), begun)
+            })?;
             separate_mounts()?;
-            enter(&place, &root)?;
+            enter(&place, &root, Some(shared_files))?;
             keeper::keep(&Android::start(&custom)?, &requests, &server)
         }
     })?;
@@ -87,10 +98,11 @@ fn root_of_parent() -> Outcome<PathBuf> {
     Ok(Path::new("/proc").join(parent).join("root"))
 }
 
-fn enter(place: &Place, root: &Path) -> Outcome<()> {
+fn enter(place: &Place, root: &Path, shared_files: Option<RawFd>) -> Outcome<()> {
     let layout = Layout {
         android: place.android.clone(),
         data: place.data.clone(),
+        shared_files,
     };
     Ok(layout.enter(root)?)
 }
@@ -101,6 +113,7 @@ fn serve(
     home: &Home,
     place: &Place,
     remote: keeper::Channel,
+    device: File,
     custom: Custom,
     begun: Begun,
 ) -> Outcome<u8> {
@@ -118,8 +131,9 @@ fn serve(
     };
     let (happening, happenings) = mpsc::channel();
     let desktop = Desktop::connect(happening)?;
-    let device = device(desktop.screen(), custom.languages);
-    let system = System::start(&connection, place, device, desktop, keeper, Windows)?;
+    let machine = device_of(desktop.screen(), custom.languages);
+    let system = System::start(&connection, place, machine, desktop, keeper, Windows)?;
+    system.serve_shared_files(device, shared_folders(place))?;
     system.hear_desktop(happenings)?;
     let (change, changes) = mpsc::channel();
     hear_ends(&system, ends, change.clone())?;
@@ -143,6 +157,25 @@ fn serve(
     rest(&changes, &service, || {
         requests.are_open() || system.is_needed()
     })
+}
+
+/// The folders of the person that apps know by other names.
+fn shared_folders(place: &Place) -> Folders {
+    const SHARED: [(&str, UserDir); 5] = [
+        ("Documents", UserDir::Documents),
+        ("Download", UserDir::Downloads),
+        ("Movies", UserDir::Videos),
+        ("Music", UserDir::Music),
+        ("Pictures", UserDir::Pictures),
+    ];
+    let known = UserDirs::load();
+    let home = known.home();
+    let shared = SHARED.into_iter().filter_map(|(name, folder)| {
+        let path = known.path(folder)?;
+        let is_apart = path.is_dir() && home != Some(&*path);
+        is_apart.then_some((name, path))
+    });
+    Folders::new(place.data.join(SHARED_FOLDER), shared)
 }
 
 /// Returns once nothing has needed the session for a while.
@@ -200,7 +233,7 @@ fn hear_ends(
 }
 
 /// What the person's screen is as a device.
-fn device(screen: Screen, languages: Vec<String>) -> Device {
+fn device_of(screen: Screen, languages: Vec<String>) -> Device {
     Device {
         width: screen.width,
         height: screen.height,

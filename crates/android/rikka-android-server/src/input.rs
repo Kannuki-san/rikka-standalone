@@ -263,7 +263,7 @@ fn button_bit(button: u32) -> i32 {
 }
 
 impl State {
-    fn window(&self, client: &Binder) -> Option<&Window> {
+    pub(crate) fn window(&self, client: &Binder) -> Option<&Window> {
         self.windows
             .iter()
             .find(|window| window.client.0 == *client)

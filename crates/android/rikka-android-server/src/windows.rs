@@ -1,9 +1,9 @@
 use std::os::fd::OwnedFd;
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
 use rikka_android_binder::{Binder, Caller, Error, Exception, ParcelFile, Reader, Result, Writer};
 use rikka_android_interfaces::android::view::{
-    IWindowManager, IWindowProxy, IWindowSession, IWindowSessionServer,
+    IWindowId, IWindowIdServer, IWindowManager, IWindowProxy, IWindowSession, IWindowSessionServer,
 };
 use rikka_android_types::{
     ActivityWindowInfo, Bundle, ClientWindowFrames, ClipData, DisplayInfo, InputChannel,
@@ -50,6 +50,8 @@ pub(crate) struct Window {
     /// Our end of the way its input takes.
     pub(crate) input: Option<OwnedFd>,
     sequence: i32,
+    /// How apps tell the window from others.
+    identity: Binder,
 }
 
 impl Window {
@@ -378,6 +380,7 @@ impl IWindowSession for WindowSession {
         let layer = state
             .surfaces
             .add_window(&name, task, above, attributes.kind);
+        let identified = client.clone();
         state.windows.push(Window {
             client: IWindowProxy(client),
             process: caller.process,
@@ -390,6 +393,10 @@ impl IWindowSession for WindowSession {
             layer,
             input,
             sequence: 0,
+            identity: Binder::new(IWindowIdServer(WindowIdentity {
+                system: Arc::downgrade(&self.0),
+                client: identified,
+            })),
         });
         let at = state.windows.len() - 1;
         self.0.move_window(&mut state, at);
@@ -534,8 +541,10 @@ impl IWindowSession for WindowSession {
         Ok(())
     }
 
-    fn get_window_id(&self, _: Caller, _: Option<Binder>) -> Result<Option<Binder>> {
-        Ok(None)
+    fn get_window_id(&self, _: Caller, client: Option<Binder>) -> Result<Option<Binder>> {
+        let state = self.0.state.lock();
+        let window = client.and_then(|client| state.window(&client));
+        Ok(window.map(|window| window.identity.clone()))
     }
 
     fn poke_draw_lock(&self, _: Caller, _: Option<Binder>) -> Result<()> {
@@ -854,5 +863,20 @@ impl IWindowManager for WindowManager {
             Exception::Security,
             "wallpaper is not open to apps",
         ))
+    }
+}
+
+/// What tells a window from others, and whether the person writes in it.
+struct WindowIdentity {
+    system: Weak<System>,
+    client: Binder,
+}
+
+impl IWindowId for WindowIdentity {
+    fn is_focused(&self, _: Caller) -> Result<bool> {
+        let system = self.system.upgrade();
+        Ok(system.is_some_and(|system| {
+            system.state.lock().focused_window.as_ref() == Some(&self.client)
+        }))
     }
 }

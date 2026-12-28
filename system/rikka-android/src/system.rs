@@ -16,7 +16,12 @@ use crate::process::{Child, become_user, forget_surroundings, fork};
 const PROPERTIES: &str = "/dev/__properties__";
 const PROPERTIES_LEN: usize = 1 << 20;
 /// What the maker of a device and the programs that start it set.
-const PROPERTY_VALUES: [(&str, &str); 16] = [
+const PROPERTY_VALUES: [(&str, &str); 21] = [
+    ("ro.product.brand", "Rikka"),
+    ("ro.product.device", "rikka"),
+    ("ro.product.manufacturer", "Rikka"),
+    ("ro.product.model", "Rikka"),
+    ("ro.product.name", "rikka"),
     ("media.c2.hal.selection", "aidl"),
     ("ro.vendor.api_level", "202604"),
     ("sys.use_memfd", "true"),

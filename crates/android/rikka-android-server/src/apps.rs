@@ -6,6 +6,7 @@ use rikka_android_types::{ActivityInfo, ComponentName, Intent, Uri};
 
 use crate::activity_task_manager::Beginning;
 use crate::packages::{Installed, TRANSLATED_PROCESSOR, is_asked_for, label};
+use crate::questions::is_special;
 use crate::{Error, Result, System};
 
 pub(crate) const MAIN: &str = "android.intent.action.MAIN";
@@ -223,7 +224,11 @@ impl System {
             let packages = self.packages.lock();
             let requested = app.manifest.requested_permissions.iter();
             let known = requested.filter_map(|name| packages.permission(name));
-            known.filter(|known| is_asked_for(known)).cloned().collect()
+            let asked = known.filter(|known| {
+                let name = known.item.name.as_deref();
+                is_asked_for(known) || name.is_some_and(is_special)
+            });
+            asked.cloned().collect()
         };
         let permissions = asked.into_iter().filter_map(|known| {
             let name = known.item.name?;

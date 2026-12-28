@@ -239,6 +239,7 @@ rikka-android-binder = { path = "crates/android/rikka-android-binder" }
 rikka-android-cpu = { path = "crates/android/rikka-android-cpu" }
 rikka-android-desktop = { path = "crates/android/rikka-android-desktop" }
 rikka-android-elf = { path = "crates/android/rikka-android-elf" }
+rikka-android-files = { path = "crates/android/rikka-android-files" }
 rikka-android-fmq = { path = "crates/android/rikka-android-fmq" }
 rikka-android-gralloc = { path = "crates/android/rikka-android-gralloc" }
 rikka-android-keyboard = { path = "crates/android/rikka-android-keyboard" }

@@ -17,8 +17,74 @@ const THREAD: &str = "rikka-android-question";
 const GRANTED: i32 = 0;
 const DENIED: i32 = -1;
 const RESULT_OK: i32 = -1;
+const RESULT_CANCELED: i32 = 0;
+
+/// What an app needs a page of the settings for, by the action that opens it.
+const SPECIAL: [(&str, &str); 6] = [
+    (
+        "android.settings.action.MANAGE_OVERLAY_PERMISSION",
+        "android.permission.SYSTEM_ALERT_WINDOW",
+    ),
+    (
+        "android.settings.action.MANAGE_WRITE_SETTINGS",
+        "android.permission.WRITE_SETTINGS",
+    ),
+    (
+        "android.settings.MANAGE_APP_ALL_FILES_ACCESS_PERMISSION",
+        "android.permission.MANAGE_EXTERNAL_STORAGE",
+    ),
+    (
+        "android.settings.MANAGE_ALL_FILES_ACCESS_PERMISSION",
+        "android.permission.MANAGE_EXTERNAL_STORAGE",
+    ),
+    (
+        "android.settings.MANAGE_UNKNOWN_APP_SOURCES",
+        "android.permission.REQUEST_INSTALL_PACKAGES",
+    ),
+    (
+        "android.settings.USAGE_ACCESS_SETTINGS",
+        "android.permission.PACKAGE_USAGE_STATS",
+    ),
+];
+
+/// The permission an intent wants the person to give in the settings.
+pub(crate) fn special_permission(intent: &Intent) -> Option<&'static str> {
+    let action = intent.action.as_deref()?;
+    let found = SPECIAL.iter().find(|(known, _)| *known == action);
+    found.map(|(_, permission)| *permission)
+}
+
+/// Whether the person is asked for a permission in the settings only.
+pub(crate) fn is_special(permission: &str) -> bool {
+    SPECIAL.iter().any(|(_, known)| *known == permission)
+}
 
 impl System {
+    /// Asks the person for something apps cannot simply ask for. The app looks
+    /// for itself what came of it once it is back.
+    pub(crate) fn ask_for_special(
+        self: &Arc<Self>,
+        permission: &'static str,
+        caller: Caller,
+        to: Option<ResultTo>,
+    ) {
+        let system = Arc::clone(self);
+        let asked = thread::Builder::new()
+            .name(THREAD.to_owned())
+            .spawn(move || {
+                let app = system.packages.lock().of_user(caller.user).next().cloned();
+                if let Some(app) = app.filter(|app| !app.is_granted(permission)) {
+                    system.ask_person(&app, &[permission.to_owned()]);
+                }
+                if let Some(to) = to.filter(|to| to.request >= 0) {
+                    system.give_result(to, RESULT_CANCELED, None);
+                }
+            });
+        if let Err(error) = asked {
+            tracing::error!(%error, "failed to ask for permission");
+        }
+    }
+
     /// Asks the person for what an app wants to do, and tells the app.
     pub(crate) fn request_permissions(
         self: &Arc<Self>,

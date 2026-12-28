@@ -8658,6 +8658,7 @@ dependencies = [
  "rikka-android-binder",
  "rikka-android-cpu",
  "rikka-android-desktop",
+ "rikka-android-files",
  "rikka-android-graphics",
  "rikka-android-home",
  "rikka-android-properties",
@@ -8757,6 +8758,18 @@ version = "0.1.0"
 dependencies = [
  "tempfile",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "rikka-android-files"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "libc",
+ "rikka-sync",
+ "rustix 1.1.6",
+ "tempfile",
+ "tracing",
 ]
 
 [[package]]
@@ -8872,6 +8885,7 @@ dependencies = [
  "rikka-android-audio",
  "rikka-android-binder",
  "rikka-android-desktop",
+ "rikka-android-files",
  "rikka-android-gralloc",
  "rikka-android-interfaces",
  "rikka-android-keyboard",

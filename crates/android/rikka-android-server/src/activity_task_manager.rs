@@ -11,7 +11,7 @@ use rikka_android_types::{
 };
 
 use crate::activities::{Activity, ResultTo, Stage, Task, Token};
-use crate::questions::REQUEST_PERMISSIONS;
+use crate::questions::{REQUEST_PERMISSIONS, special_permission};
 use crate::system::State;
 use crate::{Error, System};
 
@@ -55,6 +55,10 @@ impl System {
             && let (Some(caller), Some(to)) = (caller, &result_to)
         {
             self.request_permissions(&intent, caller, to.clone());
+            return Ok(STARTED);
+        }
+        if let (Some(permission), Some(caller)) = (special_permission(&intent), caller) {
+            self.ask_for_special(permission, caller, result_to);
             return Ok(STARTED);
         }
         let mime_type = mime_type.or_else(|| intent.mime_type.clone());

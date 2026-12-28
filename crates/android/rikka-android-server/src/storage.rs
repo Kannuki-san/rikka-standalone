@@ -1,9 +1,11 @@
+use std::path::Path;
 use std::sync::Arc;
 
 use rikka_android_binder::{Caller, Reader, Result, Writer};
 use rikka_android_interfaces::android::os::storage::IStorageManager;
 
 use crate::System;
+use crate::shared_files::APPS;
 
 /// Where apps keep what is not theirs alone.
 pub(crate) const SHARED_FOLDER: &str = "/storage/emulated/0";
@@ -77,14 +79,16 @@ impl IStorageManager for StorageManager {
     }
 
     fn mkdirs(&self, caller: Caller, _: Option<String>, path: Option<String>) -> Result<()> {
-        const APP_FOLDER: u32 = 0o2770;
-        let own = path.filter(|path| {
-            path.strip_prefix(SHARED_FOLDER)
-                .is_some_and(|rest| rest.starts_with("/Android/"))
-                && !path.contains("..")
+        let own = self.0.package_of(caller.user);
+        let path = path.as_deref().and_then(|path| {
+            let path = Path::new(path).strip_prefix(SHARED_FOLDER).ok()?;
+            let mut parts = path.iter().map(|part| part.to_str());
+            let is_own = parts.next()? == Some(APPS) && parts.nth(1)? == own.as_deref();
+            (is_own && !path.iter().any(|part| part == "..")).then_some(path)
         });
-        if let Some(path) = own {
-            self.0.keeper.make_folder(&path, caller.user, APP_FOLDER)?;
+        if let Some(path) = path {
+            let base = self.0.place.data.join("media/0");
+            std::fs::create_dir_all(base.join(path))?;
         }
         Ok(())
     }

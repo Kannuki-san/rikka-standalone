@@ -24,6 +24,7 @@ use rikka_android_interfaces::android::net::IConnectivityManagerServer;
 use rikka_android_interfaces::android::os::IServiceManagerServer;
 use rikka_android_interfaces::android::os::storage::IStorageManagerServer;
 use rikka_android_interfaces::android::view::IWindowManagerServer;
+use rikka_android_interfaces::com::android::internal::app::IAppOpsServiceServer;
 use rikka_android_interfaces::com::android::internal::view::IInputMethodManagerServer;
 use rikka_clipboard::Clipboard;
 use rikka_sync::Mutex;
@@ -31,6 +32,7 @@ use rikka_sync::Mutex;
 use crate::activities::Tasks;
 use crate::activity_manager::ActivityManager;
 use crate::activity_task_manager::ActivityTaskManager;
+use crate::app_ops::AppOps;
 use crate::alarms::{AlarmManager, Alarms};
 use crate::allocator::BufferAllocator;
 use crate::audio_service::{AudioService, Focus, Volumes};
@@ -252,6 +254,10 @@ impl System {
             (
                 "audio",
                 Binder::new(IAudioServiceServer(AudioService(Arc::clone(&system)))),
+            ),
+            (
+                "appops",
+                Binder::new(IAppOpsServiceServer(AppOps(Arc::clone(&system)))),
             ),
             (
                 "clipboard",
