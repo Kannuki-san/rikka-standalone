@@ -1,4 +1,4 @@
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use rikka_power::Power;
@@ -6,14 +6,16 @@ use rikka_seam::{Request, SeamClient};
 use rikka_session::lock::{self as session_lock, LockState};
 use rikka_session::shortcuts::Shortcut;
 use rikka_settings::session::lock::{
-    BEFORE_SLEEP, BEFORE_SLEEP_DEFAULT, DOMAIN, IDLE, IDLE_DEFAULT, schema,
+    BEFORE_SLEEP, BEFORE_SLEEP_DEFAULT, DOMAIN, IDLE, IDLE_DEFAULT, MEDIA, WEATHER, schema,
 };
+use shell_feeds::Feeds;
 use shell_kit::{
     Feature, Sealed, SessionLock, Shell, SurfaceDesc, appearance, detached, idle_minutes,
 };
 use shell_wallpaper::Choice;
 
 use crate::gate::Gate;
+use crate::glance::Shows;
 use crate::guard::{Guard, Sources};
 use crate::service::{BeforeSleep, CAPABILITY, LOCK, LockService};
 use crate::sleep::SleepInhibitor;
@@ -24,13 +26,14 @@ const CHECKING: &str = "rikka-lock-check";
 #[derive(Debug)]
 pub struct ScreenLock {
     power: Power,
+    feeds: Feeds,
     lock: SessionLock,
 }
 
 impl ScreenLock {
     #[must_use]
-    pub fn new(power: Power, lock: SessionLock) -> ScreenLock {
-        ScreenLock { power, lock }
+    pub fn new(power: Power, feeds: Feeds, lock: SessionLock) -> ScreenLock {
+        ScreenLock { power, feeds, lock }
     }
 }
 
@@ -42,6 +45,7 @@ impl Feature for ScreenLock {
         let gate = Gate::new(lock.clone());
         let sleep_inhibitor = SleepInhibitor::watch(seam.clone());
         let wallpaper: Rc<RefCell<Choice>> = Rc::default();
+        let shows: Rc<Cell<Shows>> = Rc::default();
 
         lock.on_change({
             let (gate, sleep_inhibitor) = (gate.clone(), sleep_inhibitor.clone());
@@ -65,16 +69,18 @@ impl Feature for ScreenLock {
         guard_if_unguarded(seam.clone());
 
         let sources = {
-            let (gate, wall, keyboard, power, wallpaper) = (
+            let (gate, feeds, shows, keyboard, power, wallpaper) = (
                 gate.clone(),
-                shell.wall(),
+                self.feeds,
+                Rc::clone(&shows),
                 shell.keyboard(),
                 self.power,
                 Rc::clone(&wallpaper),
             );
             move || Sources {
                 gate: gate.clone(),
-                wall: wall.clone(),
+                feeds: feeds.clone(),
+                shows: shows.get(),
                 keyboard: keyboard.clone(),
                 power: power.clone(),
                 wallpaper: wallpaper.borrow().clone(),
@@ -101,6 +107,21 @@ impl Feature for ScreenLock {
             })
             .follow(DOMAIN, BEFORE_SLEEP, move |host, locks: bool| {
                 host.get_mut(before_sleep).locks = locks;
+            })
+            .follow(DOMAIN, WEATHER, {
+                let shows = Rc::clone(&shows);
+                move |_, weather: bool| {
+                    shows.set(Shows {
+                        weather,
+                        ..shows.get()
+                    });
+                }
+            })
+            .follow(DOMAIN, MEDIA, move |_, media: bool| {
+                shows.set(Shows {
+                    media,
+                    ..shows.get()
+                });
             })
             .follow(
                 appearance::DOMAIN,

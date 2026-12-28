@@ -1,7 +1,7 @@
 use rikka_app::prelude::*;
 use rikka_settings::session::lock::{
     AT_LOGIN, AT_LOGIN_DEFAULT, BEFORE_SLEEP, BEFORE_SLEEP_DEFAULT, DOMAIN, IDLE, IDLE_DEFAULT,
-    IDLES,
+    IDLES, MEDIA, MEDIA_DEFAULT, WEATHER, WEATHER_DEFAULT,
 };
 use rikka_widgets::column;
 
@@ -60,6 +60,18 @@ pub(crate) fn view(lock: &Lock) -> impl View {
                 tr!("settings.lock-screen.at-login"),
                 AT_LOGIN,
                 AT_LOGIN_DEFAULT,
+            );
+            flag_or(
+                lock,
+                tr!("settings.lock-screen.weather"),
+                WEATHER,
+                WEATHER_DEFAULT,
+            );
+            flag_or(
+                lock,
+                tr!("settings.lock-screen.media"),
+                MEDIA,
+                MEDIA_DEFAULT,
             );
         }
         .gap(Space::SNUG);

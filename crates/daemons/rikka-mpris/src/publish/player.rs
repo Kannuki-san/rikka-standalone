@@ -58,7 +58,7 @@ impl Player {
 
     fn play_pause(&self) {
         let abilities = self.shared.lock().playback.abilities;
-        if abilities.play || abilities.pause {
+        if abilities.toggle() {
             self.send(Command::PlayPause);
         }
     }

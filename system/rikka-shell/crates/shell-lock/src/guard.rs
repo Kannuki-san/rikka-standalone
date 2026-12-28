@@ -5,10 +5,12 @@ use std::time::Duration;
 use rikka_power::{Action, Power, PowerCapabilities, State as PowerState};
 use rikka_types::{Key, Modifiers, Size};
 use rikka_ui::{ImageSource, State, after_keyed, skip_view, spawn_blocking, stream};
+use shell_feeds::Feeds;
 use shell_kit::{KeyboardState, Need, Period, Placement, WallClock};
 use shell_wallpaper::{self as loader, Choice, Media};
 
 use crate::gate::Gate;
+use crate::glance::{Glance, Shows};
 use crate::who;
 
 const SHAKING: &str = "lock.shaking";
@@ -19,7 +21,8 @@ const LONGEST_FACE_SIDE: u32 = 512;
 #[derive(Debug)]
 pub(crate) struct Sources {
     pub(super) gate: Gate,
-    pub(crate) wall: WallClock,
+    pub(crate) feeds: Feeds,
+    pub(crate) shows: Shows,
     pub(crate) keyboard: KeyboardState,
     pub(crate) power: Power,
     pub(crate) wallpaper: Choice,
@@ -30,6 +33,8 @@ pub(super) struct Guard {
     screen: Placement,
     gate: Gate,
     wall: WallClock,
+    #[state]
+    glance: Glance,
     keyboard: KeyboardState,
     power: Power,
     wallpaper: Choice,
@@ -47,11 +52,12 @@ impl Guard {
     pub(crate) fn new(screen: Placement, sources: Sources) -> Guard {
         let media = loader::shared(&sources.wallpaper, loader::cover_of(&screen));
         Guard {
-            minute: sources.wall.need(Period::Minute),
+            minute: sources.feeds.wall.need(Period::Minute),
             refusals: sources.gate.refusals(),
             screen,
             gate: sources.gate,
-            wall: sources.wall,
+            wall: sources.feeds.wall.clone(),
+            glance: Glance::new(sources.feeds, sources.shows),
             keyboard: sources.keyboard,
             capabilities: sources.power.state().capabilities,
             power: sources.power,
@@ -67,10 +73,14 @@ impl Guard {
         stream(
             self.power.changes(),
             |guard: &mut Guard, state: PowerState| {
+                if state.capabilities == guard.capabilities {
+                    return skip_view();
+                }
                 guard.capabilities = state.capabilities;
             },
         );
         stream(self.gate.wakes(), |guard: &mut Guard, ()| guard.on_gate());
+        self.glance.start();
         self.load_wallpaper();
         self.load_face();
     }
@@ -128,6 +138,11 @@ impl Guard {
     }
 
     #[must_use]
+    pub(crate) fn glance(&self) -> &Glance {
+        &self.glance
+    }
+
+    #[must_use]
     pub(crate) fn keyboard(&self) -> &KeyboardState {
         &self.keyboard
     }
@@ -176,7 +191,7 @@ impl Guard {
     }
 
     pub(crate) fn ask(&mut self, action: Action) {
-        skip_view();
+        self.pressed();
         self.power.ask(action);
     }
 

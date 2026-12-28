@@ -36,8 +36,20 @@ impl Ripple {
         surface: RoundedRect,
         interactive: bool,
     ) {
+        let ink = ctx.theme().palette().overlay;
+        self.paint_in(ctx, press, surface, interactive, ink);
+    }
+
+    pub(crate) fn paint_in(
+        &mut self,
+        ctx: &mut PaintCtx<'_>,
+        press: &Press,
+        surface: RoundedRect,
+        interactive: bool,
+        ink: Color,
+    ) {
         let down = interactive && press.is_down();
-        let target = state_layer(ctx, interactive, down);
+        let target = state_layer(ctx, interactive, down).map(|layer| ink.with_alpha(layer.a));
         if let Some(fill) = fade_in(ctx, "ripple.layer", target, motion::HOVER) {
             ctx.draw_quad(Quad::new(surface.rect).fill(fill).radius(surface.radii));
         }
@@ -61,11 +73,10 @@ impl Ripple {
             return;
         }
 
-        let tint = ctx.theme().palette().overlay;
         let mut remaining = self.waves.len();
         self.waves.retain(|wave| {
             remaining -= 1;
-            let alive = wave.paint(ctx, surface, tint, down && remaining == 0);
+            let alive = wave.paint(ctx, surface, ink, down && remaining == 0);
             if !alive {
                 wave.forget(ctx);
             }

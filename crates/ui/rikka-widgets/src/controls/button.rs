@@ -57,6 +57,7 @@ pub(crate) struct Face {
     pub(crate) size: ControlSize,
     pub(crate) enabled: bool,
     pub(crate) icon_only: bool,
+    pub(crate) ink: Option<Color>,
 }
 
 impl Face {
@@ -66,6 +67,7 @@ impl Face {
             size: ControlSize::default(),
             enabled: true,
             icon_only: false,
+            ink: None,
         }
     }
 
@@ -131,7 +133,9 @@ impl Face {
         }
         ctx.draw_quad(quad);
 
-        ripple.paint(ctx, press, RoundedRect::new(rect, radius), active);
+        let surface = RoundedRect::new(rect, radius);
+        let ink = self.ink.unwrap_or_else(|| ctx.theme().palette().overlay);
+        ripple.paint_in(ctx, press, surface, active, ink);
     }
 
     fn skin(&self, theme: &Theme, inert: bool) -> Skin {
@@ -158,6 +162,9 @@ impl Face {
                 foreground: palette.on_danger,
             },
         };
+        if let Some(ink) = self.ink {
+            skin.foreground = ink;
+        }
         let inert = inert || !self.enabled;
         skin.fill = theme.dim(skin.fill, inert);
         skin.border = skin.border.map(|color| theme.dim(color, inert));
@@ -226,6 +233,12 @@ impl Button {
 
     pub fn on_press<Marker>(mut self, press: impl IntoHandler<(), (), Marker>) -> Self {
         self.press = Action::new(press);
+        self
+    }
+
+    /// Draws the content and the hover and press feedback in `ink`, for buttons over pictures.
+    pub fn ink(mut self, ink: Color) -> Self {
+        self.face.ink = Some(ink);
         self
     }
 

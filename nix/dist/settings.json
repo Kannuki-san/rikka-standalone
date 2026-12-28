@@ -2114,7 +2114,7 @@
     },
     {
       "domain": "rikka.lock",
-      "summary": "Automatic screen lock",
+      "summary": "Lock screen",
       "keys": [
         {
           "name": "idle",
@@ -2136,6 +2136,16 @@
           "name": "at-login",
           "default": true,
           "summary": "Whether sessions started on the console begin at the lock screen"
+        },
+        {
+          "name": "weather",
+          "default": true,
+          "summary": "Whether the lock screen shows the weather"
+        },
+        {
+          "name": "media",
+          "default": true,
+          "summary": "Whether the lock screen shows and controls what is playing"
         }
       ]
     },

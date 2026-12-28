@@ -546,6 +546,8 @@ never = "しない"
 minutes = "{count} 分後"
 before-sleep = "スリープ前にロック"
 at-login = "セッション開始時にロック"
+weather = "天気を表示"
+media = "再生中の曲を表示"
 unavailable = "ロック画面の設定を利用できません: {reason}"
 refused = "設定を変更できませんでした: {reason}"
 

@@ -7,6 +7,7 @@ use rikka_ui::{
     palette, theme,
 };
 use rikka_widgets::{ControlSize, button, container, icon, row, spacer};
+use shell_feeds::symbols;
 
 use crate::widgets::kit::figures;
 use crate::widgets::live::Live;
@@ -51,11 +52,8 @@ pub(crate) fn controls(player: &Player, deck: Deck, disc: f32) -> Element {
 
 #[must_use]
 pub(crate) fn play(player: &Player, diameter: f32) -> Element {
-    let (control, symbol) = match player.is_playing() {
-        true => (Control::Pause, MaterialSymbol::PAUSE),
-        false => (Control::Play, MaterialSymbol::PLAY_ARROW),
-    };
-    let able = player.abilities.play || player.abilities.pause;
+    let (control, symbol) = symbols::toggle(player.is_playing());
+    let able = player.abilities.toggle();
     let theme = theme();
     let palette = theme.palette();
     let id = player.id.clone();

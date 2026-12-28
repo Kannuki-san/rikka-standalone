@@ -8,10 +8,10 @@ use rikka_theme::Theme;
 use rikka_types::Size;
 use rikka_ui::{ComputedImage, ImageSource};
 
-pub use painting::Painting;
 pub use restyle::Restyle;
 pub use view::{ThemeWallpaperView, theme_wallpaper};
 
+use crate::painting::Painting;
 use crate::scheme::Scheme;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -48,8 +48,7 @@ impl ThemeWallpaper {
         self.image(theme).map(ImageSource::Computed)
     }
 
-    #[must_use]
-    pub fn painting(self, theme: &Theme) -> Painting {
+    fn painting(self, theme: &Theme) -> Painting {
         Painting {
             scheme: Scheme::of(theme),
             extent: [self.width, self.height],

@@ -1,12 +1,12 @@
 use std::ops::Range;
 
-use rikka_text::{Affinity, TextSpan, Wrap};
+use rikka_text::{Affinity, Align, TextSpan, Wrap};
 use rikka_theme::{EditorColor, Syntax};
 use rikka_types::{Color, Point, Rect, Size};
 use rikka_ui::scroll::bar::{self, Lanes};
 use rikka_ui::search::Marking;
-use rikka_ui::text::{DisplayText, TextRun};
-use rikka_ui::{Axis, PaintCtx, Quad, motion};
+use rikka_ui::text::{DisplayText, Label, TextRun};
+use rikka_ui::{Axis, PaintCtx, Quad, motion, text_width};
 
 use crate::rows::draw_cell;
 use crate::text::editing::block::{Lines, Look, Piece};
@@ -86,7 +86,6 @@ impl Editing {
             let soon = ctx.now() + COUNTING;
             ctx.wake_at(soon);
         }
-        state.frame.origin = frame.area.x();
         state.frame.sheet_top = frame.bounds.y() + room.top;
         state.frame.scrolled = Point::new(-ctx.snap(across), -ctx.snap(down));
         state.visible = visible;
@@ -121,6 +120,7 @@ impl Editing {
             true => laid_widest,
             false => state.widest.max(laid_widest),
         };
+        state.frame.origin = frame.area.x() + ctx.snap(self.lead(state, &shown, template));
 
         let drawn = match state.block.laid_lines() {
             Some(lines) => shown.line_start(lines.start)..shown.line_range(lines.end - 1).end,
@@ -216,6 +216,17 @@ impl Editing {
                 ..state.frame
             };
         }
+    }
+
+    fn lead(&self, state: &EditingState, shown: &DisplayText<'_>, template: &TextRun) -> f32 {
+        if !self.options.centered {
+            return 0.0;
+        }
+        let written = match (shown.is_empty(), &self.placeholder) {
+            (true, Some(placeholder)) => text_width(&hint_of(placeholder, template)),
+            _ => state.widest,
+        };
+        ((state.frame.area.width() - written) / 2.0).max(0.0)
     }
 
     fn stirred(&self, state: &mut EditingState) -> bool {
@@ -560,10 +571,9 @@ impl Editing {
             return;
         };
         let area = state.frame.area;
-        let hint = TextRun {
-            content: placeholder.as_str().into(),
-            wrap: Wrap::None,
-            ..template.clone()
+        let hint = match self.options.centered {
+            true => hint_of(placeholder, template).align(Align::Center),
+            false => hint_of(placeholder, template),
         };
         let within = Rect::new(
             area.x(),
@@ -597,6 +607,14 @@ impl Editing {
             across,
             (attentive, drag_origin),
         );
+    }
+}
+
+fn hint_of(placeholder: &Label, template: &TextRun) -> TextRun {
+    TextRun {
+        content: placeholder.as_str().into(),
+        wrap: Wrap::None,
+        ..template.clone()
     }
 }
 

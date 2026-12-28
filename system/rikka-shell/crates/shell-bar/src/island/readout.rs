@@ -13,7 +13,6 @@ use shell_feeds::symbols;
 use crate::axis;
 use crate::glide::{glide, grows};
 use crate::island::level::level;
-use crate::island::live;
 use crate::island::pill;
 use crate::island::state::{Island, Reading};
 
@@ -135,11 +134,11 @@ fn transported(island: &Island, transport: Transport, axis: Axis) -> Vec<Element
     if axis == Axis::Horizontal
         && let Some(player) = player
     {
-        let title = live::title(player);
+        let title = player.title();
         pieces.push(piece(
             axis,
             Piece::Words,
-            (transport, title.clone()),
+            (transport, title),
             text(title).label().no_wrap().max_width(Length::px(TITLE)),
         ));
     }

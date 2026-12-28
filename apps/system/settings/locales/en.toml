@@ -546,6 +546,8 @@ never = "Never"
 minutes = "{count} min"
 before-sleep = "Lock before sleeping"
 at-login = "Lock when the session starts"
+weather = "Show weather"
+media = "Show what’s playing"
 unavailable = "Lock screen settings unavailable: {reason}"
 refused = "Couldn’t change setting: {reason}"
 

@@ -47,6 +47,16 @@ impl Player {
         self.status == Status::Playing
     }
 
+    /// What is playing: the title of the track, or the name of the player without one.
+    #[must_use]
+    pub fn title(&self) -> &str {
+        self.track
+            .as_ref()
+            .map(|track| track.title.as_str())
+            .filter(|title| !title.is_empty())
+            .unwrap_or(&self.identity)
+    }
+
     #[must_use]
     pub fn position_at(&self, now: Instant) -> Duration {
         if !self.is_playing() {

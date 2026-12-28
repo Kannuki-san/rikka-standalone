@@ -25,6 +25,7 @@ enum Kind {
     Field,
     Secret,
     Limited,
+    Centered,
 }
 
 #[derive(State)]
@@ -57,6 +58,7 @@ impl Probe {
                 .max_len(LIMIT)
                 .on_change(Probe::edited)
                 .build(),
+            Kind::Centered => text_field(&self.text).centered().build(),
         }
     }
 }
@@ -195,4 +197,24 @@ fn max_length_field_rejects_overflow() {
         "かきく",
         "overflowing commit not truncated"
     );
+}
+
+#[test]
+fn centered_field_keeps_its_text_around_its_middle() {
+    let (mut ui, mut scene) = probe(Kind::Centered);
+    click(&mut ui, center());
+    let mut caret_after = |key: Key| {
+        press(&mut ui, key);
+        settle(&mut ui, &mut scene);
+        ui.caret().expect("a focused field has a caret").center().x
+    };
+
+    let (start, end) = (caret_after(Key::Home), caret_after(Key::End));
+    assert!(end > start + 1.0, "{start}..{end}");
+    let middle = (start + end) / 2.0;
+    assert!((middle - center().x).abs() <= 1.0, "text around {middle}");
+
+    caret_after(Key::Backspace);
+    let emptied = caret_after(Key::Backspace);
+    assert!((emptied - center().x).abs() <= 1.0, "caret at {emptied}");
 }

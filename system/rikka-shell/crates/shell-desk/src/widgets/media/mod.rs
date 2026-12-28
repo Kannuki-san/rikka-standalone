@@ -100,12 +100,7 @@ impl Playing<'_> {
     }
 
     fn title(&self) -> Label {
-        Label::from(
-            track(self.player)
-                .map(|track| track.title.clone())
-                .filter(|title| !title.is_empty())
-                .unwrap_or_else(|| self.player.identity.clone()),
-        )
+        Label::from(self.player.title())
     }
 
     fn artist(&self) -> Option<Label> {

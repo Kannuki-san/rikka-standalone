@@ -38,7 +38,7 @@ pub use corner::Corner;
 pub use editor::{EditorColor, EditorColors};
 pub use error::{Cause, Error, Result};
 pub use hues::Hue;
-pub use legibility::{Contrast, Ground, Polarity};
+pub use legibility::Contrast;
 pub use material::{MaterialStyle, MaterialYou};
 pub use overrides::{ColorKey, Overrides};
 pub use palette::Palette;
