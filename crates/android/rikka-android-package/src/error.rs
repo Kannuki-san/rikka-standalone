@@ -11,6 +11,8 @@ pub enum Error {
     Missing(&'static str),
     #[error("package has a broken {0}")]
     Broken(&'static str),
+    #[error("files belong to different apps")]
+    Mixed,
     #[error("package is not signed")]
     Unsigned,
     #[error("package was changed after it was signed")]

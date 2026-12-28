@@ -123,6 +123,14 @@ impl Resources {
         Some(())
     }
 
+    /// Adds what a split has for other devices or parts of the app.
+    pub(crate) fn add(&mut self, other: &Self) {
+        for (number, choices) in &other.entries {
+            let known = self.entries.entry(*number).or_default();
+            known.extend(choices.iter().cloned());
+        }
+    }
+
     /// The value of a resource that fits a device best.
     pub fn get(&self, number: u32, selection: &Selection) -> Option<&Value> {
         let mut number = number;

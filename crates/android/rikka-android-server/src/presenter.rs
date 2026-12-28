@@ -272,7 +272,7 @@ impl Surfaces {
             return;
         };
         let above = layers.partition_point(|number| self.layers[number].z < 0);
-        let mut visit = |layers: &[i32], pieces: &mut Vec<Piece>| {
+        let visit = |layers: &[i32], pieces: &mut Vec<Piece>| {
             for number in layers {
                 let layer = &self.layers[number];
                 if layer.flags & IS_HIDDEN == 0 {

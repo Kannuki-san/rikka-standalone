@@ -5,7 +5,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use rikka_android_package::{Declared, Manifest, Package, Resources, Selection, Signer, Value};
+use rikka_android_package::{
+    AppFiles, Declared, Manifest, Package, Resources, Selection, Signer, Value,
+};
 use rikka_android_root::{APP_START, SYSTEM};
 use rikka_android_types::{
     ActivityInfo, ApplicationInfo, ComponentInfo, PackageInfo, PermissionInfo, ProviderInfo,
@@ -22,8 +24,11 @@ const APEX: &str = "apex";
 const USERS: &str = "system/users.json";
 const RECORDS: &str = "system/packages.json";
 const BASE: &str = "base.apk";
+const SPLIT_PREFIX: &str = "split_";
+const PACKAGE_KIND: &str = "apk";
 const NATIVE_PROCESSOR: &str = "x86_64";
 pub(crate) const TRANSLATED_PROCESSOR: &str = "arm64-v8a";
+const PROCESSORS: [&str; 2] = [NATIVE_PROCESSOR, TRANSLATED_PROCESSOR];
 const FRAMEWORK: &str = "framework/framework-res.apk";
 const SYSTEM_APPS: [&str; 4] = [
     "system/app",
@@ -54,12 +59,15 @@ struct Record {
     refusals: BTreeMap<String, u32>,
     installed_at: i64,
     updated_at: i64,
+    /// The app that installed it.
+    #[serde(default)]
+    installer: Option<String>,
 }
 
 /// A package that can be installed.
 #[derive(Debug)]
 pub(crate) struct Examined {
-    pub(crate) package: Package,
+    pub(crate) files: AppFiles,
     /// The kind of processor its code is for, if it has any.
     processor: Option<&'static str>,
     certificates: Vec<String>,
@@ -139,9 +147,9 @@ impl Packages {
         }
         packages.store(USERS, &packages.users)?;
         for (name, record) in records {
-            let file = packages.data.join(APPS).join(&name).join(BASE);
-            match Package::open(&file, &selection) {
-                Ok(package) => packages.insert(&package, record),
+            let files = package_files(&packages.data.join(APPS).join(&name));
+            match AppFiles::open(&files, &selection, &PROCESSORS) {
+                Ok(files) => packages.insert(&files, record),
                 Err(error) => tracing::warn!(%error, name, "failed to read installed app"),
             }
         }
@@ -199,6 +207,7 @@ impl Packages {
             refusals: BTreeMap::new(),
             installed_at: 0,
             updated_at: 0,
+            installer: None,
         };
         let mut application = manifest.application.clone();
         application.flags |= IS_SYSTEM;
@@ -218,7 +227,7 @@ impl Packages {
         Ok(())
     }
 
-    fn insert(&mut self, package: &Package, record: Record) {
+    fn insert(&mut self, package: &AppFiles, record: Record) {
         let manifest = package.manifest();
         let folder = format!("/data/{APPS}/{}", manifest.package);
         let mut application = manifest.application.clone();
@@ -232,6 +241,17 @@ impl Packages {
             &folder,
             processor,
         );
+        let splits: Vec<_> = package.files().filter_map(|(split, _)| split).collect();
+        if !splits.is_empty() {
+            let files = splits
+                .iter()
+                .map(|split| Some(format!("{folder}/{}", split_file(split))));
+            let files: Vec<_> = files.collect();
+            let names = splits.iter().map(|split| Some((*split).to_owned()));
+            application.split_names = Some(names.collect());
+            application.split_source_dirs = Some(files.clone());
+            application.split_public_source_dirs = Some(files);
+        }
         let app = Installed {
             manifest: manifest.clone(),
             resources: package.resources().clone(),
@@ -256,8 +276,8 @@ impl Packages {
     }
 
     /// Finds out whether a package can be installed.
-    pub(crate) fn examine(&self, file: &Path, device: &Device) -> Result<Examined> {
-        let package = Package::open(file, &device.selection())?;
+    pub(crate) fn examine(&self, files: &[PathBuf], device: &Device) -> Result<Examined> {
+        let package = AppFiles::open(files, &device.selection(), &PROCESSORS)?;
         let signers = package.verify()?;
         let manifest = package.manifest();
         let name = manifest.package.clone();
@@ -279,7 +299,7 @@ impl Packages {
             return Err(Error::OtherSigner(name));
         }
         Ok(Examined {
-            package,
+            files: package,
             processor,
             certificates,
             scheme: signers.first().map_or(0, |signer| signer.scheme),
@@ -289,16 +309,16 @@ impl Packages {
     /// Installs a package, or updates the app that is there already.
     pub(crate) fn install(
         &mut self,
-        file: &Path,
+        files: &[PathBuf],
         device: &Device,
         keeper: &dyn Keeper,
     ) -> Result<Arc<Installed>> {
         let Examined {
-            mut package,
+            files: mut package,
             processor,
             certificates,
             scheme,
-        } = self.examine(file, device)?;
+        } = self.examine(files, device)?;
         let manifest = package.manifest().clone();
         let name = manifest.package.clone();
         let before = self.installed.get(&name).cloned();
@@ -306,7 +326,10 @@ impl Packages {
         let draft = self.data.join(APPS).join(format!("{name}.draft"));
         let _ = fs::remove_dir_all(&draft);
         fs::create_dir_all(&draft)?;
-        fs::copy(file, draft.join(BASE))?;
+        for (split, file) in package.files() {
+            let name = split.map_or_else(|| BASE.to_owned(), split_file);
+            fs::copy(file, draft.join(name))?;
+        }
         if let Some(processor) = processor {
             extract_libraries(&mut package, processor, &draft)?;
         }
@@ -329,8 +352,11 @@ impl Packages {
                 .as_ref()
                 .map(|before| before.record.refusals.clone())
                 .unwrap_or_default(),
-            installed_at: before.map_or_else(now, |before| before.record.installed_at),
+            installed_at: before
+                .as_ref()
+                .map_or_else(now, |before| before.record.installed_at),
             updated_at: now(),
+            installer: before.and_then(|before| before.record.installer.clone()),
         };
         for parent in ["user/0", "user_de/0"] {
             keeper.make_folder(&format!("/data/{parent}/{name}"), user, PRIVATE_FOLDER)?;
@@ -352,6 +378,14 @@ impl Packages {
             .cloned()
             .collect();
         requested.into_iter()
+    }
+
+    /// Notes which app installed another one.
+    pub(crate) fn set_installer(&mut self, name: &str, installer: &str) -> Result<()> {
+        if let Some(app) = self.installed.get_mut(name) {
+            Arc::make_mut(app).record.installer = Some(installer.to_owned());
+        }
+        self.save()
     }
 
     pub(crate) fn remove(&mut self, name: &str, keeper: &dyn Keeper) -> Result<()> {
@@ -444,25 +478,35 @@ fn certificates(signers: &[Signer]) -> Vec<String> {
         .collect()
 }
 
+/// What the file of a split is called where the app is installed.
+fn split_file(split: &str) -> String {
+    format!("{SPLIT_PREFIX}{split}.{PACKAGE_KIND}")
+}
+
+/// All packages in the folder of an app.
+fn package_files(folder: &Path) -> Vec<PathBuf> {
+    let files = fs::read_dir(folder).into_iter().flatten().flatten();
+    files
+        .map(|file| file.path())
+        .filter(|file| file.extension().is_some_and(|kind| kind == PACKAGE_KIND))
+        .collect()
+}
+
 /// The kind of processor an app is run for, if it has code for any.
-fn processor(package: &Package) -> Option<&'static str> {
+fn processor(package: &AppFiles) -> Option<&'static str> {
     let known = package.processors();
-    [NATIVE_PROCESSOR, TRANSLATED_PROCESSOR]
+    PROCESSORS
         .into_iter()
         .find(|processor| known.contains(*processor))
 }
 
-fn extract_libraries(package: &mut Package, processor: &str, folder: &Path) -> Result<()> {
+fn extract_libraries(package: &mut AppFiles, processor: &str, folder: &Path) -> Result<()> {
     if package.manifest().application.flags & EXTRACTS_LIBRARIES == 0 {
         return Ok(());
     }
     let libraries = folder.join("lib").join(processor);
     fs::create_dir_all(&libraries)?;
-    for name in package.libraries(processor) {
-        let bytes = package.read(&format!("lib/{processor}/{name}"))?;
-        fs::write(libraries.join(&name), bytes.unwrap_or_default())?;
-    }
-    Ok(())
+    Ok(package.extract_libraries(processor, &libraries)?)
 }
 
 fn complete(
@@ -531,6 +575,10 @@ impl Installed {
             Some(Value::Text(text)) => Some(text.clone()),
             _ => None,
         }
+    }
+
+    pub(crate) fn installer(&self) -> Option<&str> {
+        self.record.installer.as_deref()
     }
 
     pub(crate) fn updated_at(&self) -> i64 {

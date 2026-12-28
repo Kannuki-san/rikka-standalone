@@ -135,7 +135,7 @@ impl IActivityManager for ActivityManager {
             }
         }
         tracing::error!(process = caller.process, "app crashed: {}", parts.join(" "));
-        self.0.keeper.kill(caller.process)?;
+        self.0.end_process(caller.process);
         Ok(())
     }
 

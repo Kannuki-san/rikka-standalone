@@ -2,6 +2,8 @@
 //! values of their resources, and who signed them.
 
 mod attributes;
+mod app_files;
+mod container;
 mod document;
 mod error;
 mod manifest;
@@ -11,6 +13,8 @@ mod read;
 mod resources;
 mod signature;
 
+pub use app_files::AppFiles;
+pub use container::{Contents, unpack};
 pub use document::{Attribute, Document, Element};
 pub use error::{Error, Result};
 pub use manifest::{Declared, Feature, Manifest, Provider};

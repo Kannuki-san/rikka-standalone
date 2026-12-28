@@ -167,6 +167,14 @@ impl System {
         result.map(|_| ())
     }
 
+    /// Ends a process, which nothing is given to any more from now on.
+    pub(crate) fn end_process(self: &Arc<Self>, number: i32) {
+        if let Err(error) = self.keeper.kill(number) {
+            tracing::debug!(%error, number, "process is gone already");
+        }
+        self.forget_process(number);
+    }
+
     /// Forgets a process with everything that ran in it.
     pub(crate) fn forget_process(self: &Arc<Self>, number: i32) {
         self.forget_writing(number);

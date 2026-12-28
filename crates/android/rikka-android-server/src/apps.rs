@@ -1,11 +1,14 @@
-use std::path::Path;
+use std::fs;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use rikka_android_binder::Caller;
+use rikka_android_package::Contents;
 use rikka_android_session::{App, Candidate, Permission};
-use rikka_android_types::{ActivityInfo, ComponentName, Intent, Uri};
+use rikka_android_types::{ActivityInfo, Bundle, ComponentName, Intent, Uri, Variant};
 
 use crate::activity_task_manager::Beginning;
-use crate::packages::{Installed, TRANSLATED_PROCESSOR, is_asked_for, label};
+use crate::packages::{ANY_USER_GRANT, Installed, TRANSLATED_PROCESSOR, is_asked_for, label};
 use crate::questions::is_special;
 use crate::{Error, Result, System};
 
@@ -13,9 +16,27 @@ pub(crate) const MAIN: &str = "android.intent.action.MAIN";
 const LAUNCHER: &str = "android.intent.category.LAUNCHER";
 const VIEW: &str = "android.intent.action.VIEW";
 const BROWSABLE: &str = "android.intent.category.BROWSABLE";
+const PACKAGE_ADDED: &str = "android.intent.action.PACKAGE_ADDED";
+const PACKAGE_REMOVED: &str = "android.intent.action.PACKAGE_REMOVED";
+const UID_EXTRA: &str = "android.intent.extra.UID";
+const UNPACKED: &str = "app/.unpacked-";
 const NEW_TASK: i32 = 0x1000_0000;
 /// Addresses the desktop has programs of its own for.
 const COMMON_SCHEMES: [&str; 7] = ["http", "https", "mailto", "file", "content", "tel", "sms"];
+
+/// The files of an app while it is installed.
+struct Unpacked {
+    folder: PathBuf,
+    contents: Contents,
+}
+
+impl Drop for Unpacked {
+    fn drop(&mut self) {
+        if let Err(error) = fs::remove_dir_all(&self.folder) {
+            tracing::warn!(%error, "failed to remove unpacked app");
+        }
+    }
+}
 
 fn has(texts: Option<&[Option<String>]>, wanted: &str) -> bool {
     let mut texts = texts.unwrap_or_default().iter().flatten();
@@ -136,8 +157,10 @@ impl System {
     /// What a package file would install, or why it cannot.
     pub fn inspect(&self, file: &Path) -> Result<Candidate> {
         let device = self.device.lock().clone();
-        let examined = self.packages.lock().examine(file, &device)?;
-        let package = &examined.package;
+        let unpacked = self.unpack(file)?;
+        let packages = &unpacked.contents.packages;
+        let examined = self.packages.lock().examine(packages, &device)?;
+        let package = &examined.files;
         let manifest = package.manifest();
         let before = self.packages.lock().get(&manifest.package).cloned();
         let mut permissions: Vec<_> = {
@@ -164,21 +187,74 @@ impl System {
 
     /// Installs a package file, or updates the app in it.
     pub fn install(self: &Arc<Self>, file: &Path) -> Result<App> {
-        let device = self.device.lock().clone();
-        let app = self.packages.lock().install(file, &device, &*self.keeper)?;
-        self.stop(Some(app.name()));
-        self.sound_permissions_changed();
-        self.draw_icons();
+        let unpacked = self.unpack(file)?;
+        let app = self.install_files(&unpacked.contents.packages)?;
+        self.share_expansions(app.name(), &unpacked.contents.expansions)?;
         Ok(self.describe(&app))
     }
 
+    /// Installs an app from its base and the splits that add to it.
+    pub(crate) fn install_files(self: &Arc<Self>, files: &[PathBuf]) -> Result<Arc<Installed>> {
+        let device = self.device.lock().clone();
+        let app = self
+            .packages
+            .lock()
+            .install(files, &device, &*self.keeper)?;
+        self.stop(Some(app.name()));
+        self.sound_permissions_changed();
+        self.draw_icons();
+        self.package_changed(PACKAGE_ADDED, app.name(), app.user());
+        Ok(app)
+    }
+
+    /// Takes a file with all packages of an app apart, for as long as they are
+    /// needed.
+    fn unpack(&self, file: &Path) -> Result<Unpacked> {
+        let name = format!("{UNPACKED}{}", self.next_identity());
+        let folder = self.place.data.join(name);
+        fs::create_dir_all(&folder)?;
+        let mut unpacked = Unpacked {
+            folder,
+            contents: Contents::default(),
+        };
+        unpacked.contents = rikka_android_package::unpack(file, &unpacked.folder)?;
+        Ok(unpacked)
+    }
+
+    /// Puts the large files of a game where it looks for them.
+    fn share_expansions(&self, package: &str, files: &[PathBuf]) -> Result<()> {
+        if files.is_empty() {
+            return Ok(());
+        }
+        let folder = self.place.data.join("media/0/Android/obb").join(package);
+        fs::create_dir_all(&folder)?;
+        for file in files {
+            fs::copy(file, folder.join(file.file_name().unwrap_or_default()))?;
+        }
+        Ok(())
+    }
+
+    /// Lets apps hear that another one came or went.
+    fn package_changed(self: &Arc<Self>, action: &str, package: &str, user: u32) {
+        let mut intent = Intent::new(action);
+        intent.data = Some(Uri(format!("package:{package}")));
+        intent.extras = Some(Bundle::new().with(UID_EXTRA, Variant::Int(user as i32)));
+        let system = Caller {
+            process: Self::PROCESS,
+            user: ANY_USER_GRANT,
+        };
+        self.broadcast(system, &intent, None, None);
+    }
+
     /// Removes an app and all it has stored.
-    pub fn uninstall(&self, package: &str) -> Result<()> {
+    pub fn uninstall(self: &Arc<Self>, package: &str) -> Result<()> {
+        let user = self.installed(package)?.user();
         self.stop(Some(package));
         self.packages.lock().remove(package, &*self.keeper)?;
         self.forget_icon(package);
         self.sound_permissions_changed();
         self.apps_changed();
+        self.package_changed(PACKAGE_REMOVED, package, user);
         Ok(())
     }
 
@@ -254,7 +330,9 @@ impl System {
 
     /// Lets an app do something, or no longer. An app that loses something is
     /// ended, as it takes for granted what it was told.
-    pub fn grant(&self, package: &str, permission: &str, is_granted: bool) -> Result<()> {
+    pub fn grant(
+        self: &Arc<Self>,
+        package: &str, permission: &str, is_granted: bool) -> Result<()> {
         self.packages
             .lock()
             .grant(package, permission, is_granted)?;
@@ -266,7 +344,7 @@ impl System {
     }
 
     /// Ends an app, or all of them.
-    pub fn stop(&self, package: Option<&str>) {
+    pub fn stop(self: &Arc<Self>, package: Option<&str>) {
         let processes: Vec<_> = {
             let mut state = self.state.lock();
             let of_app = |name: &str| package.is_none_or(|package| package == name);
@@ -287,10 +365,8 @@ impl System {
                 .map(|(number, _)| number)
                 .collect()
         };
-        for process in processes {
-            if let Err(error) = self.keeper.kill(process) {
-                tracing::debug!(%error, process, "process is gone already");
-            }
-        }
+        processes
+            .into_iter()
+            .for_each(|process| self.end_process(process));
     }
 }

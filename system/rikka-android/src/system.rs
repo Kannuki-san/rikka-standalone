@@ -16,7 +16,8 @@ use crate::process::{Child, become_user, forget_surroundings, fork};
 const PROPERTIES: &str = "/dev/__properties__";
 const PROPERTIES_LEN: usize = 1 << 20;
 /// What the maker of a device and the programs that start it set.
-const PROPERTY_VALUES: [(&str, &str); 21] = [
+const PROPERTY_VALUES: [(&str, &str); 22] = [
+    ("fw.revocable_fd", "true"),
     ("ro.product.brand", "Rikka"),
     ("ro.product.device", "rikka"),
     ("ro.product.manufacturer", "Rikka"),

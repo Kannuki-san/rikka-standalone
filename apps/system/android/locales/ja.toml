@@ -16,6 +16,7 @@ allow = "許可"
 install = "インストール"
 open = "開く"
 stop = "中断"
+uninstall = "アンインストール"
 update = "更新"
 
 [android.offer]
@@ -41,6 +42,9 @@ body = "ほかのアプリと同じように、ランチャーから開けます
 [android.ask]
 title = "{name} が許可を求めています"
 body = "あとから「設定」で変更できます。"
+by = "{name} からの要求"
+uninstall = "{name} をアンインストールしますか？"
+uninstall-body = "アプリが保存したデータもすべて削除されます。"
 choose = "使用するアプリ"
 
 [android.failed]

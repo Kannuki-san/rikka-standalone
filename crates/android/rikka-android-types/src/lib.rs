@@ -27,8 +27,8 @@ pub use configuration::{Configuration, LocaleList, WindowConfiguration};
 pub use display::{DisplayInfo, DisplayMode, DisplayShape, FrameRateCategoryRate, HdrCapabilities};
 pub use geometry::{Point, Rect, Region};
 pub use intent::{
-    ClipData, ClipDescription, ClipItem, ComponentName, Host, Intent, IntentFilter, PatternMatcher,
-    Uri,
+    ClipData, ClipDescription, ClipItem, ComponentName, Host, Intent, IntentFilter, IntentSender,
+    PatternMatcher, Uri,
 };
 pub use job::{
     AlarmClock, ContentTrigger, GrantedClip, JobInfo, JobParameters, JobWorkItem, WorkSource,

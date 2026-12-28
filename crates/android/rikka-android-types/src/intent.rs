@@ -228,14 +228,14 @@ parcelables! {
         text: Styled,
         html: Text8,
         intent: Nested,
-        sender: Maybe<Sender>,
+        sender: Maybe<IntentSender>,
         uri: Maybe<Uri>,
         activity: Maybe<ActivityInfo>,
         links: Maybe<Unknown>,
     }
 
-    /// An `IntentSender` of Java.
-    Sender {
+    /// How somebody who prepared an intent is told of something.
+    IntentSender {
         target: Object,
     }
 }
@@ -293,7 +293,7 @@ impl Intent {
     }
 }
 
-impl From<Binder> for Sender {
+impl From<Binder> for IntentSender {
     fn from(target: Binder) -> Self {
         Self {
             target: Some(target),

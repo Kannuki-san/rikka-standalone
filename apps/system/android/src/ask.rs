@@ -36,10 +36,11 @@ impl Asker {
     }
 
     fn allow(&mut self) {
-        let Question::Permissions { permissions, .. } = &self.question else {
-            return;
+        let count = match &self.question {
+            Question::Permissions { permissions, .. } => permissions.len(),
+            _ => 1,
         };
-        Self::answer(&Vec::from_iter(0..permissions.len()));
+        Self::answer(&Vec::from_iter(0..count));
     }
 
     fn turn_away(&mut self) {
@@ -64,6 +65,13 @@ pub(crate) fn view(asker: &Asker) -> impl View {
             icon,
             permissions,
         } => ask_permission(app, icon.as_deref(), permissions),
+        Question::Install {
+            app,
+            version,
+            by,
+            is_update,
+        } => ask_install(app, version, by, *is_update),
+        Question::Uninstall { app, icon } => ask_uninstall(app, icon.as_deref()),
         Question::Choice { apps } => ask_choice(apps),
     };
     container(content).padding(Inset::all(Space::WIDE)).fill()
@@ -93,6 +101,53 @@ fn ask_permission(app: &str, icon: Option<&Path>, permissions: &[String]) -> Ele
             tr!("android.action.deny"),
             Asker::turn_away,
             action(MaterialSymbol::CHECK, tr!("android.action.allow"), Asker::allow),
+        ),
+    )
+}
+
+fn ask_install(app: &str, version: &str, by: &str, is_update: bool) -> Element {
+    let (heading, accept) = match is_update {
+        true => (
+            tr!("android.app.update", name = app),
+            tr!("android.action.update"),
+        ),
+        false => (
+            tr!("android.app.install", name = app),
+            tr!("android.action.install"),
+        ),
+    };
+    let body = column! {
+        text(tr!("android.app.version", version = version)).label().fill_width();
+        text(tr!("android.ask.by", name = by)).caption().muted().fill_width();
+    }
+    .gap(Space::SNUG)
+    .fill_width();
+    page(
+        emblem(MaterialSymbol::ANDROID, palette().accent),
+        heading,
+        body,
+        choices(
+            tr!("android.action.cancel"),
+            Asker::turn_away,
+            action(MaterialSymbol::INSTALL_DESKTOP, accept, Asker::allow),
+        ),
+    )
+}
+
+fn ask_uninstall(app: &str, icon: Option<&Path>) -> Element {
+    page(
+        picture(icon, APP_PICTURE)
+            .unwrap_or_else(|| emblem(MaterialSymbol::DELETE, palette().danger)),
+        tr!("android.ask.uninstall", name = app),
+        text(tr!("android.ask.uninstall-body")).label().fill_width(),
+        choices(
+            tr!("android.action.cancel"),
+            Asker::turn_away,
+            action(
+                MaterialSymbol::DELETE,
+                tr!("android.action.uninstall"),
+                Asker::allow,
+            ),
         ),
     )
 }

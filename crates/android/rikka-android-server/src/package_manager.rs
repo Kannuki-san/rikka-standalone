@@ -1,13 +1,14 @@
 use std::sync::Arc;
 
 use rikka_android_binder::{Binder, Caller, CharSequence, Reader, Result, Writer};
-use rikka_android_interfaces::android::content::pm::IPackageManager;
+use rikka_android_interfaces::android::content::pm::{IPackageInstallerServer, IPackageManager};
 use rikka_android_types::{
     ActivityInfo, Answer, ApplicationInfo, ComponentInfo, ComponentName, FeatureInfo, Intent,
     IntentFilter, PackageInfo, ParceledList, ProviderInfo, ResolveInfo, ServiceInfo,
 };
 
 use crate::System;
+use crate::installer::{INSTALLS, Installer};
 use crate::matching::quality;
 use crate::packages::Installed;
 use crate::system::FEATURES;
@@ -538,8 +539,14 @@ impl IPackageManager for PackageManager {
         Ok(false)
     }
 
-    fn can_request_package_installs(&self, _: Caller, _: Option<String>, _: i32) -> Result<bool> {
-        Ok(false)
+    fn can_request_package_installs(
+        &self,
+        _: Caller,
+        name: Option<String>,
+        _: i32,
+    ) -> Result<bool> {
+        let app = self.app(name.as_deref());
+        Ok(app.is_some_and(|app| app.is_granted(INSTALLS)))
     }
 
     fn notify_package_use(&self, _: Caller, _: Option<String>, _: i32) -> Result<()> {
@@ -550,18 +557,28 @@ impl IPackageManager for PackageManager {
         Ok(())
     }
 
-    fn get_installer_package_name(&self, _: Caller, _: Option<String>) -> Result<Option<String>> {
-        Ok(None)
+    fn get_installer_package_name(
+        &self,
+        _: Caller,
+        name: Option<String>,
+    ) -> Result<Option<String>> {
+        let app = self.app(name.as_deref());
+        Ok(app.and_then(|app| app.installer().map(str::to_owned)))
     }
 
     fn get_install_source_info(
         &self,
         _: Caller,
-        _: &mut Reader,
+        data: &mut Reader,
         answer: &mut Writer,
     ) -> Result<()> {
+        let name = data.optional_string()?;
         answer.i32(1);
-        (0..4).for_each(|_| answer.optional_string(None));
+        let app = self.app(name.as_deref());
+        let installer = app.as_ref().and_then(|app| app.installer());
+        answer.optional_string(installer);
+        (0..2).for_each(|_| answer.optional_string(None));
+        answer.optional_string(installer);
         answer.string8(None);
         answer.i32(0);
         Ok(())
@@ -615,6 +632,7 @@ impl IPackageManager for PackageManager {
     }
 
     fn get_package_installer(&self, _: Caller) -> Result<Option<Binder>> {
-        Ok(None)
+        let installer = Installer(Arc::clone(&self.0));
+        Ok(Some(Binder::new(IPackageInstallerServer(installer))))
     }
 }

@@ -41,6 +41,10 @@ impl Package {
         })
     }
 
+    pub(crate) fn path(&self) -> &Path {
+        &self.path
+    }
+
     pub fn manifest(&self) -> &Manifest {
         &self.manifest
     }

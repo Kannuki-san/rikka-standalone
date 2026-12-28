@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::os::fd::OwnedFd;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI32, Ordering};
 
@@ -41,6 +41,7 @@ use crate::connectivity::{Connectivity, ConnectivityService};
 use crate::displays::DisplayManager;
 use crate::input_manager::InputManager;
 use crate::input_method::{InputMethodManager, Writing};
+use crate::installer::Installations;
 use crate::jobs::{JobScheduler, Jobs};
 use crate::keyboard::Keyboard;
 use crate::media_sessions::SessionManager;
@@ -113,6 +114,7 @@ pub struct System {
     pub(crate) changes: Changes,
     pub(crate) lifetimes: Arc<Lifetimes>,
     /// The process that draws icons at the moment.
+    pub(crate) installations: Arc<Installations>,
     pub(crate) drawing: Mutex<Option<i32>>,
     pub(crate) apps_listener: AppsListener,
     pub(crate) services: Services,
@@ -182,6 +184,7 @@ impl System {
             desk: Arc::new(desk),
             changes: Changes::load(&place.android),
             lifetimes: Arc::default(),
+            installations: Arc::default(),
             drawing: Mutex::default(),
             apps_listener: AppsListener::default(),
             services: services.clone(),

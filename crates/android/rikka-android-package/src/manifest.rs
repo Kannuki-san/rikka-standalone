@@ -65,6 +65,19 @@ struct Reading<'a> {
 }
 
 impl Manifest {
+    /// Adds the parts of the app that a split has.
+    pub(crate) fn add(&mut self, split: &Self) {
+        self.activities.extend(split.activities.iter().cloned());
+        self.receivers.extend(split.receivers.iter().cloned());
+        self.services.extend(split.services.iter().cloned());
+        self.providers.extend(split.providers.iter().cloned());
+        for permission in &split.requested_permissions {
+            if !self.requested_permissions.contains(permission) {
+                self.requested_permissions.push(permission.clone());
+            }
+        }
+    }
+
     /// Understands a manifest with the values of the app's own resources.
     pub fn read(document: &Document, resources: &Resources, selection: &Selection) -> Result<Self> {
         let root = &document.root;

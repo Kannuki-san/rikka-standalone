@@ -16,6 +16,7 @@ allow = "Allow"
 install = "Install"
 open = "Open"
 stop = "Stop"
+uninstall = "Uninstall"
 update = "Update"
 
 [android.offer]
@@ -41,6 +42,9 @@ body = "You find it in the launcher, like all other apps."
 [android.ask]
 title = "{name} asks for permission"
 body = "You can change this later in Settings."
+by = "Requested by {name}"
+uninstall = "Uninstall {name}?"
+uninstall-body = "Everything the app has stored is deleted."
 choose = "Open with"
 
 [android.failed]

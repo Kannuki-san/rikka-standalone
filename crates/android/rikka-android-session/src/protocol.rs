@@ -79,6 +79,15 @@ pub enum Question {
         icon: Option<PathBuf>,
         permissions: Vec<String>,
     },
+    /// Whether an app may install another one, or a newer version of it.
+    Install {
+        app: String,
+        version: String,
+        by: String,
+        is_update: bool,
+    },
+    /// Whether an app may be removed with all it has stored.
+    Uninstall { app: String, icon: Option<PathBuf> },
     /// Which app is meant.
     Choice { apps: Vec<Choice> },
 }

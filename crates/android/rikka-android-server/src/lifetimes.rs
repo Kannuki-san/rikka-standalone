@@ -102,7 +102,7 @@ impl System {
             .map(|_| ())
     }
 
-    fn end_unneeded(&self, resting: &mut BTreeMap<i32, Instant>) {
+    fn end_unneeded(self: &Arc<Self>, resting: &mut BTreeMap<i32, Instant>) {
         let unneeded: BTreeSet<_> = {
             let state = self.state.lock();
             let needed = state.needed();
@@ -118,9 +118,7 @@ impl System {
             }
             resting.remove(&process);
             tracing::info!(process, "nobody needs process any more");
-            if let Err(error) = self.keeper.kill(process) {
-                tracing::debug!(%error, process, "process is gone already");
-            }
+            self.end_process(process);
         }
     }
 

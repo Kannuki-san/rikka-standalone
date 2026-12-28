@@ -710,9 +710,19 @@ impl ParceledList {
         class: &'static str,
         items: impl IntoIterator<Item = &'a T>,
     ) -> Self {
+        Self::written(class, items, |parcel, item| item.write(parcel))
+    }
+
+    /// The same for objects that `write` lays out.
+    #[must_use]
+    pub fn written<T>(
+        class: &'static str,
+        items: impl IntoIterator<Item = T>,
+        write: impl Fn(&mut Writer, T),
+    ) -> Self {
         let items = items.into_iter().map(|item| {
             let mut parcel = Writer::new();
-            item.write(&mut parcel);
+            write(&mut parcel, item);
             parcel
         });
         Self {
