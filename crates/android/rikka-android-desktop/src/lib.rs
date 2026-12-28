@@ -31,6 +31,8 @@ pub enum Event {
     /// A window may draw again: the time its last frame showed, and how long
     /// each takes, in nanoseconds.
     Frame { window: i32 },
+    /// The compositor has given buffers back.
+    Released,
     Input { window: i32, input: Input },
     /// The input method shows text it is not sure of, with the cursor at a byte
     /// of it.

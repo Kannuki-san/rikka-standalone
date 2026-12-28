@@ -10,6 +10,7 @@ use rikka_android_types::{NativeSurface, SurfaceControl};
 
 use crate::System;
 use crate::activities::Token;
+use crate::completions::{Changed, HeldFrames};
 use crate::presenter::{BufferCache, MOST_ACQUIRED, Shown};
 use crate::transactions::{Change, Transaction};
 
@@ -46,6 +47,9 @@ pub(crate) struct Layer {
     /// Whether it is made of a color alone.
     pub(crate) is_effect: bool,
     release_channel: Option<Arc<OwnedFd>>,
+    held: HeldFrames,
+    frame: u64,
+    previous_frame: u64,
 }
 
 /// All layers by their numbers.
@@ -79,6 +83,9 @@ impl Surfaces {
             buffer: None,
             is_effect: false,
             release_channel: None,
+            held: HeldFrames::default(),
+            frame: 0,
+            previous_frame: 0,
         };
         self.layers.insert(self.last, layer);
         self.last
@@ -159,6 +166,17 @@ impl Surfaces {
         layers.find(|(_, layer)| layer.handle == *handle).map(|(number, _)| *number)
     }
 
+    /// What an app is told about a layer it has changed.
+    pub(crate) fn changed(&self, handle: &Binder) -> Option<Changed> {
+        let layer = self.layers.get(&self.find(handle)?)?;
+        Some(Changed {
+            surface: handle.clone(),
+            frame: layer.frame,
+            previous_frame: layer.previous_frame,
+            held: layer.held.clone(),
+        })
+    }
+
     pub(crate) fn apply(&mut self, change: Change) {
         let of_handle = |handle: &Option<Binder>| handle.as_ref().and_then(|handle| self.find(handle));
         let Some(number) = of_handle(&change.surface) else {
@@ -208,7 +226,10 @@ impl Surfaces {
         }
         if let Some(buffer) = change.buffer {
             let channel = layer.release_channel.clone();
-            let shown = buffer.and_then(|buffer| self.cache.take(buffer, channel));
+            if let Some(buffer) = &buffer {
+                layer.previous_frame = std::mem::replace(&mut layer.frame, buffer.frame);
+            }
+            let shown = buffer.and_then(|buffer| self.cache.take(buffer, channel, &layer.held));
             layer.buffer = shown.map(Arc::new);
         }
     }

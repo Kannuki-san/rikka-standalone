@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::io;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -12,6 +12,7 @@ use rikka_sync::Mutex;
 use rikka_syncobj::RenderNode;
 use rikka_types::{CursorShape, TextTarget};
 use rikka_wayland::{Display, EventLoop};
+use rikka_wayland_client::{Proxy as _, Route};
 use rikka_wayland_client::wl_callback::{self, WlCallback};
 use rikka_wayland_client::wl_compositor::WlCompositor;
 use rikka_wayland_client::wl_keyboard::WlKeyboard;
@@ -39,6 +40,7 @@ use crate::seat::Seat;
 use crate::window::Window;
 use crate::{Allocator, Error, Event, Piece, Result};
 
+const NEWEST_SEAT: u32 = 9;
 const THREAD: &str = "rikka-android-desktop";
 const NODE_FOLDER: &str = "/dev/dri";
 
@@ -128,7 +130,9 @@ pub(crate) struct State {
     gathering: Gathering,
     formats: Option<Formats>,
     screen: Screen,
-    pub(crate) seat: Seat,
+    /// The devices of each seat as they are, by the name of the seat.
+    devices: BTreeMap<u32, Seat>,
+    devices_route: Route,
     /// The same devices, for what the desktop draws for them: the pointer and
     /// the input method.
     seats: Seats,
@@ -251,9 +255,16 @@ fn listen(events: &mut EventLoop<State>) {
             name,
             interface,
             version,
-        } if interface == "wl_seat" => state.seats.add(&registry, name, version),
+        } if interface == WlSeat::INTERFACE.name => {
+            state.seats.add(&registry, name, version);
+            let seat: WlSeat =
+                registry.via(&state.devices_route).bind(name, version.min(NEWEST_SEAT));
+            seat.set_key(name);
+            state.devices.insert(name, Seat::default());
+        }
         wl_registry::Event::GlobalRemove { name } => {
             state.seats.remove(name);
+            state.devices.remove(&name);
         }
         _ => {}
     });
@@ -289,12 +300,26 @@ fn listen(events: &mut EventLoop<State>) {
 fn listen_to_devices(events: &mut EventLoop<State>) {
     events.on::<WlSeat>(|state, seat, event| {
         if let wl_seat::Event::Capabilities { capabilities } = event {
-            state.seat.fit(&seat, capabilities);
+            if let Some(own) = seat.key().and_then(|name| state.devices.get_mut(&name)) {
+                own.fit(&seat, capabilities);
+            }
         }
     });
-    events.on::<WlPointer>(|state, _, event| state.hear_pointer(event));
-    events.on::<WlKeyboard>(|state, _, event| state.hear_keyboard(event));
-    events.on::<WlTouch>(|state, _, event| state.hear_touch(event));
+    events.on::<WlPointer>(|state, pointer, event| {
+        if let Some(seat) = pointer.key().and_then(|name| state.devices.get_mut(&name)) {
+            seat.hear_pointer(event, &state.events);
+        }
+    });
+    events.on::<WlKeyboard>(|state, keyboard, event| {
+        if let Some(seat) = keyboard.key().and_then(|name| state.devices.get_mut(&name)) {
+            seat.hear_keyboard(event, &state.events);
+        }
+    });
+    events.on::<WlTouch>(|state, touch, event| {
+        if let Some(seat) = touch.key().and_then(|name| state.devices.get_mut(&name)) {
+            seat.hear_touch(event, &state.events);
+        }
+    });
 }
 
 fn listen_to_windows(events: &mut EventLoop<State>) {
@@ -448,10 +473,9 @@ impl Service {
         let dmabuf: ZwpLinuxDmabufV1 = display.bind_on(&route, 4..=5)?;
         dmabuf.get_default_feedback();
         let seats = Seats::builder().bind(&display, &route);
-        display.announce_globals(&route);
         let mut devices = display.event_loop::<State>();
         listen_to_devices(&mut devices);
-        let _seat: Option<WlSeat> = display.bind_optional_on(&devices.route(), 5..=9);
+        display.announce_globals(&route);
         let mut state = State {
             globals: None,
             windows: HashMap::new(),
@@ -463,7 +487,8 @@ impl Service {
                 height: 1080,
                 refresh: 60_000,
             },
-            seat: Seat::default(),
+            devices: BTreeMap::new(),
+            devices_route: devices.route(),
             seats,
             events,
         };
@@ -523,19 +548,24 @@ impl Service {
             events.dispatch_pending(state)?;
             devices.dispatch_pending(state)?;
             let now = Instant::now();
-            state.repeat_key(now);
+            state.devices.values_mut().for_each(|seat| seat.repeat(now, &state.events));
             Seats::repeat(state, now);
             Seats::flush(state);
             for command in std::mem::take(&mut *desktop.link.commands.lock()) {
                 state.obey(command);
             }
             if let Some(globals) = &state.globals {
+                let mut has_freed = false;
                 for window in state.windows.values_mut() {
-                    window.release(globals);
+                    has_freed |= window.release(globals);
+                }
+                if has_freed {
+                    state.tell(Event::Released);
                 }
             }
             state.follow_windows();
-            let due = [state.seat.repeat_due(), state.seats.repeat_due()].into_iter().flatten().min();
+            let raw = state.devices.values().filter_map(Seat::repeat_due);
+            let due = raw.chain(state.seats.repeat_due()).min();
             let rest = due.map(|due| due.saturating_duration_since(Instant::now()));
             events.flush()?;
             let has_events = woken.wait_readable(events.as_fd(), rest)?;

@@ -200,12 +200,15 @@ impl Window {
         self.surface.commit();
     }
 
-    /// Hands back the buffers the compositor has finished with.
-    pub(crate) fn release(&mut self, globals: &Globals) {
+    /// Hands back the buffers the compositor has finished with, and tells whether
+    /// there were any.
+    pub(crate) fn release(&mut self, globals: &Globals) -> bool {
+        let mut has_freed = false;
         for layer in self.layers.values_mut().chain(&mut self.leaving) {
-            layer.release(globals);
+            has_freed |= layer.release(globals);
         }
         self.leaving.retain(|layer| !layer.held.is_empty());
+        has_freed
     }
 }
 
@@ -360,7 +363,7 @@ impl Layer {
         own.release.point
     }
 
-    fn release(&mut self, globals: &Globals) {
+    fn release(&mut self, globals: &Globals) -> bool {
         let reached = |held: &Held| match (&self.explicit, &globals.explicit) {
             (Some(own), Some(device)) => device
                 .node
@@ -379,9 +382,11 @@ impl Layer {
             if is_free { freed.push(held) } else { kept.push(held) }
         }
         self.held = kept;
+        let has_freed = !freed.is_empty();
         for held in freed {
             (held.released.0)();
         }
+        has_freed
     }
 
     fn hide(&self) {

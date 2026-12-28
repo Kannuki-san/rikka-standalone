@@ -9,15 +9,14 @@ use rikka_android_gralloc::{Description, PixelFormat};
 use rikka_sync::Mutex;
 use rustix::net::{SendAncillaryBuffer, SendFlags};
 
+use crate::completions::{HeldFrames, Told};
 use crate::allocator::dmabuf;
 use crate::surfaces::{Layer, Surfaces};
 use crate::system::State;
 use crate::transactions::{Buffer, Change, Listener, Transaction};
-use crate::vsync::now;
 use crate::{System, packages};
 
-const LISTENER: &str = "android.gui.ITransactionComposerListener";
-const ON_TRANSACTION_COMPLETED: u32 = 1;
+pub(crate) const LISTENER: &str = "android.gui.ITransactionComposerListener";
 const ON_RELEASE_BUFFER: u32 = 2;
 /// How many buffers of an app may wait for the screen.
 pub(crate) const MOST_ACQUIRED: u32 = 2;
@@ -50,10 +49,12 @@ struct Release {
     frame: u64,
     listener: Option<Binder>,
     channel: Option<Arc<OwnedFd>>,
+    held: HeldFrames,
 }
 
 impl Release {
     fn tell(self) {
+        self.held.release(self.frame);
         if let Some(channel) = &self.channel {
             let mut message = Vec::with_capacity(24);
             message.extend(0_u32.to_le_bytes());
@@ -101,7 +102,7 @@ impl BufferCache {
     }
 
     /// The buffer an app means, ready to be shown.
-    pub(crate) fn take(&mut self, buffer: Buffer, channel: Option<Arc<OwnedFd>>) -> Option<Shown> {
+    pub(crate) fn take(&mut self, buffer: Buffer, channel: Option<Arc<OwnedFd>>, held: &HeldFrames) -> Option<Shown> {
         if let Some(graphic) = buffer.graphic {
             let description = Description::read(&graphic.numbers)?;
             let memory = graphic.files.into_iter().next()?;
@@ -110,6 +111,7 @@ impl BufferCache {
             self.known.insert(buffer.key.clone(), made);
         }
         let (identity, memory, has_alpha) = self.known.get(&buffer.key)?;
+        held.hold(buffer.frame);
         Some(Shown {
             buffer: Arc::clone(memory),
             has_alpha: *has_alpha,
@@ -120,6 +122,7 @@ impl BufferCache {
                     frame: buffer.frame,
                     listener: buffer.release_listener,
                     channel,
+                    held: held.clone(),
                 },
             })),
         })
@@ -328,87 +331,12 @@ impl Surfaces {
     }
 }
 
-/// Who hears that changes were made, with the layers they hear about.
-#[derive(Default)]
-struct Told(Vec<(Binder, Vec<(i64, i32)>, Vec<Binder>)>);
-
-impl Told {
-    fn add(&mut self, listeners: &[Listener], surface: Option<&Binder>) {
-        for Listener {
-            listener,
-            callbacks,
-        } in listeners
-        {
-            let Some(listener) = listener else {
-                continue;
-            };
-            let at = match self.0.iter().position(|(known, ..)| known == listener) {
-                Some(at) => at,
-                None => {
-                    self.0.push((listener.clone(), Vec::new(), Vec::new()));
-                    self.0.len() - 1
-                }
-            };
-            let (_, known, surfaces) = &mut self.0[at];
-            for callback in callbacks {
-                if !known.contains(callback) {
-                    known.push(*callback);
-                }
-            }
-            surfaces.extend(surface.cloned());
-        }
-    }
-
-    fn tell(self) {
-        let time = now();
-        for (listener, callbacks, surfaces) in self.0 {
-            let mut parcel = Writer::for_interface(LISTENER);
-            parcel.i32(1);
-            parcel.i32(1);
-            parcel.i32(1);
-            parcel.list(callbacks, |parcel, (identity, kind)| {
-                parcel.i32(1);
-                parcel.i64(identity);
-                parcel.i32(kind);
-            });
-            parcel.i64(time);
-            parcel.bool(false);
-            parcel.list(&surfaces, |parcel, surface| {
-                parcel.i32(1);
-                surface_stats(parcel, surface, time);
-            });
-            if let Err(error) = listener.notify(ON_TRANSACTION_COMPLETED, parcel) {
-                tracing::debug!(%error, "app hears no more of its layers");
-            }
-        }
-    }
-}
-
-fn surface_stats(parcel: &mut Writer, surface: &Binder, time: i64) {
-    parcel.binder(Some(surface));
-    parcel.bool(false);
-    parcel.i64(time);
-    parcel.bool(false);
-    parcel.bool(true);
-    parcel.u32(0);
-    parcel.u32(MOST_ACQUIRED);
-    parcel.bool(false);
-    parcel.i32(1);
-    parcel.u64(0);
-    parcel.u64(0);
-    parcel.bool(false);
-    (0..5).for_each(|_| parcel.i64(0));
-    parcel.i32(1);
-    parcel.u64(0);
-    parcel.u64(0);
-}
-
 impl System {
     /// Changes layers as an app asks, and shows them.
     pub(crate) fn transact(&self, transaction: Transaction) {
         let mut told = Told::default();
         told.add(&transaction.listeners, None);
-        {
+        let ready = {
             let mut state = self.state.lock();
             for key in &transaction.forgotten {
                 state.surfaces.cache.forget(key);
@@ -417,12 +345,15 @@ impl System {
                 let Change {
                     listeners, surface, ..
                 } = &change;
-                told.add(listeners, surface.as_ref());
+                let (listeners, surface) = (listeners.clone(), surface.clone());
                 state.surfaces.apply(change);
+                let changed = surface.and_then(|surface| state.surfaces.changed(&surface));
+                told.add(&listeners, changed.as_ref());
             }
             self.show(&mut state);
-        }
-        told.tell();
+            told.commit(&mut state)
+        };
+        ready.tell();
     }
 
     /// Brings what all layers show to the desktop.

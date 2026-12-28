@@ -6,6 +6,7 @@ mod activity_manager;
 mod activity_task_manager;
 mod allocator;
 mod clipboard;
+mod completions;
 mod device;
 mod displays;
 mod error;

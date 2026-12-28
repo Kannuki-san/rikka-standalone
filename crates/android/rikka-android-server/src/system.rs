@@ -119,6 +119,7 @@ pub(crate) struct State {
     pub(crate) device_listeners: BTreeMap<i32, Binder>,
     pub(crate) windows: Vec<crate::windows::Window>,
     pub(crate) surfaces: crate::surfaces::Surfaces,
+    pub(crate) completions: crate::completions::Completions,
     /// The tasks that have a window on the desktop.
     pub(crate) opened: BTreeSet<i32>,
     pub(crate) focused_task: Option<i32>,

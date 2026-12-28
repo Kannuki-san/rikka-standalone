@@ -35,6 +35,7 @@ impl System {
             Event::Composing { window, text, .. } => self.compose_text(window, &text),
             Event::Written { window, text } => self.write_text(window, &text),
             Event::Keymap(keymap) => self.follow_layout(&keymap),
+            Event::Released => self.buffers_came_back(),
             Event::Frame { .. } => {}
         }
     }
