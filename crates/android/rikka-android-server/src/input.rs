@@ -1,10 +1,8 @@
-use std::os::fd::AsFd as _;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use rikka_android_binder::Binder;
 use rikka_android_desktop::{Input, Scroll};
 use rikka_android_keyboard::Modifiers;
-use rustix::net::{RecvFlags, SendFlags};
 
 use crate::System;
 use crate::keyboard::Stroke;
@@ -126,23 +124,16 @@ impl Message {
 }
 
 impl Window {
-    /// Hands a message to the app, and takes in what it says of older ones.
-    fn send(&self, message: &Message) {
-        let Some(input) = &self.input else {
-            return;
-        };
-        let mut answer = [0; 256];
-        while rustix::net::recv(input.as_fd(), &mut answer[..], RecvFlags::DONTWAIT).is_ok() {}
-        let flags = SendFlags::DONTWAIT | SendFlags::NOSIGNAL;
-        if let Err(error) = rustix::net::send(input.as_fd(), &message.0, flags) {
-            tracing::debug!(%error, "app takes no input");
+    fn send(&self, message: Message) {
+        if let Some(input) = &self.input {
+            input.give(message.0);
         }
     }
 
     pub(crate) fn tell_focus(&self, has_focus: bool) {
         let mut message = Message::new(FOCUS, FOCUS_LEN);
         message.bytes(4, &[has_focus.into()]);
-        self.send(&message);
+        self.send(message);
     }
 
     fn tell_motion(&self, motion: &Motion<'_>) {
@@ -195,7 +186,7 @@ impl Window {
             }
             message.bytes(at + 8, &bits.to_le_bytes());
         }
-        self.send(&message);
+        self.send(message);
     }
 
     fn tell_key(
@@ -217,7 +208,7 @@ impl Window {
         message.i32(76, modifiers);
         message.i32(80, repeat);
         message.i64(88, down);
-        self.send(&message);
+        self.send(message);
     }
 
     fn contains(&self, x: f64, y: f64) -> bool {

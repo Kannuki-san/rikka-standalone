@@ -15,6 +15,7 @@ use rustix::net::{AddressFamily, SocketFlags, SocketType};
 use crate::System;
 use crate::activities::{Task, Token};
 use crate::displays::DISPLAY;
+use crate::input_way::InputWay;
 use crate::system::State;
 
 const ADDED_VISIBLE: i32 = 1 << 1;
@@ -56,7 +57,7 @@ pub(crate) struct Window {
     /// Windows with a higher one lie above those with a lower one.
     order: i32,
     /// Our end of the way its input takes.
-    pub(crate) input: Option<OwnedFd>,
+    pub(crate) input: Option<InputWay>,
     sequence: i32,
     /// How apps tell the window from others.
     identity: Binder,
@@ -391,7 +392,7 @@ impl IWindowSession for WindowSession {
         let (input, channel) = match attributes.input_features & NO_INPUT_CHANNEL {
             0 => {
                 let (input, channel) = input_channel(&name)?;
-                (Some(input), Some(channel))
+                (Some(InputWay::new(input)), Some(channel))
             }
             _ => (None, Some(InputChannel::default())),
         };

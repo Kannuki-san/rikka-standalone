@@ -28,6 +28,7 @@ mod icons;
 mod input;
 mod input_manager;
 mod input_method;
+mod input_way;
 mod installer;
 mod jobs;
 mod keeper;
