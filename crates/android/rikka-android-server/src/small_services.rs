@@ -19,6 +19,9 @@ use rikka_android_interfaces::android::os::{
 use rikka_android_interfaces::android::permission::{
     IPermissionManager, IPermissionManagerServer,
 };
+use rikka_android_interfaces::android::system::suspend::{
+    ISystemSuspend, ISystemSuspendServer, WakeLockType,
+};
 use rikka_android_interfaces::android::view::accessibility::{
     IAccessibilityManager, IAccessibilityManagerServer,
 };
@@ -38,13 +41,14 @@ use rikka_android_types::{LocaleList, PermissionInfo};
 
 use crate::System;
 use crate::packages::is_asked_for;
+use crate::quiet_services::quiet;
 
 const ALLOWED: i32 = 0;
 const GRANTED: i32 = 0;
 const DENIED: i32 = -1;
 
 /// All of them by the names they are found by.
-pub(crate) fn small_services(system: &Arc<System>) -> [(&'static str, Binder); 15] {
+pub(crate) fn small_services(system: &Arc<System>) -> [(&'static str, Binder); 16] {
     let shared = || Shared(Arc::clone(system));
     [
         ("accessibility", Binder::new(IAccessibilityManagerServer(shared()))),
@@ -57,6 +61,10 @@ pub(crate) fn small_services(system: &Arc<System>) -> [(&'static str, Binder); 1
         ("permissionmgr", Binder::new(IPermissionManagerServer(shared()))),
         ("platform_compat", Binder::new(IPlatformCompatServer(shared()))),
         ("power", Binder::new(IPowerManagerServer(shared()))),
+        (
+            "android.system.suspend.ISystemSuspend/default",
+            Binder::new(ISystemSuspendServer(shared())),
+        ),
         ("thermalservice", Binder::new(IThermalServiceServer(shared()))),
         ("uimode", Binder::new(IUiModeManagerServer(shared()))),
         ("ugrants", Binder::new(IUriGrantsManagerServer(shared()))),
@@ -210,6 +218,21 @@ impl IPowerManager for Shared {
 
     fn is_display_interactive(&self, _: Caller, _: i32) -> Result<bool> {
         Ok(true)
+    }
+}
+
+/// The desktop decides when the machine sleeps, and sees sound and films that
+/// play by itself.
+impl ISystemSuspend for Shared {
+    const INTERFACE_VERSION: i32 = 1;
+
+    fn acquire_wake_lock(
+        &self,
+        _: Caller,
+        _: WakeLockType,
+        _: Option<String>,
+    ) -> Result<Option<Binder>> {
+        Ok(Some(quiet("android.system.suspend.IWakeLock")))
     }
 }
 

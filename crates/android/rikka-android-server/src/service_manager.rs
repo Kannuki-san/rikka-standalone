@@ -1,5 +1,5 @@
 use std::collections::BTreeMap;
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
 use rikka_android_binder::{Binder, Caller, Error, Exception, Result};
 use rikka_android_gralloc::HARDWARE;
@@ -9,7 +9,8 @@ use rikka_android_interfaces::android::os::{
 use rikka_android_root::APP_START;
 use rikka_sync::Mutex;
 
-use crate::Keeper;
+use crate::{Keeper, System};
+use crate::audio_service::{FLINGER, POLICY};
 use crate::daemons::Daemons;
 
 /// The services programs find by name.
@@ -23,6 +24,8 @@ pub(crate) struct Services {
 struct Known {
     services: BTreeMap<String, Binder>,
     waiting: Vec<(String, Binder)>,
+    /// Services that only their own program finds, until all of it is ready.
+    unready: BTreeMap<String, (Caller, Binder)>,
 }
 
 impl Services {
@@ -56,8 +59,30 @@ impl Services {
         }
     }
 
-    pub(crate) fn find(&self, name: &str) -> Option<Binder> {
-        let found = self.known.lock().services.get(name).cloned();
+    /// Adds a service that only its own program finds for now.
+    fn hold_back(&self, name: String, owner: Caller, service: Binder) {
+        self.known.lock().unready.insert(name, (owner, service));
+    }
+
+    /// Adds what was held back.
+    fn let_go(&self) {
+        let ready = std::mem::take(&mut self.known.lock().unready);
+        for (name, (_, service)) in ready {
+            self.add(&name, service);
+        }
+    }
+
+    /// A service that is there already, without starting any.
+    pub(crate) fn running(&self, name: &str) -> Option<Binder> {
+        self.known.lock().services.get(name).cloned()
+    }
+
+    pub(crate) fn find(&self, name: &str, caller: Caller) -> Option<Binder> {
+        let found = {
+            let known = self.known.lock();
+            let own = known.unready.get(name).filter(|(owner, _)| owner.process == caller.process);
+            known.services.get(name).or(own.map(|(_, service)| service)).cloned()
+        };
         if found.is_none() {
             match Daemons::serve(name) {
                 true => self.daemons.lock().begin(name),
@@ -68,36 +93,39 @@ impl Services {
     }
 }
 
-pub(crate) struct ServiceManager(pub(crate) Services);
+pub(crate) struct ServiceManager {
+    pub(crate) services: Services,
+    pub(crate) system: Weak<System>,
+}
 
 impl ServiceManager {
-    fn service(&self, name: Option<String>) -> Service {
+    fn service(&self, caller: Caller, name: Option<String>) -> Service {
         Service::ServiceWithMetadata(Some(ServiceWithMetadata {
-            service: name.and_then(|name| self.0.find(&name)),
+            service: name.and_then(|name| self.services.find(&name, caller)),
             is_lazy_service: false,
         }))
     }
 }
 
 impl IServiceManager for ServiceManager {
-    fn get_service(&self, _: Caller, name: Option<String>) -> Result<Option<Binder>> {
-        Ok(name.and_then(|name| self.0.find(&name)))
+    fn get_service(&self, caller: Caller, name: Option<String>) -> Result<Option<Binder>> {
+        Ok(name.and_then(|name| self.services.find(&name, caller)))
     }
 
     fn check_service(&self, caller: Caller, name: Option<String>) -> Result<Option<Binder>> {
         self.get_service(caller, name)
     }
 
-    fn get_service2(&self, _: Caller, name: Option<String>) -> Result<Option<Service>> {
-        Ok(Some(self.service(name)))
+    fn get_service2(&self, caller: Caller, name: Option<String>) -> Result<Option<Service>> {
+        Ok(Some(self.service(caller, name)))
     }
 
-    fn check_service2(&self, _: Caller, name: Option<String>) -> Result<Option<Service>> {
-        Ok(Some(self.service(name)))
+    fn check_service2(&self, caller: Caller, name: Option<String>) -> Result<Option<Service>> {
+        Ok(Some(self.service(caller, name)))
     }
 
     fn list_services(&self, _: Caller, _: i32) -> Result<Vec<String>> {
-        Ok(self.0.known.lock().services.keys().cloned().collect())
+        Ok(self.services.known.lock().services.keys().cloned().collect())
     }
 
     fn register_for_notifications(
@@ -110,7 +138,7 @@ impl IServiceManager for ServiceManager {
             return Ok(());
         };
         let known = {
-            let mut known = self.0.known.lock();
+            let mut known = self.services.known.lock();
             known.waiting.push((name.clone(), callback.clone()));
             known.services.get(&name).cloned()
         };
@@ -126,7 +154,7 @@ impl IServiceManager for ServiceManager {
         name: Option<String>,
         callback: Option<Binder>,
     ) -> Result<()> {
-        self.0.known.lock()
+        self.services.known.lock()
             .waiting
             .retain(|(wanted, known)| Some(wanted) != name.as_ref() || Some(known) != callback.as_ref());
         Ok(())
@@ -135,7 +163,7 @@ impl IServiceManager for ServiceManager {
     fn is_declared(&self, _: Caller, name: Option<String>) -> Result<bool> {
         let is_mapper = |name: &str| name.strip_prefix("mapper/") == Some(HARDWARE);
         Ok(name.is_some_and(|name| {
-            is_mapper(&name) || Daemons::serve(&name) || self.0.known.lock().services.contains_key(&name)
+            is_mapper(&name) || Daemons::serve(&name) || self.services.known.lock().services.contains_key(&name)
         }))
     }
 
@@ -143,7 +171,7 @@ impl IServiceManager for ServiceManager {
         let Some(interface) = interface else {
             return Ok(Vec::new());
         };
-        let known = self.0.known.lock();
+        let known = self.services.known.lock();
         let instances = known
             .services
             .keys()
@@ -165,7 +193,17 @@ impl IServiceManager for ServiceManager {
         if caller.user >= APP_START {
             return Err(Error::exception(Exception::Security, "apps add no services"));
         }
-        self.0.add(&name, service);
+        if let Some(system) = self.system.upgrade() {
+            system.sound_server_began(&name, &service);
+        }
+        match name.as_str() {
+            FLINGER => self.services.hold_back(name, caller, service),
+            POLICY => {
+                self.services.add(&name, service);
+                self.services.let_go();
+            }
+            _ => self.services.add(&name, service),
+        }
         Ok(())
     }
 

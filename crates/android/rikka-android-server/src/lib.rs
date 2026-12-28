@@ -6,6 +6,8 @@ mod activity_manager;
 mod activity_task_manager;
 mod alarms;
 mod allocator;
+mod audio_permissions;
+mod audio_service;
 mod clipboard;
 mod completions;
 mod connectivity;

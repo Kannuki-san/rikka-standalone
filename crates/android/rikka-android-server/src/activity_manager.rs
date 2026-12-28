@@ -261,6 +261,7 @@ impl System {
         self.forget_writing(number);
         self.copied.lock().forget_process(number);
         self.alarms.forget_process(number);
+        self.focus.forget_process(number);
         self.connectivity.lock().forget_process(number);
         let mut state = self.state.lock();
         let Some(process) = state.processes.remove(number) else {

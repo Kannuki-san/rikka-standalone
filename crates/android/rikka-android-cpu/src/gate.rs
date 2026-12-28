@@ -1,12 +1,13 @@
 use std::arch::naked_asm;
+use std::fs::File;
 use std::io;
 use std::mem::offset_of;
+use std::os::fd::{FromRawFd as _, OwnedFd};
 use std::ptr;
 use std::sync::atomic::{AtomicPtr, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Mutex, PoisonError};
 
 use crate::mapping::map_at;
-use crate::patches::overwrite;
 use crate::thread::{SLOT, Thread, attach};
 
 /// The address in the lowest 2 GiB at which functions of the program find
@@ -55,21 +56,31 @@ const MOST_FUNCTIONS: usize = 4096;
 const STUB_LEN: usize = 16;
 
 static FUNCTIONS: AtomicPtr<HostFunction> = AtomicPtr::new(ptr::null_mut());
+/// Where the program runs the stubs, and where the same memory is written, for
+/// other threads run some while new ones are added.
 static STUBS: AtomicU64 = AtomicU64::new(0);
+static DRAFTS: AtomicU64 = AtomicU64::new(0);
 static COUNT: AtomicU32 = AtomicU32::new(0);
 
 /// Prepares the table of functions, and room for more of them.
 pub(crate) fn serve(mut functions: Vec<HostFunction>) -> io::Result<()> {
     let count = functions.len();
     functions.resize(MOST_FUNCTIONS, HostFunction::new(ptr::null(), 0));
-    let stubs = map_at(
-        ptr::null_mut(),
-        MOST_FUNCTIONS * STUB_LEN,
-        libc::PROT_READ | libc::PROT_WRITE,
-        libc::MAP_PRIVATE | libc::MAP_ANONYMOUS,
-        None,
-    )?;
-    STUBS.store(stubs as u64, Ordering::Release);
+    let memory = unsafe { libc::memfd_create(c"rikka-stubs".as_ptr(), libc::MFD_CLOEXEC) };
+    if memory < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let memory = File::from(unsafe { OwnedFd::from_raw_fd(memory) });
+    let len = MOST_FUNCTIONS * STUB_LEN;
+    memory.set_len(len as u64)?;
+    let views = [
+        (&DRAFTS, libc::PROT_READ | libc::PROT_WRITE),
+        (&STUBS, libc::PROT_READ | libc::PROT_EXEC),
+    ];
+    for (place, protection) in views {
+        let view = map_at(ptr::null_mut(), len, protection, libc::MAP_SHARED, Some((&memory, 0)))?;
+        place.store(view as u64, Ordering::Release);
+    }
     COUNT.store(count as u32, Ordering::Release);
     FUNCTIONS.store(functions.leak().as_mut_ptr(), Ordering::Release);
     Ok(())
@@ -85,10 +96,14 @@ pub fn guest_pointer(function: HostFunction) -> Option<u64> {
     if number >= MOST_FUNCTIONS || stubs == 0 {
         return None;
     }
-    let place = stubs + (number * STUB_LEN) as u64;
-    unsafe { FUNCTIONS.load(Ordering::Acquire).add(number).write(function) };
-    overwrite(place, &stub(number as u32, function.ignored)).ok()?;
-    Some(place)
+    let at = (number * STUB_LEN) as u64;
+    let stub = stub(number as u32, function.ignored);
+    unsafe {
+        FUNCTIONS.load(Ordering::Acquire).add(number).write(function);
+        let draft = (DRAFTS.load(Ordering::Acquire) + at) as *mut [u8; STUB_LEN];
+        draft.write(stub);
+    }
+    Some(stubs + at)
 }
 
 fn stub(number: u32, ignored: u32) -> [u8; STUB_LEN] {

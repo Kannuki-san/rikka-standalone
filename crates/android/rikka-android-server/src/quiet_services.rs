@@ -20,7 +20,12 @@ impl Object for Quiet {
     }
 }
 
+/// Something that has to be there, but that nobody needs an answer of.
+pub(crate) fn quiet(interface: &'static str) -> Binder {
+    Binder::new(Quiet(interface))
+}
+
 pub(crate) fn quiet_services() -> impl Iterator<Item = (&'static str, Binder)> {
     let services = SERVICES.lines().filter_map(|line| line.split_once(' '));
-    services.map(|(name, interface)| (name, Binder::new(Quiet(interface))))
+    services.map(|(name, interface)| (name, quiet(interface)))
 }

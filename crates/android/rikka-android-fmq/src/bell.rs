@@ -2,8 +2,8 @@ use std::io;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
-pub(crate) const NOT_EMPTY: u32 = 1;
-pub(crate) const NOT_FULL: u32 = 1 << 1;
+pub(crate) const NOT_FULL: u32 = 1;
+pub(crate) const NOT_EMPTY: u32 = 1 << 1;
 
 fn futex(word: &AtomicU32, operation: i32, value: u32, rest: Option<Duration>, bits: u32) -> io::Result<()> {
     let rest = rest.map(|rest| {

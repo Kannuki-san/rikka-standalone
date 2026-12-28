@@ -16,6 +16,7 @@ use rikka_android_interfaces::android::gui::ISurfaceComposerServer;
 use rikka_android_interfaces::android::hardware::graphics::allocator::IAllocatorServer;
 use rikka_android_interfaces::android::hardware::input::IInputManagerServer;
 use rikka_android_interfaces::com::android::internal::view::IInputMethodManagerServer;
+use rikka_android_interfaces::android::media::IAudioServiceServer;
 use rikka_android_interfaces::android::media::session::ISessionManagerServer;
 use rikka_android_interfaces::android::net::IConnectivityManagerServer;
 use rikka_android_interfaces::android::os::IServiceManagerServer;
@@ -30,6 +31,7 @@ use crate::activity_manager::ActivityManager;
 use crate::activity_task_manager::ActivityTaskManager;
 use crate::alarms::{AlarmManager, Alarms};
 use crate::allocator::BufferAllocator;
+use crate::audio_service::{AudioService, Focus, Volumes};
 use crate::clipboard::{ClipboardService, Copied};
 use crate::connectivity::{Connectivity, ConnectivityService};
 use crate::displays::DisplayManager;
@@ -116,6 +118,8 @@ pub struct System {
     pub(crate) notifications: Mutex<Notifications>,
     pub(crate) alarms: Arc<Alarms>,
     pub(crate) jobs: Arc<Jobs>,
+    pub(crate) focus: Focus,
+    pub(crate) volumes: Volumes,
     pub(crate) copied: Mutex<Copied>,
     pub(crate) keyboard: Mutex<Keyboard>,
     pub(crate) writing: Mutex<Writing>,
@@ -172,6 +176,8 @@ impl System {
             desktop,
             clipboard: Clipboard::connect()?,
             copied: Mutex::default(),
+            focus: Focus::default(),
+            volumes: Volumes::default(),
             alarms: Arc::default(),
             jobs: Arc::default(),
             notifications: Mutex::default(),
@@ -200,6 +206,7 @@ impl System {
             ("connectivity", Binder::new(IConnectivityManagerServer(ConnectivityService(Arc::clone(&system))))),
             ("alarm", Binder::new(IAlarmManagerServer(AlarmManager(Arc::clone(&system))))),
             ("jobscheduler", Binder::new(IJobSchedulerServer(JobScheduler(Arc::clone(&system))))),
+            ("audio", Binder::new(IAudioServiceServer(AudioService(Arc::clone(&system))))),
             ("clipboard", Binder::new(IClipboardServer(ClipboardService(Arc::clone(&system))))),
             ("input", Binder::new(IInputManagerServer(InputManager(Arc::clone(&system))))),
             (
@@ -225,7 +232,10 @@ impl System {
         for (name, service) in rikka_android_audio::services(DesktopSound::default()) {
             services.add(name, service);
         }
-        connection.manage(IServiceManagerServer(ServiceManager(services)))?;
+        connection.manage(IServiceManagerServer(ServiceManager {
+            services,
+            system: Arc::downgrade(&system),
+        }))?;
         connection.serve()?;
         system.watch_clipboard()?;
         system.serve_alarms()?;
@@ -243,14 +253,16 @@ impl System {
     /// the app's package.
     pub fn install(&self, file: &Path) -> Result<String> {
         let device = self.device.lock().clone();
-        let mut packages = self.packages.lock();
-        let app = packages.install(file, &device, &*self.keeper)?;
+        let app = self.packages.lock().install(file, &device, &*self.keeper)?;
+        self.sound_permissions_changed();
         Ok(app.name().to_owned())
     }
 
     /// Removes an app and all it has stored.
     pub fn uninstall(&self, package: &str) -> Result<()> {
-        self.packages.lock().remove(package, &*self.keeper)
+        self.packages.lock().remove(package, &*self.keeper)?;
+        self.sound_permissions_changed();
+        Ok(())
     }
 
     /// Opens an app as its icon would.

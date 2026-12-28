@@ -1,6 +1,5 @@
 account android.accounts.IAccountManager
 appwidget com.android.internal.appwidget.IAppWidgetService
-audio android.media.IAudioService
 batteryproperties android.os.IBatteryPropertiesRegistrar
 batterystats com.android.internal.app.IBatteryStats
 companiondevice android.companion.ICompanionDeviceManager
