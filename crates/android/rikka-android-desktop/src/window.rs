@@ -14,6 +14,9 @@ use rikka_wayland_client::wp_linux_drm_syncobj_timeline_v1::WpLinuxDrmSyncobjTim
 use rikka_wayland_client::wp_viewport::WpViewport;
 use rikka_wayland_client::xdg_surface::XdgSurface;
 use rikka_wayland_client::xdg_toplevel::XdgToplevel;
+use rikka_wayland::Scaling;
+use rikka_wayland_client::Proxy as _;
+use rikka_wayland_client::zxdg_exported_v2::ZxdgExportedV2;
 use rikka_wayland_client::zxdg_toplevel_decoration_v1::ZxdgToplevelDecorationV1;
 
 use crate::desktop::Globals;
@@ -92,8 +95,16 @@ pub(crate) struct Window {
     leaving: Vec<Layer>,
     /// What has to be drawn once the window has its size.
     waiting: Option<Vec<Piece>>,
+    /// As the compositor counts it, without the scale.
     pub(crate) size: (i32, i32),
+    pub(crate) scale: f64,
+    pub(crate) scaling: Scaling,
+    /// What other programs name the window by, to put theirs over it.
+    pub(crate) handle: Option<String>,
+    exported: Option<ZxdgExportedV2>,
     pub(crate) is_configured: bool,
+    /// Whether the window covers the screen or a part the compositor chose.
+    pub(crate) is_fixed: bool,
     pub(crate) cursor: CursorShape,
     /// Where the input method writes, if somewhere.
     pub(crate) text: Option<TextTarget>,
@@ -106,6 +117,7 @@ impl Window {
         title: &str,
         app: &str,
         size: (i32, i32),
+        scale: f64,
     ) -> Self {
         let surface = globals.compositor.create_surface().with_key(number as u32);
         let xdg = globals
@@ -122,6 +134,13 @@ impl Window {
             decoration
         });
         let viewport = globals.viewporter.get_viewport(&surface);
+        let mut scaling = Scaling::new(globals.scales.as_ref(), &surface, number as u32);
+        scaling.set_initial_factor(scale);
+        let exported = globals.exporter.as_ref().map(|exporter| {
+            exporter
+                .export_toplevel(&surface)
+                .with_key(number as u32)
+        });
         surface.commit();
         Self {
             number: number as u32,
@@ -134,7 +153,12 @@ impl Window {
             leaving: Vec::new(),
             waiting: None,
             size,
+            scale,
+            scaling,
+            handle: None,
+            exported,
             is_configured: false,
+            is_fixed: false,
             cursor: CursorShape::Default,
             text: None,
         }
@@ -155,6 +179,19 @@ impl Window {
             Some(pieces) => self.show(globals, pieces),
             None => self.surface.commit(),
         }
+    }
+
+    /// Takes a size of its own, and tells whether that is another one. The one
+    /// the compositor gave stays if it did.
+    pub(crate) fn resize(&mut self, globals: &Globals, size: (i32, i32)) -> bool {
+        if self.is_fixed || size == self.size {
+            return false;
+        }
+        self.size = size;
+        if self.is_configured {
+            self.cover(globals);
+        }
+        true
     }
 
     /// Fills the window behind all layers.
@@ -193,7 +230,7 @@ impl Window {
                 .layers
                 .entry(number)
                 .or_insert_with(|| Layer::new(globals, &self.surface));
-            layer.show(globals, piece);
+            layer.show(globals, piece, self.scale);
             layer.subsurface.place_above(&below);
             below = layer.surface.clone();
             shown.push(number);
@@ -237,6 +274,9 @@ impl Drop for Window {
         self.leaving.clear();
         if let Some(decoration) = self.decoration.take() {
             decoration.destroy();
+        }
+        if let Some(exported) = self.exported.take() {
+            exported.destroy();
         }
         self.toplevel.destroy();
         self.xdg.destroy();
@@ -303,13 +343,14 @@ impl Layer {
         buffer
     }
 
-    fn show(&mut self, globals: &Globals, piece: Piece) {
-        let [left, top, width, height] = piece.target;
-        let is_moved = self.target != Some(piece.target);
+    fn show(&mut self, globals: &Globals, piece: Piece, scale: f64) {
+        let target = unscaled(piece.target, scale);
+        let [left, top, width, height] = target;
+        let is_moved = self.target != Some(target);
         if is_moved {
             self.subsurface.set_position(left, top);
             self.viewport.set_destination(width.max(1), height.max(1));
-            self.target = Some(piece.target);
+            self.target = Some(target);
         }
         let [x, y, across, down] = piece.source.unwrap_or([NO_SOURCE; 4]);
         self.viewport.set_source(x, y, across, down);
@@ -449,6 +490,18 @@ impl Drop for Layer {
         self.subsurface.destroy();
         self.surface.destroy();
     }
+}
+
+/// Where the compositor puts what covers these pixels.
+fn unscaled([left, top, width, height]: [i32; 4], scale: f64) -> [i32; 4] {
+    let place = |pixels: i32| (f64::from(pixels) / scale).round() as i32;
+    let (from_left, from_top) = (place(left), place(top));
+    [
+        from_left,
+        from_top,
+        (place(left + width) - from_left).max(1),
+        (place(top + height) - from_top).max(1),
+    ]
 }
 
 fn turned(transform: Transform) -> wl_output::Transform {

@@ -112,7 +112,12 @@ impl Seat {
         give(events, self.focused, input);
     }
 
-    pub(crate) fn hear_pointer(&mut self, event: wl_pointer::Event, events: &Sender<Event>) {
+    pub(crate) fn hear_pointer(
+        &mut self,
+        event: wl_pointer::Event,
+        scale: f64,
+        events: &Sender<Event>,
+    ) {
         match event {
             wl_pointer::Event::Enter {
                 surface,
@@ -121,7 +126,7 @@ impl Seat {
                 ..
             } => {
                 self.pointed = surface.key::<u32>().map(|key| key as i32);
-                let (x, y) = (surface_x, surface_y);
+                let (x, y) = (surface_x * scale, surface_y * scale);
                 give(events, self.pointed, Input::PointerMoved { time: 0, x, y });
             }
             wl_pointer::Event::Leave { .. } => {
@@ -133,7 +138,7 @@ impl Seat {
                 surface_x,
                 surface_y,
             } => {
-                let (x, y) = (surface_x, surface_y);
+                let (x, y) = (surface_x * scale, surface_y * scale);
                 give(events, self.pointed, Input::PointerMoved { time, x, y });
             }
             wl_pointer::Event::Button {
@@ -250,7 +255,12 @@ impl Seat {
         }
     }
 
-    pub(crate) fn hear_touch(&mut self, event: wl_touch::Event, events: &Sender<Event>) {
+    pub(crate) fn hear_touch(
+        &mut self,
+        event: wl_touch::Event,
+        scale: f64,
+        events: &Sender<Event>,
+    ) {
         match event {
             wl_touch::Event::Down {
                 time,
@@ -261,7 +271,7 @@ impl Seat {
                 ..
             } => {
                 self.touched = surface.key::<u32>().map(|key| key as i32);
-                let finger = id;
+                let (finger, x, y) = (id, x * scale, y * scale);
                 give(
                     events,
                     self.touched,
@@ -269,7 +279,7 @@ impl Seat {
                 );
             }
             wl_touch::Event::Motion { time, id, x, y } => {
-                let finger = id;
+                let (finger, x, y) = (id, x * scale, y * scale);
                 give(
                     events,
                     self.touched,

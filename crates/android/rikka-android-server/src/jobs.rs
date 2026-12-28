@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Weak};
 use std::thread;
@@ -9,11 +10,12 @@ use rikka_android_interfaces::android::app::job::{
 };
 use rikka_android_interfaces::android::app::{IServiceConnection, IServiceConnectionServer};
 use rikka_android_types::{
-    ComponentName, Intent, JobInfo, JobParameters, JobWorkItem, Notification, ParceledList,
+    ComponentName, Intent, JobInfo, JobParameters, JobWorkItem, Notification, ParceledList, Uri,
 };
 use rikka_sync::{Condvar, Mutex};
 
 use crate::System;
+use crate::observers::is_inside;
 use crate::running_services::{CREATES, Wanted};
 
 const THREAD: &str = "rikka-android-jobs";
@@ -46,6 +48,9 @@ struct Job {
     key: Key,
     info: JobInfo,
     due: Instant,
+    /// What has changed of the content the work waits for, and since when.
+    changed: BTreeSet<Uri>,
+    changed_since: Option<Instant>,
     failures: u32,
     waiting: Vec<JobWorkItem>,
     given: Vec<JobWorkItem>,
@@ -56,6 +61,7 @@ struct Job {
 #[derive(Debug)]
 struct Run {
     key: Key,
+    changed: BTreeSet<Uri>,
     system: Weak<System>,
     has_begun: AtomicBool,
     connection: Mutex<Option<Binder>>,
@@ -88,10 +94,11 @@ impl Jobs {
             .iter()
             .position(|job| job.key == key)
             .map(|at| jobs.remove(at));
+        let mut replaced = None;
         let (mut waiting, run) = match known {
             Some(known) if work.is_some() => (known.waiting, known.run),
             Some(known) => {
-                known.run.inspect(|run| self.stop(run, &known.info));
+                replaced = known.run.map(|run| (run, known.info));
                 (Vec::new(), None)
             }
             None => (Vec::new(), None),
@@ -101,11 +108,42 @@ impl Jobs {
             key,
             info,
             due: Instant::now() + delay,
+            changed: BTreeSet::new(),
+            changed_since: None,
             failures: 0,
             waiting,
             given: Vec::new(),
             run,
         });
+        drop(jobs);
+        if let Some((run, info)) = replaced {
+            self.stop(&run, &info);
+        }
+        self.changed.notify_all();
+    }
+
+    /// Notes that content has changed, which some work waits for.
+    pub(crate) fn content_changed(&self, addresses: &[Uri]) {
+        const USUAL_DELAY: Duration = Duration::from_secs(10);
+        const LONGEST_DELAY: Duration = Duration::from_secs(120);
+        let given = |time: i64, usual| match time {
+            ..=0 => usual,
+            time => milliseconds(time),
+        };
+        let now = Instant::now();
+        let mut jobs = self.jobs.lock();
+        for job in jobs.iter_mut() {
+            let heard = addresses.iter().filter(|address| job.info.waits_for(address));
+            let before = job.changed.len();
+            job.changed.extend(heard.cloned());
+            if job.changed.len() == before {
+                continue;
+            }
+            let since = *job.changed_since.get_or_insert(now);
+            let next = now + given(job.info.content_delay, USUAL_DELAY);
+            let latest = since + given(job.info.longest_content_delay, LONGEST_DELAY);
+            job.due = next.min(latest);
+        }
         self.changed.notify_all();
     }
 
@@ -191,12 +229,12 @@ impl Jobs {
     }
 
     /// Waits until work may begin.
-    fn wait_for_due(&self, is_connected: impl Fn() -> bool) -> (Key, JobInfo) {
+    fn wait_for_due(&self, is_connected: impl Fn() -> bool) -> (Key, JobInfo, BTreeSet<Uri>) {
         let mut jobs = self.jobs.lock();
         loop {
             let now = Instant::now();
             let mut next = None;
-            for job in jobs.iter_mut().filter(|job| job.run.is_none()) {
+            for job in jobs.iter_mut().filter(|job| job.run.is_none() && job.may_begin()) {
                 if let Some(ends) = self.ends(&job.key, now) {
                     next = next.map_or(Some(ends), |next: Instant| Some(next.min(ends)));
                     continue;
@@ -205,7 +243,9 @@ impl Jobs {
                     job.due = now + NETWORK_PATIENCE;
                 }
                 if job.due <= now {
-                    return (job.key.clone(), job.info.clone());
+                    job.changed_since = None;
+                    let changed = std::mem::take(&mut job.changed);
+                    return (job.key.clone(), job.info.clone(), changed);
                 }
                 next = next.map_or(Some(job.due), |next: Instant| Some(next.min(job.due)));
             }
@@ -217,8 +257,37 @@ impl Jobs {
     }
 }
 
+/// How a job tells the content it waits for.
+trait Triggers {
+    fn is_triggered(&self) -> bool;
+    fn waits_for(&self, address: &Uri) -> bool;
+}
+
+impl Triggers for JobInfo {
+    fn is_triggered(&self) -> bool {
+        self.content.iter().flatten().flatten().next().is_some()
+    }
+
+    fn waits_for(&self, address: &Uri) -> bool {
+        const HEARS_OF_ALL_BELOW: i32 = 1;
+        let triggers = self.content.iter().flatten().flatten();
+        triggers.into_iter().any(|trigger| {
+            trigger.uri == *address
+                || trigger.flags & HEARS_OF_ALL_BELOW != 0 && is_inside(&address.0, &trigger.uri.0)
+        })
+    }
+}
+
+impl Job {
+    fn may_begin(&self) -> bool {
+        !self.info.is_triggered() || !self.changed.is_empty()
+    }
+}
+
 impl Run {
     fn parameters(self: &Arc<Self>, info: &JobInfo, system: &System) -> JobParameters {
+        let authorities: BTreeSet<_> = self.changed.iter().filter_map(Uri::authority).collect();
+        let authorities = authorities.into_iter().map(|name| Some(name.to_owned()));
         JobParameters {
             number: info.number,
             namespace: self.key.namespace.clone(),
@@ -233,6 +302,10 @@ impl Run {
                 .as_ref()
                 .and_then(|_| system.connectivity.lock().network()),
             internal_stop_reason: NO_REASON,
+            changed: info
+                .is_triggered()
+                .then(|| self.changed.iter().cloned().map(Some).collect()),
+            changed_authorities: info.is_triggered().then(|| authorities.collect()),
             ..JobParameters::default()
         }
     }
@@ -378,19 +451,20 @@ impl System {
                         let system = system.upgrade();
                         system.is_some_and(|system| system.connectivity.lock().network().is_some())
                     };
-                    let (key, info) = jobs.wait_for_due(is_connected);
+                    let (key, info, changed) = jobs.wait_for_due(is_connected);
                     let Some(system) = system.upgrade() else {
                         return;
                     };
-                    system.do_job(key, info);
+                    system.do_job(key, info, changed);
                 }
             })?;
         Ok(())
     }
 
-    fn do_job(self: &Arc<Self>, key: Key, info: JobInfo) {
+    fn do_job(self: &Arc<Self>, key: Key, info: JobInfo, changed: BTreeSet<Uri>) {
         let run = Arc::new(Run {
             key: key.clone(),
+            changed,
             system: Arc::downgrade(self),
             has_begun: AtomicBool::new(false),
             connection: Mutex::new(None),

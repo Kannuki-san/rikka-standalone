@@ -8,6 +8,7 @@ use rikka_sync::Condvar;
 
 use crate::activities::Token;
 use crate::documents::{self, DocumentsProvider};
+use crate::media_store;
 use crate::settings::{self, SettingsProvider};
 use crate::{Error, System};
 
@@ -123,9 +124,9 @@ impl System {
     }
 
     /// Keeps the providers a process has made, for those who wait for them.
-    pub(crate) fn publish_providers(&self, process: i32, providers: Vec<ContentProviderHolder>) {
+    pub(crate) fn publish_providers(self: &Arc<Self>, number: i32, providers: Vec<ContentProviderHolder>) {
         let mut state = self.state.lock();
-        let Some(process) = state.processes.get_mut(process) else {
+        let Some(process) = state.processes.get_mut(number) else {
             return;
         };
         for holder in providers {
@@ -139,6 +140,7 @@ impl System {
                     .insert(authority.to_owned(), provider.clone());
             }
         }
+        let media = process.providers.get(media_store::AUTHORITY).cloned();
         let known: Vec<_> = process.providers.keys().cloned().collect();
         state.provider_waits.retain(|wait| {
             let is_there = known.contains(&wait.authority);
@@ -147,6 +149,15 @@ impl System {
             }
             !is_there
         });
+        drop(state);
+        let is_new = self
+            .media
+            .lock()
+            .as_ref()
+            .is_none_or(|media| media.process != number);
+        if let Some(media) = media.filter(|_| is_new) {
+            self.media_began(number, media);
+        }
     }
 }
 

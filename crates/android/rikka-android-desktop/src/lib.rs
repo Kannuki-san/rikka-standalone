@@ -23,6 +23,8 @@ pub use scene::{Contents, Piece, Released, Transform};
 /// Something that happens to a window.
 #[derive(Debug)]
 pub enum Event {
+    /// The compositor shows this many pixels where programs count one.
+    Scaled(f64),
     /// The compositor gave a window its size in pixels.
     Resized {
         window: i32,

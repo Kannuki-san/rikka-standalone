@@ -5,6 +5,7 @@ use std::process::{Command, Stdio};
 use rikka_android_server::{Desk, Pick, Wish};
 use rikka_android_session::Question;
 use rikka_dialog::{Chooser, ChooserResponse, Filter};
+use rikka_types::WindowIdentifier;
 
 const PROGRAM: &str = "rikka-android-desk";
 const ASKS: &str = "--ask";
@@ -13,10 +14,11 @@ const ASKS: &str = "--ask";
 #[derive(Debug)]
 pub(crate) struct Windows;
 
-fn ask(question: &Question) -> io::Result<Vec<usize>> {
+fn ask(question: &Question, over: Option<&str>) -> io::Result<Vec<usize>> {
     let output = Command::new(rikka_open::companion(PROGRAM))
         .arg(ASKS)
         .arg(serde_json::to_string(question)?)
+        .args(over)
         .stdin(Stdio::null())
         .stderr(Stdio::inherit())
         .output()?;
@@ -43,8 +45,8 @@ fn chooser(pick: &Pick) -> Chooser {
 }
 
 impl Desk for Windows {
-    fn ask(&self, question: &Question) -> Vec<usize> {
-        ask(question).unwrap_or_else(|error| {
+    fn ask(&self, question: &Question, over: Option<&str>) -> Vec<usize> {
+        ask(question, over).unwrap_or_else(|error| {
             tracing::error!(%error, "failed to ask the person");
             Vec::new()
         })
@@ -59,7 +61,8 @@ impl Desk for Windows {
     }
 
     fn pick(&self, pick: &Pick) -> Vec<PathBuf> {
-        match chooser(pick).run() {
+        let over = pick.over.clone().map(WindowIdentifier::Wayland);
+        match chooser(pick).parent(over).run() {
             Ok(ChooserResponse::Files(files)) => files,
             Ok(ChooserResponse::Cancelled) => Vec::new(),
             Err(error) => {

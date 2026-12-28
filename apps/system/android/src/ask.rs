@@ -11,6 +11,10 @@ use rikka_widgets::{column, row};
 use crate::page::{action, choices, emblem, page};
 
 const PICTURE: f32 = 32.0;
+const LEAST_HEIGHT: f32 = 320.0;
+const AROUND_CHOICES: f32 = 200.0;
+const CHOICE_HEIGHT: f32 = 48.0;
+const MOST_CHOICES: usize = 8;
 const APP_PICTURE: f32 = 44.0;
 
 /// Asks the person something for an app, and prints what they picked.
@@ -45,6 +49,16 @@ impl Asker {
 
     fn turn_away(&mut self) {
         Self::answer(&[]);
+    }
+}
+
+/// How high the window has to be for a question.
+pub(crate) fn height(question: &Question) -> f32 {
+    match question {
+        Question::Choice { choices } => {
+            LEAST_HEIGHT.max(AROUND_CHOICES + CHOICE_HEIGHT * choices.len().min(MOST_CHOICES) as f32)
+        }
+        _ => LEAST_HEIGHT,
     }
 }
 
@@ -94,7 +108,7 @@ fn ask_permission(app: &str, icon: Option<&Path>, permissions: &[String]) -> Ele
     .fill_width();
     page(
         picture(icon, APP_PICTURE)
-            .unwrap_or_else(|| emblem(MaterialSymbol::SHIELD_QUESTION, palette().accent)),
+            .or_else(|| emblem(MaterialSymbol::SHIELD_QUESTION, palette().accent)),
         tr!("android.ask.title", name = app),
         body,
         choices(
@@ -137,7 +151,7 @@ fn ask_install(app: &str, version: &str, by: &str, is_update: bool) -> Element {
 fn ask_uninstall(app: &str, icon: Option<&Path>) -> Element {
     page(
         picture(icon, APP_PICTURE)
-            .unwrap_or_else(|| emblem(MaterialSymbol::DELETE, palette().danger)),
+            .or_else(|| emblem(MaterialSymbol::DELETE, palette().danger)),
         tr!("android.ask.uninstall", name = app),
         text(tr!("android.ask.uninstall-body")).label().fill_width(),
         choices(
@@ -197,7 +211,7 @@ fn ask_choice(offered: &[Choice]) -> Element {
     .gap(Space::TIGHT)
     .fill_width();
     page(
-        emblem(MaterialSymbol::APPS, palette().accent),
+        None,
         tr!("android.ask.choose"),
         scrollable(body).fill(),
         choices(tr!("android.action.cancel"), Asker::turn_away, None),

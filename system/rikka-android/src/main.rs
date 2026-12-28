@@ -2,6 +2,7 @@ mod custom;
 mod desk;
 mod entries;
 mod keeper;
+mod looks;
 mod process;
 mod requests;
 mod session;

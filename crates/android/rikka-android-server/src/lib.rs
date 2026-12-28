@@ -4,6 +4,7 @@
 mod activities;
 mod activity_manager;
 mod activity_task_manager;
+mod adapting;
 mod alarms;
 mod allocator;
 mod app_ops;
@@ -35,6 +36,7 @@ mod lifetimes;
 mod logs;
 mod matching;
 mod media_sessions;
+mod media_store;
 mod network_link;
 mod notifications;
 mod observers;

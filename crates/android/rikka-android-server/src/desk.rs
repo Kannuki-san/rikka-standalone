@@ -7,6 +7,8 @@ use rikka_android_session::Question;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Pick {
     pub title: String,
+    /// The window it is for, by the name programs know it by.
+    pub over: Option<String>,
     pub wish: Wish,
 }
 
@@ -25,8 +27,8 @@ pub enum Wish {
 /// What the desktop does for apps that takes windows of its own.
 pub trait Desk: std::fmt::Debug + Send + Sync + 'static {
     /// Asks the person and waits for the answer: the numbers of what they
-    /// picked, or nothing if they turned away.
-    fn ask(&self, question: &Question) -> Vec<usize>;
+    /// picked, or nothing if they turned away. The window lies over another one.
+    fn ask(&self, question: &Question, over: Option<&str>) -> Vec<usize>;
 
     /// Opens an address no app has for its own.
     fn open(&self, address: &str) -> io::Result<()>;

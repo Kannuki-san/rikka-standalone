@@ -13,7 +13,7 @@ const NO_ADDRESS: i32 = 0;
 const TEXT_ADDRESS: i32 = 1;
 
 /// An address, as Android's `Uri` holds it.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Uri(pub String);
 
 impl Uri {
@@ -298,6 +298,17 @@ impl Intent {
             .iter()
             .flatten()
             .any(|known| known == category)
+    }
+}
+
+impl ClipDescription {
+    /// Describes something of these types that nobody has looked into.
+    pub fn of_types(types: impl IntoIterator<Item = String>) -> Self {
+        Self {
+            types: types.into_iter().map(Some).collect(),
+            confidences: Some(Bundle::new()),
+            ..Self::default()
+        }
     }
 }
 

@@ -145,11 +145,13 @@ impl System {
         labels.sort_unstable();
         labels.dedup();
         let label = app.label(&self.device.lock());
-        let picked = self.desk.ask(&Question::Permissions {
+        let question = Question::Permissions {
             app: label.unwrap_or_else(|| app.name().to_owned()),
             icon: self.icon_file(app.name()),
             permissions: labels.clone(),
-        });
+        };
+        let over = self.handle_of(app.user());
+        let picked = self.desk.ask(&question, over.as_deref());
         let picked: Vec<_> = picked.into_iter().filter_map(|at| labels.get(at)).collect();
         let mut packages = self.packages.lock();
         for (name, label) in open.iter().zip(&of_names) {

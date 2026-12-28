@@ -10,7 +10,7 @@ use rikka_android_types::{
 };
 
 use crate::activities::Stage;
-use crate::packages::ANY_USER_GRANT;
+use crate::packages::{ANY_USER_GRANT, IS_SYSTEM, make_folders};
 use crate::processes::Process;
 use crate::running_services::make_service;
 use crate::system::State;
@@ -45,6 +45,10 @@ impl System {
         application: &ApplicationInfo,
         user: u32,
     ) -> Result<i32, Error> {
+        let package = application.item.package_name.as_deref();
+        if let Some(package) = package.filter(|_| application.flags & IS_SYSTEM != 0) {
+            make_folders(&*self.keeper, package, application.uid as u32)?;
+        }
         let own = user.saturating_sub(APP_START);
         let groups = match user {
             ISOLATED_START.. => vec![EVERYBODY],
@@ -246,20 +250,27 @@ impl System {
             .cloned()
             .collect();
         state.running.retain(|service| service.process != number);
+        let mut told = Vec::new();
         for service in dead {
             let users = state
                 .bindings
                 .iter()
                 .filter(|binding| binding.service == service.token);
             for binding in users {
-                let connection = IServiceConnectionProxy(binding.connection.clone());
-                let _ = connection.connected(&Some(service.name.clone()), &None, &None, &true);
+                told.push((binding.connection.clone(), service.name.clone()));
             }
             state
                 .bindings
                 .retain(|binding| binding.service != service.token);
         }
         self.show(&mut state);
+        drop(state);
+        for (connection, name) in told {
+            let connection = IServiceConnectionProxy(connection);
+            if let Err(error) = connection.connected(&Some(name), &None, &None, &true) {
+                tracing::debug!(%error, "failed to tell of the end of a service");
+            }
+        }
     }
 
     pub(crate) fn is_permitted(&self, permission: &str, user: u32) -> bool {

@@ -4,14 +4,14 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::{self, Sender};
 use std::thread;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use rikka_input::DeviceEvent;
 use rikka_seat::{SeatEvent, SeatHost, Seats};
-use rikka_sync::Mutex;
+use rikka_sync::{Condvar, Mutex};
 use rikka_syncobj::RenderNode;
-use rikka_types::{CursorShape, TextTarget};
-use rikka_wayland::{Display, EventLoop};
+use rikka_types::{CursorShape, Point, Rect, Size, TextTarget};
+use rikka_wayland::{Display, EventLoop, FractionalScaleManager, output_scale};
 use rikka_wayland_client::wl_callback::{self, WlCallback};
 use rikka_wayland_client::wl_compositor::WlCompositor;
 use rikka_wayland_client::wl_keyboard::WlKeyboard;
@@ -32,6 +32,11 @@ use rikka_wayland_client::xdg_wm_base::{self, XdgWmBase};
 use rikka_wayland_client::zwp_linux_dmabuf_feedback_v1::ZwpLinuxDmabufFeedbackV1;
 use rikka_wayland_client::zwp_linux_dmabuf_v1::ZwpLinuxDmabufV1;
 use rikka_wayland_client::zxdg_decoration_manager_v1::ZxdgDecorationManagerV1;
+use rikka_wayland_client::wp_fractional_scale_v1::WpFractionalScaleV1;
+use rikka_wayland_client::zxdg_exported_v2::{self, ZxdgExportedV2};
+use rikka_wayland_client::zxdg_exporter_v2::ZxdgExporterV2;
+use rikka_wayland_client::zxdg_output_manager_v1::ZxdgOutputManagerV1;
+use rikka_wayland_client::zxdg_output_v1::{self, ZxdgOutputV1};
 use rikka_wayland_client::{Proxy as _, Route};
 use rikka_worker::{EventFd, EventNotifier, event_fd};
 
@@ -42,13 +47,17 @@ use crate::{Allocator, Error, Event, Piece, Result};
 
 const NEWEST_SEAT: u32 = 9;
 const THREAD: &str = "rikka-android-desktop";
+const HANDLE_PATIENCE: Duration = Duration::from_secs(2);
 const NODE_FOLDER: &str = "/dev/dri";
 
 /// What the desktop looks like as a whole.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Screen {
+    /// In pixels.
     pub width: i32,
     pub height: i32,
+    /// How many pixels there are where programs count one.
+    pub scale: f64,
     /// In thousandths of a hertz.
     pub refresh: i32,
 }
@@ -68,6 +77,8 @@ pub(crate) struct Globals {
     pub(crate) dmabuf: ZwpLinuxDmabufV1,
     pub(crate) alpha: Option<WpAlphaModifierV1>,
     pub(crate) decorations: Option<ZxdgDecorationManagerV1>,
+    pub(crate) scales: Option<FractionalScaleManager>,
+    pub(crate) exporter: Option<ZxdgExporterV2>,
     pub(crate) explicit: Option<ExplicitSync>,
     /// Becomes readable when a buffer may be free again.
     pub(crate) woken: Arc<EventFd>,
@@ -78,6 +89,10 @@ enum Command {
         window: i32,
         title: String,
         app: String,
+        size: (i32, i32),
+    },
+    Resize {
+        window: i32,
         size: (i32, i32),
     },
     Title {
@@ -103,6 +118,9 @@ enum Command {
 
 struct Link {
     commands: Mutex<Vec<Command>>,
+    /// What other programs name the windows by.
+    handles: Mutex<HashMap<i32, String>>,
+    exported: Condvar,
     wake: EventNotifier,
 }
 
@@ -127,6 +145,9 @@ pub(crate) struct State {
     globals: Option<Globals>,
     pub(crate) windows: HashMap<i32, Window>,
     sizes: HashMap<i32, (i32, i32)>,
+    /// How large the compositor wants windows to be at most.
+    bounds: HashMap<i32, (i32, i32)>,
+    link: Arc<Link>,
     gathering: Gathering,
     formats: Option<Formats>,
     screen: Screen,
@@ -193,6 +214,29 @@ impl Desktop {
             app: app.to_owned(),
             size,
         });
+    }
+
+    /// Gives a window another size in pixels, unless the compositor decides it.
+    pub fn resize(&self, window: i32, size: (i32, i32)) {
+        self.command(Command::Resize { window, size });
+    }
+
+    /// What windows of other programs name one by, to lie over it. A window
+    /// that is about to open is waited for, for a moment.
+    #[must_use]
+    pub fn handle(&self, window: i32) -> Option<String> {
+        let until = Instant::now() + HANDLE_PATIENCE;
+        let mut handles = self.link.handles.lock();
+        loop {
+            if let Some(handle) = handles.get(&window) {
+                return Some(handle.clone());
+            }
+            let left = until.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return None;
+            }
+            handles = self.link.exported.wait_timeout(handles, left).0;
+        }
     }
 
     pub fn set_title(&self, window: i32, title: &str) {
@@ -297,7 +341,32 @@ fn listen(events: &mut EventLoop<State>) {
                 width,
                 height,
                 refresh,
+                ..state.screen
             };
+        }
+    });
+    events.on::<ZxdgOutputV1>(|state, _, event| {
+        if let zxdg_output_v1::Event::LogicalSize { width, height } = event {
+            let mode = (state.screen.width, state.screen.height);
+            if let Some(scale) = output_scale(mode, (width, height)) {
+                state.screen.scale = scale;
+            }
+        }
+    });
+    events.on::<WpFractionalScaleV1>(|state, scale, event| {
+        let number = scale.key::<u32>().map(|key| key as i32);
+        if let Some(window) = number.and_then(|number| state.windows.get_mut(&number)) {
+            window.scaling.handle_event(event);
+            let scale = window.scaling.scale(|| 1).factor();
+            state.rescale(scale);
+        }
+    });
+    events.on::<ZxdgExportedV2>(|state, exported, event| {
+        if let (Some(window), zxdg_exported_v2::Event::Handle { handle }) =
+            (exported.key::<u32>(), event)
+        {
+            state.link.handles.lock().insert(window as i32, handle);
+            state.link.exported.notify_all();
         }
     });
     events.on::<ZwpLinuxDmabufFeedbackV1>(|state, _, event| {
@@ -318,7 +387,7 @@ fn listen_to_devices(events: &mut EventLoop<State>) {
     });
     events.on::<WlPointer>(|state, pointer, event| {
         if let Some(seat) = pointer.key().and_then(|name| state.devices.get_mut(&name)) {
-            seat.hear_pointer(event, &state.events);
+            seat.hear_pointer(event, state.screen.scale, &state.events);
         }
     });
     events.on::<WlKeyboard>(|state, keyboard, event| {
@@ -328,7 +397,7 @@ fn listen_to_devices(events: &mut EventLoop<State>) {
     });
     events.on::<WlTouch>(|state, touch, event| {
         if let Some(seat) = touch.key().and_then(|name| state.devices.get_mut(&name)) {
-            seat.hear_touch(event, &state.events);
+            seat.hear_touch(event, state.screen.scale, &state.events);
         }
     });
 }
@@ -339,8 +408,20 @@ fn listen_to_windows(events: &mut EventLoop<State>) {
             return;
         };
         match event {
-            xdg_toplevel::Event::Configure { width, height, .. } if width > 0 && height > 0 => {
-                state.sizes.insert(window, (width, height));
+            xdg_toplevel::Event::Configure {
+                width,
+                height,
+                states,
+            } => {
+                if let Some(window) = state.windows.get_mut(&window) {
+                    window.is_fixed = is_fixed(&states);
+                }
+                if width > 0 && height > 0 {
+                    state.sizes.insert(window, (width, height));
+                }
+            }
+            xdg_toplevel::Event::ConfigureBounds { width, height } if width > 0 && height > 0 => {
+                state.bounds.insert(window, (width, height));
             }
             xdg_toplevel::Event::Close => state.tell(Event::Closed { window }),
             _ => {}
@@ -359,13 +440,19 @@ fn listen_to_windows(events: &mut EventLoop<State>) {
         };
         let before = window.size;
         let is_first = !window.is_configured;
-        let size = size.unwrap_or(before);
+        let bounds = state.bounds.get(&number).filter(|_| is_first);
+        let within = |(width, height): (i32, i32)| match bounds {
+            Some(bounds) => (width.min(bounds.0), height.min(bounds.1)),
+            None => (width, height),
+        };
+        let size = size.unwrap_or_else(|| within(before));
         window.configure(globals, serial, size);
         if is_first || size != before {
+            let (width, height) = scaled(size, window.scale);
             state.tell(Event::Resized {
                 window: number,
-                width: size.0,
-                height: size.1,
+                width,
+                height,
             });
         }
     });
@@ -405,11 +492,67 @@ impl SeatHost for State {
     }
 }
 
+/// Whether the states of a window say that the compositor chose its size.
+fn is_fixed(states: &[u8]) -> bool {
+    use xdg_toplevel::State;
+    let (states, _) = states.as_chunks::<4>();
+    let mut states = states
+        .iter()
+        .filter_map(|state| State::try_from(u32::from_ne_bytes(*state)).ok());
+    states.any(|state| {
+        !matches!(
+            state,
+            State::Resizing | State::Activated | State::Suspended
+        )
+    })
+}
+
+fn unscaled_target(target: TextTarget, scale: f64) -> TextTarget {
+    let len = |pixels: f32| pixels / scale as f32;
+    let Rect { origin, size } = target.caret;
+    TextTarget {
+        caret: Rect {
+            origin: Point::new(len(origin.x), len(origin.y)),
+            size: Size::new(len(size.width), len(size.height)),
+        },
+        ..target
+    }
+}
+
+/// A size of the compositor in pixels.
+fn scaled((width, height): (i32, i32), scale: f64) -> (i32, i32) {
+    let pixels = |len: i32| (f64::from(len) * scale).round() as i32;
+    (pixels(width), pixels(height))
+}
+
+fn unscaled((width, height): (i32, i32), scale: f64) -> (i32, i32) {
+    let len = |pixels: i32| (f64::from(pixels) / scale).round().max(1.0) as i32;
+    (len(width), len(height))
+}
+
 fn window_of(surface: &WlSurface) -> Option<i32> {
     surface.key::<u32>().map(|key| key as i32)
 }
 
 impl State {
+    /// Draws everything for a screen with another number of pixels.
+    fn rescale(&mut self, scale: f64) {
+        if (self.screen.scale - scale).abs() < f64::EPSILON {
+            return;
+        }
+        self.screen.scale = scale;
+        self.tell(Event::Scaled(scale));
+        for (number, window) in &mut self.windows {
+            window.scale = scale;
+            let (width, height) = scaled(window.size, scale);
+            let _ = self.events.send(Event::Resized {
+                window: *number,
+                width,
+                height,
+            });
+        }
+    }
+
     /// Gives the pointer and the input method what the windows want of them.
     fn follow_windows(&mut self) {
         for window in self.windows.values() {
@@ -431,8 +574,27 @@ impl State {
                 app,
                 size,
             } => {
-                let opened = Window::new(globals, window, &title, &app, size);
+                let scale = self.screen.scale;
+                let size = unscaled(size, scale);
+                let opened = Window::new(globals, window, &title, &app, size, scale);
                 self.windows.insert(window, opened);
+            }
+            Command::Resize { window: number, size } => {
+                if let Some(window) = self.windows.get_mut(&number) {
+                    let size = unscaled(size, window.scale);
+                    let size = match self.bounds.get(&number) {
+                        Some(bounds) => (size.0.min(bounds.0), size.1.min(bounds.1)),
+                        None => size,
+                    };
+                    if window.resize(globals, size) {
+                        let (width, height) = scaled(size, window.scale);
+                        self.tell(Event::Resized {
+                            window: number,
+                            width,
+                            height,
+                        });
+                    }
+                }
             }
             Command::Title { window, title } => {
                 if let Some(window) = self.windows.get(&window) {
@@ -456,11 +618,13 @@ impl State {
             }
             Command::Write { window, target } => {
                 if let Some(window) = self.windows.get_mut(&window) {
-                    window.text = target;
+                    window.text = target.map(|target| unscaled_target(target, window.scale));
                 }
             }
             Command::Close { window } => {
                 self.windows.remove(&window);
+                self.bounds.remove(&window);
+                self.link.handles.lock().remove(&window);
             }
         }
     }
@@ -481,7 +645,20 @@ impl Service {
         let mut events_of = display.event_loop::<State>();
         listen(&mut events_of);
         let route = events_of.route();
-        let _outputs: Vec<WlOutput> = display.bind_all(&route, 4);
+        let outputs: Vec<WlOutput> = display.bind_all(&route, 4);
+        let around: Option<ZxdgOutputManagerV1> = display.bind_optional_on(&route, 1..=3);
+        if let Some(around) = &around {
+            for output in &outputs {
+                around.get_xdg_output(output);
+            }
+        }
+        let (wake, woken) = event_fd()?;
+        let link = Arc::new(Link {
+            commands: Mutex::default(),
+            handles: Mutex::default(),
+            exported: Condvar::default(),
+            wake,
+        });
         let dmabuf: ZwpLinuxDmabufV1 = display.bind_on(&route, 4..=5)?;
         dmabuf.get_default_feedback();
         let seats = Seats::builder().bind(&display, &route);
@@ -492,12 +669,15 @@ impl Service {
             globals: None,
             windows: HashMap::new(),
             sizes: HashMap::new(),
+            bounds: HashMap::new(),
+            link: Arc::clone(&link),
             gathering: Gathering::default(),
             formats: None,
             screen: Screen {
                 width: 1920,
                 height: 1080,
                 refresh: 60_000,
+                scale: 1.0,
             },
             devices: BTreeMap::new(),
             devices_route: devices.route(),
@@ -510,7 +690,6 @@ impl Service {
         let formats = state.formats.clone().unwrap_or_default();
         let node = render_node(&formats)?;
         let allocator = Arc::new(Allocator::open(&node, formats)?);
-        let (wake, woken) = event_fd()?;
         let explicit = display.bind_optional_on(&route, 1..=1).map(|manager| {
             RenderNode::open(&node).map(|node| ExplicitSync {
                 manager,
@@ -526,15 +705,13 @@ impl Service {
             pixels: display.bind_on(&route, 1..=1)?,
             dmabuf,
             alpha: display.bind_optional_on(&route, 1..=1),
+            scales: FractionalScaleManager::bind(&display, &route),
+            exporter: display.bind_optional_on(&route, 1..=1),
             decorations: display.bind_optional_on(&route, 1..=1),
             explicit: explicit.transpose()?,
             woken: Arc::clone(&woken),
         });
         let screen = state.screen;
-        let link = Arc::new(Link {
-            commands: Mutex::default(),
-            wake,
-        });
         Ok(Self {
             events: events_of,
             devices,

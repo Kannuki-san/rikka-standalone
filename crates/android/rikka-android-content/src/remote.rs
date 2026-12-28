@@ -2,7 +2,7 @@ use std::os::fd::OwnedFd;
 
 use rikka_android_binder::{Binder, Error, ParcelFile, Parcelable as _, Reader, Result, Writer};
 use rikka_android_types::codecs::Extras;
-use rikka_android_types::{Codec as _, Uri};
+use rikka_android_types::{Bundle, Codec as _, Uri};
 
 use crate::table::Table;
 use crate::{INTERFACE, call, cursor};
@@ -63,6 +63,22 @@ impl Remote {
         data.binder(None);
         let mut answer = self.ask(call::QUERY, data)?;
         answer.optional(cursor::read)
+    }
+
+    /// Has the provider do something it alone has a name for.
+    pub fn call(
+        &self,
+        authority: &str,
+        method: &str,
+        argument: Option<&str>,
+        extras: Option<Bundle>,
+    ) -> Result<Option<Bundle>> {
+        let mut data = Self::data();
+        data.string(authority);
+        data.string(method);
+        data.optional_string(argument);
+        Extras::write(&extras, &mut data);
+        Extras::read(&mut self.ask(call::CALL, data)?)
     }
 
     /// Opens what is at an address.

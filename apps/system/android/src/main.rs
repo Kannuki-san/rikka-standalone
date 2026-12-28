@@ -21,7 +21,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut arguments = std::env::args().skip(1);
     if arguments.next().as_deref() == Some(ASKS) {
         let question = arguments.next().ok_or("nothing to ask")?;
-        return ask(serde_json::from_str(&question)?);
+        let over = arguments.next().map(WindowIdentifier::Wayland);
+        return ask(serde_json::from_str(&question)?, over);
     }
     let launched = LaunchRequest::from_arguments(std::env::args_os());
     let file = launched.paths().into_iter().next();
@@ -43,16 +44,19 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-fn ask(question: Question) -> Result<(), Box<dyn std::error::Error>> {
+fn ask(question: Question, over: Option<WindowIdentifier>) -> Result<(), Box<dyn std::error::Error>> {
+    let height = ask::height(&question);
     let window = Window::new(move |_| Asker::new(question.clone()), ask::view);
+    let window = window
+        .title(tr!("android.title"))
+        .size(460.0, height)
+        .resizable(false);
     App::new(APPLICATION)
         .i18n(rikka_i18n::embedded!())
-        .window(
-            window
-                .title(tr!("android.title"))
-                .size(460.0, 320.0)
-                .resizable(false),
-        )
+        .window(match over {
+            Some(over) => window.parent(over),
+            None => window,
+        })
         .run()?;
     Ok(())
 }

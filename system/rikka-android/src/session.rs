@@ -21,6 +21,7 @@ use crate::custom::Custom;
 use crate::desk::Windows;
 use crate::entries::Entries;
 use crate::keeper::{self, RemoteKeeper};
+use crate::looks;
 use crate::process::{become_user, fork};
 use crate::requests::Requests;
 use crate::system::Android;
@@ -135,6 +136,7 @@ fn serve(
     let system = System::start(&connection, place, machine, desktop, keeper, Windows)?;
     system.serve_shared_files(device, shared_folders(place))?;
     system.hear_desktop(happenings)?;
+    looks::follow(&system)?;
     let (change, changes) = mpsc::channel();
     hear_ends(&system, ends, change.clone())?;
     let entries = Entries::of_person()?;
@@ -237,10 +239,10 @@ fn device_of(screen: Screen, languages: Vec<String>) -> Device {
     Device {
         width: screen.width,
         height: screen.height,
-        density: 160,
+        density: Device::density_at(screen.scale),
         refresh_rate: screen.refresh as f32 / 1000.0,
         languages,
-        is_night: false,
+        is_night: looks::is_night(),
         font_scale: 1.0,
     }
 }

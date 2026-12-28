@@ -202,12 +202,14 @@ impl System {
             .is_some_and(|app| app.installer() == Some(&session.installer));
         if !is_own_update && !self.is_of_android(session.user) {
             let name = label(&manifest.application, examined.files.resources(), &device);
-            let picked = self.desk.ask(&Question::Install {
+            let question = Question::Install {
                 app: name.unwrap_or_else(|| package.clone()),
                 version: manifest.version_name.clone().unwrap_or_default(),
                 by: self.label_or_name(&session.installer),
                 is_update: before.is_some(),
-            });
+            };
+            let over = self.handle_of(session.user);
+            let picked = self.desk.ask(&question, over.as_deref());
             if picked.is_empty() {
                 return (Some(package), (FAILURE_ABORTED, "refused".to_owned()));
             }
@@ -226,10 +228,11 @@ impl System {
     fn uninstall_for(self: &Arc<Self>, package: &str, user: u32) -> Outcome {
         let is_own = self.package_of(user).as_deref() == Some(package);
         if !self.is_of_android(user) || is_own {
-            let picked = self.desk.ask(&Question::Uninstall {
+            let question = Question::Uninstall {
                 app: self.label_or_name(package),
                 icon: self.icon_file(package),
-            });
+            };
+            let picked = self.desk.ask(&question, self.handle_of(user).as_deref());
             if picked.is_empty() {
                 return (FAILURE_ABORTED, "refused".to_owned());
             }

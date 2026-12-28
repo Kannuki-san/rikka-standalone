@@ -22,7 +22,7 @@ struct Observer {
 #[derive(Debug, Default)]
 pub(crate) struct Observers(Mutex<Vec<Observer>>);
 
-fn is_inside(address: &str, folder: &str) -> bool {
+pub(crate) fn is_inside(address: &str, folder: &str) -> bool {
     let rest = address.strip_prefix(folder.trim_end_matches('/'));
     rest.is_some_and(|rest| rest.is_empty() || rest.starts_with(['/', '?', '#']))
 }
@@ -57,7 +57,9 @@ impl Observers {
 impl System {
     /// Tells everybody who watches it that something of ours has changed.
     pub(crate) fn content_changed(&self, address: &Uri) {
-        self.observers.tell(std::slice::from_ref(address), None, 0);
+        let addresses = std::slice::from_ref(address);
+        self.observers.tell(addresses, None, 0);
+        self.jobs.content_changed(addresses);
     }
 }
 
@@ -102,6 +104,7 @@ impl IContentService for ContentService {
     ) -> Result<()> {
         let except = by.as_ref().filter(|_| !hears_itself);
         self.0.observers.tell(&addresses, except, flags);
+        self.0.jobs.content_changed(&addresses);
         Ok(())
     }
 

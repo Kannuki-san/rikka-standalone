@@ -323,6 +323,7 @@ impl System {
             process: caller.process,
         });
         if let Some(answer) = bind.answer {
+            drop(state);
             IServiceConnectionProxy(connection).connected(&Some(name), &answer, &None, &false)?;
         } else if is_new && is_made {
             let thread = state

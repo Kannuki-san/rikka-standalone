@@ -153,6 +153,7 @@ impl System {
             let is_folder = matches!(finding.wish, Wish::Folder);
             let paths = system.desk.pick(&Pick {
                 title: system.caller_label(Some(caller)),
+                over: system.handle_of(caller.user),
                 wish: finding.wish,
             });
             let Some(to) = to else {
@@ -172,7 +173,7 @@ impl System {
             for address in &found {
                 system.let_open(ANY_USER_GRANT, caller.user, address, finding.flags);
             }
-            let types = paths.iter().map(|path| Some(documents.type_of(path)));
+            let types = paths.iter().map(|path| documents.type_of(path));
             let mut data = Intent {
                 clip: Some(clip_of(&found, types.collect())),
                 flags: finding.flags,
@@ -207,6 +208,7 @@ impl System {
         let extra = desktop_choices(&beginning.intent);
         let apps = found.iter().map(|info| self.choice_of(info));
         let choices: Vec<_> = apps.chain(extra).collect();
+        let over = beginning.caller.and_then(|caller| self.handle_of(caller.user));
         let picked = match choices.len() {
             0 => None,
             1 => Some(0),
@@ -214,7 +216,7 @@ impl System {
                 let question = Question::Choice {
                     choices: choices.clone(),
                 };
-                self.desk.ask(&question).first().copied()
+                self.desk.ask(&question, over.as_deref()).first().copied()
             }
         };
         let outcome = match (picked, picked.and_then(|picked| choices.get(picked))) {
@@ -270,6 +272,7 @@ impl System {
                     let name = self.name_at(&address);
                     let paths = self.desk.pick(&Pick {
                         title: self.caller_label(beginning.caller),
+                        over: beginning.caller.and_then(|caller| self.handle_of(caller.user)),
                         wish: Wish::NewFile { name },
                     });
                     if let Some(path) = paths.first() {
@@ -364,16 +367,13 @@ impl System {
     }
 }
 
-fn clip_of(addresses: &[Uri], types: Vec<Option<String>>) -> ClipData {
+fn clip_of(addresses: &[Uri], types: Vec<String>) -> ClipData {
     let items = addresses.iter().map(|address| ClipItem {
         uri: Some(address.clone()),
         ..ClipItem::default()
     });
     ClipData {
-        description: ClipDescription {
-            types,
-            ..ClipDescription::default()
-        },
+        description: ClipDescription::of_types(types),
         items: items.collect(),
         ..ClipData::default()
     }

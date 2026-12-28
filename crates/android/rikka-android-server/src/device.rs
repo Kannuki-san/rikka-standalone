@@ -38,6 +38,12 @@ impl Device {
     /// The release of Android the services speak.
     pub const SDK: i32 = SDK;
 
+    /// The density of a screen that shows this many pixels for each of a program.
+    #[must_use]
+    pub fn density_at(scale: f64) -> i32 {
+        (f64::from(MEDIUM_DENSITY) * scale).round() as i32
+    }
+
     /// The configuration of a window of this size in pixels.
     pub(crate) fn configuration(&self, width: i32, height: i32) -> Configuration {
         let to_dp = |pixels: i32| pixels * MEDIUM_DENSITY / self.density;

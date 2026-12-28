@@ -3,6 +3,8 @@ use std::path::Path;
 
 use rikka_types::LocaleCategory;
 
+use crate::looks;
+
 const LOCAL_TIME: &str = "/etc/localtime";
 const ZONES: &str = "zoneinfo";
 const USUAL_LANGUAGE: &str = "en-US";
@@ -16,10 +18,12 @@ pub(crate) struct Custom {
 
 impl Custom {
     pub(crate) fn of_person() -> Self {
-        let locale = LocaleCategory::Messages.locale();
-        let language = locale
-            .map(|locale| locale.tag())
-            .filter(|tag| tag.len() > 1);
+        let of_system = || {
+            let locale = LocaleCategory::Messages.locale();
+            let tag = locale.map(|locale| locale.tag());
+            tag.filter(|tag| tag.len() > 1)
+        };
+        let language = looks::chosen_language().or_else(of_system);
         Self {
             time_zone: time_zone(),
             languages: vec![language.unwrap_or_else(|| USUAL_LANGUAGE.to_owned())],

@@ -68,10 +68,7 @@ impl ClipboardService {
             .inspect_err(|error| tracing::debug!(%error, "desktop has no text to paste"))
             .ok()?;
         Some(ClipData {
-            description: ClipDescription {
-                types: vec![Some(PLAIN_TEXT.to_owned())],
-                ..ClipDescription::default()
-            },
+            description: ClipDescription::of_types([PLAIN_TEXT.to_owned()]),
             items: vec![ClipItem {
                 text: Some(text),
                 ..ClipItem::default()

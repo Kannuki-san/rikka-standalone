@@ -55,6 +55,7 @@ use crate::packages::Packages;
 use crate::processes::Processes;
 use crate::quiet_services::quiet_services;
 use crate::service_manager::{ServiceManager, Services};
+use crate::media_store::MediaWatch;
 use crate::settings::Settings;
 use crate::documents::Documents;
 use crate::sensors::Sensors;
@@ -150,6 +151,7 @@ pub struct System {
     pub(crate) focus: Focus,
     pub(crate) volumes: Volumes,
     pub(crate) keys: Keystore,
+    pub(crate) media: Mutex<Option<MediaWatch>>,
     pub(crate) copied: Mutex<Copied>,
     pub(crate) keyboard: Mutex<Keyboard>,
     pub(crate) writing: Mutex<Writing>,
@@ -223,6 +225,7 @@ impl System {
             focus: Focus::default(),
             volumes: Volumes::default(),
             keys,
+            media: Mutex::default(),
             alarms: Arc::default(),
             jobs: Arc::default(),
             notifications: Mutex::default(),
@@ -368,6 +371,7 @@ impl System {
     pub fn process_ended(self: &Arc<Self>, process: i32) {
         self.services.process_ended(process);
         self.icons_drawn(process);
+        self.media_ended(process);
         self.forget_process(process);
         self.lifetimes.look_again();
     }

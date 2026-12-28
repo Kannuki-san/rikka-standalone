@@ -9,6 +9,7 @@ use rikka_android_types::{Intent, ParceledList, Uri, UriPermission};
 use serde::{Deserialize, Serialize};
 
 use crate::System;
+use crate::observers::is_inside;
 use crate::packages::ANY_USER_GRANT;
 
 pub(crate) const READ: i32 = 1;
@@ -40,11 +41,6 @@ pub(crate) struct UriGrants {
     grants: Vec<Grant>,
 }
 
-fn is_below(address: &str, above: &str) -> bool {
-    let rest = address.strip_prefix(above);
-    rest.is_some_and(|rest| rest.is_empty() || above.ends_with('/') || rest.starts_with('/'))
-}
-
 impl UriGrants {
     pub(crate) fn load(file: PathBuf) -> crate::Result<Self> {
         let grants = match std::fs::read(&file) {
@@ -69,7 +65,7 @@ impl UriGrants {
         let held = self.grants.iter().filter(|grant| {
             grant.user == user
                 && (grant.address == address
-                    || grant.is_prefix && is_below(address, &grant.address))
+                    || grant.is_prefix && is_inside(address, &grant.address))
         });
         held.fold(0, |held, grant| held | grant.modes) & modes == modes
     }
@@ -128,7 +124,7 @@ impl UriGrants {
     /// Takes back what others were given, or only one of them.
     fn revoke(&mut self, address: &str, modes: i32, user: Option<u32>) {
         for grant in &mut self.grants {
-            if user.is_none_or(|user| grant.user == user) && is_below(&grant.address, address) {
+            if user.is_none_or(|user| grant.user == user) && is_inside(&grant.address, address) {
                 grant.modes &= !modes;
                 grant.kept &= !modes;
                 grant.keepable &= !modes;

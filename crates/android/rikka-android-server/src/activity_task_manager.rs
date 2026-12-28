@@ -22,6 +22,9 @@ const NOT_FOUND: i32 = -92;
 const PERMISSION_DENIED: i32 = -94;
 const TOP: i32 = 2;
 const CANCELED: i32 = 0;
+/// The kind of the window an activity has for itself.
+const BASE_WINDOW: i32 = 1;
+const MATCH_PARENT: i32 = -1;
 const NEW_TASK: i32 = 0x1000_0000;
 const CLEAR_TASK: i32 = 0x8000;
 const CLEAR_TOP: i32 = 0x0400_0000;
@@ -32,7 +35,10 @@ const LAUNCH_SINGLE_INSTANCE: i32 = 3;
 const FINISH_TASK_WITH_ACTIVITY: i32 = 2;
 const DEFAULT_WIDTH_DP: i32 = 420;
 const DEFAULT_HEIGHT_DP: i32 = 800;
+/// What the desktop needs of the height of a screen for itself.
+const DECORATION_DP: i32 = 96;
 const LANDSCAPE: [i32; 4] = [0, 6, 8, 11];
+const PORTRAIT: [i32; 4] = [1, 7, 9, 12];
 
 /// Somebody's wish to see an activity.
 pub(crate) struct Beginning {
@@ -222,7 +228,7 @@ impl System {
             number,
             affinity,
             width: width.min(device.width),
-            height: height.min(device.height),
+            height: height.min(device.height - to_pixels(DECORATION_DP)),
             activities: Vec::new(),
         });
         number
@@ -478,6 +484,42 @@ fn needs_choice(intent: &Intent, found: &[ActivityInfo]) -> bool {
     }
 }
 
+impl State {
+    /// Stops the activities nobody sees any more because another one is shown
+    /// above them. One that lets them shine through leaves them as they are.
+    fn stop_covered(&mut self, token: &Binder) {
+        const OPAQUE: i32 = -1;
+        let mut windows = self.windows.iter();
+        let window = windows.find(|window| {
+            let attributes = &window.attributes;
+            attributes.token.as_ref() == Some(token) && attributes.kind == BASE_WINDOW
+        });
+        let Some(window) = window else {
+            return;
+        };
+        let has_all = window.attributes.width == MATCH_PARENT
+            && window.attributes.height == MATCH_PARENT;
+        if window.attributes.format != OPAQUE || !has_all {
+            return;
+        }
+        let task = self.tasks.activity(token).map(|activity| activity.task);
+        let Some(task) = task.and_then(|task| self.tasks.task(task)) else {
+            return;
+        };
+        let below = task
+            .activities
+            .iter()
+            .take_while(|activity| activity.token != *token)
+            .filter(|activity| activity.stage == Stage::Paused && !activity.is_finishing);
+        for activity in below {
+            let stop = TransactionItem::Stop {
+                activity: activity.token.clone(),
+            };
+            schedule(self, activity, vec![stop]);
+        }
+    }
+}
+
 pub(crate) fn resume(activity: &Activity) -> TransactionItem {
     TransactionItem::Resume {
         activity: activity.token.clone(),
@@ -707,10 +749,13 @@ impl IActivityClientController for ActivityClientController {
     fn activity_idle(
         &self,
         _: Caller,
-        _: Option<Binder>,
+        token: Option<Binder>,
         _: Option<Configuration>,
         _: bool,
     ) -> Result<()> {
+        if let Some(token) = token {
+            self.0.state.lock().stop_covered(&token);
+        }
         Ok(())
     }
 
@@ -739,11 +784,6 @@ impl IActivityClientController for ActivityClientController {
         if activity.is_finishing {
             self.0.uncover(&mut state, &token);
             destroy(&mut state, &activity);
-        } else {
-            let stop = TransactionItem::Stop {
-                activity: token.clone(),
-            };
-            schedule(&state, &activity, vec![stop]);
         }
         Ok(())
     }
@@ -890,8 +930,21 @@ impl IActivityClientController for ActivityClientController {
         orientation: i32,
     ) -> Result<()> {
         let mut state = self.0.state.lock();
-        if let Some(activity) = token.and_then(|token| state.tasks.activity_mut(&token)) {
-            activity.info.screen_orientation = orientation;
+        let Some(activity) = token.and_then(|token| state.tasks.activity_mut(&token)) else {
+            return Ok(());
+        };
+        activity.info.screen_orientation = orientation;
+        let number = activity.task;
+        let Some(task) = state.tasks.task(number) else {
+            return Ok(());
+        };
+        let (width, height) = (task.width, task.height);
+        let is_wrong = match width > height {
+            true => PORTRAIT.contains(&orientation),
+            false => LANDSCAPE.contains(&orientation),
+        };
+        if is_wrong {
+            self.0.desktop.resize(number, (height, width));
         }
         Ok(())
     }

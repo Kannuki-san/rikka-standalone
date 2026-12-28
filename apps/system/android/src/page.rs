@@ -4,16 +4,16 @@ use rikka_widgets::{column, row};
 
 const EMBLEM: f32 = 44.0;
 
-pub(crate) fn emblem(symbol: MaterialSymbol, tint: Color) -> Element {
-    icon(symbol)
+pub(crate) fn emblem(symbol: MaterialSymbol, tint: Color) -> Option<Element> {
+    let emblem = icon(symbol)
         .filled()
         .extent(Length::px(EMBLEM))
-        .color(tint)
-        .any()
+        .color(tint);
+    Some(emblem.any())
 }
 
 pub(crate) fn page(
-    emblem: Element,
+    emblem: Option<Element>,
     heading: impl Into<Label>,
     body: impl View,
     buttons: impl View,

@@ -37,7 +37,7 @@ const SYSTEM_APPS: [&str; 4] = [
     "product/priv-app",
 ];
 
-const IS_SYSTEM: i32 = 1;
+pub(crate) const IS_SYSTEM: i32 = 1;
 const IS_PRIVILEGED: i32 = 1 << 3;
 const EXTRACTS_LIBRARIES: i32 = 1 << 28;
 /// How a part of an app is turned on or off.
@@ -222,7 +222,15 @@ impl Packages {
             application.private_flags |= IS_PRIVILEGED;
         }
         let folder = inside.rsplit_once('/').map_or(inside, |(folder, _)| folder);
-        complete(&mut application, manifest, user, inside, folder, None);
+        let processors = package.processors();
+        let processor = processors
+            .contains(NATIVE_PROCESSOR)
+            .then_some(NATIVE_PROCESSOR);
+        complete(&mut application, manifest, user, inside, folder, processor);
+        if processor.is_some() {
+            let libraries = format!("{inside}!/lib/{NATIVE_PROCESSOR}");
+            application.native_library_dir = Some(libraries);
+        }
         let app = Installed {
             manifest: manifest.clone(),
             resources: package.resources().clone(),
@@ -369,9 +377,7 @@ impl Packages {
                 .unwrap_or_default(),
             installer: before.and_then(|before| before.record.installer.clone()),
         };
-        for parent in ["user/0", "user_de/0"] {
-            keeper.make_folder(&format!("/data/{parent}/{name}"), user, PRIVATE_FOLDER)?;
-        }
+        make_folders(keeper, &name, user)?;
         self.insert(&package, record);
         self.save()?;
         Ok(Arc::clone(&self.installed[&name]))
@@ -486,6 +492,13 @@ impl Packages {
 }
 
 /// The folders with the apps of the packages Android is made of.
+/// Makes the folders an app alone keeps its data in, unless they are there.
+pub(crate) fn make_folders(keeper: &dyn Keeper, package: &str, user: u32) -> io::Result<()> {
+    ["user/0", "user_de/0"].into_iter().try_for_each(|parent| {
+        keeper.make_folder(&format!("/data/{parent}/{package}"), user, PRIVATE_FOLDER)
+    })
+}
+
 fn apex_app_folders(android: &Path) -> impl Iterator<Item = String> {
     let packages = fs::read_dir(android.join(APEX)).into_iter().flatten().flatten();
     packages.flat_map(|package| {

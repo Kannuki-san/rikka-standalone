@@ -32,7 +32,7 @@ impl Folders {
     }
 
     /// The names at the top that are kept elsewhere.
-    pub(crate) fn tops(&self) -> impl Iterator<Item = &'static str> {
+    pub fn tops(&self) -> impl Iterator<Item = &'static str> {
         self.elsewhere.iter().map(|(name, _)| *name)
     }
 
@@ -40,6 +40,15 @@ impl Folders {
     /// where they are.
     pub(crate) fn is_fixed(&self, path: &Path) -> bool {
         self.elsewhere.iter().any(|(name, _)| path == Path::new(name))
+    }
+
+    /// The shared path of a file that lies in one of the folders kept elsewhere.
+    #[must_use]
+    pub fn shared(&self, real: &Path) -> Option<PathBuf> {
+        self.elsewhere.iter().find_map(|(name, folder)| {
+            let below = real.strip_prefix(folder).ok()?;
+            Some(Path::new(name).join(below))
+        })
     }
 
     /// Where the file at a shared path really is.
