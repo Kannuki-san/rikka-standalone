@@ -122,21 +122,25 @@ fn joint(height: f32) -> Element {
 }
 
 fn context_line(context: &Context) -> Element {
-    let (symbol, caption, handle) = match context {
+    let (glyph, caption, handle) = match context {
         Context::Reposted(user) => (
-            MaterialSymbol::REPEAT,
+            icon(MaterialSymbol::REPEAT),
             tr!("twitter.post.reposted", name = user.name.as_str()).to_string(),
             Some(user.handle.clone()),
         ),
         Context::Pinned => (
-            MaterialSymbol::PUSH_PIN,
+            icon(MaterialSymbol::PUSH_PIN),
             tr!("twitter.post.pinned").to_string(),
             None,
         ),
-        Context::Social(caption) => (MaterialSymbol::FAVORITE, caption.clone(), None),
+        Context::Social(caption) => (
+            icon(MaterialSymbol::FAVORITE).filled(),
+            caption.clone(),
+            None,
+        ),
     };
     let line = row! {
-        container(icon(symbol).extent(Length::px(16.0)).color(palette().text_muted))
+        container(glyph.extent(Length::px(16.0)).color(palette().text_muted))
             .align_x(Align::End)
             .width(FACE);
         text(caption).caption().bold().muted().no_wrap();
@@ -286,8 +290,11 @@ fn stat<Marker>(
     label: Label,
     press: impl IntoHandler<(), (), Marker>,
 ) -> Element {
-    let color = active.unwrap_or(palette().text_muted);
-    button(stat_face(symbol, count, color))
+    let (glyph, color) = match active {
+        Some(color) => (icon(symbol).filled(), color),
+        None => (icon(symbol), palette().text_muted),
+    };
+    button(stat_face(glyph, count, color))
         .ghost()
         .small()
         .on_press(press)
@@ -295,9 +302,9 @@ fn stat<Marker>(
         .any()
 }
 
-fn stat_face(symbol: MaterialSymbol, count: Option<u64>, color: Color) -> impl View {
+fn stat_face(glyph: Icon, count: Option<u64>, color: Color) -> impl View {
     row! {
-        icon(symbol).extent(Length::px(18.0)).color(color);
+        glyph.extent(Length::px(18.0)).color(color);
         if let Some(count) = count.filter(|count| *count > 0) {
             text(format::count(count))
                 .caption()
@@ -326,7 +333,7 @@ pub(crate) fn actions(twitter: &Twitter, tweet: &Arc<Tweet>, focal: bool) -> Ele
     };
     let repost_menu = if !shareable && !engaged.reposted {
         let face = stat_face(
-            MaterialSymbol::REPEAT,
+            icon(MaterialSymbol::REPEAT),
             reposts,
             theme().disabled(repost_color),
         );
@@ -336,7 +343,7 @@ pub(crate) fn actions(twitter: &Twitter, tweet: &Arc<Tweet>, focal: bool) -> Ele
             .any()
     } else {
         menu_button(
-            stat_face(MaterialSymbol::REPEAT, reposts, repost_color),
+            stat_face(icon(MaterialSymbol::REPEAT), reposts, repost_color),
             move || {
                 vec![
                     menu_item(if engaged.reposted {
