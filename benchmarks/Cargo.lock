@@ -8979,15 +8979,14 @@ dependencies = [
 name = "rikka-present"
 version = "0.1.0"
 dependencies = [
- "drm",
  "libc",
  "rikka-gpu",
  "rikka-renderer",
  "rikka-sync",
+ "rikka-syncobj",
  "rikka-types",
  "rikka-wayland",
  "rikka-wayland-client",
- "rikka-worker",
  "thiserror 2.0.21",
  "tracing",
 ]
@@ -9390,6 +9389,17 @@ dependencies = [
 [[package]]
 name = "rikka-sync"
 version = "0.1.0"
+
+[[package]]
+name = "rikka-syncobj"
+version = "0.1.0"
+dependencies = [
+ "drm",
+ "libc",
+ "rikka-sync",
+ "rikka-worker",
+ "tracing",
+]
 
 [[package]]
 name = "rikka-syntax"
