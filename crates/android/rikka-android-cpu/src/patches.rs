@@ -4,12 +4,10 @@ use std::sync::atomic::Ordering;
 use crate::mapping::{Mapped, PAGE};
 use crate::prepare::SET_ACTION_DOOR;
 
-/// `mov eax, 13` and `syscall`, how a C library sets a signal handler.
 const SET_ACTION: [u8; 7] = [0xb8, 13, 0, 0, 0, 0x0f, 0x05];
 const OWN_PROGRAM: &[u8] = b"\0/proc/self/exe\0";
 const DISPLACEMENT_LEN: usize = 4;
 
-/// Leads the one place of an image that sets signal handlers to our own code.
 pub(crate) fn redirect_set_action(mapped: &Mapped) -> io::Result<()> {
     let door = SET_ACTION_DOOR.load(Ordering::Relaxed) as u32;
     let places = places(mapped, true, |_, bytes| bytes.starts_with(&SET_ACTION));
@@ -23,8 +21,6 @@ pub(crate) fn redirect_set_action(mapped: &Mapped) -> io::Result<()> {
     overwrite(place, &code)
 }
 
-/// Tells the dynamic linker the path of the program, which it would ask the
-/// kernel for and learn that of the host's instead.
 pub(crate) fn name_program(linker: &Mapped, path: &[u8]) -> io::Result<()> {
     let own = places(linker, false, |_, bytes| bytes.starts_with(OWN_PROGRAM));
     let &[own] = own.as_slice() else {

@@ -44,7 +44,6 @@ impl Device {
         (f64::from(MEDIUM_DENSITY) * scale).round() as i32
     }
 
-    /// The configuration of a window of this size in pixels.
     pub(crate) fn configuration(&self, width: i32, height: i32) -> Configuration {
         let to_dp = |pixels: i32| pixels * MEDIUM_DENSITY / self.density;
         let (width_dp, height_dp) = (to_dp(width), to_dp(height));
@@ -96,7 +95,6 @@ impl Device {
         }
     }
 
-    /// What decides between the values of an app's resources.
     pub(crate) fn selection(&self) -> Selection {
         let languages = self.languages.iter().map(|tag| {
             let mut parts = tag.split('-');

@@ -27,7 +27,6 @@ pub(crate) fn page(
     .any()
 }
 
-/// The buttons at the bottom, where the last one is what the page is about.
 pub(crate) fn choices<S: 'static>(
     cancel: impl Into<Label>,
     on_cancel: fn(&mut S),

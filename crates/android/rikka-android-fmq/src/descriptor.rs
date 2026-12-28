@@ -1,6 +1,5 @@
 use rikka_android_binder::{Error, ParcelFile, Parcelable, Reader, Result, Writer};
 
-/// A part of the shared memory.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Region {
     pub(crate) offset: usize,
@@ -11,7 +10,6 @@ pub(crate) struct Region {
 #[derive(Clone, Debug)]
 pub struct Descriptor {
     pub(crate) memory: ParcelFile,
-    /// The places of what was read, what was written, the items, and the bell.
     pub(crate) regions: Vec<Region>,
     pub(crate) item_len: usize,
 }

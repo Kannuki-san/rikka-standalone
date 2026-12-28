@@ -28,7 +28,6 @@ const LOSS: i32 = -1;
 const LOSS_FOR_A_MOMENT: i32 = -2;
 const LOSS_BUT_MAY_BE_QUIETER: i32 = -3;
 
-/// Who may be heard, from the first who asked to the last.
 #[derive(Debug, Default)]
 pub(crate) struct Focus(Mutex<Vec<Holder>>);
 
@@ -38,7 +37,6 @@ struct Holder {
     name: String,
     dispatcher: Option<IAudioFocusDispatcherProxy>,
     kind: i32,
-    /// What it was told last.
     state: i32,
 }
 
@@ -92,8 +90,6 @@ fn is_stream(stream: i32) -> bool {
     (VOICE..=LAST_PUBLIC_STREAM).contains(&stream)
 }
 
-/// How loud each kind of sound is. The person sets how loud apps are on the
-/// desktop, so that all of them begin at the loudest.
 #[derive(Debug)]
 pub(crate) struct Volumes(Mutex<[(i32, bool); LAST_PUBLIC_STREAM as usize + 1]>);
 
@@ -117,7 +113,6 @@ impl Volumes {
 }
 
 impl System {
-    /// Tells the sound server what it has to know before it plays anything.
     pub(crate) fn sound_server_began(&self, name: &str, service: &Binder) {
         let told = match name {
             FLINGER => IAudioFlingerServiceProxy(service.clone()).system_ready(),

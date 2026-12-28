@@ -13,7 +13,6 @@ const INVALID: u64 = -(libc::EINVAL as i64) as u64;
 const NO_ROOM: u64 = -(libc::ENOMEM as i64) as u64;
 const AGAIN: u64 = -(libc::EAGAIN as i64) as u64;
 
-/// The calls of ARM64 that need more than another number.
 mod calls {
     pub(super) const EPOLL_CTL: u64 = 21;
     pub(super) const EPOLL_PWAIT: u64 = 22;
@@ -42,7 +41,6 @@ mod calls {
     pub(super) const EPOLL_PWAIT2: u64 = 441;
 }
 
-/// Does what a program asks the kernel for. The thread may end by that.
 pub(crate) fn answer(thread: &mut Thread) -> Option<Halted> {
     let cpu = thread.cpu();
     let number = cpu.x[8];
@@ -97,7 +95,6 @@ pub(crate) fn answer(thread: &mut Thread) -> Option<Halted> {
     None
 }
 
-/// Hands a call to the kernel as it is.
 fn pass(thread: &mut Thread, number: u64, arguments: [u64; 6]) -> u64 {
     match NUMBERS.get(number as usize) {
         None | Some(&NONE) => NOT_THERE,
@@ -107,7 +104,6 @@ fn pass(thread: &mut Thread, number: u64, arguments: [u64; 6]) -> u64 {
     }
 }
 
-/// Flags of open files that ARM64 has other bits for.
 const FLAGS: [(u64, u64); 4] = [
     (0o040_000, libc::O_DIRECTORY as u64),
     (0o100_000, libc::O_NOFOLLOW as u64),
@@ -139,7 +135,6 @@ unsafe fn open(thread: &mut Thread, mut arguments: [u64; 6]) -> u64 {
     }
 }
 
-/// Does what has the path of a file as its second argument.
 unsafe fn with_path(thread: &mut Thread, number: u64, mut arguments: [u64; 6]) -> u64 {
     let path = unsafe { find(arguments[1] as *const c_char) };
     if let Found::Other(path) = &path {
@@ -154,7 +149,6 @@ unsafe fn with_path(thread: &mut Thread, number: u64, mut arguments: [u64; 6]) -
     pass(thread, number, arguments)
 }
 
-/// What ARM64 is told about a file.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
 struct Stat {
@@ -215,7 +209,6 @@ fn control_file(thread: &mut Thread, mut arguments: [u64; 6]) -> u64 {
     result
 }
 
-/// An event the way ARM64 lays it out. This machine leaves no gap in it.
 #[repr(C)]
 #[derive(Clone, Copy)]
 struct Event {
@@ -258,7 +251,6 @@ fn wait_for_events(thread: &mut Thread, number: u64, mut arguments: [u64; 6]) ->
 }
 
 unsafe fn control_process(arguments: [u64; 6]) -> u64 {
-    /// Vectors of any length, signatures of pointers and tags of memory.
     const FOREIGN: [u64; 9] = [50, 51, 54, 55, 56, 60, 61, 63, 64];
     if FOREIGN.contains(&arguments[0]) {
         return INVALID;
@@ -317,8 +309,6 @@ unsafe fn clone(thread: &mut Thread, arguments: [u64; 6]) -> u64 {
     number as u64
 }
 
-/// Starts a thread of the machine that goes on with a state, and returns its
-/// number.
 fn start(child: Child) -> Option<i32> {
     use std::sync::OnceLock;
     #[repr(C)]

@@ -11,7 +11,6 @@ const RUNTIME: &str = "::rikka_android_binder";
 const FIRST_CODE: u32 = 1;
 const VERSION_CODE: u32 = 0x00ff_ffff;
 
-/// What a name of a type stands for.
 #[derive(Clone, Debug)]
 enum Meaning {
     Interface,
@@ -27,7 +26,6 @@ struct Context<'a> {
 
 struct Scope<'a> {
     file: &'a File,
-    /// The names of the items around, from the outermost on.
     around: Vec<String>,
 }
 
@@ -120,8 +118,6 @@ impl Context<'_> {
         }
     }
 
-    /// Forgets structures with fields of unknown types, which are then unknown
-    /// themselves. Returns whether there were any more.
     fn drop_open(&mut self, files: &[File]) -> bool {
         let mut found = Vec::new();
         for file in files {
@@ -403,7 +399,6 @@ impl Context<'_> {
         let _ = writeln!(
             code,
             "/// Answers `{full_name}`. Methods nobody wrote give back\n\
-             /// zero or nothing, and leave a note in the log.\n\
              #[allow(unused_variables, clippy::too_many_arguments, clippy::type_complexity)]\n\
              pub trait {name}: Send + Sync + 'static {{"
         );
@@ -587,7 +582,6 @@ impl Context<'_> {
         };
     }
 
-    /// Code that writes zero or nothing for all a method gives back.
     fn nothing(&self, scope: &Scope<'_>, method: &Method) -> String {
         let changed = method
             .parameters
@@ -650,7 +644,6 @@ impl Slot {
     }
 }
 
-/// A method whose types are all known.
 struct Shape {
     slots: Vec<Slot>,
     results: Vec<String>,
@@ -668,7 +661,6 @@ impl Shape {
         parameters
     }
 
-    /// What a method nobody wrote gives back.
     fn nothing(&self, interface: &str, method: &str) -> String {
         match self
             .results
@@ -739,8 +731,6 @@ fn enumeration(item: &Item, backing: Backing, code: &mut String) {
     );
 }
 
-/// The value of a constant of the enumeration `own`, which may be told by those
-/// of others in its package.
 fn enumeration_value(tokens: &[Token], kind: &str, own: &str) -> String {
     tokens
         .iter()

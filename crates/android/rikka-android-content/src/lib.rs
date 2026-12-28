@@ -13,7 +13,6 @@ pub use table::{Cell, Table};
 
 pub(crate) const INTERFACE: &str = "android.content.IContentProvider";
 
-/// The calls of a content provider, by the numbers of Android.
 pub(crate) mod call {
     pub(crate) const QUERY: u32 = 1;
     pub(crate) const GET_TYPE: u32 = 2;

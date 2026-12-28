@@ -16,30 +16,23 @@ const CONFIGURATION_OF_LINKER: &str = "/system/etc/ld.config.arm64.txt";
 const LIBRARIES: &str = "/system/lib64/";
 const PROCESSORS: &str = "/proc/cpuinfo";
 const STATUS: &str = "/proc/self/stat";
-/// The names the bits of the capabilities have in the list of processors.
 const FEATURES: [&str; 21] = [
     "fp", "asimd", "evtstrm", "aes", "pmull", "sha1", "sha2", "crc32", "atomics", "fphp",
     "asimdhp", "cpuid", "asimdrdm", "jscvt", "fcma", "lrcpc", "dcpop", "sha3", "sm3", "sm4",
     "asimddp",
 ];
-/// Where the first of the numbers behind the name of a program is in its
-/// status, and that of its stack.
 const FIRST_FIELD: usize = 3;
 const STACK_FIELD: usize = 28;
 
-/// An address in the stack the first thread of the process has for ARM64.
 static STACK: AtomicU64 = AtomicU64::new(0);
 
 pub(crate) fn first_stack_is_at(address: u64) {
     STACK.store(address, Ordering::Relaxed);
 }
 
-/// What a program for ARM64 finds where it looks for a file.
 pub(crate) enum Found {
-    /// What this process does.
     Same,
     Other(CString),
-    /// Something made up for it.
     Content(Vec<u8>),
 }
 
@@ -69,7 +62,6 @@ pub(crate) unsafe fn find(path: *const libc::c_char) -> Found {
     }
 }
 
-/// Puts a text into a file nobody else sees.
 pub(crate) fn make_file(content: &[u8]) -> Option<i32> {
     let file = unsafe { libc::memfd_create(c"content".as_ptr(), libc::MFD_CLOEXEC) };
     if file < 0 {
@@ -100,8 +92,6 @@ fn processors() -> String {
     text
 }
 
-/// The status of this process, with the stack where programs for ARM64 look
-/// for it.
 fn status() -> Option<String> {
     let stack = match STACK.load(Ordering::Relaxed) {
         0 => return None,

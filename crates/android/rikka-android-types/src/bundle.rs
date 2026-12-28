@@ -167,7 +167,6 @@ impl Bundle {
     }
 }
 
-/// The hash of a text in Java, in whose order its maps keep their names.
 fn java_hash(text: &str) -> i32 {
     let units = text.encode_utf16();
     units.fold(0, |hash: i32, unit| {

@@ -1,7 +1,5 @@
 use rikka_android_gralloc::{Description, FILE_COUNT, NUMBER_COUNT};
 
-/// A `native_handle_t` of Android, with as many files and numbers as our
-/// buffers have.
 #[repr(C)]
 #[derive(Debug)]
 pub(crate) struct Handle {
@@ -15,7 +13,6 @@ pub(crate) struct Handle {
 const VERSION: i32 = 12;
 
 impl Handle {
-    /// The handle at an address, if one of our buffers is there.
     pub(crate) unsafe fn at<'a>(address: *const Self) -> Option<&'a Self> {
         let handle = unsafe { address.as_ref() }?;
         let is_ours = handle.version == VERSION
@@ -28,7 +25,6 @@ impl Handle {
         Description::read(&self.numbers)
     }
 
-    /// A copy with files of its own.
     pub(crate) fn duplicate(&self) -> Option<Box<Self>> {
         let files = self
             .files

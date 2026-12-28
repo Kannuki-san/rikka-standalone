@@ -10,11 +10,8 @@ use crate::uri_grants::READ;
 
 const PLAIN_TEXT: &str = "text/plain";
 
-/// What was copied last by an app, and who wants to know of such.
 #[derive(Debug, Default)]
 pub(crate) struct Copied {
-    /// What an app copied, as long as nothing else of the desktop took its
-    /// place.
     own: Option<ClipData>,
     by: u32,
     listeners: Vec<(i32, Binder)>,
@@ -38,7 +35,6 @@ fn text_of(clip: &ClipData) -> Option<String> {
 pub(crate) struct ClipboardService(pub(crate) Arc<System>);
 
 impl ClipboardService {
-    /// Only the app the person uses may look at what was copied.
     fn may_read(&self, caller: Caller) -> bool {
         let state = self.0.state.lock();
         let focused = state.focused_window.as_ref();
@@ -211,7 +207,6 @@ impl IClipboard for ClipboardService {
 }
 
 impl System {
-    /// Tells apps from now on when something is copied anywhere.
     pub(crate) fn watch_clipboard(self: &Arc<Self>) -> crate::Result<()> {
         let system = Arc::downgrade(self);
         self.clipboard.watch(move |change| {

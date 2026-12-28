@@ -61,7 +61,6 @@ fn module() -> (IModuleProxy, Receiver<Vec<f32>>) {
     (IModuleProxy(module), played)
 }
 
-/// The sound server's side of a stream.
 struct Client {
     commands: Queue,
     replies: Queue,
@@ -81,7 +80,6 @@ impl Client {
         }
     }
 
-    /// Gives a command, and returns the status, byte count, frames and state.
     fn tell(&mut self, command: i32, value: i32) -> (i32, i32, i64, i32) {
         let mut bytes = [0; 8];
         bytes[..4].copy_from_slice(&command.to_le_bytes());

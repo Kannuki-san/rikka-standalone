@@ -23,7 +23,6 @@ const DATA: &str = "data";
 const RELEASES: &str = "releases";
 const SOCKET: &str = "session.sock";
 const ROOT: &str = "root";
-/// Names another folder with the partitions of Android, for work on them.
 const SYSTEM_VARIABLE: &str = "RIKKA_ANDROID_SYSTEM";
 
 pub(crate) fn lock(folder: &Path, name: &str) -> Result<File> {
@@ -127,7 +126,6 @@ impl Home {
         Ok(config)
     }
 
-    /// Lets the desktop start the session, or no longer.
     fn follow_start(&self, config: &Config) -> Result<()> {
         let Some(entry) = &self.autostart else {
             return Ok(());

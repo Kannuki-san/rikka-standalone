@@ -8,10 +8,8 @@ use crate::codecs::{
 };
 use crate::{Bundle, Codec, IntentFilter, PatternMatcher, Variant};
 
-/// How many bytes of a list one parcel takes.
 const LIST_LIMIT: usize = 64 * 1024;
 
-/// A list of numbers with lists of numbers, a `SparseArray<int[]>` of Java.
 struct Dependencies;
 
 impl Codec for Dependencies {
@@ -42,7 +40,6 @@ impl Codec for Dependencies {
     }
 }
 
-/// An identifier of a volume.
 struct Uuid;
 
 impl Codec for Uuid {
@@ -394,7 +391,6 @@ parcelables! {
     }
 }
 
-/// A certificate.
 struct Bytes;
 
 impl Codec for Bytes {
@@ -409,7 +405,6 @@ impl Codec for Bytes {
     }
 }
 
-/// A name behind a mark.
 struct ApexName;
 
 impl Codec for ApexName {
@@ -705,7 +700,6 @@ impl Parcelable for SigningInfo {
 pub struct ParceledList {
     class: &'static str,
     items: Vec<Writer>,
-    /// What another program sent, whose items nobody has looked at yet.
     received: Option<Writer>,
 }
 
@@ -847,7 +841,6 @@ impl Parcelable for ParceledList {
         }
     }
 
-    /// Takes all that is left, for a list is the last thing in any call.
     fn read(parcel: &mut Reader) -> Result<Self> {
         let received = parcel.section(parcel.remaining())?;
         Ok(Self {

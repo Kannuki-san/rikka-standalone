@@ -49,13 +49,11 @@ const MULTIPLY_LONG_SIGNED: Avx = op38(0x28);
 const MULTIPLY_LONG_UNSIGNED: Avx = op(0xf4);
 const TEST: Avx = op38(0x17);
 
-/// Which number of an instruction shifts how.
 const SHIFT_RIGHT: u8 = 2;
 const SHIFT_ARITHMETIC: u8 = 4;
 const SHIFT_LEFT: u8 = 6;
 const BYTES_RIGHT: u8 = 3;
 
-/// The address of a constant, which stays forever.
 fn constant(value: u128) -> u64 {
     #[repr(align(16))]
     struct Aligned(#[allow(dead_code)] u128);
@@ -67,7 +65,6 @@ fn constant(value: u128) -> u64 {
         .or_insert_with(|| std::ptr::from_ref(Box::leak(Box::new(Aligned(value)))) as u64)
 }
 
-/// Picks bytes by their numbers, where those that are too large give zero.
 fn picks(byte: impl Fn(usize) -> usize) -> u128 {
     const NOTHING: usize = 0x80;
     (0..16).fold(0, |all, at| {
@@ -75,7 +72,6 @@ fn picks(byte: impl Fn(usize) -> usize) -> u128 {
     })
 }
 
-/// How much of the operands an instruction reads and writes.
 const fn low(vector: &Vector) -> u8 {
     match vector.width {
         Width::Scalar => vector.size,
@@ -85,7 +81,6 @@ const fn low(vector: &Vector) -> u8 {
 }
 
 impl Translator<'_> {
-    /// Loads a constant, with zeros or ones made in place.
     fn load_constant(&mut self, to: Xmm, value: u128) {
         const LOAD: Avx = op(0x6f);
         match value {
@@ -110,14 +105,12 @@ impl Translator<'_> {
         self.write_low(vector.rd, low(vector))
     }
 
-    /// `rd = rn op rm` with one instruction of the host.
     fn simply(&mut self, vector: &Vector, op: Avx) {
         let (n, m) = self.operands(vector);
         let to = self.result(vector);
         self.asm.avx(op, to.0, n.0, m);
     }
 
-    /// Moves what an instruction has made in `T0` to where it belongs.
     fn keep(&mut self, vector: &Vector) {
         let to = self.result(vector);
         self.move_vector(to, T0);
@@ -322,7 +315,6 @@ impl Translator<'_> {
         }
     }
 
-    /// Moves the opposite of `T0` to where the result belongs.
     fn invert_into(&mut self, vector: &Vector) {
         self.load_constant(T1, u128::MAX);
         let to = self.result(vector);
@@ -393,12 +385,10 @@ impl Translator<'_> {
         }
     }
 
-    /// Shifts all lanes of `from` by a constant.
     fn shift_by(&mut self, to: Xmm, from: Xmm, size: u8, how: u8, by: u8) {
         self.asm.avx_constant(op(0x70 | size), how, to.0, from, by);
     }
 
-    /// Fills wide lanes with the narrow ones the instruction reads.
     fn widen(&mut self, to: Xmm, from: Xmm, vector: &Vector, signed: bool) {
         let mut from = from;
         if vector.width == Width::Full {
@@ -482,7 +472,6 @@ impl Translator<'_> {
         self.keep_half(vector);
     }
 
-    /// Moves the lower half of `T0` to the half the instruction writes.
     fn keep_half(&mut self, vector: &Vector) {
         if vector.width == Width::Full {
             let old = self.read_vector(vector.rd, 3);
@@ -494,7 +483,6 @@ impl Translator<'_> {
         }
     }
 
-    /// Makes wide lanes of two operands with narrow ones.
     fn long(&mut self, vector: &Vector, kind: K, signed: bool, n: Xmm, m: Xmm) {
         let wide = usize::from(vector.size) + 1;
         self.widen(T0, n, vector, signed);
@@ -521,7 +509,6 @@ impl Translator<'_> {
         self.asm.avx(table[wide], to.0, sum.0, T0);
     }
 
-    /// Copies one lane into all of `to`.
     fn spread(&mut self, to: Xmm, from: Xmm, size: u8, lane: u8) {
         if size == 2 {
             return self
@@ -709,7 +696,6 @@ impl Translator<'_> {
         }
     }
 
-    /// Picks lanes out of two registers by the rules of the instruction.
     fn pick_two(&mut self, vector: &Vector, n: Xmm, m: Xmm) {
         const NOTHING: usize = usize::MAX;
         let size = usize::from(vector.size);
@@ -772,9 +758,6 @@ impl Translator<'_> {
         }
     }
 
-    // Numbers with a point.
-
-    /// The instruction for all lanes, or for the lowest one alone.
     fn float_op(&self, vector: &Vector, code: u8) -> Avx {
         let size = FloatSize::of(vector.size);
         match vector.width {
@@ -793,7 +776,6 @@ impl Translator<'_> {
             K::FloatAdd => Some(0x58),
             K::FloatSubtract => Some(0x5c),
             K::FloatMultiply => Some(0x59),
-            // What half registers have above their numbers must not trap.
             K::FloatDivide => Some(0x5e),
             _ => None,
         };
@@ -967,8 +949,6 @@ impl Translator<'_> {
             .avx_constant(packed(size, COMPARE), to.0, left.0, right, how);
     }
 
-    /// The steps toward a reciprocal or a root. Where infinity meets zero the
-    /// interpreter knows the answer.
     fn float_step(&mut self, vector: &Vector, size: FloatSize) {
         const SUBTRACT_PRODUCT: u8 = 0xbc;
         const COMPARE: u8 = 0xc2;

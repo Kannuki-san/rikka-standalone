@@ -153,7 +153,6 @@ impl Value for OwnedFd {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CharSequence(pub Option<String>);
 
-/// Passes over how a text is marked up.
 fn skip_spans(parcel: &mut Reader) -> Result<()> {
     loop {
         let words = match parcel.i32()? {
@@ -197,8 +196,6 @@ impl Parcelable for CharSequence {
 #[derive(Debug)]
 pub struct ParcelFile(pub OwnedFd);
 
-/// Another descriptor of the same file. It panics when the process has no room
-/// for one more, as Rust does when there is no memory.
 impl Clone for ParcelFile {
     fn clone(&self) -> Self {
         Self(

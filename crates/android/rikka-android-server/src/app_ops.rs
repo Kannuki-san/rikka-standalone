@@ -9,9 +9,7 @@ use crate::System;
 const ALLOWED: i32 = 0;
 const IGNORED: i32 = 1;
 const LEGACY_STORAGE: i32 = 87;
-/// The first version whose apps only see shared files through Android.
 const SCOPED_STORAGE_SDK: i32 = 30;
-/// What an app may only do with a permission that is not simply asked for.
 const SPECIAL: [(i32, &str); 5] = [
     (23, "android.permission.WRITE_SETTINGS"),
     (24, "android.permission.SYSTEM_ALERT_WINDOW"),

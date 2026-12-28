@@ -23,7 +23,6 @@ const BLOCK_LEN: usize = 16;
 const GCM_NONCE_LEN: usize = 12;
 const GCM_TAG_LEN: usize = 16;
 
-/// One use of a key, which collects the message until it is whole.
 #[derive(Debug)]
 pub(crate) struct Operation {
     material: Material,
@@ -59,7 +58,6 @@ enum Deed {
 }
 
 impl Operation {
-    /// Begins to use a key, and says what the other side needs to know.
     pub(crate) fn begin(
         material: Material,
         made_with: Parameters<'_>,
@@ -155,7 +153,6 @@ impl Operation {
         self.message.extend(bytes);
     }
 
-    /// Does it to all that was given, and checks a signature if there is one.
     pub(crate) fn finish(self, signature: Option<&[u8]>) -> Result<Vec<u8>> {
         let Self {
             material,
@@ -235,7 +232,6 @@ impl Operation {
     }
 }
 
-/// Signs a message with one of a pair of keys.
 pub(crate) fn sign(
     material: &Material,
     hash: Hash,
@@ -282,15 +278,12 @@ pub(crate) fn sign(
     }
 }
 
-/// A digest that is shorter than the numbers of a curve, which stands for the
-/// same number with zeros before it.
 fn stretched(digest: &[u8], len: usize) -> Vec<u8> {
     let missing = len.saturating_sub(digest.len());
     let zeros = std::iter::repeat_n(0, missing);
     zeros.chain(digest.iter().copied()).collect()
 }
 
-/// The secret two sides share, from one's own key and the other's public one.
 fn agree(material: &Material, other: &[u8]) -> Result<Vec<u8>> {
     let invalid = |_| Refusal::InvalidArgument;
     Ok(match material {
@@ -313,7 +306,6 @@ fn agree(material: &Material, other: &[u8]) -> Result<Vec<u8>> {
     })
 }
 
-/// Does something with the AES a key of its length is for.
 macro_rules! with_aes {
     ($key:expr, $kind:ident => $what:expr) => {
         match $key.len() {
@@ -406,7 +398,6 @@ fn chained(
     })
 }
 
-/// Every block by itself, which is chaining from nothing one block at a time.
 fn single(key: &[u8], message: &[u8], is_padded: bool, encrypts: bool) -> Result<Vec<u8>> {
     const NOTHING: [u8; BLOCK_LEN] = [0; BLOCK_LEN];
     let whole = message.chunks_exact(BLOCK_LEN);

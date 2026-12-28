@@ -1,7 +1,6 @@
 use bytemuck::{Pod, Zeroable};
 
 pub(crate) const VERSION: u32 = 7;
-/// The version of the protocol this is written for.
 pub(crate) const MINOR_VERSION: u32 = 38;
 
 pub(crate) const HEADER_LEN: usize = size_of::<Incoming>();

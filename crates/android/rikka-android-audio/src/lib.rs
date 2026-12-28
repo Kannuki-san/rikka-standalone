@@ -43,7 +43,6 @@ pub fn services(sound: impl Sound) -> [(&'static str, Binder); 4] {
     ]
 }
 
-/// Settings only a maker of devices knows, of which there are none.
 struct Extension;
 
 impl IHalAdapterVendorExtension for Extension {}
@@ -57,7 +56,6 @@ impl IConfig for Config {
         Ok(Some(SurroundSoundConfig::default()))
     }
 
-    /// Without strategies of its own the sound server uses those Android has.
     fn get_engine_config(&self, _: Caller) -> Result<Option<AudioHalEngineConfig>> {
         const NO_STRATEGY: i32 = -1;
         Ok(Some(AudioHalEngineConfig {
@@ -67,7 +65,6 @@ impl IConfig for Config {
     }
 }
 
-/// Effects in hardware, of which there are none.
 struct Effects;
 
 impl IFactory for Effects {

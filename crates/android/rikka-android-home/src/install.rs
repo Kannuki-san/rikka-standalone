@@ -35,7 +35,6 @@ impl Progress {
     }
 }
 
-/// Removes a file or a folder, if it is there.
 fn clear(path: &Path) -> Result<()> {
     let removed = match path.is_dir() {
         true => fs::remove_dir_all(path),

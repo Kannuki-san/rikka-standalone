@@ -14,9 +14,7 @@ use crate::System;
 
 const THREAD: &str = "rikka-android-alarms";
 const COUNT_EXTRA: &str = "android.intent.extra.ALARM_COUNT";
-/// Kinds of alarms that count the time since the machine was started.
 const ELAPSED_KINDS: [i32; 2] = [2, 3];
-/// How long one may sleep before a changed clock would be noticed.
 const LONGEST_SLEEP: Duration = Duration::from_secs(60);
 
 fn milliseconds(clock: ClockId) -> i64 {
@@ -24,7 +22,6 @@ fn milliseconds(clock: ClockId) -> i64 {
     time.tv_sec * 1000 + time.tv_nsec / 1_000_000
 }
 
-/// Whom an alarm wakes.
 #[derive(Clone, Debug, PartialEq)]
 enum Woken {
     Sender(Binder),
@@ -38,7 +35,6 @@ struct Alarm {
     woken: Woken,
     clock: ClockId,
     time: i64,
-    /// The time between two, for one that comes back.
     interval: i64,
     is_shown: bool,
 }
@@ -49,7 +45,6 @@ impl Alarm {
     }
 }
 
-/// What apps want to be woken for.
 #[derive(Debug, Default)]
 pub(crate) struct Alarms {
     alarms: Mutex<Vec<Alarm>>,
@@ -68,12 +63,10 @@ impl Alarms {
         self.alarms.lock().retain(|alarm| !is_meant(alarm));
     }
 
-    /// Forgets the alarms that only a process that has ended could hear.
     pub(crate) fn forget_process(&self, process: i32) {
         self.remove(|alarm| alarm.process == process && matches!(alarm.woken, Woken::Listener(_)));
     }
 
-    /// Whether an app waits for an alarm that outlives its process.
     pub(crate) fn has_any(&self) -> bool {
         self.alarms
             .lock()
@@ -81,7 +74,6 @@ impl Alarms {
             .any(|alarm| matches!(alarm.woken, Woken::Sender(_)))
     }
 
-    /// Waits until alarms are due, and takes them.
     fn take_due(&self) -> Vec<Alarm> {
         let mut alarms = self.alarms.lock();
         loop {

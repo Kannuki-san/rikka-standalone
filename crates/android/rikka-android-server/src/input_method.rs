@@ -15,7 +15,6 @@ const NAME: &str = "sh.rikka.android/.InputMethod";
 const PRESENT: i32 = 1;
 const AFTER_TEXT: i32 = 1;
 const DISPLAY: i32 = 0;
-/// Now, whenever it moves, and only where the cursor is.
 const CURSOR_UPDATES: i32 = 1 | 1 << 1;
 const INSERTION_MARKER: i32 = 1 << 4;
 
@@ -23,11 +22,9 @@ const KIND: i32 = 0xf;
 const VARIANT: i32 = 0xfff;
 const PASSWORDS: [i32; 4] = [0x81, 0x91, 0xe1, 0x12];
 
-/// The view that takes text, and how the desktop's input method reaches it.
 #[derive(Debug, Default)]
 pub(crate) struct Writing {
     view: Option<View>,
-    /// Counts the views that have taken text.
     session: u32,
 }
 
@@ -41,7 +38,6 @@ struct View {
     is_composing: bool,
 }
 
-/// The connection an app gave last is the one that is meant.
 fn header(parcel: &mut Writer) {
     const SESSION: i32 = 0;
     parcel.i32(PRESENT);
@@ -81,7 +77,6 @@ impl View {
         Ok(())
     }
 
-    /// Asks to be told where the cursor is.
     fn follow_cursor(&self) -> Result<()> {
         self.connection
             .request_cursor_updates_with_filter(|parcel| {
@@ -117,7 +112,6 @@ impl System {
         }
     }
 
-    /// Lets the desktop's input method know where text goes.
     fn show_writing(&self, writing: &Writing) {
         if let Some(view) = &writing.view {
             let target = TextTarget {
@@ -231,13 +225,11 @@ impl IInputMethodManager for InputMethodManager {
     }
 }
 
-/// What the view that takes text tells of itself.
 struct Session {
     system: Arc<System>,
     number: u32,
 }
 
-/// The place of the cursor on the screen.
 fn caret(info: &CursorAnchorInfo) -> Option<Rect> {
     let matrix: &[f32; 9] = info.matrix.as_deref()?.try_into().ok()?;
     let place = |x: f32, y: f32| {

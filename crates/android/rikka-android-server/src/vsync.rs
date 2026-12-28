@@ -23,22 +23,17 @@ pub(crate) fn now() -> i64 {
     time.tv_sec * NANOSECONDS + time.tv_nsec
 }
 
-/// Tells apps when to draw their next frame.
 #[derive(Debug)]
 pub(crate) struct Vsync {
-    /// How long a frame takes, in nanoseconds.
     interval: i64,
     waiting: Mutex<Waiting>,
     wished: Condvar,
 }
 
-/// Who waits for the next frame.
 #[derive(Default)]
 struct Waiting {
     apps: Vec<Weak<Channel>>,
-    /// What to do from a time on.
     later: Vec<(i64, Box<dyn FnOnce() + Send>)>,
-    /// Whether transactions wait for it as well.
     has_transactions: bool,
 }
 
@@ -53,7 +48,6 @@ impl Waiting {
         self.apps.is_empty() && self.later.is_empty() && !self.has_transactions
     }
 
-    /// Takes what is due at the frame of `time`, and leaves the rest.
     fn take(&mut self, time: i64) -> Self {
         let all = std::mem::take(self);
         let (due, later) = all.later.into_iter().partition(|(due, _)| *due <= time);
@@ -76,8 +70,6 @@ impl Vsync {
         })
     }
 
-    /// Tells apps of frames from now on, and `on_frame` of those that were asked
-    /// for.
     pub(crate) fn start(self: &Arc<Self>, on_frame: impl Fn() + Send + 'static) -> io::Result<()> {
         let vsync = Arc::clone(self);
         thread::Builder::new()
@@ -86,14 +78,12 @@ impl Vsync {
             .map(|_| ())
     }
 
-    /// Lets the next frame be told, and says when it is.
     pub(crate) fn ask_for_frame(&self) -> i64 {
         self.waiting.lock().has_transactions = true;
         self.wished.notify_one();
         self.next_frame()
     }
 
-    /// Does something at the frame of `time`, or now if that is over.
     pub(crate) fn at(&self, time: i64, deed: impl FnOnce() + Send + 'static) {
         if time <= now() {
             return deed();
@@ -102,7 +92,6 @@ impl Vsync {
         self.wished.notify_one();
     }
 
-    /// When the next frame begins.
     pub(crate) fn next_frame(&self) -> i64 {
         self.next_after(now())
     }
@@ -139,7 +128,6 @@ impl Vsync {
         }
     }
 
-    /// When the last frame showed, and how long each takes.
     pub(crate) fn latest(&self) -> (i64, i64) {
         (now() / self.interval * self.interval, self.interval)
     }
@@ -171,7 +159,6 @@ impl Vsync {
         event
     }
 
-    /// A way for an app to hear of frames.
     pub(crate) fn connect(self: &Arc<Self>) -> Result<Binder> {
         let (theirs, own) = rustix::net::socketpair(
             AddressFamily::UNIX,
@@ -191,7 +178,6 @@ impl Vsync {
 struct Connection {
     vsync: Arc<Vsync>,
     channel: Arc<Channel>,
-    /// The end the app takes with it.
     theirs: Mutex<Option<OwnedFd>>,
 }
 

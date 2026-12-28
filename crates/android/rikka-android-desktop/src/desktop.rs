@@ -67,7 +67,6 @@ pub(crate) struct ExplicitSync {
     pub(crate) node: Arc<RenderNode>,
 }
 
-/// What the compositor offers.
 pub(crate) struct Globals {
     pub(crate) compositor: WlCompositor,
     pub(crate) subcompositor: WlSubcompositor,
@@ -80,7 +79,6 @@ pub(crate) struct Globals {
     pub(crate) scales: Option<FractionalScaleManager>,
     pub(crate) exporter: Option<ZxdgExporterV2>,
     pub(crate) explicit: Option<ExplicitSync>,
-    /// Becomes readable when a buffer may be free again.
     pub(crate) woken: Arc<EventFd>,
 }
 
@@ -118,7 +116,6 @@ enum Command {
 
 struct Link {
     commands: Mutex<Vec<Command>>,
-    /// What other programs name the windows by.
     handles: Mutex<HashMap<i32, String>>,
     exported: Condvar,
     wake: EventNotifier,
@@ -145,17 +142,13 @@ pub(crate) struct State {
     globals: Option<Globals>,
     pub(crate) windows: HashMap<i32, Window>,
     sizes: HashMap<i32, (i32, i32)>,
-    /// How large the compositor wants windows to be at most.
     bounds: HashMap<i32, (i32, i32)>,
     link: Arc<Link>,
     gathering: Gathering,
     formats: Option<Formats>,
     screen: Screen,
-    /// The devices of each seat as they are, by the name of the seat.
     devices: BTreeMap<u32, Seat>,
     devices_route: Route,
-    /// The same devices, for what the desktop draws for them: the pointer and
-    /// the input method.
     seats: Seats,
     events: Sender<Event>,
 }
@@ -265,7 +258,6 @@ impl Desktop {
     }
 }
 
-/// Finds the node of the device the compositor draws with.
 fn render_node(formats: &Formats) -> Result<PathBuf> {
     use std::os::unix::fs::MetadataExt as _;
     let device = formats.device.ok_or(Error::NoDevice)?;
@@ -376,7 +368,6 @@ fn listen(events: &mut EventLoop<State>) {
     });
 }
 
-/// Hears the devices as they are, which apps want to know them as.
 fn listen_to_devices(events: &mut EventLoop<State>) {
     events.on::<WlSeat>(|state, seat, event| {
         if let wl_seat::Event::Capabilities { capabilities } = event {
@@ -492,7 +483,6 @@ impl SeatHost for State {
     }
 }
 
-/// Whether the states of a window say that the compositor chose its size.
 fn is_fixed(states: &[u8]) -> bool {
     use xdg_toplevel::State;
     let (states, _) = states.as_chunks::<4>();
@@ -514,7 +504,6 @@ fn unscaled_target(target: TextTarget, scale: f64) -> TextTarget {
     }
 }
 
-/// A size of the compositor in pixels.
 fn scaled((width, height): (i32, i32), scale: f64) -> (i32, i32) {
     let pixels = |len: i32| (f64::from(len) * scale).round() as i32;
     (pixels(width), pixels(height))
@@ -530,7 +519,6 @@ fn window_of(surface: &WlSurface) -> Option<i32> {
 }
 
 impl State {
-    /// Draws everything for a screen with another number of pixels.
     fn rescale(&mut self, scale: f64) {
         if (self.screen.scale - scale).abs() < f64::EPSILON {
             return;
@@ -548,7 +536,6 @@ impl State {
         }
     }
 
-    /// Gives the pointer and the input method what the windows want of them.
     fn follow_windows(&mut self) {
         for window in self.windows.values() {
             self.seats.show_cursor(&window.surface, window.cursor, 1);
@@ -628,7 +615,6 @@ impl State {
     }
 }
 
-/// What the thread of the desktop works with.
 struct Service {
     events: EventLoop<State>,
     devices: EventLoop<State>,

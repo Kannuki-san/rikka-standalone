@@ -17,8 +17,6 @@ pub struct Writer {
     pub(crate) objects: Vec<u64>,
     pub(crate) binders: Vec<Binder>,
     pub(crate) files: Vec<Arc<OwnedFd>>,
-    /// Whether texts and binders are marked as new, for a reader that knows
-    /// those of before by their number.
     numbers_values: bool,
 }
 

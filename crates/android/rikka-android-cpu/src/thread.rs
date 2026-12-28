@@ -7,9 +7,6 @@ use std::thread::Builder;
 
 use crate::raw;
 
-/// Where both C libraries leave room for a pointer behind `fs`: Android keeps
-/// it for whoever translates programs of other processors, glibc for a
-/// compiler's transactional memory.
 pub(crate) const SLOT: usize = 80;
 
 const TWIN_NAME: &str = "rikka-twin";
@@ -22,7 +19,6 @@ const ASKED: u32 = 1;
 const HEARD: u32 = 2;
 const ANSWERED: u32 = 3;
 
-/// What a thread of the program borrows from its twin.
 #[repr(C)]
 #[derive(Debug)]
 pub(crate) struct Thread {
@@ -30,11 +26,8 @@ pub(crate) struct Thread {
     pub(crate) host_base: u64,
     pub(crate) guest_stack: u64,
     pub(crate) host_stack: u64,
-    /// Whether a signal has found the thread in code of the host, and is being
-    /// handled.
     pub(crate) is_found: u64,
     is_released: AtomicU32,
-    /// Where the host's C library keeps the number of the twin.
     number: *mut i32,
     own_number: i32,
 }
@@ -47,13 +40,10 @@ static ANSWER: AtomicPtr<Thread> = AtomicPtr::new(ptr::null_mut());
 static KEYS: OnceLock<Keys> = OnceLock::new();
 static ENDING: OnceLock<extern "C" fn()> = OnceLock::new();
 
-/// Two keys of the program's threads: the first tells their end while they can
-/// still call the host, the second lets go of what they borrow.
 #[derive(Debug)]
 pub(crate) struct Keys {
     pub(crate) ending: u32,
     pub(crate) release: u32,
-    /// The function of the program that sets the value of a key.
     pub(crate) set_specific: u64,
 }
 
@@ -101,9 +91,6 @@ impl Thread {
         thread
     }
 
-    /// Changes the number the host's C library thinks this thread has. The
-    /// kernel compares it with that of the thread that really runs when it
-    /// hands locks on.
     unsafe fn go_by(thread: *mut Self, number: i32) {
         unsafe {
             let place = (*thread).number;
@@ -125,7 +112,6 @@ impl Thread {
     }
 }
 
-/// Finds the number of the calling thread in what the C library knows of it.
 fn number_place(base: u64, number: i32) -> *mut i32 {
     const DESCRIPTION_LEN: usize = 1024;
     let words = base as *mut i32;
@@ -209,8 +195,6 @@ pub(crate) unsafe extern "sysv64" fn attach() -> *mut Thread {
     thread
 }
 
-/// Lets go of what a thread borrows. Its key's destructor runs after that of
-/// the key its end is told by, for keys are looked at in their order.
 pub(crate) unsafe extern "sysv64" fn release(thread: *mut Thread) {
     unsafe {
         Thread::make_current(ptr::null_mut());

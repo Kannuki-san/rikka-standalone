@@ -31,7 +31,6 @@ impl Memory {
         memory
     }
 
-    /// What is another than before, which is put back.
     pub fn changes(&mut self, original: &[u8]) -> Vec<Chunk> {
         const NEAR: usize = 1 << 12;
         if *self.0 == *original {
@@ -60,7 +59,6 @@ impl Memory {
     }
 }
 
-/// Where the instructions lie that are run.
 pub struct Program {
     pub words: &'static mut [u32],
 }
@@ -89,7 +87,6 @@ impl Program {
     }
 }
 
-/// Whether two vectors only differ in which number that is none they hold.
 pub fn differ_in_nan(one: u128, other: u128) -> bool {
     let halves = |value: u128| [value as u64, (value >> 64) as u64];
     halves(one)

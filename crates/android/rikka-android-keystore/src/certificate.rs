@@ -12,23 +12,19 @@ const SEQUENCE: u8 = 0x30;
 const VERSION: u8 = 0xa0;
 const UTC_TIME: u8 = 0x17;
 const LONG_TIME: u8 = 0x18;
-/// `ecdsa-with-SHA256` and `sha256WithRSAEncryption`, as whole algorithms.
 const ECDSA_WITH_SHA256: [u8; 12] = [
     0x30, 0x0a, 0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x04, 0x03, 0x02,
 ];
 const RSA_WITH_SHA256: [u8; 15] = [
     0x30, 0x0d, 0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x0b, 0x05, 0x00,
 ];
-/// `CN=Android Keystore Key`, as keys of devices are called.
 const USUAL_SUBJECT: &str = "Android Keystore Key";
 const COMMON_NAME: [u8; 5] = [0x06, 0x03, 0x55, 0x04, 0x03];
 const UTF8_TEXT: u8 = 0x0c;
 const SET: u8 = 0x31;
-/// The last day certificates can name, for keys that never expire.
 const NEVER: i64 = 253_402_300_799_000;
 const FIRST_LONG_YEAR: i64 = 2050;
 
-/// Puts a value behind its kind and its length.
 fn value(kind: u8, parts: &[&[u8]]) -> Vec<u8> {
     let len: usize = parts.iter().map(|part| part.len()).sum();
     let mut bytes = vec![kind];
@@ -45,7 +41,6 @@ fn value(kind: u8, parts: &[&[u8]]) -> Vec<u8> {
     bytes
 }
 
-/// The date of a number of days since 1970.
 fn date(days: i64) -> (i64, i64, i64) {
     let days = days + 719_468;
     let era = days.div_euclid(146_097);
@@ -75,8 +70,6 @@ fn time(milliseconds: i64) -> Vec<u8> {
     }
 }
 
-/// A certificate in which a key vouches for itself. Keys that sign nothing have
-/// one without a real signature, as only the public key in it matters.
 pub(crate) fn certificate(
     material: &Material,
     parameters: Parameters<'_>,

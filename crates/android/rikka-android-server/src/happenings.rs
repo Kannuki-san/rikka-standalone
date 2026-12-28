@@ -13,7 +13,6 @@ use crate::{Device, System};
 
 const THREAD: &str = "rikka-android-events";
 
-/// What tells an activity that its surroundings are others.
 pub(crate) fn configuration_change(
     activity: &Binder,
     task: &Task,
@@ -33,7 +32,6 @@ pub(crate) fn configuration_change(
 }
 
 impl System {
-    /// The window an app is used in, by the name other programs know it by.
     pub(crate) fn handle_of(&self, user: u32) -> Option<String> {
         let state = self.state.lock();
         let is_own = |task: &&Task| {
@@ -79,7 +77,6 @@ impl System {
         }
     }
 
-    /// Gives all activities and windows of a task another size.
     fn resize_task(self: &Arc<Self>, number: i32, width: i32, height: i32) {
         let mut state = self.state.lock();
         let Some(task) = state.tasks.task_mut(number) else {

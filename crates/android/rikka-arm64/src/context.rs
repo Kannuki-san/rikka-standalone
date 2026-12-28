@@ -5,13 +5,10 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use crate::cpu::{Cpu, Exclusive, Flags};
 use crate::decode::decode;
 
-/// How far into the registers the code of the host points, so that most of
-/// them are close.
 pub(crate) const BIAS: i32 = 128;
 const CACHE_BITS: u32 = 12;
 pub(crate) const CACHE_LEN: usize = 1 << CACHE_BITS;
 
-/// Code of the host for an address of the program.
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Entry {
@@ -28,26 +25,20 @@ pub struct Context {
     pub(crate) assist: u64,
     pub(crate) cache: [Entry; CACHE_LEN],
     pub(crate) is_interrupted: AtomicU32,
-    /// The stack of the host while translated code runs.
     host_stack: u64,
 }
 
-/// Why translated code has come back.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u32)]
 pub(crate) enum Reason {
-    /// It does not know where the next instruction is.
     Look,
-    /// A jump to one address can be led there for good.
     Link,
-    /// The next instruction is one the caller looks after.
     Stop,
 }
 
 #[repr(C)]
 pub(crate) struct Left {
     pub(crate) reason: u64,
-    /// Where the jump is that can be led to its target.
     pub(crate) place: u64,
 }
 
@@ -88,7 +79,6 @@ impl Context {
         self.cache[(address >> 2) as usize % CACHE_LEN] = Entry { address, code };
     }
 
-    /// Runs translated code until it does not know how to go on.
     pub(crate) unsafe fn enter(&mut self, code: u64) -> Left {
         let before = self.host_stack;
         let left = unsafe { enter((&raw mut self.cpu).cast(), code) };
@@ -97,7 +87,6 @@ impl Context {
     }
 }
 
-/// Where parts of the context lie from where the host's code points.
 pub(crate) mod place {
     use super::{BIAS, Context, Cpu, Exclusive, Flags, offset_of};
 
@@ -129,7 +118,6 @@ pub(crate) mod place {
     pub(crate) const IS_INTERRUPTED: i32 = from(offset_of!(Context, is_interrupted));
 }
 
-/// Does what an instruction says for code that has no better way.
 unsafe extern "sysv64" fn assist(cpu: *mut Cpu, word: u32, address: u64) {
     unsafe {
         let cpu = &mut *cpu;
@@ -156,7 +144,6 @@ unsafe extern "sysv64" fn enter(cpu: *mut u8, code: u64) -> Left {
     )
 }
 
-/// Leaves translated code from anywhere.
 #[unsafe(naked)]
 unsafe extern "sysv64" fn abandon() {
     naked_asm!(

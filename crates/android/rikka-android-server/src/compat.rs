@@ -7,16 +7,12 @@ const FOLDERS: [&str; 2] = ["system/etc/compatconfig", "system_ext/etc/compatcon
 const CHANGE: &str = "compat-change";
 const LARGEST: i32 = i32::MAX;
 
-/// Something Android does otherwise than it used to, for apps that are written
-/// with that in mind.
 #[derive(Clone, Copy, Debug)]
 struct Change {
     identity: i64,
-    /// The first version an app has to be written for.
     since: i32,
 }
 
-/// Everything that changed in Android.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Changes(Vec<Change>);
 
@@ -41,7 +37,6 @@ impl Changes {
         Self(changes)
     }
 
-    /// The numbers of all that stays as it was for an app, in order.
     pub(crate) fn disabled_for(&self, target_sdk: i32) -> Vec<i64> {
         let disabled = self.0.iter().filter(|change| change.since > target_sdk);
         disabled.map(|change| change.identity).collect()

@@ -3,7 +3,6 @@ use std::sync::Arc;
 
 use crate::{Keeper, Start};
 
-/// A program of Android that serves apps beside us.
 #[derive(Debug)]
 struct Daemon {
     program: &'static str,
@@ -63,8 +62,6 @@ const DAEMONS: [Daemon; 5] = [
     },
 ];
 
-/// The programs that run, which begin when somebody first looks for what they
-/// serve.
 #[derive(Debug)]
 pub(crate) struct Daemons {
     keeper: Arc<dyn Keeper>,
@@ -79,19 +76,16 @@ impl Daemons {
         }
     }
 
-    /// All that programs serve.
     pub(crate) fn names() -> impl Iterator<Item = &'static str> {
         DAEMONS
             .iter()
             .flat_map(|daemon| daemon.services.iter().copied())
     }
 
-    /// Whether a program serves something of this name.
     pub(crate) fn serve(name: &str) -> bool {
         Self::names().any(|known| known == name)
     }
 
-    /// Starts the program that serves a name, unless it runs already.
     pub(crate) fn begin(&mut self, name: &str) {
         let Some(daemon) = DAEMONS
             .iter()
@@ -119,7 +113,6 @@ impl Daemons {
         }
     }
 
-    /// The names a program served that has ended.
     pub(crate) fn ended(&mut self, process: i32) -> &'static [&'static str] {
         let program = self.running.iter().find(|(_, known)| **known == process);
         let Some(program) = program.map(|(program, _)| *program) else {

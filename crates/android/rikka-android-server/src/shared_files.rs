@@ -9,16 +9,13 @@ use crate::System;
 use crate::packages::Installed;
 use crate::storage::SHARED_FOLDER;
 
-/// The folder in which each app has some of its own.
 pub(crate) const APPS: &str = "Android";
-/// The kinds of those, where others may see only what is in the last one.
 const PRIVATE: [&str; 2] = ["data", "obb"];
 const SHOWN: &str = "media";
 
 const MANAGES: &str = "android.permission.MANAGE_EXTERNAL_STORAGE";
 const READS: &str = "android.permission.READ_EXTERNAL_STORAGE";
 const WRITES: &str = "android.permission.WRITE_EXTERNAL_STORAGE";
-/// Since these versions of Android the permissions for all files mean nothing.
 const WRITES_UNTIL_SDK: i32 = 30;
 const READS_UNTIL_SDK: i32 = 33;
 
@@ -31,14 +28,12 @@ const PICTURES: [&str; 10] = [
 const FILMS: [&str; 10] = [
     "3gp", "avi", "flv", "m4v", "mkv", "mov", "mp4", "mpeg", "ts", "webm",
 ];
-/// Which permission lets apps read files of a kind that others have made.
 const MEDIA: [(&str, &[&str]); 3] = [
     ("android.permission.READ_MEDIA_AUDIO", &SOUNDS),
     ("android.permission.READ_MEDIA_IMAGES", &PICTURES),
     ("android.permission.READ_MEDIA_VIDEO", &FILMS),
 ];
 
-/// The rules of Android for the files its apps share.
 struct SharedFiles(Weak<System>);
 
 fn may_read(app: &Installed, path: &Path) -> bool {
@@ -63,7 +58,6 @@ fn may_write(app: &Installed) -> bool {
         || app.application.target_sdk < WRITES_UNTIL_SDK && app.is_granted(WRITES)
 }
 
-/// Whether an app may do something with a file.
 fn allows(app: &Installed, subject: Subject<'_>, wish: Wish) -> bool {
     let mut parts = subject.path.iter().map(|part| part.to_str().unwrap_or(""));
     let looks = matches!(wish, Wish::See | Wish::Read);
@@ -111,7 +105,6 @@ impl System {
         rikka_android_files::serve(device, folders, SharedFiles(Arc::downgrade(self)))
     }
 
-    /// Where a file really is that apps know by a path in the folders they share.
     pub(crate) fn shared_path(&self, path: &str) -> Option<PathBuf> {
         const NAMES: [&str; 3] = [SHARED_FOLDER, "/sdcard", "/mnt/sdcard"];
         let path = Path::new(path);

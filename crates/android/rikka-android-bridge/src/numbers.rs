@@ -1,7 +1,5 @@
 pub(crate) const NONE: u16 = u16::MAX;
 
-/// The numbers this machine has for the calls of the kernel, by those ARM64 has.
-/// None is one this machine does not have.
 pub(crate) const NUMBERS: [u16; 470] = [
     206, 207, 209, 210, 208, 188, 189, 190, 191, 192,
     193, 194, 195, 196, 197, 198, 199, 79, 212, 290,

@@ -11,10 +11,8 @@ use crate::{Event, Input, Scroll};
 
 const MODIFIER_KEYS: [u32; 11] = [29, 42, 54, 56, 58, 69, 70, 97, 100, 125, 126];
 const NOTCH: f64 = 120.0;
-/// How far a touchpad moves for what a notch of a wheel scrolls.
 const NOTCH_LEN: f64 = 15.0;
 
-/// What the person uses, and which windows that goes to.
 #[derive(Default)]
 pub(crate) struct Seat {
     pointer: Option<WlPointer>,
@@ -36,7 +34,6 @@ struct Rate {
     gap: Duration,
 }
 
-/// A key that is told again and again until it is let go.
 struct Held {
     key: u32,
     time: u32,
@@ -61,7 +58,6 @@ impl Seat {
         });
     }
 
-    /// Takes the devices the seat has.
     pub(crate) fn fit(&mut self, seat: &WlSeat, capabilities: Capability) {
         let Some(name) = seat.key::<u32>() else {
             return;
@@ -97,7 +93,6 @@ fn give(events: &Sender<Event>, window: Option<i32>, input: Input) {
 }
 
 impl Seat {
-    /// Tells a held key again if it is time.
     pub(crate) fn repeat(&mut self, now: Instant, events: &Sender<Event>) {
         let Some(held) = self.held.as_mut().filter(|held| held.due <= now) else {
             return;

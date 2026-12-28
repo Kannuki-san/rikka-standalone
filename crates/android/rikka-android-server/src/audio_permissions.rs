@@ -11,7 +11,6 @@ use rikka_android_root::SYSTEM;
 use crate::System;
 use crate::audio_service::POLICY;
 
-/// What the sound server wants to know who may do, in its own order.
 const PERMISSIONS: [&str; 18] = [
     "RECORD_AUDIO",
     "MODIFY_AUDIO_ROUTING",
@@ -34,8 +33,6 @@ const PERMISSIONS: [&str; 18] = [
 ];
 
 impl System {
-    /// Tells the sound server, if it runs, which apps there are now and what
-    /// they may do.
     pub(crate) fn sound_permissions_changed(&self) {
         if let Some(policy) = self.services.running(POLICY)
             && let Err(error) = self.share_sound_permissions(&policy)
@@ -58,7 +55,6 @@ impl System {
         Ok(())
     }
 
-    /// The packages of each user, and the users with each permission.
     fn sound_permissions(&self) -> (Vec<UidPackageState>, [Vec<i32>; PERMISSIONS.len()]) {
         let packages = self.packages.lock();
         let mut states: BTreeMap<u32, Vec<PackageState>> = BTreeMap::new();

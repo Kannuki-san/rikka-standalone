@@ -3,7 +3,6 @@ use std::io;
 use std::ops::Range;
 
 const NO_FILE: u32 = u32::MAX;
-/// Where the numbers this needs stand behind the name in `/proc/self/stat`.
 const START_CODE: usize = 23;
 const END_CODE: usize = 24;
 const START_STACK: usize = 25;
@@ -11,7 +10,6 @@ const START_DATA: usize = 42;
 const END_DATA: usize = 43;
 const START_BREAK: usize = 44;
 
-/// `struct prctl_mm_map` of the kernel.
 #[repr(C)]
 #[derive(Debug, Default)]
 struct MemoryMap {
@@ -29,8 +27,6 @@ struct MemoryMap {
     program_file: u32,
 }
 
-/// Lets others see the command and the environment of the program instead of
-/// those this process was started with. The program may change them in place.
 pub(crate) fn show_command(arguments: Range<u64>, environment: Range<u64>) -> io::Result<()> {
     let state = fs::read_to_string("/proc/self/stat")?;
     let numbers: Vec<u64> = state

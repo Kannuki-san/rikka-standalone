@@ -8,11 +8,9 @@ pub(crate) const ROOT: u64 = 1;
 struct Node {
     parent: u64,
     name: OsString,
-    /// How often the kernel was told of it and has not forgotten it.
     known: u64,
 }
 
-/// The files the kernel knows, by the numbers it was told.
 #[derive(Debug, Default)]
 pub(crate) struct Nodes {
     nodes: BTreeMap<u64, Node>,
@@ -21,7 +19,6 @@ pub(crate) struct Nodes {
 }
 
 impl Nodes {
-    /// The path of a file, unless it is gone.
     pub(crate) fn path(&self, number: u64) -> Option<PathBuf> {
         let mut names = Vec::new();
         let mut at = number;
@@ -33,7 +30,6 @@ impl Nodes {
         Some(names.into_iter().rev().collect())
     }
 
-    /// The number of a file the kernel is told of.
     pub(crate) fn tell(&mut self, parent: u64, name: &OsStr) -> u64 {
         let key = (parent, name.to_owned());
         if let Some(number) = self.numbers.get(&key) {
@@ -69,8 +65,6 @@ impl Nodes {
         }
     }
 
-    /// Notes that nothing has a name any more. The number stays with those who
-    /// have the file open.
     pub(crate) fn remove(&mut self, parent: u64, name: &OsStr) {
         self.numbers.remove(&(parent, name.to_owned()));
     }

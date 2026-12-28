@@ -19,7 +19,6 @@ const DENIED: i32 = -1;
 const RESULT_OK: i32 = -1;
 const RESULT_CANCELED: i32 = 0;
 
-/// What an app needs a page of the settings for, by the action that opens it.
 const SPECIAL: [(&str, &str); 6] = [
     (
         "android.settings.action.MANAGE_OVERLAY_PERMISSION",
@@ -47,21 +46,17 @@ const SPECIAL: [(&str, &str); 6] = [
     ),
 ];
 
-/// The permission an intent wants the person to give in the settings.
 pub(crate) fn special_permission(intent: &Intent) -> Option<&'static str> {
     let action = intent.action.as_deref()?;
     let found = SPECIAL.iter().find(|(known, _)| *known == action);
     found.map(|(_, permission)| *permission)
 }
 
-/// Whether the person is asked for a permission in the settings only.
 pub(crate) fn is_special(permission: &str) -> bool {
     SPECIAL.iter().any(|(_, known)| *known == permission)
 }
 
 impl System {
-    /// Asks the person for something apps cannot simply ask for. The app looks
-    /// for itself what came of it once it is back.
     pub(crate) fn ask_for_special(
         self: &Arc<Self>,
         permission: &'static str,
@@ -85,7 +80,6 @@ impl System {
         }
     }
 
-    /// Asks the person for what an app wants to do, and tells the app.
     pub(crate) fn request_permissions(
         self: &Arc<Self>,
         intent: &Intent,
@@ -113,7 +107,6 @@ impl System {
         }
     }
 
-    /// What becomes of each of the permissions an app wants.
     fn ask_for(&self, names: &[String], user: u32) -> Vec<i32> {
         let Some(app) = self.packages.lock().of_user(user).next().cloned() else {
             return vec![DENIED; names.len()];
@@ -170,7 +163,6 @@ impl System {
         self.sound_permissions_changed();
     }
 
-    /// Hands something to an activity that waits for it.
     pub(crate) fn give_result(&self, to: ResultTo, result: i32, data: Option<Intent>) {
         let state = self.state.lock();
         let Some(activity) = state.tasks.activity(&to.activity) else {

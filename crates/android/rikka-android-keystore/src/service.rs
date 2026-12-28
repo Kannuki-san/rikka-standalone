@@ -90,7 +90,6 @@ impl Keystore {
         Ok(found.cloned().ok_or(Refusal::KeyNotFound)?)
     }
 
-    /// Keeps a key in place of one with the same name.
     fn put(&self, user: u32, mut entry: Entry) -> Result<Entry> {
         let mut store = self.0.lock();
         let entries = store.of(user)?;
@@ -263,7 +262,6 @@ impl IKeystoreService for Service {
     }
 }
 
-/// Makes keys, and has them used.
 struct Keys(Keystore);
 
 impl IKeystoreSecurityLevel for Keys {
@@ -341,7 +339,6 @@ impl IKeystoreSecurityLevel for Keys {
     }
 }
 
-/// A use of a key that goes on, until it is finished or given up.
 struct Running(Mutex<Option<Operation>>);
 
 impl Running {

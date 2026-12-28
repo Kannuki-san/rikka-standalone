@@ -18,7 +18,6 @@ use rikka_sync::Mutex;
 use crate::System;
 use crate::packages::label;
 
-/// Lets an app ask for the installation of others.
 pub(crate) const INSTALLS: &str = "android.permission.REQUEST_INSTALL_PACKAGES";
 const FOLDER: &str = "app/.sessions";
 const THREAD: &str = "rikka-android-installer";
@@ -36,11 +35,9 @@ const STATUS_EXTRA: &str = "android.content.pm.extra.STATUS";
 const MESSAGE_EXTRA: &str = "android.content.pm.extra.STATUS_MESSAGE";
 const PACKAGE_EXTRA: &str = "android.content.pm.extra.PACKAGE_NAME";
 
-/// An installation an app prepares.
 #[derive(Clone, Debug)]
 struct Session {
     number: i32,
-    /// The user of the app that prepares it, and its package.
     user: u32,
     installer: String,
     package: Option<String>,
@@ -50,7 +47,6 @@ struct Session {
     created: i64,
 }
 
-/// The installations apps prepare, and who hears of them.
 #[derive(Debug, Default)]
 pub(crate) struct Installations {
     sessions: Mutex<BTreeMap<i32, Session>>,
@@ -146,7 +142,6 @@ impl Installations {
     }
 }
 
-/// What became of an installation, and why.
 type Outcome = (i32, String);
 
 fn report(
@@ -182,7 +177,6 @@ impl System {
         self.label_of(package).unwrap_or_else(|| package.to_owned())
     }
 
-    /// Installs what a session has, unless the person does not want that.
     fn finish_session(self: &Arc<Self>, session: &Session) -> (Option<String>, Outcome) {
         let files = match session.files() {
             Ok(files) => files,
@@ -244,7 +238,6 @@ impl System {
     }
 }
 
-/// Installs and removes apps on behalf of others.
 pub(crate) struct Installer(pub(crate) Arc<System>);
 
 impl Installer {
@@ -369,7 +362,6 @@ impl IPackageInstaller for Installer {
     }
 }
 
-/// A session an app writes its files into.
 struct OpenSession {
     system: Weak<System>,
     number: i32,

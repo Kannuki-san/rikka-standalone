@@ -7,7 +7,6 @@ use crate::{Error, Result};
 
 /// Where our files for ARM64 have to lie.
 pub const FOLDER: &str = "/vendor/lib64/arm64";
-/// Where those of Android do.
 pub(crate) const SYSTEM_FOLDER: &str = "/system/lib64/arm64";
 pub(crate) const PROGRAM: &str = "program";
 pub(crate) const CONFIGURATION: &str = "ld.config.txt";
@@ -15,16 +14,13 @@ const PUBLIC_LIBRARIES: &str = "/system/etc/public.libraries.txt";
 const PACKAGE_LIBRARIES: &str = "/linkerconfig/apex.libraries.config.txt";
 const COMPILER_LIBRARIES: &str = "libclang_rt";
 
-/// The functions of stand-ins halt with this number.
 pub(crate) const STAND_IN: u16 = 0x5269;
-/// Those of our program with this one.
 pub(crate) const OWN: u16 = 0x526b;
 pub(crate) const BEGIN: &str = "begin";
 pub(crate) const BACK: &str = "back";
 pub(crate) const ADOPTED: &str = "adopted";
 pub(crate) const FIND_OBJECTS: &str = "find_objects";
 
-/// What our program asks the dynamic linker for, in this order.
 pub(crate) const IMPORTS: [&str; 9] = [
     "dlopen",
     "dlsym",
@@ -36,7 +32,6 @@ pub(crate) const IMPORTS: [&str; 9] = [
     "android_get_exported_namespace",
     "pthread_create",
 ];
-/// Where the addresses of its own functions follow.
 const OWN_FUNCTIONS: [&str; 2] = [BACK, ADOPTED];
 
 /// A file for the folder.
@@ -114,8 +109,6 @@ fn program() -> Result<Vec<u8>> {
         .map_err(|error| Error::Image(PROGRAM.to_owned(), error))
 }
 
-/// Functions that halt, and objects that are filled in when the library is
-/// loaded: those of the machine have to be there for that.
 fn stand_in(name: &str, exports: &[Export]) -> Result<Vec<u8>> {
     const OBJECTS: &str = "objects";
     const WORD: u64 = 8;
@@ -149,8 +142,6 @@ fn stand_in(name: &str, exports: &[Export]) -> Result<Vec<u8>> {
     library.map_err(|error| Error::Image(name.to_owned(), error))
 }
 
-/// The namespaces Android's runtime looks for, all of which find the same
-/// libraries.
 fn configuration(packages: &str) -> String {
     let mut names: Vec<&str> = packages
         .lines()

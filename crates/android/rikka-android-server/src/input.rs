@@ -57,7 +57,6 @@ const WATCHES_OUTSIDE: i32 = 1 << 18;
 
 static SEQUENCE: AtomicU32 = AtomicU32::new(1);
 
-/// A finger or the pointer, where it is in the window of its task.
 #[derive(Clone, Copy, Debug)]
 struct Contact {
     identity: i32,
@@ -65,14 +64,11 @@ struct Contact {
     y: f64,
 }
 
-/// What the person is in the middle of doing.
 #[derive(Debug, Default)]
 pub(crate) struct Gestures {
-    /// Bits for the buttons that are held.
     buttons: i32,
     pointer: Option<(f64, f64)>,
     modifiers: i32,
-    /// The window that gets all of a gesture, by the binder of its app.
     target: Option<Binder>,
     hovered: Option<Binder>,
     down_time: i64,
@@ -241,7 +237,6 @@ fn android_modifiers(held: u32, locked: u32) -> i32 {
     modifiers
 }
 
-/// The bit Android has for a button of the pointer.
 fn button_bit(button: u32) -> i32 {
     match button {
         0x110 => 1,
@@ -260,7 +255,6 @@ impl State {
             .find(|window| window.client.0 == *client)
     }
 
-    /// The window of a task under a place, as input sees it.
     fn window_at(&self, task: i32, x: f64, y: f64) -> Option<&Window> {
         let of_task = self.windows.iter().rev().filter(|window| {
             window.task == task
@@ -274,15 +268,12 @@ impl State {
         })
     }
 
-    /// The window of a task that the keyboard belongs to.
     pub(crate) fn focusable_window(&self, task: i32) -> Option<&Window> {
         self.windows.iter().rev().find(|window| {
             window.task == task && window.is_visible && window.attributes.flags & NOT_FOCUSABLE == 0
         })
     }
 
-    /// Lets the window that should have the keyboard know, and the one that
-    /// had it.
     pub(crate) fn settle_focus(&mut self) {
         let wanted = self
             .focused_task
@@ -395,7 +386,6 @@ impl System {
 const NO_CONTACT: &[Contact] = &[];
 
 impl Gestures {
-    /// The window under the pointer, or the one that has all of a gesture.
     pub(crate) fn pointed_window(&self) -> Option<&Binder> {
         self.target.as_ref().or(self.hovered.as_ref())
     }
@@ -483,7 +473,6 @@ impl Gestures {
         }
     }
 
-    /// Lets windows know of a press beside them that asked for it.
     fn tell_outside(&self, state: &State, task: i32) {
         let others = state.windows.iter().filter(|window| {
             window.task == task

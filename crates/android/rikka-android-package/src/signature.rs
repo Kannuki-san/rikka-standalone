@@ -49,7 +49,6 @@ impl Hash {
     }
 }
 
-/// The parts of a file around its signatures.
 struct Layout {
     block: Vec<u8>,
     block_at: u64,
@@ -58,10 +57,6 @@ struct Layout {
     end_at: u64,
 }
 
-/// Checks that nobody changed a package since it was signed, and tells who
-/// signed it.
-/// Reads who signed a file, and whether they signed what is in it unless the
-/// caller trusts that anyway.
 pub(crate) fn signers(file: &mut File, is_trusted: bool) -> Result<Vec<Signer>> {
     let layout = Layout::find(file)?.ok_or(Error::Unsigned)?;
     let pairs = pairs(&layout.block).ok_or(Error::Broken("signature"))?;
@@ -131,7 +126,6 @@ impl Layout {
         }))
     }
 
-    /// The digest of everything but the signatures themselves.
     fn digest(&self, file: &mut File, hash: Hash) -> io::Result<Vec<u8>> {
         let mut end = self.end.clone();
         let place = (self.block_at as u32).to_le_bytes();
@@ -182,7 +176,6 @@ fn pairs(block: &[u8]) -> Option<Vec<(u32, &[u8])>> {
     Some(pairs)
 }
 
-/// Takes bytes that stand behind their length.
 fn field<'a>(rest: &mut Bytes<'a>) -> Option<Bytes<'a>> {
     let len = rest.u32(0)? as usize;
     let field = rest.0.get(4..4_usize.checked_add(len)?)?;
@@ -198,8 +191,6 @@ fn items(mut all: Bytes<'_>) -> Option<Vec<Bytes<'_>>> {
     Some(items)
 }
 
-/// Checks what a signer says, and returns the digest and certificate it is
-/// about.
 fn check(mut signer: Bytes<'_>, scheme: i32) -> Result<(Hash, Vec<u8>, Vec<u8>)> {
     let broken = || Error::Broken("signature");
     let signed = field(&mut signer).ok_or_else(broken)?;
@@ -244,7 +235,6 @@ fn check(mut signer: Bytes<'_>, scheme: i32) -> Result<(Hash, Vec<u8>, Vec<u8>)>
     Ok((hash, digest, certificate.to_vec()))
 }
 
-/// Checks a signature, or returns nothing if its algorithm is unknown.
 fn verify_with(key: &[u8], algorithm: u32, data: &[u8], signature: &[u8]) -> Option<(Hash, bool)> {
     let hash = match algorithm {
         0x0101 | 0x0103 | 0x0201 => Hash::Sha256,

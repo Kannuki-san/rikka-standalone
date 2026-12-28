@@ -3,12 +3,9 @@ use rikka_sync::Mutex;
 
 use crate::device::{device, device_of};
 
-/// Semaphores that carry the end of a drawing out of the device, with fences
-/// that tell when they can be used again.
 #[derive(Debug, Default)]
 pub(crate) struct Signals(Mutex<Vec<(vk::Semaphore, vk::Fence)>>);
 
-/// Lets a program draw into a buffer once whoever had it last is done.
 pub(crate) unsafe extern "system" fn acquire(
     handle: vk::Device,
     _image: vk::Image,
@@ -46,7 +43,6 @@ pub(crate) unsafe extern "system" fn acquire(
     result
 }
 
-/// Tells when a program has finished drawing into a buffer.
 pub(crate) unsafe extern "system" fn release(
     queue: vk::Queue,
     wait_count: u32,

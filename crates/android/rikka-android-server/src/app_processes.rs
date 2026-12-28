@@ -19,7 +19,6 @@ use crate::{Error, Start, System};
 const PROGRAM: &str = "/system/bin/app_process64";
 const CLASSES: &str = "-Djava.class.path=/system/framework/rikka.jar";
 const MAIN_CLASS: &str = "sh.rikka.App";
-/// Has the runtime run libraries for another processor.
 const TRANSLATING: [&str; 2] = ["-XX:NativeBridge=librikka_bridge.so", "-Xforce-nb-testing"];
 const NETWORK_GROUP: u32 = 3003;
 const EVERYBODY: u32 = 9997;
@@ -30,7 +29,6 @@ const ISOLATED_COUNT: u32 = 10_000;
 const SECONDS_24: &str = "24";
 
 impl System {
-    /// A user nothing belongs to, for a process of its own.
     pub(crate) fn isolated_user(&self, state: &State) -> u32 {
         loop {
             let user = ISOLATED_START + self.next_identity() as u32 % ISOLATED_COUNT;
@@ -40,7 +38,6 @@ impl System {
         }
     }
 
-    /// Starts a process for a part of an app. It tells when it is ready.
     pub(crate) fn start_process(
         &self,
         state: &mut State,
@@ -103,7 +100,6 @@ impl System {
         Ok(number)
     }
 
-    /// Gives a new process its app, and what waits for it.
     pub(crate) fn attach(self: &Arc<Self>, caller: Caller, thread: Binder) -> Result<()> {
         let thread = IApplicationThreadProxy(thread);
         let mut state = self.state.lock();
@@ -205,7 +201,6 @@ impl System {
         result.map(|_| ())
     }
 
-    /// Ends a process, which nothing is given to any more from now on.
     pub(crate) fn end_process(self: &Arc<Self>, number: i32) {
         if let Err(error) = self.keeper.kill(number) {
             tracing::debug!(%error, number, "process is gone already");
@@ -213,7 +208,6 @@ impl System {
         self.forget_process(number);
     }
 
-    /// Forgets a process with everything that ran in it.
     pub(crate) fn forget_process(self: &Arc<Self>, number: i32) {
         self.forget_writing(number);
         self.copied.lock().forget_process(number);
@@ -301,13 +295,11 @@ impl System {
         packages.of_user(user).any(|app| app.is_granted(permission))
     }
 
-    /// The name a person knows an app by.
     pub(crate) fn label_of(&self, package: &str) -> Option<String> {
         let device = self.device.lock().clone();
         self.packages.lock().get(package)?.label(&device)
     }
 
-    /// The package of an app by its user.
     pub(crate) fn package_of(&self, user: u32) -> Option<String> {
         let packages = self.packages.lock();
         packages

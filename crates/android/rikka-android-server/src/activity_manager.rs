@@ -615,7 +615,6 @@ impl IActivityManager for ActivityManager {
     }
 }
 
-/// Tells an app how one of its processes matters to the person.
 fn write_process(answer: &mut Writer, state: &State, number: i32) {
     const FOREGROUND: i32 = 100;
     const FOREGROUND_SERVICE: i32 = 125;

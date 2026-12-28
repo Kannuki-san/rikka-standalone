@@ -12,9 +12,7 @@ use crate::sound::{Format, Player, Recorder, Sound};
 
 const NAME: &str = "Android";
 const PERIOD: u32 = 480;
-/// How many periods wait for the loudspeakers.
 const QUEUED_PERIODS: u32 = 2;
-/// How long a dead device is waited for at a time.
 const PATIENCE: Duration = Duration::from_millis(200);
 
 /// The loudspeakers and microphones of the session.
@@ -24,7 +22,6 @@ pub struct DesktopSound {
 }
 
 impl DesktopSound {
-    /// The way to the loudspeakers, made anew when the one before is lost.
     fn engine(&self, rate: u32) -> io::Result<Arc<AudioEngine>> {
         let mut engine = self.engine.lock();
         if let Some(engine) = engine.as_ref().filter(|engine| !engine.is_device_lost()) {

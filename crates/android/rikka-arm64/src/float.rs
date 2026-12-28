@@ -7,8 +7,6 @@ use std::arch::x86_64::{
 use crate::cpu::Flags;
 use crate::op::{FloatSize, Rounding};
 
-/// The lowest bits of a register, as many as two to the power of `size` bytes
-/// have.
 pub(crate) const fn mask(size: u8) -> u64 {
     match size {
         0 => 0xff,
@@ -55,7 +53,6 @@ impl FloatSize {
         (1 << self.fraction_bits()) - 1
     }
 
-    /// Infinity, whose exponent has no zeros.
     const fn infinity(self) -> u64 {
         (self.sign() - 1) & !self.fraction()
     }
@@ -64,7 +61,6 @@ impl FloatSize {
         1 << (self.fraction_bits() - 1)
     }
 
-    /// What stands for no number when no operand gave one.
     const fn nothing(self) -> u64 {
         self.infinity() | self.quiet()
     }
@@ -94,14 +90,12 @@ impl FloatSize {
     }
 }
 
-/// The first operand that is no number, those that signal before the others.
 fn nan_of<const COUNT: usize>(size: FloatSize, values: [u64; COUNT]) -> Option<u64> {
     let signaling = values.into_iter().find(|value| size.is_signaling(*value));
     let found = signaling.or_else(|| values.into_iter().find(|value| size.is_nan(*value)))?;
     Some(size.cut(found) | size.quiet())
 }
 
-/// A result, or what stands for none.
 fn settled(size: FloatSize, value: u64) -> u64 {
     if size.is_nan(value) {
         size.nothing()
@@ -110,7 +104,6 @@ fn settled(size: FloatSize, value: u64) -> u64 {
     }
 }
 
-/// Every number of a size is one of twice the precision too.
 fn widen(size: FloatSize, value: u64) -> f64 {
     match size {
         FloatSize::Half => f64::from(from_half(value)),
@@ -143,7 +136,6 @@ fn to_half(value: f32) -> u64 {
     u64::from(unsafe { narrowed(value) } as u16)
 }
 
-/// Narrows so that a later rounding still sees whether something was lost.
 pub(crate) fn narrow_to_odd(value: f64) -> f32 {
     let near = value as f32;
     if value.is_nan() || f64::from(near) == value {
@@ -235,7 +227,6 @@ fn is_undecided(size: FloatSize, left: u64, right: u64) -> bool {
     size.is_infinite(left) && size.is_zero(right) || size.is_zero(left) && size.is_infinite(right)
 }
 
-/// `sum + left * right`, rounded once.
 pub(crate) fn multiply_add(size: FloatSize, sum: u64, left: u64, right: u64) -> u64 {
     let nan = nan_of(size, [sum, left, right]);
     let is_quiet = ![sum, left, right]
@@ -279,7 +270,6 @@ pub(crate) fn min(size: FloatSize, left: u64, right: u64) -> u64 {
     })
 }
 
-/// The number, if one of two is none that does not signal.
 fn numbers(size: FloatSize, left: u64, right: u64, limit: u64) -> (u64, u64) {
     let is_quiet = |value| size.is_nan(value) && !size.is_signaling(value);
     match (is_quiet(left), is_quiet(right)) {
@@ -342,8 +332,6 @@ pub(crate) fn convert(from: FloatSize, to: FloatSize, value: u64) -> u64 {
     sign | to.nothing() | fraction
 }
 
-/// Makes a whole number of `value` times two to the power of `fraction`. What
-/// is too large becomes the largest there is.
 pub(crate) fn to_integer(
     size: FloatSize,
     value: u64,
@@ -386,7 +374,6 @@ pub(crate) fn from_integer(size: FloatSize, value: u64, is_signed: bool, fractio
     }
 }
 
-/// `left * right`, where infinity times zero is two.
 pub(crate) fn multiply_extended(size: FloatSize, left: u64, right: u64) -> u64 {
     match is_undecided(size, left, right) {
         true => size.constant(2.0) | (left ^ right) & size.sign(),
@@ -394,7 +381,6 @@ pub(crate) fn multiply_extended(size: FloatSize, left: u64, right: u64) -> u64 {
     }
 }
 
-/// `2 - left * right`, a step toward one by `right`.
 pub(crate) fn reciprocal_step(size: FloatSize, left: u64, right: u64) -> u64 {
     let left = left ^ size.sign();
     match is_undecided(size, left, right) {
@@ -403,7 +389,6 @@ pub(crate) fn reciprocal_step(size: FloatSize, left: u64, right: u64) -> u64 {
     }
 }
 
-/// `(3 - left * right) / 2`.
 pub(crate) fn reciprocal_root_step(size: FloatSize, left: u64, right: u64) -> u64 {
     let left = left ^ size.sign();
     if is_undecided(size, left, right) {
@@ -420,13 +405,11 @@ fn multiply_add_of(size: FloatSize, constant: u64, left: u64, right: u64) -> u64
     nan_of(size, [left, right]).unwrap_or_else(|| settled(size, fused(size, constant, left, right)))
 }
 
-/// One divided by a number from 256 to 511, each standing for a half and more.
 fn estimate(scaled: u64) -> u64 {
     let divisor = scaled * 2 + 1;
     ((1 << 19) / divisor).div_ceil(2)
 }
 
-/// The same for the root, of numbers from 128 to 511.
 fn root_estimate(scaled: u64) -> u64 {
     let value = match scaled < 256 {
         true => scaled * 2 + 1,
@@ -439,7 +422,6 @@ fn root_estimate(scaled: u64) -> u64 {
     (result + 1) / 2
 }
 
-/// Splits a number into its exponent and its fraction with 52 bits.
 fn split(size: FloatSize, value: u64) -> (i64, u64) {
     let bits = size.fraction_bits();
     let exponent = size.magnitude(value) >> bits;
@@ -532,7 +514,6 @@ pub(crate) fn reciprocal_exponent(size: FloatSize, value: u64) -> u64 {
     }
 }
 
-/// The estimate of whole numbers that stand for fractions.
 pub(crate) fn integer_reciprocal_estimate(value: u32) -> u32 {
     match value >> 31 {
         0 => u32::MAX,

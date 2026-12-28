@@ -45,7 +45,6 @@ struct Watch {
     react: Reaction,
 }
 
-/// What a thread has to say to the driver, and what it heard.
 struct Conversation {
     connection: Arc<Shared>,
     commands: Vec<u8>,
@@ -460,7 +459,6 @@ impl Conversation {
         self.finish(reply);
     }
 
-    /// Keeps a reply until the driver has taken it, and holds the objects in it.
     fn finish(&mut self, reply: Writer) {
         loop {
             let answer = match self.listen() {

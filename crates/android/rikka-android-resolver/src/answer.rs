@@ -6,7 +6,6 @@ use crate::host::{Address, Host};
 const FOUND: &[u8; 4] = b"222\0";
 const FAILED: &[u8; 4] = b"401\0";
 
-/// What a program reads after it has asked.
 pub(crate) struct Answer(Vec<u8>);
 
 impl Answer {
@@ -56,7 +55,6 @@ impl Answer {
     }
 
     pub(crate) fn of_query(result: io::Result<Vec<u8>>) -> Self {
-        /// Where a message of DNS says whether it is an error.
         const CODE: usize = 3;
         let mut answer = Self(Vec::new());
         match result {

@@ -12,10 +12,8 @@ use crate::{device, images, instance, signals};
 const REGISTERS: u8 = 6;
 const FLOAT_REGISTERS: u32 = 8;
 
-/// The commands programs have asked for, as they can call them.
 static KNOWN: Mutex<Option<HashMap<(usize, String), u64>>> = Mutex::new(None);
 
-/// Commands that need something else than what the driver does.
 fn own(name: &str) -> Option<*const ()> {
     Some(match name {
         "vkGetInstanceProcAddr" => instance::find_command as *const (),
@@ -47,8 +45,6 @@ fn own(name: &str) -> Option<*const ()> {
     })
 }
 
-/// How a command takes its arguments. Callbacks for memory stay with the
-/// caller, for the host cannot call them.
 fn shape(name: &str, address: *const ()) -> HostFunction {
     let Some(command) = command(name) else {
         return HostFunction::new(address, 0);
@@ -63,7 +59,6 @@ fn shape(name: &str, address: *const ()) -> HostFunction {
     }
 }
 
-/// A command as a program can call it, for an instance or one of its devices.
 pub(crate) fn find(
     scope: usize,
     name: &CStr,
@@ -83,7 +78,6 @@ pub(crate) fn find(
     Some(pointer)
 }
 
-/// Loads a command of the driver to call it from here.
 macro_rules! loaded {
     ($instance:expr, $name:literal: $kind:ty) => {
         $crate::driver::Driver::get()
@@ -94,7 +88,6 @@ macro_rules! loaded {
 
 pub(crate) use loaded;
 
-/// Finds a command that belongs to no instance.
 pub(crate) fn global(name: &CStr) -> Option<*const ()> {
     Driver::get()?.command(vk::Instance::null(), name)
 }

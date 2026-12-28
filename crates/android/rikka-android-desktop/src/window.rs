@@ -24,7 +24,6 @@ use crate::{Contents, Dmabuf, Piece, Released, Transform};
 
 const NO_SOURCE: f64 = -1.0;
 
-/// A line of moments the graphics processor reaches one after the other.
 struct Timeline {
     node: Arc<RenderNode>,
     handle: Handle,
@@ -57,20 +56,16 @@ impl Drop for Timeline {
 }
 
 struct Explicit {
-    /// There while the layer shows a buffer that comes with fences. A plain
-    /// color may not have them.
     surface: Option<WpLinuxDrmSyncobjSurfaceV1>,
     acquire: Timeline,
     release: Timeline,
 }
 
-/// A buffer the compositor may still read.
 struct Held {
     point: u64,
     released: Released,
 }
 
-/// A layer as the compositor knows it.
 struct Layer {
     surface: WlSurface,
     subsurface: WlSubsurface,
@@ -82,7 +77,6 @@ struct Layer {
     target: Option<[i32; 4]>,
 }
 
-/// A window of the desktop with the layers of a task.
 pub(crate) struct Window {
     number: u32,
     pub(crate) surface: WlSurface,
@@ -91,22 +85,16 @@ pub(crate) struct Window {
     viewport: WpViewport,
     decoration: Option<ZxdgToplevelDecorationV1>,
     layers: HashMap<i32, Layer>,
-    /// Layers that are gone but for the buffers the compositor still reads.
     leaving: Vec<Layer>,
-    /// What has to be drawn once the window has its size.
     waiting: Option<Vec<Piece>>,
-    /// As the compositor counts it, without the scale.
     pub(crate) size: (i32, i32),
     pub(crate) scale: f64,
     pub(crate) scaling: Scaling,
-    /// What other programs name the window by, to put theirs over it.
     pub(crate) handle: Option<String>,
     exported: Option<ZxdgExportedV2>,
     pub(crate) is_configured: bool,
-    /// Whether the window covers the screen or a part the compositor chose.
     pub(crate) is_fixed: bool,
     pub(crate) cursor: CursorShape,
-    /// Where the input method writes, if somewhere.
     pub(crate) text: Option<TextTarget>,
 }
 
@@ -163,8 +151,6 @@ impl Window {
         }
     }
 
-    /// Takes the size the compositor gave the window, and draws what waited
-    /// for it.
     pub(crate) fn configure(&mut self, globals: &Globals, serial: u32, size: (i32, i32)) {
         tracing::debug!(self.number, ?size, "window has its size");
         self.xdg.ack_configure(serial);
@@ -180,8 +166,6 @@ impl Window {
         }
     }
 
-    /// Takes a size of its own, and tells whether that is another one. The one
-    /// the compositor gave stays if it did.
     pub(crate) fn resize(&mut self, globals: &Globals, size: (i32, i32)) -> bool {
         if self.is_fixed || size == self.size {
             return false;
@@ -193,7 +177,6 @@ impl Window {
         true
     }
 
-    /// Fills the window behind all layers.
     fn cover(&self, globals: &Globals) {
         let black = globals.pixels.create_u32_rgba_buffer(0, 0, 0, u32::MAX);
         self.surface.attach(Some(&black), 0, 0);
@@ -204,7 +187,6 @@ impl Window {
             .set_window_geometry(0, 0, self.size.0.max(1), self.size.1.max(1));
     }
 
-    /// Shows layers, from the bottom to the top, all at once.
     pub(crate) fn show(&mut self, globals: &Globals, pieces: Vec<Piece>) {
         if !self.is_configured {
             let mut pieces = pieces;
@@ -250,8 +232,6 @@ impl Window {
         self.surface.commit();
     }
 
-    /// Hands back the buffers the compositor has finished with, and tells whether
-    /// there were any.
     pub(crate) fn release(&mut self, globals: &Globals) -> bool {
         let mut has_freed = false;
         for layer in self.layers.values_mut().chain(&mut self.leaving) {
@@ -400,8 +380,6 @@ impl Layer {
         self.surface.commit();
     }
 
-    /// Tells when the buffer of the next commit is drawn, and asks when it is
-    /// free again. Returns the moment of that.
     fn mark(&mut self, globals: &Globals, acquire: Option<std::os::fd::OwnedFd>) -> u64 {
         let (Some(own), Some(device)) = (&mut self.explicit, &globals.explicit) else {
             return 0;
@@ -491,7 +469,6 @@ impl Drop for Layer {
     }
 }
 
-/// Where the compositor puts what covers these pixels.
 fn unscaled([left, top, width, height]: [i32; 4], scale: f64) -> [i32; 4] {
     let place = |pixels: i32| (f64::from(pixels) / scale).round() as i32;
     let (from_left, from_top) = (place(left), place(top));

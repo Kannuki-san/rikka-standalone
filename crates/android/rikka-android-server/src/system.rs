@@ -72,13 +72,11 @@ use crate::windows::WindowManager;
 use crate::{Desk, Device, Keeper, Result};
 
 const KEYSTORE: &str = "android.system.keystore2.IKeystoreService/default";
-/// Where the keys of apps lie in their data.
 const KEYS: &str = "misc/keystore";
 const SETTINGS: &str = "system/settings.json";
 const GRANTS: &str = "system/uri_grants.json";
 const DOCUMENTS: &str = "system/documents.json";
 
-/// What the device can do, and in which version.
 pub(crate) const FEATURES: [(&str, i32); 28] = [
     ("android.hardware.audio.low_latency", 0),
     ("android.hardware.audio.output", 0),
@@ -130,7 +128,6 @@ pub struct System {
     pub(crate) lifetimes: Arc<Lifetimes>,
     pub(crate) observers: Observers,
     pub(crate) installations: Arc<Installations>,
-    /// The process that draws icons at the moment.
     pub(crate) drawing: Mutex<Option<i32>>,
     pub(crate) apps_listener: AppsListener,
     pub(crate) services: Services,
@@ -159,20 +156,15 @@ pub struct System {
     identity: AtomicI32,
 }
 
-/// What changes while apps run. Nobody calls an app and waits for it while
-/// holding this.
 #[derive(Debug, Default)]
 pub(crate) struct State {
     pub(crate) processes: Processes,
     pub(crate) tasks: Tasks,
-    /// Who hears of changes of the display, by process.
     pub(crate) display_listeners: BTreeMap<i32, Binder>,
-    /// Who hears of changes of the devices the person uses, by process.
     pub(crate) device_listeners: BTreeMap<i32, Binder>,
     pub(crate) windows: Vec<crate::windows::Window>,
     pub(crate) surfaces: crate::surfaces::Surfaces,
     pub(crate) completions: crate::completions::Completions,
-    /// The tasks that have a window on the desktop.
     pub(crate) opened: BTreeSet<i32>,
     pub(crate) focused_task: Option<i32>,
     pub(crate) focused_window: Option<Binder>,

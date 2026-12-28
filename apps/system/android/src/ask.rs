@@ -17,7 +17,6 @@ const CHOICE_HEIGHT: f32 = 48.0;
 const MOST_CHOICES: usize = 8;
 const APP_PICTURE: f32 = 44.0;
 
-/// Asks the person something for an app, and prints what they picked.
 #[derive(State)]
 pub(crate) struct Asker {
     #[untracked]
@@ -52,7 +51,6 @@ impl Asker {
     }
 }
 
-/// How high the window has to be for a question.
 pub(crate) fn height(question: &Question) -> f32 {
     match question {
         Question::Choice { choices } => LEAST_HEIGHT

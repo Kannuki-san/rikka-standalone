@@ -3,8 +3,6 @@ use rikka_android_gralloc::NOTES_LEN;
 const DATASPACE: usize = 0;
 const BLEND_MODE: usize = 1;
 
-/// What programs note about a buffer for whoever has it next, in memory all of
-/// them share.
 #[derive(Debug)]
 pub(crate) struct Notes(*mut i32);
 

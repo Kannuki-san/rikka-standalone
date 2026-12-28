@@ -8,7 +8,6 @@ use crate::{Error, Modifiers, Result};
 
 const FIRST_KEYCODE: u32 = 8;
 const ESCAPE: u32 = 1;
-/// Numbers for keys whose own number another key of the layout has taken.
 const OTHER_KEYS: i32 = 0x1000;
 const NUMBER_PAD: std::ops::RangeInclusive<i32> = 144..=163;
 const NONE: Modifiers = Modifiers(0);
@@ -40,7 +39,6 @@ const DEAD_KEYS: [(u32, u16); 17] = [
     (0xfe62, 0x31b),
 ];
 
-/// What a key types, by the keys that are held with it.
 type Typed = Vec<(Modifiers, u16)>;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -118,7 +116,6 @@ impl Layout {
         self.0.get(group as usize)?.get(&key)
     }
 
-    /// The characters of each key that types some, by Android's numbers.
     pub(crate) fn characters(&self, group: u32) -> impl Iterator<Item = (i32, &Typed)> {
         let keys = self
             .0
@@ -164,8 +161,6 @@ fn keys(keymap: &Keymap, group: u32) -> BTreeMap<u32, Key> {
     keys
 }
 
-/// Gives keys the numbers of what is on them. Those that have none keep the
-/// number of their place, unless another key has it now.
 fn number(keys: &mut BTreeMap<u32, Key>) {
     let mut taken = BTreeSet::new();
     let mut others = Vec::new();

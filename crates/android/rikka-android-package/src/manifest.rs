@@ -65,7 +65,6 @@ struct Reading<'a> {
 }
 
 impl Manifest {
-    /// Adds the parts of the app that a split has.
     pub(crate) fn add(&mut self, split: &Self) {
         self.activities.extend(split.activities.iter().cloned());
         self.receivers.extend(split.receivers.iter().cloned());
@@ -221,7 +220,6 @@ impl Reading<'_> {
         }
     }
 
-    /// The number of a release of Android, or of one still in the making.
     fn sdk(&self, element: &Element, number: u32) -> Option<i32> {
         const IN_THE_MAKING: i32 = 10_000;
         match self.value(element, number)? {
@@ -250,8 +248,6 @@ impl Reading<'_> {
         self.text(element, number).map(|name| self.class(name))
     }
 
-    /// The name of a process or a task, where a colon means one of the app's
-    /// own.
     fn process(&self, name: Option<String>) -> Option<String> {
         let name = name?;
         match name.strip_prefix(':') {

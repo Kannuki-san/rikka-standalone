@@ -20,13 +20,9 @@ const MAIN_IDENTITY: u16 = register(3, 0, 0, 0, 0);
 const PROCESSOR_FEATURES: u16 = register(3, 0, 0, 4, 0);
 const INSTRUCTION_FEATURES: u16 = register(3, 0, 0, 6, 0);
 
-/// Lines of 64 bytes, for both kinds of cache.
 const CACHES: u64 = 0x8444_c004;
-/// Blocks of 64 bytes.
 const BLOCK: u64 = 4;
-/// Numbers with a point and vectors, without half precision.
 const FLOATS_AND_VECTORS: u64 = 0;
-/// The ciphers, the checksums, the digests, atomics and rounding doublings.
 const INSTRUCTIONS: u64 = 2 << 4 | 1 << 8 | 1 << 12 | 1 << 16 | 2 << 20 | 1 << 28 | 1 << 44;
 const IDENTITY: u64 = 0x410f_d0c0;
 const FREQUENCY: u64 = 1_000_000_000;
@@ -43,7 +39,6 @@ pub const CAPABILITIES: u64 = {
     all
 };
 
-/// Nanoseconds of a clock that never stands still.
 pub(crate) fn time() -> u64 {
     let mut now = libc::timespec {
         tv_sec: 0,

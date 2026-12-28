@@ -5,7 +5,6 @@ use std::arch::x86_64::{
 
 use crate::op::VectorKind as K;
 
-/// Multiplies without carries.
 pub(crate) fn multiply_bits(left: u64, right: u64) -> u64 {
     let bits = (0..8).filter(|bit| right >> bit & 1 != 0);
     bits.fold(0, |product, bit| product ^ left << bit)
@@ -58,7 +57,6 @@ const fn majority(x: u32, y: u32, z: u32) -> u32 {
     x & y | (x | y) & z
 }
 
-/// Does what the ciphers and digests are made of.
 pub(crate) fn digest(kind: K, d: u128, n: u128, m: u128) -> u128 {
     match kind {
         K::AesEncrypt | K::AesDecrypt | K::AesMixColumns | K::AesInverseMixColumns => {

@@ -20,14 +20,12 @@ pub struct Reader {
 
 #[derive(Debug)]
 enum Contents {
-    /// Memory the driver filled, which goes back to it.
     Received {
         connection: Arc<Shared>,
         data: &'static [u8],
         objects: &'static [u64],
         taken: Vec<RawFd>,
     },
-    /// A parcel of this process.
     Own {
         connection: Option<Arc<Shared>>,
         parcel: Writer,
@@ -45,10 +43,6 @@ impl From<Writer> for Reader {
 }
 
 impl Reader {
-    /// # Safety
-    ///
-    /// `data` and `objects` have to be a buffer the driver gave to
-    /// `connection`, and nobody else may give it back.
     pub(crate) unsafe fn received(
         connection: Arc<Shared>,
         data: &'static [u8],

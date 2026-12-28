@@ -25,20 +25,17 @@ const KIND_MASK: i32 = 0xf << 16;
 const EFFECT: i32 = 2 << 16;
 const STARTS_HIDDEN: u32 = 1;
 
-/// A layer of the screen, one of a tree.
 #[derive(Clone, Debug)]
 pub(crate) struct Layer {
     pub(crate) name: String,
     pub(crate) handle: Binder,
     pub(crate) parent: Option<i32>,
-    /// The task whose window it is in, for a layer without a parent.
     pub(crate) task: Option<i32>,
     pub(crate) z: i32,
     pub(crate) relative_to: Option<i32>,
     pub(crate) x: f32,
     pub(crate) y: f32,
     pub(crate) scale: [f32; 2],
-    /// Left, top, right and bottom, or nothing where it is not cut.
     pub(crate) crop: Option<[f32; 4]>,
     pub(crate) alpha: f32,
     pub(crate) color: Option<[f32; 3]>,
@@ -46,7 +43,6 @@ pub(crate) struct Layer {
     pub(crate) transform: u32,
     pub(crate) destination: Option<[i32; 4]>,
     pub(crate) buffer: Option<Arc<Shown>>,
-    /// Whether it is made of a color alone.
     pub(crate) is_effect: bool,
     release_channel: Option<Arc<OwnedFd>>,
     held: HeldFrames,
@@ -54,7 +50,6 @@ pub(crate) struct Layer {
     previous_frame: u64,
 }
 
-/// All layers by their numbers.
 #[derive(Debug, Default)]
 pub(crate) struct Surfaces {
     pub(crate) layers: BTreeMap<i32, Layer>,
@@ -93,7 +88,6 @@ impl Surfaces {
         self.last
     }
 
-    /// Adds the layer everything in a window of an app lies in.
     pub(crate) fn add_window(
         &mut self,
         name: &str,
@@ -123,7 +117,6 @@ impl Surfaces {
         }
     }
 
-    /// Puts the layer of a handle into another one.
     pub(crate) fn put_into(&mut self, handle: &Binder, around: i32) {
         if let Some(layer) = self
             .find(handle)
@@ -133,7 +126,6 @@ impl Surfaces {
         }
     }
 
-    /// Forgets a layer and all in it.
     pub(crate) fn remove(&mut self, number: i32) {
         self.layers.remove(&number);
         let inside: Vec<_> = self
@@ -149,7 +141,6 @@ impl Surfaces {
         self.client = Some(client);
     }
 
-    /// A layer as apps hold it.
     pub(crate) fn control(&self, number: i32, width: i32, height: i32) -> Option<SurfaceControl> {
         let layer = self.layers.get(&number)?;
         Some(SurfaceControl {
@@ -175,7 +166,6 @@ impl Surfaces {
             .map(|(number, _)| *number)
     }
 
-    /// What an app is told about a layer it has changed.
     pub(crate) fn changed(&self, handle: &Binder) -> Option<Changed> {
         let layer = self.layers.get(&self.find(handle)?)?;
         Some(Changed {
@@ -249,7 +239,6 @@ impl Surfaces {
     }
 }
 
-/// Makes layers for an app.
 struct ComposerClient(Arc<System>);
 
 impl ISurfaceComposerClient for ComposerClient {
@@ -290,7 +279,6 @@ impl ISurfaceComposerClient for ComposerClient {
     }
 }
 
-/// Makes and changes layers, over the two interfaces programs know for that.
 pub(crate) struct Composer(pub(crate) Arc<System>);
 
 impl Composer {
@@ -370,7 +358,6 @@ impl ISurfaceComposer for Composer {
     }
 }
 
-/// The older interface, over which transactions still come.
 pub(crate) struct LegacyComposer(pub(crate) Arc<System>);
 
 impl Object for LegacyComposer {

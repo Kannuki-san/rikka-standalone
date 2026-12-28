@@ -32,20 +32,14 @@ const LOG_SOCKET: &str = "dev/socket/logdw";
 const NAMES_SOCKET: &str = "dev/socket/dnsproxyd";
 const BINDER: &str = "dev/binderfs/binder";
 const ENDS_THREAD: &str = "rikka-android-ends";
-/// How long a session stays without anything to do.
 const REST: Duration = Duration::from_secs(10);
 
-/// What keeps a session busy.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Happening {
-    /// Something came or went, and it may not be needed any more.
     Changed,
-    /// Somebody wants it to end.
     Stopped,
 }
 
-/// Puts Android's surroundings up, and does what is wished in them. All its
-/// processes end with this call.
 pub(crate) fn run(home: &Home, wish: Wish) -> Outcome<u8> {
     let custom = Custom::of_person();
     let place = Place {
@@ -91,7 +85,6 @@ pub(crate) fn run(home: &Home, wish: Wish) -> Outcome<u8> {
     Ok(first.wait()?)
 }
 
-/// Android's file system, seen from outside through its first process.
 fn root_of_parent() -> Outcome<PathBuf> {
     let status = fs::read_to_string("/proc/self/status")?;
     let parent = status.lines().find_map(|line| line.strip_prefix("PPid:"));
@@ -108,8 +101,6 @@ fn enter(place: &Place, root: &Path, shared_files: Option<RawFd>) -> Outcome<()>
     Ok(layout.enter(root)?)
 }
 
-/// Answers apps with the rights of the person, and still sees the person's
-/// files.
 fn serve(
     home: &Home,
     place: &Place,
@@ -161,7 +152,6 @@ fn serve(
     })
 }
 
-/// The folders of the person that apps know by other names.
 fn shared_folders(place: &Place) -> Folders {
     const SHARED: [(&str, UserDir); 5] = [
         ("Documents", UserDir::Documents),
@@ -180,7 +170,6 @@ fn shared_folders(place: &Place) -> Folders {
     Folders::new(place.data.join(SHARED_FOLDER), shared)
 }
 
-/// Returns once nothing has needed the session for a while.
 fn rest(
     changes: &Receiver<Happening>,
     service: &Service,
@@ -203,14 +192,12 @@ fn rest(
     }
 }
 
-/// Makes a socket that all programs may connect to.
 fn open_socket(path: &Path) -> Outcome<UnixListener> {
     let socket = UnixListener::bind(path)?;
     fs::set_permissions(path, fs::Permissions::from_mode(0o666))?;
     Ok(socket)
 }
 
-/// Tells the services which processes end.
 fn hear_ends(
     system: &Arc<System>,
     ends: Receiver<i32>,
@@ -234,7 +221,6 @@ fn hear_ends(
         .map(|_| ())
 }
 
-/// What the person's screen is as a device.
 fn device_of(screen: Screen, languages: Vec<String>) -> Device {
     Device {
         width: screen.width,

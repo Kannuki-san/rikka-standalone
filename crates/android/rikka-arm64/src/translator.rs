@@ -10,12 +10,9 @@ use std::sync::{Mutex, PoisonError, RwLock};
 use crate::context::{Context, Reason};
 use crate::translate::{HostState, Translation, Translator as Emitter, detour};
 
-/// How much room there is for code of the host. Only what is written takes
-/// memory.
 const ROOM: usize = 1 << 30;
 const ALIGNMENT: usize = 16;
 const PAGE: u64 = 4096;
-/// How the host rounds and what it leaves out, unless told otherwise.
 const USUAL_CONTROL: u32 = 0x1f80;
 const CONTROL_ROUNDING: u32 = 13;
 const CONTROL_FLUSHING: u32 = 1 << 15 | 1 << 6;
@@ -24,17 +21,13 @@ const FLUSHES: u32 = 1 << 24;
 #[derive(Debug)]
 struct Block {
     code: u64,
-    /// Where the instructions lie it was made from.
     spans: Box<[Range<u64>]>,
 }
 
-/// All code there is, by the addresses it stands for.
 #[derive(Debug, Default)]
 struct Blocks {
     known: HashMap<u64, Block>,
-    /// The addresses code stands for, by where it begins.
     starts: BTreeMap<u64, u64>,
-    /// The addresses of code made from instructions on a page.
     pages: BTreeMap<u64, Vec<u64>>,
 }
 
@@ -50,7 +43,6 @@ impl Blocks {
         self.known.insert(address, block);
     }
 
-    /// Takes out what was made from instructions in a range.
     fn take(&mut self, range: &Range<u64>) -> Vec<(u64, Block)> {
         let near = self
             .pages
@@ -122,7 +114,6 @@ pub enum Stop {
     Interrupted,
 }
 
-/// The control word of the host that does what that of the program says.
 fn control(fpcr: u32) -> u32 {
     let rounding = match fpcr >> 22 & 3 {
         0 => 0,
@@ -177,7 +168,6 @@ impl Translator {
         blocks.known.get(&address).map(|block| block.code)
     }
 
-    /// The code of the host for an address, which is made if there is none.
     unsafe fn find(&self, address: u64) -> Option<u64> {
         if let Some(code) = self.known(address) {
             return Some(code);

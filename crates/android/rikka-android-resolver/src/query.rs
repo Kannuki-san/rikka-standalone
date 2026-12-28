@@ -10,8 +10,6 @@ const PORT: u16 = 53;
 const PATIENCE: Duration = Duration::from_secs(5);
 const LONGEST_MESSAGE: usize = u16::MAX as usize;
 
-/// Hands a message a program has made itself to the servers of the host, and
-/// returns what they answer.
 pub(crate) fn send(message: &str) -> io::Result<Vec<u8>> {
     let message = STANDARD.decode(message).map_err(io::Error::other)?;
     let mut last = io::Error::from_raw_os_error(libc::ENETUNREACH);

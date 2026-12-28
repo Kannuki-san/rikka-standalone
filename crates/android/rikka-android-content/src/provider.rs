@@ -117,8 +117,6 @@ impl From<Error> for Failure {
     }
 }
 
-/// Says why as the database classes of Android do, which have numbers of
-/// their own.
 fn refused(refusal: Refusal) -> rikka_android_binder::Result<Writer> {
     const NOT_FOUND: i32 = 1;
     const ILLEGAL_ARGUMENT: i32 = 2;
@@ -152,7 +150,6 @@ fn read_address(data: &mut Reader) -> rikka_android_binder::Result<Uri> {
 }
 
 impl<T: Provider> Served<T> {
-    /// Tells a type over a callback, which apps use that do not want to wait.
     fn tell_kind(&self, asking: &Asking, data: &mut Reader) -> Result<(), Failure> {
         const RESULT: &str = "result";
         let address = read_address(data)?;
@@ -254,7 +251,6 @@ impl<T: Provider> Served<T> {
     }
 }
 
-/// Writes a file, and for an asset which part of it is meant: all.
 fn write_file(answer: &mut Writer, file: OwnedFd, is_asset: bool) {
     const WHOLE: i64 = -1;
     answer.i32(1);
@@ -266,7 +262,6 @@ fn write_file(answer: &mut Writer, file: OwnedFd, is_asset: bool) {
     }
 }
 
-/// Takes the wish to stop something, which is always done by then.
 struct Signal;
 
 impl Object for Signal {

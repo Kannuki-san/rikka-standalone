@@ -6,7 +6,6 @@ use rikka_arm64::{Context, Cpu, Flags, HostState, Stop, Translator};
 
 use crate::machine::{HALT, Program};
 
-/// Calls itself for `x0` less one and less two, and adds both.
 const FIBONACCI: &[u32] = &[
     0xf100_081f,
     0x5400_01a3,
@@ -24,8 +23,6 @@ const FIBONACCI: &[u32] = &[
     0xa8c2_7bfd,
     0xd65f_03c0,
 ];
-/// Adds one to the number at `x0` in two ways and three to the pair at `x9`,
-/// `x1` times. How often the pair was changed is in `x10`.
 const COUNT: &[u32] = &[
     0xaa01_03e2,
     0x885f_fc03,
@@ -44,9 +41,7 @@ const COUNT: &[u32] = &[
     0x54ff_fe61,
     HALT,
 ];
-/// Puts one in `x0`, jumps over two instructions and puts two in `x1`.
 const OVER: &[u32] = &[0x5280_0020, 0x1400_0003, HALT, HALT, 0x5280_0041, HALT];
-/// Adds a thousand and all before it by calling the address in `x3`.
 const CALLS: &[u32] = &[
     0x1000_00e3,
     0xd280_0000,
@@ -163,7 +158,6 @@ fn what_is_no_program_is_left_to_the_caller() {
 
 #[test]
 fn endless_programs_are_interrupted_where_their_state_is_known() {
-    /// Adds one to `x0` and to `x1` without end.
     const COUNTING: &[u32] = &[0x9100_0400, 0x9100_0421, 0x17ff_fffe];
     struct Shared(*const Context);
     unsafe impl Sync for Shared {}
@@ -194,8 +188,6 @@ fn endless_programs_are_interrupted_where_their_state_is_known() {
 
 #[test]
 fn faults_tell_the_state_of_the_program() {
-    /// Counts, compares and loads from the address in `x9`, which it moves
-    /// before.
     const FAULTING: &[u32] = &[
         0x9100_0400,
         0x9100_0821,

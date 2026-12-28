@@ -1,6 +1,5 @@
 use rikka_arm64::{Cpu, Flags};
 
-/// Where the memory lies instructions read and write, and how much of it.
 pub const MEMORY: u64 = 0x7_0000_0000;
 pub const WINDOW: usize = 1 << 18;
 pub struct Random(pub u64);
@@ -100,8 +99,6 @@ fn is_memory(word: u32) -> bool {
     word >> 27 & 1 != 0 && word >> 25 & 1 == 0 && word >> 28 & 1 == 0 || word >> 25 & 5 == 4
 }
 
-/// The registers an instruction finds, out of a number alone. It is how those
-/// were made that the samples were recorded with.
 pub fn before(seed: u32, word: u32) -> Cpu {
     let mut random = Random(u64::from(seed) << 32 | u64::from(word));
     let mut cpu = Cpu::new();

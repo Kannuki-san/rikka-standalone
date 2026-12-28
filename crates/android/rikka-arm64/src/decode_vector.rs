@@ -21,7 +21,6 @@ const fn float_size(bits: u32) -> Option<FloatSize> {
     }
 }
 
-/// A number with a point out of eight bits, as those of a size have it.
 const fn expand(size: FloatSize, bits: u32) -> u64 {
     let bits = bits as u64;
     let sign = bits >> 7 & 1;
@@ -302,7 +301,6 @@ fn vectors(word: Word, is_scalar: bool) -> Option<Op> {
     is_whole.then_some(Op::Vector(vector))
 }
 
-/// Whether half a register is too short for one whole lane of 64 bits.
 const fn needs_two_lanes(kind: VectorKind) -> bool {
     !matches!(
         kind,

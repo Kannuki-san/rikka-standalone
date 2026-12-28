@@ -16,7 +16,6 @@ const PREFIX: i32 = 1;
 const GLOB: i32 = 2;
 const SUFFIX: i32 = 4;
 
-/// How well a filter answers an intent, or nothing if it does not.
 pub(crate) fn quality(
     filter: &IntentFilter,
     intent: &Intent,
@@ -128,8 +127,6 @@ fn port(address: &str) -> Option<i32> {
     authority.rsplit_once(':')?.1.parse().ok()
 }
 
-/// Whether a type fits one a filter names, where only the main part or a star
-/// stands for all types under it.
 fn type_matches(known: &str, wanted: &str) -> bool {
     let wanted = wanted.split(';').next().unwrap_or(wanted).trim();
     if known == wanted || known == "*" || known == "*/*" || wanted == "*/*" {
@@ -151,8 +148,6 @@ fn matches(matcher: &PatternMatcher, text: &str) -> bool {
     }
 }
 
-/// Matches Android's simple patterns, where a star repeats what stands before
-/// it and a dot stands for anything.
 fn glob(pattern: &[u8], text: &[u8]) -> bool {
     let (unit, rest) = match pattern {
         [] => return text.is_empty(),

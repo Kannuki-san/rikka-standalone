@@ -12,7 +12,6 @@ pub(crate) const PAGE: u64 = 4096;
 const HEADERS_LEN: u64 = PAGE;
 const ALIGNMENT: usize = 2 << 20;
 
-/// An image as the kernel would have laid it out.
 #[derive(Debug)]
 pub(crate) struct Mapped {
     pub(crate) image: Image,

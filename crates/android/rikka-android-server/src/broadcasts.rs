@@ -14,7 +14,6 @@ use crate::system::State;
 
 const TOP: i32 = 2;
 
-/// Somebody who hears of what happens on the device.
 #[derive(Clone, Debug)]
 pub(crate) struct Receiver {
     pub(crate) process: i32,
@@ -25,7 +24,6 @@ pub(crate) struct Receiver {
     pub(crate) is_exported: bool,
 }
 
-/// An intent for a part of an app whose process is not ready yet.
 #[derive(Clone, Debug)]
 pub(crate) struct Waiting {
     pub(crate) process: i32,
@@ -57,7 +55,6 @@ impl Waiting {
 }
 
 impl System {
-    /// Tells a process that is ready now what it was started for.
     pub(crate) fn deliver_waiting(
         &self,
         state: &mut State,
@@ -73,7 +70,6 @@ impl System {
             .for_each(|waiting| waiting.deliver(thread));
     }
 
-    /// Tells an intent to everybody who listens for it.
     pub(crate) fn broadcast(
         self: &Arc<Self>,
         caller: Caller,
@@ -165,7 +161,6 @@ impl System {
         }
     }
 
-    /// What was last told about something that lasts, such as the battery.
     pub(crate) fn sticky_intent(&self, action: &str) -> Option<Intent> {
         const BATTERY: &str = "android.intent.action.BATTERY_CHANGED";
         const PLUGGED_IN: i32 = 1;

@@ -1,10 +1,7 @@
 use rikka_android_binder::{Binder, Call, Object, Result, Writer, note_unanswered};
 
-/// The names of services a desktop has nothing to say to, and their interfaces.
 const SERVICES: &str = include_str!("../data/quiet_services.txt");
 
-/// A service that takes every call and answers with an empty parcel, which
-/// reads as zero, false, nothing or an empty list.
 struct Quiet(&'static str);
 
 impl Object for Quiet {
@@ -20,7 +17,6 @@ impl Object for Quiet {
     }
 }
 
-/// Something that has to be there, but that nobody needs an answer of.
 pub(crate) fn quiet(interface: &'static str) -> Binder {
     Binder::new(Quiet(interface))
 }

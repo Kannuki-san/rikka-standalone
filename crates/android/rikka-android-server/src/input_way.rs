@@ -10,15 +10,12 @@ use rustix::io::Errno;
 use rustix::net::{RecvFlags, SendFlags, recv, send};
 
 const THREAD: &str = "rikka-android-input";
-/// How long an app may take nothing before what it was to get is given up.
 const PATIENCE: Timespec = Timespec {
     tv_sec: 10,
     tv_nsec: 0,
 };
 const LONGEST_ANSWER: usize = 256;
 
-/// The way input takes to a window of an app. What the app cannot take yet
-/// waits, in order.
 #[derive(Clone, Debug)]
 pub(crate) struct InputWay(Arc<Way>);
 
@@ -98,7 +95,6 @@ impl Way {
         }
     }
 
-    /// Waits until the app has taken something.
     fn wait(&self) -> io::Result<()> {
         let events = PollFlags::IN | PollFlags::OUT;
         let mut files = [PollFd::from_borrowed_fd(self.socket.as_fd(), events)];

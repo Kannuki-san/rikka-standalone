@@ -14,20 +14,15 @@ use crate::{Error, System};
 const BOUND: i32 = 5;
 
 pub(crate) const CREATES: i64 = 1;
-/// The app wants the service of another one to be its own, by both numbers
-/// Android has for it.
 const TAKES_FROM_OTHERS: i64 = 1 << 31 | 1 << 62;
 const IS_ISOLATED: i32 = 1 << 1;
 const IS_EXTERNAL: i32 = 1 << 2;
 
-/// The service an app wants to use.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Wanted {
     pub(crate) intent: Intent,
     pub(crate) mime_type: Option<String>,
-    /// Tells services apart that run more than once.
     pub(crate) instance: Option<String>,
-    /// The package a service of another app is to belong to.
     pub(crate) taker: Option<String>,
 }
 
@@ -39,14 +34,12 @@ impl Wanted {
         }
     }
 
-    /// A service an app binds with these flags.
     pub(crate) fn bound(mut self, flags: i64, by: Option<String>) -> Self {
         self.taker = by.filter(|_| flags & TAKES_FROM_OTHERS != 0);
         self
     }
 }
 
-/// A service that runs in a process.
 #[derive(Clone, Debug)]
 pub(crate) struct Running {
     pub(crate) token: Binder,
@@ -56,12 +49,9 @@ pub(crate) struct Running {
     pub(crate) process: i32,
     pub(crate) is_made: bool,
     pub(crate) is_started: bool,
-    /// Whether the person knows of it through a notification.
     pub(crate) is_foreground: bool,
     pub(crate) last_start: i32,
-    /// Intents that wait until the service is made.
     pub(crate) starts: Vec<Intent>,
-    /// What it answered to those who bound it, by the intent they used.
     pub(crate) binds: Vec<Bind>,
 }
 
@@ -72,7 +62,6 @@ struct Bind {
     answer: Option<Option<Binder>>,
 }
 
-/// Somebody who uses a service.
 #[derive(Clone, Debug)]
 pub(crate) struct Binding {
     pub(crate) service: Binder,
@@ -109,8 +98,6 @@ pub(crate) fn full_name(info: &ComponentInfo) -> ComponentName {
 }
 
 impl System {
-    /// Finds the service that is wanted. One of another app that is taken from it
-    /// has the package and the user of who takes it, but its own code.
     fn wanted_service(&self, caller: Caller, wanted: &Wanted) -> Result<Option<ServiceInfo>> {
         let found = self.resolve_service(&wanted.intent, wanted.mime_type.as_deref());
         let (Some(mut info), Some(taker)) = (found.clone(), &wanted.taker) else {
@@ -135,7 +122,6 @@ impl System {
         Ok(Some(info))
     }
 
-    /// Lets a service open what it is given.
     fn hand_to_service(self: &Arc<Self>, caller: Caller, wanted: &Wanted) -> Result<()> {
         if let Some(info) = self.wanted_service(caller, wanted)? {
             let user = info.component.application.uid as u32;
@@ -144,7 +130,6 @@ impl System {
         Ok(())
     }
 
-    /// Finds the service an intent means, and lets it run.
     fn run_service(
         self: &Arc<Self>,
         state: &mut State,
@@ -243,7 +228,6 @@ impl System {
         Ok(Some(name))
     }
 
-    /// Ends a service nobody needs any more.
     fn stop_if_unused(&self, state: &mut State, token: &Binder) {
         let is_used = state
             .bindings
@@ -273,8 +257,6 @@ impl System {
         }
     }
 
-    /// Lets somebody hear of a service, which is started for that if `flags` say
-    /// so. Tells whether there is one.
     pub(crate) fn bind_to_service(
         self: &Arc<Self>,
         caller: Caller,
@@ -345,7 +327,6 @@ impl System {
         Ok(true)
     }
 
-    /// Forgets who heard of services over a connection.
     pub(crate) fn unbind_from_service(self: &Arc<Self>, connection: &Binder) -> bool {
         let mut state = self.state.lock();
         let of_connection = |binding: &Binding| binding.connection == *connection;
@@ -364,8 +345,6 @@ impl System {
         !services.is_empty()
     }
 
-    /// Lets a service go on while nothing of its app is shown, for as long as a
-    /// notification tells of it.
     pub(crate) fn set_foreground(
         &self,
         token: &Binder,
@@ -385,7 +364,6 @@ impl System {
         self.lifetimes.look_again();
     }
 
-    /// Tells those who bound a service what it answered them.
     pub(crate) fn publish_service(&self, token: &Binder, bind: &Binder, service: &Option<Binder>) {
         let mut state = self.state.lock();
         let running = state
@@ -414,8 +392,6 @@ impl System {
         }
     }
 
-    /// Ends what was started of the service `is_meant` finds, unless others use
-    /// it. Tells whether there was one.
     pub(crate) fn stop_service(&self, is_meant: impl Fn(&Running) -> bool) -> bool {
         let mut state = self.state.lock();
         let Some(running) = state.running.iter_mut().find(|running| is_meant(running)) else {

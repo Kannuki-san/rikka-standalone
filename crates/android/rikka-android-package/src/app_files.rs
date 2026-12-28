@@ -12,19 +12,16 @@ const PROCESSORS: [&str; 6] = [
     "x86",
     "x86_64",
 ];
-/// The part of the name of a split that only some devices need.
 const CONFIGURATION: &str = "config.";
 
 /// All package files that make up an app: its base, and splits that add to it.
 #[derive(Debug)]
 pub struct AppFiles {
-    /// The base comes first.
     packages: Vec<Package>,
     manifest: Manifest,
     resources: Resources,
 }
 
-/// The kind of processor a split has libraries for, if it has nothing else.
 fn processor_of(split: &str) -> Option<&'static str> {
     let at = split.rfind(CONFIGURATION)?;
     let name = split[at + CONFIGURATION.len()..].replace('_', "-");

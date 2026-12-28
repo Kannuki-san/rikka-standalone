@@ -22,7 +22,6 @@ enum Step {
     Failed(String),
 }
 
-/// Makes Android ready if it is not, and installs a package file.
 #[derive(State)]
 pub(crate) struct Installer {
     #[untracked]

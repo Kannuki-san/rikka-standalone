@@ -53,7 +53,6 @@ struct Device {
     density: u16,
     sdk: u16,
     ui_mode: u8,
-    /// Whether it asks for anything else that is not looked at.
     is_special: bool,
 }
 
@@ -123,7 +122,6 @@ impl Resources {
         Some(())
     }
 
-    /// Adds what a split has for other devices or parts of the app.
     pub(crate) fn add(&mut self, other: &Self) {
         for (number, choices) in &other.entries {
             let known = self.entries.entry(*number).or_default();
@@ -222,7 +220,6 @@ impl Device {
         })
     }
 
-    /// How well a value for this device suits another, if it does at all.
     fn fits(&self, selection: &Selection) -> Option<(usize, bool, bool, i32, u16)> {
         const NIGHT_MASK: u8 = 0x30;
         const NIGHT: u8 = 0x20;

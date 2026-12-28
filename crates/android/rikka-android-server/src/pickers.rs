@@ -34,14 +34,11 @@ const NAME: &str = "_display_name";
 const CONTENT: &str = "content";
 const FILE: &str = "file";
 
-/// What a window of the desktop finds for an app.
 pub(crate) struct Finding {
     wish: Wish,
-    /// What the app may do with it.
     flags: i32,
 }
 
-/// What an app wants the person to pick or name, if it is that.
 pub(crate) fn finding(intent: &Intent) -> Option<Finding> {
     let extras = intent.extras.as_ref();
     let types = extras.and_then(|extras| extras.texts(TYPES));
@@ -82,7 +79,6 @@ pub(crate) fn finding(intent: &Intent) -> Option<Finding> {
     is_open.then_some(Finding { wish, flags })
 }
 
-/// The intent somebody is to be chosen for.
 pub(crate) fn chooser_target(intent: &Intent) -> Option<Intent> {
     let is_chooser = intent.action.as_deref() == Some(CHOOSER) && intent.component.is_none();
     let mut target: Intent = intent
@@ -115,7 +111,6 @@ fn is_viewing_file(intent: &Intent) -> bool {
     intent.action.as_deref() == Some(VIEW) && matches!(scheme, Some(CONTENT | FILE))
 }
 
-/// What the desktop itself can do with an intent.
 pub(crate) fn desktop_choices(intent: &Intent) -> Vec<Choice> {
     let mut choices = Vec::new();
     if is_viewing_file(intent) {
@@ -149,7 +144,6 @@ impl System {
         label.or(package).unwrap_or_default()
     }
 
-    /// Lets the person pick files for an app, which then may open these.
     pub(crate) fn find_for(
         self: &Arc<Self>,
         finding: Finding,
@@ -193,7 +187,6 @@ impl System {
         });
     }
 
-    /// Asks which app is to do something, and has it do that.
     pub(crate) fn choose_for(self: &Arc<Self>, beginning: Beginning, found: Vec<ActivityInfo>) {
         self.in_background(move |system| system.choose(beginning, found));
     }
@@ -336,8 +329,6 @@ impl System {
         Ok(())
     }
 
-    /// A file of the person with what is at an address: the one it names, or a
-    /// copy for as long as the session of the person lasts.
     fn file_at(self: &Arc<Self>, address: &Uri) -> io::Result<PathBuf> {
         let own = match address.scheme() {
             Some(FILE) => address

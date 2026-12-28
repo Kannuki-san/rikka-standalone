@@ -26,14 +26,11 @@ const LINEAR: i32 = 0;
 const NO_REASON: i32 = -1;
 const CANCELED: i32 = 0;
 const CANCELED_BY_APP: i32 = 1;
-/// The bits of `JobInfo` for work that should begin at once.
 const IS_EXPEDITED: i32 = 1 << 4;
 const IS_WISHED_BY_PERSON: i32 = 1 << 5;
-/// How long an app may take to stop work before it is started anew.
 const STOP_PATIENCE: Duration = Duration::from_secs(8);
 const LEAST_BACKOFF: u64 = 10_000;
 const LONGEST_BACKOFF: Duration = Duration::from_secs(5 * 60 * 60);
-/// How long work that needs the network waits before it looks again.
 const NETWORK_PATIENCE: Duration = Duration::from_secs(5);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -48,7 +45,6 @@ struct Job {
     key: Key,
     info: JobInfo,
     due: Instant,
-    /// What has changed of the content the work waits for, and since when.
     changed: BTreeSet<Uri>,
     changed_since: Option<Instant>,
     failures: u32,
@@ -57,7 +53,6 @@ struct Job {
     run: Option<Arc<Run>>,
 }
 
-/// One time that work is done.
 #[derive(Debug)]
 struct Run {
     key: Key,
@@ -68,12 +63,9 @@ struct Run {
     service: Mutex<Option<IJobServiceProxy>>,
 }
 
-/// Work that apps want done later.
 #[derive(Debug, Default)]
 pub(crate) struct Jobs {
     jobs: Mutex<Vec<Job>>,
-    /// Work that was told to stop and may still be going on, with when nobody
-    /// waits for it any more.
     ending: Mutex<Vec<(Arc<Run>, Instant)>>,
     changed: Condvar,
 }
@@ -122,7 +114,6 @@ impl Jobs {
         self.changed.notify_all();
     }
 
-    /// Notes that content has changed, which some work waits for.
     pub(crate) fn content_changed(&self, addresses: &[Uri]) {
         const USUAL_DELAY: Duration = Duration::from_secs(10);
         const LONGEST_DELAY: Duration = Duration::from_secs(120);
@@ -158,7 +149,6 @@ impl Jobs {
         }
     }
 
-    /// Asks an app to stop its work, which cannot begin again before it has.
     fn stop(&self, run: &Arc<Run>, info: &JobInfo) {
         if run.stop(info) {
             let until = Instant::now() + STOP_PATIENCE;
@@ -168,7 +158,6 @@ impl Jobs {
         }
     }
 
-    /// Notes that work which was told to stop is over.
     fn ended(&self, run: &Run) {
         self.ending
             .lock()
@@ -177,7 +166,6 @@ impl Jobs {
         self.changed.notify_all();
     }
 
-    /// When work is over that an app was told to stop, at the latest.
     fn ends(&self, key: &Key, now: Instant) -> Option<Instant> {
         let mut ending = self.ending.lock();
         ending.retain(|(run, until)| {
@@ -191,7 +179,6 @@ impl Jobs {
         own.map(|(_, until)| *until).max()
     }
 
-    /// Whether any work is being done now.
     pub(crate) fn are_running(&self) -> bool {
         self.jobs.lock().iter().any(|job| job.run.is_some())
     }
@@ -230,7 +217,6 @@ impl Jobs {
         self.changed.notify_all();
     }
 
-    /// Waits until work may begin.
     fn wait_for_due(&self, is_connected: impl Fn() -> bool) -> (Key, JobInfo, BTreeSet<Uri>) {
         let mut jobs = self.jobs.lock();
         loop {
@@ -262,7 +248,6 @@ impl Jobs {
     }
 }
 
-/// How a job tells the content it waits for.
 trait Triggers {
     fn is_triggered(&self) -> bool;
     fn waits_for(&self, address: &Uri) -> bool;
@@ -315,7 +300,6 @@ impl Run {
         }
     }
 
-    /// Asks for an end of the work, and tells whether it had begun.
     fn stop(self: &Arc<Self>, info: &JobInfo) -> bool {
         let service = self.service.lock().clone();
         let (Some(service), Some(system)) = (service, self.system.upgrade()) else {
@@ -344,7 +328,6 @@ impl Run {
     }
 }
 
-/// Hears when the service that does the work is there.
 struct Connection {
     run: Arc<Run>,
     info: JobInfo,
@@ -377,7 +360,6 @@ impl IServiceConnection for Connection {
     }
 }
 
-/// How a service tells what becomes of its work.
 struct Callback(Arc<Run>);
 
 impl Callback {

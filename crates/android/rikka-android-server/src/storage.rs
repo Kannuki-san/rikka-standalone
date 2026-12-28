@@ -7,15 +7,12 @@ use rikka_android_interfaces::android::os::storage::IStorageManager;
 use crate::System;
 use crate::shared_files::APPS;
 
-/// Where apps keep what is not theirs alone.
 pub(crate) const SHARED_FOLDER: &str = "/storage/emulated/0";
 const PRESENT: i32 = 1;
 const VOLUME: &str = "emulated;0";
 const DESCRIPTION: &str = "Internal shared storage";
 const MOUNTED: &str = "mounted";
-/// Android's own number for apps that may use the folders everybody has.
 const MOUNT_MODE_WRITE: i32 = 3;
-/// How much apps may keep in their caches.
 const CACHE_QUOTA: i64 = 1 << 30;
 
 pub(crate) struct StorageManager(pub(crate) Arc<System>);

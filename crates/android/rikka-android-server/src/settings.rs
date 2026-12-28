@@ -47,7 +47,6 @@ const DEFAULTS: [(&str, &str); 22] = [
     ("system/screen_off_timeout", "2147483647"),
 ];
 
-/// The settings of the device, which apps read and some may change.
 #[derive(Debug)]
 pub(crate) struct Settings {
     file: PathBuf,
@@ -57,7 +56,6 @@ pub(crate) struct Settings {
 #[derive(Debug, Default)]
 struct Values {
     current: BTreeMap<String, String>,
-    /// What apps have changed, which lasts.
     changed: BTreeMap<String, String>,
 }
 
@@ -83,7 +81,6 @@ impl Settings {
         Ok(settings)
     }
 
-    /// Sets what follows the desktop and is asked for anew the next time.
     pub(crate) fn set(&self, name: &str, value: impl Into<String>) {
         self.values
             .lock()
@@ -125,12 +122,9 @@ impl Settings {
     }
 }
 
-/// Offers the settings as a table of names and values.
 pub(crate) struct SettingsProvider(pub(crate) Arc<System>);
 
 impl SettingsProvider {
-    /// A number for this device that differs from app to app, so that these
-    /// cannot tell each other whose device it is.
     fn device_number(&self, user: u32) -> Option<String> {
         let key = self.0.settings.get(DEVICE_KEY)?;
         let package = self.0.package_of(user)?;

@@ -8,12 +8,9 @@ use crate::{Outcome, report};
 const FAILURE: u8 = 1;
 const KILLED: i32 = 128;
 
-/// A process split off from this one.
 #[derive(Debug)]
 pub(crate) struct Child(libc::pid_t);
 
-/// Runs `work` in a process of its own, which ends with the code it returns.
-/// This process must have one thread only.
 pub(crate) fn fork(work: impl FnOnce() -> Outcome<u8>) -> io::Result<Child> {
     match unsafe { libc::fork() } {
         -1 => Err(io::Error::last_os_error()),
@@ -54,7 +51,6 @@ impl Child {
     }
 }
 
-/// The children that have ended, with the codes they left.
 pub(crate) fn ended_children() -> impl Iterator<Item = (i32, u8)> {
     std::iter::from_fn(|| {
         let mut status = 0;
@@ -63,7 +59,6 @@ pub(crate) fn ended_children() -> impl Iterator<Item = (i32, u8)> {
     })
 }
 
-/// Tells when a child has ended.
 #[derive(Debug)]
 pub(crate) struct ChildSignals(OwnedFd);
 
@@ -81,8 +76,6 @@ impl ChildSignals {
         }
     }
 
-    /// Waits for a child to end or for `other` to have something to read, and
-    /// tells whether it has.
     pub(crate) fn wait_or_readable(&self, other: BorrowedFd<'_>) -> io::Result<bool> {
         let mut waiting = [self.0.as_fd(), other].map(|file| libc::pollfd {
             fd: file.as_raw_fd(),
@@ -104,8 +97,6 @@ impl ChildSignals {
     }
 }
 
-/// Undoes what was set for this process alone, before it becomes another
-/// program: its environment, blocked signals and open files.
 pub(crate) fn forget_surroundings() {
     const FIRST_OWN_FILE: libc::c_uint = 3;
     let variables: Vec<_> = std::env::vars_os().map(|(name, _)| name).collect();
@@ -120,8 +111,6 @@ pub(crate) fn forget_surroundings() {
     }
 }
 
-/// Turns this process into one of another user, who may look at its own
-/// processes as if it had started them itself.
 pub(crate) fn become_user(user: u32, groups: &[u32]) -> io::Result<()> {
     if user == ROOT {
         return Ok(());

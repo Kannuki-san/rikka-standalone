@@ -14,14 +14,12 @@ use crate::{Error, System};
 
 const PROVIDER_WAIT: Duration = Duration::from_secs(20);
 
-/// An app that waits for a provider to be made.
 #[derive(Debug)]
 pub(crate) struct ProviderWait {
     authority: String,
     changed: Arc<Condvar>,
 }
 
-/// A process that uses what a provider in another one has.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct ProviderUse {
     pub(crate) host: i32,
@@ -90,7 +88,6 @@ impl System {
         }
     }
 
-    /// A provider that is ours and not that of an app.
     pub(crate) fn own_provider(
         self: &Arc<Self>,
         authority: &str,
@@ -128,7 +125,6 @@ impl System {
         info
     }
 
-    /// Keeps the providers a process has made, for those who wait for them.
     pub(crate) fn publish_providers(
         self: &Arc<Self>,
         number: i32,

@@ -27,13 +27,9 @@ const ETHERNET: i32 = 9;
 const WIFI_TRANSPORT: i64 = 1 << 1;
 const ETHERNET_TRANSPORT: i64 = 1 << 3;
 const NOTHING: i32 = -1;
-/// Kilobits a second of a line nobody has measured.
 const USUAL_SPEED: i32 = 100_000;
 const NO_SIGNAL: i32 = i32::MIN;
 
-/// Not metered, the internet, not restricted, trusted, not a private network,
-/// validated, not roaming, in the foreground, not congested, not suspended, not
-/// managed by a carrier and not limited in bandwidth.
 const CAPABILITIES: i64 = 1 << 11
     | 1 << 12
     | 1 << 13
@@ -46,7 +42,6 @@ const CAPABILITIES: i64 = 1 << 11
     | 1 << 21
     | 1 << 28
     | 1 << 37;
-/// What a wish asks for when a program says nothing else.
 const USUAL_WISH: i64 = 1 << 12 | 1 << 13 | 1 << 14 | 1 << 15 | 1 << 28 | 1 << 37;
 const KINDS: [&str; 8] = [
     "NONE",
@@ -60,7 +55,6 @@ const KINDS: [&str; 8] = [
 ];
 const LISTEN: i32 = 1;
 
-/// The one network there is, and who wants to hear of it.
 #[derive(Debug, Default)]
 pub(crate) struct Connectivity {
     link: Option<Link>,
@@ -163,7 +157,6 @@ impl Connectivity {
         }
     }
 
-    /// Takes in how the machine is connected now, and tells everybody.
     fn update(&mut self, link: Option<Link>) {
         if link == self.link {
             return;
@@ -228,7 +221,6 @@ fn kind_of(link: &Link) -> i32 {
 }
 
 impl System {
-    /// Follows how the machine is connected from now on.
     pub(crate) fn watch_network(self: &Arc<Self>) -> crate::Result<()> {
         let changes = Changes::watch()?;
         self.connectivity.lock().update(Link::current()?);
@@ -295,7 +287,6 @@ impl ConnectivityService {
         Ok((request, is_fulfilled))
     }
 
-    /// Gives a wish up if no network has come by then.
     fn give_up_after(&self, number: i32, patience: Duration) -> Result<()> {
         let system = Arc::clone(&self.0);
         thread::Builder::new()

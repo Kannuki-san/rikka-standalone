@@ -18,20 +18,17 @@ use crate::ports::{
 use crate::sound::{Format, Sound};
 use crate::stream::Stream;
 
-/// How many frames the server hands over at a time.
 const PERIOD: i32 = 480;
 const PERIODS: i64 = 2;
 const LATENCY: i32 = 20;
 const LONGEST_BUFFER: i64 = 1 << 16;
 
-/// The one sound card of the device.
 pub(crate) struct Module {
     sound: Arc<dyn Sound>,
     ports: Vec<AudioPort>,
     routing: Mutex<Routing>,
 }
 
-/// What the sound server has set up.
 struct Routing {
     configs: Vec<AudioPortConfig>,
     patches: Vec<AudioPatch>,

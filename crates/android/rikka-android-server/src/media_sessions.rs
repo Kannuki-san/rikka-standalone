@@ -48,7 +48,6 @@ const PICTURES: [&str; 3] = [
     "android.media.metadata.DISPLAY_ICON_URI",
 ];
 
-/// Something an app plays, that others may see and steer.
 struct Session {
     system: Weak<System>,
     package: String,
@@ -138,7 +137,6 @@ impl Shown {
 }
 
 impl Session {
-    /// Lets all who steer the session know of a change.
     fn tell(&self, tell: impl Fn(&ISessionControllerCallbackProxy) -> Result<()>) {
         self.shown
             .lock()
@@ -152,7 +150,6 @@ impl Session {
             });
     }
 
-    /// Shows the desktop what plays, as long as something does.
     fn show(self: &Arc<Self>) {
         let mut shown = self.shown.lock();
         let Some(playback) = shown.playback(&self.package) else {
@@ -242,7 +239,6 @@ impl Session {
 
 struct Owner(Arc<Session>);
 
-/// Takes a queue in pieces, which nobody here shows.
 struct QueueTaker;
 
 impl Object for QueueTaker {
@@ -344,7 +340,6 @@ impl ISession for Owner {
     }
 }
 
-/// How others see and steer a session.
 struct Controller(Arc<Session>);
 
 macro_rules! forwarded {

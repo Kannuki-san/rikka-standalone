@@ -5,7 +5,6 @@ use crate::samples::{is_left_out, samples};
 use crate::state::{self, Random};
 
 const NOTHING: u32 = 0xd503_201f;
-/// The registers that keep count of loops and where the memory is.
 const COUNTER: u32 = 28;
 const BASE: u32 = 27;
 const PROGRAMS: usize = 10_000;
@@ -18,8 +17,6 @@ fn fields(word: u32) -> [u32; 4] {
     [0, 5, 10, 16].map(|from| word >> from & 31)
 }
 
-/// What can be put in any place, with memory only near the base. What is
-/// kept for one thread needs instructions that belong together.
 fn building_blocks() -> Vec<u32> {
     let is_memory = |word: u32| word >> 25 & 5 == 4;
     let is_excluded = |word: u32| match word >> 24 & 0x3f {
@@ -59,8 +56,6 @@ fn holds_nan(value: u128) -> bool {
             .any(|bits| f64::from_bits(bits).is_nan())
 }
 
-/// Runs a program one instruction after the other. Stops where the host may
-/// make another number that is none.
 fn interpret(program: &mut Program, cpu: &mut Cpu) -> bool {
     for _ in 0..MOST_STEPS {
         let at = Program::index(cpu.pc);
@@ -79,7 +74,6 @@ fn interpret(program: &mut Program, cpu: &mut Cpu) -> bool {
     panic!("a program does not end");
 }
 
-/// What was seen does not matter once the address is forgotten.
 fn forget_unseen(cpu: &mut Cpu) {
     let seen = &mut cpu.exclusive;
     if seen.address == u64::MAX {
@@ -132,7 +126,6 @@ impl Machine {
         (wanted != got).then_some((wanted, got))
     }
 
-    /// Leaves out what is not needed for a difference, and tells the rest.
     fn explain(&mut self, seed: u32, at: usize, len: usize) -> String {
         for index in (at..at + len - 1).rev() {
             let word = std::mem::replace(&mut self.program.words[index], NOTHING);
@@ -184,7 +177,6 @@ impl Machine {
     }
 }
 
-/// A jump that is only taken sometimes.
 fn maybe_jump(random: &mut Random, by: u32) -> u32 {
     let register = random.next() as u32 % 16;
     let kind = random.next() as u32;

@@ -69,7 +69,6 @@ const fn shifted(wide: bool, value: u64, shift: Shift) -> u64 {
     cut(wide, result)
 }
 
-/// Adds with a carry, and tells the flags of that.
 fn add(wide: bool, left: u64, right: u64, carry: bool) -> (u64, Flags) {
     let (left, right) = (cut(wide, left), cut(wide, right));
     let sum = u128::from(left) + u128::from(right) + u128::from(carry);
@@ -135,7 +134,6 @@ impl Flags {
 }
 
 impl Cpu {
-    /// Finds the address of a place, and moves its base.
     fn locate(&mut self, place: Place) -> u64 {
         match place {
             Place::Offset { rn, offset } => self.get_or_stack(rn).wrapping_add_signed(offset),
@@ -1051,7 +1049,6 @@ fn binary(wide: bool, kind: Binary, left: u64, right: u64) -> u64 {
     }
 }
 
-/// Goes on with a checksum over the bytes of a value.
 pub(crate) fn crc(is_castagnoli: bool, start: u32, value: u64, size: u8) -> u32 {
     let polynomial = if is_castagnoli {
         0x82f6_3b78

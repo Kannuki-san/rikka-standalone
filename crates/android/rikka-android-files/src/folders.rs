@@ -15,7 +15,6 @@ const LONGEST_OWNER: usize = 255;
 #[derive(Clone, Debug)]
 pub struct Folders {
     base: PathBuf,
-    /// Folders at the top that are kept elsewhere, by their names.
     elsewhere: Vec<(&'static str, PathBuf)>,
 }
 
@@ -36,8 +35,6 @@ impl Folders {
         self.elsewhere.iter().map(|(name, _)| *name)
     }
 
-    /// Whether a path is one of the folders that are kept elsewhere, which stay
-    /// where they are.
     pub(crate) fn is_fixed(&self, path: &Path) -> bool {
         self.elsewhere
             .iter()
@@ -76,7 +73,6 @@ pub(crate) fn owner(file: &Path) -> Option<Owner> {
     Some(Owner(name.to_owned()))
 }
 
-/// Notes which app made a file, where the file system can keep that.
 pub(crate) fn set_owner(file: &Path, owner: Option<&Owner>) {
     let Some(Owner(name)) = owner else {
         return;
@@ -86,8 +82,6 @@ pub(crate) fn set_owner(file: &Path, owner: Option<&Owner>) {
     }
 }
 
-/// The name in a folder that differs from a wanted one by its case only, as
-/// programs of Android make no difference.
 pub(crate) fn other_case(folder: &Path, name: &OsStr) -> Option<Vec<u8>> {
     let wanted = name.to_str()?.to_lowercase();
     let entries = fs::read_dir(folder).ok()?;

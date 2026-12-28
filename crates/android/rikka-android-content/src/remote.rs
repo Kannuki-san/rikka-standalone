@@ -11,7 +11,6 @@ use crate::{INTERFACE, call, cursor};
 #[derive(Clone, Debug)]
 pub struct Remote(pub Binder);
 
-/// The package we are for providers.
 const PACKAGE: &str = "android";
 const NOT_FOUND: i32 = 1;
 const LAST_OF_DATABASES: i32 = 11;

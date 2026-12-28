@@ -187,14 +187,11 @@ fn auxiliary(program: &Mapped, linker: &Mapped, block: &Block) -> Vec<(u64, u64)
     ]
 }
 
-/// The texts a program begins with, one behind the other, for programs change
-/// their name by writing over them.
 struct Block {
     arguments: Vec<u64>,
     environment: Vec<u64>,
     program: u64,
     platform: u64,
-    /// Where the texts of the arguments and of the environment lie.
     argument_text: Range<u64>,
     environment_text: Range<u64>,
 }
@@ -269,7 +266,6 @@ impl Block {
     }
 }
 
-/// Where the dynamic linker jumps to instead of the program itself.
 #[unsafe(naked)]
 unsafe extern "sysv64" fn begin_program() {
     naked_asm!(

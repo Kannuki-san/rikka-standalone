@@ -11,15 +11,11 @@ use crate::jni::JniCall;
 use crate::pages;
 use crate::thread::{Stub, Thread, call};
 
-/// How many arguments behind those in registers are handed on. No function of
-/// Android takes more, and there is always something to read there.
 const STACK_WORDS: usize = 14;
 const REGISTERS: usize = 6;
-/// The registers ARM64 has arguments in that this machine has on the stack.
 const EXTRA_REGISTERS: usize = 2;
 const TARGETS: usize = 1024;
 
-/// Finds functions of the machine's own dynamic linker.
 fn linker_function(place: &OnceLock<u64>, name: &str) -> u64 {
     *place.get_or_init(|| {
         guest_symbol("/bionic/libdl.so", name)
@@ -46,7 +42,6 @@ fn open_library(name: &str) -> Option<u64> {
     Some(library)
 }
 
-/// The address of what a public library of the machine exports.
 pub(crate) fn find_symbol(library: &str, name: &str) -> Option<u64> {
     static FIND: OnceLock<u64> = OnceLock::new();
     let library = open_library(library)?;
@@ -56,7 +51,6 @@ pub(crate) fn find_symbol(library: &str, name: &str) -> Option<u64> {
     (address != 0).then_some(address)
 }
 
-/// Ends the calling thread, whatever it is at.
 pub(crate) fn end_thread() -> ! {
     let end = guest_symbol("/bionic/libc.so", "pthread_exit");
     if let Some(end) = end {
@@ -65,21 +59,16 @@ pub(crate) fn end_thread() -> ! {
     unreachable!("a thread goes on after its end")
 }
 
-/// What answers a jump of instructions out of their own world.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Target {
-    /// A function of the machine that finds its arguments in the same order.
     Function(u64),
-    /// One of the runtime's functions with any number of arguments.
     Jni(JniCall),
-    /// A stand-in wants the values of its objects, which are in a table.
     Objects {
         library: &'static str,
         table: u64,
     },
 }
 
-/// Those the calling thread has met, by the lowest bits of their addresses.
 pub(crate) struct Targets(Box<[(u64, Option<Target>); TARGETS]>);
 
 impl Default for Targets {
@@ -166,8 +155,6 @@ unsafe fn fill_objects(library: &str, mut table: u64) {
     }
 }
 
-/// Answers a call of the machine that goes to instructions for ARM64, of which
-/// nothing is known but where its arguments may be.
 pub(crate) fn answer_unknown(frame: &mut Frame) {
     let words = unsafe { (frame.stack as *const [u64; EXTRA_REGISTERS + STACK_WORDS]).read() };
     let (registers, stack) = words.split_at(EXTRA_REGISTERS);
@@ -189,7 +176,6 @@ pub(crate) fn answer_unknown(frame: &mut Frame) {
     frame.vectors[..2].copy_from_slice(&vectors);
 }
 
-/// Puts words on the stack, the first of which is the lowest.
 pub(crate) fn push(cpu: &mut Cpu, words: &[u64]) {
     let len = (words.len() as u64 * 8).next_multiple_of(16);
     let stack = cpu.x[Cpu::STACK] - len;

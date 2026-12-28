@@ -45,7 +45,6 @@ fn no_bundle(answer: &mut Writer) {
     answer.i32(-1);
 }
 
-/// Hands a table over, together with its first rows.
 pub(crate) fn write(parcel: &mut Writer, table: Table) {
     let columns = table.columns.clone();
     let rows = table.rows.clone();
@@ -57,7 +56,6 @@ pub(crate) fn write(parcel: &mut Writer, table: Table) {
     window::write(parcel, &rows, columns.len(), 0);
 }
 
-/// Reads a whole table, however many calls it takes.
 pub(crate) fn read(parcel: &mut Reader) -> Result<Table> {
     let cursor = parcel.binder()?.ok_or(Error::Parcel)?;
     let columns = parcel.list(|parcel| parcel.string())?;

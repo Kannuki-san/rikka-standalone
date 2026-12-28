@@ -69,8 +69,6 @@ impl Door {
         }
     }
 
-    /// The kinds of relocations for an address within and one of another
-    /// library.
     const fn relocations(self) -> [u64; 2] {
         match self {
             Self::Gate(_) => [8, 1],
@@ -211,7 +209,6 @@ impl Library {
     }
 }
 
-/// Where everything lies in the file, which is where it lies in memory too.
 struct Layout<'a> {
     library: &'a Library,
     strings: Strings,
@@ -228,7 +225,6 @@ struct Layout<'a> {
     data_at: usize,
     objects_at: usize,
     data_end: usize,
-    /// The addresses of all symbols of the library.
     addresses: HashMap<&'a str, usize>,
 }
 
@@ -413,8 +409,6 @@ impl<'a> Layout<'a> {
         words.flat_map(u32::to_le_bytes).collect()
     }
 
-    /// The words of all objects, and how they change with where the library
-    /// lies.
     fn objects(&self) -> Result<(Vec<u8>, Vec<u8>)> {
         let [relative, import] = self.library.door.relocations();
         let mut objects = Vec::new();
@@ -519,7 +513,6 @@ fn longs<const LEN: usize>(values: [usize; LEN]) -> impl Iterator<Item = u8> {
         .flat_map(|value| (value as u64).to_le_bytes())
 }
 
-/// Texts that end with a zero byte, each of which is there once.
 struct Strings {
     bytes: Vec<u8>,
     places: HashMap<String, usize>,

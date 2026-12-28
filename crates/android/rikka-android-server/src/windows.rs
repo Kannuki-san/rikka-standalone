@@ -25,9 +25,7 @@ const VISIBLE: i32 = 0;
 pub(crate) const MATCH_PARENT: i32 = -1;
 const FIRST_SUB_WINDOW: i32 = 1000;
 const LAST_SUB_WINDOW: i32 = 1999;
-/// The kinds of windows inside others that lie behind these.
 const MEDIA_WINDOWS: [i32; 2] = [1001, 1004];
-/// The kind of the window an activity has for itself.
 pub(crate) const BASE_WINDOW: i32 = 1;
 const BEHIND_PARENT: i32 = -1;
 const ABOVE_ACTIVITIES: i32 = i32::MAX;
@@ -41,25 +39,20 @@ const TOP: i32 = 0x30;
 const BOTTOM: i32 = 0x50;
 const VERTICAL: i32 = 0x70;
 
-/// A window of an app inside the window of its task.
 #[derive(Debug)]
 pub(crate) struct Window {
     pub(crate) client: IWindowProxy,
     pub(crate) process: i32,
     pub(crate) task: i32,
     pub(crate) attributes: LayoutParams,
-    /// The window it belongs to, for one inside another.
     parent: Option<Binder>,
     pub(crate) frame: Rect,
     requested: (i32, i32),
     pub(crate) is_visible: bool,
     pub(crate) layer: i32,
-    /// Windows with a higher one lie above those with a lower one.
     order: i32,
-    /// Our end of the way its input takes.
     pub(crate) input: Option<InputWay>,
     sequence: i32,
-    /// How apps tell the window from others.
     identity: Binder,
 }
 
@@ -69,7 +62,6 @@ impl Window {
     }
 }
 
-/// Places a window of a wished size around another one, as its gravity says.
 fn place(attributes: &LayoutParams, wished: (i32, i32), around: &Rect, limits: &Rect) -> Rect {
     let side = |given: i32, wished: i32, whole: i32| match given {
         MATCH_PARENT => whole,
@@ -166,7 +158,6 @@ impl System {
         })
     }
 
-    /// What a window is placed around: its parent, or its whole task.
     fn around(&self, state: &State, window: &Window, task: &Task) -> Rect {
         let parent = window
             .parent
@@ -195,7 +186,6 @@ impl System {
         state.windows[at].frame = frame;
     }
 
-    /// Places all windows of a task anew, and lets their apps know.
     pub(crate) fn resize_windows(&self, state: &mut State, task: i32) {
         for at in 0..state.windows.len() {
             if state.windows[at].task != task {
@@ -235,7 +225,6 @@ impl System {
 pub(crate) struct WindowSession(pub(crate) Arc<System>);
 
 impl WindowSession {
-    /// Puts the layer an app made for a window where the window is.
     fn adopt(&self, client: Option<&Binder>, surface: Option<SurfaceControl>) {
         let Some(handle) = surface.and_then(|surface| surface.native?.handle) else {
             return;
@@ -893,7 +882,6 @@ impl IWindowManager for WindowManager {
     }
 }
 
-/// What tells a window from others, and whether the person writes in it.
 struct WindowIdentity {
     system: Weak<System>,
     client: Binder,

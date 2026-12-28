@@ -9,7 +9,6 @@ use crate::parameters::{Parameters, tag};
 
 const USUAL_EXPONENT: u64 = 65537;
 
-/// A secret, and what it is for.
 #[derive(Clone)]
 pub(crate) enum Material {
     Aes(Vec<u8>),
@@ -26,7 +25,6 @@ impl std::fmt::Debug for Material {
     }
 }
 
-/// Random bytes, or an error if the system has none.
 pub(crate) fn random(len: usize) -> Result<Vec<u8>> {
     let mut bytes = vec![0; len];
     rand::rngs::SysRng
@@ -35,7 +33,6 @@ pub(crate) fn random(len: usize) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
-/// The curve a key is for, by its name or by its size.
 fn curve(parameters: Parameters<'_>) -> Result<EcCurve> {
     if let Some(curve) = parameters.curve() {
         return Ok(curve);
@@ -85,7 +82,6 @@ impl Material {
         }
     }
 
-    /// Takes a key an app already has: its bytes, or PKCS #8 for one of a pair.
     pub(crate) fn import(parameters: Parameters<'_>, bytes: &[u8]) -> Result<Self> {
         let invalid = |_| Refusal::InvalidArgument;
         match parameters.algorithm() {
@@ -112,7 +108,6 @@ impl Material {
         }
     }
 
-    /// The key as [`Self::import`] takes it.
     pub(crate) fn export(&self) -> Result<Vec<u8>> {
         let invalid = |_| Refusal::Unknown;
         Ok(match self {
@@ -124,7 +119,6 @@ impl Material {
         })
     }
 
-    /// How many bits the key has.
     pub(crate) fn size(&self) -> i32 {
         use rsa::traits::PublicKeyParts as _;
         match self {
@@ -136,7 +130,6 @@ impl Material {
         }
     }
 
-    /// The part of a pair that everybody may know, as certificates have it.
     pub(crate) fn public(&self) -> Result<Option<Vec<u8>>> {
         let invalid = |_| Refusal::Unknown;
         let document = match self {

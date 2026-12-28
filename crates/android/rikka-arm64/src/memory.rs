@@ -1,7 +1,6 @@
 use std::arch::asm;
 use std::sync::atomic::{AtomicU8, AtomicU16, AtomicU32, AtomicU64, Ordering};
 
-/// Reads a whole number of two to the power of `size` bytes.
 pub(crate) unsafe fn read(address: u64, size: u8) -> u64 {
     unsafe {
         match size {
@@ -38,7 +37,6 @@ pub(crate) unsafe fn write_vector(address: u64, size: u8, value: u128) {
     }
 }
 
-/// Puts a value in place of another one, and returns what was there.
 pub(crate) unsafe fn compare_exchange(address: u64, size: u8, expected: u64, new: u64) -> u64 {
     macro_rules! exchange {
         ($atomic:ty, $kind:ty) => {{
@@ -57,7 +55,6 @@ pub(crate) unsafe fn compare_exchange(address: u64, size: u8, expected: u64, new
     }
 }
 
-/// The same for two whole registers.
 pub(crate) unsafe fn compare_exchange_pair(address: u64, expected: u128, new: u128) -> u128 {
     let (low, high): (u64, u64);
     unsafe {
@@ -76,7 +73,6 @@ pub(crate) unsafe fn compare_exchange_pair(address: u64, expected: u128, new: u1
     u128::from(low) | u128::from(high) << 64
 }
 
-/// Changes a value at once for all threads, and returns what was there.
 pub(crate) unsafe fn update(address: u64, size: u8, change: impl Fn(u64) -> u64) -> u64 {
     let mut before = unsafe { read(address, size) };
     loop {

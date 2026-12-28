@@ -13,21 +13,16 @@ const RUNTIME: &str = "libnativehelper.so";
 const VERSION: u64 = 0x0001_0006;
 const GET_ENVIRONMENT: usize = 6;
 const NEW_OBJECT: usize = 28;
-/// Where the calls of methods begin in the table of the runtime's functions,
-/// for the ways there are to call one. Each has one group per kind of result.
 const VIRTUAL_CALLS: usize = 34;
 const DIRECT_CALLS: usize = 64;
 const STATIC_CALLS: usize = 114;
 const RESULTS: usize = 10;
-/// The three forms of a call: with arguments behind it, in a list of the
-/// language C, and in an array.
 const FORMS: usize = 3;
 const TABLE_LEN: usize = STATIC_CALLS + RESULTS * FORMS;
 
 const REGISTERS: usize = 8;
 const REGISTERS_OUTSIDE: usize = 6;
 
-/// The kinds of values methods take and return.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Kind {
     Nothing,
@@ -38,7 +33,6 @@ enum Kind {
     Int,
     Single,
     Double,
-    /// Everything of 64 bits that is no number with a point.
     Long,
 }
 
@@ -61,7 +55,6 @@ impl Kind {
         matches!(self, Self::Single | Self::Double)
     }
 
-    /// Fills the bits the value does not have.
     const fn whole(self, value: u64) -> u64 {
         match self {
             Self::Nothing | Self::Long | Self::Double => value,
@@ -78,12 +71,9 @@ fn kinds(shorty: &CStr) -> Vec<Kind> {
     shorty.to_bytes().iter().copied().map(Kind::of).collect()
 }
 
-/// The table of the runtime's functions.
 static TABLE: OnceLock<[u64; TABLE_LEN]> = OnceLock::new();
-/// The runtime's function that tells the kinds of a method.
 static GET_SHORTY: AtomicU64 = AtomicU64::new(0);
 
-/// Learns the runtime's functions. It has to be running.
 pub(crate) fn learn(get_shorty: u64) -> Option<()> {
     GET_SHORTY.store(get_shorty, Ordering::Release);
     let get_runtimes = find_symbol(RUNTIME, "JNI_GetCreatedJavaVMs")?;
@@ -107,18 +97,14 @@ pub(crate) fn learn(get_shorty: u64) -> Option<()> {
     Some(())
 }
 
-/// A call of a method with any number of arguments.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct JniCall {
-    /// The function that takes the arguments as an array.
     with_array: u64,
-    /// How many arguments come before the method.
     before_method: usize,
     has_list: bool,
 }
 
 impl JniCall {
-    /// Whether one of the runtime's functions is such a call.
     pub(crate) fn at(address: u64) -> Option<Self> {
         let table = TABLE.get()?;
         let index = table.iter().position(|function| *function == address)?;
@@ -163,7 +149,6 @@ impl JniCall {
     }
 }
 
-/// Arguments of which only the program knows how many there are.
 struct Arguments {
     whole: [u64; REGISTERS],
     vectors: [u64; REGISTERS],
@@ -173,7 +158,6 @@ struct Arguments {
 }
 
 impl Arguments {
-    /// Those that follow the first ones in registers.
     fn behind(cpu: &Cpu, first: usize) -> Self {
         Self {
             whole: std::array::from_fn(|index| cpu.x[index]),
@@ -184,7 +168,6 @@ impl Arguments {
         }
     }
 
-    /// Those in a list, the way the C library for ARM64 has it.
     unsafe fn of_list(list: u64) -> Self {
         #[repr(C)]
         struct List {
@@ -220,7 +203,6 @@ impl Arguments {
         }
     }
 
-    /// The next value, as an array of the runtime has it.
     unsafe fn next(&mut self, kind: Kind) -> u64 {
         let (registers, next) = match kind.has_point() {
             true => (&self.vectors, &mut self.next_vector),
@@ -244,8 +226,6 @@ impl Arguments {
     }
 }
 
-/// Answers calls of the runtime that go to a method in instructions for ARM64.
-/// Of functions without a shorty nothing is known.
 pub(crate) fn answer(function: u64, shorty: Option<&CStr>, is_critical: bool) -> Closure {
     let Some(shorty) = shorty else {
         return Box::new(move |frame| {
@@ -273,7 +253,6 @@ pub(crate) fn answer(function: u64, shorty: Option<&CStr>, is_critical: bool) ->
     })
 }
 
-/// Arguments where instructions for ARM64 look for them.
 #[derive(Default)]
 struct Arranged {
     whole: [u64; REGISTERS],

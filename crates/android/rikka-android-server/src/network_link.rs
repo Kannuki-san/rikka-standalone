@@ -15,14 +15,12 @@ const ROUTES: &str = "/proc/net/route";
 const LONG_ROUTES: &str = "/proc/net/ipv6_route";
 const INTERFACES: &str = "/sys/class/net";
 
-/// The way this machine reaches others.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Link {
     pub(crate) is_wireless: bool,
     pub(crate) properties: LinkProperties,
 }
 
-/// The interface, gateway and cost of a route to everywhere.
 struct Way {
     interface: String,
     gateway: Option<IpAddr>,
@@ -110,7 +108,6 @@ unsafe fn address_at(place: *const libc::sockaddr) -> Option<IpAddr> {
 }
 
 impl Link {
-    /// Looks at how the machine is connected now, if it is.
     pub(crate) fn current() -> io::Result<Option<Self>> {
         let long = fs::read_to_string(LONG_ROUTES).unwrap_or_default();
         let ways: Vec<_> = short_ways(&fs::read_to_string(ROUTES)?)
@@ -138,7 +135,6 @@ impl Link {
     }
 }
 
-/// Hears from the kernel when the machine is connected in another way.
 #[derive(Debug)]
 pub(crate) struct Changes(OwnedFd);
 
@@ -159,7 +155,6 @@ impl Changes {
         Ok(Self(socket))
     }
 
-    /// Waits for a change, and takes in all that came with it.
     pub(crate) fn wait(&self) -> io::Result<()> {
         let mut message = [0; 8192];
         rustix::net::recv(&self.0, &mut message[..], RecvFlags::empty())?;

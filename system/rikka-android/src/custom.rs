@@ -9,7 +9,6 @@ const LOCAL_TIME: &str = "/etc/localtime";
 const ZONES: &str = "zoneinfo";
 const USUAL_LANGUAGE: &str = "en-US";
 
-/// What is customary where the person is.
 #[derive(Clone, Debug)]
 pub(crate) struct Custom {
     pub(crate) time_zone: Option<String>,
@@ -31,7 +30,6 @@ impl Custom {
     }
 }
 
-/// The name of the time zone, which is that of the file the clock follows.
 fn time_zone() -> Option<String> {
     let mut path = Path::new(LOCAL_TIME).to_owned();
     while let Ok(target) = fs::read_link(&path) {

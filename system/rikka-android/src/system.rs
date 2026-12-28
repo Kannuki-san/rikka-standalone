@@ -13,17 +13,12 @@ use crate::Outcome;
 use crate::custom::Custom;
 use crate::process::{Child, become_user, forget_surroundings, fork};
 
-/// What apps have stored, and the path that had before devices had several
-/// users.
 const FIRST_USER: &str = "/data/user/0";
 const OLD_DATA: &str = "/data/data";
-/// Where the files all apps share lie, which the provider of media marks.
 const SHARED_FILES: &str = "/data/media/0";
 const SHARED_MODE: u32 = 0o2775;
 const PROPERTIES: &str = "/dev/__properties__";
 const PROPERTIES_LEN: usize = 1 << 20;
-/// What the maker of a device and the programs that start it set.
-/// The kinds of processors apps may be for, the best one first.
 const PROCESSORS: &str = "x86_64,arm64-v8a";
 const PROPERTY_VALUES: [(&str, &str); 27] = [
     ("ro.product.cpu.abilist", PROCESSORS),
@@ -63,8 +58,6 @@ const PARTITION_PROPERTIES: [&str; 3] = [
 ];
 const LINKER_CONFIG: &str = "/apex/com.android.runtime/bin/linkerconfig";
 const CLASSPATH_TOOL: &str = "/apex/com.android.sdkext/bin/derive_classpath";
-/// What a program does when its main function returns, which for an app means
-/// that it crashed and still has to tell so.
 const BINDER_LIBRARY: &str = "libbinder.so";
 const STOP_CALLS: &str = "_ZN7android14IPCThreadState11stopProcessEb";
 const CLASSPATHS: &str = "/data/system/environ/classpath";
@@ -79,7 +72,6 @@ const SYSTEM_FOLDERS: [&str; 7] = [
     "/data/local/tmp",
 ];
 
-/// The parts of Android that stand before any program runs.
 pub(crate) struct Android {
     _properties: Area,
     classpaths: Vec<(String, String)>,
@@ -181,7 +173,6 @@ fn share_properties(custom: &Custom) -> Outcome<Area> {
     Ok(area)
 }
 
-/// Puts our libraries where Android looks for those of a device's maker.
 fn write_libraries() -> Outcome<()> {
     let folder = Path::new(VENDOR_LIBRARIES);
     fs::create_dir_all(folder)?;
@@ -195,8 +186,6 @@ fn write_libraries() -> Outcome<()> {
     Ok(())
 }
 
-/// Puts what apps for ARM64 need beside those, and the library that translates
-/// them where Android leaves room for it.
 fn write_foreign_libraries() -> Outcome<()> {
     let folder = Path::new(rikka_android_bridge::FOLDER);
     fs::create_dir_all(folder)?;
@@ -209,7 +198,6 @@ fn write_foreign_libraries() -> Outcome<()> {
     Ok(bind_file(&bridge, &place)?)
 }
 
-/// Lets programs find a file wherever Android has a library of a name.
 fn replace(name: &str, file: &Path) -> Outcome<()> {
     let packages = fs::read_dir("/apex")?
         .flatten()
@@ -223,7 +211,6 @@ fn replace(name: &str, file: &Path) -> Outcome<()> {
     Ok(())
 }
 
-/// Lays the flags of all parts of Android out where programs look for them.
 fn share_flags() -> io::Result<()> {
     let folder = Path::new(FLAGS);
     for name in ["maps", "boot"] {

@@ -17,13 +17,9 @@ const THREAD: &str = "rikka-android-media";
 const VOLUME: &str = "external_primary";
 const SCAN_VOLUME: &str = "scan_volume";
 const SCAN_FILE: &str = "scan_file";
-/// How long the files of the person have to be left alone before they are
-/// looked at.
 const QUIET: Duration = Duration::from_millis(700);
-/// More changes than this are not looked at one by one.
 const MOST_FILES: usize = 64;
 
-/// What keeps the media apps are told of the same as the files that are there.
 #[derive(Debug)]
 pub(crate) struct MediaWatch {
     pub(crate) process: i32,
@@ -36,8 +32,6 @@ enum Look {
 }
 
 impl System {
-    /// Lets the provider of media find what the person has, now and whenever
-    /// that changes.
     pub(crate) fn media_began(self: &Arc<Self>, process: i32, provider: Binder) {
         let (look, looks) = mpsc::channel();
         let Some(folders) = self.shared_folders.get().cloned() else {

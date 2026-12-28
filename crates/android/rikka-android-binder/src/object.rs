@@ -99,9 +99,6 @@ impl Local {
         Arc::as_ptr(&self.0) as u64
     }
 
-    /// # Safety
-    ///
-    /// The address has to be that of an object that is still alive.
     pub(crate) unsafe fn from_address(address: u64) -> Self {
         let node = ManuallyDrop::new(unsafe { Arc::from_raw(address as *const Node) });
         Self(Arc::clone(&node))

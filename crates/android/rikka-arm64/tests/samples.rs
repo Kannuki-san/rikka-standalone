@@ -4,19 +4,15 @@ use std::collections::BTreeMap;
 use crate::machine::{Chunk, HALT, Memory, Program, differ_in_nan};
 use crate::state;
 
-/// What a real processor did, for instructions on their own.
 const SAMPLES: &[u8] = include_bytes!("data/samples.bin");
 const SATURATED: u32 = 1 << 27;
-/// Which bits only name registers.
 const REGISTERS: u32 = 0x3ff | 0x1f << 16;
-/// Signatures of pointers are left as they are.
 const SIGNATURES: u32 = 0xdac1_0000;
 const MOST_SHOWN: usize = 40;
 
 pub struct Sample {
     pub word: u32,
     pub seed: u32,
-    /// Nothing for an instruction the processor does not have.
     pub after: Option<(Cpu, Vec<Chunk>)>,
 }
 
@@ -34,7 +30,6 @@ impl Bytes {
     }
 }
 
-/// Whether this processor leaves out something the real one does.
 pub fn is_left_out(word: u32) -> bool {
     decode(word) == Op::Undefined || word & 0xffff_0000 == SIGNATURES
 }

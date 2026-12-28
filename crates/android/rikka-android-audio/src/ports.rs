@@ -11,7 +11,6 @@ pub(crate) const SPEAKER: i32 = 1;
 pub(crate) const MICROPHONE: i32 = 2;
 pub(crate) const OUTPUT: i32 = 3;
 pub(crate) const INPUT: i32 = 4;
-/// The numbers of what is made later begin here.
 pub(crate) const FIRST_FREE: i32 = 100;
 
 const MONO: i32 = 1;
@@ -75,7 +74,6 @@ fn mix(number: i32, name: &str, layouts: &[i32], flags: AudioIoFlags) -> AudioPo
     }
 }
 
-/// The devices, and the ways in and out of the sound server.
 pub(crate) fn ports() -> Vec<AudioPort> {
     vec![
         device(
@@ -114,7 +112,6 @@ pub(crate) fn routes() -> Vec<AudioRoute> {
     vec![route(OUTPUT, SPEAKER), route(MICROPHONE, INPUT)]
 }
 
-/// How a port is used when nobody says how.
 pub(crate) fn usual_config(port: &AudioPort) -> AudioPortConfig {
     let profile = port.profiles.first();
     let ext = match &port.ext {
@@ -153,7 +150,6 @@ pub(crate) fn layout_of(config: &AudioPortConfig) -> Option<i32> {
     }
 }
 
-/// Whether a port can do what is asked, and all of it was said.
 pub(crate) fn fits(port: &AudioPort, wanted: &AudioPortConfig) -> bool {
     let is_device = matches!(port.ext, Some(AudioPortExt::Device(_)));
     let Some(profile) = port.profiles.first() else {

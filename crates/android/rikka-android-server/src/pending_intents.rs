@@ -22,7 +22,6 @@ const UPDATES_CURRENT: i32 = 1 << 27;
 const IS_ONE_SHOT: i32 = 1 << 30;
 const IS_IMMUTABLE: i32 = 1 << 26;
 
-/// An intent an app has given others to send in its name.
 pub(crate) struct Pending {
     pub(crate) system: Arc<System>,
     pub(crate) kind: i32,
@@ -151,8 +150,6 @@ impl IIntentSender for Sender {
     }
 }
 
-/// The pending intents apps have asked for, which are the same for the same
-/// question.
 #[derive(Default)]
 pub(crate) struct PendingIntents(Mutex<Vec<(Binder, Arc<Pending>)>>);
 
@@ -205,7 +202,6 @@ impl PendingIntents {
 }
 
 impl System {
-    /// Sends what an app has prepared, on behalf of the person.
     pub(crate) fn send_pending(&self, sender: &Binder, filling: Option<Intent>) {
         if let Some(pending) = self.pending_intents.find(sender) {
             pending.fire(0, filling, None);

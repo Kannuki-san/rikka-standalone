@@ -19,7 +19,6 @@ const GRAPHIC_USAGE: u64 = RENDER_TARGET | TEXTURE;
 const NATIVE_LIBRARY: &str = "/system/lib64/libnativewindow.so";
 const REMEMBERED: usize = 32;
 
-/// `VkNativeBufferANDROID`, how the loader hands a window's buffer over.
 #[repr(C)]
 struct NativeBuffer {
     kind: vk::StructureType,
@@ -27,14 +26,12 @@ struct NativeBuffer {
     handle: *const Handle,
 }
 
-/// The beginning all structures of a chain have.
 #[repr(C)]
 struct Link {
     kind: vk::StructureType,
     next: *const Link,
 }
 
-/// Finds a structure in a chain.
 unsafe fn in_chain<T>(chain: *const c_void, kind: vk::StructureType) -> Option<*const T> {
     let mut link = chain.cast::<Link>();
     while let Some(known) = unsafe { link.as_ref() } {
@@ -46,10 +43,7 @@ unsafe fn in_chain<T>(chain: *const c_void, kind: vk::StructureType) -> Option<*
     None
 }
 
-/// The memory of images made for buffers of windows.
 static OWNED: Mutex<Option<HashMap<u64, vk::DeviceMemory>>> = Mutex::new(None);
-/// The buffers programs asked about last, for they make images for them before
-/// they say which buffer an image is for.
 static ASKED: Mutex<Vec<Description>> = Mutex::new(Vec::new());
 
 fn planes(description: &Description) -> Vec<vk::SubresourceLayout> {
@@ -64,7 +58,6 @@ fn planes(description: &Description) -> Vec<vk::SubresourceLayout> {
         .collect()
 }
 
-/// Makes an image with the layout a buffer has, whose memory follows later.
 unsafe fn create_for(
     device: &Device,
     given: &vk::ImageCreateInfo<'_>,
@@ -119,7 +112,6 @@ fn format_of(description: &Description) -> vk::Format {
     }
 }
 
-/// The kinds of memory a buffer can be used as.
 fn memory_kinds(device: &Device, file: i32) -> u32 {
     let mut properties = vk::MemoryFdPropertiesKHR::default();
     let result = unsafe {
@@ -259,7 +251,6 @@ pub(crate) unsafe extern "system" fn destroy(
     }
 }
 
-/// The handle of a buffer that a program holds as an `AHardwareBuffer`.
 unsafe fn native_handle<'a>(buffer: *const c_void) -> Option<&'a Handle> {
     static FIND: OnceLock<Option<u64>> = OnceLock::new();
     let find = FIND.get_or_init(|| {
@@ -410,8 +401,6 @@ pub(crate) unsafe extern "system" fn export(
     vk::Result::ERROR_FEATURE_NOT_PRESENT
 }
 
-/// Tells what images can be shared as buffers of Android, a question the
-/// driver itself does not understand.
 pub(crate) unsafe extern "system" fn format_properties(
     physical: vk::PhysicalDevice,
     information: *const vk::PhysicalDeviceImageFormatInfo2<'_>,
@@ -493,8 +482,6 @@ pub(crate) unsafe extern "system" fn usage2(
     vk::Result::SUCCESS
 }
 
-/// Answers the two newest forms of the question, which differ only in what
-/// they tell.
 pub(crate) unsafe extern "system" fn usage3(
     _: vk::Device,
     _: *const c_void,

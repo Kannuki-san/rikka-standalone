@@ -17,10 +17,8 @@ const UNSUPPORTED: i32 = 3;
 
 static NEXT: AtomicU64 = AtomicU64::new(1);
 
-/// Makes the buffers apps draw into.
 pub(crate) struct BufferAllocator(pub(crate) Arc<Allocator>);
 
-/// What an app asks for.
 #[derive(Debug)]
 struct Wish {
     width: u32,
@@ -94,7 +92,6 @@ impl BufferAllocator {
     }
 }
 
-/// The buffer a description and its memory stand for.
 pub(crate) fn dmabuf(description: &Description, file: OwnedFd) -> Dmabuf {
     let planes = &description.planes[..description.plane_count as usize];
     Dmabuf {

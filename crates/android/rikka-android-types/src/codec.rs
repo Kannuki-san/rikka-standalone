@@ -51,22 +51,15 @@ pub mod codecs {
         Long: i64, |parcel, value| parcel.i64(*value), Reader::i64;
         Float: f32, |parcel, value| parcel.f32(*value), Reader::f32;
         Bool: bool, |parcel, value| parcel.bool(*value), Reader::bool;
-        /// A text in UTF-16.
         Text: Option<String>,
             |parcel, value| parcel.optional_string(value.as_deref()), Reader::optional_string;
-        /// A text in UTF-8.
         Text8: Option<String>, |parcel, value| parcel.string8(value.as_deref()), Reader::string8;
-        /// A text that Java may give styles.
         Styled: Option<String>, write_styled, read_styled;
-        /// Something callable.
         Object: Option<Binder>, |parcel, value| parcel.binder(value.as_ref()), Reader::binder;
-        /// A bundle, which marks by its own length when it is missing.
         Extras: Option<Bundle>, |parcel, value| Bundle::write_optional(value.as_ref(), parcel),
             Bundle::read_optional;
-        /// An address, which marks by its own kind when it is missing.
         Address: Option<Uri>, |parcel, value| Uri::write_optional(value.as_ref(), parcel),
             Uri::read_optional;
-        /// A boolean of Java that may be missing.
         Choice: Option<bool>,
             |parcel, value| parcel.i32(match value {
                 None => 1,
@@ -89,7 +82,6 @@ pub mod codecs {
         rikka_android_binder::CharSequence::read(parcel).map(|text| text.0)
     }
 
-    /// An object that may be missing, behind a mark.
     #[derive(Debug)]
     pub struct Maybe<T>(PhantomData<T>);
 
@@ -105,7 +97,6 @@ pub mod codecs {
         }
     }
 
-    /// An object that is always there.
     #[derive(Debug)]
     pub struct Always<T>(PhantomData<T>);
 
@@ -121,7 +112,6 @@ pub mod codecs {
         }
     }
 
-    /// An object that may be missing, behind the name of its class.
     #[derive(Debug)]
     pub struct Named<T>(PhantomData<T>);
 
@@ -146,7 +136,6 @@ pub mod codecs {
         }
     }
 
-    /// An array or list that may be missing.
     #[derive(Debug)]
     pub struct List<C>(PhantomData<C>);
 
@@ -171,7 +160,6 @@ pub mod codecs {
         }
     }
 
-    /// An array or list that is empty when it is missing.
     #[derive(Debug)]
     pub struct Items<C>(PhantomData<C>);
 
@@ -187,7 +175,6 @@ pub mod codecs {
         }
     }
 
-    /// A list behind a mark that tells whether there is one.
     #[derive(Debug)]
     pub struct Marked<C>(PhantomData<C>);
 
@@ -210,7 +197,6 @@ pub mod codecs {
     }
 }
 
-/// Declares an object by its fields in the order they are laid out.
 macro_rules! parcelables {
     ($($(#[$text:meta])* $name:ident { $($(#[$about:meta])* $field:ident: $codec:ty,)* })*) => {
         $(

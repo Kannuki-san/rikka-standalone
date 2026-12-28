@@ -20,13 +20,11 @@ const OUTPUT_THREAD: &str = "rikka-android-sound-out";
 const INPUT_THREAD: &str = "rikka-android-sound-in";
 const SAMPLE_LEN: usize = size_of::<f32>();
 
-/// Which way samples go.
 enum Way {
     Out(Option<Box<dyn Player>>),
     In(Option<Box<dyn Recorder>>),
 }
 
-/// The end of a stream that is the hardware.
 struct Worker {
     sound: Arc<dyn Sound>,
     format: Format,
@@ -82,7 +80,6 @@ impl Worker {
         }
     }
 
-    /// Lets go of the device until there is something to do again.
     fn rest(&mut self) {
         match &mut self.way {
             Way::Out(player) => *player = None,
@@ -94,8 +91,6 @@ impl Worker {
         SAMPLE_LEN * usize::from(self.format.channels)
     }
 
-    /// Moves samples between the sound server and the device. Tells how many
-    /// bytes that were.
     fn burst(&mut self, len: i32) -> io::Result<usize> {
         let wished = usize::try_from(len).map_err(io::Error::other)?;
         let room = match self.way {
@@ -158,15 +153,12 @@ impl Worker {
     }
 }
 
-/// A stream as the sound server holds it.
 #[derive(Debug)]
 pub(crate) struct Stream {
-    /// Where the hardware hears that it is over, until it does.
     end: Arc<Mutex<Option<Queue>>>,
 }
 
 impl Stream {
-    /// Begins a stream that has room for `frames` frames.
     pub(crate) fn begin(
         sound: Arc<dyn Sound>,
         format: Format,

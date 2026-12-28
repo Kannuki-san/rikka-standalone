@@ -6,8 +6,6 @@ pub(crate) const REPLY_LEN: usize = 56;
 pub(crate) const BAD_VALUE: i32 = -22;
 pub(crate) const NOT_ENOUGH_DATA: i32 = -61;
 
-/// What the sound server wants of a stream: the `StreamDescriptor.Command` of
-/// Android as it lies in shared memory.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Command {
     Exit,
@@ -21,7 +19,6 @@ pub(crate) enum Command {
 }
 
 impl Command {
-    /// What we tell ourselves to end a stream.
     pub(crate) const EXIT: [u8; COMMAND_LEN] = [0; COMMAND_LEN];
 
     pub(crate) fn read(bytes: &[u8; COMMAND_LEN]) -> Option<Self> {
@@ -41,7 +38,6 @@ impl Command {
     }
 }
 
-/// What a stream does between commands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(i32)]
 pub(crate) enum State {
@@ -52,7 +48,6 @@ pub(crate) enum State {
 }
 
 impl State {
-    /// The state after a command, if it may be given now.
     pub(crate) fn after(self, command: Command, is_input: bool) -> Option<Self> {
         use Command as Is;
         Some(match (self, command) {
@@ -72,7 +67,6 @@ impl State {
     }
 }
 
-/// What a stream answers, as `StreamDescriptor.Reply` lies in shared memory.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Reply {
     pub(crate) status: i32,

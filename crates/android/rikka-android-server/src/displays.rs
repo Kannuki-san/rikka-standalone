@@ -21,7 +21,6 @@ const NANOSECONDS: f32 = 1e9;
 const DISPLAY_P3: i32 = 7;
 
 impl Device {
-    /// The desktop as a display of a device.
     pub(crate) fn display_info(&self) -> DisplayInfo {
         let (width, height, rate) = (self.width, self.height, self.refresh_rate);
         let (shorter, longer) = (width.min(height), width.max(height));

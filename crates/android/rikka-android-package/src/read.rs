@@ -1,4 +1,3 @@
-/// Bytes with numbers in little-endian order.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Bytes<'a>(pub(crate) &'a [u8]);
 
@@ -26,7 +25,6 @@ impl<'a> Bytes<'a> {
         Some(u64::from_le_bytes(*bytes))
     }
 
-    /// The chunks that follow each other from here on: their kinds and bytes.
     pub(crate) fn chunks(self) -> impl Iterator<Item = (u16, Bytes<'a>)> {
         let mut rest = self;
         std::iter::from_fn(move || {

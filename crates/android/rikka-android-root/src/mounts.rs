@@ -10,7 +10,6 @@ use std::ptr;
 use crate::{Error, Result};
 
 const PARTITIONS: [&str; 4] = ["system", "system_ext", "product", "apex"];
-/// What drivers of the host load their parts from.
 const HOST_FOLDERS: [&str; 3] = ["/nix", "/run/opengl-driver", "/sys"];
 const HOST_DEVICES: [&str; 11] = [
     "null",
@@ -50,7 +49,6 @@ const LINKS: [(&str, &str); 9] = [
     ("/data/user/0", "data_mirror"),
 ];
 const SHARED_FILES: &str = "rikka-android";
-/// Where the files all apps share lie among their data.
 const SHARED_FOLDER: &str = "data/media/0";
 const READ_ONLY: libc::c_ulong = libc::MS_RDONLY | libc::MS_NOSUID | libc::MS_NODEV;
 
@@ -108,7 +106,6 @@ impl Layout {
     }
 }
 
-/// Makes the folder all apps share, which lies with their data.
 fn shared_folder(place: &Path, device: Option<RawFd>) -> Result<()> {
     let storage = place.join("storage");
     let shared = storage.join("emulated/0");
@@ -186,7 +183,6 @@ fn bind(from: &Path, to: &Path, flags: libc::c_ulong) -> Result<()> {
     mount("", to, "", again, "")
 }
 
-/// The limits a mount already has, which nobody without rights may lift.
 fn locked_flags(path: &Path) -> Result<libc::c_ulong> {
     const LIMITS: [(libc::c_ulong, libc::c_ulong); 6] = [
         (libc::ST_RDONLY, libc::MS_RDONLY),

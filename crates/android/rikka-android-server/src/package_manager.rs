@@ -27,7 +27,6 @@ const PACKAGE_INFO: &str = "android.content.pm.PackageInfo";
 const PERMISSION_CONTROLLER: &str = "com.android.permissioncontroller";
 const RESOLVE_INFO: &str = "android.content.pm.ResolveInfo";
 
-/// A part of an app that answers an intent, with how well it does.
 struct Found {
     app: Arc<Installed>,
     answer: Answer,
@@ -140,7 +139,6 @@ impl System {
         )
     }
 
-    /// The activities of all apps that answer an intent.
     pub(crate) fn activities_for(
         &self,
         intent: &Intent,

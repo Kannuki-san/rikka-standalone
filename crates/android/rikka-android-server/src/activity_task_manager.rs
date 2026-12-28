@@ -33,23 +33,18 @@ const LAUNCH_SINGLE_INSTANCE: i32 = 3;
 const FINISH_TASK_WITH_ACTIVITY: i32 = 2;
 const DEFAULT_WIDTH_DP: i32 = 420;
 const DEFAULT_HEIGHT_DP: i32 = 800;
-/// What the desktop needs of the height of a screen for itself.
 const DECORATION_DP: i32 = 96;
 const LANDSCAPE: [i32; 4] = [0, 6, 8, 11];
 const PORTRAIT: [i32; 4] = [1, 7, 9, 12];
 
-/// Somebody's wish to see an activity.
 pub(crate) struct Beginning {
     pub(crate) intent: Intent,
     pub(crate) mime_type: Option<String>,
-    /// The package that asks, or nothing if it is the person.
     pub(crate) caller: Option<Caller>,
     pub(crate) result_to: Option<ResultTo>,
 }
 
 impl System {
-    /// Shows an activity that answers an intent. Returns what Android calls the
-    /// result of a start.
     pub(crate) fn start_activity(self: &Arc<Self>, beginning: Beginning) -> Result<i32, Error> {
         let Beginning {
             mut intent,
@@ -163,8 +158,6 @@ impl System {
         Ok(STARTED)
     }
 
-    /// The address an intent wants to see, if the desktop's own programs are
-    /// for it: no app is, or only one that shows any page.
     fn address_for_desk<'a>(
         &self,
         intent: &'a Intent,
@@ -180,7 +173,6 @@ impl System {
         (is_view && is_open && is_known && !is_for_app).then_some(address.0.as_str())
     }
 
-    /// Finds the task an activity belongs in, or makes one.
     fn find_task(
         &self,
         state: &mut State,
@@ -231,7 +223,6 @@ impl System {
         number
     }
 
-    /// Hands an intent to an activity that is there already, if it wants that.
     fn reuse(&self, state: &mut State, task: i32, intent: &Intent, info: &ActivityInfo) -> bool {
         let Some(found) = state.tasks.task(task) else {
             return false;
@@ -297,7 +288,6 @@ impl System {
         true
     }
 
-    /// Launches an activity in its process, or starts the process first.
     pub(crate) fn launch(self: &Arc<Self>, state: &mut State, token: &Binder) -> Result<(), Error> {
         let Some(activity) = state.tasks.activity(token) else {
             return Ok(());
@@ -327,7 +317,6 @@ impl System {
         self.device.lock().configuration(task.width, task.height)
     }
 
-    /// Tells an app to make an activity.
     pub(crate) fn launch_in(
         self: &Arc<Self>,
         state: &mut State,
@@ -387,7 +376,6 @@ impl System {
         }
     }
 
-    /// Lets the activity that waits for one open what that gives back.
     fn hand_back(self: &Arc<Self>, token: &Binder, data: &Intent) {
         let user = |activity: &Activity| activity.info.component.application.uid as u32;
         let users = {
@@ -402,7 +390,6 @@ impl System {
         }
     }
 
-    /// Ends an activity, and returns to the one below it.
     pub(crate) fn finish(
         self: &Arc<Self>,
         token: &Binder,
@@ -456,7 +443,6 @@ impl System {
         true
     }
 
-    /// Resumes what lies below an activity.
     fn uncover(self: &Arc<Self>, state: &mut State, token: &Binder) {
         let Some(below) = state.tasks.below(token).cloned() else {
             return;
@@ -479,8 +465,6 @@ impl System {
     }
 }
 
-/// Whether the person has to say which app is meant: none has a greater right
-/// to answer than the others.
 fn needs_choice(intent: &Intent, found: &[ActivityInfo]) -> bool {
     match found {
         [] => !desktop_choices(intent).is_empty(),
@@ -494,8 +478,6 @@ fn needs_choice(intent: &Intent, found: &[ActivityInfo]) -> bool {
 }
 
 impl State {
-    /// Stops the activities nobody sees any more because another one is shown
-    /// above them. One that lets them shine through leaves them as they are.
     fn stop_covered(&mut self, token: &Binder) {
         const OPAQUE: i32 = -1;
         let mut windows = self.windows.iter();
@@ -548,7 +530,6 @@ fn pause(state: &State, activity: &Activity) {
     schedule(state, activity, vec![pause]);
 }
 
-/// Tells an activity to go, or forgets it if it never came.
 pub(crate) fn destroy(state: &mut State, activity: &Activity) {
     if activity.stage == Stage::Waiting {
         state.tasks.remove(&activity.token);
@@ -729,7 +710,6 @@ impl IActivityTaskManager for ActivityTaskManager {
     }
 }
 
-/// Hears from apps how the lives of their activities go on.
 pub(crate) struct ActivityClientController(pub(crate) Arc<System>);
 
 impl ActivityClientController {

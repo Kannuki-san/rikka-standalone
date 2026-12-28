@@ -10,12 +10,10 @@ use rikka_android_interfaces::android::hardware::security::keymint::{
 };
 use serde::{Deserialize, Serialize};
 
-/// What is kept of a key.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub(crate) struct Entry {
     pub(crate) number: i64,
     pub(crate) alias: String,
-    /// The key itself, or nothing for certificates of others.
     #[serde(with = "bytes")]
     pub(crate) secret: Option<Vec<u8>>,
     pub(crate) parameters: Vec<Kept>,
@@ -26,7 +24,6 @@ pub(crate) struct Entry {
     pub(crate) modified: i64,
 }
 
-/// A parameter in a form that can be stored: its tag, its kind, and its value.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub(crate) struct Kept(i32, u8, Value);
 
@@ -146,7 +143,6 @@ impl Entry {
     }
 }
 
-/// The keys of all apps, each in a file of its user.
 #[derive(Debug)]
 pub(crate) struct Store {
     folder: PathBuf,

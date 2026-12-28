@@ -1,7 +1,6 @@
 use rikka_android_binder::{Binder, Call, Error, Object, Result, Writer};
 use rikka_android_types::{ActivityInfo, Intent, ResultInfo};
 
-/// Something apps hand back to say what they mean, and which answers nothing.
 pub(crate) struct Token(pub(crate) &'static str);
 
 impl Object for Token {
@@ -16,7 +15,6 @@ impl Object for Token {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Stage {
-    /// Its process is not ready for it yet.
     Waiting,
     Launched,
     Resumed,
@@ -24,7 +22,6 @@ pub(crate) enum Stage {
     Stopped,
 }
 
-/// Who gets what an activity gives back.
 #[derive(Clone, Debug)]
 pub(crate) struct ResultTo {
     pub(crate) activity: Binder,
@@ -32,7 +29,6 @@ pub(crate) struct ResultTo {
     pub(crate) request: i32,
 }
 
-/// An activity of an app, from its start until it is destroyed.
 #[derive(Clone, Debug)]
 pub(crate) struct Activity {
     pub(crate) token: Binder,
@@ -40,7 +36,6 @@ pub(crate) struct Activity {
     pub(crate) task: i32,
     pub(crate) info: ActivityInfo,
     pub(crate) intent: Intent,
-    /// The package that started it.
     pub(crate) caller: Option<String>,
     pub(crate) process: i32,
     pub(crate) stage: Stage,
@@ -57,18 +52,15 @@ impl Activity {
     }
 }
 
-/// Activities on top of each other, which share a window of the desktop.
 #[derive(Clone, Debug)]
 pub(crate) struct Task {
     pub(crate) number: i32,
     pub(crate) affinity: Option<String>,
     pub(crate) width: i32,
     pub(crate) height: i32,
-    /// From the bottom to the top.
     pub(crate) activities: Vec<Activity>,
 }
 
-/// All tasks, from the back to the front.
 #[derive(Debug, Default)]
 pub(crate) struct Tasks {
     pub(crate) tasks: Vec<Task>,
@@ -102,7 +94,6 @@ impl Tasks {
         self.tasks.iter_mut().find(|task| task.number == number)
     }
 
-    /// The activity below another one in its task.
     pub(crate) fn below(&self, token: &Binder) -> Option<&Activity> {
         let task = self.tasks.iter().find(|task| {
             task.activities
@@ -117,7 +108,6 @@ impl Tasks {
         below.rev().find(|activity| !activity.is_finishing)
     }
 
-    /// Forgets an activity, and its task with the last one.
     pub(crate) fn remove(&mut self, token: &Binder) -> Option<Activity> {
         let index = self.tasks.iter().position(|task| {
             task.activities

@@ -34,7 +34,6 @@ pub(crate) fn named(name: &str) -> Option<i32> {
     NAMED.get(name).copied()
 }
 
-/// The number Android has for the key a symbol of X11 is on.
 pub(crate) fn code_of(sym: u32) -> Option<i32> {
     const CHARACTERS: [(char, i32); 12] = [
         (' ', 62),

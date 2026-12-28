@@ -20,8 +20,6 @@ pub const GATE: u32 = 0x1_0000;
 pub struct HostFunction {
     address: *const (),
     stack_words: u32,
-    /// The argument in a register that is always zero for the host, counted from
-    /// one, or zero if there is none.
     ignored: u32,
 }
 
@@ -56,14 +54,11 @@ const MOST_FUNCTIONS: usize = 1 << 18;
 const STUB_LEN: usize = 16;
 
 static FUNCTIONS: AtomicPtr<HostFunction> = AtomicPtr::new(ptr::null_mut());
-/// Where the program runs the stubs, and where the same memory is written, for
-/// other threads run some while new ones are added.
 static STUBS: AtomicU64 = AtomicU64::new(0);
 static DRAFTS: AtomicU64 = AtomicU64::new(0);
 static COUNT: AtomicU32 = AtomicU32::new(0);
 static STUB_COUNT: AtomicU32 = AtomicU32::new(0);
 
-/// Prepares the table of functions, and room for more of them.
 pub(crate) fn serve(functions: Vec<HostFunction>) -> io::Result<()> {
     let room = map_at(
         ptr::null_mut(),
@@ -114,7 +109,6 @@ pub fn guest_pointer(function: HostFunction) -> Option<u64> {
     write_stub(stub(GATE, number, function.ignored))
 }
 
-/// Makes a stub that hands its number to whoever is at a gate.
 pub(crate) fn add_stub(gate: u32, number: u32) -> Option<u64> {
     write_stub(stub(gate, number, 0))
 }

@@ -7,7 +7,6 @@ use crate::op::{Condition, Extend, Op, Place, Register};
 use crate::registers::{Bank, Held, Valid, WHOLE};
 use crate::trace::{self, Step, Trace, needs_flags, reads_flags, sets_flags, side_target, uses};
 
-/// The registers of the host that stand for ones of the program.
 pub(crate) const HOSTS: [Gpr; 11] = [
     Gpr::Rbx,
     Gpr::R12,
@@ -21,22 +20,18 @@ pub(crate) const HOSTS: [Gpr; 11] = [
     Gpr::R10,
     Gpr::R11,
 ];
-/// How many of these a function of the host leaves alone.
 const KEPT_BY_CALLS: usize = 5;
 const VECTORS: usize = 13;
-/// Vector registers for steps in between.
 pub(crate) const T0: Xmm = Xmm(13);
 pub(crate) const T1: Xmm = Xmm(14);
 pub(crate) const T2: Xmm = Xmm(15);
 const STATE: Gpr = Gpr::Rbp;
 const STACK: Register = 31;
-/// The program's register calls leave their way back in.
 const LINK: Register = 30;
 const LEN: u64 = 4;
 
 pub(crate) const MOVE_ALIGNED: Avx = Avx::new(Prefix::None, Map::M0F, 0x28);
 pub(crate) const STORE_ALIGNED: Avx = Avx::new(Prefix::None, Map::M0F, 0x29);
-/// Moves the lowest 64 bits, and clears the others.
 pub(crate) const MOVE_LOW: Avx = Avx::new(Prefix::F3, Map::M0F, 0x7e);
 pub(crate) const INSERT_SINGLE: Avx = Avx::new(Prefix::P66, Map::M0F3A, 0x21);
 const KEEP_LOWEST: u8 = 0b1110;
@@ -44,22 +39,16 @@ const SHIFT_BYTES: Avx = Avx::new(Prefix::P66, Map::M0F, 0x73);
 const BYTES_UP: u8 = 7;
 const BYTES_DOWN: u8 = 3;
 
-/// Where the flags of the program are.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum FlagsIn {
     Memory,
-    /// Nobody needs them any more.
     Nowhere,
-    /// In those of the host, as a subtraction leaves them.
     Subtraction,
-    /// The same, as an addition does.
     Addition,
-    /// The same, as a comparison of numbers with a point does.
     Comparison,
 }
 
 impl FlagsIn {
-    /// The flags of the program, if those of the host stand for them.
     fn of_host(self, flags: u64) -> Option<Flags> {
         let bit = |at: u32| flags >> at & 1 != 0;
         let (carry, parity, zero, sign, overflow) = (bit(0), bit(2), bit(6), bit(7), bit(11));
@@ -77,7 +66,6 @@ impl FlagsIn {
     }
 }
 
-/// A base an instruction moves before it uses memory, and by how much.
 fn moved_before(op: &Op) -> Option<(Register, i64)> {
     match op {
         Op::Load { place, .. }
@@ -95,19 +83,15 @@ fn moved_before(op: &Op) -> Option<(Register, i64)> {
     }
 }
 
-/// What the host tests for a condition of the program.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Test {
     Always,
     Never,
     If(Cc),
-    /// Also not if the numbers could not be compared.
     IfOrdered(Cc),
-    /// Also if they could not.
     IfUnordered(Cc),
 }
 
-/// What stands for what at one place.
 #[derive(Clone, Debug)]
 struct Picture {
     general: Bank,
@@ -115,21 +99,17 @@ struct Picture {
     flags: FlagsIn,
 }
 
-/// Code beside the way the program mostly takes.
 enum Aside {
-    /// Leaves for another address.
     Exit {
         label: Label,
         picture: Picture,
         target: u64,
     },
-    /// Leaves with the same instruction next.
     Interrupt {
         label: Label,
         picture: Picture,
         address: u64,
     },
-    /// Has an instruction done by the interpreter, and goes on.
     Assist {
         label: Label,
         back: Label,
@@ -138,10 +118,8 @@ enum Aside {
     },
 }
 
-/// What the instructions at an address have become.
 pub(crate) struct Translation {
     pub(crate) code: Vec<u8>,
-    /// Where all the instructions were read.
     pub(crate) spans: Box<[Range<u64>]>,
 }
 
@@ -150,10 +128,8 @@ struct Loop {
     picture: Picture,
 }
 
-/// Translates instructions that follow each other.
 pub(crate) struct Translator<'a> {
     pub(crate) asm: Assembler,
-    /// Where the code will lie.
     origin: u64,
     is_code: &'a dyn Fn(u64) -> bool,
     trace: Trace,
@@ -163,16 +139,11 @@ pub(crate) struct Translator<'a> {
     pub(crate) flags: FlagsIn,
     asides: Vec<Aside>,
     loops: Vec<Option<Loop>>,
-    /// The instruction being translated.
     pub(crate) index: usize,
-    /// What stood for what along the way, if somebody wants to know.
     snapshots: Option<Vec<Snapshot>>,
-    /// The registers of the program this instruction has not given their new
-    /// values yet, of whole numbers and of vectors.
     fresh: [Vec<Register>; 2],
 }
 
-/// What stands for what from an offset in the code on.
 #[derive(Clone, Debug)]
 struct Snapshot {
     offset: usize,
@@ -191,11 +162,6 @@ pub struct HostState {
 }
 
 impl<'a> Translator<'a> {
-    /// Translates the instructions from an address.
-    ///
-    /// # Safety
-    ///
-    /// All that `is_code` says yes to can be read.
     pub(crate) unsafe fn translate(
         start: u64,
         origin: u64,
@@ -208,14 +174,6 @@ impl<'a> Translator<'a> {
         }
     }
 
-    /// Finds the state of the program at an instruction of the host that is
-    /// part of its code. What the instruction of the program has done already
-    /// is undone, as far as it is not in memory.
-    ///
-    /// # Safety
-    ///
-    /// The instructions are the ones the code was made from, and the code was
-    /// interrupted at a place where it uses memory.
     pub(crate) unsafe fn recover(
         start: u64,
         origin: u64,
@@ -286,7 +244,6 @@ impl<'a> Translator<'a> {
         translator
     }
 
-    /// Keeps what stands for what from here on.
     fn take_snapshot(&mut self) {
         if self.snapshots.is_none() || self.index >= self.trace.steps.len() {
             return;
@@ -304,7 +261,6 @@ impl<'a> Translator<'a> {
         unsafe { needs_flags(address, self.is_code) }
     }
 
-    /// Finds out behind which instructions the flags still matter.
     fn find_needed_flags(&mut self) {
         let last = self.trace.steps.last().map(|step| step.op);
         let mut are_needed = match self.trace.next {
@@ -330,7 +286,6 @@ impl<'a> Translator<'a> {
         self.trace.steps.get(self.index + by).copied()
     }
 
-    /// Whether somebody still needs the flags this instruction sets.
     pub(crate) fn needs_own_flags(&self) -> bool {
         self.needs_flags_after[self.index]
     }
@@ -377,8 +332,6 @@ impl<'a> Translator<'a> {
         reads_flags(op) || self.needs_flags_after[index] && !sets_flags(op)
     }
 
-    /// Lets later instructions jump back here, with what they need most in
-    /// registers.
     fn begin_loop(&mut self) {
         let start = self.index;
         let address = self.step().address;
@@ -445,8 +398,6 @@ impl<'a> Translator<'a> {
         self.check_interrupt();
     }
 
-    /// Stops the program here if somebody asked for that. At the start of code
-    /// this is one instruction over all bytes that `invalidate` replaces.
     fn check_interrupt(&mut self) {
         let label = self.asm.label();
         let flag = Mem::at(STATE, place::IS_INTERRUPTED);
@@ -500,8 +451,6 @@ impl<'a> Translator<'a> {
         self.flags = picture.flags;
     }
 
-    // Registers of whole numbers.
-
     fn write_back(&mut self, host: usize, held: Held) {
         if held.is_dirty {
             let to = Mem::at(STATE, place::x(held.guest));
@@ -520,8 +469,6 @@ impl<'a> Translator<'a> {
         (HOSTS[taken.host], taken.is_new)
     }
 
-    /// The register of the host with the value of one of the program. The last
-    /// number is the stack pointer.
     pub(crate) fn read(&mut self, guest: Register) -> Gpr {
         let (host, is_new) = self.take(guest);
         if is_new {
@@ -530,8 +477,6 @@ impl<'a> Translator<'a> {
         host
     }
 
-    /// The register of the host that is to get a new value for one of the
-    /// program.
     pub(crate) fn write(&mut self, guest: Register) -> Gpr {
         let (host, is_new) = self.take(guest);
         self.mark(guest);
@@ -542,7 +487,6 @@ impl<'a> Translator<'a> {
         host
     }
 
-    /// A register of the host whose value is to be changed.
     pub(crate) fn change(&mut self, guest: Register) -> Gpr {
         let host = self.read(guest);
         self.mark(guest);
@@ -556,8 +500,6 @@ impl<'a> Translator<'a> {
         }
     }
 
-    /// A register where the last number reads as zero, for which `spare` is
-    /// used.
     pub(crate) fn read_or_zero(&mut self, guest: Register, spare: Gpr) -> Gpr {
         match guest {
             31 => {
@@ -568,15 +510,12 @@ impl<'a> Translator<'a> {
         }
     }
 
-    /// Where a result goes, which may be nowhere.
     pub(crate) fn write_or_drop(&mut self, guest: Register, spare: Gpr) -> Gpr {
         match guest {
             31 => spare,
             guest => self.write(guest),
         }
     }
-
-    // Vectors.
 
     fn write_back_vector(&mut self, host: usize, held: Held) {
         if held.is_dirty {
@@ -587,7 +526,6 @@ impl<'a> Translator<'a> {
         }
     }
 
-    /// Clears what does not stand for anything.
     fn clean(&mut self, host: Xmm, valid: Valid) {
         match valid {
             Valid::Low(3) => self.asm.avx(MOVE_LOW, host.0, 0, host),
@@ -617,8 +555,6 @@ impl<'a> Translator<'a> {
         (Xmm(taken.host as u8), taken.is_new)
     }
 
-    /// The register of the host with a vector of the program, of which the
-    /// lowest bytes are needed, two to the power of `size`.
     pub(crate) fn read_vector(&mut self, guest: Register, size: u8) -> Xmm {
         let (host, is_new) = self.take_vector(guest);
         if is_new {
@@ -642,13 +578,10 @@ impl<'a> Translator<'a> {
         self.vector.get(usize::from(host.0))
     }
 
-    /// The register of the host that is to get a new vector, all of which is
-    /// set.
     pub(crate) fn write_vector(&mut self, guest: Register) -> Xmm {
         self.write_vector_as(guest, Valid::All, WHOLE)
     }
 
-    /// The same where only the lowest bytes count.
     pub(crate) fn write_low(&mut self, guest: Register, size: u8) -> Xmm {
         match size {
             WHOLE => self.write_vector(guest),
@@ -656,7 +589,6 @@ impl<'a> Translator<'a> {
         }
     }
 
-    /// The same where the bytes above the lowest are zero already.
     pub(crate) fn write_clean(&mut self, guest: Register, size: u8) -> Xmm {
         self.write_vector_as(guest, Valid::All, size)
     }
@@ -681,9 +613,6 @@ impl<'a> Translator<'a> {
         }
     }
 
-    // Flags.
-
-    /// Puts the flags where they last, before the host's are lost.
     pub(crate) fn settle_flags(&mut self) {
         let at = |offset| Mem::at(STATE, offset);
         match self.flags {
@@ -714,8 +643,6 @@ impl<'a> Translator<'a> {
         self.flags = FlagsIn::Memory;
     }
 
-    /// Says that instructions of the host follow that change its flags. It may
-    /// change `rcx`.
     pub(crate) fn lose_flags(&mut self) {
         let is_needed = self.needs_flags_before(self.index);
         match self.flags {
@@ -725,8 +652,6 @@ impl<'a> Translator<'a> {
         }
     }
 
-    /// What the host has to test for a condition. For flags in memory this
-    /// changes its own, and `rcx`.
     pub(crate) fn test(&mut self, condition: Condition) -> Test {
         use Condition as C;
         if matches!(condition, C::Always | C::AlwaysToo) {
@@ -844,7 +769,6 @@ impl<'a> Translator<'a> {
         }
     }
 
-    /// Whether the condition does not hold.
     pub(crate) const fn inverted(test: Test) -> Test {
         match test {
             Test::Always => Test::Never,
@@ -855,10 +779,6 @@ impl<'a> Translator<'a> {
         }
     }
 
-    // Memory.
-
-    /// Finds where a place is, and what has to be added to its base later. The
-    /// flags of the host stay. It may change `rax`.
     pub(crate) fn locate(&mut self, at: Place) -> (Mem, Option<(Gpr, i32)>) {
         match at {
             Place::Offset { rn, offset } => (Mem::at(self.read(rn), offset as i32), None),
@@ -918,9 +838,6 @@ impl<'a> Translator<'a> {
         }
     }
 
-    // Leaving and coming back.
-
-    /// Has the interpreter do the instruction.
     pub(crate) fn assist(&mut self) {
         let step = self.step();
         self.lose_flags();
@@ -970,7 +887,6 @@ impl<'a> Translator<'a> {
         self.asm.call(Gpr::Rax);
     }
 
-    /// Writes all registers to memory, where they stay known.
     fn write_all_back(&mut self) {
         let held: Vec<_> = self.general.all().collect();
         for (host, held) in held {
@@ -991,8 +907,6 @@ impl<'a> Translator<'a> {
         }
     }
 
-    /// Goes to code beside this that has the interpreter do the instruction
-    /// again, if a test says so. The code after `back` then follows.
     pub(crate) fn assist_if(&mut self, test: Test, back: Label) {
         let label = self.asm.label();
         self.jump_if(test, label);
@@ -1054,7 +968,6 @@ impl<'a> Translator<'a> {
         }
     }
 
-    /// Goes to another address if a test says so.
     pub(crate) fn go_if(&mut self, test: Test, target: u64) {
         if test == Test::Never {
             return;
@@ -1068,7 +981,6 @@ impl<'a> Translator<'a> {
         });
     }
 
-    /// Goes to another address, with everything where it is looked for there.
     fn go(&mut self, target: u64) {
         let head = self.trace.find(target);
         let head = head.and_then(|head| self.loops[head].as_ref());
@@ -1084,7 +996,6 @@ impl<'a> Translator<'a> {
         self.leave_for(target);
     }
 
-    /// Arranges registers as they were at the beginning of a loop.
     fn become_like(&mut self, wanted: &Picture) {
         if wanted.flags == FlagsIn::Memory {
             self.settle_flags();
@@ -1119,7 +1030,6 @@ impl<'a> Translator<'a> {
         }
     }
 
-    /// Jumps to an address over code that can be led there directly later.
     fn leave_for(&mut self, target: u64) {
         self.asm.align(4, 1);
         self.asm.byte(0xe9);
@@ -1136,7 +1046,6 @@ impl<'a> Translator<'a> {
         self.asm.jump_to(Mem::at(STATE, place::LEAVE));
     }
 
-    /// Stops at the instruction for whoever runs the code.
     pub(crate) fn stop(&mut self) {
         self.lose_flags();
         self.write_all_back();
@@ -1145,8 +1054,6 @@ impl<'a> Translator<'a> {
         self.leave(Reason::Stop);
     }
 
-    /// Goes on with the next instruction once the state of the processor is
-    /// looked at again.
     pub(crate) fn go_on(&mut self, address: u64) {
         self.write_all_back();
         self.asm.mov_constant(Gpr::Rax, address);
@@ -1163,7 +1070,6 @@ impl<'a> Translator<'a> {
         }
     }
 
-    /// Goes to the address in a register, over the cache of what is known.
     pub(crate) fn branch_to(&mut self, rn: Register, links: bool) {
         const ENTRY_BITS: u8 = 4;
         self.flags = FlagsIn::Nowhere;
@@ -1196,12 +1102,10 @@ impl<'a> Translator<'a> {
         self.leave(Reason::Look);
     }
 
-    /// Skips the following instructions, which are done already.
     pub(crate) fn skip(&mut self, count: usize) {
         self.index += count;
     }
 
-    /// Whether another instruction jumps back to one of those that follow.
     pub(crate) fn is_entered(&self, by: usize) -> bool {
         let Some(step) = self.peek(by) else {
             return false;
@@ -1214,8 +1118,6 @@ impl<'a> Translator<'a> {
     }
 }
 
-/// The code that takes the place of the beginning of some that is out of date:
-/// it leaves for the address again.
 pub(crate) fn detour(address: u64) -> Vec<u8> {
     let mut asm = Assembler::default();
     asm.mov_constant(Gpr::Rax, address);

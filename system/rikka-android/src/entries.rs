@@ -15,7 +15,6 @@ const NAME: &str = "Android";
 const COMMAND: [&str; 2] = ["rikka", "android"];
 const KEYWORD: &str = "android";
 
-/// What the launcher of the desktop knows of apps.
 #[derive(Debug)]
 pub(crate) struct Entries {
     folder: PathBuf,
@@ -63,7 +62,6 @@ impl Entries {
         })
     }
 
-    /// Lists the apps that are there now, and no others.
     pub(crate) fn follow(&self, system: &System) {
         if let Err(error) = self.write(&system.launched_apps(), &system.schemes()) {
             tracing::error!(%error, "launcher does not know the apps");

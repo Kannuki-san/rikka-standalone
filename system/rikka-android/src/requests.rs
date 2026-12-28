@@ -10,7 +10,6 @@ use serde_json::Value;
 use crate::explain;
 use crate::session::Happening;
 
-/// Does what the person wants through other programs.
 #[derive(Debug)]
 pub(crate) struct Requests {
     system: Arc<System>,
@@ -32,7 +31,6 @@ impl Requests {
         }
     }
 
-    /// Whether some are not answered yet.
     pub(crate) fn are_open(&self) -> bool {
         self.open.load(Ordering::Relaxed) > 0
     }

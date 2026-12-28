@@ -23,7 +23,6 @@ const PLATFORM: &CStr = c"aarch64";
 const PAGE: u64 = 4096;
 const HEADER_LEN: u64 = 56;
 
-/// The functions of the dynamic linker and of our program for ARM64.
 #[derive(Debug)]
 pub(crate) struct Program {
     pub(crate) open: u64,
@@ -94,13 +93,10 @@ pub(crate) fn program() -> &'static Program {
         .expect("the program begins before anything is asked of it")
 }
 
-/// Whether the dynamic linker is done with its own beginning.
 pub(crate) fn is_ready() -> bool {
     IS_READY.load(Ordering::Acquire)
 }
 
-/// Has the dynamic linker for ARM64 begin in this process, on a thread that
-/// afterwards makes others fit to run instructions.
 pub(crate) fn start() -> Result<()> {
     static STARTING: Mutex<()> = Mutex::new(());
     let _starting = STARTING.lock().unwrap_or_else(PoisonError::into_inner);
@@ -157,8 +153,6 @@ fn help_threads(
     }
 }
 
-/// Makes the state a new thread for ARM64 begins with, which the thread with
-/// that number is to have.
 pub(crate) fn child_for(thread: i32) -> Child {
     let help = HELP.lock().unwrap_or_else(PoisonError::into_inner).clone();
     let (answer, answers) = channel();
@@ -184,7 +178,6 @@ fn environment() -> Vec<CString> {
     variables
 }
 
-/// An image where this process can read but not run it.
 struct Mapped {
     base: u64,
     image: Image,
@@ -228,7 +221,6 @@ fn map(len: u64) -> Result<u64> {
     Ok(start)
 }
 
-/// Runs the dynamic linker until it hands over to our program.
 fn begin(environment: &[CString]) -> Result<Thread> {
     let linker = Mapped::load(&format!("{SYSTEM_FOLDER}/linker64"))?;
     let program = Mapped::load(&format!("{FOLDER}/{PROGRAM}"))?;
@@ -247,7 +239,6 @@ fn begin(environment: &[CString]) -> Result<Thread> {
     }
 }
 
-/// Puts what a program begins with on a stack, and returns where that begins.
 unsafe fn write_beginning(
     top: u64,
     environment: &[CString],

@@ -7,12 +7,10 @@ use crate::op::{
 const BREAKPOINT: u32 = 1;
 const HALT: u32 = 2;
 
-/// The bits of an instruction.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Word(pub(crate) u32);
 
 impl Word {
-    /// `len` bits, the lowest of which is number `from`.
     pub(crate) const fn bits(self, from: u32, len: u32) -> u32 {
         self.0 >> from & ((1 << len) - 1)
     }
@@ -21,7 +19,6 @@ impl Word {
         self.0 >> at & 1 != 0
     }
 
-    /// The same as a number that may be negative.
     pub(crate) const fn signed(self, from: u32, len: u32) -> i64 {
         let shift = 64 - len;
         ((self.bits(from, len) as i64) << shift) >> shift
@@ -63,7 +60,6 @@ pub fn decode(word: u32) -> Op {
     op.unwrap_or(Op::Undefined)
 }
 
-/// The constant logic instructions name by thirteen bits.
 fn bit_mask(is_wide: bool, n: u32, rotation: u32, ones: u32) -> Option<u64> {
     let len = 31 - (n << 6 | !ones & 0x3f).leading_zeros().min(31);
     if len == 0 || !is_wide && n != 0 {
@@ -537,7 +533,6 @@ fn exclusive(word: Word) -> Option<Op> {
     })
 }
 
-/// Loads and stores that keep their order, with an offset.
 fn ordered(word: Word) -> Option<Op> {
     let size = word.bits(30, 2) as u8;
     let rt = word.rd();

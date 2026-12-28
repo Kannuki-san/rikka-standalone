@@ -10,7 +10,6 @@ use crate::System;
 
 const ME: i32 = 0;
 
-/// Somebody who hears when content changes.
 #[derive(Clone, Debug)]
 struct Observer {
     address: String,
@@ -18,7 +17,6 @@ struct Observer {
     callback: IContentObserverProxy,
 }
 
-/// Who hears of the content of providers.
 #[derive(Debug, Default)]
 pub(crate) struct Observers(Mutex<Vec<Observer>>);
 
@@ -36,7 +34,6 @@ impl Observer {
 }
 
 impl Observers {
-    /// Tells everybody but `except` that content has changed.
     fn tell(&self, addresses: &[Uri], except: Option<&Binder>, flags: i32) {
         self.0.lock().retain(|observer| {
             let heard = addresses
@@ -55,7 +52,6 @@ impl Observers {
 }
 
 impl System {
-    /// Tells everybody who watches it that something of ours has changed.
     pub(crate) fn content_changed(&self, address: &Uri) {
         let addresses = std::slice::from_ref(address);
         self.observers.tell(addresses, None, 0);

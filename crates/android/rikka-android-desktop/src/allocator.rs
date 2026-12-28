@@ -27,11 +27,9 @@ pub struct Allocator {
     is_uncached_by_devices: bool,
 }
 
-/// How an image with half as many colors as pixels each way is laid out.
 #[derive(Clone, Copy)]
 struct Planar {
     sample_len: u32,
-    /// Whether both colors lie side by side in one plane.
     has_pairs: bool,
 }
 
@@ -88,7 +86,6 @@ impl Allocator {
         self.allocate_plain(len, 1, BYTES)
     }
 
-    /// Makes an image in memory of the processor, one row behind the other.
     fn allocate_plain(&self, width: u32, height: u32, fourcc: u32) -> Result<Dmabuf> {
         const ROW_ALIGNMENT: u32 = 256;
         let stride = (width * pixel_len(fourcc)).next_multiple_of(ROW_ALIGNMENT);
@@ -103,8 +100,6 @@ impl Allocator {
         })
     }
 
-    /// Makes an image whose colors lie in planes of their own, one behind the
-    /// other in the rows of a larger image.
     fn allocate_planar(
         &self,
         width: u32,

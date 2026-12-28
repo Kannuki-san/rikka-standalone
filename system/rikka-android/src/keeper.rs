@@ -16,7 +16,6 @@ use crate::system::Android;
 
 const HEAR_THREAD: &str = "rikka-android-keeper";
 
-/// One end of the way between the services and the first process.
 #[derive(Debug)]
 pub(crate) struct Channel(UnixStream);
 
@@ -34,9 +33,7 @@ enum Request {
 
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 enum Message {
-    /// Android's surroundings stand.
     Ready,
-    /// What came of a request: a process or nothing, or the number of an error.
     Done(Result<i32, i32>),
     Ended(i32),
 }
@@ -49,7 +46,6 @@ impl Channel {
     }
 }
 
-/// Does what the services ask for as the first process, until they end.
 pub(crate) fn keep(android: &Android, channel: &Channel, server: &Child) -> Outcome<u8> {
     let signals = ChildSignals::watch()?;
     let mut requests = BufReader::new(channel.0.try_clone()?);
@@ -102,7 +98,6 @@ fn perform(android: &Android, request: Request) -> io::Result<i32> {
     Ok(0)
 }
 
-/// The first process, as the services reach it.
 #[derive(Debug)]
 pub(crate) struct RemoteKeeper(Mutex<Asking>);
 
@@ -113,8 +108,6 @@ struct Asking {
 }
 
 impl RemoteKeeper {
-    /// Waits until Android's surroundings stand. The processes that end are
-    /// told from then on.
     pub(crate) fn connect(channel: Channel) -> io::Result<(Self, Receiver<i32>)> {
         let mut messages = BufReader::new(channel.0.try_clone()?);
         let mut line = String::new();

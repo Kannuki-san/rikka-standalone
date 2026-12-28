@@ -3,10 +3,7 @@ use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::ptr;
 
 const LONGEST_NAME: usize = 1025;
-/// What flags mean the same in both C libraries: passive, with the full name,
-/// and only for numbers.
 const SAME_FLAGS: i32 = 0x7;
-/// Flags of Android and of the host that mean the same.
 const FLAGS: [(i32, i32); 4] = [
     (0x8, libc::AI_NUMERICSERV),
     (0x100, libc::AI_ALL),
@@ -14,7 +11,6 @@ const FLAGS: [(i32, i32); 4] = [
     (0x800, libc::AI_V4MAPPED),
 ];
 
-/// What a program wants of the addresses, where -1 stands for nothing.
 #[derive(Debug)]
 pub(crate) struct Hints {
     pub(crate) flags: i32,
@@ -29,7 +25,6 @@ pub(crate) struct Address {
     pub(crate) family: i32,
     pub(crate) kind: i32,
     pub(crate) protocol: i32,
-    /// The bytes of a `sockaddr`.
     pub(crate) place: Vec<u8>,
     pub(crate) name: Option<String>,
 }
@@ -46,7 +41,6 @@ fn host_flags(android: i32) -> i32 {
     others.fold(same, |flags, (_, flag)| flags | flag)
 }
 
-/// Asks the host for all addresses of a name.
 pub(crate) fn addresses(
     name: Option<&str>,
     service: Option<&str>,
@@ -101,7 +95,6 @@ unsafe fn owned(text: *const c_char) -> String {
 }
 
 fn address_in(place: &[u8]) -> Option<IpAddr> {
-    /// Behind the family and the port, and for longer ones behind the flow too.
     const SHORT: usize = 4;
     const LONG: usize = 8;
     let family = i32::from(u16::from_ne_bytes(*place.first_chunk()?));

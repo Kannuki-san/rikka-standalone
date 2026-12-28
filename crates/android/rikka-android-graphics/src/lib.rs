@@ -17,7 +17,6 @@ mod signals;
 use rikka_android_cpu::{GATE, HostFunction, Launch};
 use rikka_android_elf::{Door, Error, Library, Word};
 
-/// The name of our libraries among those of other makers.
 pub use rikka_android_gralloc::HARDWARE;
 
 const MODULE_TAG: u64 = 0x4857_4d54;
@@ -26,7 +25,6 @@ const HARDWARE_VERSION: u64 = 0x100;
 const MODULE_WORDS: usize = 16;
 const VULKAN: &str = "vulkan";
 const HEAP: &str = "libdmabufheap.so";
-/// The functions of that library, all of which take the length third.
 const HEAP_ALLOCATE: [&str; 8] = [
     "_ZN15BufferAllocator5AllocERKNSt3__112basic_stringIcNS0_11char_traitsIcEENS0_9allocatorIcEEEEmj",
     "_ZN15BufferAllocator5AllocERKNSt3__112basic_stringIcNS0_11char_traitsIcEENS0_9allocatorIcEEEEmjm",
@@ -98,7 +96,6 @@ pub fn libraries() -> Result<[Shared; 3], Error> {
     ])
 }
 
-/// The number of the first of our functions in every program.
 const FIRST_FUNCTION: u32 = 1;
 
 /// Lets a program call what the libraries need. It has to be the first to do so

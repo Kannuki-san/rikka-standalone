@@ -42,7 +42,6 @@ fn futex(
     }
 }
 
-/// Lets whoever waits for any of the bits go on.
 pub(crate) fn ring(word: &AtomicU32, bits: u32) {
     let before = word.fetch_or(bits, Ordering::Release);
     if !before & bits != 0 {
@@ -50,8 +49,6 @@ pub(crate) fn ring(word: &AtomicU32, bits: u32) {
     }
 }
 
-/// Waits until any of the bits is set, and takes them. Tells whether they came
-/// in time.
 pub(crate) fn wait(word: &AtomicU32, bits: u32, patience: Option<Duration>) -> bool {
     let deadline = patience.map(|patience| Instant::now() + patience);
     loop {

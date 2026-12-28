@@ -4,7 +4,6 @@ use std::os::fd::OwnedFd;
 use rustix::fs::{MemfdFlags, SealFlags};
 
 const NAME: &str = "ApplicationSharedMemory";
-/// More than any release has needed, for what is not set has to read as zero.
 const LEN: usize = 64 * 1024;
 const FEATURES_AT: usize = 16;
 const MOST_FEATURES: usize = 512;
@@ -12,18 +11,14 @@ const NO_NETWORK_TIME: i64 = -1;
 const NOT_UPGRADING: i32 = 0;
 const UNAVAILABLE: i32 = i32::MIN;
 
-/// The features Android itself knows.
 const KNOWN_FEATURES: &str = include_str!("../data/features.txt");
 
-/// The number Java makes of a text.
 fn java_hash(text: &str) -> i32 {
     text.encode_utf16().fold(0_i32, |hash, unit| {
         hash.wrapping_mul(31).wrapping_add(unit.into())
     })
 }
 
-/// Memory in which every app finds what does not change while it runs, so that
-/// it need not ask.
 pub(crate) fn application_shared_memory(
     features: &[(&str, i32)],
     animation_scale: f32,

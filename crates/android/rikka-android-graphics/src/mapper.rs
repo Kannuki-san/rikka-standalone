@@ -29,7 +29,6 @@ const SYNC_END: u64 = 1 << 2;
 const SYNC_BOTH: u64 = 3;
 const DMA_BUF_IOCTL_SYNC: libc::c_ulong = 0x4008_6200;
 
-/// A buffer this process has taken in.
 struct Imported {
     handle: Box<Handle>,
     mapped: Cell<*mut c_void>,
@@ -37,7 +36,6 @@ struct Imported {
 }
 
 impl Imported {
-    /// The memory that devices read behind the back of the processor.
     fn uncached(&self) -> Option<Uncached> {
         let description = self.handle.description()?;
         let start = self.mapped.get().cast::<u8>();
@@ -54,7 +52,6 @@ struct Uncached {
 }
 
 impl Uncached {
-    /// Hands over what the processor holds, so that both sides see the same.
     fn settle(&self) {
         write_back(unsafe { std::slice::from_raw_parts(self.start, self.len) });
     }
@@ -66,7 +63,6 @@ pub(crate) struct Mapper {
     functions: [u64; FUNCTIONS],
 }
 
-/// Hands out the functions that belong to our buffers.
 pub(crate) extern "C" fn load(mapper: *mut *const Mapper) -> i32 {
     static MAPPER: OnceLock<Option<Mapper>> = OnceLock::new();
     let made = MAPPER.get_or_init(|| {
@@ -105,7 +101,6 @@ pub(crate) extern "C" fn load(mapper: *mut *const Mapper) -> i32 {
     }
 }
 
-/// The handles we give out are the first field of what we keep about them.
 static IMPORTED: rikka_sync::Mutex<std::collections::BTreeMap<usize, Kept>> =
     rikka_sync::Mutex::new(std::collections::BTreeMap::new());
 
@@ -155,7 +150,6 @@ fn sync(file: i32, flags: u64) {
     unsafe { libc::ioctl(file, DMA_BUF_IOCTL_SYNC, &raw const flags) };
 }
 
-/// Lets the processor see a buffer. `_region` is a rectangle in two words.
 extern "C" fn lock(
     buffer: *const Handle,
     usage: u64,
@@ -237,7 +231,6 @@ extern "C" fn reread(_: *const Handle) -> i32 {
     NONE
 }
 
-/// Fills memory of the caller, and counts what would not fit.
 struct Destination {
     memory: *mut u8,
     room: usize,
@@ -296,8 +289,6 @@ mod standard {
     pub(super) const STRIDE: i64 = 23;
 }
 
-/// The parts of a pixel in a plane: what they are, where they begin and how
-/// many bits they take.
 fn components(format: PixelFormat, plane: usize) -> &'static [(i64, i64, i64)] {
     const LUMA: i64 = 1;
     const BLUE_CHROMA: i64 = 1 << 1;

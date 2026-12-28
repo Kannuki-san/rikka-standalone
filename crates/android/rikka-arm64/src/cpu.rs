@@ -25,7 +25,6 @@ pub struct Exclusive {
 }
 
 impl Exclusive {
-    /// An address no load has.
     pub(crate) const NOWHERE: u64 = u64::MAX;
 }
 
@@ -62,7 +61,6 @@ impl Flags {
     }
 }
 
-/// The saturation bit of the status register.
 pub(crate) const SATURATED: u32 = 1 << 27;
 
 impl Cpu {
@@ -86,7 +84,6 @@ impl Cpu {
         }
     }
 
-    /// A register where the last number reads as zero.
     pub(crate) fn get(&self, register: u8) -> u64 {
         match register {
             31 => 0,
@@ -94,7 +91,6 @@ impl Cpu {
         }
     }
 
-    /// Sets a register, unless it is the one that is always zero.
     pub(crate) fn set(&mut self, register: u8, value: u64) {
         if register != 31 {
             self.x[usize::from(register)] = value;

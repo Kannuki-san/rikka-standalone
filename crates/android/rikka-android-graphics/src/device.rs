@@ -14,7 +14,6 @@ const NATIVE_BUFFER_VERSION: u32 = 11;
 const HARDWARE_BUFFER: &CStr = c"VK_ANDROID_external_memory_android_hardware_buffer";
 const HARDWARE_BUFFER_VERSION: u32 = 5;
 
-/// What buffers of Android are made of on the host.
 const NEEDED: [&CStr; 6] = [
     ash::khr::external_memory_fd::NAME,
     ash::ext::external_memory_dma_buf::NAME,
@@ -24,7 +23,6 @@ const NEEDED: [&CStr; 6] = [
     ash::ext::queue_family_foreign::NAME,
 ];
 
-/// The commands of a device that are called from here.
 pub(crate) struct Device {
     pub(crate) handle: vk::Device,
     pub(crate) fns: ash::Device,
@@ -37,12 +35,10 @@ pub(crate) struct Device {
 static DEVICES: RwLock<Option<HashMap<u64, Arc<Device>>>> = RwLock::new(None);
 static QUEUES: RwLock<Option<HashMap<u64, (u64, u32)>>> = RwLock::new(None);
 
-/// The device behind a handle.
 pub(crate) fn device(handle: vk::Device) -> Option<Arc<Device>> {
     DEVICES.read().as_ref()?.get(&handle.as_raw()).cloned()
 }
 
-/// The device a queue belongs to, and the family of the queue.
 pub(crate) fn device_of(queue: vk::Queue) -> Option<(Arc<Device>, u32)> {
     let (handle, family) = *QUEUES.read().as_ref()?.get(&queue.as_raw())?;
     Some((device(vk::Device::from_raw(handle))?, family))

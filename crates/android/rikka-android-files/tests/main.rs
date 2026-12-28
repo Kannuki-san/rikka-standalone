@@ -22,7 +22,6 @@ const OPENDIR: u32 = 27;
 const READDIR: u32 = 28;
 const CREATE: u32 = 35;
 
-/// Everybody sees folders, and files only those who made them.
 struct OwnFiles;
 
 fn package(user: u32) -> Option<Owner> {
@@ -40,7 +39,6 @@ impl Rules for OwnFiles {
     }
 }
 
-/// Speaks to the server as the kernel does.
 struct Kernel {
     device: UnixDatagram,
     _folder: tempfile::TempDir,
@@ -101,7 +99,6 @@ impl Kernel {
         Ok(long(&entry, 0))
     }
 
-    /// Makes a file with something in it, and returns its number.
     fn write(&self, user: u32, folder: u64, name: &str, text: &str) -> Result<u64, i32> {
         let mut body = words(&[libc_flags(), 0o644, 0, 0]);
         body.extend(format!("{name}\0").as_bytes());
@@ -146,7 +143,6 @@ impl Kernel {
     }
 }
 
-/// Write only.
 fn libc_flags() -> u32 {
     1
 }

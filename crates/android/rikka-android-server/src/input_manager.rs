@@ -31,7 +31,6 @@ struct Machine {
     keyboard: i32,
 }
 
-/// What the person can touch. The first stands for keys that no device sent.
 const MACHINES: [Machine; 4] = [
     Machine {
         number: VIRTUAL_DEVICE,
@@ -218,7 +217,6 @@ impl IInputManager for InputManager {
 }
 
 impl System {
-    /// Lets apps know that keys type something else from now on.
     pub(crate) fn follow_layout(&self, keymap: &str) {
         match Layout::parse(keymap) {
             Ok(layout) => {

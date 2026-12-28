@@ -116,7 +116,6 @@ impl Parcelable for ComponentName {
     }
 }
 
-/// A component whose missing package means that there is none.
 struct Component;
 
 impl Codec for Component {
@@ -138,7 +137,6 @@ impl Codec for Component {
     }
 }
 
-/// A box, for an intent that holds others.
 struct Nested;
 
 impl Codec for Nested {
@@ -263,7 +261,6 @@ parcelables! {
 
 type PersistableExtras = Bundle;
 
-/// An object nobody here can take apart.
 #[derive(Clone, Debug, Default)]
 pub struct Unknown;
 
@@ -278,7 +275,6 @@ impl Parcelable for Unknown {
 type Never = Always<Unknown>;
 
 impl Intent {
-    /// The user of the content, when nobody has said which.
     const ANY_USER: i32 = -2;
 
     /// An intent with an action.

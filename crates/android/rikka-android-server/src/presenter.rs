@@ -20,7 +20,6 @@ use crate::{System, packages};
 
 pub(crate) const LISTENER: &str = "android.gui.ITransactionComposerListener";
 const ON_RELEASE_BUFFER: u32 = 2;
-/// How many buffers of an app may wait for the screen.
 pub(crate) const MOST_ACQUIRED: u32 = 2;
 
 const IS_HIDDEN: u32 = 1;
@@ -29,23 +28,18 @@ const FLIPPED_ACROSS: u32 = 1;
 const FLIPPED_DOWN: u32 = 2;
 const TURNED: u32 = 4;
 
-/// A buffer that is on its way to the screen or there already.
 #[derive(Debug)]
 pub(crate) struct Shown {
     buffer: Arc<Dmabuf>,
     has_alpha: bool,
     replaced: Replaced,
-    /// What is still to be told about it, until the desktop has it.
     pending: Mutex<Option<Pending>>,
 }
 
-/// The frame another buffer shows in place of one, before which apps may not
-/// have it back: they draw as fast as buffers return.
 #[derive(Clone, Debug, Default)]
 struct Replaced(Arc<AtomicI64>);
 
 impl Shown {
-    /// Notes that another buffer takes its place at the frame of `time`.
     pub(crate) fn replace_at(&self, time: i64) {
         self.replaced.0.store(time, Ordering::Relaxed);
     }
@@ -57,7 +51,6 @@ struct Pending {
     release: Release,
 }
 
-/// Tells an app that a buffer is free again.
 #[derive(Debug)]
 struct Release {
     identity: u64,
@@ -114,7 +107,6 @@ fn no_fence(parcel: &mut Writer) {
     [4, 0, 0].into_iter().for_each(|word| parcel.i32(word));
 }
 
-/// Buffers apps send once and then only name.
 #[derive(Debug, Default)]
 pub(crate) struct BufferCache {
     known: HashMap<(Option<Binder>, u64), (u64, Arc<Dmabuf>, bool)>,
@@ -125,7 +117,6 @@ impl BufferCache {
         self.known.remove(key);
     }
 
-    /// The buffer an app means, ready to be shown.
     pub(crate) fn take(
         &mut self,
         buffer: Buffer,
@@ -175,13 +166,11 @@ impl Drop for Shown {
     }
 }
 
-/// Where a layer lies in its window, from all the layers around it.
 #[derive(Clone, Copy)]
 struct Placement {
     x: f32,
     y: f32,
     scale: [f32; 2],
-    /// Left, top, right and bottom.
     clip: [f32; 4],
     alpha: f32,
 }
@@ -235,7 +224,6 @@ fn turned(transform: u32) -> Transform {
 }
 
 impl Surfaces {
-    /// The visible layers of a task, from the bottom to the top.
     pub(crate) fn pieces(&self, task: i32, size: (i32, i32)) -> Vec<Piece> {
         let mut inside: BTreeMap<Option<i32>, Vec<i32>> = BTreeMap::new();
         for (number, layer) in &self.layers {
@@ -373,7 +361,6 @@ impl Surfaces {
 }
 
 impl System {
-    /// Changes layers as an app asks, and shows them.
     pub(crate) fn transact(&self, transaction: Transaction) {
         let mut told = Told::default();
         told.add(&transaction.listeners, None);
@@ -397,7 +384,6 @@ impl System {
         ready.tell();
     }
 
-    /// Brings what all layers show to the desktop.
     pub(crate) fn show(&self, state: &mut State) {
         let tasks: Vec<_> = state
             .tasks
@@ -430,7 +416,6 @@ impl System {
         }
     }
 
-    /// The title of a task's window, and the name its app goes by.
     fn names_of(&self, state: &State, task: i32) -> (String, String) {
         let package = state
             .tasks

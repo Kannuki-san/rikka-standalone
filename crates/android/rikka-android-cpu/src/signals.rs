@@ -17,13 +17,9 @@ const FAULTS: [i32; 6] = [
     libc::SIGTRAP,
     libc::SIGSYS,
 ];
-/// Where the kernel tells the stack pointer of what a signal has interrupted.
 const INTERRUPTED_STACK: usize = offset_of!(libc::ucontext_t, uc_mcontext)
     + libc::REG_RSP as usize * size_of::<libc::greg_t>();
-/// How close two places are that lie on the same stack.
 const SAME_STACK: usize = 1 << 20;
-/// How much of a stack a handler of the program may use before it calls the
-/// host.
 const ROOM: usize = 64 << 10;
 
 #[repr(C)]
@@ -37,8 +33,6 @@ struct Action {
 
 static HANDLERS: [AtomicU64; SIGNAL_COUNT] = [const { AtomicU64::new(0) }; SIGNAL_COUNT];
 
-/// Undoes what the host's runtime set up, for the program begins as if nothing
-/// had run before it.
 pub(crate) fn reset() {
     let action = Action::default();
     for signal in 1..SIGNAL_COUNT as u64 {
@@ -53,7 +47,6 @@ pub(crate) fn reset() {
     unsafe { libc::sigaltstack(&stack, std::ptr::null_mut()) };
 }
 
-/// Stands where the program's C library asks the kernel to set a handler.
 #[unsafe(naked)]
 pub(crate) unsafe extern "sysv64" fn set_action_entry() {
     naked_asm!("call {}", "ret", sym set_action)
@@ -108,9 +101,6 @@ pub fn signal_found_host() -> bool {
     !thread.is_null() && unsafe { (*thread).is_found != 0 }
 }
 
-/// Runs a handler of the program with the program's own thread state, wherever
-/// the signal found the thread. What the host does for the handler goes behind
-/// what it was at.
 #[unsafe(naked)]
 unsafe extern "sysv64" fn handle() {
     naked_asm!(
@@ -190,8 +180,6 @@ unsafe extern "sysv64" fn handle() {
     )
 }
 
-/// Hands a signal that found a thread of the host to the program's first
-/// thread, and keeps this thread from getting any more.
 unsafe extern "sysv64" fn divert(
     signal: i32,
     info: *const libc::siginfo_t,

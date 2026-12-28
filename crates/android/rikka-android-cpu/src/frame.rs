@@ -6,7 +6,6 @@ use std::sync::{Mutex, PoisonError, RwLock};
 use crate::gate::{GATE, add_stub};
 use crate::thread::{SLOT, Thread, attach};
 
-/// The second word at the gate, where closures enter the host.
 const CLOSURE_GATE: u32 = GATE + 16;
 
 /// What a function finds in registers and on the stack, whatever its kind.
@@ -228,7 +227,6 @@ pub fn answer_foreign_calls(is_foreign: extern "C" fn(u64) -> bool, closure: Clo
     IS_FOREIGN.store(is_foreign as usize as u64, Ordering::Release);
 }
 
-/// Whether a fault was such a call, which goes on in the closure then.
 pub(crate) unsafe extern "sysv64" fn redirect(
     info: *const libc::siginfo_t,
     context: *mut libc::ucontext_t,

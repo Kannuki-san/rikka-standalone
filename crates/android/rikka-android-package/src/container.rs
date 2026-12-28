@@ -8,7 +8,6 @@ use crate::Result;
 const MANIFEST: &str = "AndroidManifest.xml";
 const PACKAGE: &str = "apk";
 const EXPANSION: &str = "obb";
-/// Folders with whole apps for devices that know no splits.
 const ALTERNATIVES: [&str; 2] = ["standalones", "instant"];
 
 /// The files of an app that come in one file.

@@ -26,17 +26,12 @@ use crate::rules::{Owner, Rules, Subject, Wish};
 const DEVICE: &str = "/dev/fuse";
 const THREAD: &str = "rikka-android-files";
 const THREADS: usize = 4;
-/// How long the kernel may trust what it was told, as the person changes files
-/// too.
 const VALID_SECONDS: u64 = 1;
-/// The user and group files of all apps have on a device.
 const FILES_USER: u32 = 1023;
 const EVERYBODY: u32 = 9997;
 const FOLDER_MODE: u32 = libc::S_IFDIR | 0o2771;
 const FILE_MODE: u32 = libc::S_IFREG | 0o660;
-/// The user the services run as, who may do everything.
 const SYSTEM: u32 = 1000;
-/// The folder in which each app has one of its own.
 const APPS: &str = "Android";
 
 type Outcome<T> = Result<T, i32>;
@@ -50,7 +45,6 @@ pub fn open_device() -> io::Result<File> {
 #[derive(Debug)]
 enum Handle {
     File(File),
-    /// The names in a folder when it was opened.
     Folder(Vec<(OsString, bool)>),
 }
 
@@ -90,7 +84,6 @@ fn failed(error: io::Error) -> i32 {
     number_of(&error)
 }
 
-/// What the kernel sends with a request, taken apart from the front.
 struct Arguments<'a>(&'a [u8]);
 
 impl<'a> Arguments<'a> {
@@ -411,7 +404,6 @@ impl<R: Rules> Server<R> {
         is_allowed.then_some(()).ok_or(libc::EACCES)
     }
 
-    /// The same for something that is there.
     fn permit_known(&self, user: u32, path: &Path, is_folder: bool, wish: Wish) -> Outcome<()> {
         let owner = owner(&self.folders.real(path));
         self.permit(user, path, is_folder, owner.as_ref(), wish)

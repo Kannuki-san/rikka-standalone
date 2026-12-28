@@ -16,12 +16,10 @@ use crate::{Error, Result, jni, pages};
 /// The name by which Android's runtime is told of the bridge.
 pub const LIBRARY: &str = "librikka_bridge.so";
 const VERSION: u64 = 8;
-/// The number of our first function in a program, behind those for graphics.
 const FIRST_FUNCTION: u32 = 5;
 
 type Function = (&'static str, *const ());
 
-/// What the runtime calls, in the order it knows.
 const FUNCTIONS: [Function; 20] = [
     ("initialize", initialize as *const ()),
     ("load_library", load_library as *const ()),
@@ -95,7 +93,6 @@ unsafe extern "C" fn initialize(functions: *const RuntimeFunctions) -> bool {
     }
 }
 
-/// Whether folders hold libraries for ARM64, by the names they always have.
 unsafe extern "C" fn is_path_supported(folders: *const c_char) -> bool {
     const ENDINGS: [&str; 2] = ["/arm64", "/arm64-v8a"];
     let folders = unsafe { CStr::from_ptr(folders) }.to_string_lossy();
@@ -118,7 +115,6 @@ unsafe extern "C" fn is_supported(path: *const c_char) -> bool {
     }
 }
 
-/// Calls a function of the program for ARM64 with whole arguments.
 fn ask<const LEN: usize>(function: u64, arguments: [u64; LEN]) -> u64 {
     let prepare = |cpu: &mut rikka_arm64::Cpu| cpu.x[..LEN].copy_from_slice(&arguments);
     call(function, prepare, |cpu| cpu.x[0])
@@ -201,7 +197,6 @@ unsafe extern "C" fn get_trampoline_for_call(
     }
 }
 
-/// A function of the machine that calls one for ARM64. The same is made once.
 unsafe extern "C" fn get_trampoline_for_pointer(
     function: u64,
     shorty: *const c_char,
@@ -226,7 +221,6 @@ unsafe extern "C" fn get_trampoline_for_pointer(
     trampoline
 }
 
-/// Looks at the runtime's functions before anything for ARM64 can call them.
 fn learn_runtime() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| {

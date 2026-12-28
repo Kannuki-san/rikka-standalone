@@ -1,4 +1,3 @@
-/// A register for whole numbers of the host.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub(crate) enum Gpr {
@@ -20,15 +19,12 @@ pub(crate) enum Gpr {
     R15,
 }
 
-/// A vector register of the host.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Xmm(pub(crate) u8);
 
-/// What an instruction of the host works on in memory.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Mem {
     pub(crate) base: Gpr,
-    /// Another register, and the power of two it is multiplied by.
     pub(crate) index: Option<(Gpr, u8)>,
     pub(crate) offset: i32,
 }
@@ -43,7 +39,6 @@ impl Mem {
     }
 }
 
-/// The second operand of an instruction.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Rm {
     Register(u8),
@@ -68,7 +63,6 @@ impl From<Mem> for Rm {
     }
 }
 
-/// The two-operand instructions of whole numbers, by their numbers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub(crate) enum Alu {
@@ -92,7 +86,6 @@ pub(crate) enum ShiftBy {
     Arithmetic = 7,
 }
 
-/// The conditions of the host, by their numbers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub(crate) enum Cc {
@@ -138,7 +131,6 @@ impl Cc {
     }
 }
 
-/// The table an instruction is in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub(crate) enum Map {
@@ -147,7 +139,6 @@ pub(crate) enum Map {
     M0F3A = 3,
 }
 
-/// What stands before instructions of vectors.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub(crate) enum Prefix {
@@ -157,7 +148,6 @@ pub(crate) enum Prefix {
     F2 = 3,
 }
 
-/// One instruction of vectors.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Avx {
     pub(crate) prefix: Prefix,
@@ -182,7 +172,6 @@ impl Avx {
     }
 }
 
-/// A place in code that is jumped to before or after it is known.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Label(usize);
 
@@ -192,7 +181,6 @@ struct Fixup {
     label: Label,
 }
 
-/// Code of the host as it is written.
 #[derive(Debug, Default)]
 pub(crate) struct Assembler {
     pub(crate) code: Vec<u8>,
@@ -210,12 +198,10 @@ impl Assembler {
         Label(self.labels.len() - 1)
     }
 
-    /// Says that a place is here.
     pub(crate) fn bind(&mut self, label: Label) {
         self.labels[label.0] = Some(self.code.len());
     }
 
-    /// Fills in all jumps to places inside.
     pub(crate) fn finish(&mut self) {
         for Fixup { at, label } in std::mem::take(&mut self.fixups) {
             if let Some(target) = self.labels[label.0] {
@@ -237,7 +223,6 @@ impl Assembler {
         self.code.extend(value.to_le_bytes());
     }
 
-    /// Fills up until the next byte is at a multiple of `to`, and `by` more.
     pub(crate) fn align(&mut self, to: usize, by: usize) {
         while (self.code.len() + by) % to != 0 {
             self.byte(0x90);
@@ -287,8 +272,6 @@ impl Assembler {
         }
     }
 
-    /// An instruction with a register and an operand. `forces` asks for the
-    /// prefix that makes low bytes of all registers reachable.
     fn encode(&mut self, wide: bool, forces: bool, code: &[u8], register: u8, rm: Rm) {
         let (index, base) = Self::high_bits(rm);
         let rex = u8::from(wide) << 3 | (register >> 3) << 2 | index << 1 | base;
@@ -359,7 +342,6 @@ impl Assembler {
         self.encode(wide, false, &[0x8d], to as u8, from.into());
     }
 
-    /// Loads a whole number, and fills the rest of the register.
     pub(crate) fn load(&mut self, size: u8, sign: Option<bool>, to: Gpr, from: impl Into<Rm>) {
         let from = from.into();
         let (wide, code): (bool, &[u8]) = match (size, sign) {
@@ -384,7 +366,6 @@ impl Assembler {
         self.encode(wide, size == 0, code, from as u8, to.into());
     }
 
-    /// Writes zero, or another small constant.
     pub(crate) fn store_constant(&mut self, size: u8, to: Mem, value: i32) {
         let (wide, code): (bool, &[u8]) = match size {
             0 => (false, &[0xc6]),
@@ -407,12 +388,10 @@ impl Assembler {
         }
     }
 
-    /// Shifts by the lowest bits of `rcx`.
     pub(crate) fn shift_by_rcx(&mut self, wide: bool, kind: ShiftBy, to: Gpr) {
         self.encode(wide, false, &[0xd3], kind as u8, to.into());
     }
 
-    /// `to = high:low >> by`, where `to` holds the low half.
     pub(crate) fn shift_double(&mut self, wide: bool, to: Gpr, high: Gpr, by: u8) {
         self.encode(wide, false, &[0x0f, 0xac], high as u8, to.into());
         self.byte(by);
@@ -426,7 +405,6 @@ impl Assembler {
         self.encode(wide, false, &[0xf7], 3, to.into());
     }
 
-    /// Multiplies `rax`, with the upper half of the product in `rdx`.
     pub(crate) fn multiply_wide(&mut self, is_signed: bool, by: Gpr) {
         self.encode(
             true,
@@ -437,7 +415,6 @@ impl Assembler {
         );
     }
 
-    /// Divides `rdx:rax`.
     pub(crate) fn divide(&mut self, wide: bool, is_signed: bool, by: Gpr) {
         self.encode(
             wide,
@@ -448,7 +425,6 @@ impl Assembler {
         );
     }
 
-    /// Fills `rdx` with the sign of `rax`.
     pub(crate) fn spread_sign(&mut self, wide: bool) {
         if wide {
             self.byte(0x48);
@@ -483,18 +459,15 @@ impl Assembler {
         self.encode(wide, false, &code, to as u8, from.into());
     }
 
-    /// Sets the carry to a bit of a register.
     pub(crate) fn test_bit(&mut self, wide: bool, of: Gpr, bit: u8) {
         self.encode(wide, false, &[0x0f, 0xba], 4, of.into());
         self.byte(bit);
     }
 
-    /// Two-operand instructions on a byte in memory and a low byte.
     pub(crate) fn alu_byte_to(&mut self, kind: Alu, to: Mem, from: Gpr) {
         self.encode(false, true, &[kind as u8 * 8], from as u8, to.into());
     }
 
-    /// The same from memory to a low byte.
     pub(crate) fn alu_byte_from(&mut self, kind: Alu, to: Gpr, from: Mem) {
         self.encode(false, true, &[kind as u8 * 8 + 2], to as u8, from.into());
     }
@@ -508,7 +481,6 @@ impl Assembler {
         self.encode(false, true, &[0x3a], one as u8, other.into());
     }
 
-    /// `lock` and an instruction that swaps with memory.
     pub(crate) fn exchange_add(&mut self, size: u8, with: Mem, value: Gpr) {
         self.locked(size, 0xc0, with, value);
     }
@@ -577,7 +549,6 @@ impl Assembler {
         self.encode(false, false, &[0xff], 2, to.into());
     }
 
-    /// `op to, first, second`, where unused first operands are 0.
     pub(crate) fn avx(&mut self, op: Avx, to: u8, first: u8, second: impl Into<Rm>) {
         let second = second.into();
         let (index, base) = Self::high_bits(second);

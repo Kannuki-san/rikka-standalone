@@ -20,12 +20,9 @@ const USAGE: &str = "usage: rikka-android [--listens | --with-desktop]
 
 type Outcome<T> = Result<T, Box<dyn std::error::Error>>;
 
-/// What this process is started for.
 #[derive(Debug)]
 enum Wish {
-    /// Serve the apps of the person.
     Session(Begun),
-    /// Run one of Android's own programs.
     Program {
         user: u32,
         program: String,
@@ -33,10 +30,8 @@ enum Wish {
     },
 }
 
-/// Who started a session.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Begun {
-    /// Somebody who made the socket for it.
     ByRequest,
     WithDesktop,
     ByHand,
@@ -92,7 +87,6 @@ fn report(error: &dyn std::error::Error) {
     tracing::error!("{}", explain(error));
 }
 
-/// An error with everything that led to it.
 fn explain(error: &dyn std::error::Error) -> String {
     let mut text = error.to_string();
     let mut source = error.source();

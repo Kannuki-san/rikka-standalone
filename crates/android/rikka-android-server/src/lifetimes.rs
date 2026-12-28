@@ -9,25 +9,20 @@ use crate::System;
 use crate::system::State;
 
 const THREAD: &str = "rikka-android-lifetimes";
-/// How long a process stays that nobody needs, for when the person comes back.
 const REST: Duration = Duration::from_secs(60);
 
-/// Ends the processes of apps that show nothing and serve nobody.
 #[derive(Debug, Default)]
 pub(crate) struct Lifetimes {
-    /// Whether somebody may need more or less than before.
     has_changed: Mutex<bool>,
     told: Condvar,
 }
 
 impl Lifetimes {
-    /// Lets it look again at what is needed.
     pub(crate) fn look_again(&self) {
         *self.has_changed.lock() = true;
         self.told.notify_one();
     }
 
-    /// Waits until something has changed or the time is up.
     fn wait(&self, until: Option<Instant>) {
         let mut has_changed = self.has_changed.lock();
         while !std::mem::take(&mut *has_changed) {
@@ -45,7 +40,6 @@ impl Lifetimes {
 }
 
 impl State {
-    /// The processes that show something or work for those that do.
     fn needed(&self) -> BTreeSet<i32> {
         let activities = self.tasks.activities().map(|activity| activity.process);
         let windows = self.windows.iter().filter(|window| window.is_visible);
@@ -83,7 +77,6 @@ impl State {
 }
 
 impl System {
-    /// The number of ourselves among processes that use services.
     pub(crate) const PROCESS: i32 = 0;
 
     pub(crate) fn serve_lifetimes(self: &Arc<Self>) -> std::io::Result<()> {

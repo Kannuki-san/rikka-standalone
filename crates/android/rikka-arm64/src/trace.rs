@@ -3,9 +3,7 @@ use std::ops::Range;
 use crate::decode::decode;
 use crate::op::{Op, Register};
 
-/// How many instructions are translated together at most.
 const LONGEST: usize = 128;
-/// How far ahead is looked for whether flags are still needed.
 const LOOK_AHEAD: u64 = 12;
 const LEN: u64 = 4;
 const CONTROL: u16 = 0xda20;
@@ -17,11 +15,9 @@ pub(crate) struct Step {
     pub(crate) op: Op,
 }
 
-/// Instructions that follow each other, the way they mostly run.
 #[derive(Clone, Debug)]
 pub(crate) struct Trace {
     pub(crate) steps: Vec<Step>,
-    /// Where it goes on after the last one, unless that says so itself.
     pub(crate) next: Option<u64>,
 }
 
@@ -34,7 +30,6 @@ unsafe fn step(address: u64) -> Step {
     }
 }
 
-/// Whether nothing comes after an instruction that it does not name itself.
 pub(crate) fn ends(op: &Op) -> bool {
     match op {
         Op::Undefined
@@ -49,7 +44,6 @@ pub(crate) fn ends(op: &Op) -> bool {
     }
 }
 
-/// Where an instruction may jump to, if it does not always.
 pub(crate) fn side_target(step: &Step) -> Option<u64> {
     match step.op {
         Op::BranchIf { offset, .. }
@@ -93,8 +87,6 @@ pub(crate) fn reads_flags(op: &Op) -> bool {
     }
 }
 
-/// Whether what an address leads to reads the flags before it sets them. By
-/// the rules of functions nobody keeps something in them over a call.
 pub(crate) unsafe fn needs_flags(address: u64, is_code: &dyn Fn(u64) -> bool) -> bool {
     let addresses = (0..LOOK_AHEAD).map(|index| address.wrapping_add(index * LEN));
     for address in addresses {
@@ -123,7 +115,6 @@ pub(crate) unsafe fn needs_flags(address: u64, is_code: &dyn Fn(u64) -> bool) ->
 }
 
 impl Trace {
-    /// Follows the instructions from an address, over jumps that always happen.
     pub(crate) unsafe fn follow(start: u64, is_code: &dyn Fn(u64) -> bool) -> Self {
         let mut steps: Vec<Step> = Vec::new();
         let mut address = start;
@@ -147,7 +138,6 @@ impl Trace {
         }
     }
 
-    /// Where the instructions lie.
     pub(crate) fn spans(&self) -> Box<[Range<u64>]> {
         let mut spans: Vec<Range<u64>> = Vec::new();
         for step in &self.steps {
@@ -165,8 +155,6 @@ impl Trace {
     }
 }
 
-/// The registers an instruction names, those of the program first and vectors
-/// second. Each comes with whether it is written.
 pub(crate) fn uses(op: &Op, mut of: impl FnMut(Bank, Register, bool)) {
     use Bank::{General, Vector};
     let mut place = |place: &crate::op::Place, of: &mut dyn FnMut(Bank, Register, bool)| {

@@ -58,7 +58,6 @@ struct Behavior {
 struct Key {
     label: u16,
     number: u16,
-    /// What it does, where the first that fits counts.
     behaviors: Vec<Behavior>,
 }
 

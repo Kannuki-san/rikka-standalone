@@ -1,5 +1,3 @@
-//! Services of a device that a desktop has no use for, answered with what is
-//! true for it: one person, no battery to save, nothing locked.
 
 use std::sync::Arc;
 
@@ -35,12 +33,10 @@ use crate::packages::is_asked_for;
 use crate::quiet_services::quiet;
 use crate::{Device, System};
 
-/// The app that shows the web pages other apps have in them.
 const WEB_VIEW: &str = "com.android.webview";
 const GRANTED: i32 = 0;
 const DENIED: i32 = -1;
 
-/// All of them by the names they are found by.
 pub(crate) fn small_services(system: &Arc<System>) -> [(&'static str, Binder); 13] {
     let shared = || Shared(Arc::clone(system));
     [
@@ -158,7 +154,6 @@ impl ILocaleManager for Shared {
     }
 }
 
-/// Nobody measures anything, but every measurement has a name.
 impl IMediaMetricsManager for Shared {
     fn get_playback_session_id(&self, _: Caller, _: i32) -> Result<Option<String>> {
         self.0.session_name()
@@ -277,8 +272,6 @@ impl IPowerManager for Shared {
     }
 }
 
-/// The desktop decides when the machine sleeps, and sees sound and films that
-/// play by itself.
 impl ISystemSuspend for Shared {
     const INTERFACE_VERSION: i32 = 1;
 
@@ -292,7 +285,6 @@ impl ISystemSuspend for Shared {
     }
 }
 
-/// Nobody looks at how long frames take, but apps note it somewhere.
 impl IGraphicsStats for Shared {
     fn request_buffer_for_process(
         &self,
@@ -308,8 +300,6 @@ impl IGraphicsStats for Shared {
     }
 }
 
-/// A computer keeps itself cool. Apps only want to know that they would hear if
-/// it did not.
 impl IThermalService for Shared {
     fn register_thermal_event_listener_with_type(
         &self,

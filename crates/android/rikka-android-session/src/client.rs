@@ -120,8 +120,6 @@ impl Session {
         Ok(serde_json::from_value(answer.map_err(Error::Refused)?)?)
     }
 
-    /// Connects to the session, which hears of it as soon as it is up if it has
-    /// to be started for that.
     fn connect(&self) -> Result<UnixStream> {
         let _alone = self.home.lock_session()?;
         let socket = self.home.socket();

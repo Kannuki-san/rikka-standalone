@@ -30,7 +30,6 @@ const EXTRACT_LONG: Avx = Avx::new(Prefix::P66, Map::M0F3A, 0x16).wide();
 const INSERT_LONG: Avx = Avx::new(Prefix::P66, Map::M0F3A, 0x22).wide();
 const COMPARE_CODE: u8 = 0x2e;
 
-/// Whether a constant fits an instruction of the host.
 fn small(value: u64, wide: bool) -> Option<i32> {
     match wide {
         true => i32::try_from(value as i64).ok(),
@@ -38,7 +37,6 @@ fn small(value: u64, wide: bool) -> Option<i32> {
     }
 }
 
-/// An instruction on the lowest number of vectors.
 pub(crate) const fn scalar(size: FloatSize, code: u8) -> Avx {
     let prefix = match size {
         FloatSize::Double => Prefix::F2,
@@ -47,7 +45,6 @@ pub(crate) const fn scalar(size: FloatSize, code: u8) -> Avx {
     Avx::new(prefix, Map::M0F, code)
 }
 
-/// An instruction on all numbers of vectors.
 pub(crate) const fn packed(size: FloatSize, code: u8) -> Avx {
     let prefix = match size {
         FloatSize::Double => Prefix::P66,
@@ -174,7 +171,6 @@ impl Translator<'_> {
         }
     }
 
-    /// Follows a chain of moves that make one constant.
     fn move_wide(&mut self, step: &Step) {
         let Op::MoveWide {
             wide,
@@ -442,7 +438,6 @@ impl Translator<'_> {
         }
     }
 
-    /// Adds the product in `rax` to a register.
     fn accumulate(&mut self, wide: bool, subtracts: bool, rd: Register, ra: Register) {
         match (ra, subtracts) {
             (31, false) => {}
@@ -462,7 +457,6 @@ impl Translator<'_> {
         self.asm.mov(wide, to, A);
     }
 
-    /// The second operand of an instruction, shifted. It may be in `rax`.
     fn shifted(&mut self, wide: bool, rm: Register, shift: Shift) -> Right {
         if rm == 31 {
             return Right::Constant(0);
@@ -483,7 +477,6 @@ impl Translator<'_> {
         }
     }
 
-    /// `rd = rn op right`, without flags. The last register is zero.
     fn operate(&mut self, wide: bool, kind: Alu, rd: Register, rn: Register, right: Right) {
         if rn == 31 && matches!(kind, Alu::Add | Alu::Or | Alu::Xor) {
             let to = self.write(rd);
@@ -875,8 +868,6 @@ impl Translator<'_> {
         self.asm.mov(wide, to, A);
     }
 
-    // Memory.
-
     fn load_general(&mut self, size: u8, extend: LoadExtend, rt: Register, from: Mem) {
         let to = self.write_or_drop(rt, A);
         let sign = match extend {
@@ -927,7 +918,6 @@ impl Translator<'_> {
         Mem::at(A, 0)
     }
 
-    /// The place behind another one, for the second of a pair.
     const fn behind(place: Mem, size: u8) -> Mem {
         Mem {
             offset: place.offset + (1 << size),
@@ -1050,7 +1040,6 @@ impl Translator<'_> {
         }
     }
 
-    /// Whether a store writes the base it also moves, as it was before.
     const fn is_base_stored(&self, place: Place, rt: Register) -> bool {
         match place {
             Place::Before { rn, .. } => rn == rt,
@@ -1126,8 +1115,6 @@ impl Translator<'_> {
             _ => self.assist(),
         }
     }
-
-    // Numbers with a point.
 
     fn emit_float(&mut self, step: &Step) {
         let is_half = match step.op {
@@ -1304,7 +1291,6 @@ impl Translator<'_> {
         }
     }
 
-    /// Only the signs of all numbers.
     pub(crate) fn sign_mask(&mut self, to: Xmm, size: FloatSize) {
         const EQUAL: Avx = Avx::new(Prefix::P66, Map::M0F, 0x76);
         const SHIFT_LEFT: u8 = 6;
@@ -1357,8 +1343,6 @@ impl Translator<'_> {
         }
     }
 
-    /// Finds the larger or smaller numbers, where zeros have signs. The result
-    /// is in `T0`.
     pub(crate) fn float_limit(&mut self, size: FloatSize, is_max: bool, left: Xmm, right: Xmm) {
         const AND: u8 = 0x54;
         const OR: u8 = 0x56;
@@ -1368,7 +1352,6 @@ impl Translator<'_> {
         self.asm.avx(packed(size, join), T0.0, T0.0, T1);
     }
 
-    /// Sets in `T1` what lanes of two operands cannot be compared.
     pub(crate) fn float_unordered(&mut self, size: FloatSize, left: Xmm, right: Xmm) {
         const COMPARE: u8 = 0xc2;
         const UNORDERED: u8 = 3;
@@ -1376,7 +1359,6 @@ impl Translator<'_> {
             .avx_constant(packed(size, COMPARE), T1.0, left.0, right, UNORDERED);
     }
 
-    /// Makes those lanes of `T0` no numbers for which an operand is none.
     pub(crate) fn float_unless_nan(&mut self, size: FloatSize, left: Xmm, right: Xmm) {
         const ADD: u8 = 0x58;
         let code = if size == FloatSize::Double {
@@ -1486,7 +1468,6 @@ impl Translator<'_> {
     }
 }
 
-/// The right operand of an instruction of whole numbers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Right {
     Register(Gpr),
@@ -1514,7 +1495,6 @@ const fn shift_by(kind: ShiftKind) -> ShiftBy {
     }
 }
 
-/// How instructions of the host round, without telling that they did.
 pub(crate) const fn round_mode(rounding: Rounding) -> Option<u8> {
     const QUIETLY: u8 = 8;
     match rounding {
@@ -1527,7 +1507,6 @@ pub(crate) const fn round_mode(rounding: Rounding) -> Option<u8> {
     }
 }
 
-/// An instruction that multiplies and adds with one rounding.
 pub(crate) const fn fused(size: FloatSize, code: u8) -> Avx {
     let op = Avx::new(Prefix::P66, Map::M0F38, code);
     match size {

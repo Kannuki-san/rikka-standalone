@@ -4,10 +4,8 @@ use sha2::{Digest as _, Sha224, Sha256, Sha384, Sha512};
 
 use crate::error::{Refusal, Result};
 
-/// How a message is made short before it is signed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Hash {
-    /// Whoever asks has done that already.
     None,
     Sha1,
     Sha224,
@@ -41,7 +39,6 @@ impl Hash {
     }
 }
 
-/// Calls something generic over a hash function with the one that is meant.
 macro_rules! with_hash {
     ($hash:expr, $kind:ident => $what:expr) => {
         match $hash {

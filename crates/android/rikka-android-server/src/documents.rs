@@ -41,7 +41,6 @@ const PARENT: &str = "parentUri";
 const NAME: &str = "_display_name";
 const TYPE: &str = "mime_type";
 
-/// What `Uri.encode` leaves as it is.
 const ESCAPED: &AsciiSet = &NON_ALPHANUMERIC
     .remove(b'_')
     .remove(b'-')
@@ -53,7 +52,6 @@ const ESCAPED: &AsciiSet = &NON_ALPHANUMERIC
     .remove(b')')
     .remove(b'*');
 
-/// A file or folder of the person that apps know by a key alone.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 struct Shared {
     path: PathBuf,
@@ -160,7 +158,6 @@ impl Documents {
         }
     }
 
-    /// Finds a name for a new file that nothing in the folder has.
     fn free_name(&self, folder: &Path, name: &str, kind: &str) -> Result<PathBuf, Refusal> {
         let is_name = !name.is_empty() && !name.contains('/') && name != "." && name != "..";
         if !is_name {
@@ -191,7 +188,6 @@ impl Documents {
     }
 }
 
-/// What an address names: a document, and the tree it is reached through.
 #[derive(Debug, PartialEq, Eq)]
 struct Place {
     tree: Option<String>,
@@ -234,7 +230,6 @@ impl Place {
         self.document.split('/').next().unwrap_or_default()
     }
 
-    /// The address of another document reached the same way.
     fn address_of(&self, document: &str) -> Uri {
         let document = encode(document);
         Uri(match &self.tree {

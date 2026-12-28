@@ -25,7 +25,6 @@ pub enum Machine {
 }
 
 impl Machine {
-    /// The number headers have for it.
     pub(crate) const fn number(self) -> u16 {
         match self {
             Self::X86_64 => 62,

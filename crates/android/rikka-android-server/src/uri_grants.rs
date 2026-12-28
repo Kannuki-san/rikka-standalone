@@ -20,21 +20,17 @@ const MODES: i32 = READ | WRITE;
 const CONTENT: &str = "content";
 const PERMISSION: &str = "android.content.UriPermission";
 
-/// What one app lets another one do with something it offers.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 struct Grant {
     address: String,
-    /// Whether it holds for everything below the address too.
     is_prefix: bool,
     user: u32,
     modes: i32,
-    /// What the app may keep beyond its own end, and what it has kept.
     keepable: i32,
     kept: i32,
     kept_at: i64,
 }
 
-/// What apps may do with things of others, by the addresses of these.
 #[derive(Debug)]
 pub(crate) struct UriGrants {
     file: PathBuf,
@@ -94,7 +90,6 @@ impl UriGrants {
         }
     }
 
-    /// Lets an app keep what it was given for good. Tells whether it may.
     fn keep(&mut self, address: &str, user: u32, modes: i32) -> bool {
         let now = SystemTime::now().duration_since(UNIX_EPOCH);
         let now = now.map_or(0, |since| since.as_millis() as i64);
@@ -121,7 +116,6 @@ impl UriGrants {
         self.save();
     }
 
-    /// Takes back what others were given, or only one of them.
     fn revoke(&mut self, address: &str, modes: i32, user: Option<u32>) {
         for grant in &mut self.grants {
             if user.is_none_or(|user| grant.user == user) && is_inside(&grant.address, address) {
@@ -134,7 +128,6 @@ impl UriGrants {
         self.save();
     }
 
-    /// Forgets what an app was given only for as long as it runs.
     pub(crate) fn rest(&mut self, user: u32) {
         for grant in self.grants.iter_mut().filter(|grant| grant.user == user) {
             grant.modes = grant.kept;
@@ -167,14 +160,10 @@ impl UriGrants {
 }
 
 impl System {
-    /// Whether an app may do something with what a provider offers, as its
-    /// owner, by a permission, or because it was let.
     pub(crate) fn may_open(&self, address: &Uri, user: u32, modes: i32) -> bool {
         user <= ANY_USER_GRANT || self.uri_grants.lock().allows(&address.0, user, modes)
     }
 
-    /// Whether an app may let others open something. The provider may be asked,
-    /// so nobody who calls this holds the state.
     fn may_hand_on(self: &Arc<Self>, address: &Uri, user: u32, modes: i32) -> bool {
         let Some(authority) = address.authority() else {
             return false;
@@ -189,8 +178,6 @@ impl System {
         app.user() == user || self.may_use(&info, address, user, modes)
     }
 
-    /// Whether an app has the permissions a provider asks for, which the
-    /// provider itself has the last word on if it wants that.
     fn may_use(
         self: &Arc<Self>,
         info: &ProviderInfo,
@@ -219,7 +206,6 @@ impl System {
         allowed.is_some_and(|allowed| allowed.unwrap_or(false))
     }
 
-    /// Lets an app open something, if the one who lets it may do so.
     pub(crate) fn let_open(
         self: &Arc<Self>,
         from: u32,
@@ -243,7 +229,6 @@ impl System {
         may
     }
 
-    /// Lets an app open all that an intent hands to it.
     pub(crate) fn let_open_all(self: &Arc<Self>, from: u32, to: u32, intent: &Intent) {
         if intent.flags & MODES == 0 {
             return;
@@ -261,7 +246,6 @@ impl System {
         }
     }
 
-    /// Takes back what was let.
     pub(crate) fn no_longer_let(
         self: &Arc<Self>,
         from: Caller,

@@ -36,7 +36,6 @@ const LONG_TOAST: i32 = 1;
 const SHORT_TIME: Duration = Duration::from_secs(2);
 const LONG_TIME: Duration = Duration::from_millis(3500);
 
-/// Which notification of an app is meant.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Key {
     package: String,
@@ -44,7 +43,6 @@ struct Key {
     number: i32,
 }
 
-/// What the person can do with a notification that is shown.
 #[derive(Clone, Debug)]
 struct Shown {
     key: Key,
@@ -61,7 +59,6 @@ enum Request {
     Withdraw(Key),
 }
 
-/// What apps want the person to know.
 #[derive(Debug, Default)]
 pub(crate) struct Notifications {
     channels: BTreeMap<String, Vec<NotificationChannel>>,
@@ -78,7 +75,6 @@ fn picture(bitmap: &Bitmap) -> Option<rikka_notify::Icon> {
     Some(picture.into())
 }
 
-/// Shows and withdraws in the order apps asked for it.
 fn serve(desk: &Desk, shown: &Mutex<Ledger<Shown>>, requests: Receiver<Request>) {
     for request in requests {
         match request {
@@ -114,7 +110,6 @@ fn withdraw(desk: &Desk, id: Id) {
 }
 
 impl System {
-    /// Lets the desktop show what apps say from now on.
     pub(crate) fn serve_notifications(self: &Arc<Self>) -> crate::Result<()> {
         let desk = Desk::new();
         let mut events = desk.events();
@@ -136,8 +131,6 @@ impl System {
         Ok(())
     }
 
-    /// Shows what an app says about a place, which may be a part of an app that
-    /// runs in the background.
     pub(crate) fn notify(
         &self,
         package: &str,

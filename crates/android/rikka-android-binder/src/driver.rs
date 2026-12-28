@@ -72,7 +72,6 @@ pub(crate) const FLAG_ACCEPTS_FDS: u32 = 0x100;
 pub(crate) struct FlatObject {
     pub(crate) kind: u32,
     pub(crate) flags: u32,
-    /// A pointer of the sender, a handle or a file descriptor.
     pub(crate) value: u64,
     pub(crate) cookie: u64,
 }
@@ -116,8 +115,6 @@ const _: () = {
     assert!(size_of::<Exchange>() == 48);
 };
 
-/// Hands commands to the driver and takes at most `answers.len()` bytes of
-/// answers, waiting for some unless `answers` is empty. Returns how many came.
 pub(crate) fn exchange(
     device: &File,
     commands: &mut Vec<u8>,

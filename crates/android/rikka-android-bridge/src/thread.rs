@@ -15,57 +15,40 @@ use crate::{calls, files, memory, syscalls};
 
 const INSTRUCTION_LEN: u64 = 4;
 const CACHE_LINE: u64 = 64;
-/// How long the stack of a thread for ARM64 is, which the machine only gives
-/// memory as far as it is used.
 const STACK_LEN: u64 = 8 << 20;
 const DETACHED: u32 = 1;
 
-/// What a thread is at, for signals can only be answered in some places.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u32)]
 pub(crate) enum Activity {
-    /// Runs instructions, or looks after them.
     Inside,
-    /// Runs a function of the machine that instructions have called.
     Outside,
-    /// Waits for the kernel.
     Waiting,
 }
 
-/// Why instructions do not go on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Halted {
-    /// Our program begins, with its table at an address.
     Begun(u64),
-    /// A call from outside returns.
     Back,
-    /// A thread is ready for calls from outside.
     Adopted,
-    /// The thread has ended itself.
     Ended,
 }
 
-/// What a new thread for ARM64 begins with.
 #[derive(Clone, Debug)]
 pub(crate) struct Child {
     pub(crate) cpu: Cpu,
     pub(crate) number_place: u64,
 }
 
-/// What a thread of the process is for ARM64.
 pub(crate) struct Thread {
     pub(crate) context: Box<Context>,
     pub(crate) targets: Targets,
     pub(crate) pending: Pending,
     pub(crate) alternate_stack: AlternateStack,
-    /// Where zero is written when the thread ends, for those that wait for that.
     pub(crate) number_place: u64,
     activity: AtomicU32,
-    /// Whether the next thread it creates is only kept, for the thread with a
-    /// number.
     creates_for: Option<i32>,
     created: Option<Child>,
-    /// Where it goes on to end itself, if it began outside.
     ending: Option<Box<Cpu>>,
 }
 
@@ -77,12 +60,10 @@ pub(crate) fn number() -> i32 {
     unsafe { memory::call(libc::SYS_gettid, [0; 6]) as i32 }
 }
 
-/// The state of the calling thread, if it has run instructions.
 pub(crate) fn current() -> Option<&'static mut Thread> {
     unsafe { CURRENT.get().as_mut() }
 }
 
-/// The same, which a thread that has none gets.
 fn current_or_new() -> &'static mut Thread {
     if let Some(thread) = current() {
         return thread;
@@ -122,7 +103,6 @@ extern "C" fn end_current() {
     drop(unsafe { Box::from_raw(thread) });
 }
 
-/// Runs a thread that instructions have created, until it ends itself.
 pub(crate) fn run_child(child: Child) {
     let mut thread = Box::new(Thread::new(child.cpu));
     thread.number_place = child.number_place;
@@ -132,8 +112,6 @@ pub(crate) fn run_child(child: Child) {
     thread.finish();
 }
 
-/// Calls a function for ARM64 on the calling thread. `prepare` sets what it
-/// finds in registers and on the stack, and `finish` takes its results.
 pub(crate) fn call<T>(
     function: u64,
     prepare: impl FnOnce(&mut Cpu),
@@ -159,7 +137,6 @@ impl Thread {
         }
     }
 
-    /// Makes this the state of the calling thread.
     pub(crate) fn enter(&mut self) {
         CURRENT.set(self);
     }
@@ -176,8 +153,6 @@ impl Thread {
         }
     }
 
-    /// Does something during which signals are answered at once. Those that
-    /// came before are answered first.
     pub(crate) fn during<T>(&mut self, activity: Activity, work: impl FnOnce(&mut Self) -> T) -> T {
         let before = self.activity.swap(activity as u32, Ordering::AcqRel);
         signals::answer_pending(self);
@@ -211,14 +186,12 @@ impl Thread {
         result
     }
 
-    /// Ends the thread although functions of the machine are not done.
     fn leave_early(&mut self) -> ! {
         self.ending = None;
         self.finish();
         calls::end_thread()
     }
 
-    /// Runs instructions until they have done what they were asked for.
     pub(crate) fn run(&mut self) -> Halted {
         loop {
             match unsafe { translator().run(&mut self.context) } {
@@ -272,7 +245,6 @@ impl Thread {
         }
     }
 
-    /// Has the machine do what instructions have jumped to, and returns to them.
     fn call_outside(&mut self, address: u64) {
         let target = match self.targets.known(address) {
             Some(target) => target,
@@ -287,8 +259,6 @@ impl Thread {
         cpu.pc = cpu.x[30];
     }
 
-    /// Lets the C library for ARM64 make everything for a thread that has
-    /// another number than the calling one.
     pub(crate) fn create_child(&mut self, number: i32) -> Child {
         #[repr(C)]
         struct Attributes {
@@ -326,15 +296,12 @@ impl Thread {
         self.created.take().expect("the c library creates a thread")
     }
 
-    /// Keeps a new thread instead of starting it, if one was asked for, and
-    /// tells its number.
     pub(crate) fn keep_child(&mut self, child: &Child) -> Option<i32> {
         let number = self.creates_for?;
         self.created = Some(child.clone());
         Some(number)
     }
 
-    /// Tells everybody that waits for the thread that it has ended.
     fn finish(&mut self) {
         let place = std::mem::take(&mut self.number_place);
         if place != 0 {
@@ -347,9 +314,7 @@ impl Thread {
     }
 }
 
-/// A function that halts, as its library describes it.
 pub(crate) struct Stub {
-    /// What its number leads to, or itself if that is zero.
     pub(crate) near: u64,
     pub(crate) name: &'static str,
     pub(crate) library: &'static str,

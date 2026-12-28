@@ -8,7 +8,6 @@ use rikka_wayland_client::zwp_linux_dmabuf_feedback_v1::Event;
 
 const ENTRY_LEN: usize = 16;
 
-/// Which buffers the compositor takes, best first.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Formats {
     pub(crate) device: Option<DeviceNumber>,
@@ -22,8 +21,6 @@ pub(crate) struct Gathering {
 }
 
 impl Gathering {
-    /// Takes in what the compositor tells, and returns everything once it has
-    /// told all.
     pub(crate) fn hear(&mut self, event: Event) -> Option<Formats> {
         match event {
             Event::FormatTable { fd, size } => self.table = read_table(fd, size as usize),

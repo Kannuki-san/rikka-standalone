@@ -17,7 +17,6 @@ use rikka_android_types::{
 use crate::{Device, Error, Keeper, Result};
 
 pub(crate) const ANDROID: &str = "android";
-/// The user the system runs as, and the last one that may do everything.
 pub(crate) const ANY_USER_GRANT: u32 = 1000;
 const APPS: &str = "app";
 const APEX: &str = "apex";
@@ -40,7 +39,6 @@ const SYSTEM_APPS: [&str; 4] = [
 pub(crate) const IS_SYSTEM: i32 = 1;
 const IS_PRIVILEGED: i32 = 1 << 3;
 const EXTRACTS_LIBRARIES: i32 = 1 << 28;
-/// How a part of an app is turned on or off.
 const AS_DECLARED: i32 = 0;
 const ENABLED: i32 = 1;
 const PRIVATE_FOLDER: u32 = 0o700;
@@ -49,38 +47,30 @@ const PROTECTION_MASK: i32 = 0xf;
 const NORMAL: i32 = 0;
 const DANGEROUS: i32 = 1;
 
-/// What is kept about an app beside its package.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 struct Record {
     user: u32,
-    /// The certificates of the signer in base 16.
     certificates: Vec<String>,
     scheme: i32,
     granted: BTreeSet<String>,
-    /// How often the person has refused what the app asked for.
     #[serde(default)]
     refusals: BTreeMap<String, u32>,
     installed_at: i64,
     updated_at: i64,
-    /// Which of its parts the app has turned on or off, by their names.
     #[serde(default)]
     components: BTreeMap<String, i32>,
-    /// The app that installed it.
     #[serde(default)]
     installer: Option<String>,
 }
 
-/// A package that can be installed.
 #[derive(Debug)]
 pub(crate) struct Examined {
     pub(crate) files: AppFiles,
-    /// The kind of processor its code is for, if it has any.
     processor: Option<&'static str>,
     certificates: Vec<String>,
     scheme: i32,
 }
 
-/// An app that is there to be run.
 #[derive(Clone, Debug)]
 pub(crate) struct Installed {
     pub(crate) manifest: Manifest,
@@ -89,14 +79,12 @@ pub(crate) struct Installed {
     record: Record,
 }
 
-/// All apps, by the names of their packages.
 #[derive(Debug)]
 pub(crate) struct Packages {
     android: PathBuf,
     data: PathBuf,
     installed: BTreeMap<String, Arc<Installed>>,
     permissions: BTreeMap<String, PermissionInfo>,
-    /// The user of each package.
     users: BTreeMap<String, u32>,
 }
 
@@ -117,7 +105,6 @@ fn from_hex(text: &str) -> Vec<u8> {
 }
 
 impl Packages {
-    /// Finds the apps that come with Android, and those the person installed.
     pub(crate) fn load(android: &Path, data: &Path, device: &Device) -> Result<Self> {
         let mut packages = Self {
             android: android.to_owned(),
@@ -277,7 +264,6 @@ impl Packages {
             .insert(manifest.package.clone(), Arc::new(app));
     }
 
-    /// The user a package has for good, which is a new one for a new package.
     fn user_of(&mut self, package: &str) -> u32 {
         if let Some(user) = self.users.get(package) {
             return *user;
@@ -290,7 +276,6 @@ impl Packages {
         free
     }
 
-    /// Finds out whether a package can be installed.
     pub(crate) fn examine(&self, files: &[PathBuf], device: &Device) -> Result<Examined> {
         let package = AppFiles::open(files, &device.selection(), &PROCESSORS)?;
         let signers = package.verify()?;
@@ -321,7 +306,6 @@ impl Packages {
         })
     }
 
-    /// Installs a package, or updates the app that is there already.
     pub(crate) fn install(
         &mut self,
         files: &[PathBuf],
@@ -383,7 +367,6 @@ impl Packages {
         Ok(Arc::clone(&self.installed[&name]))
     }
 
-    /// Permissions nobody has to be asked for.
     fn granted_at_once<'a>(&self, manifest: &'a Manifest) -> impl Iterator<Item = String> {
         let requested: Vec<String> = manifest
             .requested_permissions
@@ -397,7 +380,6 @@ impl Packages {
         requested.into_iter()
     }
 
-    /// Turns a part of an app on or off, or leaves it to the app again.
     pub(crate) fn enable(&mut self, name: &str, class: &str, setting: i32) -> Result<()> {
         if let Some(app) = self.installed.get_mut(name) {
             let components = &mut Arc::make_mut(app).record.components;
@@ -409,7 +391,6 @@ impl Packages {
         self.save()
     }
 
-    /// Notes which app installed another one.
     pub(crate) fn set_installer(&mut self, name: &str, installer: &str) -> Result<()> {
         if let Some(app) = self.installed.get_mut(name) {
             Arc::make_mut(app).record.installer = Some(installer.to_owned());
@@ -445,7 +426,6 @@ impl Packages {
         self.save()
     }
 
-    /// Notes that the person does not want an app to do something.
     pub(crate) fn refuse(&mut self, name: &str, permission: &str) -> Result<()> {
         let app = self
             .installed
@@ -491,8 +471,6 @@ impl Packages {
     }
 }
 
-/// The folders with the apps of the packages Android is made of.
-/// Makes the folders an app alone keeps its data in, unless they are there.
 pub(crate) fn make_folders(keeper: &dyn Keeper, package: &str, user: u32) -> io::Result<()> {
     ["user/0", "user_de/0"].into_iter().try_for_each(|parent| {
         keeper.make_folder(&format!("/data/{parent}/{package}"), user, PRIVATE_FOLDER)
@@ -517,12 +495,10 @@ fn certificates(signers: &[Signer]) -> Vec<String> {
         .collect()
 }
 
-/// What the file of a split is called where the app is installed.
 fn split_file(split: &str) -> String {
     format!("{SPLIT_PREFIX}{split}.{PACKAGE_KIND}")
 }
 
-/// All packages in the folder of an app.
 fn package_files(folder: &Path) -> Vec<PathBuf> {
     let files = fs::read_dir(folder).into_iter().flatten().flatten();
     files
@@ -531,7 +507,6 @@ fn package_files(folder: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
-/// The kind of processor an app is run for, if it has code for any.
 fn processor(package: &AppFiles) -> Option<&'static str> {
     let known = package.processors();
     PROCESSORS
@@ -589,7 +564,6 @@ fn complete(
     application.shared_library_files = (!files.is_empty()).then_some(files);
 }
 
-/// The name of an app in the language of the person.
 pub(crate) fn label(
     application: &ApplicationInfo,
     resources: &Resources,
@@ -603,12 +577,10 @@ pub(crate) fn label(
 }
 
 impl Installed {
-    /// The name of the app in the language of the person.
     pub(crate) fn label(&self, device: &Device) -> Option<String> {
         label(&self.application, &self.resources, device)
     }
 
-    /// A text of the app in the language of the person.
     pub(crate) fn text(&self, number: i32, device: &Device) -> Option<String> {
         match self.resources.get(number as u32, &device.selection()) {
             Some(Value::Text(text)) => Some(text.clone()),
@@ -628,13 +600,10 @@ impl Installed {
         self.record.refusals.get(permission).copied().unwrap_or(0)
     }
 
-    /// Whether an app should tell the person why it needs something before it
-    /// asks again.
     pub(crate) fn is_refused(&self, permission: &str) -> bool {
         self.refusals(permission) == 1
     }
 
-    /// Whether asking for something again bothers the person.
     pub(crate) fn is_refused_for_good(&self, permission: &str) -> bool {
         self.refusals(permission) > 1
     }
@@ -659,13 +628,11 @@ impl Installed {
         self.record.granted.contains(permission)
     }
 
-    /// What the app has set for one of its parts.
     pub(crate) fn setting(&self, class: &str) -> i32 {
         let setting = self.record.components.get(class);
         setting.copied().unwrap_or(AS_DECLARED)
     }
 
-    /// Whether a part of the app can be used.
     pub(crate) fn is_enabled(&self, info: &ComponentInfo) -> bool {
         match self.setting(info.item.name.as_deref().unwrap_or_default()) {
             AS_DECLARED => info.is_enabled,
@@ -702,7 +669,6 @@ impl Installed {
         }
     }
 
-    /// What the package manager tells about the app, as far as `flags` ask.
     pub(crate) fn package_info(&self, flags: i64) -> PackageInfo {
         const ACTIVITIES: i64 = 1;
         const RECEIVERS: i64 = 1 << 1;
@@ -783,7 +749,6 @@ impl Installed {
     }
 }
 
-/// Whether an app may ask the person for a permission.
 pub(crate) fn is_asked_for(permission: &PermissionInfo) -> bool {
     permission.protection_level & PROTECTION_MASK == DANGEROUS
 }

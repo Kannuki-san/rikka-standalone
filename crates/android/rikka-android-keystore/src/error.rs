@@ -2,7 +2,6 @@ use rikka_android_binder::Error;
 
 pub(crate) type Result<T, E = Error> = std::result::Result<T, E>;
 
-/// Why a key could not be used, by the numbers of Android.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Refusal {
     KeyNotFound = 7,

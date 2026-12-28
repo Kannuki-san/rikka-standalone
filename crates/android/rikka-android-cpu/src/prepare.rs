@@ -13,14 +13,10 @@ use crate::thread::{Keys, end, release, release_with};
 const C_LIBRARY: &str = "/bionic/libc.so";
 const RETURN: u8 = 0xc3;
 
-/// Functions that do nothing, by their libraries.
 pub(crate) static LEFT_OUT: OnceLock<Vec<(&str, &str)>> = OnceLock::new();
 
-/// Where the program finds the address of our own way to set one.
 pub(crate) static SET_ACTION_DOOR: AtomicU64 = AtomicU64::new(0);
 
-/// Makes the C library fit to share its process, once the dynamic linker has
-/// loaded it and before the program itself begins.
 pub(crate) extern "C" fn prepare() {
     if let Err(error) = share_c_library() {
         eprintln!("failed to prepare the c library of android: {error}");

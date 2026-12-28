@@ -21,7 +21,6 @@ impl System {
         self.place.data.join(FOLDER).join(format!("{package}.png"))
     }
 
-    /// The picture of an app, if one has been drawn.
     pub(crate) fn icon_file(&self, package: &str) -> Option<PathBuf> {
         Some(self.icon_path(package)).filter(|file| file.exists())
     }
@@ -34,8 +33,6 @@ impl System {
         since.is_some_and(|since| since.as_millis() as i64 >= app.updated_at())
     }
 
-    /// Lets Android draw the pictures that are missing. The desktop hears of it
-    /// when they are there.
     pub(crate) fn draw_icons(&self) {
         let missing: Vec<_> = {
             let packages = self.packages.lock();
@@ -103,7 +100,6 @@ impl System {
     }
 }
 
-/// Who hears of other apps.
 #[derive(Default)]
 pub(crate) struct AppsListener(Mutex<Option<Arc<dyn Fn() + Send + Sync>>>);
 

@@ -12,7 +12,6 @@ const DEVICE_TAG: u32 = 0x4857_4454;
 const DEVICE_VERSION: u32 = 1;
 const NO_DEVICE: i32 = -libc::ENODEV;
 
-/// What the driver of Android's own loader looks like.
 #[repr(C)]
 struct HardwareDevice {
     tag: u32,
@@ -25,15 +24,12 @@ struct HardwareDevice {
     find_command: u64,
 }
 
-/// The instance commands are looked up with. Programs have one, and those with
-/// more use the same driver for all.
 static INSTANCE: RwLock<u64> = RwLock::new(0);
 
 pub(crate) fn current() -> vk::Instance {
     vk::Instance::from_raw(*INSTANCE.read())
 }
 
-/// Opens the driver, as Android opens those of makers.
 pub(crate) extern "C" fn open(
     module: usize,
     _name: *const c_char,
@@ -67,8 +63,6 @@ extern "C" fn close(_: *const c_void) -> i32 {
     0
 }
 
-/// Whether an extension is about windows of the host or calls back into the
-/// program, neither of which programs of Android can use.
 fn is_hidden(name: &CStr) -> bool {
     const PARTS: [&str; 7] = [
         "surface",
@@ -83,7 +77,6 @@ fn is_hidden(name: &CStr) -> bool {
     PARTS.iter().any(|part| name.contains(part))
 }
 
-/// Answers a question for a list, whose room the caller may not know yet.
 pub(crate) unsafe fn list<T: Copy>(items: &[T], count: *mut u32, out: *mut T) -> vk::Result {
     unsafe {
         if out.is_null() {
@@ -174,7 +167,6 @@ pub(crate) unsafe extern "system" fn find_command(
     find(instance.as_raw() as usize, name, look_up).unwrap_or_default()
 }
 
-/// Asks the driver for what a device of the machine can do.
 pub(crate) fn device_extensions(physical: vk::PhysicalDevice) -> Vec<vk::ExtensionProperties> {
     let ask = loaded!(
         current(),
@@ -193,9 +185,6 @@ pub(crate) fn device_extensions(physical: vk::PhysicalDevice) -> Vec<vk::Extensi
     }
 }
 
-/// Whether fences can be handed on. Android's own swap chains let images be
-/// made before their buffers exist if fences come from files, which no driver
-/// of the host can do for buffers it has not seen.
 pub(crate) unsafe extern "system" fn fence_properties(
     physical: vk::PhysicalDevice,
     question: *const vk::PhysicalDeviceExternalFenceInfo<'_>,

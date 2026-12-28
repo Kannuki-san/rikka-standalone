@@ -1,5 +1,3 @@
-/// The number of a register. In most places 31 is the one that is always zero,
-/// in others the stack pointer.
 pub type Register = u8;
 
 /// What an instruction does.
@@ -411,25 +409,19 @@ pub enum Op {
     Vector(Vector),
 }
 
-/// An instruction that works on the lanes of vectors.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Vector {
     pub kind: VectorKind,
-    /// How wide a lane is, as a power of two of bytes. Where the lanes of the
-    /// result are wider or narrower, it is that of the narrow ones.
     pub size: u8,
     pub width: Width,
     pub rd: Register,
     pub rn: Register,
     pub rm: Register,
-    /// A shift, the number of a lane or a constant, as the kind needs it.
     pub number: u64,
 }
 
-/// How much of a register counts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Width {
-    /// One lane.
     Scalar,
     Half,
     Full,
@@ -471,7 +463,6 @@ pub enum ShiftKind {
     Rotate,
 }
 
-/// The part of a register that counts, and what fills the rest.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Extend {
     pub size: u8,
@@ -491,19 +482,16 @@ pub enum Operand {
     Constant(u8),
 }
 
-/// Where in memory something is. The base may be the stack pointer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Place {
     Offset {
         rn: Register,
         offset: i64,
     },
-    /// Moves the base before it is used.
     Before {
         rn: Register,
         offset: i64,
     },
-    /// Moves the base after it was used.
     After {
         rn: Register,
         offset: i64,
@@ -516,7 +504,6 @@ pub enum Place {
     },
 }
 
-/// How far a base moves after structures were loaded or stored.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum After {
     Stays,
@@ -527,7 +514,6 @@ pub enum After {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Unary {
     ReverseBits,
-    /// Reverses the bytes in each group of two to the power of this many.
     ReverseBytes(u8),
     LeadingZeros,
     LeadingSigns,
@@ -580,7 +566,6 @@ pub enum FloatBinary {
     Subtract,
     Max,
     Min,
-    /// The other number where one is none.
     MaxNumber,
     MinNumber,
     NegateMultiply,
@@ -588,14 +573,11 @@ pub enum FloatBinary {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Rounding {
-    /// To the nearest, and to the even one between two.
     Nearest,
     Up,
     Down,
     TowardZero,
-    /// To the nearest, and away from zero between two.
     Away,
-    /// As the control register says.
     Current,
 }
 
@@ -649,9 +631,6 @@ impl Condition {
     }
 }
 
-/// What a vector instruction does with each lane. `Signed` and `Unsigned` stand
-/// for pairs that differ in that alone, as the flag inside says whether lanes
-/// have a sign.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum VectorKind {
     And,
@@ -659,8 +638,6 @@ pub enum VectorKind {
     Or,
     OrNot,
     Xor,
-    /// Takes bits of the second where the result had ones, of the third where
-    /// it had zeros.
     SelectByResult,
     InsertIfTrue,
     InsertIfFalse,
@@ -722,7 +699,6 @@ pub enum VectorKind {
     MultiplyDoublingHighAccumulate {
         subtracts: bool,
     },
-    // Numbers with a point.
     FloatAdd,
     FloatSubtract,
     FloatMultiply,
@@ -747,7 +723,6 @@ pub enum VectorKind {
     FloatMinPairs,
     FloatMaxNumberPairs,
     FloatMinNumberPairs,
-    // Of one register.
     Reverse(u8),
     ReverseBits,
     Count,
@@ -764,7 +739,6 @@ pub enum VectorKind {
         signed: bool,
         accumulates: bool,
     },
-    /// Adds a number of the other kind of sign, and saturates.
     AddOtherSign {
         signed: bool,
     },
@@ -794,19 +768,16 @@ pub enum VectorKind {
     FloatReciprocalExponent,
     ReciprocalEstimate,
     ReciprocalRootEstimate,
-    // Narrow into the lower or, with a full width, the upper half.
     Narrow,
     NarrowSaturating {
         signed: bool,
     },
-    /// From lanes with a sign into ones without.
     NarrowLosingSign,
     FloatNarrow {
         to_odd: bool,
     },
     FloatWiden,
     ShiftLeftLongBySize,
-    // Of two narrow registers into a wide one.
     AddLong {
         signed: bool,
     },
@@ -842,7 +813,6 @@ pub enum VectorKind {
     MultiplyDoublingAddLong,
     MultiplyDoublingSubtractLong,
     MultiplyPolynomialLong,
-    // Across all lanes.
     AddAcross,
     AddAcrossLong {
         signed: bool,
@@ -857,9 +827,7 @@ pub enum VectorKind {
     FloatMinAcross,
     FloatMaxNumberAcross,
     FloatMinNumberAcross,
-    // With one lane of the second operand, whose number is in `number`.
     ByLane(ByLane),
-    // Shifts by a constant.
     ShiftLeft,
     ShiftLeftInserting,
     ShiftLeftSaturating {
@@ -891,11 +859,9 @@ pub enum VectorKind {
     FloatToFixed {
         signed: bool,
     },
-    // Moves of lanes.
     CopyLane,
     CopyGeneral,
     InsertGeneral,
-    /// The lane of the source is in the upper half of `number`.
     InsertLane,
     MoveToGeneral {
         signed: bool,
@@ -910,11 +876,9 @@ pub enum VectorKind {
     TransposeEven,
     TransposeOdd,
     ExtractBytes,
-    /// Looks bytes up in as many registers as `number` says.
     Lookup {
         keeps: bool,
     },
-    // Ciphers and digests.
     AesEncrypt,
     AesDecrypt,
     AesMixColumns,
@@ -931,7 +895,6 @@ pub enum VectorKind {
     Sha256Schedule0,
 }
 
-/// What is done with one lane of the second operand and all of the first.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ByLane {
     Multiply,

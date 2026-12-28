@@ -5,40 +5,32 @@ use rikka_android_binder::{Binder, Error, Reader, Result};
 const GRAPHIC_BUFFER: u32 = u32::from_be_bytes(*b"GB01");
 const BUFFER_HEADER_LEN: usize = 13 * 4;
 
-/// Memory of the graphics processor that an app has drawn into.
 #[derive(Debug)]
 pub(crate) struct GraphicBuffer {
     pub(crate) width: u32,
     pub(crate) height: u32,
     pub(crate) format: i32,
     pub(crate) identity: u64,
-    /// What our own allocator noted about it.
     pub(crate) numbers: Vec<i32>,
     pub(crate) files: Vec<OwnedFd>,
 }
 
-/// A buffer an app hands over to be shown.
 #[derive(Debug)]
 pub(crate) struct Buffer {
-    /// Missing if it was sent before under the same key.
     pub(crate) graphic: Option<GraphicBuffer>,
-    /// Signals once the app has finished drawing.
     pub(crate) acquire_fence: Option<OwnedFd>,
     pub(crate) frame: u64,
     pub(crate) release_listener: Option<Binder>,
-    /// Who remembers the buffer, and under which number.
     pub(crate) key: (Option<Binder>, u64),
     pub(crate) producer: u32,
 }
 
-/// Who wants to hear that a change has reached the screen.
 #[derive(Clone, Debug)]
 pub(crate) struct Listener {
     pub(crate) listener: Option<Binder>,
     pub(crate) callbacks: Vec<(i64, i32)>,
 }
 
-/// What is to change about a layer.
 #[derive(Debug, Default)]
 pub(crate) struct Change {
     pub(crate) surface: Option<Binder>,
@@ -58,7 +50,6 @@ pub(crate) struct Change {
     pub(crate) listeners: Vec<Listener>,
 }
 
-/// Changes of layers that appear on the screen at once.
 #[derive(Debug)]
 pub(crate) struct Transaction {
     pub(crate) identity: u64,
@@ -67,7 +58,6 @@ pub(crate) struct Transaction {
     pub(crate) changes: Vec<Change>,
 }
 
-/// The bits that say what a change is about.
 #[derive(Clone, Copy)]
 struct What([u64; 2]);
 
@@ -98,7 +88,6 @@ fn floats<const COUNT: usize>(data: &mut Reader) -> Result<[f32; COUNT]> {
     Ok(values)
 }
 
-/// Skips bytes that stand behind their length.
 fn skip_flat(data: &mut Reader) -> Result<()> {
     let len = data.len()?.unwrap_or(0);
     data.raw(len).map(|_| ())
@@ -108,12 +97,10 @@ fn rectangle(data: &mut Reader) -> Result<[i32; 4]> {
     Ok([data.i32()?, data.i32()?, data.i32()?, data.i32()?])
 }
 
-/// Skips an object that stands behind a mark and its length.
 fn skip_sized(data: &mut Reader) -> Result<()> {
     data.optional(|data| data.sized(|_, _| Ok(()))).map(|_| ())
 }
 
-/// Reads an object that brings files along: its bytes and the files.
 fn with_files<T>(
     data: &mut Reader,
     read: impl FnOnce(&[u8]) -> Option<T>,

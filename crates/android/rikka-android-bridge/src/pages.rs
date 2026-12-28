@@ -8,8 +8,6 @@ const SPACE: u64 = 1 << 47;
 const LEN: usize = (SPACE / PAGE / 8) as usize;
 const BITS: u64 = u64::BITS as u64;
 
-/// One bit for each page of the process, on where instructions for ARM64 lie.
-/// Only what is written takes memory.
 static PAGES: AtomicU64 = AtomicU64::new(0);
 
 pub(crate) fn reserve() -> io::Result<()> {
@@ -28,7 +26,6 @@ fn word(page: u64) -> &'static AtomicU64 {
     unsafe { AtomicU64::from_ptr(pages.add((page / BITS) as usize)) }
 }
 
-/// Whether instructions for ARM64 lie at an address. Signal handlers ask too.
 pub(crate) extern "C" fn contain(address: u64) -> bool {
     let page = address / PAGE;
     address < SPACE
@@ -36,7 +33,6 @@ pub(crate) extern "C" fn contain(address: u64) -> bool {
         && word(page).load(Ordering::Relaxed) >> (page % BITS) & 1 != 0
 }
 
-/// Says whether pages hold instructions, and returns whether some did.
 pub(crate) fn mark(range: &Range<u64>, holds_code: bool) -> bool {
     let end = range.end.min(SPACE).div_ceil(PAGE);
     let mut page = range.start / PAGE;

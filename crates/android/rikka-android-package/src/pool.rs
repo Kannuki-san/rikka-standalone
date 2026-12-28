@@ -2,7 +2,6 @@ use crate::read::Bytes;
 
 const IS_UTF8: u32 = 1 << 8;
 
-/// The texts of a document or a table, each stored once.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Pool(Vec<String>);
 

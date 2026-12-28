@@ -22,10 +22,8 @@ const PACKAGE_REMOVED: &str = "android.intent.action.PACKAGE_REMOVED";
 const UID_EXTRA: &str = "android.intent.extra.UID";
 const UNPACKED: &str = "app/.unpacked-";
 const NEW_TASK: i32 = 0x1000_0000;
-/// Addresses the desktop has programs of its own for.
 const COMMON_SCHEMES: [&str; 7] = ["http", "https", "mailto", "file", "content", "tel", "sms"];
 
-/// What stands for all types of a group, as the desktop knows no such groups.
 const USUAL_TYPES: [&str; 25] = [
     "audio/aac",
     "audio/flac",
@@ -54,7 +52,6 @@ const USUAL_TYPES: [&str; 25] = [
     "video/x-msvideo",
 ];
 
-/// The files of an app while it is installed.
 struct Unpacked {
     folder: PathBuf,
     contents: Contents,
@@ -74,7 +71,6 @@ fn has(texts: Option<&[Option<String>]>, wanted: &str) -> bool {
 }
 
 impl Installed {
-    /// The activity the icon of the app opens.
     pub(crate) fn launched(&self) -> Option<&ActivityInfo> {
         let activities = self.manifest.activities.iter();
         let found = activities
@@ -87,7 +83,6 @@ impl Installed {
         Some(&found.info)
     }
 
-    /// The types of the files the app opens.
     fn file_types(&self) -> Vec<String> {
         let filters = self.manifest.activities.iter();
         let filters = filters
@@ -119,7 +114,6 @@ impl Installed {
         types
     }
 
-    /// The schemes of the addresses that only the app understands.
     pub(crate) fn schemes(&self) -> impl Iterator<Item = &str> {
         let filters = self.manifest.activities.iter();
         filters
@@ -134,8 +128,6 @@ impl Installed {
 }
 
 impl System {
-    /// Whether an activity is for the pages of the place an address names, and
-    /// not for any.
     pub(crate) fn knows_host(&self, info: &ActivityInfo, address: &Uri) -> bool {
         let item = &info.component.item;
         let Some(host) = address.host() else {
@@ -257,7 +249,6 @@ impl System {
         Ok(self.describe(&app))
     }
 
-    /// Installs an app from its base and the splits that add to it.
     pub(crate) fn install_files(self: &Arc<Self>, files: &[PathBuf]) -> Result<Arc<Installed>> {
         let device = self.device.lock().clone();
         let app = self
@@ -271,8 +262,6 @@ impl System {
         Ok(app)
     }
 
-    /// Takes a file with all packages of an app apart, for as long as they are
-    /// needed.
     fn unpack(&self, file: &Path) -> Result<Unpacked> {
         let name = format!("{UNPACKED}{}", self.next_identity());
         let folder = self.place.data.join(name);
@@ -285,7 +274,6 @@ impl System {
         Ok(unpacked)
     }
 
-    /// Puts the large files of a game where it looks for them.
     fn share_expansions(&self, package: &str, files: &[PathBuf]) -> Result<()> {
         if files.is_empty() {
             return Ok(());
@@ -298,7 +286,6 @@ impl System {
         Ok(())
     }
 
-    /// Lets apps hear that another one came or went.
     fn package_changed(self: &Arc<Self>, action: &str, package: &str, user: u32) {
         let mut intent = Intent::new(action);
         intent.data = Some(Uri(format!("package:{package}")));
@@ -383,7 +370,6 @@ impl System {
         Ok(permissions.collect())
     }
 
-    /// What a permission is called in the language of the person.
     pub(crate) fn permission_label(&self, name: &str) -> String {
         let device = self.device.lock().clone();
         let packages = self.packages.lock();

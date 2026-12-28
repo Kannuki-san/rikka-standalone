@@ -6,25 +6,19 @@ use crate::Result;
 
 const GENERIC: &str = "system/usr/keychars/Generic.kcm";
 
-/// What the keys of the person type.
 #[derive(Debug)]
 pub(crate) struct Keyboard {
     generic: KeyCharacterMap,
     layout: Option<Layout>,
-    /// The layout a program types with at the moment, which apps do not know.
     made_up: Option<Layout>,
     group: u32,
     pub(crate) characters: KeyCharacterMap,
-    /// How often that has changed.
     pub(crate) generation: i32,
 }
 
-/// What a press tells an app.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Stroke {
-    /// A key, with the keys that have to be held for it.
     Key(i32, Modifiers),
-    /// A character none of its keys types.
     Character(char),
 }
 
@@ -41,7 +35,6 @@ impl Keyboard {
         })
     }
 
-    /// Types with a layout from now on, and tells whether apps have to know.
     pub(crate) fn follow(&mut self, layout: Layout) -> bool {
         if layout.is_made_up() {
             self.made_up = Some(layout);
@@ -56,8 +49,6 @@ impl Keyboard {
         is_other
     }
 
-    /// Changes which of its layouts the keyboard types in, and tells whether
-    /// apps have to know.
     pub(crate) fn switch(&mut self, group: u32) -> bool {
         let is_other = self.made_up.is_none() && self.group != group;
         if is_other {
@@ -76,7 +67,6 @@ impl Keyboard {
         self.generation += 1;
     }
 
-    /// What a press of a key of Linux tells an app.
     pub(crate) fn stroke(&self, key: u32) -> Option<Stroke> {
         let none = Modifiers::default();
         let Some(made_up) = &self.made_up else {
@@ -91,7 +81,6 @@ impl Keyboard {
         })
     }
 
-    /// The number Android has for a key of the person's keyboard.
     pub(crate) fn code(&self, key: u32) -> Option<i32> {
         let laid = self.layout.as_ref();
         laid.and_then(|layout| layout.code(key, self.group))

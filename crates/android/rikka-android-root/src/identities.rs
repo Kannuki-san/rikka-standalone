@@ -17,8 +17,6 @@ pub const ISOLATED_START: u32 = 90_000;
 const USERS: &str = "/etc/subuid";
 const GROUPS: &str = "/etc/subgid";
 
-/// Users and groups of Android that programs run as: those of the system and
-/// of apps, the groups their caches and shared files have, and isolated ones.
 const RANGES: [Range<u32>; 3] = [0..30_000, 50_000..60_000, 90_000..100_000];
 
 /// Which users and groups outside stand for those of Android.

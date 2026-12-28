@@ -6,9 +6,7 @@ use rustix::fs::MemfdFlags;
 use crate::table::Cell;
 
 const NAME: &str = "rikka";
-/// How long a window is at most.
 const LONGEST: usize = 2 << 20;
-/// How long a window may be that lies in the parcel itself.
 const INLINE: usize = 16 << 10;
 const SLOT: usize = 16;
 
@@ -18,9 +16,6 @@ const REAL: i32 = 2;
 const TEXT: i32 = 3;
 const BYTES: i32 = 4;
 
-/// Writes as many rows from `start` on as a window takes. The contents of
-/// texts lie at its beginning, and what stands in the cells at its end, the
-/// first cell last.
 pub(crate) fn write(parcel: &mut Writer, rows: &[Vec<Cell>], columns: usize, start: usize) {
     let mut heap = Vec::new();
     let mut slots: Vec<[u8; SLOT]> = Vec::new();
@@ -94,7 +89,6 @@ fn slot(cell: &Cell, heap: &mut Vec<u8>) -> [u8; SLOT] {
     slot
 }
 
-/// Reads the rows of a window.
 pub(crate) fn read(parcel: &mut Reader) -> Result<Vec<Vec<Cell>>> {
     let _start = parcel.i32()?;
     let _name = parcel.string8()?;

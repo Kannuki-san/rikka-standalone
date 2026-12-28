@@ -18,14 +18,12 @@ const LOADER_VERSION: u32 = 5;
 type Find = unsafe extern "system" fn(vk::Instance, *const c_char) -> vk::PFN_vkVoidFunction;
 type Negotiate = unsafe extern "system" fn(*mut u32) -> vk::Result;
 
-/// The driver of the host's graphics processor.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Driver {
     find: Find,
 }
 
 impl Driver {
-    /// The driver, which is opened once.
     pub(crate) fn get() -> Option<Self> {
         static DRIVER: OnceLock<Option<Driver>> = OnceLock::new();
         *DRIVER.get_or_init(|| {
@@ -62,7 +60,6 @@ impl Driver {
         Some(Self { find })
     }
 
-    /// The driver's own command of a name.
     pub(crate) fn command(self, instance: vk::Instance, name: &CStr) -> Option<*const ()> {
         let found = unsafe { (self.find)(instance, name.as_ptr()) };
         found.map(|command| command as *const ())
@@ -80,7 +77,6 @@ fn is_nvidia() -> bool {
         })
 }
 
-/// The libraries of drivers that fit this machine, best first.
 fn candidates() -> Vec<PathBuf> {
     if !is_nvidia()
         && let Some(libraries) = Drivers::shipped().and_then(|drivers| drivers.vulkan_libraries())

@@ -13,18 +13,15 @@ pub(crate) struct Item {
     pub(crate) kind: Kind,
     pub(crate) constants: Vec<Constant>,
     pub(crate) nested: Vec<Item>,
-    /// Whether vendors rely on it, so that both sides of the system may call it.
     pub(crate) is_stable: bool,
 }
 
 #[derive(Clone, Debug)]
 pub(crate) enum Kind {
     Interface(Vec<Method>),
-    /// Fields in the order they are written.
     Structure(Vec<Field>),
     Union(Vec<Field>),
     Enumeration(Backing),
-    /// A parcelable that Java or C++ writes by itself.
     Declared,
 }
 
@@ -39,7 +36,6 @@ pub(crate) enum Backing {
 pub(crate) struct Constant {
     pub(crate) name: String,
     pub(crate) kind: Type,
-    /// Nothing in an enumeration means one more than before.
     pub(crate) value: Option<Vec<Token>>,
 }
 

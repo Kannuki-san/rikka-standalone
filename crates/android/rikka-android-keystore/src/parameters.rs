@@ -2,7 +2,6 @@ use rikka_android_interfaces::android::hardware::security::keymint::{
     Algorithm, BlockMode, Digest, EcCurve, KeyParameter, KeyParameterValue, KeyPurpose, PaddingMode,
 };
 
-/// What was asked of a key when it was made, or of one use of it.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Parameters<'a>(pub(crate) &'a [KeyParameter]);
 
@@ -17,7 +16,6 @@ macro_rules! first {
     };
 }
 
-/// The numbers of the tags that are looked at by themselves.
 pub(crate) mod tag {
     use rikka_android_interfaces::android::hardware::security::keymint::Tag;
 
@@ -33,7 +31,6 @@ pub(crate) mod tag {
     pub(crate) const APPLICATION_ID: i32 = Tag::APPLICATION_ID.0;
     pub(crate) const APPLICATION_DATA: i32 = Tag::APPLICATION_DATA.0;
     pub(crate) const ATTESTATION_CHALLENGE: i32 = Tag::ATTESTATION_CHALLENGE.0;
-    /// Everything that is only said when a key is made.
     pub(crate) const PASSING: [i32; 8] = [
         NONCE,
         CERTIFICATE_SERIAL,
@@ -95,7 +92,6 @@ impl<'a> Parameters<'a> {
             .any(|value| matches!(value, KeyParameterValue::KeyPurpose(known) if *known == purpose))
     }
 
-    /// The digest of messages, which is not that of masks.
     pub(crate) fn digest(self) -> Option<Digest> {
         self.0
             .iter()

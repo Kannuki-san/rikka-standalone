@@ -6,7 +6,6 @@ use crate::op::{ByLane, FloatSize, Rounding, Vector, VectorKind as K, Width};
 
 const HALF: u128 = u64::MAX as u128;
 
-/// A lane of a vector.
 pub(crate) const fn get(vector: u128, size: u8, lane: usize) -> u64 {
     (vector >> (lane * (8 << size))) as u64 & mask(size)
 }
@@ -39,11 +38,9 @@ fn number(value: u64, size: u8, is_signed: bool) -> i128 {
     }
 }
 
-/// Works out one instruction.
 struct Work<'a> {
     vector: &'a Vector,
     rounding: Rounding,
-    /// What the instruction reads: the old result, and both operands.
     d: u128,
     n: u128,
     m: u128,
@@ -112,7 +109,6 @@ pub(crate) fn execute(cpu: &mut Cpu, vector: &Vector) {
     cpu.v[register(vector.rd)] = result;
 }
 
-/// What an instruction with one lane does, as one with all of them does it.
 fn of_all_lanes(kind: ByLane) -> K {
     match kind {
         ByLane::Multiply => K::Multiply,
@@ -169,7 +165,6 @@ impl Work<'_> {
         })
     }
 
-    /// Whether something holds for a lane, as ones or zeros in all its bits.
     fn test(&self, holds: impl Fn(u64, u64) -> bool) -> u128 {
         self.each(|_, n, m| if holds(n, m) { u64::MAX } else { 0 })
     }
@@ -202,12 +197,10 @@ impl Work<'_> {
         result
     }
 
-    /// The part of an operand instructions with wide results read.
     fn narrow_part(&self, vector: u128) -> u128 {
         if self.is_full() { vector >> 64 } else { vector }
     }
 
-    /// Makes wide lanes out of narrow ones.
     fn long(&self, lane: impl Fn(u64, u64, u64) -> u64) -> u128 {
         let size = self.size();
         let (n, m) = (self.narrow_part(self.n), self.narrow_part(self.m));
@@ -244,7 +237,6 @@ impl Work<'_> {
         result
     }
 
-    /// Puts narrow lanes into the half they belong in.
     fn narrowed(&self, half: u128) -> u128 {
         match self.is_full() {
             true => self.d & HALF | half << 64,
@@ -276,7 +268,6 @@ impl Work<'_> {
         self.narrowed(half)
     }
 
-    /// Joins neighbors, first those of one operand and then those of the other.
     fn pairs(&self, join: impl Fn(u64, u64) -> u64) -> u128 {
         let size = self.size();
         let lanes = self.lanes();
@@ -296,7 +287,6 @@ impl Work<'_> {
         lanes.reduce(join).unwrap_or(0).into()
     }
 
-    /// Joins four numbers two by two, as the architecture orders it.
     fn across_floats(&self, join: impl Fn(FloatSize, u64, u64) -> u64) -> u128 {
         let of = |index| get(self.n, 2, index);
         let size = FloatSize::Single;
@@ -435,7 +425,6 @@ impl Work<'_> {
         }
     }
 
-    /// Instructions that mostly read one register.
     fn compute_one(&mut self, kind: K) -> u128 {
         let size = self.size();
         let bits = self.bits();
@@ -493,7 +482,6 @@ impl Work<'_> {
         }
     }
 
-    /// Instructions whose lanes grow or shrink, and shifts by a constant.
     fn compute_long(&mut self, kind: K) -> u128 {
         let size = self.size();
         let bits = self.bits();
@@ -750,7 +738,6 @@ fn shift_right(value: i128, by: u32, rounds: bool) -> i128 {
     }
 }
 
-/// Shifts to the left, or to the right by a negative number.
 fn shift(value: i128, by: i8, bits: u32, rounds: bool, saturates: bool) -> i128 {
     let amount = u32::from(by.unsigned_abs());
     if by < 0 {
@@ -763,7 +750,6 @@ fn shift(value: i128, by: i8, bits: u32, rounds: bool, saturates: bool) -> i128 
     }
 }
 
-/// The upper half of twice a product, added to a number.
 fn doubled_high(product: i128, sum: i128, bits: u32, rounds: bool) -> i128 {
     let round = if rounds { 1 << (bits - 1) } else { 0 };
     ((sum << bits) + 2 * product + round) >> bits

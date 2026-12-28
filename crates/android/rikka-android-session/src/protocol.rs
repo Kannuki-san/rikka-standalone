@@ -113,5 +113,4 @@ pub enum Choice {
     Save,
 }
 
-/// What came of a request, or why nothing did.
 pub(crate) type Answer = std::result::Result<serde_json::Value, String>;

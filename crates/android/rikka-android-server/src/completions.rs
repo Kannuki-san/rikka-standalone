@@ -14,7 +14,6 @@ const ON_TRANSACTION_COMPLETED: u32 = 1;
 const ON_COMPLETE: i32 = 0;
 const PRESENT: i32 = 1;
 
-/// The frames of a layer whose buffers the desktop still has.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct HeldFrames(Arc<Mutex<BTreeSet<u64>>>);
 
@@ -32,8 +31,6 @@ impl HeldFrames {
     }
 }
 
-/// A layer a transaction changed, with the frame it showed then and the one
-/// before.
 #[derive(Clone, Debug)]
 pub(crate) struct Changed {
     pub(crate) surface: Binder,
@@ -42,19 +39,15 @@ pub(crate) struct Changed {
     pub(crate) held: HeldFrames,
 }
 
-/// Something to tell an app about its transactions.
 #[derive(Debug)]
 struct Completion {
     listener: Binder,
     callbacks: Vec<(i64, i32)>,
     layers: Vec<Changed>,
-    /// The frame it shows in, before which apps may not hear of it.
     due: i64,
 }
 
 impl Completion {
-    /// Apps take buffers of older frames back when they hear of a newer one,
-    /// so they may not hear of it before those are free.
     fn is_ready(&self, time: i64) -> bool {
         self.due <= time
             && !self
@@ -107,7 +100,6 @@ impl Changed {
     }
 }
 
-/// What one transaction has to tell, before it is known when.
 #[derive(Debug, Default)]
 pub(crate) struct Told {
     committed: Vec<Completion>,
@@ -155,7 +147,6 @@ impl Told {
         }
     }
 
-    /// Tells what was taken over, and leaves the rest until it has shown.
     pub(crate) fn commit(self, state: &mut State, vsync: &Vsync) -> Ready {
         if !self.completed.is_empty() {
             let due = vsync.ask_for_frame();
@@ -171,7 +162,6 @@ impl Told {
     }
 }
 
-/// What waits for buffers to come back, in the order it happened.
 #[derive(Debug, Default)]
 pub(crate) struct Completions(VecDeque<Completion>);
 
@@ -198,7 +188,6 @@ impl Completions {
     }
 }
 
-/// What apps can be told now, once nothing of the services is locked.
 #[derive(Debug)]
 #[must_use]
 pub(crate) struct Ready(Vec<Completion>);
@@ -210,8 +199,6 @@ impl Ready {
 }
 
 impl System {
-    /// Tells apps what waited for a frame, or for buffers that the desktop gave
-    /// back.
     pub(crate) fn tell_completions(&self) {
         let ready = {
             let mut state = self.state.lock();

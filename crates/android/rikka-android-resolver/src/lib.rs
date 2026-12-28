@@ -15,7 +15,6 @@ pub use crate::query::servers;
 const THREAD: &str = "rikka-android-names";
 const LONGEST_REQUEST: u64 = 100 << 10;
 const NOTHING: &str = "^";
-/// The network every program uses, as far as names go.
 const NETWORK: u32 = 100;
 
 /// Answers what programs ask over a socket from now on.
@@ -51,7 +50,6 @@ fn hear(program: &UnixStream) -> io::Result<()> {
     program.write_all(&answer.unwrap_or_else(Answer::failed).into_bytes())
 }
 
-/// What a request means, or nothing if it is not understood.
 fn answer_to(request: &str) -> Option<Answer> {
     let mut words = request.split(' ');
     let given = |word: &str| (word != NOTHING).then(|| word.to_owned());

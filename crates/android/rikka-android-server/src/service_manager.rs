@@ -13,7 +13,6 @@ use crate::audio_service::{FLINGER, POLICY};
 use crate::daemons::Daemons;
 use crate::{Keeper, System};
 
-/// The services programs find by name.
 #[derive(Clone, Debug)]
 pub(crate) struct Services {
     known: Arc<Mutex<Known>>,
@@ -24,7 +23,6 @@ pub(crate) struct Services {
 struct Known {
     services: BTreeMap<String, Binder>,
     waiting: Vec<(String, Binder)>,
-    /// Services that only their own program finds, until all of it is ready.
     unready: BTreeMap<String, (Caller, Binder)>,
 }
 
@@ -36,7 +34,6 @@ impl Services {
         }
     }
 
-    /// Forgets what a program served that has ended.
     pub(crate) fn process_ended(&self, process: i32) {
         for name in self.daemons.lock().ended(process) {
             self.known.lock().services.remove(*name);
@@ -59,12 +56,10 @@ impl Services {
         }
     }
 
-    /// Adds a service that only its own program finds for now.
     fn hold_back(&self, name: String, owner: Caller, service: Binder) {
         self.known.lock().unready.insert(name, (owner, service));
     }
 
-    /// Adds what was held back.
     fn let_go(&self) {
         let ready = std::mem::take(&mut self.known.lock().unready);
         for (name, (_, service)) in ready {
@@ -72,7 +67,6 @@ impl Services {
         }
     }
 
-    /// A service that is there already, without starting any.
     pub(crate) fn running(&self, name: &str) -> Option<Binder> {
         self.known.lock().services.get(name).cloned()
     }

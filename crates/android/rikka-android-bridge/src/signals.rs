@@ -16,7 +16,6 @@ const IGNORED: u64 = libc::SIG_IGN as u64;
 const INVALID: u64 = -(libc::EINVAL as i64) as u64;
 const INFORMATION_LEN: usize = size_of::<libc::siginfo_t>();
 
-/// What a program wants done for a signal, the way the kernel is told.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
 struct Action {
@@ -26,7 +25,6 @@ struct Action {
     mask: u64,
 }
 
-/// The actions of programs for ARM64, which signal handlers read.
 struct Known {
     handler: AtomicU64,
     flags: AtomicU64,
@@ -58,14 +56,12 @@ impl Known {
     }
 }
 
-/// Signals that came while nothing could be done for them.
 #[derive(Default)]
 pub(crate) struct Pending {
     signals: AtomicU64,
     information: Option<Box<[MaybeUninit<libc::siginfo_t>; SIGNALS]>>,
 }
 
-/// The stack a thread wants its handlers to use.
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct AlternateStack {
@@ -84,7 +80,6 @@ impl Default for AlternateStack {
     }
 }
 
-/// Where the state of the processor lies in what the kernel hands to handlers.
 mod place {
     pub(super) const MASK: u64 = 40;
     pub(super) const STACK: u64 = 16;
@@ -126,9 +121,6 @@ pub(crate) unsafe fn set_alternate_stack(thread: &mut Thread, new: u64, old: u64
     0
 }
 
-/// Remembers what a program wants done for a signal, and has the machine tell
-/// us when one comes. While the dynamic linker begins it only looks after
-/// crashes, which the machine's own does already.
 pub(crate) unsafe fn set_action(signal: u64, new: u64, old: u64) -> u64 {
     let Some(known) = ACTIONS.get(signal as usize).filter(|_| signal != 0) else {
         return INVALID;
@@ -148,8 +140,6 @@ pub(crate) unsafe fn set_action(signal: u64, new: u64, old: u64) -> u64 {
     0
 }
 
-/// Sets the action of the machine's C library, or of the runtime, which hands
-/// on what it does not want itself.
 fn ask_machine(signal: i32, action: Action) -> bool {
     #[repr(C)]
     struct MachineAction {
@@ -189,7 +179,6 @@ const fn is_fault(signal: i32) -> bool {
     )
 }
 
-/// Answers a signal of the machine that a program for ARM64 wants.
 extern "C" fn on_signal(
     signal: i32,
     information: *const libc::siginfo_t,
@@ -221,8 +210,6 @@ extern "C" fn on_signal(
     thread.context.interrupt();
 }
 
-/// Answers a fault of an instruction, which goes on with the state the handler
-/// leaves.
 unsafe fn answer_fault(
     thread: &mut Thread,
     signal: i32,
@@ -264,7 +251,6 @@ unsafe fn answer_fault(
     registers[libc::REG_RSP as usize] = stack as i64;
 }
 
-/// Answers the signals that came while that could not be done.
 pub(crate) fn answer_pending(thread: &mut Thread) {
     while thread.pending.signals.load(Ordering::Acquire) != 0 {
         let signal = thread.pending.signals.load(Ordering::Acquire).trailing_zeros();
@@ -282,7 +268,6 @@ pub(crate) fn answer_pending(thread: &mut Thread) {
     }
 }
 
-/// Answers what an instruction itself has raised.
 pub(crate) fn raise(thread: &mut Thread, signal: i32) {
     const BY_KERNEL: i32 = 1;
     if ACTIONS[signal as usize].get().handler > IGNORED {
@@ -302,7 +287,6 @@ pub(crate) fn raise(thread: &mut Thread, signal: i32) {
     }
 }
 
-/// Runs the handler for a signal on top of what the thread is at.
 unsafe fn answer(thread: &mut Thread, signal: i32, information: *const libc::siginfo_t) {
     const ON_ALTERNATE: u64 = libc::SA_ONSTACK as u64;
     const ONCE: u64 = 0x8000_0000;
@@ -361,7 +345,6 @@ unsafe fn write_state(at: u64, cpu: &Cpu, alternate: AlternateStack, fault: u64)
     }
 }
 
-/// Takes over what a handler has changed.
 unsafe fn read_state(at: u64, cpu: &mut Cpu) {
     unsafe {
         cpu.x = ((at + place::REGISTERS) as *const [u64; 32]).read();

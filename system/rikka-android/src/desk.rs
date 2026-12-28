@@ -10,7 +10,6 @@ use rikka_types::WindowIdentifier;
 const PROGRAM: &str = "rikka-android-desk";
 const ASKS: &str = "--ask";
 
-/// The windows of the desktop that ask the person.
 #[derive(Debug)]
 pub(crate) struct Windows;
 

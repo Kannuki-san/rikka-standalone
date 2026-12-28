@@ -108,7 +108,6 @@ parcelables! {
     }
 }
 
-/// An object this crate never makes.
 #[derive(Clone, Debug, Default)]
 pub struct Nothing;
 

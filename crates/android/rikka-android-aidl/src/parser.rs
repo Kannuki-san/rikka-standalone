@@ -4,7 +4,6 @@ use crate::model::{
 };
 use crate::{Error, Result};
 
-/// What annotations say.
 #[derive(Default)]
 struct Notes {
     backing: Option<Backing>,
@@ -83,7 +82,6 @@ impl Parser {
         }
     }
 
-    /// Takes in annotations, of which most mean nothing here.
     fn annotations(&mut self) -> Result<Notes> {
         let mut notes = Notes::default();
         while self.accept('@') {

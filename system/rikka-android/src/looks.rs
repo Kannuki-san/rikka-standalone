@@ -17,7 +17,6 @@ fn read(schema: Schema, seam: SeamClient) -> Option<Settings> {
         .ok()
 }
 
-/// The language the person has chosen for the desktop, if they have.
 pub(crate) fn chosen_language() -> Option<String> {
     Store::open(language::schema())
         .inspect_err(|error| tracing::debug!(%error, "failed to read language of the desktop"))
@@ -25,12 +24,10 @@ pub(crate) fn chosen_language() -> Option<String> {
         .and_then(|store| language::selected(&store))
 }
 
-/// Whether the desktop is dark at the moment.
 pub(crate) fn is_night() -> bool {
     Appearance::current().theme().is_dark()
 }
 
-/// Makes apps dark or light and speak as the desktop does, from now on.
 pub(crate) fn follow(system: &Arc<System>) -> std::io::Result<()> {
     let system = Arc::downgrade(system);
     thread::Builder::new()
