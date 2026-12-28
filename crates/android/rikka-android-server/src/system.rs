@@ -25,7 +25,6 @@ use rikka_android_interfaces::android::os::IServiceManagerServer;
 use rikka_android_interfaces::android::os::storage::IStorageManagerServer;
 use rikka_android_interfaces::android::view::IWindowManagerServer;
 use rikka_android_interfaces::com::android::internal::view::IInputMethodManagerServer;
-use rikka_android_types::{ComponentName, Intent};
 use rikka_clipboard::Clipboard;
 use rikka_sync::Mutex;
 
@@ -45,7 +44,7 @@ use crate::keyboard::Keyboard;
 use crate::media_sessions::SessionManager;
 use crate::notifications::{NotificationManager, Notifications};
 use crate::package_manager::PackageManager;
-use crate::packages::{Installed, Packages};
+use crate::packages::Packages;
 use crate::processes::Processes;
 use crate::quiet_services::quiet_services;
 use crate::service_manager::{ServiceManager, Services};
@@ -56,11 +55,10 @@ use crate::storage::StorageManager;
 use crate::surfaces::{Composer, LegacyComposer};
 use crate::vsync::Vsync;
 use crate::windows::WindowManager;
-use crate::{Device, Error, Keeper, Result};
-
-const MAIN: &str = "android.intent.action.MAIN";
-const LAUNCHER: &str = "android.intent.category.LAUNCHER";
-const NEW_TASK: i32 = 0x1000_0000;
+use crate::compat::Changes;
+use crate::icons::AppsListener;
+use crate::lifetimes::Lifetimes;
+use crate::{Desk, Device, Keeper, Result};
 
 /// What the device can do, and in which version.
 pub(crate) const FEATURES: [(&str, i32); 28] = [
@@ -109,6 +107,12 @@ pub struct System {
     pub(crate) place: Place,
     pub(crate) device: Mutex<Device>,
     pub(crate) keeper: Arc<dyn Keeper>,
+    pub(crate) desk: Arc<dyn Desk>,
+    pub(crate) changes: Changes,
+    pub(crate) lifetimes: Arc<Lifetimes>,
+    /// The process that draws icons at the moment.
+    pub(crate) drawing: Mutex<Option<i32>>,
+    pub(crate) apps_listener: AppsListener,
     pub(crate) services: Services,
     pub(crate) settings: Settings,
     pub(crate) packages: Mutex<Packages>,
@@ -152,6 +156,8 @@ pub(crate) struct State {
     pub(crate) bindings: Vec<crate::running_services::Binding>,
     pub(crate) running: Vec<crate::running_services::Running>,
     pub(crate) provider_waits: Vec<crate::providers::ProviderWait>,
+    pub(crate) provider_uses: Vec<crate::providers::ProviderUse>,
+    pub(crate) waiting_broadcasts: Vec<crate::broadcasts::Waiting>,
 }
 
 impl System {
@@ -162,6 +168,7 @@ impl System {
         device: Device,
         desktop: Desktop,
         keeper: impl Keeper,
+        desk: impl Desk,
     ) -> Result<Arc<Self>> {
         let packages = Packages::load(&place.android, &place.data, &device)?;
         let keeper: Arc<dyn Keeper> = Arc::new(keeper);
@@ -170,6 +177,11 @@ impl System {
             place: place.clone(),
             shared_memory: application_shared_memory(&FEATURES, 1.0)?,
             keeper,
+            desk: Arc::new(desk),
+            changes: Changes::load(&place.android),
+            lifetimes: Arc::default(),
+            drawing: Mutex::default(),
+            apps_listener: AppsListener::default(),
             services: services.clone(),
             settings: Settings::new(),
             packages: Mutex::new(packages),
@@ -300,6 +312,7 @@ impl System {
         system.watch_clipboard()?;
         system.serve_alarms()?;
         system.serve_jobs()?;
+        system.serve_lifetimes()?;
         system.serve_notifications()?;
         system.watch_network()?;
         Ok(system)
@@ -309,69 +322,11 @@ impl System {
         self.identity.fetch_add(1, Ordering::Relaxed)
     }
 
-    /// Installs a package file, or updates the app in it. Returns the name of
-    /// the app's package.
-    pub fn install(&self, file: &Path) -> Result<String> {
-        let device = self.device.lock().clone();
-        let app = self.packages.lock().install(file, &device, &*self.keeper)?;
-        self.sound_permissions_changed();
-        Ok(app.name().to_owned())
-    }
-
-    /// Removes an app and all it has stored.
-    pub fn uninstall(&self, package: &str) -> Result<()> {
-        self.packages.lock().remove(package, &*self.keeper)?;
-        self.sound_permissions_changed();
-        Ok(())
-    }
-
-    /// Opens an app as its icon would.
-    pub fn open(self: &Arc<Self>, package: &str) -> Result<()> {
-        let app = self
-            .packages
-            .lock()
-            .get(package)
-            .cloned()
-            .ok_or_else(|| Error::NotInstalled(package.to_owned()))?;
-        let component = launched(&app).ok_or_else(|| Error::NothingToOpen(package.to_owned()))?;
-        let mut intent = Intent::new(MAIN).category(LAUNCHER).component(component);
-        intent.flags = NEW_TASK;
-        self.start_activity(crate::activity_task_manager::Beginning {
-            intent,
-            caller: None,
-            mime_type: None,
-            result_to: None,
-        })?;
-        Ok(())
-    }
-
-    /// Whether any app still runs.
-    pub fn has_processes(&self) -> bool {
-        self.state.lock().processes.all().next().is_some()
-    }
-
     /// Forgets a process that has ended, with all it did.
     pub fn process_ended(self: &Arc<Self>, process: i32) {
         self.services.process_ended(process);
+        self.icons_drawn(process);
         self.forget_process(process);
+        self.lifetimes.look_again();
     }
-}
-
-fn launched(app: &Installed) -> Option<ComponentName> {
-    let activities = app.manifest.activities.iter();
-    let found = activities
-        .filter(|activity| activity.info.component.is_enabled)
-        .find(|activity| {
-            activity.filters.iter().any(|filter| {
-                let has = |texts: &[Option<String>], wanted: &str| {
-                    texts.iter().flatten().any(|text| text == wanted)
-                };
-                has(&filter.actions, MAIN)
-                    && has(filter.categories.as_deref().unwrap_or_default(), LAUNCHER)
-            })
-        })?;
-    Some(ComponentName {
-        package: app.name().to_owned(),
-        class: found.info.component.item.name.clone()?,
-    })
 }

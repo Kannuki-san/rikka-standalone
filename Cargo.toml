@@ -243,11 +243,13 @@ rikka-android-fmq = { path = "crates/android/rikka-android-fmq" }
 rikka-android-gralloc = { path = "crates/android/rikka-android-gralloc" }
 rikka-android-keyboard = { path = "crates/android/rikka-android-keyboard" }
 rikka-android-graphics = { path = "crates/android/rikka-android-graphics" }
+rikka-android-home = { path = "crates/android/rikka-android-home" }
 rikka-android-interfaces = { path = "crates/android/rikka-android-interfaces" }
 rikka-android-package = { path = "crates/android/rikka-android-package" }
 rikka-android-properties = { path = "crates/android/rikka-android-properties" }
 rikka-android-root = { path = "crates/android/rikka-android-root" }
 rikka-android-server = { path = "crates/android/rikka-android-server" }
+rikka-android-session = { path = "crates/android/rikka-android-session" }
 rikka-android-resolver = { path = "crates/android/rikka-android-resolver" }
 rikka-android-types = { path = "crates/android/rikka-android-types" }
 rikka-animation = { path = "crates/ui/rikka-animation" }

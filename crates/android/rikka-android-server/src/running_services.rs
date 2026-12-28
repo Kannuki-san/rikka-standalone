@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use rikka_android_binder::{Binder, Caller, Exception, Result};
 use rikka_android_interfaces::android::app::{IApplicationThreadProxy, IServiceConnectionProxy};
-use rikka_android_types::{ComponentInfo, ComponentName, Intent, ServiceInfo};
+use rikka_android_types::{ComponentInfo, ComponentName, Intent, Notification, ServiceInfo};
 
 use crate::activities::Token;
 use crate::activity_task_manager::into_exception;
@@ -24,6 +24,8 @@ pub(crate) struct Running {
     pub(crate) process: i32,
     pub(crate) is_made: bool,
     pub(crate) is_started: bool,
+    /// Whether the person knows of it through a notification.
+    pub(crate) is_foreground: bool,
     pub(crate) last_start: i32,
     /// Intents that wait until the service is made.
     pub(crate) starts: Vec<Intent>,
@@ -110,6 +112,7 @@ impl System {
             process,
             is_made: false,
             is_started: false,
+            is_foreground: false,
             last_start: 0,
             starts: Vec::new(),
             binds: Vec::new(),
@@ -264,7 +267,26 @@ impl System {
         for service in &services {
             self.stop_if_unused(&mut state, service);
         }
+        drop(state);
+        self.lifetimes.look_again();
         !services.is_empty()
+    }
+
+    /// Lets a service go on while nothing of its app is shown, for as long as a
+    /// notification tells of it.
+    pub(crate) fn set_foreground(&self, token: &Binder, notification: Option<(i32, &Notification)>) {
+        let mut state = self.state.lock();
+        let mut running = state.running.iter_mut();
+        let Some(running) = running.find(|running| running.token == *token) else {
+            return;
+        };
+        running.is_foreground = notification.is_some();
+        let package = running.name.package.clone();
+        drop(state);
+        if let Some((number, said)) = notification {
+            self.notify(&package, None, number, said);
+        }
+        self.lifetimes.look_again();
     }
 
     /// Tells those who bound a service what it answered them.
@@ -306,6 +328,8 @@ impl System {
         running.is_started = false;
         let token = running.token.clone();
         self.stop_if_unused(&mut state, &token);
+        drop(state);
+        self.lifetimes.look_again();
         true
     }
 }

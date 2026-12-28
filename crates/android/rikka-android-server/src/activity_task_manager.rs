@@ -11,6 +11,7 @@ use rikka_android_types::{
 };
 
 use crate::activities::{Activity, ResultTo, Stage, Task, Token};
+use crate::questions::REQUEST_PERMISSIONS;
 use crate::system::State;
 use crate::{Error, System};
 
@@ -50,8 +51,19 @@ impl System {
             caller,
             result_to,
         } = beginning;
+        if intent.action.as_deref() == Some(REQUEST_PERMISSIONS)
+            && let (Some(caller), Some(to)) = (caller, &result_to)
+        {
+            self.request_permissions(&intent, caller, to.clone());
+            return Ok(STARTED);
+        }
         let mime_type = mime_type.or_else(|| intent.mime_type.clone());
-        let Some(info) = self.resolve_activity(&intent, mime_type.as_deref()) else {
+        let found = self.resolve_activity(&intent, mime_type.as_deref());
+        if let Some(address) = self.address_for_desk(&intent, found.as_ref()) {
+            self.desk.open(address).map_err(Error::Store)?;
+            return Ok(STARTED);
+        }
+        let Some(info) = found else {
             tracing::info!(?intent, "nothing answers intent");
             return Ok(NOT_FOUND);
         };
@@ -109,6 +121,26 @@ impl System {
         }
         self.launch(&mut state, &token)?;
         Ok(STARTED)
+    }
+
+    /// The address an intent wants to see, if the desktop's own programs are
+    /// for it: no app is, or only one that shows any page.
+    fn address_for_desk<'a>(
+        &self,
+        intent: &'a Intent,
+        found: Option<&ActivityInfo>,
+    ) -> Option<&'a str> {
+        const VIEW: [&str; 2] = [
+            "android.intent.action.VIEW",
+            "android.intent.action.SENDTO",
+        ];
+        const SCHEMES: [&str; 3] = ["http", "https", "mailto"];
+        let is_view = VIEW.contains(&intent.action.as_deref()?);
+        let address = intent.data.as_ref()?;
+        let is_open = intent.component.is_none() && intent.package.is_none();
+        let is_known = SCHEMES.contains(&address.scheme()?);
+        let is_for_app = found.is_some_and(|info| self.knows_host(info, address));
+        (is_view && is_open && is_known && !is_for_app).then_some(address.0.as_str())
     }
 
     /// Finds the task an activity belongs in, or makes one.
@@ -671,6 +703,7 @@ impl IActivityClientController for ActivityClientController {
     fn activity_destroyed(&self, _: Caller, token: Option<Binder>) -> Result<()> {
         if let Some(token) = token {
             self.0.state.lock().tasks.remove(&token);
+            self.0.lifetimes.look_again();
         }
         Ok(())
     }

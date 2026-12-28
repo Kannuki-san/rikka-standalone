@@ -33,6 +33,7 @@ remote = "リモートデスクトップ"
 language = "言語と地域"
 date-time = "日付と時刻"
 default-apps = "既定のアプリ"
+android-apps = "Android アプリ"
 windows-apps = "Windows アプリ"
 power = "電源とバッテリー"
 llm = "AI"
@@ -1547,3 +1548,24 @@ powershell = "PowerShell"
 registry-editor = "レジストリエディター"
 system-information = "システム情報"
 task-manager = "タスクマネージャー"
+
+[settings.android-apps]
+absent = "Android アプリを使う準備ができていません。必要なファイルをダウンロードします。"
+failed = "操作を完了できませんでした: {reason}"
+prepare = "準備する…"
+reading = "読み込み中…"
+
+[settings.android-apps.apps]
+title = "アプリ"
+add = "アプリをインストール…"
+choose = "インストールする APK ファイルを選択"
+empty = "アプリはありません"
+no-permissions = "このアプリが求める許可はありません"
+open = "開く"
+settings = "許可など"
+uninstall = "アンインストール"
+
+[settings.android-apps.options]
+title = "動作"
+start = "サインインしたときからアプリの動作を許可"
+stop = "すべてのアプリを終了"

@@ -33,6 +33,7 @@ remote = "Remote desktop"
 language = "Language & region"
 date-time = "Date & time"
 default-apps = "Default apps"
+android-apps = "Android apps"
 windows-apps = "Windows apps"
 power = "Power & battery"
 llm = "AI"
@@ -1547,3 +1548,24 @@ powershell = "PowerShell"
 registry-editor = "Registry Editor"
 system-information = "System Information"
 task-manager = "Task Manager"
+
+[settings.android-apps]
+absent = "Android apps aren’t set up yet. The files they need have to be downloaded."
+failed = "Couldn’t complete the action: {reason}"
+prepare = "Set up…"
+reading = "Loading…"
+
+[settings.android-apps.apps]
+title = "Apps"
+add = "Install an app…"
+choose = "Choose an APK file to install"
+empty = "No apps"
+no-permissions = "This app asks for no permissions"
+open = "Open"
+settings = "Permissions and more"
+uninstall = "Uninstall"
+
+[settings.android-apps.options]
+title = "Behaviour"
+start = "Let apps work from when you sign in"
+stop = "End all apps"

@@ -1,0 +1,39 @@
+[package]
+name = "rikka-android-session"
+version.workspace = true
+edition.workspace = true
+autotests = false
+
+[package.metadata.rikka]
+visibility = [
+    "apps/system/android/**",
+    "apps/system/settings/**",
+    "crates/**",
+    "system/rikka-android/**",
+    "system/rikka-cli/**",
+]
+platforms = ["linux"]
+
+[lints]
+workspace = true
+
+[lib]
+test = false
+doctest = false
+
+[[test]]
+name = "main"
+path = "tests/main.rs"
+
+[dependencies]
+libc.workspace = true
+rikka-android-home.workspace = true
+rikka-fs.workspace = true
+rikka-open.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

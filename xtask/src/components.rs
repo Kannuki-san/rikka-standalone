@@ -226,6 +226,8 @@ const BASE: Component = Component {
     pam: &["rikka-lock"],
     session: Contents {
         programs: &[
+            named("rikka-android", "rikka-android"),
+            named("rikka-android-desk", "rikka-android-desk"),
             named("rikka-portal-cast", "rikka-portal-cast"),
             named("rikka-cli", "rikka"),
             named("rikka-compositor", "rikka-compositor"),
@@ -235,6 +237,10 @@ const BASE: Component = Component {
             named("rikka-windows", "rikka-windows"),
         ],
         data: &[
+            data_file(
+                "apps/system/android/rikka-android-desk.desktop",
+                APPLICATIONS_DIRECTORY,
+            ),
             data_file(
                 "apps/system/windows/rikka-windows.desktop",
                 APPLICATIONS_DIRECTORY,
@@ -291,7 +297,10 @@ const BASE: Component = Component {
                 into: "share/zsh/site-functions",
             },
         ],
-        icons: &[icon("rikka-windows", "window")],
+        icons: &[
+            icon("rikka-android-desk", "android"),
+            icon("rikka-windows", "window"),
+        ],
     },
     system: Contents {
         programs: &[

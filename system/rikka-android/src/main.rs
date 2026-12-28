@@ -1,33 +1,29 @@
 mod custom;
+mod desk;
+mod entries;
 mod keeper;
-mod place;
 mod process;
+mod requests;
 mod session;
 mod system;
 
 use std::ffi::OsString;
-use std::path::PathBuf;
 use std::process::ExitCode;
 
+use rikka_android_home::Home;
+use rikka_android_session::Service;
 use rikka_dirs::Paths;
 
-use crate::place::Place;
-
-const USAGE: &str =
-    "usage: rikka-android [--uninstall <package>] [--install <file.apk>] [--open <package>]
+const USAGE: &str = "usage: rikka-android [--listens | --with-desktop]
        rikka-android --run [--user <number>] <program> [arguments]";
 
 type Outcome<T> = Result<T, Box<dyn std::error::Error>>;
 
-/// What somebody wants of Android.
+/// What this process is started for.
 #[derive(Debug)]
 enum Wish {
-    /// Remove apps, install packages, then open an app.
-    Apps {
-        uninstall: Vec<String>,
-        install: Vec<PathBuf>,
-        open: Option<String>,
-    },
+    /// Serve the apps of the person.
+    Session(Begun),
     /// Run one of Android's own programs.
     Program {
         user: u32,
@@ -36,38 +32,38 @@ enum Wish {
     },
 }
 
+/// Who started a session.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Begun {
+    /// Somebody who made the socket for it.
+    ByRequest,
+    WithDesktop,
+    ByHand,
+}
+
 impl Wish {
     fn parse(arguments: impl Iterator<Item = OsString>) -> Option<Self> {
-        let mut arguments = arguments.peekable();
-        if arguments.next_if(|first| first == "--run").is_some() {
-            let mut arguments = arguments.map(|argument| argument.into_string().ok());
-            let mut user = rikka_android_root::ROOT;
-            let mut program = arguments.next()??;
-            if program == "--user" {
-                user = arguments.next()??.parse().ok()?;
-                program = arguments.next()??;
+        let mut arguments = arguments.map(|argument| argument.into_string().ok());
+        let begun = match arguments.next() {
+            None => Begun::ByHand,
+            Some(Some(option)) if option == Service::LISTENER_OPTION => Begun::ByRequest,
+            Some(Some(option)) if option == Home::WITH_DESKTOP => Begun::WithDesktop,
+            Some(Some(option)) if option == "--run" => {
+                let mut user = rikka_android_root::ROOT;
+                let mut program = arguments.next()??;
+                if program == "--user" {
+                    user = arguments.next()??.parse().ok()?;
+                    program = arguments.next()??;
+                }
+                return Some(Self::Program {
+                    user,
+                    program,
+                    arguments: arguments.collect::<Option<_>>()?,
+                });
             }
-            return Some(Self::Program {
-                user,
-                program,
-                arguments: arguments.collect::<Option<_>>()?,
-            });
-        }
-        let (mut uninstall, mut install, mut open) = (Vec::new(), Vec::new(), None);
-        while let Some(option) = arguments.next() {
-            match option.to_str()? {
-                "--uninstall" => uninstall.push(arguments.next()?.into_string().ok()?),
-                "--install" => install.push(std::path::absolute(arguments.next()?).ok()?),
-                "--open" => open = Some(arguments.next()?.into_string().ok()?),
-                _ => return None,
-            }
-        }
-        let is_empty = uninstall.is_empty() && install.is_empty() && open.is_none();
-        (!is_empty).then_some(Self::Apps {
-            uninstall,
-            install,
-            open,
-        })
+            Some(_) => return None,
+        };
+        arguments.next().is_none().then_some(Self::Session(begun))
     }
 }
 
@@ -87,16 +83,22 @@ fn main() -> ExitCode {
 }
 
 fn run(wish: Wish) -> Outcome<u8> {
-    let place = Place::find(&Paths::resolve()?)?;
-    session::run(&place, wish)
+    let home = Home::of_person(&Paths::resolve()?);
+    session::run(&home, wish)
 }
 
 fn report(error: &dyn std::error::Error) {
-    eprint!("{error}");
+    tracing::error!("{}", explain(error));
+}
+
+/// An error with everything that led to it.
+fn explain(error: &dyn std::error::Error) -> String {
+    let mut text = error.to_string();
     let mut source = error.source();
     while let Some(error) = source {
-        eprint!(": {error}");
+        text.push_str(": ");
+        text.push_str(&error.to_string());
         source = error.source();
     }
-    eprintln!();
+    text
 }

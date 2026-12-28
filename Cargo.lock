@@ -8659,13 +8659,18 @@ dependencies = [
  "rikka-android-cpu",
  "rikka-android-desktop",
  "rikka-android-graphics",
+ "rikka-android-home",
  "rikka-android-properties",
  "rikka-android-resolver",
  "rikka-android-root",
  "rikka-android-server",
+ "rikka-android-session",
  "rikka-dirs",
+ "rikka-fs",
  "rikka-log",
+ "rikka-open",
  "rikka-types",
+ "rikka-xdg",
  "serde",
  "serde_json",
  "tracing",
@@ -8709,6 +8714,22 @@ dependencies = [
  "libc",
  "rikka-android-elf",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "rikka-android-desk"
+version = "0.1.0"
+dependencies = [
+ "rikka-android-home",
+ "rikka-android-session",
+ "rikka-app",
+ "rikka-dirs",
+ "rikka-format",
+ "rikka-i18n",
+ "rikka-ui",
+ "rikka-widgets",
+ "serde_json",
+ "tracing",
 ]
 
 [[package]]
@@ -8765,6 +8786,23 @@ dependencies = [
  "rikka-sync",
  "serde_json",
  "tracing",
+]
+
+[[package]]
+name = "rikka-android-home"
+version = "0.1.0"
+dependencies = [
+ "rikka-archive",
+ "rikka-dirs",
+ "rikka-file-format",
+ "rikka-fs",
+ "rikka-net",
+ "rikka-xdg",
+ "rustix 1.1.6",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -8840,6 +8878,7 @@ dependencies = [
  "rikka-android-package",
  "rikka-android-resolver",
  "rikka-android-root",
+ "rikka-android-session",
  "rikka-android-types",
  "rikka-clipboard",
  "rikka-mpris",
@@ -8847,9 +8886,25 @@ dependencies = [
  "rikka-sync",
  "rikka-types",
  "rikka-worker",
+ "rikka-xml",
  "rustix 1.1.6",
  "serde",
  "serde_json",
+ "thiserror 2.0.21",
+ "tracing",
+]
+
+[[package]]
+name = "rikka-android-session"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "rikka-android-home",
+ "rikka-fs",
+ "rikka-open",
+ "serde",
+ "serde_json",
+ "tempfile",
  "thiserror 2.0.21",
  "tracing",
 ]
@@ -9491,6 +9546,9 @@ dependencies = [
  "clap",
  "cli-command",
  "futures-util",
+ "rikka-android-home",
+ "rikka-android-session",
+ "rikka-dirs",
  "rikka-format",
  "rikka-log",
  "rikka-notify",
@@ -13399,6 +13457,8 @@ dependencies = [
  "futures-util",
  "jiff 1.1.1",
  "rikka-accounts",
+ "rikka-android-home",
+ "rikka-android-session",
  "rikka-app",
  "rikka-appearance",
  "rikka-audio",

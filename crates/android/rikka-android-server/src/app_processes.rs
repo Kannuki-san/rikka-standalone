@@ -111,6 +111,9 @@ impl System {
         for token in services {
             make_service(&mut state, &token, &thread);
         }
+        self.deliver_waiting(&mut state, caller.process, &thread);
+        drop(state);
+        self.lifetimes.look_again();
         Ok(())
     }
 
@@ -127,6 +130,7 @@ impl System {
             .with("time_12_24", Variant::Text(SECONDS_24.to_owned()))
             .with("debug_view_attributes", Variant::Int(0));
         let settings = Bundle::new().with("0", Variant::Bundle(core));
+        let disabled = self.changes.disabled_for(application.target_sdk);
         let nothing = |parcel: &mut Writer| parcel.i32(0);
         let result = thread.bind_application(|parcel| {
             parcel.string(process);
@@ -152,7 +156,8 @@ impl System {
             parcel.string("unknown");
             nothing(parcel);
             nothing(parcel);
-            (0..3).for_each(|_| parcel.i32(0));
+            parcel.list(disabled, Writer::i64);
+            (0..2).for_each(|_| parcel.i32(0));
             parcel.bool(false);
             nothing(parcel);
             parcel.file(self.shared_memory.as_fd());
@@ -199,6 +204,12 @@ impl System {
             .receivers
             .retain(|receiver| receiver.process != number);
         state.bindings.retain(|binding| binding.process != number);
+        state
+            .provider_uses
+            .retain(|usage| usage.user != number && usage.host != number);
+        state
+            .waiting_broadcasts
+            .retain(|waiting| waiting.process != number);
         let dead: Vec<_> = state
             .running
             .iter()

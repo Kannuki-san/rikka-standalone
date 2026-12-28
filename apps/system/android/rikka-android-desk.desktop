@@ -1,0 +1,19 @@
+[Desktop Entry]
+Type=Application
+Version=1.5
+Name=Android
+Name[ja]=Android
+Name[zh_CN]=Android
+GenericName=Android Apps
+GenericName[ja]=Android アプリ
+GenericName[zh_CN]=Android 应用
+Comment=Install Android apps
+Comment[ja]=Android アプリをインストールします
+Comment[zh_CN]=安装 Android 应用
+Exec=rikka-android-desk %f
+Icon=rikka-android-desk
+Terminal=false
+NoDisplay=true
+MimeType=application/vnd.android.package-archive;
+Keywords=android;apk;
+StartupNotify=true

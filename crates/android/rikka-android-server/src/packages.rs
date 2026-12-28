@@ -22,7 +22,7 @@ const USERS: &str = "system/users.json";
 const RECORDS: &str = "system/packages.json";
 const BASE: &str = "base.apk";
 const NATIVE_PROCESSOR: &str = "x86_64";
-const TRANSLATED_PROCESSOR: &str = "arm64-v8a";
+pub(crate) const TRANSLATED_PROCESSOR: &str = "arm64-v8a";
 const FRAMEWORK: &str = "framework/framework-res.apk";
 const SYSTEM_APPS: [&str; 4] = [
     "system/app",
@@ -48,8 +48,21 @@ struct Record {
     certificates: Vec<String>,
     scheme: i32,
     granted: BTreeSet<String>,
+    /// How often the person has refused what the app asked for.
+    #[serde(default)]
+    refusals: BTreeMap<String, u32>,
     installed_at: i64,
     updated_at: i64,
+}
+
+/// A package that can be installed.
+#[derive(Debug)]
+pub(crate) struct Examined {
+    pub(crate) package: Package,
+    /// The kind of processor its code is for, if it has any.
+    processor: Option<&'static str>,
+    certificates: Vec<String>,
+    scheme: i32,
 }
 
 /// An app that is there to be run.
@@ -180,6 +193,7 @@ impl Packages {
             certificates: certificates(&signers),
             scheme: signers.first().map_or(0, |signer| signer.scheme),
             granted: manifest.requested_permissions.iter().cloned().collect(),
+            refusals: BTreeMap::new(),
             installed_at: 0,
             updated_at: 0,
         };
@@ -238,17 +252,11 @@ impl Packages {
         free
     }
 
-    /// Installs a package, or updates the app that is there already.
-    pub(crate) fn install(
-        &mut self,
-        file: &Path,
-        device: &Device,
-        keeper: &dyn Keeper,
-    ) -> Result<Arc<Installed>> {
-        let selection = device.selection();
-        let mut package = Package::open(file, &selection)?;
+    /// Finds out whether a package can be installed.
+    pub(crate) fn examine(&self, file: &Path, device: &Device) -> Result<Examined> {
+        let package = Package::open(file, &device.selection())?;
         let signers = package.verify()?;
-        let manifest = package.manifest().clone();
+        let manifest = package.manifest();
         let name = manifest.package.clone();
         if manifest.application.min_sdk > Device::SDK {
             return Err(Error::TooNew(name));
@@ -261,13 +269,36 @@ impl Packages {
                 processors: Vec::from_iter(processors).join(", "),
             });
         }
-        let before = self.installed.get(&name).cloned();
         let certificates = certificates(&signers);
-        if let Some(before) = &before
+        if let Some(before) = self.installed.get(&name)
             && (before.is_system() || before.record.certificates != certificates)
         {
             return Err(Error::OtherSigner(name));
         }
+        Ok(Examined {
+            package,
+            processor,
+            certificates,
+            scheme: signers.first().map_or(0, |signer| signer.scheme),
+        })
+    }
+
+    /// Installs a package, or updates the app that is there already.
+    pub(crate) fn install(
+        &mut self,
+        file: &Path,
+        device: &Device,
+        keeper: &dyn Keeper,
+    ) -> Result<Arc<Installed>> {
+        let Examined {
+            mut package,
+            processor,
+            certificates,
+            scheme,
+        } = self.examine(file, device)?;
+        let manifest = package.manifest().clone();
+        let name = manifest.package.clone();
+        let before = self.installed.get(&name).cloned();
         let folder = self.data.join(APPS).join(&name);
         let draft = self.data.join(APPS).join(format!("{name}.draft"));
         let _ = fs::remove_dir_all(&draft);
@@ -289,8 +320,12 @@ impl Packages {
         let record = Record {
             user,
             certificates,
-            scheme: signers.first().map_or(0, |signer| signer.scheme),
+            scheme,
             granted,
+            refusals: before
+                .as_ref()
+                .map(|before| before.record.refusals.clone())
+                .unwrap_or_default(),
             installed_at: before.map_or_else(now, |before| before.record.installed_at),
             updated_at: now(),
         };
@@ -340,6 +375,18 @@ impl Packages {
             true => app.record.granted.insert(permission.to_owned()),
             false => app.record.granted.remove(permission),
         };
+        app.record.refusals.remove(permission);
+        self.save()
+    }
+
+    /// Notes that the person does not want an app to do something.
+    pub(crate) fn refuse(&mut self, name: &str, permission: &str) -> Result<()> {
+        let app = self
+            .installed
+            .get_mut(name)
+            .ok_or_else(|| Error::NotInstalled(name.to_owned()))?;
+        let refusals = &mut Arc::make_mut(app).record.refusals;
+        *refusals.entry(permission.to_owned()).or_default() += 1;
         self.save()
     }
 
@@ -447,14 +494,50 @@ fn complete(
     application.shared_library_files = (!files.is_empty()).then_some(files);
 }
 
+/// The name of an app in the language of the person.
+pub(crate) fn label(
+    application: &ApplicationInfo,
+    resources: &Resources,
+    device: &Device,
+) -> Option<String> {
+    let item = &application.item;
+    match resources.get(item.label as u32, &device.selection()) {
+        Some(Value::Text(label)) => Some(label.clone()),
+        _ => item.label_text.clone(),
+    }
+}
+
 impl Installed {
     /// The name of the app in the language of the person.
     pub(crate) fn label(&self, device: &Device) -> Option<String> {
-        let item = &self.application.item;
-        match self.resources.get(item.label as u32, &device.selection()) {
-            Some(Value::Text(label)) => Some(label.clone()),
-            _ => item.label_text.clone(),
+        label(&self.application, &self.resources, device)
+    }
+
+    /// A text of the app in the language of the person.
+    pub(crate) fn text(&self, number: i32, device: &Device) -> Option<String> {
+        match self.resources.get(number as u32, &device.selection()) {
+            Some(Value::Text(text)) => Some(text.clone()),
+            _ => None,
         }
+    }
+
+    pub(crate) fn updated_at(&self) -> i64 {
+        self.record.updated_at
+    }
+
+    fn refusals(&self, permission: &str) -> u32 {
+        self.record.refusals.get(permission).copied().unwrap_or(0)
+    }
+
+    /// Whether an app should tell the person why it needs something before it
+    /// asks again.
+    pub(crate) fn is_refused(&self, permission: &str) -> bool {
+        self.refusals(permission) == 1
+    }
+
+    /// Whether asking for something again bothers the person.
+    pub(crate) fn is_refused_for_good(&self, permission: &str) -> bool {
+        self.refusals(permission) > 1
     }
 
     pub(crate) fn user(&self) -> u32 {

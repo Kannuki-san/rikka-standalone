@@ -1,0 +1,50 @@
+[i18n]
+locale = "ja"
+name = "日本語"
+
+[android]
+title = "Android アプリ"
+reading = "読み込み中…"
+installing = "{name} をインストール中…"
+
+[android.action]
+again = "もう一度"
+cancel = "キャンセル"
+close = "閉じる"
+deny = "許可しない"
+allow = "許可"
+install = "インストール"
+open = "開く"
+stop = "中断"
+update = "更新"
+
+[android.offer]
+title = "Android アプリを使う準備"
+body = "Android アプリの動作に必要なファイルをダウンロードします。通信は約 {download}、ディスクは約 {disk} 使います。必要なのは初回だけです。"
+accept = "ダウンロード"
+
+[android.download]
+running = "ダウンロード中…"
+unpacking = "展開中…"
+
+[android.app]
+install = "{name} をインストールしますか？"
+update = "{name} を更新しますか？"
+version = "バージョン {version}"
+versions = "バージョン {before} → {version}"
+asks = "あとで次の許可を求めることがあります:"
+
+[android.done]
+title = "{name} をインストールしました"
+body = "ほかのアプリと同じように、ランチャーから開けます。"
+
+[android.ask]
+title = "{name} が許可を求めています"
+body = "あとから「設定」で変更できます。"
+choose = "使用するアプリ"
+
+[android.failed]
+title = "続けられませんでした"
+download = "Android をダウンロードできませんでした。ネットワーク接続を確認してください。途中までの分は残っています。"
+space = "空き容量が足りません。{needed} 必要ですが、{free} しかありません。"
+other = "エラー: {reason}"

@@ -1,0 +1,125 @@
+use std::io::Write as _;
+use std::path::Path;
+use std::sync::Arc;
+
+use rikka_android_session::{Choice, Question};
+use rikka_app::prelude::*;
+use rikka_app::quit;
+use rikka_ui::Element;
+use rikka_widgets::{column, row};
+
+use crate::page::{action, choices, emblem, page};
+
+const PICTURE: f32 = 32.0;
+const APP_PICTURE: f32 = 44.0;
+
+/// Asks the person something for an app, and prints what they picked.
+#[derive(State)]
+pub(crate) struct Asker {
+    #[untracked]
+    question: Question,
+}
+
+impl Asker {
+    pub(crate) fn new(question: Question) -> Self {
+        Self { question }
+    }
+
+    fn answer(picked: &[usize]) {
+        let printed = serde_json::to_vec(picked)
+            .map_err(std::io::Error::from)
+            .and_then(|answer| std::io::stdout().write_all(&answer));
+        if let Err(error) = printed {
+            tracing::error!(%error, "failed to answer");
+        }
+        quit();
+    }
+
+    fn allow(&mut self) {
+        let Question::Permissions { permissions, .. } = &self.question else {
+            return;
+        };
+        Self::answer(&Vec::from_iter(0..permissions.len()));
+    }
+
+    fn turn_away(&mut self) {
+        Self::answer(&[]);
+    }
+}
+
+fn picture(file: Option<&Path>, size: f32) -> Option<Element> {
+    let size = Length::px(size);
+    file.map(|file| {
+        image(ImageSource::file(Arc::from(file)))
+            .fit(ImageFit::Contain)
+            .size(size, size)
+            .any()
+    })
+}
+
+pub(crate) fn view(asker: &Asker) -> impl View {
+    let content = match &asker.question {
+        Question::Permissions {
+            app,
+            icon,
+            permissions,
+        } => ask_permission(app, icon.as_deref(), permissions),
+        Question::Choice { apps } => ask_choice(apps),
+    };
+    container(content).padding(Inset::all(Space::WIDE)).fill()
+}
+
+fn ask_permission(app: &str, icon: Option<&Path>, permissions: &[String]) -> Element {
+    let body = column! {
+        for permission in permissions {
+            row! {
+                rikka_widgets::icon(MaterialSymbol::CHECK).color(palette().accent);
+                text(permission.clone()).label().grow(1.0);
+            }
+            .gap(Space::SNUG)
+            .align_items(Align::Center)
+            .fill_width();
+        }
+        text(tr!("android.ask.body")).caption().muted().fill_width();
+    }
+    .gap(Space::SNUG)
+    .fill_width();
+    page(
+        picture(icon, APP_PICTURE)
+            .unwrap_or_else(|| emblem(MaterialSymbol::SHIELD_QUESTION, palette().accent)),
+        tr!("android.ask.title", name = app),
+        body,
+        choices(
+            tr!("android.action.deny"),
+            Asker::turn_away,
+            action(MaterialSymbol::CHECK, tr!("android.action.allow"), Asker::allow),
+        ),
+    )
+}
+
+fn ask_choice(apps: &[Choice]) -> Element {
+    let body = column! {
+        for (index, app) in apps.iter().enumerate() {
+            button(
+                row! {
+                    picture(app.icon.as_deref(), PICTURE);
+                    text(app.label.clone()).label().grow(1.0);
+                }
+                .gap(Space::NORMAL)
+                .align_items(Align::Center)
+                .fill_width(),
+            )
+            .ghost()
+            .on_press(move |_: &mut Asker| Asker::answer(&[index]))
+            .fill_width();
+        }
+    }
+    .gap(Space::TIGHT)
+    .fill_width();
+    page(
+        emblem(MaterialSymbol::APPS, palette().accent),
+        tr!("android.ask.choose"),
+        scrollable(body).fill(),
+        choices(tr!("android.action.cancel"), Asker::turn_away, None),
+    )
+}

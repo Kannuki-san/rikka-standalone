@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use rikka_android_binder::{Binder, Caller, Reader, Result, Writer};
 use rikka_android_interfaces::android::app::{
-    IAlarmManager, IAlarmManagerServer, ILocaleManager, ILocaleManagerServer, IUiModeManager,
+    ILocaleManager, ILocaleManagerServer, IUiModeManager,
     IUiModeManagerServer, IUriGrantsManager, IUriGrantsManagerServer,
 };
 use rikka_android_interfaces::android::content::{IContentService, IContentServiceServer};
@@ -29,8 +29,7 @@ use rikka_android_interfaces::com::android::internal::compat::{
 };
 use rikka_android_types::{LocaleList, PermissionInfo};
 
-use crate::System;
-use crate::packages::is_asked_for;
+use crate::{Device, System};
 use crate::quiet_services::quiet;
 
 const ALLOWED: i32 = 0;
@@ -103,15 +102,23 @@ impl IPlatformCompat for Shared {
     fn is_change_enabled_by_package_name(
         &self,
         _: Caller,
-        _: i64,
-        _: Option<String>,
+        change: i64,
+        package: Option<String>,
         _: i32,
     ) -> Result<bool> {
-        Ok(true)
+        let packages = self.0.packages.lock();
+        let app = package.and_then(|package| packages.get(&package));
+        let target = app.map_or(Device::SDK, |app| app.application.target_sdk);
+        Ok(self.0.changes.is_enabled(change, target))
     }
 
-    fn is_change_enabled_by_uid(&self, _: Caller, _: i64, _: i32) -> Result<bool> {
-        Ok(true)
+    fn is_change_enabled_by_uid(&self, _: Caller, change: i64, user: i32) -> Result<bool> {
+        let packages = self.0.packages.lock();
+        let targets = packages
+            .of_user(user as u32)
+            .map(|app| app.application.target_sdk);
+        let target = targets.max().unwrap_or(Device::SDK);
+        Ok(self.0.changes.is_enabled(change, target))
     }
 }
 
@@ -203,14 +210,16 @@ impl IPermissionManager for Shared {
     fn should_show_request_permission_rationale(
         &self,
         _: Caller,
-        _: Option<String>,
+        package: Option<String>,
         permission: Option<String>,
         _: i32,
         _: i32,
     ) -> Result<bool> {
         let packages = self.0.packages.lock();
-        let known = permission.and_then(|permission| packages.permission(&permission).cloned());
-        Ok(known.is_some_and(|known| !is_asked_for(&known)))
+        let app = package.and_then(|package| packages.get(&package));
+        Ok(app
+            .zip(permission)
+            .is_some_and(|(app, permission)| app.is_refused(&permission)))
     }
 }
 

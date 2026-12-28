@@ -2,30 +2,56 @@ use std::os::unix::fs::PermissionsExt as _;
 use std::os::unix::net::{UnixDatagram, UnixListener};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::mpsc::{self, Receiver};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::time::Duration;
 use std::{fs, thread};
 
 use rikka_android_binder::Connection;
 use rikka_android_desktop::{Desktop, Screen};
+use rikka_android_home::{Home, Release};
 use rikka_android_root::{Identities, Layout, SYSTEM, separate, separate_mounts};
-use rikka_android_server::{Device, Start, System, receive_logs};
+use rikka_android_server::{Device, Place, Start, System, receive_logs};
+use rikka_android_session::Service;
 
 use crate::custom::Custom;
+use crate::desk::Windows;
+use crate::entries::Entries;
 use crate::keeper::{self, RemoteKeeper};
-use crate::place::Place;
 use crate::process::{become_user, fork};
+use crate::requests::Requests;
 use crate::system::Android;
-use crate::{Outcome, Wish};
+use crate::{Begun, Outcome, Wish};
 
 const LOG_SOCKET: &str = "dev/socket/logdw";
 const NAMES_SOCKET: &str = "dev/socket/dnsproxyd";
 const BINDER: &str = "dev/binderfs/binder";
 const ENDS_THREAD: &str = "rikka-android-ends";
+/// How long a session stays without anything to do.
+const REST: Duration = Duration::from_secs(10);
+
+/// What keeps a session busy.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Happening {
+    /// Something came or went, and it may not be needed any more.
+    Changed,
+    /// Somebody wants it to end.
+    Stopped,
+}
 
 /// Puts Android's surroundings up, and does what is wished in them. All its
 /// processes end with this call.
-pub(crate) fn run(place: &Place, wish: Wish) -> Outcome<u8> {
+pub(crate) fn run(home: &Home, wish: Wish) -> Outcome<u8> {
     let custom = Custom::of_person();
+    let place = Place {
+        android: home
+            .system(&Release::pinned())
+            .ok_or("android is not installed")?,
+        data: home.data(),
+    };
+    let root = home.root();
+    for folder in [&place.data, &root] {
+        fs::create_dir_all(folder)?;
+    }
     separate(&Identities::of_person()?)?;
     let first = fork(|| match wish {
         Wish::Program {
@@ -33,7 +59,7 @@ pub(crate) fn run(place: &Place, wish: Wish) -> Outcome<u8> {
             program,
             arguments,
         } => {
-            enter(place)?;
+            enter(&place, &root)?;
             let start = Start {
                 user,
                 groups: Vec::new(),
@@ -42,24 +68,11 @@ pub(crate) fn run(place: &Place, wish: Wish) -> Outcome<u8> {
             };
             Ok(Android::start(&custom)?.start_program(&start)?.wait()?)
         }
-        Wish::Apps {
-            uninstall,
-            install,
-            open,
-        } => {
+        Wish::Session(begun) => {
             let (requests, remote) = keeper::channel()?;
-            let server = fork(|| {
-                serve(
-                    place,
-                    remote,
-                    custom.clone(),
-                    &uninstall,
-                    &install,
-                    open.as_deref(),
-                )
-            })?;
+            let server = fork(|| serve(home, &place, remote, custom.clone(), begun))?;
             separate_mounts()?;
-            enter(place)?;
+            enter(&place, &root)?;
             keeper::keep(&Android::start(&custom)?, &requests, &server)
         }
     })?;
@@ -74,23 +87,22 @@ fn root_of_parent() -> Outcome<PathBuf> {
     Ok(Path::new("/proc").join(parent).join("root"))
 }
 
-fn enter(place: &Place) -> Outcome<()> {
+fn enter(place: &Place, root: &Path) -> Outcome<()> {
     let layout = Layout {
         android: place.android.clone(),
         data: place.data.clone(),
     };
-    Ok(layout.enter(&place.root)?)
+    Ok(layout.enter(root)?)
 }
 
 /// Answers apps with the rights of the person, and still sees the person's
 /// files.
 fn serve(
+    home: &Home,
     place: &Place,
     remote: keeper::Channel,
     custom: Custom,
-    uninstall: &[String],
-    install: &[PathBuf],
-    open: Option<&str>,
+    begun: Begun,
 ) -> Outcome<u8> {
     let (keeper, ends) = RemoteKeeper::connect(remote)?;
     let android = root_of_parent()?;
@@ -100,27 +112,60 @@ fn serve(
     receive_logs(UnixDatagram::bind(&log)?)?;
     fs::set_permissions(&log, fs::Permissions::from_mode(0o666))?;
     become_user(SYSTEM, &[])?;
-    let place = rikka_android_server::Place {
-        android: place.android.clone(),
-        data: place.data.clone(),
+    let service = match begun {
+        Begun::ByRequest => unsafe { Service::handed(home.clone()) },
+        Begun::WithDesktop | Begun::ByHand => Service::bind(home.clone())?,
     };
     let (happening, happenings) = mpsc::channel();
     let desktop = Desktop::connect(happening)?;
     let device = device(desktop.screen(), custom.languages);
-    let system = System::start(&connection, &place, device, desktop, keeper)?;
+    let system = System::start(&connection, place, device, desktop, keeper, Windows)?;
     system.hear_desktop(happenings)?;
-    for package in uninstall {
-        system.uninstall(package)?;
-        println!("removed {package}");
+    let (change, changes) = mpsc::channel();
+    hear_ends(&system, ends, change.clone())?;
+    let entries = Entries::of_person()?;
+    let followed = Arc::downgrade(&system);
+    let listed = home.clone();
+    system.follow_apps(move || {
+        if let Some(system) = followed.upgrade() {
+            entries.follow(&system);
+            if let Err(error) = Service::list(&listed, &system.apps()) {
+                tracing::error!(%error, "failed to list apps");
+            }
+        }
+    });
+    if begun == Begun::WithDesktop {
+        system.tell_start();
     }
-    for file in install {
-        println!("installed {}", system.install(file)?);
+    let requests = Arc::new(Requests::new(Arc::clone(&system), change));
+    let answering = Arc::clone(&requests);
+    service.serve(move |request| answering.answer(request))?;
+    rest(&changes, &service, || {
+        requests.are_open() || system.is_needed()
+    })
+}
+
+/// Returns once nothing has needed the session for a while.
+fn rest(
+    changes: &Receiver<Happening>,
+    service: &Service,
+    is_needed: impl Fn() -> bool,
+) -> Outcome<u8> {
+    loop {
+        let next = match changes.recv_timeout(REST) {
+            Err(RecvTimeoutError::Timeout) => {
+                if service.end(&is_needed)? {
+                    return Ok(0);
+                }
+                changes.recv()?
+            }
+            next => next?,
+        };
+        if next == Happening::Stopped {
+            service.end(|| false)?;
+            return Ok(0);
+        }
     }
-    let Some(package) = open else {
-        return Ok(0);
-    };
-    system.open(package)?;
-    hear_ends(&system, ends)
 }
 
 /// Makes a socket that all programs may connect to.
@@ -130,22 +175,28 @@ fn open_socket(path: &Path) -> Outcome<UnixListener> {
     Ok(socket)
 }
 
-/// Tells the services which processes end, until there are none left.
-fn hear_ends(system: &Arc<System>, ends: Receiver<i32>) -> Outcome<u8> {
-    let hearing = Arc::clone(system);
+/// Tells the services which processes end.
+fn hear_ends(
+    system: &Arc<System>,
+    ends: Receiver<i32>,
+    change: Sender<Happening>,
+) -> std::io::Result<()> {
+    let system = Arc::downgrade(system);
     let hear = move || {
         for process in ends {
-            hearing.process_ended(process);
-            if !hearing.has_processes() {
-                break;
+            let Some(system) = system.upgrade() else {
+                return;
+            };
+            system.process_ended(process);
+            if change.send(Happening::Changed).is_err() {
+                return;
             }
         }
     };
-    let ends = thread::Builder::new()
+    thread::Builder::new()
         .name(ENDS_THREAD.to_owned())
-        .spawn(hear)?;
-    ends.join().map_err(|_| "services failed")?;
-    Ok(0)
+        .spawn(hear)
+        .map(|_| ())
 }
 
 /// What the person's screen is as a device.

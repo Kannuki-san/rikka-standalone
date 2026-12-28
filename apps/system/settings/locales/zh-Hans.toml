@@ -33,6 +33,7 @@ remote = "远程桌面"
 language = "语言与地区"
 date-time = "日期和时间"
 default-apps = "默认应用"
+android-apps = "Android 应用"
 windows-apps = "Windows 应用"
 power = "电源和电池"
 llm = "AI"
@@ -1547,3 +1548,24 @@ powershell = "PowerShell"
 registry-editor = "注册表编辑器"
 system-information = "系统信息"
 task-manager = "任务管理器"
+
+[settings.android-apps]
+absent = "Android 应用尚未准备好，需要下载所需的文件。"
+failed = "无法完成操作：{reason}"
+prepare = "准备…"
+reading = "正在载入…"
+
+[settings.android-apps.apps]
+title = "应用"
+add = "安装应用…"
+choose = "选择要安装的 APK 文件"
+empty = "没有应用"
+no-permissions = "此应用不请求任何权限"
+open = "打开"
+settings = "权限等"
+uninstall = "卸载"
+
+[settings.android-apps.options]
+title = "行为"
+start = "登录后即允许应用运行"
+stop = "结束所有应用"

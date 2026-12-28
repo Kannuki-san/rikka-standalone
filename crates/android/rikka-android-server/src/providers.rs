@@ -17,6 +17,13 @@ pub(crate) struct ProviderWait {
     changed: Arc<Condvar>,
 }
 
+/// A process that uses what a provider in another one has.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct ProviderUse {
+    pub(crate) host: i32,
+    pub(crate) user: i32,
+}
+
 impl System {
     pub(crate) fn provider_holder(
         self: &Arc<Self>,
@@ -56,6 +63,13 @@ impl System {
                 is_local: true,
                 ..holder_without_provider(info)
             }));
+        }
+        let usage = ProviderUse {
+            host: process,
+            user: caller.process,
+        };
+        if !state.provider_uses.contains(&usage) {
+            state.provider_uses.push(usage);
         }
         let changed = Arc::new(Condvar::new());
         state.provider_waits.push(ProviderWait {

@@ -1,11 +1,12 @@
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
-use rikka_android_binder::{Binder, Caller, Reader, Result, Writer};
+use rikka_android_binder::{Binder, Caller, Reader, Result, Value as _, Writer};
 use rikka_android_interfaces::android::app::IActivityManager;
 use rikka_android_interfaces::android::content::IIntentReceiverProxy;
 use rikka_android_types::{
     Bundle, ComponentName, Configuration, ContentProviderHolder, Intent, IntentFilter,
+    Notification,
 };
 
 use crate::System;
@@ -298,6 +299,35 @@ impl IActivityManager for ActivityManager {
         };
         let started = self.0.start_service(caller, intent, mime_type.as_deref());
         started.map_err(into_exception)
+    }
+
+    fn set_service_foreground(
+        &self,
+        _: Caller,
+        data: &mut Reader,
+        _: &mut Writer,
+    ) -> Result<()> {
+        let _name: Option<ComponentName> = rikka_android_binder::Value::read(data)?;
+        let (token, number) = (data.binder()?, data.i32()?);
+        let notification = data.optional(Notification::read)?;
+        if let Some(token) = token {
+            let shown = notification.as_ref().filter(|_| number != 0);
+            self.0
+                .set_foreground(&token, shown.map(|said| (number, said)));
+        }
+        Ok(())
+    }
+
+    fn get_foreground_service_type(
+        &self,
+        _: Caller,
+        _: Option<ComponentName>,
+        token: Option<Binder>,
+    ) -> Result<i32> {
+        let state = self.0.state.lock();
+        let mut running = state.running.iter();
+        let found = running.find(|running| Some(&running.token) == token.as_ref());
+        Ok(found.is_some_and(|running| running.is_foreground).into())
     }
 
     fn stop_service(

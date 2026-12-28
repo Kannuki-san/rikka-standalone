@@ -3,32 +3,10 @@ use std::io::{self, Write};
 use rikka_format::{format_duration, format_timestamp};
 use rikka_nt_home::{Drive, Installation, Program, Software};
 use rikka_nt_launch::{Component, WindowsProcess};
-use serde::{Serialize, Serializer};
+use serde::Serialize;
 
+use crate::listed::Listed;
 use crate::printer::Report;
-use crate::table::Table;
-
-pub(super) struct Listed<T, const N: usize> {
-    header: [&'static str; N],
-    items: Vec<T>,
-    cells: fn(&T) -> [String; N],
-}
-
-impl<T: Serialize, const N: usize> Serialize for Listed<T, N> {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        self.items.serialize(serializer)
-    }
-}
-
-impl<T: Serialize, const N: usize> Report for Listed<T, N> {
-    fn write_text(&self, out: &mut dyn Write) -> io::Result<()> {
-        let mut table = Table::new(self.header);
-        for item in &self.items {
-            table.row((self.cells)(item));
-        }
-        table.write(out)
-    }
-}
 
 #[derive(Serialize)]
 pub(super) struct Standing {

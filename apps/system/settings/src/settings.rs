@@ -35,6 +35,7 @@ use crate::users::{self, Users};
 use crate::weather::{self, WeatherPage};
 use crate::windows::{self, Windows};
 use crate::windows_apps::{self, WindowsApps};
+use crate::android_apps::{self, AndroidApps};
 
 const PANEL: &str = "settings-panel";
 
@@ -72,6 +73,7 @@ pub(crate) struct Settings {
     date_time: DateTimePage,
     defaults: Defaults,
     windows_apps: WindowsApps,
+    android_apps: AndroidApps,
     llm: LlmSettings,
     system: System,
     backup: Backup,
@@ -111,6 +113,7 @@ impl Settings {
             date_time: DateTimePage::new(),
             defaults: Defaults::new(),
             windows_apps: WindowsApps::new(),
+            android_apps: AndroidApps::new(),
             llm: LlmSettings::load(),
             system: System::new(),
             backup: Backup::new(),
@@ -259,6 +262,7 @@ impl Settings {
             Section::DateTime => &mut self.date_time,
             Section::Defaults => &mut self.defaults,
             Section::WindowsApps => &mut self.windows_apps,
+            Section::AndroidApps => &mut self.android_apps,
             Section::Llm => &mut self.llm,
             Section::System => &mut self.system,
             Section::Backup => &mut self.backup,
@@ -362,6 +366,7 @@ fn body(settings: &Settings) -> impl View {
                 Section::DateTime => date_time::view(&settings.date_time, pending),
                 Section::Defaults => defaults::view(&settings.defaults),
                 Section::WindowsApps => windows_apps::view(&settings.windows_apps),
+                Section::AndroidApps => android_apps::view(&settings.android_apps),
                 Section::Llm => llm_settings(&settings.llm),
                 Section::System => system::view(&settings.system, pending),
                 Section::Backup => backup::view(&settings.backup),
