@@ -1,6 +1,7 @@
 pub mod anthropic;
 pub mod codex;
 mod lineup;
+pub mod lumo;
 
 pub use lineup::lineup;
 

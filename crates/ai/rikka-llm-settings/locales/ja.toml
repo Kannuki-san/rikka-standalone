@@ -46,6 +46,7 @@ endpoint = "OpenAI または Anthropic 互換のサーバー"
 [llm-settings.hint]
 claude-code = "Claude サブスクリプション"
 codex = "ChatGPT サブスクリプション"
+lumo = "Proton アカウント（Lumo のチャット利用枠）"
 openrouter = "OpenRouter アカウントまたは API キー"
 
 [llm-settings.endpoint]

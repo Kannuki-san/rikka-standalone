@@ -10,7 +10,7 @@ use futures_util::FutureExt;
 use futures_util::future::BoxFuture;
 use rikka_llm::ModelInfo;
 use rikka_llm_providers::{
-    Backend, Credential, CredentialStore, Endpoint, EndpointCredentials, Renewal,
+    Backend, Credential, CredentialStore, Endpoint, EndpointCredentials, Renewal, Unreadable,
 };
 use rikka_secrets::blocking::Secrets;
 use rikka_secrets::{Entry, schema};
@@ -286,7 +286,7 @@ impl CredentialStore for Keyring {
         blocking(move || locked(backend)).boxed()
     }
 
-    fn load(&self, backend: Backend) -> BoxFuture<'_, Option<Credential>> {
+    fn load(&self, backend: Backend) -> BoxFuture<'_, Result<Option<Credential>, Unreadable>> {
         blocking(move || {
             Secrets::shared()
                 .and_then(|secrets| secrets.lookup_json(&entry(AccountId::from(backend))))
@@ -297,8 +297,8 @@ impl CredentialStore for Keyring {
                     );
                 })
                 .ok()
-                .flatten()
         })
+        .map(|read| read.ok_or(Unreadable))
         .boxed()
     }
 

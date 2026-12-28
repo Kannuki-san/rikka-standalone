@@ -363,6 +363,7 @@ rikka-llm-anthropic = { path = "crates/ai/providers/rikka-llm-anthropic" }
 rikka-llm-claude-code = { path = "crates/ai/providers/rikka-llm-claude-code" }
 rikka-llm-codex = { path = "crates/ai/providers/rikka-llm-codex" }
 rikka-llm-compatible = { path = "crates/ai/providers/rikka-llm-compatible" }
+rikka-llm-lumo = { path = "crates/ai/providers/rikka-llm-lumo" }
 rikka-llm-openrouter = { path = "crates/ai/providers/rikka-llm-openrouter" }
 rikka-llm-providers = { path = "crates/ai/rikka-llm-providers" }
 rikka-llm-settings = { path = "crates/ai/rikka-llm-settings" }

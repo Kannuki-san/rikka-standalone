@@ -10688,6 +10688,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "rikka-llm-lumo"
+version = "0.1.0"
+dependencies = [
+ "rikka-llm",
+ "rikka-llm-adapter",
+ "rikka-net",
+ "rikka-oauth",
+ "rikka-proton-account",
+ "rikka-proton-api",
+ "rikka-proton-pgp",
+ "rikka-test-llm",
+ "rikka-test-proton",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "rikka-llm-openrouter"
 version = "0.1.0"
 dependencies = [
@@ -10711,6 +10729,7 @@ dependencies = [
  "rikka-llm-claude-code",
  "rikka-llm-codex",
  "rikka-llm-compatible",
+ "rikka-llm-lumo",
  "rikka-llm-openrouter",
  "rikka-test-llm",
  "serde",

@@ -10,7 +10,7 @@ use crate::transport::Events;
 pub(crate) trait Assemble: Send + 'static {
     fn feed(&mut self, data: &str) -> Result<Vec<Event>>;
 
-    fn finish(&mut self) -> Option<Event>;
+    fn finish(&mut self) -> Result<Vec<Event>>;
 }
 
 struct Assembling<A> {
@@ -39,13 +39,14 @@ pub(crate) fn assemble(frames: Events, assembler: impl Assemble) -> Stream {
                     return None;
                 }
 
-                let Some(frame) = state.frames.next().await else {
-                    state.ended = true;
-                    let last = state.assembler.finish();
-                    return last.map(|event| (Ok(event), state));
+                let fed = match state.frames.next().await {
+                    Some(frame) => frame.and_then(|frame| state.assembler.feed(frame.data())),
+                    None => {
+                        state.ended = true;
+                        state.assembler.finish()
+                    }
                 };
-
-                let events = match frame.and_then(|frame| state.assembler.feed(frame.data())) {
+                let events = match fed {
                     Ok(events) => events,
                     Err(error) => {
                         state.ended = true;

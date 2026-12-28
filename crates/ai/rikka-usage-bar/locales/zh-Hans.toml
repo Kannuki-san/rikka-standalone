@@ -4,6 +4,7 @@ name = "简体中文"
 
 [usage]
 used = "已用 {percent}%"
+remaining = "剩余 {count} 次"
 extra = "额外用量"
 resets = "{left}后重置"
 resets-now = "即将重置"

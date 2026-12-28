@@ -12,6 +12,7 @@ fn assert_unspoken(model: &Model) {
 #[test]
 fn account_debug_hides_tokens() {
     let tokens = json!({
+        "uid": SECRET,
         "access_token": SECRET,
         "refresh_token": SECRET,
         "api_key": SECRET,

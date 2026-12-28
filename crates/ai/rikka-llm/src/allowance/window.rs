@@ -61,16 +61,22 @@ pub enum Scope {
     Extra,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Amount {
+    UsedPercent(f64),
+    Left(u64),
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Window {
     scope: Scope,
     span: Span,
-    used_percent: f64,
+    amount: Amount,
     resets_at: Option<u64>,
 }
 
 impl Window {
-    pub(crate) fn new(
+    pub(crate) fn used(
         scope: Scope,
         span: Span,
         used_percent: f64,
@@ -79,8 +85,17 @@ impl Window {
         Window {
             scope,
             span,
-            used_percent: used_percent.clamp(0.0, 100.0),
+            amount: Amount::UsedPercent(used_percent.clamp(0.0, 100.0)),
             resets_at,
+        }
+    }
+
+    pub(crate) fn left(scope: Scope, span: Span, left: u64) -> Window {
+        Window {
+            scope,
+            span,
+            amount: Amount::Left(left),
+            resets_at: None,
         }
     }
 
@@ -95,8 +110,8 @@ impl Window {
     }
 
     #[must_use]
-    pub fn used_percent(&self) -> f64 {
-        self.used_percent
+    pub fn amount(&self) -> Amount {
+        self.amount
     }
 
     #[must_use]
@@ -106,6 +121,10 @@ impl Window {
 
     #[must_use]
     pub fn usage_level(&self) -> UsageLevel {
-        UsageLevel::from_percent(self.used_percent)
+        match self.amount {
+            Amount::UsedPercent(used) => UsageLevel::from_percent(used),
+            Amount::Left(0) => UsageLevel::Critical,
+            Amount::Left(_) => UsageLevel::Normal,
+        }
     }
 }

@@ -3,6 +3,7 @@ use serde_json::{Map, Value};
 use crate::assembler::Assemble;
 use crate::completions::CompletionsDialect;
 use crate::completions::decode;
+use crate::completions::sealing::Opening;
 use crate::completions::thinking::{Split, Thinking};
 use crate::content::Content;
 use crate::error::{Error, Result};
@@ -35,6 +36,7 @@ struct Call {
 #[derive(Debug)]
 pub(crate) struct Assembler {
     dialect: CompletionsDialect,
+    opening: Option<Box<dyn Opening>>,
     id: String,
     model: String,
     text: String,
@@ -45,13 +47,15 @@ pub(crate) struct Assembler {
     stop: Stop,
     usage: Usage,
     started: bool,
+    stopped: bool,
     finished: bool,
 }
 
 impl Assembler {
-    pub(crate) fn new(dialect: CompletionsDialect) -> Assembler {
+    pub(crate) fn new(dialect: CompletionsDialect, opening: Option<Box<dyn Opening>>) -> Assembler {
         Assembler {
             dialect,
+            opening,
             id: String::new(),
             model: String::new(),
             text: String::new(),
@@ -62,6 +66,7 @@ impl Assembler {
             stop: Stop::default(),
             usage: Usage::default(),
             started: false,
+            stopped: false,
             finished: false,
         }
     }
@@ -70,22 +75,59 @@ impl Assembler {
 impl Assemble for Assembler {
     fn feed(&mut self, data: &str) -> Result<Vec<Event>> {
         if data.trim() == DONE {
-            if self.finished {
-                return Ok(Vec::new());
-            }
-            let mut events = self.unthought();
-            events.push(self.finished()?);
-            return Ok(events);
+            return match self.finished {
+                true => Ok(Vec::new()),
+                false => self.conclude(),
+            };
         }
 
         let chunk: Value =
             serde_json::from_str(data).map_err(|error| Error::Malformed(error.to_string()))?;
+        let opened = match &mut self.opening {
+            Some(opening) => opening.open(chunk)?,
+            None => Some(chunk),
+        };
+        match opened {
+            Some(chunk) => self.read(&chunk),
+            None => Ok(Vec::new()),
+        }
+    }
 
-        if let Some(error) = failure::streamed(&chunk) {
+    fn finish(&mut self) -> Result<Vec<Event>> {
+        if self.finished || !self.started {
+            return Ok(Vec::new());
+        }
+        if !self.stopped {
+            return Err(Error::Transport(Box::new(std::io::Error::new(
+                std::io::ErrorKind::UnexpectedEof,
+                "the answer broke off",
+            ))));
+        }
+        self.conclude()
+    }
+}
+
+impl Assembler {
+    fn conclude(&mut self) -> Result<Vec<Event>> {
+        let withheld = match &mut self.opening {
+            Some(opening) => opening.close()?,
+            None => None,
+        };
+        let mut events = match withheld {
+            Some(chunk) => self.read(&chunk)?,
+            None => Vec::new(),
+        };
+        events.extend(self.unthought());
+        events.push(self.finished()?);
+        Ok(events)
+    }
+
+    fn read(&mut self, chunk: &Value) -> Result<Vec<Event>> {
+        if let Some(error) = failure::streamed(chunk) {
             return Err(error);
         }
 
-        let mut events = self.start(&chunk);
+        let mut events = self.start(chunk);
         if let Some(usage) = chunk.get("usage").filter(|usage| !usage.is_null()) {
             self.usage = decode::usage(Some(usage));
         }
@@ -100,6 +142,7 @@ impl Assemble for Assembler {
         };
 
         if !text_of(choice, "finish_reason").is_empty() {
+            self.stopped = true;
             self.stop = decode::stop(Some(choice), None);
         }
         if let Some(delta) = choice.get("delta") {
@@ -109,15 +152,6 @@ impl Assemble for Assembler {
         Ok(events)
     }
 
-    fn finish(&mut self) -> Option<Event> {
-        if self.finished || !self.started {
-            return None;
-        }
-        self.finished().ok()
-    }
-}
-
-impl Assembler {
     fn start(&mut self, chunk: &Value) -> Vec<Event> {
         if self.started {
             return Vec::new();
@@ -293,14 +327,6 @@ impl Assembler {
 
     fn finished(&mut self) -> Result<Event> {
         self.finished = true;
-        let unthought = self
-            .thinking
-            .as_mut()
-            .map(Thinking::finish)
-            .unwrap_or_default();
-        self.reasoning.push_str(&unthought.reasoning);
-        self.text.push_str(&unthought.text);
-
         let mut content = Vec::new();
         let reasoning = std::mem::take(&mut self.reasoning);
         let details: Vec<Value> = std::mem::take(&mut self.details)

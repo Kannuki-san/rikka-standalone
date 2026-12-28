@@ -46,6 +46,7 @@ endpoint = "An OpenAI- or Anthropic-compatible server"
 [llm-settings.hint]
 claude-code = "Claude subscription"
 codex = "ChatGPT subscription"
+lumo = "Proton account, using its Lumo chat allowance"
 openrouter = "OpenRouter account or API key"
 
 [llm-settings.endpoint]
