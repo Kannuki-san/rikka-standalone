@@ -186,7 +186,6 @@ pub(crate) fn view(social: &Social) -> Element {
     .padding(Inset::xy(Space::TIGHT, Space::SNUG))
     .width(RAIL)
     .fill_height()
-    .background(palette().background)
     .any()
 }
 

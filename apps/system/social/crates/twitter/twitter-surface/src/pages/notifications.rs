@@ -13,7 +13,6 @@ const SNIPPET: usize = 160;
 const UNREAD_TINT: f32 = 0.08;
 
 pub(crate) fn notification_row(notification: &Notification) -> Element {
-    let (symbol, color) = kind_icon(notification.kind);
     let faces = notification.users.iter().take(SHOWN_FACES).map(|user| {
         let handle = user.handle.clone();
         container(pictures::face(user, FACE))
@@ -33,7 +32,7 @@ pub(crate) fn notification_row(notification: &Notification) -> Element {
     let first_user = notification.users.first().map(|user| user.handle.clone());
     let at = notification.at.map(format::since);
     let body = row! {
-        container(icon(symbol).extent(Length::px(28.0)).color(color))
+        container(kind_icon(notification.kind).extent(Length::px(28.0)))
             .align_x(Align::End)
             .width(GUTTER);
         column! {
@@ -71,9 +70,11 @@ pub(crate) fn notification_row(notification: &Notification) -> Element {
     column_of([cell.any(), rule().any()]).fill_width().any()
 }
 
-fn kind_icon(kind: NotificationKind) -> (MaterialSymbol, Color) {
-    match kind {
-        NotificationKind::Like => (MaterialSymbol::FAVORITE, brand::like()),
+fn kind_icon(kind: NotificationKind) -> Icon {
+    let (symbol, color) = match kind {
+        NotificationKind::Like => {
+            return icon(MaterialSymbol::FAVORITE).filled().color(brand::like());
+        }
         NotificationKind::Repost => (MaterialSymbol::REPEAT, brand::repost()),
         NotificationKind::Follow => (MaterialSymbol::PERSON, brand::accent()),
         NotificationKind::Mention | NotificationKind::Reply => {
@@ -87,5 +88,6 @@ fn kind_icon(kind: NotificationKind) -> (MaterialSymbol, Color) {
         NotificationKind::List => (MaterialSymbol::LIST_ALT, brand::accent()),
         NotificationKind::Community => (MaterialSymbol::GROUPS, brand::accent()),
         NotificationKind::Other => (MaterialSymbol::NOTIFICATIONS, palette().text_muted),
-    }
+    };
+    icon(symbol).color(color)
 }

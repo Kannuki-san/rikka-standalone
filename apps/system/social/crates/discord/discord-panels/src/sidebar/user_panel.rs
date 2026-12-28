@@ -17,7 +17,6 @@ pub fn view(chat: &Chat) -> Element {
     let Some(linked) = chat.current() else {
         return spacer().height(HEIGHT).any();
     };
-    let ground = palette().surface;
     let me = linked.me();
     let name = me.map_or_else(|| linked.account().name.clone(), |me| me.name().to_owned());
     let picture = me.and_then(|me| me.avatar.clone());
@@ -39,7 +38,7 @@ pub fn view(chat: &Chat) -> Element {
                     row! {
                         pictures::face(picture.as_ref(), &name, FACE)
                             .status(status_color(status))
-                            .ring(ground);
+                            .ring(palette().background);
                         column! {
                             motion::swap(name.clone(), text(name.clone()).label().semibold().no_wrap());
                             motion::swap(below.as_str().to_owned(), text(below).caption().muted().no_wrap());
@@ -83,7 +82,6 @@ pub fn view(chat: &Chat) -> Element {
             .fill_width(),
         )
         .padding(Inset::xy(Space::SNUG, Space::NONE))
-        .background(ground)
         .height(HEIGHT)
         .fill_width()
         .any(),
@@ -91,7 +89,12 @@ pub fn view(chat: &Chat) -> Element {
     if chat.sidebar().menu_open() {
         layers.push(account_menu::view(chat).anchored(Anchor::above(MARK).offset(0.0, -8.0)));
     }
-    column_of(layers).fill_width().any()
+    column! {
+        rule();
+        column_of(layers).fill_width();
+    }
+    .fill_width()
+    .any()
 }
 
 fn toggle(symbol: MaterialSymbol, on: bool) -> Button {

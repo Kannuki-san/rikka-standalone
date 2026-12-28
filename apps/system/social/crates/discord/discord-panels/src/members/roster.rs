@@ -180,7 +180,7 @@ fn member_row(member: &MemberLine) -> Element {
         row! {
             pictures::face(member.picture.as_ref(), &member.name, FACE)
                 .status(status_color(member.status))
-                .ring(palette().surface);
+                .ring(palette().background);
             column! {
                 text(member.name.clone())
                     .label()

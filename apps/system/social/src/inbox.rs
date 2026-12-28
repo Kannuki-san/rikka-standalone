@@ -72,7 +72,7 @@ pub(crate) fn view(social: &Social, pane: PaneId, pick: Option<&Pick>, place: &P
     };
     row! {
         container(list).width(LIST).fill_height();
-        container(spacer()).width(1.0).fill_height().background(palette().outline);
+        rule_upright();
         container(opened).grow(1.0).fill_height();
     }
     .fill()

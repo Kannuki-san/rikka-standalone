@@ -117,7 +117,7 @@ fn ready(twitter: &Twitter) -> Element {
     } else {
         row! {
             component(|twitter: &Twitter| twitter, inbox).width(INBOX).fill_height();
-            container(spacer()).width(1.0).fill_height().background(palette().outline);
+            rule_upright();
             component(|twitter: &Twitter| twitter, conversation_pane).grow(1.0).fill_height();
         }
         .fill()

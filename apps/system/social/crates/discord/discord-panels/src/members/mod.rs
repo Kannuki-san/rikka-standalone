@@ -25,9 +25,5 @@ pub fn view(chat: &Chat, channel: &ChannelId) -> Element {
         ),
         _ => roster::view(linked, channel_info, chat.members_place()),
     };
-    container(body)
-        .background(palette().surface)
-        .width(WIDTH)
-        .fill_height()
-        .any()
+    container(body).width(WIDTH).fill_height().any()
 }
