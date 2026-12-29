@@ -1,24 +1,27 @@
 use std::io;
-use std::sync::atomic::Ordering;
 
+use crate::gate::{ACTION_GATE, STACK_GATE};
 use crate::mapping::{Mapped, PAGE};
-use crate::prepare::SET_ACTION_DOOR;
 
-const SET_ACTION: [u8; 7] = [0xb8, 13, 0, 0, 0, 0x0f, 0x05];
+const REDIRECTED: [(libc::c_long, u32); 2] = [
+    (libc::SYS_rt_sigaction, ACTION_GATE),
+    (libc::SYS_sigaltstack, STACK_GATE),
+];
 const OWN_PROGRAM: &[u8] = b"\0/proc/self/exe\0";
 const DISPLACEMENT_LEN: usize = 4;
 
-pub(crate) fn redirect_set_action(mapped: &Mapped) -> io::Result<()> {
-    let door = SET_ACTION_DOOR.load(Ordering::Relaxed) as u32;
-    let places = places(mapped, true, |_, bytes| bytes.starts_with(&SET_ACTION));
-    let &[place] = places.as_slice() else {
-        return Err(io::Error::other(
-            "signal handlers are set in an unknown way",
-        ));
-    };
-    let mut code = [0xff, 0x14, 0x25, 0, 0, 0, 0];
-    code[3..].copy_from_slice(&door.to_le_bytes());
-    overwrite(place, &code)
+pub(crate) fn redirect_signals(mapped: &Mapped) -> io::Result<()> {
+    REDIRECTED.into_iter().try_for_each(|(number, gate)| {
+        let mut call = [0xb8, 0, 0, 0, 0, 0x0f, 0x05];
+        call[1..5].copy_from_slice(&(number as u32).to_le_bytes());
+        let places = places(mapped, true, |_, bytes| bytes.starts_with(&call));
+        let &[place] = places.as_slice() else {
+            return Err(io::Error::other("signals are set up in an unknown way"));
+        };
+        let mut code = [0xff, 0x14, 0x25, 0, 0, 0, 0];
+        code[3..].copy_from_slice(&gate.to_le_bytes());
+        overwrite(place, &code)
+    })
 }
 
 pub(crate) fn name_program(linker: &Mapped, path: &[u8]) -> io::Result<()> {

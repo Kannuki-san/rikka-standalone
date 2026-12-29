@@ -151,6 +151,7 @@ impl Packages {
         let (known_users, users) = Store::open(data.join(USERS))?;
         let (record_store, records): (_, BTreeMap<String, Record>) =
             Store::open(data.join(RECORDS))?;
+        fs::create_dir_all(data.join(APPS))?;
         let mut packages = Self {
             data: data.to_owned(),
             installed: BTreeMap::new(),

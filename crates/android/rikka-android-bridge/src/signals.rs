@@ -59,10 +59,25 @@ impl Known {
     }
 }
 
-#[derive(Default)]
 pub(crate) struct Pending {
     signals: AtomicU64,
-    information: Option<Box<[MaybeUninit<libc::siginfo_t>; SIGNALS]>>,
+    information: Box<[MaybeUninit<libc::siginfo_t>; SIGNALS]>,
+}
+
+impl Default for Pending {
+    fn default() -> Self {
+        Self {
+            signals: AtomicU64::new(0),
+            information: Box::new([MaybeUninit::uninit(); SIGNALS]),
+        }
+    }
+}
+
+impl Pending {
+    fn next(&self) -> Option<u32> {
+        let signals = self.signals.load(Ordering::Acquire);
+        (signals != 0).then(|| signals.trailing_zeros())
+    }
 }
 
 #[repr(C)]
@@ -220,30 +235,23 @@ extern "C" fn on_signal(
         return;
     }
     let pending = &mut thread.pending;
-    let kept = pending
-        .information
-        .get_or_insert_with(|| Box::new([MaybeUninit::uninit(); SIGNALS]));
-    unsafe { ptr::copy_nonoverlapping(information, kept[signal as usize].as_mut_ptr(), 1) };
+    let kept = pending.information[signal as usize].as_mut_ptr();
+    unsafe { ptr::copy_nonoverlapping(information, kept, 1) };
     pending.signals.fetch_or(1 << signal, Ordering::Release);
     thread.context.interrupt();
 }
 
 pub(crate) fn answer_pending(thread: &mut Thread) {
-    while thread.pending.signals.load(Ordering::Acquire) != 0 {
-        let signal = thread
-            .pending
-            .signals
-            .load(Ordering::Acquire)
-            .trailing_zeros();
+    while let Some(signal) = thread.pending.next() {
         let bit = 1 << signal;
         let before = mask();
         let action = ACTIONS[signal as usize].get();
         set_mask(before | action.mask | bit >> 1);
-        thread.pending.signals.fetch_and(!bit, Ordering::AcqRel);
-        let information = thread.pending.information.as_ref();
-        let information = information.map(|kept| unsafe { kept[signal as usize].assume_init() });
-        if let Some(information) = information {
-            unsafe { answer(thread, signal as i32, &information) };
+        if thread.pending.signals.fetch_and(!bit, Ordering::AcqRel) & bit != 0 {
+            unsafe {
+                let information = thread.pending.information[signal as usize].assume_init();
+                answer(thread, signal as i32, &information);
+            }
         }
         set_mask(before);
     }

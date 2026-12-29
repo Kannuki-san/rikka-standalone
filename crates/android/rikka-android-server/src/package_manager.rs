@@ -541,11 +541,7 @@ impl IPackageManager for PackageManager {
     }
 
     fn get_packages_for_uid(&self, _: Caller, user: i32) -> Result<Vec<String>> {
-        let packages = self.0.packages.lock();
-        Ok(packages
-            .of_user(user as u32)
-            .map(|app| app.name().to_owned())
-            .collect())
+        Ok(self.0.packages_of(user as u32))
     }
 
     fn get_name_for_uid(&self, _: Caller, user: i32) -> Result<Option<String>> {

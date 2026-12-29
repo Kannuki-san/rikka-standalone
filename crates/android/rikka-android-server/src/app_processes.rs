@@ -309,6 +309,14 @@ impl System {
         self.packages.lock().get(package)?.label(&device)
     }
 
+    pub(crate) fn packages_of(&self, user: u32) -> Vec<String> {
+        let packages = self.packages.lock();
+        packages
+            .of_user(user)
+            .map(|app| app.name().to_owned())
+            .collect()
+    }
+
     pub(crate) fn package_of(&self, user: u32) -> Option<String> {
         let packages = self.packages.lock();
         packages

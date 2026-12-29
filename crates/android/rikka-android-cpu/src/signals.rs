@@ -9,6 +9,7 @@ use crate::thread::{SLOT, Thread};
 const SIGNAL_COUNT: usize = 65;
 const MASK_LEN: u64 = 8;
 const RESTORER: u64 = 0x0400_0000;
+const FREE_WHILE_HANDLING: i32 = 1 << 31;
 const FAULTS: [i32; 6] = [
     libc::SIGSEGV,
     libc::SIGBUS,
@@ -86,6 +87,32 @@ unsafe extern "sysv64" fn set_action(
         && old.handler == handle as *const () as u64
     {
         old.handler = before;
+    }
+    result
+}
+
+#[unsafe(naked)]
+pub(crate) unsafe extern "sysv64" fn set_alternate_stack_entry() {
+    naked_asm!("call {}", "ret", sym set_alternate_stack)
+}
+
+unsafe extern "sysv64" fn set_alternate_stack(
+    new: *const libc::stack_t,
+    old: *mut libc::stack_t,
+) -> i64 {
+    let mut stack;
+    let mut wanted = new;
+    if let Some(new) = unsafe { new.as_ref() } {
+        stack = *new;
+        stack.ss_flags |= FREE_WHILE_HANDLING;
+        wanted = &raw const stack;
+    }
+    let arguments = [wanted as u64, old as u64, 0, 0];
+    let result = unsafe { raw::call(libc::SYS_sigaltstack, arguments) };
+    if result == 0
+        && let Some(old) = unsafe { old.as_mut() }
+    {
+        old.ss_flags &= !FREE_WHILE_HANDLING;
     }
     result
 }

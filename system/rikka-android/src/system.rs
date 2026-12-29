@@ -142,6 +142,11 @@ impl Android {
             for (name, value) in &self.classpaths {
                 launch = launch.variable(name, value);
             }
+            let loads_bridge =
+                |argument: &String| argument.ends_with(rikka_android_bridge::LIBRARY);
+            if start.arguments.iter().any(loads_bridge) {
+                launch = rikka_android_bridge::without_call_checks(launch);
+            }
             serve(&mut launch);
             rikka_android_bridge::serve(&mut launch);
             match launch.enter()? {}

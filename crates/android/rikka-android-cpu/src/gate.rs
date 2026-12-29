@@ -13,6 +13,9 @@ use crate::thread::{SLOT, Thread, attach};
 /// The address in the lowest 2 GiB at which functions of the program find
 /// where to enter the host.
 pub const GATE: u32 = 0x1_0000;
+pub(crate) const ACTION_GATE: u32 = GATE + 8;
+pub(crate) const CLOSURE_GATE: u32 = GATE + 16;
+pub(crate) const STACK_GATE: u32 = GATE + 24;
 
 /// A function of the host that the program can call.
 #[derive(Clone, Copy, Debug)]

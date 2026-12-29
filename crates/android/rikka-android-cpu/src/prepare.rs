@@ -1,21 +1,18 @@
 use std::fs;
 use std::io;
 use std::sync::OnceLock;
-use std::sync::atomic::AtomicU64;
 
 use rikka_android_elf::{Image, Machine, Symbols};
 
 use crate::gate::{HostFunction, call_guest, guest_pointer};
 use crate::mapping::Mapped;
-use crate::patches::{overwrite, redirect_set_action};
+use crate::patches::{overwrite, redirect_signals};
 use crate::thread::{Keys, end, release, release_with};
 
 const C_LIBRARY: &str = "/bionic/libc.so";
 const RETURN: u8 = 0xc3;
 
 pub(crate) static LEFT_OUT: OnceLock<Vec<(&str, &str)>> = OnceLock::new();
-
-pub(crate) static SET_ACTION_DOOR: AtomicU64 = AtomicU64::new(0);
 
 pub(crate) extern "C" fn prepare() {
     if let Err(error) = share_c_library() {
@@ -35,7 +32,7 @@ fn share_c_library() -> io::Result<()> {
     let (path, base) = find_mapped(C_LIBRARY)?.ok_or_else(|| missing("no c library is loaded"))?;
     let image = Image::parse(&fs::read(path)?, Machine::X86_64).map_err(io::Error::other)?;
     let library = Mapped { image, base };
-    redirect_set_action(&library)?;
+    redirect_signals(&library)?;
     let symbols = unsafe { Symbols::in_memory(&library.image, base) }
         .ok_or_else(|| missing("c library has no symbols"))?;
     let find = |name| symbols.find(name).ok_or_else(|| missing(name));

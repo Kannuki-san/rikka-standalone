@@ -8,9 +8,10 @@ use rikka_android_interfaces::android::media::metrics::{
     IMediaMetricsManager, IMediaMetricsManagerServer,
 };
 use rikka_android_interfaces::android::os::{
-    IDeviceIdleController, IDeviceIdleControllerServer, IPowerManager, IPowerManagerServer,
-    IThermalService, IThermalServiceServer, IUserManager, IUserManagerServer,
-    IVibratorManagerService, IVibratorManagerServiceServer,
+    IDeviceIdleController, IDeviceIdleControllerServer, IPermissionController,
+    IPermissionControllerServer, IPowerManager, IPowerManagerServer, IThermalService,
+    IThermalServiceServer, IUserManager, IUserManagerServer, IVibratorManagerService,
+    IVibratorManagerServiceServer,
 };
 use rikka_android_interfaces::android::permission::{IPermissionManager, IPermissionManagerServer};
 use rikka_android_interfaces::android::system::suspend::{
@@ -37,7 +38,7 @@ const WEB_VIEW: &str = "com.android.webview";
 const GRANTED: i32 = 0;
 const DENIED: i32 = -1;
 
-pub(crate) fn small_services(system: &Arc<System>) -> [(&'static str, Binder); 14] {
+pub(crate) fn small_services(system: &Arc<System>) -> [(&'static str, Binder); 15] {
     let shared = || Shared(Arc::clone(system));
     [
         (
@@ -53,6 +54,10 @@ pub(crate) fn small_services(system: &Arc<System>) -> [(&'static str, Binder); 1
         (
             "media_metrics",
             Binder::new(IMediaMetricsManagerServer(shared())),
+        ),
+        (
+            "permission",
+            Binder::new(IPermissionControllerServer(shared())),
         ),
         (
             "permissionmgr",
@@ -197,6 +202,35 @@ impl IMediaMetricsManager for Shared {
 impl System {
     fn session_name(&self) -> Result<Option<String>> {
         Ok(Some(format!("rikka-{}", self.next_identity())))
+    }
+}
+
+impl IPermissionController for Shared {
+    fn check_permission(
+        &self,
+        _: Caller,
+        permission: Option<String>,
+        _: i32,
+        user: i32,
+    ) -> Result<bool> {
+        Ok(permission.is_some_and(|permission| self.0.is_permitted(&permission, user as u32)))
+    }
+
+    fn get_packages_for_uid(&self, _: Caller, user: i32) -> Result<Vec<String>> {
+        Ok(self.0.packages_of(user as u32))
+    }
+
+    fn is_runtime_permission(&self, _: Caller, permission: Option<String>) -> Result<bool> {
+        let packages = self.0.packages.lock();
+        let known = permission.and_then(|permission| packages.permission(&permission));
+        Ok(known.is_some_and(is_asked_for))
+    }
+
+    fn get_package_uid(&self, _: Caller, name: Option<String>, _: i32) -> Result<i32> {
+        const NOBODY: i32 = -1;
+        let packages = self.0.packages.lock();
+        let app = name.and_then(|name| packages.get(&name));
+        Ok(app.map_or(NOBODY, |app| app.user() as i32))
     }
 }
 

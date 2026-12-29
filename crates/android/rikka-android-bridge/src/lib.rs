@@ -21,6 +21,6 @@ mod signals;
 mod syscalls;
 mod thread;
 
-pub use bridge::{LIBRARY, library, serve};
+pub use bridge::{LIBRARY, library, serve, without_call_checks};
 pub use error::{Error, Result};
 pub use foreign::{FOLDER, File, files};

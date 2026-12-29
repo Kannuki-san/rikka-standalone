@@ -18,6 +18,8 @@ pub const LIBRARY: &str = "librikka_bridge.so";
 const VERSION: u64 = 8;
 const PROCESSOR: &CStr = c"arm64-v8a";
 const FIRST_FUNCTION: u32 = 5;
+const CALL_CHECK_LIBRARY: &str = "/bionic/libdl.so";
+const CALL_CHECKS: [&str; 2] = ["__cfi_slowpath", "__cfi_slowpath_diag"];
 
 type Function = (&'static str, *const ());
 
@@ -72,6 +74,15 @@ pub fn serve(launch: &mut Launch) {
         let number = launch.serve(HostFunction::new(function, 0));
         debug_assert_eq!(number, expected);
     }
+}
+
+/// Lets libraries of the machine call functions for ARM64. Those built with
+/// checks of where calls go know no such functions, and would end the program.
+#[must_use]
+pub fn without_call_checks(launch: Launch) -> Launch {
+    CALL_CHECKS.into_iter().fold(launch, |launch, check| {
+        launch.without(CALL_CHECK_LIBRARY, check)
+    })
 }
 
 #[repr(C)]

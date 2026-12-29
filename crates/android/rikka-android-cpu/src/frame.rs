@@ -3,10 +3,8 @@ use std::mem::offset_of;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Mutex, PoisonError, RwLock};
 
-use crate::gate::{GATE, add_stub};
+use crate::gate::{CLOSURE_GATE, add_stub};
 use crate::thread::{SLOT, Thread, attach};
-
-const CLOSURE_GATE: u32 = GATE + 16;
 
 /// What a function finds in registers and on the stack, whatever its kind.
 #[repr(C, align(16))]

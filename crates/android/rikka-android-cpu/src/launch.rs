@@ -9,11 +9,11 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::command::show_command;
 use crate::frame::enter_closure;
-use crate::gate::{GATE, HostFunction, enter_host, serve};
+use crate::gate::{ACTION_GATE, CLOSURE_GATE, GATE, HostFunction, STACK_GATE, enter_host, serve};
 use crate::mapping::{Mapped, map_at};
-use crate::patches::{name_program, redirect_set_action};
-use crate::prepare::{LEFT_OUT, SET_ACTION_DOOR, prepare};
-use crate::signals::{reset, set_action_entry};
+use crate::patches::{name_program, redirect_signals};
+use crate::prepare::{LEFT_OUT, prepare};
+use crate::signals::{reset, set_action_entry, set_alternate_stack_entry};
 use crate::thread::{Thread, start_usher};
 
 const LINKER: &str = "/system/bin/linker64";
@@ -103,7 +103,7 @@ impl Launch {
         let program = Mapped::load(&self.program)?;
         let linker = Mapped::load(LINKER.as_ref())?;
         open_doors().map_err(Error::Memory)?;
-        redirect_set_action(&linker).map_err(Error::Linker)?;
+        redirect_signals(&linker).map_err(Error::Linker)?;
         name_program(&linker, self.program.as_os_str().as_bytes()).map_err(Error::Linker)?;
         serve(self.functions).map_err(Error::Memory)?;
         let host_stack = map_at(
@@ -147,13 +147,18 @@ fn begin_quietly() -> io::Result<()> {
 fn open_doors() -> io::Result<()> {
     let flags = libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_FIXED_NOREPLACE;
     let protection = libc::PROT_READ | libc::PROT_WRITE;
-    let doors = map_at(GATE as *mut u8, DOORS_LEN, protection, flags, None)? as *mut u64;
+    let doors = map_at(GATE as *mut u8, DOORS_LEN, protection, flags, None)?;
+    let entries = [
+        (GATE, enter_host as *const ()),
+        (ACTION_GATE, set_action_entry as *const ()),
+        (CLOSURE_GATE, enter_closure as *const ()),
+        (STACK_GATE, set_alternate_stack_entry as *const ()),
+    ];
     unsafe {
-        doors.write(enter_host as *const () as u64);
-        doors.add(1).write(set_action_entry as *const () as u64);
-        doors.add(2).write(enter_closure as *const () as u64);
-        SET_ACTION_DOOR.store(doors.add(1) as u64, Ordering::Relaxed);
-        match libc::mprotect(doors.cast(), DOORS_LEN, libc::PROT_READ) {
+        for (gate, entry) in entries {
+            (gate as *mut u64).write(entry as u64);
+        }
+        match libc::mprotect(doors as *mut _, DOORS_LEN, libc::PROT_READ) {
             0 => Ok(()),
             _ => Err(io::Error::last_os_error()),
         }
