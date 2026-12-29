@@ -403,7 +403,7 @@
     "remote": {
       "name": "Remote desktop server",
       "summary": "Shares this session with Rikka Remote Viewer",
-      "offer": "offered",
+      "offer": "required",
       "version": "0.5.10",
       "revision": "241e40a1246bc1c08464633e17a0a6d344b9925e",
       "pam": [
@@ -426,7 +426,7 @@
     "remote-viewer": {
       "name": "Remote Desktop",
       "summary": "View and control another Rikka desktop",
-      "offer": "offered",
+      "offer": "required",
       "version": "0.5.10",
       "revision": "241e40a1246bc1c08464633e17a0a6d344b9925e",
       "pam": [],
@@ -456,7 +456,7 @@
     "replay": {
       "name": "Instant replay",
       "summary": "Keeps the last few minutes of the screen in memory to save as a clip",
-      "offer": "offered",
+      "offer": "required",
       "version": "0.5.10",
       "revision": "241e40a1246bc1c08464633e17a0a6d344b9925e",
       "pam": [],

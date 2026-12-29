@@ -214,6 +214,10 @@ impl Settings {
         self.remote.write(&mut self.pending, key, value);
     }
 
+    pub(crate) fn align_remote_firewall(&mut self) {
+        self.remote.align_firewall(&mut self.pending);
+    }
+
     pub(crate) fn commit_time_servers(&mut self) {
         self.date_time.commit_servers(&mut self.pending);
     }

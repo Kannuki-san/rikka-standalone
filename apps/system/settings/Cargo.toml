@@ -71,6 +71,7 @@ settings-avatar.workspace = true
 settings-backup.workspace = true
 settings-declared.workspace = true
 settings-displays.workspace = true
+settings-remote-firewall.workspace = true
 settings-themes.workspace = true
 tempfile.workspace = true
 tracing.workspace = true

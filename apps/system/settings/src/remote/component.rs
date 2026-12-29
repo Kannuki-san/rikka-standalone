@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use rikka_app::prelude::*;
 use rikka_capture::Screen;
+use rikka_nix::Module;
 use rikka_seam::net::SocketClient;
 use rikka_seam::{Payload, SeamError};
 use rikka_session::remote::{self, CAPABILITY, RemoteClient, RemoteStatus};
@@ -12,14 +13,14 @@ use rikka_settings::session::remote::{
 };
 use rikka_widgets::column;
 use serde::Serialize;
+use settings_remote_firewall::{Exposure, Firewall};
 
 use crate::controls::{Count, flag_or, span};
 use crate::domain::{Domain, domain_page};
-use crate::notice::{acting_notice, domain_notice};
+use crate::notice::{acting_notice, domain_notice, notice};
 use crate::page::Page;
 use crate::pending::Pending;
 use crate::picker::value_picker;
-use crate::remote::access::{Access, Opening};
 use crate::remote::status;
 use crate::session::Session;
 use crate::settings::Settings;
@@ -35,7 +36,8 @@ const VIEWER: &str = "settings-remote-viewer";
 const CONNECTIONS: &str = "settings-remote-connections";
 const MEDIA: &str = "settings-remote-media";
 const STATE: &str = "settings-remote-state";
-const FIREWALL_CLOSED: &str = "settings-remote-firewall-closed";
+
+const FIREWALL: Module = Module::Desktop;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Output {
@@ -115,9 +117,19 @@ impl Remote {
         key: &'static str,
         value: impl Serialize,
     ) {
-        let before = self.opening();
+        let before = self.exposure();
         self.domain.set(key, value);
-        before.follow(pending, self.opening());
+        if let (Some(before), Some(after)) = (before, self.exposure())
+            && before != after
+        {
+            pending.change(FIREWALL, |document| after.align(before, document));
+        }
+    }
+
+    pub(crate) fn align_firewall(&self, pending: &mut Pending) {
+        if let Some(exposure) = self.exposure() {
+            pending.change(FIREWALL, |document| exposure.align(exposure, document));
+        }
     }
 
     pub(crate) fn status(&self) -> Option<&RemoteStatus> {
@@ -135,11 +147,30 @@ impl Remote {
         self.domain.get::<bool>(ENABLED).unwrap_or(ENABLED_DEFAULT)
     }
 
-    pub(crate) fn opening(&self) -> Opening {
-        Opening {
-            port: self.domain.get::<i64>(PORT).unwrap_or(PORT_DEFAULT),
-            network: self.domain.get::<bool>(NETWORK).unwrap_or(NETWORK_DEFAULT),
-        }
+    fn port(&self) -> i64 {
+        self.domain.get(PORT).unwrap_or(PORT_DEFAULT)
+    }
+
+    fn admits_tailnet(&self) -> bool {
+        self.domain.get(TAILSCALE).unwrap_or(TAILSCALE_DEFAULT)
+    }
+
+    fn admits_network(&self) -> bool {
+        self.domain.get(NETWORK).unwrap_or(NETWORK_DEFAULT)
+    }
+
+    fn exposure(&self) -> Option<Exposure> {
+        self.domain.schema().map(|_| Exposure {
+            enabled: self.is_on(),
+            port: self.port(),
+            tailscale: self.admits_tailnet(),
+            network: self.admits_network(),
+        })
+    }
+
+    fn firewall(&self, pending: &Pending) -> Option<Firewall> {
+        let (saved, edited) = (pending.saved(FIREWALL)?, pending.edited(FIREWALL)?);
+        Some(self.exposure()?.firewall(saved, edited))
     }
 
     pub(crate) fn reach(&mut self) {
@@ -238,6 +269,7 @@ pub(crate) fn view(remote: &Remote, pending: &Pending) -> impl View {
             "settings.remote.refused",
         );
         link_notice(&remote.link);
+        firewall_notice(remote, pending);
         section(tr!("settings.remote.sharing"), sharing(remote));
         if on {
             status::addresses(remote).map(|addresses| motion::unfold(ADDRESSES, addresses));
@@ -248,7 +280,7 @@ pub(crate) fn view(remote: &Remote, pending: &Pending) -> impl View {
         if on {
             motion::unfold(
                 CONNECTIONS,
-                section(tr!("settings.remote.connections"), connections(remote, pending)),
+                section(tr!("settings.remote.connections"), connections(remote)),
             );
         }
         if on {
@@ -273,9 +305,40 @@ fn link_notice(link: &Link) -> Option<impl View> {
     ))
 }
 
+fn firewall_notice(remote: &Remote, pending: &Pending) -> Option<Element> {
+    let port = remote.port().to_string();
+    let port = port.as_str();
+    let (message, action) = match remote.firewall(pending)? {
+        Firewall::Settled => return None,
+        Firewall::Waiting if pending.busy() => return None,
+        Firewall::Waiting => {
+            return Some(notice(
+                MaterialSymbol::INFO,
+                palette().accent,
+                tr!("settings.remote.firewall-waiting"),
+            ));
+        }
+        Firewall::Blocked => (
+            tr!("settings.remote.firewall-blocked", port = port),
+            tr!("settings.remote.firewall-open"),
+        ),
+        Firewall::Lingering => (
+            tr!("settings.remote.firewall-lingering", port = port),
+            tr!("settings.remote.firewall-close"),
+        ),
+    };
+    let (symbol, ink) = (MaterialSymbol::WARNING, palette().warning);
+    Some(match pending.busy() {
+        true => notice(symbol, ink, message),
+        false => acting_notice(symbol, ink, message, action, |settings: &mut Settings| {
+            settings.align_remote_firewall();
+        }),
+    })
+}
+
 fn sharing(remote: &Remote) -> impl View {
     column! {
-        flag_or(remote, tr!("settings.remote.enabled"), ENABLED, ENABLED_DEFAULT);
+        exposing(tr!("settings.remote.enabled"), ENABLED, remote.is_on());
         if remote.is_on() {
             status::state(remote).map(|state| motion::unfold(STATE, state));
         }
@@ -283,49 +346,29 @@ fn sharing(remote: &Remote) -> impl View {
     .gap(Space::SNUG)
 }
 
-fn connections(remote: &Remote, pending: &Pending) -> impl View {
-    let opening = remote.opening();
+fn exposing(label: Label, key: &'static str, on: bool) -> Field {
+    field(
+        label,
+        switch(on).on_toggle(move |settings: &mut Settings, on: bool| {
+            settings.write_remote(key, on);
+        }),
+    )
+}
+
+fn connections(remote: &Remote) -> impl View {
     column! {
         field(
             tr!("settings.remote.port"),
-            number_field(opening.port as f32)
+            number_field(remote.port() as f32)
                 .range(span(&PORTS))
                 .on_commit(|settings: &mut Settings, port: f32| {
                     settings.write_remote(PORT, port.round() as i64);
                 }),
         );
-        field(
-            tr!("settings.remote.network"),
-            switch(opening.network).on_toggle(|settings: &mut Settings, on: bool| {
-                settings.write_remote(NETWORK, on);
-            }),
-        );
-        flag_or(remote, tr!("settings.remote.tailscale"), TAILSCALE, TAILSCALE_DEFAULT);
-        firewall(opening, pending);
+        exposing(tr!("settings.remote.network"), NETWORK, remote.admits_network());
+        exposing(tr!("settings.remote.tailscale"), TAILSCALE, remote.admits_tailnet());
     }
     .gap(Space::SNUG)
-}
-
-fn firewall(opening: Opening, pending: &Pending) -> impl View {
-    let access = opening.access(pending);
-    let port = opening.port.to_string();
-    column! {
-        field(
-            tr!("settings.remote.firewall"),
-            switch(matches!(access, Access::Open | Access::Opening))
-                .on_toggle(move |pending: &mut Pending, on: bool| opening.allow(pending, on))
-                .enabled(access != Access::Unknown && !pending.busy()),
-        );
-        (access == Access::Closed).then(|| {
-            motion::unfold(
-                FIREWALL_CLOSED,
-                text(tr!("settings.remote.firewall-closed", port = port.as_str()))
-                    .caption()
-                    .color(TextColor::Warning),
-            )
-        });
-    }
-    .gap(Space::TIGHT)
 }
 
 fn media(remote: &Remote) -> impl View {
