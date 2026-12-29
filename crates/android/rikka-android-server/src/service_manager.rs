@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Weak};
+use std::time::Duration;
 
 use rikka_android_binder::{Binder, Caller, Error, Exception, Result};
 use rikka_android_gralloc::HARDWARE;
@@ -7,7 +8,7 @@ use rikka_android_interfaces::android::os::{
     IServiceCallbackProxy, IServiceManager, Service, ServiceWithMetadata,
 };
 use rikka_android_root::APP_START;
-use rikka_sync::Mutex;
+use rikka_sync::{Condvar, Mutex};
 
 use crate::audio_service::{FLINGER, POLICY};
 use crate::daemons::Daemons;
@@ -16,6 +17,7 @@ use crate::{Keeper, System};
 #[derive(Clone, Debug)]
 pub(crate) struct Services {
     known: Arc<Mutex<Known>>,
+    added: Arc<Condvar>,
     daemons: Arc<Mutex<Daemons>>,
 }
 
@@ -30,6 +32,7 @@ impl Services {
     pub(crate) fn new(keeper: Arc<dyn Keeper>) -> Self {
         Self {
             known: Arc::default(),
+            added: Arc::default(),
             daemons: Arc::new(Mutex::new(Daemons::new(keeper))),
         }
     }
@@ -47,6 +50,7 @@ impl Services {
             let of_name = known.waiting.iter().filter(|(wanted, _)| wanted == name);
             of_name.map(|(_, callback)| callback.clone()).collect()
         };
+        self.added.notify_all();
         for callback in waiting {
             let told = IServiceCallbackProxy(callback.clone())
                 .on_registration(&Some(name.to_owned()), &Some(service.clone()));
@@ -94,7 +98,19 @@ impl Services {
         }
         found
     }
+
+    pub(crate) fn wait_for(&self, name: &str) -> Option<Binder> {
+        if let Some(found) = self.find(name, Caller::own()) {
+            return Some(found);
+        }
+        let is_missing = |known: &mut Known| !known.services.contains_key(name);
+        let known = self.known.lock();
+        let waited = self.added.wait_timeout_while(known, PATIENCE, is_missing);
+        waited.0.services.get(name).cloned()
+    }
 }
+
+const PATIENCE: Duration = Duration::from_secs(10);
 
 pub(crate) struct ServiceManager {
     pub(crate) services: Services,

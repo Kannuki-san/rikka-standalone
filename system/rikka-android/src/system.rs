@@ -20,7 +20,7 @@ const SHARED_MODE: u32 = 0o2775;
 const PROPERTIES: &str = "/dev/__properties__";
 const PROPERTIES_LEN: usize = 1 << 20;
 const PROCESSORS: &str = "x86_64,arm64-v8a";
-const PROPERTY_VALUES: [(&str, &str); 27] = [
+const PROPERTY_VALUES: [(&str, &str); 30] = [
     ("ro.product.cpu.abilist", PROCESSORS),
     ("ro.product.cpu.abilist64", PROCESSORS),
     ("ro.dalvik.vm.isa.arm64", "x86_64"),
@@ -48,8 +48,12 @@ const PROPERTY_VALUES: [(&str, &str); 27] = [
     ("dalvik.vm.heaptargetutilization", "0.5"),
     ("dalvik.vm.heapminfree", "8m"),
     ("dalvik.vm.heapmaxfree", "32m"),
+    ("log.tag.DatabaseBackupAndRecovery", "S"),
+    ("log.tag.MediaProvider", "E"),
+    ("log.tag.StorageManager", "S"),
 ];
 const SYSTEM_LIBRARIES: &str = "/system/lib64";
+const CODECS: &str = "/vendor/etc/media_codecs_c2.xml";
 const VENDOR_LIBRARIES: &str = "/vendor/lib64/hw";
 const PARTITION_PROPERTIES: [&str; 3] = [
     "/system/build.prop",
@@ -97,6 +101,7 @@ impl Android {
         };
         share_flags()?;
         write_libraries()?;
+        write_codecs()?;
         system.run_tool(LINKER_CONFIG, &["--target", "/linkerconfig"])?;
         write_foreign_libraries()?;
         system.run_tool(CLASSPATH_TOOL, &[CLASSPATHS])?;
@@ -184,6 +189,12 @@ fn write_libraries() -> Outcome<()> {
         }
     }
     Ok(())
+}
+
+fn write_codecs() -> io::Result<()> {
+    let file = Path::new(CODECS);
+    file.parent().map_or(Ok(()), fs::create_dir_all)?;
+    fs::write(file, rikka_android_codecs::DESCRIPTION)
 }
 
 fn write_foreign_libraries() -> Outcome<()> {

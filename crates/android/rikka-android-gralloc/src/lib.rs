@@ -51,6 +51,12 @@ impl PixelFormat {
         }
     }
 
+    /// Whether luma and chroma lie in planes of their own.
+    #[must_use]
+    pub const fn is_split(self) -> bool {
+        matches!(self, Self::YCBCR_420_888 | Self::YCBCR_P010 | Self::YV12)
+    }
+
     /// Whether the pixels can be seen through.
     #[must_use]
     pub const fn has_alpha(self) -> bool {
@@ -74,6 +80,7 @@ pub struct BufferUsage(pub u64);
 impl BufferUsage {
     const READ_MASK: u64 = 0xf;
     const WRITE_MASK: u64 = 0xf0;
+    pub const READ_OFTEN: Self = Self(3);
 
     /// Whether the processor reads the buffer.
     #[must_use]

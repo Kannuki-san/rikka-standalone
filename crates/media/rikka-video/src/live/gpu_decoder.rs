@@ -8,7 +8,7 @@ use crate::live::{exchange, support};
 use rikka_ffmpeg::CodecContext;
 use rikka_ffmpeg::Frame;
 use rikka_ffmpeg::Packet;
-use rikka_ffmpeg::avcodec;
+use rikka_ffmpeg::avcodec::{self, AVCodecContext};
 use rikka_ffmpeg::avutil;
 use rikka_video_core::decode::{get_format_vulkan, supports_vulkan};
 use rikka_video_core::hw::HwDevice;
@@ -32,6 +32,35 @@ pub struct GpuLiveDecoder {
     device: HwDevice,
 }
 
+pub(super) fn open_vulkan(
+    codec: LiveCodec,
+    handles: &VideoDeviceHandles,
+    held_frames: i32,
+    configure: impl FnOnce(*mut AVCodecContext),
+) -> Result<(CodecContext, HwDevice, String)> {
+    init::ensure()?;
+    let found = unsafe { avcodec::avcodec_find_decoder(codec.id()) };
+    if found.is_null() || !unsafe { supports_vulkan(found) } {
+        return Err(Error::Unsupported(format!(
+            "Vulkan decoding of {codec:?} in this FFmpeg"
+        )));
+    }
+    let device = HwDevice::new(handles)?;
+    let context = unsafe { CodecContext::for_decoding(found) }?;
+    let raw = context.as_ptr();
+    let name = unsafe { std::ffi::CStr::from_ptr((*found).name) };
+    unsafe {
+        (*raw).thread_count = 1;
+        (*raw).hw_device_ctx = device.new_ref()?.into_raw();
+        (*raw).get_format = Some(get_format_vulkan);
+        (*raw).extra_hw_frames = held_frames;
+    }
+    configure(raw);
+    let status = unsafe { avcodec::avcodec_open2(raw, found, ptr::null_mut()) };
+    check("avcodec_open2", status)?;
+    Ok((context, device, name.to_string_lossy().into_owned()))
+}
+
 impl GpuLiveDecoder {
     /// Whether the device decodes `codec` with samples stored as `format`.
     #[must_use]
@@ -40,30 +69,9 @@ impl GpuLiveDecoder {
     }
 
     pub fn open(codec: LiveCodec, handles: &VideoDeviceHandles) -> Result<GpuLiveDecoder> {
-        init::ensure()?;
-        let found = unsafe { avcodec::avcodec_find_decoder(codec.id()) };
-        if found.is_null() || !unsafe { supports_vulkan(found) } {
-            return Err(Error::Unsupported(format!(
-                "Vulkan decoding of {codec:?} in this FFmpeg"
-            )));
-        }
-        let device = HwDevice::new(handles)?;
-        let context = unsafe { CodecContext::for_decoding(found) }?;
-        let raw = context.as_ptr();
-        let name = unsafe {
-            std::ffi::CStr::from_ptr((*found).name)
-                .to_string_lossy()
-                .into_owned()
-        };
-        unsafe {
-            exchange::refuse_damage(raw);
-            (*raw).thread_count = 1;
-            (*raw).hw_device_ctx = device.new_ref()?.into_raw();
-            (*raw).get_format = Some(get_format_vulkan);
-            (*raw).extra_hw_frames = HELD_FRAMES;
-        }
-        let status = unsafe { avcodec::avcodec_open2(raw, found, ptr::null_mut()) };
-        check("avcodec_open2", status)?;
+        let (context, device, name) = open_vulkan(codec, handles, HELD_FRAMES, |context| unsafe {
+            exchange::refuse_damage(context);
+        })?;
         Ok(GpuLiveDecoder {
             codec: context,
             name,

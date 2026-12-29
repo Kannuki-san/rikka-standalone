@@ -1,13 +1,17 @@
-use std::os::fd::{AsFd as _, OwnedFd};
+use std::io;
+use std::os::fd::OwnedFd;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use rikka_android_binder::{Caller, Error, Reader, Result, Value, Writer};
+use rikka_android_binder::{Caller, Error, ParcelFile, Result};
+use rikka_android_codecs::Images;
 use rikka_android_desktop::{Allocator, Dmabuf, Usage};
 use rikka_android_gralloc::{BufferUsage, Description, HARDWARE, NOTES_LEN, PixelFormat};
+use rikka_android_interfaces::android::hardware::common::NativeHandle;
 use rikka_android_interfaces::android::hardware::graphics::allocator::{
-    BufferDescriptorInfo, IAllocator,
+    AllocationResult, BufferDescriptorInfo, IAllocator,
 };
+use rikka_android_types::{HardwareBuffer, ImageShape};
 use rustix::fs::MemfdFlags;
 
 const NOTES: &str = "rikka-buffer-notes";
@@ -92,6 +96,32 @@ impl BufferAllocator {
     }
 }
 
+impl Images for BufferAllocator {
+    fn image(&self, width: u32, height: u32, format: i32) -> io::Result<HardwareBuffer> {
+        let wish = Wish {
+            width,
+            height,
+            layers: 1,
+            format: PixelFormat(format),
+            usage: BufferUsage::READ_OFTEN,
+        };
+        let (description, files) = self.allocate(&wish).map_err(io::Error::other)?;
+        let shape = ImageShape {
+            width,
+            height,
+            stride: description.pixel_stride(),
+            format,
+            usage: description.usage,
+        };
+        Ok(HardwareBuffer::new(
+            shape,
+            description.identity,
+            &description.write(),
+            files.map(ParcelFile).into(),
+        ))
+    }
+}
+
 pub(crate) fn dmabuf(description: &Description, file: OwnedFd) -> Dmabuf {
     let planes = &description.planes[..description.plane_count as usize];
     Dmabuf {
@@ -114,32 +144,24 @@ pub(crate) fn dmabuf(description: &Description, file: OwnedFd) -> Dmabuf {
 impl IAllocator for BufferAllocator {
     const INTERFACE_VERSION: i32 = 2;
 
-    fn allocate2(&self, _: Caller, data: &mut Reader, answer: &mut Writer) -> Result<()> {
-        let wish = Wish::new(Value::read(data)?)?;
-        let count = data.i32()?;
-        let buffers = (0..count)
-            .map(|_| self.allocate(&wish))
-            .collect::<Result<Vec<_>>>()?;
-        answer.i32(1);
-        answer.sized(|answer| {
-            answer.i32(
-                buffers
-                    .first()
-                    .map_or(0, |(first, _)| first.pixel_stride() as i32),
-            );
-            answer.list(&buffers, |answer, (description, files)| {
-                answer.i32(1);
-                answer.sized(|answer| {
-                    answer.list(files, |answer, file| {
-                        answer.i32(1);
-                        answer.i32(0);
-                        answer.file(file.as_fd());
-                    });
-                    answer.list(description.write(), Writer::i32);
-                });
-            });
+    fn allocate2(
+        &self,
+        _: Caller,
+        descriptor: Option<BufferDescriptorInfo>,
+        count: i32,
+    ) -> Result<Option<AllocationResult>> {
+        let wish = Wish::new(descriptor)?;
+        let mut stride = 0;
+        let buffers = (0..count).map(|_| {
+            let (description, files) = self.allocate(&wish)?;
+            stride = description.pixel_stride() as i32;
+            Ok(NativeHandle {
+                fds: files.map(ParcelFile).into(),
+                ints: description.write().into(),
+            })
         });
-        Ok(())
+        let buffers = buffers.collect::<Result<Vec<_>>>()?;
+        Ok(Some(AllocationResult { stride, buffers }))
     }
 
     fn is_supported(&self, _: Caller, descriptor: Option<BufferDescriptorInfo>) -> Result<bool> {

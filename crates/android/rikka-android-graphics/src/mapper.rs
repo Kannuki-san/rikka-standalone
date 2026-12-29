@@ -326,10 +326,7 @@ fn components(format: PixelFormat, plane: usize) -> &'static [(i64, i64, i64)] {
 
 fn write_planes(to: &mut Destination, description: &Description) {
     let format = PixelFormat(description.format);
-    let is_split = matches!(
-        format,
-        PixelFormat::YCBCR_420_888 | PixelFormat::YCBCR_P010 | PixelFormat::YV12
-    );
+    let is_split = format.is_split();
     let planes = &description.planes[..description.plane_count as usize];
     to.i64(planes.len() as i64);
     for (index, (offset, stride)) in planes.iter().enumerate() {

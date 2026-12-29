@@ -592,6 +592,15 @@ impl IActivityManager for ActivityManager {
         Ok(true)
     }
 
+    fn handle_application_strict_mode_violation(
+        &self,
+        _: Caller,
+        _: &mut Reader,
+        _: &mut Writer,
+    ) -> Result<()> {
+        Ok(())
+    }
+
     fn cancel_intent_sender(&self, _: Caller, sender: Option<Binder>) -> Result<()> {
         if let Some(canceled) = sender.and_then(|sender| self.0.pending_intents.find(&sender)) {
             let is_canceled = |own: &Pending| std::ptr::eq(own, &*canceled);

@@ -11,7 +11,9 @@ use crate::commands::loaded;
 use crate::device::{Device, device};
 use crate::handle::Handle;
 use crate::instance::current;
-use crate::textures::{made_with, missing};
+use crate::notes::Notes;
+use crate::split::{self, Coding};
+use crate::textures::{self, made_with, missing};
 
 const NATIVE_BUFFER: vk::StructureType = vk::StructureType::from_raw(1_000_010_000);
 const RENDER_TARGET: u64 = 1 << 9;
@@ -219,7 +221,13 @@ pub(crate) unsafe extern "system" fn create(
                 (known.width, known.height) == (given.extent.width, given.extent.height)
             });
         match known {
-            Some(description) => unsafe { create_for(&device, given, &description) },
+            Some(description) => {
+                let made = unsafe { create_for(&device, given, &description) };
+                if let (Ok(image), vk::Format::UNDEFINED) = (made, given.format) {
+                    split::remember(image, format_of(&description));
+                }
+                made
+            }
             None => Err(vk::Result::ERROR_FORMAT_NOT_SUPPORTED),
         }
     } else {
@@ -254,6 +262,7 @@ pub(crate) unsafe extern "system" fn destroy(
     if let Some(textures) = &device.textures {
         unsafe { textures.forget(&device.fns, image) };
     }
+    split::forget(image);
     unsafe { device.fns.destroy_image(image, None) };
     let memory = OWNED
         .lock()
@@ -262,6 +271,23 @@ pub(crate) unsafe extern "system" fn destroy(
     if let Some(memory) = memory {
         unsafe { device.fns.free_memory(memory, None) };
     }
+}
+
+pub(crate) unsafe extern "system" fn view(
+    handle: vk::Device,
+    information: *const vk::ImageViewCreateInfo<'_>,
+    _: *const c_void,
+    out: *mut vk::ImageView,
+) -> vk::Result {
+    let Some(device) = device(handle) else {
+        return vk::Result::ERROR_DEVICE_LOST;
+    };
+    let given = unsafe { &*information };
+    let format = match given.format {
+        vk::Format::UNDEFINED => split::format(given.image).unwrap_or_default(),
+        format => format,
+    };
+    unsafe { textures::view(&device, &vk::ImageViewCreateInfo { format, ..*given }, out) }
 }
 
 unsafe fn native_handle<'a>(buffer: *const c_void) -> Option<&'a Handle> {
@@ -308,10 +334,7 @@ pub(crate) unsafe extern "system" fn buffer_properties(
     if let Some(formats) = formats {
         let formats = unsafe { &mut *formats.cast_mut() };
         let format = format_of(&description);
-        let is_split = matches!(
-            PixelFormat(description.format),
-            PixelFormat::YCBCR_420_888 | PixelFormat::YCBCR_P010 | PixelFormat::YV12
-        );
+        let is_split = PixelFormat(description.format).is_split();
         formats.format = if is_split {
             vk::Format::UNDEFINED
         } else {
@@ -333,14 +356,16 @@ pub(crate) unsafe extern "system" fn buffer_properties(
                 }
             };
         formats.sampler_ycbcr_conversion_components = vk::ComponentMapping::default();
-        formats.suggested_ycbcr_model = match is_split {
-            true => vk::SamplerYcbcrModelConversion::YCBCR_601,
-            false => vk::SamplerYcbcrModelConversion::RGB_IDENTITY,
-        };
-        formats.suggested_ycbcr_range = match is_split {
-            true => vk::SamplerYcbcrRange::ITU_NARROW,
-            false => vk::SamplerYcbcrRange::ITU_FULL,
-        };
+        let coding = is_split.then(|| {
+            let notes = Notes::map(native.files[1]);
+            Coding::of(&description, notes.map_or(0, |notes| notes.dataspace()))
+        });
+        let coding = coding.unwrap_or(Coding {
+            model: vk::SamplerYcbcrModelConversion::RGB_IDENTITY,
+            range: vk::SamplerYcbcrRange::ITU_FULL,
+        });
+        formats.suggested_ycbcr_model = coding.model;
+        formats.suggested_ycbcr_range = coding.range;
         formats.suggested_x_chroma_offset = vk::ChromaLocation::MIDPOINT;
         formats.suggested_y_chroma_offset = vk::ChromaLocation::MIDPOINT;
     }
@@ -402,6 +427,7 @@ pub(crate) unsafe extern "system" fn allocate(
         unsafe { (device.fns.fp_v1_0().allocate_memory)(handle, &wanted, std::ptr::null(), out) };
     if result != vk::Result::SUCCESS {
         unsafe { libc::close(file) };
+        tracing::warn!(error = %result, size, "failed to import memory");
     }
     result
 }

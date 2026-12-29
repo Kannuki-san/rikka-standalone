@@ -9,6 +9,7 @@ use ash::{khr, vk};
 use rikka_android_textures::{Compressed, Decoder};
 use rikka_sync::{Mutex, RwLock};
 
+pub(crate) use self::images::view;
 pub(crate) use self::physical::{Missing, WithoutTextures, made_with, missing};
 
 pub(crate) struct Textures {
@@ -38,7 +39,6 @@ pub(crate) fn own(name: &str) -> Option<*const ()> {
         "vkGetPhysicalDeviceQueueFamilyProperties" => physical::queues as *const (),
         "vkGetPhysicalDeviceQueueFamilyProperties2"
         | "vkGetPhysicalDeviceQueueFamilyProperties2KHR" => physical::queues2 as *const (),
-        "vkCreateImageView" => images::view as *const (),
         "vkGetDeviceImageMemoryRequirements" | "vkGetDeviceImageMemoryRequirementsKHR" => {
             images::image_needs as *const ()
         }

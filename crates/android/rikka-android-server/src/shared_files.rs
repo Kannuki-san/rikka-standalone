@@ -6,6 +6,7 @@ use std::sync::{Arc, Weak};
 use rikka_android_files::{Folders, Owner, Rules, Subject, Wish};
 
 use crate::System;
+use crate::media_store::AUTHORITY;
 use crate::packages::Installed;
 use crate::storage::SHARED_FOLDER;
 
@@ -35,6 +36,16 @@ const MEDIA: [(&str, &[&str]); 3] = [
 ];
 
 struct SharedFiles(Weak<System>);
+
+/// What lies in a hidden folder is never media, and there may be a lot of it.
+fn is_worth_a_look(app: &Installed, subject: Subject<'_>) -> bool {
+    let folder = match subject.is_folder {
+        true => Some(subject.path),
+        false => subject.path.parent(),
+    };
+    let mut parts = folder.into_iter().flatten();
+    !app.provides(AUTHORITY) || !parts.any(|part| part.as_encoded_bytes().starts_with(b"."))
+}
 
 fn may_read(app: &Installed, path: &Path) -> bool {
     if app.is_granted(MANAGES) {
@@ -90,7 +101,10 @@ impl Rules for SharedFiles {
         };
         let packages = system.packages.lock();
         let mut apps = packages.of_user(user);
-        apps.any(|app| app.is_system() || allows(app, subject, wish))
+        apps.any(|app| match app.is_system() {
+            true => is_worth_a_look(app, subject),
+            false => allows(app, subject, wish),
+        })
     }
 
     fn package_of(&self, user: u32) -> Option<Owner> {

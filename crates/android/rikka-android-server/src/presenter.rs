@@ -151,12 +151,13 @@ impl BufferCache {
         let (token, number) = &buffer.key;
         let mut cache = self.0.lock();
         if let Some(graphic) = buffer.graphic {
-            let description = Description::read(&graphic.numbers)?;
-            let memory = graphic.files.into_iter().next()?;
+            let description = Description::read(graphic.numbers())?;
+            let (identity, format) = (graphic.identity(), graphic.format());
+            let memory = graphic.into_memory()?;
             let made = Known {
-                identity: graphic.identity,
-                memory: Arc::new(dmabuf(&description, memory)),
-                has_alpha: PixelFormat(graphic.format).has_alpha(),
+                identity,
+                memory: Arc::new(dmabuf(&description, memory.0)),
+                has_alpha: PixelFormat(format).has_alpha(),
             };
             let of_app = cache.entry(token.clone()).or_insert_with(|| {
                 self.forget_with_app(token);

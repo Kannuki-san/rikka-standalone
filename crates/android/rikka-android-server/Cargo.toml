@@ -23,6 +23,7 @@ futures-util.workspace = true
 libc.workspace = true
 rikka-android-audio.workspace = true
 rikka-android-binder.workspace = true
+rikka-android-codecs.workspace = true
 rikka-android-content.workspace = true
 rikka-android-desktop.workspace = true
 rikka-android-files.workspace = true

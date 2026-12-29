@@ -371,6 +371,12 @@ impl System {
             .lock()
             .surfaces
             .serve(Composer::client(&system));
+        let software = services.clone();
+        let codecs = rikka_android_codecs::store(
+            move || software.wait_for(rikka_android_codecs::SOFTWARE_SERVICE),
+            BufferAllocator(Arc::clone(system.desktop.allocator())),
+        );
+        services.add(rikka_android_codecs::SERVICE, codecs);
         for (name, service) in rikka_android_audio::services(DesktopSound::default()) {
             services.add(name, service);
         }

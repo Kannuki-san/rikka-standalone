@@ -8717,6 +8717,7 @@ dependencies = [
  "libc",
  "rikka-android-binder",
  "rikka-android-bridge",
+ "rikka-android-codecs",
  "rikka-android-cpu",
  "rikka-android-desktop",
  "rikka-android-files",
@@ -8783,6 +8784,23 @@ dependencies = [
  "rikka-android-elf",
  "rikka-arm64",
  "thiserror 2.0.21",
+ "tracing",
+]
+
+[[package]]
+name = "rikka-android-codecs"
+version = "0.1.0"
+dependencies = [
+ "rikka-android-binder",
+ "rikka-android-fmq",
+ "rikka-android-gralloc",
+ "rikka-android-interfaces",
+ "rikka-android-types",
+ "rikka-gpu",
+ "rikka-sync",
+ "rikka-video",
+ "rikka-worker",
+ "rustix 1.1.6",
  "tracing",
 ]
 
@@ -9006,6 +9024,7 @@ dependencies = [
  "rand 0.10.5",
  "rikka-android-audio",
  "rikka-android-binder",
+ "rikka-android-codecs",
  "rikka-android-content",
  "rikka-android-desktop",
  "rikka-android-files",

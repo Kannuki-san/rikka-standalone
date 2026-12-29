@@ -7,7 +7,7 @@ use rikka_nt_vulkan_registry::command;
 use rikka_sync::Mutex;
 
 use crate::driver::Driver;
-use crate::{device, images, instance, signals, textures};
+use crate::{device, images, instance, signals, split, textures};
 
 const REGISTERS: u8 = 6;
 const FLOAT_REGISTERS: u32 = 8;
@@ -32,6 +32,10 @@ fn own(name: &str) -> Option<*const ()> {
         }
         "vkCreateImage" => images::create as *const (),
         "vkDestroyImage" => images::destroy as *const (),
+        "vkCreateImageView" => images::view as *const (),
+        "vkCreateSamplerYcbcrConversion" | "vkCreateSamplerYcbcrConversionKHR" => {
+            split::conversion as *const ()
+        }
         "vkAllocateMemory" => images::allocate as *const (),
         "vkGetAndroidHardwareBufferPropertiesANDROID" => images::buffer_properties as *const (),
         "vkGetMemoryAndroidHardwareBufferANDROID" => images::export as *const (),

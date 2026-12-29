@@ -13,6 +13,7 @@ mod instance;
 mod mapper;
 mod notes;
 mod signals;
+mod split;
 mod textures;
 
 use rikka_android_cpu::{GATE, HostFunction, Launch};

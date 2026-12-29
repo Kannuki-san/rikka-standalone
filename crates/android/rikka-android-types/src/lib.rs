@@ -8,6 +8,7 @@ mod codec;
 mod configuration;
 mod display;
 mod geometry;
+mod hardware_buffer;
 mod intent;
 mod job;
 mod matching;
@@ -32,6 +33,7 @@ pub use codec::{Codec, JavaClass, codecs};
 pub use configuration::{Configuration, LocaleList, WindowConfiguration};
 pub use display::{DisplayInfo, DisplayMode, DisplayShape, FrameRateCategoryRate, HdrCapabilities};
 pub use geometry::{Point, Rect, Region};
+pub use hardware_buffer::{HardwareBuffer, ImageShape};
 pub use intent::{
     ClipData, ClipDescription, ClipItem, ComponentName, Host, Intent, IntentFilter, IntentSender,
     PatternMatcher, Uri, UriPermission,

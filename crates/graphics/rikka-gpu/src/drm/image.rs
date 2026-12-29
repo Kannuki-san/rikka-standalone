@@ -152,7 +152,7 @@ impl<'a> DmabufSpec<'a> {
     }
 }
 
-fn buffer_len(fd: BorrowedFd<'_>) -> Result<u64> {
+pub(crate) fn buffer_len(fd: BorrowedFd<'_>) -> Result<u64> {
     let len = unsafe { libc::lseek(fd.as_raw_fd(), 0, libc::SEEK_END) };
     u64::try_from(len).map_err(|_| {
         let err = std::io::Error::last_os_error();

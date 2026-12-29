@@ -56,9 +56,9 @@ impl Queue {
         })
     }
 
-    /// Opens the other end of a queue.
+    /// Opens the other end of a queue. One without a bell cannot be waited for.
     pub fn open(descriptor: Descriptor) -> io::Result<Self> {
-        let [read, written, items, bell] = descriptor.regions.as_slice() else {
+        let [read, written, items, bell @ ..] = descriptor.regions.as_slice() else {
             return Err(invalid("queue has other parts"));
         };
         let has_counters = [read, written]
@@ -67,8 +67,10 @@ impl Queue {
         let is_whole = descriptor.item_len > 0
             && items.len >= descriptor.item_len
             && items.len.is_multiple_of(descriptor.item_len);
-        let has_bell = bell.len == size_of::<u32>() && bell.offset.is_multiple_of(bell.len);
-        if !has_counters || !is_whole || !has_bell {
+        let can_ring = bell
+            .iter()
+            .all(|bell| bell.len == size_of::<u32>() && bell.offset.is_multiple_of(bell.len));
+        if !has_counters || !is_whole || !can_ring || bell.len() > 1 {
             return Err(invalid("queue is laid out in another way"));
         }
         let ends = descriptor
@@ -110,9 +112,20 @@ impl Queue {
         unsafe { AtomicU64::from_ptr(place.as_ptr().cast()) }
     }
 
-    fn bell(&self) -> &AtomicU32 {
-        let place = unsafe { self.memory.add(self.descriptor.regions[BELL].offset) };
-        unsafe { AtomicU32::from_ptr(place.as_ptr().cast()) }
+    fn bell(&self) -> Option<&AtomicU32> {
+        let bell = self.descriptor.regions.get(BELL)?;
+        let place = unsafe { self.memory.add(bell.offset) };
+        Some(unsafe { AtomicU32::from_ptr(place.as_ptr().cast()) })
+    }
+
+    fn wait(&self, bit: u32, patience: Option<Duration>) -> bool {
+        self.bell().is_some_and(|bell| wait(bell, bit, patience))
+    }
+
+    fn ring(&self, bit: u32) {
+        if let Some(bell) = self.bell() {
+            ring(bell, bit);
+        }
     }
 
     /// The bytes that wait to be read. The other end may be broken, so that they
@@ -181,22 +194,22 @@ impl Queue {
     /// it came in time.
     pub fn wait_read(&mut self, bytes: &mut [u8], patience: Option<Duration>) -> bool {
         while !self.read(bytes) {
-            if !wait(self.bell(), NOT_EMPTY, patience) {
+            if !self.wait(NOT_EMPTY, patience) {
                 return false;
             }
         }
-        ring(self.bell(), NOT_FULL);
+        self.ring(NOT_FULL);
         true
     }
 
     /// Writes, and waits for the other end if there is no room.
     pub fn wait_write(&mut self, bytes: &[u8], patience: Option<Duration>) -> bool {
         while !self.write(bytes) {
-            if !wait(self.bell(), NOT_FULL, patience) {
+            if !self.wait(NOT_FULL, patience) {
                 return false;
             }
         }
-        ring(self.bell(), NOT_EMPTY);
+        self.ring(NOT_EMPTY);
         true
     }
 }

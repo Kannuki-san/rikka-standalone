@@ -11,6 +11,7 @@ use crate::{Dmabuf, Error, Plane, Result};
 
 const LINEAR: u64 = 0;
 const UNCACHED_BACKEND: &str = "nvidia";
+const SPARE_LEN: u64 = 1 << 16;
 const BYTES: u32 = u32::from_le_bytes(*b"R8  ");
 
 /// What a buffer is used for.
@@ -89,12 +90,13 @@ impl Allocator {
     fn allocate_plain(&self, width: u32, height: u32, fourcc: u32) -> Result<Dmabuf> {
         const ROW_ALIGNMENT: u32 = 256;
         let stride = (width * pixel_len(fourcc)).next_multiple_of(ROW_ALIGNMENT);
+        let len = u64::from(stride) * u64::from(height);
         Ok(Dmabuf {
             width,
             height,
             fourcc,
             modifier: LINEAR,
-            file: plain_memory(u64::from(stride) * u64::from(height))?,
+            file: plain_memory(len + SPARE_LEN)?,
             planes: vec![Plane { offset: 0, stride }],
             is_uncached_by_devices: self.is_uncached_by_devices,
         })

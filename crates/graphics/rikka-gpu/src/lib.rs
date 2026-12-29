@@ -42,10 +42,12 @@ pub use crate::gpu::{Gpu, GpuBuilder};
 pub use crate::reclaim::Reclaimer;
 pub use crate::texture::{Pixels, Rows, Staged, TexelRect, TextureFormat, TextureId, Uploads};
 pub use crate::video::{
-    ExternalVideoFrame, FrameClaim, LentFrame, QueueLock, VideoChroma, VideoDepth,
-    VideoDeviceFeatures, VideoDeviceHandles, VideoFormat, VideoFrameImage, VideoLease, VideoPlane,
-    VideoQueueFamily,
+    DECODE_VP9, DecodeVp9Limits, DecodeVp9Profile, ExternalVideoFrame, FrameClaim, LentFrame,
+    QueueLock, VideoChroma, VideoDepth, VideoDeviceFeatures, VideoDeviceHandles, VideoFormat,
+    VideoFrameImage, VideoLease, VideoPlane, VideoQueueFamily,
 };
+#[cfg(unix)]
+pub use crate::video::{SharedMemory, StoredPlane, Storing, VideoStore};
 #[cfg(windows)]
 pub use crate::win32::{
     Acquire, Shown, Surface, SurfaceFit, Swapchain, SwapchainConfig, SwapchainImage,

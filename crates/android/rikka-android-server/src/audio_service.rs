@@ -153,6 +153,22 @@ impl System {
     }
 }
 
+fn write_speaker(answer: &mut Writer) {
+    const OUTPUT: i32 = 2;
+    const SPEAKER: i32 = 2;
+    const NATIVE_SPEAKER: i32 = 2;
+    answer.list([()], |answer, ()| {
+        answer.i32(1);
+        answer.i32(OUTPUT);
+        answer.i32(SPEAKER);
+        answer.string("");
+        answer.string("");
+        answer.i32(NATIVE_SPEAKER);
+        answer.i32(0);
+        answer.i32(0);
+    });
+}
+
 pub(crate) struct AudioService(pub(crate) Arc<System>);
 
 impl AudioService {
@@ -290,6 +306,36 @@ impl IAudioService for AudioService {
     fn get_device_mask_for_stream(&self, _: Caller, _: i32) -> Result<i32> {
         const SPEAKER: i32 = 1 << 1;
         Ok(SPEAKER)
+    }
+
+    fn get_devices_for_attributes(
+        &self,
+        _: Caller,
+        _: &mut Reader,
+        answer: &mut Writer,
+    ) -> Result<()> {
+        write_speaker(answer);
+        Ok(())
+    }
+
+    fn get_devices_for_attributes_and_uid(
+        &self,
+        _: Caller,
+        _: &mut Reader,
+        answer: &mut Writer,
+    ) -> Result<()> {
+        write_speaker(answer);
+        Ok(())
+    }
+
+    fn get_devices_for_attributes_unprotected(
+        &self,
+        _: Caller,
+        _: &mut Reader,
+        answer: &mut Writer,
+    ) -> Result<()> {
+        write_speaker(answer);
+        Ok(())
     }
 
     fn request_audio_focus(

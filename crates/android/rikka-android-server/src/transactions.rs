@@ -1,21 +1,11 @@
 use std::os::fd::OwnedFd;
 
-use rikka_android_binder::{Binder, Error, Reader, Result};
-
-const GRAPHIC_BUFFER: u32 = u32::from_be_bytes(*b"GB01");
-const BUFFER_HEADER_LEN: usize = 13 * 4;
-
-#[derive(Debug)]
-pub(crate) struct GraphicBuffer {
-    pub(crate) format: i32,
-    pub(crate) identity: u64,
-    pub(crate) numbers: Vec<i32>,
-    pub(crate) files: Vec<OwnedFd>,
-}
+use rikka_android_binder::{Binder, Error, Parcelable as _, Reader, Result};
+use rikka_android_types::HardwareBuffer;
 
 #[derive(Debug)]
 pub(crate) struct Buffer {
-    pub(crate) graphic: Option<GraphicBuffer>,
+    pub(crate) graphic: Option<HardwareBuffer>,
     pub(crate) acquire_fence: Option<OwnedFd>,
     pub(crate) frame: u64,
     pub(crate) release_listener: Option<Binder>,
@@ -173,35 +163,10 @@ fn skip_window_info(data: &mut Reader) -> Result<()> {
     Ok(())
 }
 
-impl GraphicBuffer {
-    fn read(data: &mut Reader) -> Result<Self> {
-        let word = |bytes: &[u8], index: usize| -> Option<u32> {
-            let bytes = bytes.get(index * 4..)?.first_chunk()?;
-            Some(u32::from_le_bytes(*bytes))
-        };
-        let (mut buffer, files) = with_files(data, |bytes| {
-            if word(bytes, 0)? != GRAPHIC_BUFFER {
-                return None;
-            }
-            let numbers = bytes.get(BUFFER_HEADER_LEN..)?.as_chunks::<4>().0.iter();
-            Some(Self {
-                format: word(bytes, 4)? as i32,
-                identity: u64::from(word(bytes, 7)?) << 32 | u64::from(word(bytes, 8)?),
-                numbers: numbers
-                    .map(|number| i32::from_le_bytes([number[0], number[1], number[2], number[3]]))
-                    .collect(),
-                files: Vec::new(),
-            })
-        })?;
-        buffer.files = files;
-        Ok(buffer)
-    }
-}
-
 impl Buffer {
     fn read(data: &mut Reader) -> Result<Self> {
         let _flags = data.i32()?;
-        let graphic = data.optional(GraphicBuffer::read)?;
+        let graphic = data.optional(HardwareBuffer::read)?;
         let acquire_fence = data.optional(fence)?.flatten();
         let frame = data.u64()?;
         let release_listener = data.binder()?;

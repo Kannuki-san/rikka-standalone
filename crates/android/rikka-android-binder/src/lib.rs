@@ -10,6 +10,10 @@ mod remote;
 mod value;
 mod writer;
 
+use std::collections::BTreeSet;
+
+use rikka_sync::Mutex;
+
 pub use connection::Connection;
 pub use error::{Error, Exception, Result};
 pub use object::{Binder, Call, Caller, Local, Object, Stability};
@@ -31,7 +35,13 @@ pub fn trace(interface: &str, method: Option<&str>, caller: Caller) {
     );
 }
 
-/// Notes that a program called a method nobody wrote.
+/// Notes that a program called a method nobody wrote, once for each.
 pub fn note_unanswered(interface: &str, method: &str) {
-    tracing::warn!(target: "rikka_android::unanswered", "{interface}.{method}");
+    static KNOWN: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+    let name = format!("{interface}.{method}");
+    if KNOWN.lock().contains(&name) {
+        return;
+    }
+    tracing::warn!(target: "rikka_android::unanswered", "{name}");
+    KNOWN.lock().insert(name);
 }

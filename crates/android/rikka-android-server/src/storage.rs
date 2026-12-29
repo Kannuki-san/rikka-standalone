@@ -57,6 +57,10 @@ impl IStorageManager for StorageManager {
         Ok(())
     }
 
+    fn is_ce_storage_unlocked(&self, _: Caller, _: i32) -> Result<bool> {
+        Ok(true)
+    }
+
     fn get_external_storage_mount_mode(&self, _: Caller, _: i32, _: Option<String>) -> Result<i32> {
         Ok(MOUNT_MODE_WRITE)
     }

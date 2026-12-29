@@ -58,7 +58,7 @@ const DAEMONS: [Daemon; 5] = [
         program: "/apex/com.android.media.swcodec/bin/mediaswcodec",
         user: MEDIA_CODEC,
         groups: &[CAMERA, MEDIA_DRM],
-        services: &["android.hardware.media.c2.IComponentStore/software"],
+        services: &[rikka_android_codecs::SOFTWARE_SERVICE],
     },
 ];
 

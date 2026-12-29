@@ -9,7 +9,7 @@ use rikka_sync::{Mutex, RwLock};
 use super::physical::{Missing, made_with};
 use super::{Image, Textures};
 use crate::commands::loaded;
-use crate::device::device;
+use crate::device::{Device, device};
 use crate::images::in_chain;
 use crate::instance::current;
 
@@ -144,18 +144,13 @@ unsafe fn with_stand_in<T>(
     result
 }
 
-pub(super) unsafe extern "system" fn view(
-    handle: vk::Device,
-    information: *const vk::ImageViewCreateInfo<'_>,
-    _: *const c_void,
+pub(crate) unsafe fn view(
+    device: &Device,
+    given: &vk::ImageViewCreateInfo<'_>,
     out: *mut vk::ImageView,
 ) -> vk::Result {
-    let Some(device) = device(handle) else {
-        return vk::Result::ERROR_DEVICE_LOST;
-    };
-    let given = unsafe { &*information };
     let make = |information: &vk::ImageViewCreateInfo<'_>| unsafe {
-        (device.fns.fp_v1_0().create_image_view)(handle, information, std::ptr::null(), out)
+        (device.fns.fp_v1_0().create_image_view)(device.handle, information, std::ptr::null(), out)
     };
     let textures = device.textures.as_ref();
     let known = textures.and_then(|textures| Some((textures, textures.image(given.image)?)));

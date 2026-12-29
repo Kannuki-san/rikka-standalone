@@ -3,7 +3,10 @@ use std::ptr;
 
 use rikka_gpu::ash::vk::native;
 use rikka_gpu::ash::{khr, vk};
-use rikka_gpu::{VideoChroma, VideoDeviceHandles, VideoFormat};
+use rikka_gpu::{
+    DECODE_VP9, DecodeVp9Limits, DecodeVp9Profile, VideoChroma, VideoDepth, VideoDeviceHandles,
+    VideoFormat,
+};
 
 use crate::live::decoder::LiveCodec;
 
@@ -37,6 +40,35 @@ pub(crate) fn decodes(handles: &VideoDeviceHandles, codec: LiveCodec, format: Vi
             let profile =
                 vk::VideoDecodeH265ProfileInfoKHR::default().std_profile_idc(format.h265_profile());
             let mut limits = vk::VideoDecodeH265CapabilitiesKHR::default();
+            operations.contains(operation)
+                && capable(
+                    handles,
+                    operation,
+                    format,
+                    ptr::from_ref(&profile).cast(),
+                    ptr::from_mut(&mut limits).cast(),
+                )
+        }
+        LiveCodec::Vp9 if format.chroma == VideoChroma::Yuv420 => {
+            let profile = DecodeVp9Profile::new(match format.depth {
+                VideoDepth::Eight => 0,
+                VideoDepth::Ten => 2,
+            });
+            let mut limits = DecodeVp9Limits::default();
+            operations.contains(DECODE_VP9)
+                && capable(
+                    handles,
+                    DECODE_VP9,
+                    format,
+                    ptr::from_ref(&profile).cast(),
+                    ptr::from_mut(&mut limits).cast(),
+                )
+        }
+        LiveCodec::Av1 if format.chroma == VideoChroma::Yuv420 => {
+            let operation = vk::VideoCodecOperationFlagsKHR::DECODE_AV1;
+            let profile = vk::VideoDecodeAV1ProfileInfoKHR::default()
+                .std_profile(native::StdVideoAV1Profile_STD_VIDEO_AV1_PROFILE_MAIN);
+            let mut limits = vk::VideoDecodeAV1CapabilitiesKHR::default();
             operations.contains(operation)
                 && capable(
                     handles,

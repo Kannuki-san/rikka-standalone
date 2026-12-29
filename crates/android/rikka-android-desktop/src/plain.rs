@@ -8,7 +8,7 @@ const DEVICE: &str = "/dev/udmabuf";
 const NAME: &str = "rikka-android-buffer";
 const CREATE: libc::Ioctl = 0x4018_7542_u32 as libc::Ioctl;
 const CLOSE_ON_EXEC: u32 = 1;
-const PAGE: u64 = 4096;
+const LARGEST_PAGE: u64 = 1 << 16;
 
 #[repr(C)]
 struct Create {
@@ -19,7 +19,7 @@ struct Create {
 }
 
 pub(crate) fn plain_memory(len: u64) -> io::Result<OwnedFd> {
-    let len = len.next_multiple_of(PAGE);
+    let len = len.next_multiple_of(LARGEST_PAGE);
     let memory = memfd_create(NAME, MemfdFlags::CLOEXEC | MemfdFlags::ALLOW_SEALING)?;
     ftruncate(&memory, len)?;
     fcntl_add_seals(&memory, SealFlags::SHRINK)?;

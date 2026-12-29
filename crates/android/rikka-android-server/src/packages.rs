@@ -469,11 +469,8 @@ impl Packages {
         flags: i64,
     ) -> Option<(Arc<Installed>, ProviderInfo)> {
         self.all().find_map(|app| {
-            let provider = app.manifest.providers.iter().find(|provider| {
-                let authorities = provider.info.authority.as_deref().unwrap_or_default();
-                authorities.split(';').any(|known| known == authority)
-            })?;
-            Some((Arc::clone(app), app.provider(&provider.info, flags)))
+            let info = app.provider_of(authority)?;
+            Some((Arc::clone(app), app.provider(info, flags)))
         })
     }
 }
@@ -659,6 +656,22 @@ impl Installed {
 
     pub(crate) fn is_system(&self) -> bool {
         self.application.flags & IS_SYSTEM != 0
+    }
+
+    fn provider_of(&self, authority: &str) -> Option<&ProviderInfo> {
+        let mut infos = self
+            .manifest
+            .providers
+            .iter()
+            .map(|provider| &provider.info);
+        infos.find(|info| {
+            let authorities = info.authority.as_deref().unwrap_or_default();
+            authorities.split(';').any(|known| known == authority)
+        })
+    }
+
+    pub(crate) fn provides(&self, authority: &str) -> bool {
+        self.provider_of(authority).is_some()
     }
 
     pub(crate) fn has_signer_of(&self, other: &Self) -> bool {
