@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use rikka_tool::{Function, Reply, Schema, Tool};
+use rikka_tool::{Access, Function, Reply, Schema, Tool};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -67,6 +67,7 @@ impl Handbook {
             };
             async move { read }
         })
+        .with_access(Access::Reads)
     }
 
     pub(crate) fn read(&self, arguments: &Map<String, Value>) -> Result<Reply, String> {

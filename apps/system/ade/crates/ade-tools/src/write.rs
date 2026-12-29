@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use rikka_agent::{Function, Reply};
+use rikka_agent::{Access, Function, Reply};
 use rikka_llm::{Tool, Value};
 use rikka_prompt::{Facts, Prompt};
 use serde::Deserialize;
@@ -38,7 +38,8 @@ pub(crate) fn declare(
                 .await
                 .map_err(|error| format!("the file was not written: {error}"))?
         }
-    }))
+    })
+    .with_access(Access::Edits))
 }
 
 fn run(access: &FileAccess, input: Value) -> std::result::Result<Reply, String> {

@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::task::{Context, Poll};
 
 use ade_changes::{ChangeSet, Standing};
-use rikka_agent::{Function, Reply};
+use rikka_agent::{Access, Function, Reply};
 use rikka_file_edit::Files;
 use rikka_llm::{Tool, Value};
 use rikka_prompt::{Facts, Prompt};
@@ -95,7 +95,15 @@ pub(crate) fn declare(bash: Bash, prompt: &Prompt, facts: &Facts) -> Result<Func
     Ok(Function::new(tool, move |input: Value| {
         let bash = Arc::clone(&bash);
         async move { bash.run(limits, input).await }
-    }))
+    })
+    .with_access_by(access))
+}
+
+fn access(input: &Value) -> Access {
+    match input["command"].as_str().and_then(look) {
+        Some(_) => Access::Reads,
+        None => Access::Acts,
+    }
 }
 
 impl Bash {

@@ -2,8 +2,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use rikka_prompt::{Facts, Prompt};
-use rikka_tool::{Function, Reply};
-use rikka_tool::{Tool, Value};
+use rikka_tool::{Access, Function, Reply, Tool, Value};
 use serde::Deserialize;
 
 use crate::catalog::Skills;
@@ -30,6 +29,7 @@ pub fn declare(skills: &Skills, prompt: &Prompt, facts: &Facts) -> Result<Functi
         let skills = Arc::clone(&skills);
         async move { run(&skills, input) }
     })
+    .with_access(Access::Reads)
     .survives_compaction())
 }
 

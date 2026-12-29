@@ -240,11 +240,10 @@ impl ToolboxBase {
 }
 
 fn masked(function: Function, secrets: &Secrets) -> Function {
-    let lasting = function.is_lasting();
-    let tool = function.tool().clone();
+    let unmasked = function.clone();
     let secrets = secrets.clone();
-    let wrapped = Function::new(tool, move |input: Value| {
-        let answer = function.call(input);
+    function.handled_by(move |input: Value| {
+        let answer = unmasked.call(input);
         let secrets = secrets.clone();
         async move {
             let masks = secrets.masks();
@@ -253,11 +252,7 @@ fn masked(function: Function, secrets: &Secrets) -> Function {
                 Err(error) => Err(masks.mask(&error).into_owned()),
             }
         }
-    });
-    match lasting {
-        true => wrapped.survives_compaction(),
-        false => wrapped,
-    }
+    })
 }
 
 fn names(searchable: &[Tool]) -> String {

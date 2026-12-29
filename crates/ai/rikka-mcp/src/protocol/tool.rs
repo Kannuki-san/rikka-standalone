@@ -1,3 +1,4 @@
+use rikka_tool::Access;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -21,6 +22,21 @@ pub struct Tool {
     pub annotations: Option<ToolAnnotations>,
     #[serde(default, rename = "_meta", skip_serializing_if = "Option::is_none")]
     pub meta: Option<Map<String, Value>>,
+}
+
+impl Tool {
+    /// What its calls do, as far as its annotations tell.
+    #[must_use]
+    pub fn access(&self) -> Access {
+        let hint = self
+            .annotations
+            .as_ref()
+            .and_then(|annotations| annotations.read_only_hint);
+        match hint {
+            Some(true) => Access::Reads,
+            _ => Access::Acts,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

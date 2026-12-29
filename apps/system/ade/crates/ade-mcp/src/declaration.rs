@@ -1,5 +1,6 @@
 use std::collections::BTreeSet;
 
+use rikka_agent::Access;
 use rikka_llm::{Tool, Value, json};
 use rikka_mcp::protocol::Tool as Offered;
 
@@ -9,12 +10,17 @@ use crate::offer::Offer;
 #[derive(Clone, Debug)]
 pub(crate) struct Declared {
     tool: Tool,
+    access: Access,
     offer: Offer,
 }
 
 impl Declared {
     pub(crate) fn tool(&self) -> &Tool {
         &self.tool
+    }
+
+    pub(crate) fn access(&self) -> Access {
+        self.access
     }
 
     pub(crate) fn called(&self) -> &str {
@@ -41,6 +47,7 @@ pub(crate) fn declared(label: &str, tools: Vec<Offered>) -> Vec<Declared> {
                 .description(described(label, &tool.name, description.as_deref()))
                 .build()
                 .expect("fully expanded schema should be self-contained"),
+                access: tool.access(),
                 offer: Offer::new(tool.name, description),
             }
         })

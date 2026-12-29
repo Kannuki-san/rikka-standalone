@@ -2,7 +2,7 @@ use std::io::ErrorKind;
 use std::path::Path;
 use std::sync::Arc;
 
-use rikka_agent::{Function, Reply};
+use rikka_agent::{Access, Function, Reply};
 use rikka_file_edit::Files;
 use rikka_llm::{Image, Media, Tool, Value};
 use rikka_prompt::{Facts, Prompt};
@@ -46,7 +46,8 @@ pub(crate) fn declare(
                 .await
                 .map_err(|error| format!("the picture was not looked at: {error}"))?
         }
-    }))
+    })
+    .with_access(Access::Reads))
 }
 
 fn run(

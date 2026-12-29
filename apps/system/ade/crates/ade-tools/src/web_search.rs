@@ -1,7 +1,7 @@
 use std::fmt::Write;
 
 use ade_web::{Error as WebError, Found, Freshness, Query, Web};
-use rikka_agent::{Function, Reply};
+use rikka_agent::{Access, Function, Reply};
 use rikka_llm::{Tool, Value};
 use rikka_prompt::{Facts, Prompt};
 use serde::Deserialize;
@@ -39,7 +39,8 @@ pub(crate) fn declare(web: &Web, prompt: &Prompt, facts: &Facts) -> Result<Funct
     Ok(Function::new(tool, move |input: Value| {
         let web = web.clone();
         async move { run(&web, input).await }
-    }))
+    })
+    .with_access(Access::Reads))
 }
 
 async fn run(web: &Web, input: Value) -> std::result::Result<Reply, String> {

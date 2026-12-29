@@ -61,14 +61,12 @@ pub(crate) fn declaration(title: &str, tool: &Tool) -> Option<rikka_tool::Tool> 
 }
 
 pub(crate) fn function(title: &str, tool: &Tool, opening: &Opening) -> Option<Function> {
-    Some(Function::new(
-        declaration(title, tool)?,
-        Calling {
-            opening: opening.clone(),
-            tool: tool.name.clone(),
-            title: title.to_owned(),
-        },
-    ))
+    let calling = Calling {
+        opening: opening.clone(),
+        tool: tool.name.clone(),
+        title: title.to_owned(),
+    };
+    Some(Function::new(declaration(title, tool)?, calling).with_access(tool.access()))
 }
 
 struct Calling {

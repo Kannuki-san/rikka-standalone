@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use rikka_agent::{Function, Reply};
+use rikka_agent::{Access, Function, Reply};
 use rikka_file_edit::{Change, Edit, EditOutcome, EditRequest};
 use rikka_llm::{Schema, Tool, Value};
 use rikka_prompt::{Facts, Prompt};
@@ -71,7 +71,8 @@ pub(crate) fn declare(
                 .await
                 .map_err(|error| format!("nothing was edited: {error}"))?
         }
-    }))
+    })
+    .with_access(Access::Edits))
 }
 
 fn edits(prompt: &Prompt, facts: &Facts) -> Result<Schema> {

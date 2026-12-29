@@ -10,7 +10,7 @@ use rikka_assist::{
 };
 use rikka_mcp::protocol::{Implementation, Tool as Offered};
 use rikka_mcp::{Client, StreamLink};
-use rikka_tool::{Function, Schema, Tool, ToolKit, ToolKitSet, Value, json};
+use rikka_tool::{Access, Function, Schema, Tool, ToolKit, ToolKitSet, Value, json};
 use tokio::process::Command;
 
 const PATIENCE: Duration = Duration::from_secs(10);
@@ -366,6 +366,18 @@ fn hosted_app_opens_with_its_first_call() {
         "Key contacts first, then `Animate_Pose` the breakdowns."
     );
     assert_eq!(opened.load(Ordering::Relaxed), 0, "reading opens nothing");
+
+    let own = KIT
+        .toolkit(vec![posing("main")])
+        .expect("the kit should take its own tools");
+    for kit in [&kit, &own] {
+        for (tool, access) in [
+            ("Animate_Guide", Access::Reads),
+            ("Animate_Pose", Access::Acts),
+        ] {
+            assert_eq!(function(kit, tool).access(&json!({})), access, "{tool}");
+        }
+    }
 
     assert_eq!(
         call_tool(

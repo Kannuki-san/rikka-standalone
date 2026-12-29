@@ -3,7 +3,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use ade_web::{Content, Page, Room, Shown, Web};
-use rikka_agent::{Function, Reply};
+use rikka_agent::{Access, Function, Reply};
 use rikka_file_edit::Files;
 use rikka_llm::{Tool, Value};
 use rikka_prompt::{Facts, Prompt};
@@ -56,7 +56,8 @@ pub(crate) fn declare(
                 .map_err(|error| error.to_string())?;
             Ok::<Reply, String>(Reply::new(told(&page, |path| files.relative_path(path))))
         }
-    }))
+    })
+    .with_access(Access::Reads))
 }
 
 fn told(page: &Page, place: impl Fn(&Path) -> String) -> String {

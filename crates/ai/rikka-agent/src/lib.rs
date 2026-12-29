@@ -32,6 +32,6 @@ pub use rikka_llm::{
     Value, Vendor, json,
 };
 pub use rikka_tool::{
-    Answer, Function, Handler, Loading, Reply, ToolKit, ToolKitRegistry, ToolKitSet,
+    Access, Answer, Function, Handler, Loading, Reply, ToolKit, ToolKitRegistry, ToolKitSet,
 };
 pub use session::Session;

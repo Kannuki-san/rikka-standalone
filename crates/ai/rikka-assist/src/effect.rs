@@ -1,4 +1,5 @@
 use rikka_mcp::protocol::ToolAnnotations;
+use rikka_tool::Access;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Effect {
@@ -8,6 +9,13 @@ pub enum Effect {
 }
 
 impl Effect {
+    pub(crate) fn access(self) -> Access {
+        match self {
+            Effect::ReadOnly => Access::Reads,
+            Effect::Additive | Effect::Destructive => Access::Acts,
+        }
+    }
+
     pub(crate) fn annotations(self, title: &str) -> ToolAnnotations {
         ToolAnnotations {
             title: Some(title.to_owned()),

@@ -180,6 +180,7 @@ impl Session {
                         }
                     }
                 })
+                .with_access(declared.access())
             })
             .collect()
     }

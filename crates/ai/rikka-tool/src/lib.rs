@@ -1,3 +1,4 @@
+mod access;
 mod error;
 mod function;
 mod handler;
@@ -12,6 +13,7 @@ mod tool_builder;
 mod toolkit;
 mod usage;
 
+pub use access::Access;
 pub use error::{Error, Result};
 pub use function::Function;
 pub use handler::{Answer, Handler};
