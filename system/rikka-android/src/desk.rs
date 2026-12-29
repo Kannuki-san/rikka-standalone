@@ -81,11 +81,10 @@ impl Desk for Windows {
 
     fn open_settings(&self, action: &str) -> io::Result<()> {
         let section = section_of(action);
-        Command::new(rikka_open::companion(settings_app::PROGRAM))
-            .arg(section.slug())
-            .stdin(Stdio::null())
-            .spawn()
+        let mut settings = Command::new(rikka_open::companion(settings_app::PROGRAM));
+        rikka_open::spawn_detached(settings.arg(section.slug()))
             .map(drop)
+            .map_err(io::Error::other)
     }
 
     fn open_file(&self, file: &Path) -> io::Result<()> {

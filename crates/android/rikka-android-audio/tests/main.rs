@@ -1,6 +1,6 @@
 use std::io;
 use std::sync::mpsc::{Receiver, Sender, channel};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use rikka_android_audio::{Format, Player, Recorder, Sound, services};
 use rikka_android_fmq::Queue;
@@ -52,6 +52,18 @@ impl Recorder for Head {
 
     fn latency(&self) -> Duration {
         LATENCY
+    }
+}
+
+struct Nowhere;
+
+impl Sound for Nowhere {
+    fn player(&self, _: Format) -> io::Result<Box<dyn Player>> {
+        Err(io::ErrorKind::NotFound.into())
+    }
+
+    fn recorder(&self, _: Format) -> io::Result<Box<dyn Recorder>> {
+        Err(io::ErrorKind::NotFound.into())
     }
 }
 
@@ -175,6 +187,31 @@ fn the_microphone_fills_what_is_asked_for() {
     let mut bytes = vec![0; 3840];
     assert!(client.data.read(&mut bytes));
     assert_eq!(bytes[3836..], 959_f32.to_le_bytes());
+}
+
+#[test]
+fn without_a_microphone_silence_passes_at_its_pace() {
+    const BURSTS: u32 = 5;
+    let [(_, module), ..] = services(Nowhere);
+    let module = IModuleProxy(module);
+    let config = config(&module, "primary input");
+    let wanted = OpenInputStreamArguments {
+        port_config_id: config.id,
+        buffer_size_frames: 480,
+        ..OpenInputStreamArguments::default()
+    };
+    let opened = module.open_input_stream(&Some(wanted)).unwrap().unwrap();
+    let mut client = Client::new(opened.desc.unwrap());
+    client.tell(2, 0);
+    let began = Instant::now();
+    for burst in 1..=BURSTS {
+        let frames = i64::from(burst) * 480;
+        assert_eq!(client.tell(BURST, 3840), (0, 3840, frames, 3));
+        let mut bytes = vec![1; 3840];
+        assert!(client.data.read(&mut bytes));
+        assert!(bytes.iter().all(|byte| *byte == 0));
+    }
+    assert!(began.elapsed() >= Duration::from_millis(10) * BURSTS);
 }
 
 #[test]

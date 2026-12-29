@@ -325,4 +325,99 @@ impl IContentService for ContentService {
         }
         Ok(())
     }
+
+    fn sync_as_user(
+        &self,
+        caller: Caller,
+        request: Option<SyncRequest>,
+        _: i32,
+        package: Option<String>,
+    ) -> Result<()> {
+        self.sync(caller, request, package)
+    }
+
+    fn cancel_sync_as_user(
+        &self,
+        caller: Caller,
+        account: Option<Account>,
+        authority: Option<String>,
+        service: Option<ComponentName>,
+        _: i32,
+    ) -> Result<()> {
+        self.cancel_sync(caller, account, authority, service)
+    }
+
+    fn get_sync_automatically_as_user(
+        &self,
+        caller: Caller,
+        account: Option<Account>,
+        authority: Option<String>,
+        _: i32,
+    ) -> Result<bool> {
+        self.get_sync_automatically(caller, account, authority)
+    }
+
+    fn set_sync_automatically_as_user(
+        &self,
+        caller: Caller,
+        account: Option<Account>,
+        authority: Option<String>,
+        is_automatic: bool,
+        _: i32,
+    ) -> Result<()> {
+        self.set_sync_automatically(caller, account, authority, is_automatic)
+    }
+
+    fn get_is_syncable_as_user(
+        &self,
+        caller: Caller,
+        account: Option<Account>,
+        authority: Option<String>,
+        _: i32,
+    ) -> Result<i32> {
+        self.get_is_syncable(caller, account, authority)
+    }
+
+    fn set_is_syncable_as_user(
+        &self,
+        caller: Caller,
+        account: Option<Account>,
+        authority: Option<String>,
+        chosen: i32,
+        _: i32,
+    ) -> Result<()> {
+        self.set_is_syncable(caller, account, authority, chosen)
+    }
+
+    fn set_master_sync_automatically_as_user(
+        &self,
+        caller: Caller,
+        is_on: bool,
+        _: i32,
+    ) -> Result<()> {
+        self.set_master_sync_automatically(caller, is_on)
+    }
+
+    fn get_master_sync_automatically_as_user(&self, caller: Caller, _: i32) -> Result<bool> {
+        self.get_master_sync_automatically(caller)
+    }
+
+    fn get_current_syncs_as_user(&self, caller: Caller, _: i32) -> Result<Vec<SyncInfo>> {
+        self.get_current_syncs(caller)
+    }
+
+    fn get_sync_adapter_types_as_user(&self, caller: Caller, _: i32) -> Result<Vec<SyncAdapterType>> {
+        self.get_sync_adapter_types(caller)
+    }
+
+    fn is_sync_pending_as_user(
+        &self,
+        caller: Caller,
+        account: Option<Account>,
+        authority: Option<String>,
+        service: Option<ComponentName>,
+        _: i32,
+    ) -> Result<bool> {
+        self.is_sync_pending(caller, account, authority, service)
+    }
 }

@@ -1,6 +1,7 @@
 use std::io;
 use std::sync::Arc;
 use std::thread;
+use std::time::{Duration, Instant};
 
 use rikka_android_binder::{Binder, Caller, Error, Exception, Result};
 use rikka_android_fmq::Queue;
@@ -20,6 +21,13 @@ const OUTPUT_THREAD: &str = "rikka-android-sound-out";
 const INPUT_THREAD: &str = "rikka-android-sound-in";
 const SAMPLE_LEN: usize = size_of::<f32>();
 
+const RETRY: Duration = Duration::from_secs(1);
+
+struct Silence {
+    until: Instant,
+    due: Instant,
+}
+
 enum Way {
     Out(Option<Box<dyn Player>>),
     In(Option<Box<dyn Recorder>>),
@@ -36,6 +44,7 @@ struct Worker {
     frames: i64,
     bytes: Vec<u8>,
     samples: Vec<f32>,
+    silence: Option<Silence>,
 }
 
 fn now() -> i64 {
@@ -101,24 +110,16 @@ impl Worker {
         self.bytes.resize(len, 0);
         self.samples.resize(len / SAMPLE_LEN, 0.0);
         match &mut self.way {
-            Way::Out(player) => {
+            Way::Out(_) => {
                 self.data.read(&mut self.bytes);
                 let samples = self.bytes.as_chunks::<SAMPLE_LEN>().0;
                 for (sample, bytes) in self.samples.iter_mut().zip(samples) {
                     *sample = f32::from_le_bytes(*bytes);
                 }
-                let player = match player {
-                    Some(player) => player,
-                    None => player.insert(self.sound.player(self.format)?),
-                };
-                player.play(&self.samples)?;
+                self.pass();
             }
-            Way::In(recorder) => {
-                let recorder = match recorder {
-                    Some(recorder) => recorder,
-                    None => recorder.insert(self.sound.recorder(self.format)?),
-                };
-                recorder.record(&mut self.samples)?;
+            Way::In(_) => {
+                self.pass();
                 let bytes = self.bytes.as_chunks_mut::<SAMPLE_LEN>().0;
                 for (bytes, sample) in bytes.iter_mut().zip(&self.samples) {
                     *bytes = sample.to_le_bytes();
@@ -128,6 +129,64 @@ impl Worker {
         }
         self.frames += (len / self.frame_len()) as i64;
         Ok(len)
+    }
+
+    fn pass(&mut self) {
+        let is_silent = self
+            .silence
+            .as_ref()
+            .is_some_and(|silence| Instant::now() < silence.until);
+        if !is_silent {
+            match self.reach_device() {
+                Ok(()) => return self.silence = None,
+                Err(error) => {
+                    self.rest();
+                    let now = Instant::now();
+                    let due = match self.silence.take() {
+                        Some(silence) => silence.due,
+                        None => {
+                            tracing::warn!(%error, "sound goes nowhere for now");
+                            now
+                        }
+                    };
+                    let until = now + RETRY;
+                    self.silence = Some(Silence { until, due });
+                }
+            }
+        }
+        self.keep_time();
+    }
+
+    fn reach_device(&mut self) -> io::Result<()> {
+        match &mut self.way {
+            Way::Out(player) => {
+                let player = match player {
+                    Some(player) => player,
+                    None => player.insert(self.sound.player(self.format)?),
+                };
+                player.play(&self.samples)
+            }
+            Way::In(recorder) => {
+                let recorder = match recorder {
+                    Some(recorder) => recorder,
+                    None => recorder.insert(self.sound.recorder(self.format)?),
+                };
+                recorder.record(&mut self.samples)
+            }
+        }
+    }
+
+    fn keep_time(&mut self) {
+        let frames = self.samples.len() / usize::from(self.format.channels);
+        let lasts = Duration::from_secs_f64(frames as f64 / f64::from(self.format.rate));
+        if let Way::In(_) = self.way {
+            self.samples.fill(0.0);
+        }
+        if let Some(silence) = &mut self.silence {
+            let now = Instant::now();
+            silence.due = silence.due.max(now) + lasts;
+            thread::sleep(silence.due - now);
+        }
     }
 
     fn answer(&mut self, status: i32, byte_count: usize) {
@@ -192,6 +251,7 @@ impl Stream {
             frames: 0,
             bytes: Vec::new(),
             samples: Vec::new(),
+            silence: None,
         };
         thread::Builder::new()
             .name(name.to_owned())

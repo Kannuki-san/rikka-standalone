@@ -1,4 +1,4 @@
-use std::fs::File;
+use std::fs::{File, OpenOptions};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -152,7 +152,8 @@ impl System {
     ) {
         self.in_background(move |system| {
             let is_folder = matches!(finding.wish, Wish::Folder);
-            let paths = system.desk.pick(&Pick {
+            let is_new = matches!(finding.wish, Wish::NewFile { .. });
+            let mut paths = system.desk.pick(&Pick {
                 title: system.caller_label(Some(caller)),
                 over: system.handle_of(caller.user),
                 wish: finding.wish,
@@ -160,6 +161,13 @@ impl System {
             let Some(to) = to else {
                 return;
             };
+            if is_new {
+                paths.retain(|path| {
+                    make_file(path)
+                        .inspect_err(|error| tracing::error!(%error, "failed to make a file"))
+                        .is_ok()
+                });
+            }
             let documents = &system.documents;
             let found: Vec<_> = paths
                 .iter()
@@ -380,6 +388,12 @@ impl System {
         }
         Ok(())
     }
+}
+
+fn make_file(path: &Path) -> io::Result<()> {
+    let mut options = OpenOptions::new();
+    options.create(true).truncate(false).write(true);
+    options.open(path).map(drop)
 }
 
 fn clip_of(addresses: &[Uri], types: Vec<String>) -> ClipData {
