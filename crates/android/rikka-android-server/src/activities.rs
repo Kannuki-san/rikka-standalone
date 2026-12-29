@@ -61,6 +61,7 @@ pub(crate) struct Task {
     pub(crate) width: i32,
     pub(crate) height: i32,
     pub(crate) keeps_size: bool,
+    pub(crate) is_tapped: bool,
     pub(crate) activities: Vec<Activity>,
 }
 

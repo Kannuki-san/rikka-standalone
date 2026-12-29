@@ -47,6 +47,7 @@ const HOVER_EXIT: i32 = 10;
 const BUTTON_PRESS: i32 = 11;
 const BUTTON_RELEASE: i32 = 12;
 const INDEX_SHIFT: usize = 8;
+const PRIMARY: i32 = 1;
 const SIDE_BUTTONS: [(i32, i32); 2] = [(1 << 3, 4), (1 << 4, 125)];
 
 const X: u32 = 0;
@@ -65,8 +66,15 @@ const WATCHES_OUTSIDE: i32 = 1 << 18;
 
 static SEQUENCE: AtomicU32 = AtomicU32::new(1);
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Finger {
+    Real(i32),
+    Pointer,
+}
+
 #[derive(Clone, Copy, Debug)]
 struct Contact {
+    finger: Finger,
     identity: i32,
     x: f64,
     y: f64,
@@ -237,6 +245,8 @@ impl Window {
     }
 
     fn tell_motion(&self, motion: &Motion<'_>) {
+        let (action, buttons) = (motion.action, motion.buttons);
+        tracing::trace!(origin = ?motion.origin, action, buttons, contacts = ?motion.contacts, "motion");
         let count = motion.contacts.len();
         let (device, source, tool) = match motion.origin {
             Origin::Touch => (TOUCH_DEVICE, TOUCHSCREEN, FINGER),
@@ -440,7 +450,10 @@ impl System {
                         is_replacement: false,
                     });
                 }
-                gestures.press(state, task, bit, is_pressed);
+                match bit {
+                    PRIMARY if is_tapped(state, task) => gestures.tap(state, task, is_pressed),
+                    _ => gestures.press(state, task, bit, is_pressed),
+                }
             }
             Input::Scrolled { scroll, .. } => {
                 if let Some((x, y)) = gestures.pointer
@@ -467,18 +480,13 @@ impl System {
             Input::Modifiers { held, locked, .. } => {
                 gestures.modifiers = android_modifiers(held, locked);
             }
-            Input::TouchDown { finger, x, y, .. } => gestures.touch(state, task, finger, x, y),
-            Input::TouchMoved { finger, x, y, .. } => {
-                let moved = gestures
-                    .fingers
-                    .iter_mut()
-                    .find(|contact| contact.identity == finger);
-                if let Some(contact) = moved {
-                    (contact.x, contact.y) = (x, y);
-                    gestures.moved = true;
-                }
+            Input::TouchDown { finger, x, y, .. } => {
+                gestures.touch(state, task, Finger::Real(finger), x, y)
             }
-            Input::TouchUp { finger, .. } => gestures.lift(state, finger),
+            Input::TouchMoved { finger, x, y, .. } => {
+                gestures.moved |= gestures.slide(Finger::Real(finger), x, y);
+            }
+            Input::TouchUp { finger, .. } => gestures.lift(state, Finger::Real(finger)),
             Input::TouchFrame => {
                 if std::mem::take(&mut gestures.moved) {
                     gestures.tell_touch(state, MOVE);
@@ -494,6 +502,10 @@ impl System {
     }
 }
 
+fn is_tapped(state: &State, task: i32) -> bool {
+    state.tasks.task(task).is_some_and(|task| task.is_tapped)
+}
+
 const NO_CONTACT: &[Contact] = &[];
 
 impl Gestures {
@@ -503,7 +515,12 @@ impl Gestures {
 
     fn contact(&self) -> Contact {
         let (x, y) = self.pointer.unwrap_or_default();
-        Contact { identity: 0, x, y }
+        Contact {
+            finger: Finger::Pointer,
+            identity: 0,
+            x,
+            y,
+        }
     }
 
     fn pointer_motion(&self, action: i32, button: i32) -> Motion<'static> {
@@ -535,11 +552,17 @@ impl Gestures {
         (x, y): (f64, f64),
         scroll: Scroll,
     ) {
+        let contact = Contact {
+            finger: Finger::Pointer,
+            identity: 0,
+            x,
+            y,
+        };
         let captor = self.captor.as_ref();
         if let Some(window) = captor.and_then(|(captor, _)| state.window(captor)) {
             window.tell_motion(&Motion {
                 origin: Origin::Captured,
-                contacts: &[Contact { identity: 0, x, y }],
+                contacts: &[contact],
                 scroll,
                 ..self.pointer_motion(action, button)
             });
@@ -571,10 +594,19 @@ impl Gestures {
     }
 
     fn point(&mut self, state: &State, task: i32, x: f64, y: f64) {
-        if let Some(target) = &self.target {
+        if self.slide(Finger::Pointer, x, y) {
+            self.tell_touch(state, MOVE);
+            return;
+        }
+        if self.buttons != 0
+            && let Some(target) = &self.target
+        {
             if let Some(window) = state.window(target) {
                 self.tell_pointer(window, MOVE, 0);
             }
+            return;
+        }
+        if is_tapped(state, task) {
             return;
         }
         let under = state.window_at(task, x, y);
@@ -593,7 +625,24 @@ impl Gestures {
         }
     }
 
+    fn tap(&mut self, state: &State, task: i32, is_pressed: bool) {
+        let Some((x, y)) = self.pointer.filter(|_| self.buttons == 0) else {
+            return;
+        };
+        match is_pressed {
+            true => self.touch(state, task, Finger::Pointer, x, y),
+            false => self.lift(state, Finger::Pointer),
+        }
+    }
+
     fn press(&mut self, state: &State, task: i32, bit: i32, is_pressed: bool) {
+        let is_expected = match is_pressed {
+            true => self.fingers.is_empty(),
+            false => self.buttons & bit != 0,
+        };
+        if !is_expected {
+            return;
+        }
         let Some((x, y)) = self.pointer else {
             return;
         };
@@ -653,13 +702,26 @@ impl Gestures {
         });
     }
 
-    fn touch(&mut self, state: &State, task: i32, finger: i32, x: f64, y: f64) {
-        let contact = Contact {
-            identity: finger,
+    fn slide(&mut self, finger: Finger, x: f64, y: f64) -> bool {
+        let mut fingers = self.fingers.iter_mut();
+        let Some(contact) = fingers.find(|contact| contact.finger == finger) else {
+            return false;
+        };
+        (contact.x, contact.y) = (x, y);
+        true
+    }
+
+    fn touch(&mut self, state: &State, task: i32, finger: Finger, x: f64, y: f64) {
+        let is_free = |identity: &i32| {
+            let mut fingers = self.fingers.iter();
+            fingers.all(|contact| contact.identity != *identity)
+        };
+        self.fingers.push(Contact {
+            finger,
+            identity: (0..).find(is_free).unwrap_or_default(),
             x,
             y,
-        };
-        self.fingers.push(contact);
+        });
         let index = self.fingers.len() - 1;
         if index == 0 {
             self.down_time = now();
@@ -672,11 +734,11 @@ impl Gestures {
         }
     }
 
-    fn lift(&mut self, state: &State, finger: i32) {
+    fn lift(&mut self, state: &State, finger: Finger) {
         let found = self
             .fingers
             .iter()
-            .position(|contact| contact.identity == finger);
+            .position(|contact| contact.finger == finger);
         let Some(index) = found else {
             return;
         };

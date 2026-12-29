@@ -679,6 +679,18 @@ impl Installed {
         self.record.certificates == other.record.certificates
     }
 
+    pub(crate) fn is_made_with_unity(&self) -> bool {
+        const LEFT_BY_UNITY: &str = "unity.splash-mode";
+        let data = self.manifest.application.item.meta_data.as_ref();
+        data.is_some_and(|data| data.get(LEFT_BY_UNITY).is_some())
+    }
+
+    pub(crate) fn expects_pointer(&self) -> bool {
+        const FOR_COMPUTERS: &str = "android.hardware.type.pc";
+        let mut features = self.manifest.features.iter();
+        features.any(|feature| feature.name.as_deref() == Some(FOR_COMPUTERS))
+    }
+
     pub(crate) fn is_granted(&self, permission: &str) -> bool {
         self.record.granted.contains(permission)
     }

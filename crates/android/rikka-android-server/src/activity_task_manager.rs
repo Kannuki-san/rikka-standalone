@@ -231,6 +231,12 @@ impl System {
         let number = state.tasks.next_number();
         let orientation = info.screen_orientation;
         let keeps_size = keeps_size(info);
+        let package = info.component.item.package_name.as_deref();
+        let is_tapped = {
+            let packages = self.packages.lock();
+            let app = package.and_then(|package| packages.get(package));
+            app.is_some_and(|app| app.is_made_with_unity() && !app.expects_pointer())
+        };
         let (width, height) = match keeps_size {
             true => device.whole_size(!PORTRAIT.contains(&orientation)),
             false => device.first_size(LANDSCAPE.contains(&orientation)),
@@ -241,6 +247,7 @@ impl System {
             width,
             height,
             keeps_size,
+            is_tapped,
             activities: Vec::new(),
         });
         number
