@@ -1,14 +1,17 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use glam::{Affine3A, Quat, Vec3};
+use glam::{Affine3A, EulerRot, Quat, Vec3};
 use modeler_figure::{Bones, turned};
+use rikka_humanoid::Anatomy;
 use rikka_mesh_build::resampled;
 use rikka_model_core::{Bounds, HumanBone};
+use rikka_physics_bones::body_colliders;
 use rikka_polymesh::Influence;
 use rikka_rk3d::{
-    Bone, Collider, ColliderShape, Curve, ElementRef, Key, KeyMaker, Owner, PartRef, PhysBone,
-    Pose, Scope, Swing, SwingJoint, VrmSpring,
+    Bone, Collider, ColliderShape, Document, ElementRef, Key, KeyMaker, Owner, PartRef, Pose,
+    Profile, Scope, Swing, SwingKind, SwingLimit, SwingRange, Weave,
 };
+use rikka_rk3d_convert::{Purpose, to_model};
 use rikka_spatial::{Culling, Ray, TriangleBvh, closest_point_on_segment};
 use serde::Deserialize;
 
@@ -16,7 +19,7 @@ use crate::Told;
 use crate::bench::{Bench, listed};
 use crate::fit::home;
 use crate::step::Act;
-use crate::value::words;
+use crate::value::{Along, words};
 use crate::weights::{self, Hold, group, settle};
 use crate::wheres::Where;
 
@@ -213,19 +216,114 @@ fn shared(chain: &[ElementRef], root: Option<&ElementRef>, at: f32) -> Vec<(Elem
     }
 }
 
-/// How a chain swings. What is absent stays as it is, or as usual.
+/// How far bones may turn, in degrees: a cone, or a limit by its name. Without `turn` it opens where
+/// the limit before it did.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(untagged)]
+enum Opening {
+    Cone(Along),
+    Named {
+        cone: Option<Along>,
+        hinge: Option<Along>,
+        pitch: Option<Along>,
+        yaw: Option<Along>,
+        turn: Option<Vec3>,
+    },
+}
+
+const UNLIMITED: f32 = 180.0;
+
+impl Opening {
+    fn limit(&self, before: Option<&SwingLimit>) -> Told<Option<SwingLimit>> {
+        let radians = |angle: &Along| {
+            let mut angle = angle.profile();
+            angle.value = angle.value.to_radians();
+            angle
+        };
+        let (range, turn) = match self {
+            Opening::Cone(angle)
+            | Opening::Named {
+                cone: Some(angle), ..
+            } if angle.profile().value >= UNLIMITED => return Ok(None),
+            Opening::Cone(angle) => (
+                SwingRange::Cone {
+                    angle: radians(angle),
+                },
+                None,
+            ),
+            Opening::Named {
+                cone, hinge, turn, ..
+            } if cone.is_some() || hinge.is_some() => match (cone, hinge) {
+                (Some(angle), _) => (
+                    SwingRange::Cone {
+                        angle: radians(angle),
+                    },
+                    *turn,
+                ),
+                (None, Some(angle)) => (
+                    SwingRange::Hinge {
+                        angle: radians(angle),
+                    },
+                    *turn,
+                ),
+                (None, None) => return Ok(None),
+            },
+            Opening::Named {
+                pitch: Some(pitch),
+                yaw: Some(yaw),
+                turn,
+                ..
+            } => (
+                SwingRange::Spherical {
+                    pitch: radians(pitch),
+                    yaw: radians(yaw),
+                },
+                *turn,
+            ),
+            Opening::Named { .. } => {
+                return Err("give `limit` as degrees, {hinge}, or {pitch, yaw}".to_owned());
+            }
+        };
+        let rotation = match (turn, before) {
+            (Some(turn), _) => {
+                let [x, y, z] = turn.to_array().map(f32::to_radians);
+                Quat::from_euler(EulerRot::YXZ, y, x, z)
+            }
+            (None, Some(before)) => before.rotation,
+            (None, None) => Quat::IDENTITY,
+        };
+        Ok(Some(SwingLimit { range, rotation }))
+    }
+}
+
+/// How strands swing. What is absent stays as it is, or as usual.
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(default)]
 pub(crate) struct SwingValues {
-    stiffness: Option<f32>,
-    drag: Option<f32>,
-    gravity: Option<f32>,
-    radius: Option<f32>,
+    like: Option<SwingKind>,
+    hertz: Option<Along>,
+    damping: Option<Along>,
+    mass: Option<Along>,
+    gravity: Option<Along>,
+    support: Option<Along>,
+    carried: Option<Along>,
+    air: Option<Along>,
+    wind: Option<Along>,
+    stretch: Option<Along>,
+    squish: Option<Along>,
+    radius: Option<Along>,
+    weave: Option<Weave>,
+    limit: Option<Opening>,
     colliders: Option<Vec<Key>>,
+    meets: Option<bool>,
 }
 
-fn near_colliders(bench: &Bench, line: &[Vec3]) -> Vec<ElementRef> {
-    let bones = bench.bones();
+/// The colliders of the body that any of the strands comes near.
+fn near_colliders(bench: &Bench, bones: &Bones, strands: &[Vec<ElementRef>]) -> Vec<ElementRef> {
+    let lines: Vec<Vec<Vec3>> = strands
+        .iter()
+        .map(|strand| chain_line(bones, strand))
+        .collect();
     let skeleton = &bench.document.body.skeleton;
     let body = Scope::Owner(Owner::Body);
     skeleton
@@ -241,7 +339,9 @@ fn near_colliders(bench: &Bench, line: &[Vec3]) -> Vec<ElementRef> {
                 }
                 ColliderShape::Capsule { start, end, .. } => (start + end) * 0.5,
             };
-            along_line(line, spot.world.transform_point3(middle)).1 < COLLIDER_REACH
+            let middle = spot.world.transform_point3(middle);
+            let mut lines = lines.iter();
+            lines.any(|line| along_line(line, middle).1 < COLLIDER_REACH)
         })
         .map(|collider| ElementRef::body(collider.key.clone()))
         .collect()
@@ -249,33 +349,34 @@ fn near_colliders(bench: &Bench, line: &[Vec3]) -> Vec<ElementRef> {
 
 impl SwingValues {
     fn set(&self, bench: &Bench, swing: &mut Swing) -> Told<()> {
-        let range = |name: &str, value: Option<f32>| match value {
-            Some(value) if !(0.0..=4.0).contains(&value) => {
-                Err(format!("`{name}` is {value}; give 0 to 4"))
-            }
-            value => Ok(value),
-        };
-        let stiffness = range("stiffness", self.stiffness)?;
-        let drag = range("drag", self.drag)?;
-        let gravity = range("gravity", self.gravity)?;
-        swing.radius = self.radius.unwrap_or(swing.radius);
-        let is_new = swing.physbone.is_none();
-        if is_new || stiffness.is_some() || drag.is_some() || gravity.is_some() {
-            let spring = swing.vrm.get_or_insert_with(VrmSpring::default);
-            spring.stiffness = stiffness.unwrap_or(spring.stiffness);
-            spring.drag = drag.unwrap_or(spring.drag).min(1.0);
-            spring.gravity_power = gravity.unwrap_or(spring.gravity_power);
-            let phys = swing.physbone.get_or_insert_with(PhysBone::default);
-            if is_new || stiffness.is_some() {
-                phys.pull = Curve::from((spring.stiffness * 0.2).clamp(0.02, 1.0));
-            }
-            if is_new || drag.is_some() {
-                phys.spring = Curve::from((1.0 - spring.drag).clamp(0.0, 1.0) * 0.6);
-            }
-            if is_new || gravity.is_some() {
-                phys.gravity = Curve::from(spring.gravity_power.clamp(0.0, 1.0) * 0.5);
+        if let Some(kind) = self.like {
+            swing.feel = kind.feel();
+            swing.limit = kind.limit();
+        }
+        let feel = &mut swing.feel;
+        let values: [(&Option<Along>, &mut Profile); 11] = [
+            (&self.hertz, &mut feel.hertz),
+            (&self.damping, &mut feel.damping),
+            (&self.mass, &mut feel.mass),
+            (&self.gravity, &mut feel.gravity),
+            (&self.support, &mut feel.support),
+            (&self.carried, &mut feel.carried),
+            (&self.air, &mut feel.air),
+            (&self.wind, &mut feel.wind),
+            (&self.stretch, &mut feel.stretch),
+            (&self.squish, &mut feel.squish),
+            (&self.radius, &mut swing.radius),
+        ];
+        for (value, held) in values {
+            if let Some(value) = value {
+                *held = value.profile();
             }
         }
+        if let Some(opening) = &self.limit {
+            swing.limit = opening.limit(swing.limit.as_ref())?;
+        }
+        swing.weave = self.weave.unwrap_or(swing.weave);
+        swing.meets_swings = self.meets.unwrap_or(swing.meets_swings);
         if let Some(colliders) = &self.colliders {
             let known = &bench.document.body.skeleton.colliders;
             if let Some(missing) = colliders
@@ -293,28 +394,32 @@ impl SwingValues {
     }
 }
 
+/// Lets strands of bones swing together.
 pub(crate) fn make_swing(
     bench: &mut Bench,
     place: &PartRef,
-    chain: &[ElementRef],
+    stem: &str,
+    strands: Vec<Vec<ElementRef>>,
+    usual: SwingKind,
     values: &SwingValues,
 ) -> Told<()> {
-    let line = chain_line(&bench.bones(), chain);
+    let colliders = near_colliders(bench, &bench.bones(), &strands);
     let definition = &bench.part(place)?.definition;
     let mut keys = KeyMaker::with_taken(definition.swings.iter().map(|swing| &swing.key));
-    let stem = chain[0].key.as_str().trim_end_matches("-1").to_owned();
-    let key = keys.make(&stem, "swing");
+    let home = Scope::Part(place.clone());
+    let near = |bone: ElementRef| match bone.scope == home {
+        true => ElementRef::local(bone.key),
+        false => bone,
+    };
+    let strands = strands
+        .into_iter()
+        .map(|strand| strand.into_iter().map(near).collect())
+        .collect();
+    let kind = values.like.unwrap_or(usual);
     let mut swing = Swing {
-        name: key.to_string(),
-        key,
-        joints: chain.iter().cloned().map(SwingJoint::new).collect(),
-        radius: 0.02,
-        colliders: near_colliders(bench, &line),
-        vrm: Some(VrmSpring {
-            gravity_power: 0.1,
-            ..VrmSpring::default()
-        }),
-        physbone: None,
+        limit: kind.limit(),
+        colliders,
+        ..Swing::new(keys.make(stem, "swing"), strands, kind.feel())
     };
     values.set(bench, &mut swing)?;
     bench.definition(place)?.swings.push(swing);
@@ -359,10 +464,23 @@ impl Act for Chain {
             };
             let stem = format!("{}{suffix}", self.name);
             let chain = make_chain(bench, &self.part, &stem, &root, &path, self.bones)?;
-            make_swing(bench, &self.part, &chain, &self.swing)?;
             let line = chain_line(&bench.bones(), &chain);
             chains.push((chain, line));
         }
+        let strands = chains.iter().map(|(chain, _)| chain.clone()).collect();
+        let is_hair = bench.bone(&self.root, Some(&self.part))?.key.as_str() == "head";
+        let usual = match is_hair {
+            true => SwingKind::LongHair,
+            false => SwingKind::Ribbon,
+        };
+        make_swing(
+            bench,
+            &self.part,
+            self.name.as_str(),
+            strands,
+            usual,
+            &self.swing,
+        )?;
         bench.rework(&self.part, self.wanted.as_ref(), |mesh, chosen| {
             let positions = mesh.positions.clone();
             weights::set_rows(mesh, &self.part, &chosen.points, |point| {
@@ -457,9 +575,15 @@ impl Act for Hang {
             }
             let stem = format!("{stem}-{}", chain + 1);
             let made = make_chain(bench, &self.part, &stem, &self.root, &path, self.bones)?;
-            make_swing(bench, &self.part, &made, &self.swing)?;
             chains.push(made);
         }
+        let swing = SwingValues {
+            weave: self.swing.weave.or(Some(Weave::Loop)),
+            ..self.swing.clone()
+        };
+        let strands = chains.clone();
+        let usual = SwingKind::Skirt;
+        make_swing(bench, &self.part, stem.as_str(), strands, usual, &swing)?;
         let root = bench.bone(&self.root, Some(&self.part))?;
         bench.rework(&self.part, self.wanted.as_ref(), |mesh, chosen| {
             let positions = mesh.positions.clone();
@@ -631,6 +755,176 @@ impl Act for SetSwing {
     }
 }
 
+/// Lets bones that are there already swing, with everything that hangs from them.
+#[derive(Clone, Debug, Deserialize)]
+pub(crate) struct Sway {
+    part: PartRef,
+    name: Option<Key>,
+    bones: Vec<String>,
+    #[serde(flatten)]
+    swing: SwingValues,
+}
+
+impl Act for Sway {
+    fn run(&self, bench: &mut Bench) -> Told<()> {
+        let bones = bench.bones();
+        let human = |bone: &ElementRef| {
+            HumanBone::ALL
+                .iter()
+                .any(|human| bones.human(*human) == Some(bone))
+        };
+        let mut waiting = Vec::new();
+        for name in self.bones.iter().rev() {
+            let bone = bench.bone(name, Some(&self.part))?;
+            if human(&bone) {
+                return Err(format!("{bone} is moved by poses and cannot swing"));
+            }
+            waiting.push(bone);
+        }
+        let mut seen: BTreeSet<ElementRef> = BTreeSet::new();
+        let mut strands: Vec<Vec<ElementRef>> = Vec::new();
+        while let Some(root) = waiting.pop() {
+            let mut strand = Vec::new();
+            let mut next = Some(root);
+            while let Some(bone) = next.filter(|bone| seen.insert(bone.clone())) {
+                let children = bones.children(&bone).into_iter().cloned();
+                let mut children = children.filter(|child| !human(child));
+                next = children.next();
+                waiting.extend(children);
+                strand.push(bone);
+            }
+            if !strand.is_empty() {
+                strands.push(strand);
+            }
+        }
+        for strand in &strands {
+            if let [only] = strand.as_slice()
+                && let (Some(spot), Some([_, end])) = (bones.get(only), bones.reach(only))
+            {
+                let held = bone_mut(bench, only)?;
+                let tail = spot.world.inverse().transform_point3(end);
+                held.tail.get_or_insert(tail);
+            }
+        }
+        let home = Scope::Part(self.part.clone());
+        let mut swings = bench.part(&self.part)?.definition.swings.clone();
+        for strand in swings.iter_mut().flat_map(|swing| &mut swing.strands) {
+            let taken = strand
+                .iter()
+                .position(|bone| seen.contains(&bone.resolved(&home)));
+            let Some(taken) = taken else {
+                continue;
+            };
+            let end = strand[taken].resolved(&home);
+            strand.truncate(taken);
+            let last = strand.last().map(|last| last.resolved(&home));
+            if let Some(last) = last
+                && let (Some(spot), Some(end)) = (bones.get(&last), bones.get(&end))
+            {
+                let tail = spot
+                    .world
+                    .inverse()
+                    .transform_point3(end.world.translation.into());
+                bone_mut(bench, &last)?.tail.get_or_insert(tail);
+            }
+        }
+        for swing in &mut swings {
+            swing.strands.retain(|strand| !strand.is_empty());
+        }
+        swings.retain(|swing| !swing.strands.is_empty());
+        bench.definition(&self.part)?.swings = swings;
+        let stem = match (
+            &self.name,
+            strands.first().and_then(|strand| strand.first()),
+        ) {
+            (Some(name), _) => name.clone(),
+            (None, Some(first)) => first.key.clone(),
+            (None, None) => return Err("give the `bones` that swing".to_owned()),
+        };
+        let usual = SwingKind::LongHair;
+        make_swing(
+            bench,
+            &self.part,
+            stem.as_str(),
+            strands,
+            usual,
+            &self.swing,
+        )
+    }
+}
+
+/// Fills the body with balls and capsules for swinging parts to bounce off.
+#[derive(Clone, Debug, Deserialize)]
+pub(crate) struct FillBody {}
+
+impl Act for FillBody {
+    fn run(&self, bench: &mut Bench) -> Told<()> {
+        let bare = Document {
+            outfits: BTreeMap::new(),
+            ..bench.document.clone()
+        };
+        let model = to_model(&bare, None, Purpose::Engine).map_err(words)?;
+        let anatomy = Anatomy::recognize(&model);
+        let worlds = model.world_transforms();
+        let bones = bench.bones();
+        let mut made: Vec<Collider> = Vec::new();
+        for found in body_colliders(&model, &anatomy) {
+            let human = HumanBone::ALL
+                .iter()
+                .copied()
+                .find(|human| anatomy.node(*human) == Some(found.node));
+            let Some((human, bone)) = human.and_then(|human| Some((human, bones.human(human)?)))
+            else {
+                continue;
+            };
+            let Some(spot) = bones.get(bone) else {
+                continue;
+            };
+            let back = spot.world.inverse();
+            let placed =
+                |at: Vec3| back.transform_point3(worlds[found.node.index()].transform_point3(at));
+            let shape = match found.shape {
+                ColliderShape::Sphere { center, radius } => ColliderShape::Sphere {
+                    center: placed(center),
+                    radius,
+                },
+                ColliderShape::Capsule { start, end, radius } => ColliderShape::Capsule {
+                    start: placed(start),
+                    end: placed(end),
+                    radius,
+                },
+                shape @ ColliderShape::Plane { .. } => shape,
+            };
+            let key = KeyMaker::new().make(&format!("body {}", human.name()), "body");
+            made.push(Collider::new(key, bone.clone(), shape));
+        }
+        if made.is_empty() {
+            return Err("the body has no limbs with skin to fill".to_owned());
+        }
+        let held = &mut bench.document.body.skeleton.colliders;
+        held.retain(|held| !made.iter().any(|made| made.key == held.key));
+        held.extend(made);
+        let places: Vec<PartRef> = bench.document.parts().map(|(place, _)| place).collect();
+        let bones = bench.bones();
+        for place in places {
+            let home = Scope::Part(place.clone());
+            let mut swings = bench.part(&place)?.definition.swings.clone();
+            for swing in swings.iter_mut().filter(|swing| swing.colliders.is_empty()) {
+                let whole = |strand: &Vec<ElementRef>| {
+                    let bones = strand.iter().map(|bone| bone.resolved(&home));
+                    bones.collect()
+                };
+                let strands: Vec<Vec<ElementRef>> = swing.strands.iter().map(whole).collect();
+                swing.colliders = near_colliders(bench, &bones, &strands);
+            }
+            if swings != bench.part(&place)?.definition.swings {
+                bench.definition(&place)?.swings = swings;
+            }
+        }
+        Ok(())
+    }
+}
+
 #[derive(Clone, Debug, Deserialize)]
 pub(crate) struct SetCollider {
     collider: Key,
@@ -668,16 +962,7 @@ impl Act for SetCollider {
             .find(|collider| collider.key == self.collider)
         {
             Some(known) => (known.bone, known.shape) = (bone, shape),
-            None => colliders.push(Collider {
-                key: self.collider.clone(),
-                name: self.collider.to_string(),
-                bone,
-                shape,
-                inside: false,
-                global: false,
-                bones_as_spheres: false,
-                groups: Vec::new(),
-            }),
+            None => colliders.push(Collider::new(self.collider.clone(), bone, shape)),
         }
         Ok(())
     }

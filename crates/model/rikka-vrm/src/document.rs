@@ -7,6 +7,7 @@ pub(crate) const VRM: &str = "VRMC_vrm";
 pub(crate) const SPRING_BONE: &str = "VRMC_springBone";
 
 pub(crate) const EXTENDED_COLLIDER: &str = "VRMC_springBone_extended_collider";
+pub(crate) const SPRING_LIMIT: &str = "VRMC_springBone_limit";
 
 pub(crate) const NODE_CONSTRAINT: &str = "VRMC_node_constraint";
 
@@ -363,6 +364,50 @@ pub(crate) struct Joint {
     pub gravity_dir: Option<[f32; 3]>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub drag_force: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub extensions: Option<JointExtensions>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+pub(crate) struct JointExtensions {
+    #[serde(
+        rename = "VRMC_springBone_limit",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub limit: Option<serde_json::Value>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct SpringLimit {
+    pub spec_version: String,
+    pub limit: LimitShape,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+pub(crate) struct LimitShape {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cone: Option<AngleLimit>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hinge: Option<AngleLimit>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spherical: Option<SphericalLimit>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+pub(crate) struct AngleLimit {
+    pub angle: f32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rotation: Option<[f32; 4]>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+pub(crate) struct SphericalLimit {
+    pub pitch: f32,
+    pub yaw: f32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rotation: Option<[f32; 4]>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]

@@ -446,21 +446,26 @@ impl Walk<'_, '_> {
 
     fn swing(&mut self, swing: &mut Swing) -> bool {
         self.at(&swing.key);
-        swing
-            .joints
-            .retain_mut(|joint| self.element(ElementKind::Bone, &mut joint.bone));
+        swing.strands.retain_mut(|strand| {
+            self.elements(strand, ElementKind::Bone);
+            !strand.is_empty()
+        });
         self.elements(&mut swing.colliders, ElementKind::Collider);
-        if let Some(vrm) = &mut swing.vrm {
-            self.optional(&mut vrm.center, |walk, center| {
+        swing.vrm.retain_mut(|spring| {
+            spring
+                .joints
+                .retain_mut(|joint| self.element(ElementKind::Bone, &mut joint.bone));
+            self.optional(&mut spring.center, |walk, center| {
                 walk.element(ElementKind::Bone, center)
             });
-        }
+            !spring.joints.is_empty()
+        });
         if let Some(physbone) = &mut swing.physbone {
             self.set(&mut physbone.ignored, |walk, bone| {
                 walk.element(ElementKind::Bone, bone)
             });
         }
-        !swing.joints.is_empty()
+        !swing.strands.is_empty()
     }
 
     fn mmd_part(&mut self, mmd: &mut MmdPart) {

@@ -7,7 +7,9 @@ mod surface;
 
 use std::collections::BTreeSet;
 
+use layering::Stand;
 use modeler_figure::posed;
+use modeler_trial::{Act, Rehearsal};
 use rikka_rk3d::{Document, Key, PartRef, Pose};
 
 pub use finding::{Finding, Kind, Level};
@@ -20,6 +22,8 @@ pub struct Asked {
     pub parts: Option<BTreeSet<PartRef>>,
     pub outfits: Option<BTreeSet<Key>>,
     pub poses: Option<BTreeSet<Key>>,
+    /// Lets the figure walk, turn, jump and crouch, and looks where swinging parts go meanwhile.
+    pub moving: bool,
 }
 
 impl Asked {
@@ -67,8 +71,16 @@ pub fn check(document: &Document, asked: &Asked) -> Vec<Finding> {
             let place = outfit.map_or("body", Key::as_str);
             Finding::new(Kind::WithoutEffect, place, notice.to_string())
         }));
-        let contacts = |layers: &[layering::Layer], pose: Option<&Key>| {
-            layering::contacts(document, &resting, layers, &resolved.overlaps, pose)
+        let contacts = |layers: &[layering::Layer], stand: Stand<'_>| {
+            layering::contacts(document, &resting, layers, &resolved.overlaps, stand)
+        };
+        let stood = |pose: &Pose, stand: Stand<'_>| {
+            let layers =
+                posed(document, outfit, pose).and_then(|posed| layering::layers(&posed, outfit));
+            match layers {
+                Ok(layers) => contacts(&layers, stand),
+                Err(error) => vec![stand.refused(error.to_string())],
+            }
         };
         let poses = document
             .poses
@@ -81,16 +93,26 @@ pub fn check(document: &Document, asked: &Asked) -> Vec<Finding> {
             std::iter::once(None).chain(poses.map(Some)).collect();
         let found = PARALLEL.map(&stands, |stand| {
             let Some((key, pose)) = stand else {
-                return contacts(&resting, None);
+                return contacts(&resting, Stand::Rest);
             };
-            let layers =
-                posed(document, outfit, pose).and_then(|posed| layering::layers(&posed, outfit));
-            match layers {
-                Ok(layers) => contacts(&layers, Some(key)),
-                Err(error) => vec![Finding::new(Kind::Contradiction, "pose", error.to_string())],
-            }
+            stood(pose, Stand::Posed(key))
         });
-        let found: Vec<Finding> = found.into_iter().flatten().collect();
+        let mut found: Vec<Finding> = found.into_iter().flatten().collect();
+        if asked.moving {
+            let rehearsal = Rehearsal::of(document, outfit);
+            let moving = PARALLEL.map(&Act::ALL, |act| {
+                let stand = Stand::Moving(act.name());
+                let poses = rehearsal
+                    .as_ref()
+                    .map_err(Clone::clone)
+                    .and_then(|rehearsal| rehearsal.poses(*act));
+                match poses {
+                    Ok(poses) => poses.iter().flat_map(|pose| stood(pose, stand)).collect(),
+                    Err(reason) => vec![stand.refused(reason)],
+                }
+            });
+            found.extend(moving.into_iter().flatten());
+        }
         findings.extend(finding::worst_poses(found).into_iter().filter(|finding| {
             finding
                 .place

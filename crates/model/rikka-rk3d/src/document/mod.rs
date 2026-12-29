@@ -50,10 +50,13 @@ pub use paint::{
 };
 pub use part::{Covers, MeshPlace, Part, PartDefinition, PartMaterial, PartTargets};
 pub use pose::{BoneTransform, Pose, PoseRole};
-pub use skeleton::{Bone, Collider, ColliderShape, RestPose, Skeleton};
+pub use rikka_model_core::{
+    ColliderShape, Feel, Profile, ProfileKey, SwingKind, SwingLimit, SwingRange, Weave,
+};
+pub use skeleton::{Bone, Collider, RestPose, Skeleton};
 pub use swing::{
     Curve, CurveKey, Immobile, Limit, LimitKind, MultiChild, Permission, PhysBone,
-    PhysBoneIntegration, PhysBoneVersion, Swing, SwingJoint, VrmSpring,
+    PhysBoneIntegration, PhysBoneVersion, Swing, VrmJoint, VrmSpring,
 };
 pub use targets::{
     AvatarPermission, BoneLimit, ColliderUse, CommercialUsage, CreditNotation, DisplayFrame,

@@ -55,12 +55,42 @@ const GROW: [Field; 5] = [
     TURN,
 ];
 
-const SWING: [Field; 5] = [
-    field("stiffness", number).about("0–4, 1"),
-    field("drag", number).about("0–1, 0.5"),
-    field("gravity", number).about("0–4, 0.1"),
-    field("radius", number).about("metres, 0.02"),
+fn swing_kind() -> Schema {
+    choice([
+        "long-hair",
+        "short-hair",
+        "skirt",
+        "cape",
+        "ribbon",
+        "tail",
+        "ears",
+        "flesh",
+    ])
+}
+
+fn weave() -> Schema {
+    choice(["loose", "open", "loop"])
+}
+
+const SWING: [Field; 16] = [
+    field("like", swing_kind).about("sets every value as this usually feels"),
+    field("hertz", along)
+        .about("swings per second, 0.5 slow to 5 stiff; a list runs from root to tip, as below"),
+    field("damping", along).about("0 swings on, 1 stops at once"),
+    field("mass", along).about("kg per metre"),
+    field("gravity", along).about("1"),
+    field("support", along).about("1 rests as modelled, 0 sags"),
+    field("carried", along).about("0 lags behind the body, 1 rides along"),
+    field("air", along).about("how fast air slows it, per second"),
+    field("wind", along).about("share of the wind felt, 1"),
+    field("stretch", along).about("share of the length"),
+    field("squish", along).about("share of the length"),
+    field("radius", along).about("metres, 0.02"),
+    field("weave", weave).about("whether neighbours hold together"),
+    field("limit", wanted)
+        .about("degrees of a cone, {hinge}, or {pitch, yaw}, with {turn}; 180 for none"),
     field("colliders", texts).about("the near ones"),
+    field("meets", flag).about("bounces off other swings that do too"),
 ];
 
 pub(crate) static STEPS: &[Op] = &[
@@ -548,6 +578,25 @@ pub(crate) static STEPS: &[Op] = &[
         "rig.swing",
         "Tunes how chains swing.",
         &[&[PART, field("swings", texts).about("all")], &SWING],
+    ),
+    Op::new(
+        "rig.sway",
+        "Lets bones that are there already swing, with all that hangs from them.",
+        &[
+            &[
+                PART,
+                NAME,
+                field("bones", texts)
+                    .needed()
+                    .about("roots, neighbours in order"),
+            ],
+            &SWING,
+        ],
+    ),
+    Op::new(
+        "rig.body",
+        "Fills the body with balls and capsules for swinging parts to bounce off.",
+        &[],
     ),
     Op::new(
         "rig.collider",

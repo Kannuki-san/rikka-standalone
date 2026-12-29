@@ -45,8 +45,8 @@ pub fn swinging(place: &PartRef, part: &Part) -> Vec<bool> {
         .definition
         .swings
         .iter()
-        .flat_map(|swing| &swing.joints)
-        .map(|joint| joint.bone.resolved(&home))
+        .flat_map(rikka_rk3d::Swing::bones)
+        .map(|bone| bone.resolved(&home))
         .collect();
     let Some(weights) = mesh.weights.as_ref().filter(|_| !bones.is_empty()) else {
         return vec![false; mesh.point_count()];

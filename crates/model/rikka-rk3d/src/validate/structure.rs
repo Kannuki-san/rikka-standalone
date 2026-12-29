@@ -426,29 +426,26 @@ fn swings(document: &Document, index: &Index, report: &mut Report) {
 fn check_swing(index: &Index, part: &PartRef, swing: &Swing, report: &mut Report) {
     let home = Scope::Part(part.clone());
     let place = layout::part(part);
-    let joints: Vec<ElementRef> = swing
-        .joints
-        .iter()
-        .map(|joint| joint.bone.resolved(&home))
-        .collect();
-    let Some(root) = joints.first() else {
-        let reason = "the swing has no joints";
+    if swing.strands.is_empty() || swing.strands.iter().any(Vec::is_empty) {
+        let reason = "the swing has no strand or one without bones";
         return report.add(Problem::InvalidValue, &place, &swing.key, reason);
-    };
-    let distinct: FxHashSet<&ElementRef> = joints.iter().collect();
-    if distinct.len() != joints.len() {
+    }
+    let mut seen: FxHashSet<ElementRef> = FxHashSet::default();
+    if !swing.bones().all(|bone| seen.insert(bone.resolved(&home))) {
         let reason = "the swing lists a bone twice";
         report.add(Problem::InvalidValue, &place, &swing.key, reason);
     }
     let limit = index.parents.len();
-    for joint in &joints[1..] {
-        let reaches_root = std::iter::successors(Some(joint), |bone| {
+    for pair in swing.strands.iter().flat_map(|strand| strand.windows(2)) {
+        let (above, below) = (pair[0].resolved(&home), pair[1].resolved(&home));
+        let hangs = std::iter::successors(Some(&below), |bone| {
             index.parents.get(*bone).and_then(Option::as_ref)
         })
         .take(limit)
-        .any(|bone| bone == root);
-        if !reaches_root {
-            let reason = format!("bone \"{joint}\" is not below the root of the swing");
+        .skip(1)
+        .any(|bone| *bone == above);
+        if !hangs {
+            let reason = format!("bone \"{below}\" does not hang from \"{above}\"");
             report.add(Problem::InvalidValue, &place, &swing.key, reason);
         }
     }

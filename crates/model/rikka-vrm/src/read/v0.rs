@@ -421,6 +421,7 @@ fn spring_bone(
                         .map(raw::Vector3::to_gltf)
                         .unwrap_or(Vec3::NEG_Y),
                     drag: group.drag_force.unwrap_or(0.5),
+                    limit: None,
                 });
                 cursor = resolved.model().node(node).children.first().copied();
             }

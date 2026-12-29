@@ -8826,6 +8826,7 @@ dependencies = [
  "rikka-model-core",
  "rikka-physics-tailor",
  "rikka-physics-world",
+ "rikka-spatial",
  "rikka-vrm",
  "thiserror 2.0.21",
 ]

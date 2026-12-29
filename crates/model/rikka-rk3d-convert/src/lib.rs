@@ -14,6 +14,7 @@ mod import;
 mod mmd_names;
 mod skinning;
 mod slots;
+mod swinging;
 mod unity_axes;
 mod unity_names;
 mod uv;
@@ -21,7 +22,7 @@ mod uv;
 pub use container::{BODY, Rk3dFiles, outfit_of};
 pub use error::{Error, Result};
 pub use export::{
-    IMPORTER, Purpose, UnityContents, UnityNeed, UnityPackage, to_model, to_model_without,
-    to_unity_package,
+    IMPORTER, Purpose, UnityContents, UnityNeed, UnityPackage, to_model, to_model_with_bones,
+    to_model_without, to_unity_package,
 };
 pub use import::{Added, Converted, FromFile, FromModel, add_outfit, from_model};

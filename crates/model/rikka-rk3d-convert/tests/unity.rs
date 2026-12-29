@@ -7,8 +7,8 @@ use rikka_rk3d::{
     Axes, Collider, ColliderShape, Constraint, ConstraintSource, ConstraintStage, Contact,
     ContactContent, ContactShape, Covers, Curve, CurveKey, Document, ElementRef, EyeLook, LipSync,
     LookRotations, OutfitDefinition, OutfitMenu, Owner, PartRef, Permission, PhysBone, Receiver,
-    ReceiverKind, Region, Rule, Scope, Selected, Selection, Shaded, Swing, SwingJoint, TextureSlot,
-    TextureUse, VrchatTarget,
+    ReceiverKind, Region, Rule, Scope, Selected, Selection, Shaded, Swing, TextureSlot, TextureUse,
+    VrchatTarget,
 };
 use rikka_rk3d_convert::{
     Error, FromFile, Purpose, UnityContents, UnityNeed, to_model, to_unity_package,
@@ -108,7 +108,8 @@ fn avatar_reads_back_as_it_was() {
     let swings = |document: &Document| -> usize {
         document
             .parts()
-            .map(|(_, part)| part.definition.swings.len())
+            .flat_map(|(_, part)| &part.definition.swings)
+            .map(|swing| swing.strands.len())
             .sum()
     };
     assert_eq!(swings(&document), swings(&converted));
@@ -244,15 +245,18 @@ fn everything_vrchat_knows_survives() {
     });
     let part = std::sync::Arc::make_mut(document.body.parts.get_mut(&place.part).unwrap());
     part.definition.contacts = vec![contact.clone()];
-    part.definition.swings = vec![Swing {
+    let mut swing = Swing {
         key: key("lock"),
         name: "Lock".to_owned(),
-        joints: vec![SwingJoint::new(swinging)],
-        radius: 0.03,
+        strands: vec![vec![swinging]],
+        radius: rikka_rk3d::Profile::from(0.03),
         colliders: vec![ElementRef::body(key("head-ball"))],
-        vrm: None,
+
         physbone: Some(physbone.clone()),
-    }];
+        ..Swing::new(key("lock"), Vec::new(), rikka_rk3d::Feel::default())
+    };
+    swing.mark_described();
+    part.definition.swings = vec![swing];
     let eyes = LookRotations {
         up: turn,
         ..LookRotations::default()
@@ -311,7 +315,7 @@ fn everything_vrchat_knows_survives() {
         .find(|(_, part)| !part.definition.swings.is_empty())
         .unwrap();
     let swing = &holder.definition.swings[0];
-    assert!((swing.radius - 0.03).abs() < 1e-5);
+    assert!((swing.radius.value - 0.03).abs() < 1e-5);
     assert_eq!(swing.colliders.len(), 1);
     let kept = swing.physbone.as_ref().unwrap();
     assert!(near(kept.endpoint, physbone.endpoint));

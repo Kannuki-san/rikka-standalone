@@ -5,6 +5,8 @@ use rikka_rk3d::{
     Document, ElementRef, Key, Mesh, Outfit, OutfitDefinition, Owner, PartRef, Scope,
 };
 
+use rikka_rk3d_convert::Purpose;
+
 use crate::{Told, words};
 
 /// What the colors of a picture tell.
@@ -38,6 +40,8 @@ pub struct Subject {
     /// Parts that are drawn by someone else. What they hide stays hidden.
     pub without: BTreeSet<PartRef>,
     pub mode: Mode,
+    /// What the model is made for, which decides whose physics it brings.
+    pub purpose: Purpose,
 }
 
 const SHOWN: &str = "shown";
@@ -53,6 +57,7 @@ impl Subject {
             only: None,
             without: BTreeSet::new(),
             mode: Mode::Shaded,
+            purpose: Purpose::View,
         }
     }
 

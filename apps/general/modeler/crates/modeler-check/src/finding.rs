@@ -135,7 +135,13 @@ pub(crate) fn worst_poses(findings: Vec<Finding>) -> Vec<Finding> {
                 == (finding.kind, &finding.place, &finding.against)
         });
         match known {
-            Some(known) => known.poses.extend(finding.poses),
+            Some(known) => {
+                for pose in finding.poses {
+                    if !known.poses.contains(&pose) {
+                        known.poses.push(pose);
+                    }
+                }
+            }
             None => folded.push(finding),
         }
     }

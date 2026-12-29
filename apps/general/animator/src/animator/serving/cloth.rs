@@ -62,6 +62,7 @@ impl Animator {
             RigSource::PmxBodies => "pmx_bodies",
             RigSource::VrmSprings => "vrm_springs",
             RigSource::Swings => "swings",
+            RigSource::Guess => "guess",
         };
         Ok(json!({
             "physics": cast_figure.physics.mode.id(),

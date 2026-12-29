@@ -135,6 +135,7 @@ pub struct CheckOrder {
     pub parts: Option<BTreeSet<PartRef>>,
     pub outfits: Option<BTreeSet<Key>>,
     pub poses: Option<BTreeSet<Key>>,
+    pub moving: bool,
 }
 
 #[derive(Debug)]

@@ -22,7 +22,7 @@ use super::legacy_humanoid::LegacyHumanoid;
 use super::look_at::{LookAt, RangeMap};
 use super::look_at_curves::LookAtCurves;
 use super::meta::Meta;
-use super::spring::{ColliderShape, SpringBone};
+use super::spring::{ColliderShape, Spring, SpringBone, SpringLimit, SpringRange};
 use super::vrm_legacy::VrmLegacy;
 
 pub(crate) use animation::write as write_animation;
@@ -157,6 +157,10 @@ fn attach(
         composition.use_extension(raw::SPRING_BONE);
         if extends {
             composition.use_extension(raw::EXTENDED_COLLIDER);
+        }
+        let limits = |spring: &Spring| limited(spring).any(|limit| limit.is_some());
+        if vrm.spring_bone.springs.iter().any(limits) {
+            composition.use_extension(raw::SPRING_LIMIT);
         }
     } else if extended.is_some_and(|extended| !extended.is_empty()) {
         ctx.warn(Warning::Repaired(
@@ -363,30 +367,77 @@ fn spring_bone(
         springs: bone
             .springs
             .iter()
-            .map(|spring| raw::Spring {
-                name: Some(spring.name.clone()).filter(|name| !name.is_empty()),
-                joints: spring
-                    .joints
-                    .iter()
-                    .map(|joint| raw::Joint {
-                        node: joint.node.0,
-                        hit_radius: Some(joint.hit_radius),
-                        stiffness: Some(joint.stiffness),
-                        gravity_power: Some(joint.gravity_power),
-                        gravity_dir: Some(joint.gravity_direction.to_array()),
-                        drag_force: Some(joint.drag),
-                    })
-                    .collect(),
-                collider_groups: spring
-                    .collider_groups
-                    .iter()
-                    .map(|group| *group as u32)
-                    .collect(),
-                center: spring.center.map(|center| center.0),
+            .map(|spring| {
+                Ok(raw::Spring {
+                    name: Some(spring.name.clone()).filter(|name| !name.is_empty()),
+                    joints: spring
+                        .joints
+                        .iter()
+                        .zip(limited(spring))
+                        .map(|(joint, limit)| {
+                            Ok(raw::Joint {
+                                node: joint.node.0,
+                                hit_radius: Some(joint.hit_radius),
+                                stiffness: Some(joint.stiffness),
+                                gravity_power: Some(joint.gravity_power),
+                                gravity_dir: Some(joint.gravity_direction.to_array()),
+                                drag_force: Some(joint.drag),
+                                extensions: match limit {
+                                    Some(limit) => Some(raw::JointExtensions {
+                                        limit: Some(encode(
+                                            "a spring limit",
+                                            &spring_limit(&limit),
+                                        )?),
+                                    }),
+                                    None => None,
+                                },
+                            })
+                        })
+                        .collect::<Result<_>>()?,
+                    collider_groups: spring
+                        .collider_groups
+                        .iter()
+                        .map(|group| *group as u32)
+                        .collect(),
+                    center: spring.center.map(|center| center.0),
+                })
             })
-            .collect(),
+            .collect::<Result<_>>()?,
     };
     Ok((described, extends))
+}
+
+/// The limit of every joint. The last one is only a tail, which must not carry any.
+fn limited(spring: &Spring) -> impl Iterator<Item = Option<SpringLimit>> + '_ {
+    let last = spring.joints.len().saturating_sub(1);
+    let joints = spring.joints.iter().enumerate();
+    joints.map(move |(at, joint)| joint.limit.filter(|_| at < last))
+}
+
+fn spring_limit(limit: &SpringLimit) -> raw::SpringLimit {
+    let rotation = Some(limit.rotation.to_array());
+    let around = |angle: f32| Some(raw::AngleLimit { angle, rotation });
+    raw::SpringLimit {
+        spec_version: raw::SPEC_VERSION.to_owned(),
+        limit: match limit.range {
+            SpringRange::Cone { angle } => raw::LimitShape {
+                cone: around(angle),
+                ..raw::LimitShape::default()
+            },
+            SpringRange::Hinge { angle } => raw::LimitShape {
+                hinge: around(angle),
+                ..raw::LimitShape::default()
+            },
+            SpringRange::Spherical { pitch, yaw } => raw::LimitShape {
+                spherical: Some(raw::SphericalLimit {
+                    pitch,
+                    yaw,
+                    rotation,
+                }),
+                ..raw::LimitShape::default()
+            },
+        },
+    }
 }
 
 fn extended_collider(shape: &ExtendedShape) -> raw::ExtendedCollider {

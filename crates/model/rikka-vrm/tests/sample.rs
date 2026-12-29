@@ -4,7 +4,7 @@ use rikka_model_core::glam::{Quat, Vec3};
 use rikka_model_core::{HumanBone, Instance, Model, NodeId};
 use rikka_vrm::{
     ColliderShape, Constraint, ExpressionPreset, Expressive, ExtendedCollider, ExtendedColliders,
-    ExtendedShape, Vrm, VrmExporter, VrmLegacyExporter, VrmVersion,
+    ExtendedShape, SpringLimit, SpringRange, Vrm, VrmExporter, VrmLegacyExporter, VrmVersion,
 };
 
 use crate::schema;
@@ -341,4 +341,76 @@ fn extended_colliders_fall_back_in_vrm0() {
             .iter()
             .any(|radius| (radius - ExtendedShape::PLANE_FALLBACK_RADIUS).abs() < 0.1)
     );
+}
+
+#[test]
+fn spring_limits_round_trip() {
+    let mut model = avatar();
+    let turned = Quat::from_rotation_x(0.4);
+    let ranges = [
+        SpringRange::Cone { angle: 0.5 },
+        SpringRange::Hinge { angle: 1.0 },
+        SpringRange::Spherical {
+            pitch: 0.75,
+            yaw: 0.25,
+        },
+    ];
+    let bone = &mut model
+        .extensions
+        .get_mut::<Vrm>()
+        .expect("a VRM")
+        .spring_bone;
+    for (spring, range) in bone.springs.iter_mut().zip(ranges) {
+        spring.joints[0].limit = Some(SpringLimit {
+            range,
+            rotation: turned,
+        });
+    }
+    let exported = export(&model, VrmExporter);
+    let gltf = document(&exported.bytes);
+    let used = gltf["extensionsUsed"].as_array().expect("used extensions");
+    assert!(used.contains(&serde_json::json!("VRMC_springBone_limit")));
+    let joint = &gltf["extensions"]["VRMC_springBone"]["springs"][0]["joints"][0];
+    let limit = &joint["extensions"]["VRMC_springBone_limit"];
+    assert_eq!(limit["specVersion"], "1.0");
+    assert_eq!(limit["limit"]["cone"]["angle"], 0.5);
+    let again = import(exported.bytes);
+    assert_eq!(vrm(&again).spring_bone, vrm(&model).spring_bone);
+}
+
+#[test]
+fn spring_limits_choose_the_directions_the_standard_names() {
+    let quarter = std::f32::consts::FRAC_PI_4;
+    let cone = SpringRange::Cone { angle: quarter };
+    let hinge = SpringRange::Hinge { angle: quarter };
+    let spherical = SpringRange::Spherical {
+        pitch: quarter,
+        yaw: quarter,
+    };
+    let aside = Vec3::new(0.0, quarter.cos(), quarter.sin());
+    let leant = Vec3::new(quarter.sin(), quarter.cos(), 0.0);
+    let cases = [
+        (cone, Vec3::NEG_Y, aside),
+        (cone, Vec3::X, leant),
+        (cone, Vec3::Y, Vec3::Y),
+        (hinge, Vec3::X, Vec3::Y),
+        (hinge, Vec3::NEG_Y, aside),
+        (hinge, Vec3::NEG_Z, Vec3::new(0.0, aside.y, -aside.z)),
+        (spherical, Vec3::X, leant),
+        (spherical, Vec3::NEG_Y, aside),
+    ];
+    for (range, toward, expected) in cases {
+        let limit = SpringLimit {
+            range,
+            rotation: Quat::IDENTITY,
+        };
+        let held = limit.hold(Vec3::Y, toward);
+        assert!(
+            held.abs_diff_eq(expected, 1e-5),
+            "{range:?} turns {toward} to {held}, not {expected}"
+        );
+        let turn = Quat::from_rotation_arc(Vec3::Y, Vec3::X);
+        let elsewhere = limit.hold(Vec3::X, turn * toward);
+        assert!(elsewhere.abs_diff_eq(turn * expected, 1e-5));
+    }
 }

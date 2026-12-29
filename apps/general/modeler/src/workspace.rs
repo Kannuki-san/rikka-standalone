@@ -11,16 +11,24 @@ pub(crate) enum Workspace {
     Modelling,
     Uv,
     Paint,
+    /// Trying out how the model swings.
+    Swings,
 }
 
 impl Workspace {
-    pub(crate) const ALL: [Workspace; 3] = [Workspace::Modelling, Workspace::Uv, Workspace::Paint];
+    pub(crate) const ALL: [Workspace; 4] = [
+        Workspace::Modelling,
+        Workspace::Uv,
+        Workspace::Paint,
+        Workspace::Swings,
+    ];
 
     pub(crate) fn name(self) -> Label {
         match self {
             Workspace::Modelling => tr!("modeler.workspace.modelling"),
             Workspace::Uv => tr!("modeler.workspace.uv"),
             Workspace::Paint => tr!("modeler.workspace.paint"),
+            Workspace::Swings => tr!("modeler.workspace.swings"),
         }
     }
 
@@ -30,6 +38,7 @@ impl Workspace {
             Workspace::Modelling => &Tool::ALL,
             Workspace::Uv => &Tool::LAYOUT,
             Workspace::Paint => &Tool::PAINT,
+            Workspace::Swings => &[],
         }
     }
 }
@@ -45,6 +54,7 @@ impl Modeler {
         }
         self.drop_moving();
         let was_painting = self.paints();
+        let swayed = self.sways();
         self.workspace = workspace;
         if let ([first, ..], false) = (workspace.tools(), workspace.tools().contains(&self.tool)) {
             self.tool = *first;
@@ -59,7 +69,14 @@ impl Modeler {
                 self.put_painting_up();
             }
             (Workspace::Uv, false) => self.start_editing(),
+            (Workspace::Swings, _) => {
+                self.editing = None;
+                self.redraw();
+            }
             _ => self.lay_out(None),
+        }
+        if swayed || self.sways() {
+            self.stage();
         }
     }
 }

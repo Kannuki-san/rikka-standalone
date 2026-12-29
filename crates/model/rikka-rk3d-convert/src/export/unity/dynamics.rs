@@ -4,9 +4,9 @@ use glam::{Quat, Vec3};
 use rikka_model_core::NodeId;
 use rikka_rk3d::{
     Axes, Collider, ColliderShape, Constraint, ConstraintSource, ConstraintStage, Contact,
-    ContactContent, ContactShape, Curve, CurveKey, ElementRef, Immobile, LimitKind, MultiChild,
-    Owner, PartRef, Permission, PhysBone, PhysBoneIntegration, PhysBoneVersion, ReceiverKind, Rule,
-    Scope, Swing, SwingJoint, VrmSpring, WorldUp,
+    ContactContent, ContactShape, Curve, CurveKey, Document, ElementRef, Immobile, LimitKind,
+    MultiChild, Owner, PartRef, Permission, PhysBone, PhysBoneIntegration, PhysBoneVersion,
+    ReceiverKind, Rule, Scope, Swing, WorldUp,
 };
 use rikka_unity::{ConstraintKind, ModelObject, UnityYaml};
 
@@ -15,7 +15,7 @@ use super::avatar::Avatar;
 use super::prefab::{Added, Fields, Holder, Prefab, Record};
 use super::rank::Counts;
 use super::script::Script;
-use crate::export::spring::physbone_from_spring;
+use crate::swinging::physbone_of_swing;
 use crate::unity_axes::{point, rotation, to_euler};
 use crate::unity_names::VRC;
 
@@ -193,26 +193,71 @@ impl<'a> Dynamics<'a> {
         home: &Scope,
         swing: &Swing,
     ) {
-        let joints: Vec<NodeId> = swing
-            .joints
+        let model = &self.avatar.built.model;
+        let strands: Vec<Vec<NodeId>> = swing
+            .strands
             .iter()
-            .filter_map(|joint| self.node(&joint.bone, home))
+            .map(|strand| {
+                let nodes = strand.iter().filter_map(|bone| self.node(bone, home));
+                nodes.collect::<Vec<NodeId>>()
+            })
+            .filter(|strand| !strand.is_empty())
             .collect();
-        let Some(&root) = joints.first() else {
+        let Some(&first) = strands.first().and_then(|strand| strand.first()) else {
             return;
         };
-        let physbone = match (&swing.physbone, &swing.vrm) {
-            (Some(physbone), _) => physbone.clone(),
-            (None, spring) => {
+        let hangs = |node: NodeId, from: NodeId| {
+            std::iter::successors(Some(node), |&node| model.node(node).parent)
+                .any(|above| above == from)
+        };
+        let heads: Vec<NodeId> = strands.iter().map(|strand| strand[0]).collect();
+        let parent = model.node(first).parent;
+        let root = match heads.iter().all(|&head| hangs(head, first)) {
+            true => first,
+            false => match parent {
+                Some(parent) if heads.iter().all(|&head| hangs(head, parent)) => parent,
+                _ => {
+                    for strand in &swing.strands {
+                        let alone = Swing {
+                            strands: vec![strand.clone()],
+                            ..swing.clone()
+                        };
+                        self.swing(assets, prefab, holder, home, &alone);
+                    }
+                    return;
+                }
+            },
+        };
+        let is_kept = swing.is_described() && swing.physbone.is_some();
+        let physbone = match &swing.physbone {
+            Some(physbone) if is_kept => physbone.clone(),
+            _ => {
                 assets.adapt(format!(
-                    "the swinging of \"{}\" was made for VRM and comes close to it only",
+                    "\"{}\" swings only about as before on a PhysBone",
                     swing.name
                 ));
-                physbone_along(swing, &spring.clone().unwrap_or_default())
+                let longest = strands.iter().max_by_key(|strand| strand.len());
+                let mut lengths: Vec<f32> = longest
+                    .into_iter()
+                    .flat_map(|strand| strand.windows(2))
+                    .map(|pair| model.node(pair[1]).transform.translation.length())
+                    .collect();
+                let tails = swing.strands.iter().filter_map(|strand| {
+                    let last = strand.last()?.resolved(home);
+                    tail_of(assets.document, &last)
+                });
+                let endpoint = tails.max_by(|one, other| one.length().total_cmp(&other.length()));
+                lengths.extend(endpoint.map(Vec3::length));
+                PhysBone {
+                    endpoint: endpoint.unwrap_or(Vec3::ZERO),
+                    multi_child: MultiChild::Ignore,
+                    ignored: BTreeSet::new(),
+                    ..physbone_of_swing(swing, &lengths)
+                }
             }
         };
         let human: BTreeSet<NodeId> = self.avatar.humanoid.bones().map(|(_, node)| node).collect();
-        if human.contains(&root) {
+        if root == first && human.contains(&root) {
             assets.lose(format!(
                 "\"{}\" swings a bone of the humanoid, which VRChat moves by itself",
                 swing.name
@@ -223,12 +268,13 @@ impl<'a> Dynamics<'a> {
             .iter()
             .filter_map(|bone| self.node(bone, home))
             .collect();
-        let known: BTreeSet<NodeId> = joints.iter().copied().collect();
+        let mut known: BTreeSet<NodeId> = strands.iter().flatten().copied().collect();
+        known.insert(root);
         let mut chain = Vec::new();
         let mut waiting = vec![root];
         while let Some(node) = waiting.pop() {
             chain.push(node);
-            for &child in &self.avatar.built.model.node(node).children {
+            for &child in &model.node(node).children {
                 match known.contains(&child) && !ignored.contains(&child) {
                     true => waiting.push(child),
                     false => {
@@ -237,8 +283,12 @@ impl<'a> Dynamics<'a> {
                 }
             }
         }
-        self.swinging.extend(&chain);
-        let radius = radius_along(swing, &physbone);
+        self.swinging
+            .extend(chain.iter().filter(|&&node| root == first || node != root));
+        let radius = Curve {
+            value: swing.radius.value,
+            keys: physbone.radius_keys.clone(),
+        };
         let colliders: Vec<UnityYaml> = swing
             .colliders
             .iter()
@@ -774,6 +824,14 @@ struct Written {
     own: Record,
 }
 
+fn tail_of(document: &Document, bone: &ElementRef) -> Option<Vec3> {
+    let bones = match &bone.scope {
+        Scope::Part(part) => &document.part(part)?.definition.bones,
+        _ => &document.body.skeleton.bones,
+    };
+    bones.iter().find(|held| held.key == bone.key)?.tail
+}
+
 struct Pull {
     node: NodeId,
     weight: f32,
@@ -844,67 +902,4 @@ fn keys(keys: &[CurveKey]) -> UnityYaml {
         ("m_PostInfinity", 2.into()),
         ("m_RotationOrder", 4.into()),
     ])
-}
-
-fn along(joints: &[SwingJoint], base: f32, own: impl Fn(&SwingJoint) -> Option<f32>) -> Curve {
-    let values: Vec<f32> = joints
-        .iter()
-        .map(|joint| own(joint).unwrap_or(base))
-        .collect();
-    let most = values
-        .iter()
-        .copied()
-        .max_by(|one, other| one.abs().total_cmp(&other.abs()))
-        .unwrap_or(base);
-    if values.iter().all(|value| *value == most) || most == 0.0 {
-        return most.into();
-    }
-    let last = (values.len() - 1) as f32;
-    let share = |at: usize| values[at] / most;
-    let slope = |from: usize, to: usize| (share(to) - share(from)) * last;
-    let keys = (0..values.len())
-        .map(|at| {
-            let before = at.checked_sub(1).map(|from| slope(from, at));
-            let after = (at + 1 < values.len()).then(|| slope(at, at + 1));
-            CurveKey {
-                time: at as f32 / last,
-                value: share(at),
-                in_slope: before.or(after).unwrap_or(0.0),
-                out_slope: after.or(before).unwrap_or(0.0),
-            }
-        })
-        .collect();
-    Curve { value: most, keys }
-}
-
-fn radius_along(swing: &Swing, physbone: &PhysBone) -> Curve {
-    match physbone.radius_keys.is_empty() {
-        true => along(&swing.joints, swing.radius, |joint| joint.radius),
-        false => Curve {
-            value: swing.radius,
-            keys: physbone.radius_keys.clone(),
-        },
-    }
-}
-
-fn physbone_along(swing: &Swing, spring: &VrmSpring) -> PhysBone {
-    let whole = physbone_from_spring(spring);
-    let at = |joint: &SwingJoint| {
-        physbone_from_spring(&VrmSpring {
-            stiffness: joint.stiffness.unwrap_or(spring.stiffness),
-            drag: joint.drag.unwrap_or(spring.drag),
-            gravity_power: joint.gravity_power.unwrap_or(spring.gravity_power),
-            gravity_direction: joint.gravity_direction.unwrap_or(spring.gravity_direction),
-            center: None,
-        })
-    };
-    let value = |read: fn(&PhysBone) -> f32| {
-        along(&swing.joints, read(&whole), |joint| Some(read(&at(joint))))
-    };
-    PhysBone {
-        pull: value(|physbone| physbone.pull.value),
-        spring: value(|physbone| physbone.spring.value),
-        gravity: value(|physbone| physbone.gravity.value),
-        ..whole
-    }
 }

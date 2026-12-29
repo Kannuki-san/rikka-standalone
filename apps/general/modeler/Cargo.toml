@@ -14,9 +14,11 @@ test = false
 [dependencies]
 glam.workspace = true
 modeler-assistant.workspace = true
+modeler-check.workspace = true
 modeler-edit.workspace = true
 modeler-paint.workspace = true
 modeler-session.workspace = true
+modeler-trial.workspace = true
 modeler-view.workspace = true
 modeler-workshop.workspace = true
 rikka-app.workspace = true

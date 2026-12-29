@@ -193,6 +193,7 @@ modeler-figure = { path = "apps/general/modeler/crates/modeler-figure" }
 modeler-paint = { path = "apps/general/modeler/crates/modeler-paint" }
 modeler-project = { path = "apps/general/modeler/crates/modeler-project" }
 modeler-session = { path = "apps/general/modeler/crates/modeler-session" }
+modeler-trial = { path = "apps/general/modeler/crates/modeler-trial" }
 modeler-view = { path = "apps/general/modeler/crates/modeler-view" }
 modeler-workshop = { path = "apps/general/modeler/crates/modeler-workshop" }
 nt_kernels = { path = "crates/nt/rikka-nt-graphics/shaders" }

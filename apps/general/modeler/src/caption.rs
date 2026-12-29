@@ -221,6 +221,7 @@ fn menus(modeler: &Modeler) -> MenuBar {
                 ),
                 entry(Command::GoTo(Workspace::Uv), Workspace::Uv.name()),
                 entry(Command::GoTo(Workspace::Paint), Workspace::Paint.name()),
+                entry(Command::GoTo(Workspace::Swings), Workspace::Swings.name()),
                 menu_separator(),
                 entry(Command::Frame, tr!("modeler.command.frame")),
                 entry(Command::FrameAll, tr!("modeler.recenter")),

@@ -66,6 +66,7 @@ pub(crate) enum Command {
     FillEverything,
     AddDrawing,
     PlainColors,
+    PlaySwings,
 }
 
 const CONTROL_SHIFT: Modifiers = Modifiers {
@@ -110,7 +111,8 @@ pub(crate) const SMOOTHING: Operation = Operation::Smooth {
 pub(crate) const BRIDGE: Operation = Operation::Bridge { segments: 1 };
 pub(crate) const WELD: Operation = Operation::Merge(Merge::Distance(DISTANCE));
 
-const BINDINGS: [(Modifiers, Key, Command); 52] = [
+const BINDINGS: [(Modifiers, Key, Command); 53] = [
+    (Modifiers::NONE, Key::Space, Command::PlaySwings),
     (
         Modifiers::CONTROL,
         Key::Char('n'),
@@ -338,6 +340,9 @@ impl Command {
             Command::FillEverything => modeler.fill_everything(),
             Command::AddDrawing => modeler.add_drawing(),
             Command::PlainColors => modeler.toggle_shade(),
+            Command::PlaySwings => {
+                modeler.change_desk(|desk| desk.is_playing = !desk.is_playing);
+            }
             Command::Look(look) => {
                 modeler.scene.lock().look(look);
                 request_frame();
@@ -386,6 +391,7 @@ impl Command {
                 edits && on_model && modeler.has_picked()
             }
             Command::CutLoop => edits && on_model,
+            Command::PlaySwings => modeler.sways(),
             Command::PickColor
             | Command::SwapColors
             | Command::LargerBrush
@@ -416,6 +422,7 @@ impl Command {
             Command::LieOn(under) => modeler.uv.under == under,
             Command::Stretch => modeler.uv.shows_stretch,
             Command::PlainColors => modeler.paint.shade == Shade::Plain,
+            Command::PlaySwings => modeler.swing.is_playing,
             Command::Pick(tool) => modeler.tool == tool,
             Command::Through => modeler.habits.is_through,
             Command::Mirror => modeler.habits.is_mirrored,

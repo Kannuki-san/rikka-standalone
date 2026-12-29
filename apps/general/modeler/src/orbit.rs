@@ -60,6 +60,10 @@ impl Default for Orbit {
 }
 
 impl Orbit {
+    pub(crate) fn target(&self) -> Vec3 {
+        self.target
+    }
+
     pub(crate) fn framing(bounds: Bounds) -> Orbit {
         let radius = bounds.radius().max(1e-3);
         Orbit {

@@ -79,14 +79,14 @@ fn is_expected(outer: &Surface, inner: &Surface) -> bool {
 fn sinking(
     [outer_rest, inner_rest]: [&Layer; 2],
     [outer, inner]: [&Layer; 2],
-    moves: &[bool],
+    left_out: &[bool],
     depth: f32,
 ) -> Option<Sinking> {
     let (inner_shell, outer_shell) = (inner.shell.as_ref()?, outer.shell.as_ref()?);
     let rest_shell = inner_rest.shell.as_ref()?;
     let mut pressed = pressed(rest_shell, inner_shell, &outer_rest.surface.positions);
-    for (pressed, moves) in pressed.iter_mut().zip(moves) {
-        *pressed |= moves;
+    for (pressed, left_out) in pressed.iter_mut().zip(left_out) {
+        *pressed |= left_out;
     }
     let contact = sunken(
         inner_shell,
@@ -146,24 +146,59 @@ fn tears(rest: &Document, surface: &Surface) -> Option<Finding> {
     })
 }
 
-/// What is wrong between the layers of an outfit in one pose. `general` are the overlaps the
+/// How the figure stands while its layers are compared.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Stand<'a> {
+    Rest,
+    /// A pose without physics, in which swinging points tell nothing.
+    Posed(&'a Key),
+    /// A moment of an act with physics, in which only swinging points tell anything new.
+    Moving(&'a str),
+}
+
+impl Stand<'_> {
+    fn name(&self) -> &str {
+        match self {
+            Self::Rest => "rest",
+            Self::Posed(pose) => pose.as_str(),
+            Self::Moving(act) => act,
+        }
+    }
+
+    /// Tells that the figure could not be brought to stand so.
+    pub(crate) fn refused(&self, reason: String) -> Finding {
+        Finding {
+            poses: vec![self.name().to_owned()],
+            ..Finding::new(Kind::Contradiction, "pose", reason)
+        }
+    }
+}
+
+/// What is wrong between the layers of an outfit as it stands. `general` are the overlaps the
 /// outfit itself expects.
 pub(crate) fn contacts(
     document: &Document,
     resting: &[Layer],
     layers: &[Layer],
     general: &[Overlap],
-    pose: Option<&Key>,
+    stand: Stand<'_>,
 ) -> Vec<Finding> {
     let mut findings = Vec::new();
     for (outer_layer, outer_rest) in layers.iter().zip(resting) {
         let outer = &outer_layer.surface;
         let part = document.part(&outer.place);
         let own = part.map_or(&[][..], |part| &part.definition.overlaps);
-        let moves = match (pose, part) {
-            (Some(_), Some(part)) => swinging(&outer.place, part),
+        let left_out: Vec<bool> = match (stand, part) {
+            (Stand::Posed(_), Some(part)) => swinging(&outer.place, part),
+            (Stand::Moving(_), Some(part)) => {
+                let swings = swinging(&outer.place, part);
+                swings.into_iter().map(|swings| !swings).collect()
+            }
             _ => Vec::new(),
         };
+        if !left_out.is_empty() && left_out.iter().all(|left_out| *left_out) {
+            continue;
+        }
         for (inner_layer, inner_rest) in layers.iter().zip(resting) {
             let inner = &inner_layer.surface;
             if inner.layer >= outer.layer || is_expected(outer, inner) {
@@ -175,12 +210,12 @@ pub(crate) fn contacts(
             let sinking = sinking(
                 [outer_rest, inner_rest],
                 [outer_layer, inner_layer],
-                &moves,
+                &left_out,
                 depth,
             );
             if let Some(sinking) = sinking {
                 let is_slight = sinking.points <= FEW && sinking.depth <= GRAZED;
-                let kind = match pose.is_some() && is_slight {
+                let kind = match stand != Stand::Rest && is_slight {
                     true => Kind::Grazes,
                     false => Kind::Sinks,
                 };
@@ -203,9 +238,8 @@ pub(crate) fn contacts(
         }
         findings.extend(tears(document, outer));
     }
-    let name = pose.map_or("rest", Key::as_str);
     for finding in &mut findings {
-        finding.poses.push(name.to_owned());
+        finding.poses.push(stand.name().to_owned());
     }
     findings
 }

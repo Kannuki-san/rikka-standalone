@@ -19,6 +19,7 @@ use crate::filing::Asking;
 use crate::painting::{PaintDesk, Painting};
 use crate::panel::Panel;
 use crate::scene::{Drawn, Scene, SharedScene};
+use crate::swaying::SwingDesk;
 use crate::tool::Tool;
 use crate::uv::UvDesk;
 use crate::workspace::Workspace;
@@ -122,6 +123,7 @@ pub(crate) struct Modeler {
     pub(crate) workspace: Workspace,
     pub(crate) uv: UvDesk,
     pub(crate) paint: PaintDesk,
+    pub(crate) swing: SwingDesk,
     pub(crate) tool: Tool,
     pub(crate) panel: Panel,
     pub(crate) asking: Option<Asking>,
@@ -180,6 +182,7 @@ impl Modeler {
             workspace: Workspace::default(),
             uv: UvDesk::default(),
             paint: PaintDesk::default(),
+            swing: SwingDesk::default(),
             tool: Tool::default(),
             panel: Panel::default(),
             asking: None,
@@ -347,6 +350,7 @@ impl Modeler {
             .is_some_and(|before| Arc::ptr_eq(before, document));
         self.shown = Some(shown);
         if !is_same {
+            self.swing.findings = None;
             self.follow_document();
             self.dress();
             self.follow_painting();
@@ -378,6 +382,12 @@ impl Modeler {
             _ => subject.pose.clone_from(&self.pose),
         }
         subject.mode = MODES[self.mode].clone();
+        if self.sways() {
+            subject.mode = Mode::Shaded;
+            subject.pose = None;
+            subject.purpose = self.swing.purpose;
+        }
+        self.sway();
         spawn_blocking_keyed(
             STAGING,
             move || (subject.document.info.id, Staged::new(&subject)),

@@ -5,7 +5,7 @@ use modeler_figure::{Surface, worn};
 use rikka_model_core::{Bounds, Model, Shading};
 use rikka_model_gpu::{Prepared, UploadOptions};
 use rikka_rk3d::{Document, Scope};
-use rikka_rk3d_convert::{Purpose, to_model};
+use rikka_rk3d_convert::to_model;
 
 use crate::PARALLEL;
 use crate::checker::colored;
@@ -132,7 +132,7 @@ impl Staged {
         let form = match &subject.mode {
             Mode::Shaded => {
                 let model: Model =
-                    to_model(&document, outfit.as_ref(), Purpose::View).map_err(words)?;
+                    to_model(&document, outfit.as_ref(), subject.purpose).map_err(words)?;
                 let is_toon = model
                     .materials
                     .iter()
@@ -169,6 +169,15 @@ impl Staged {
             },
             surfaces: Arc::new(surfaces),
         })
+    }
+
+    /// The model a [`Mode::Shaded`] subject is drawn from.
+    #[must_use]
+    pub fn model(&self) -> Option<&Arc<Model>> {
+        match &self.form {
+            Form::Model { prepared, .. } => Some(prepared.model()),
+            Form::Flat { .. } => None,
+        }
     }
 
     /// The box around everything shown.

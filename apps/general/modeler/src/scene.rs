@@ -1,8 +1,10 @@
 use std::sync::Arc;
+use std::time::Instant;
 
-use glam::Vec2;
-use modeler_view::{Backdrop, Bench, Piece, Shade, Stage, Staged, Workpiece};
-use rikka_model::Bounds;
+use glam::{Mat4, Vec2, Vec3};
+use modeler_trial::{Act, Hands, Pull, Trial};
+use modeler_view::{Backdrop, Bench, Guides, Piece, Shade, Stage, Staged, Workpiece, reach};
+use rikka_model::{Bounds, Model, NodeId, Swing, Swings};
 use rikka_renderer::Renderer;
 use rikka_renderer_3d::{Camera, EditorGrid, Frame, GridColors, GridPlane};
 use rikka_spatial::{ClipSpace, NdcDepth, NdcY, View, Viewport};
@@ -22,7 +24,120 @@ const STEPS: [f32; 8] = [0.01, 0.1, 1.0, 10.0, 100.0, 1000.0, 10_000.0, 100_000.
 const REACH: f32 = 200.0;
 const TURN_PER_KEY: f32 = 24.0;
 
+const GRASP: f32 = 18.0;
+const LONGEST_GAP: f32 = 0.1;
+
 pub(crate) type SharedScene = Arc<Mutex<Scene>>;
+
+/// How the figure is tried out.
+#[derive(Clone, Debug)]
+pub(crate) struct Swaying {
+    pub(crate) act: Act,
+    pub(crate) is_playing: bool,
+    pub(crate) hands: Hands,
+    /// The swing whose guides are shown in full.
+    pub(crate) chosen: Option<String>,
+    pub(crate) shows_guides: bool,
+}
+
+/// Where a swinging bone is now.
+#[derive(Clone, Copy, Debug)]
+struct Reached {
+    node: NodeId,
+    ends: [Vec3; 2],
+    world: Mat4,
+}
+
+/// What the pointer holds, on a plane that faces the person.
+#[derive(Clone, Copy, Debug)]
+struct Grabbed {
+    /// The bone and the place on it in its own space, or nothing for the whole figure.
+    bone: Option<(NodeId, Vec3)>,
+    from: Vec3,
+    facing: Vec3,
+}
+
+/// The figure that is tried out, on the thread that draws it.
+#[derive(Default)]
+struct Tryout {
+    model: Option<Arc<Model>>,
+    trial: Option<Trial>,
+    swings: Swings,
+    seen: Option<Instant>,
+}
+
+impl Tryout {
+    fn adopt(&mut self, model: Option<Arc<Model>>) {
+        self.swings = model
+            .as_ref()
+            .and_then(|model| model.extensions.get::<Swings>().cloned())
+            .unwrap_or_default();
+        self.model = model;
+        let goes_on = match (&mut self.trial, &self.model) {
+            (Some(trial), Some(model)) => trial.go_on_with(model).unwrap_or(false),
+            _ => false,
+        };
+        if !goes_on {
+            self.trial = None;
+        }
+    }
+
+    fn run(
+        &mut self,
+        swaying: &Swaying,
+        tuned: Option<Swing>,
+        restarts: bool,
+    ) -> Result<(), String> {
+        let Some(model) = &self.model else {
+            return Ok(());
+        };
+        let trial = match &mut self.trial {
+            Some(trial) => trial,
+            None => self.trial.insert(Trial::new(Arc::clone(model))?),
+        };
+        if let Some(tuned) = tuned {
+            let held = self.swings.swings.iter_mut();
+            if let Some(held) = held.into_iter().find(|held| held.name == tuned.name) {
+                *held = Swing {
+                    strands: std::mem::take(&mut held.strands),
+                    colliders: std::mem::take(&mut held.colliders),
+                    ..tuned
+                };
+                trial.tune(&self.swings)?;
+            }
+        }
+        if restarts {
+            trial.restart()?;
+        }
+        trial.begin(swaying.act);
+        let now = Instant::now();
+        let gap = self
+            .seen
+            .replace(now)
+            .map_or(0.0, |seen| (now - seen).as_secs_f32());
+        if swaying.is_playing {
+            trial.pass(gap.min(LONGEST_GAP), &swaying.hands)?;
+        }
+        Ok(())
+    }
+
+    fn reached(&self) -> Vec<Reached> {
+        let Some(trial) = &self.trial else {
+            return Vec::new();
+        };
+        let strands = self.swings.swings.iter().flat_map(|swing| &swing.strands);
+        strands
+            .flat_map(|strand| {
+                let nodes = strand.swinging().iter().enumerate();
+                nodes.map(move |(level, node)| Reached {
+                    node: *node,
+                    ends: reach(trial.instance(), strand, level),
+                    world: trial.instance().transform() * trial.instance().world(*node),
+                })
+            })
+            .collect()
+    }
+}
 
 /// Draws a scene. What lies on the GPU is held here alone, so that nobody who looks around waits
 /// for an upload.
@@ -31,6 +146,7 @@ pub(crate) struct Drawn {
     stage: Option<Stage>,
     bench: Option<Bench>,
     is_edited: bool,
+    tryout: Tryout,
 }
 
 pub(crate) struct Draft {
@@ -41,6 +157,9 @@ pub(crate) struct Draft {
     pieces: Vec<Arc<Piece>>,
     camera: Camera,
     distance: f32,
+    swaying: Option<Swaying>,
+    tuned: Option<Swing>,
+    restarts: bool,
 }
 
 #[derive(Default)]
@@ -54,6 +173,12 @@ pub(crate) struct Scene {
     centered: Orbit,
     size: PixelSize,
     is_stale: bool,
+    swaying: Option<Swaying>,
+    tuned: Option<Swing>,
+    restarts: bool,
+    reached: Vec<Reached>,
+    grabbed: Option<Grabbed>,
+    trouble: Option<String>,
 }
 
 impl ViewportScene for Drawn {
@@ -65,6 +190,7 @@ impl ViewportScene for Drawn {
 
     fn record(&mut self, draft: Draft, renderer: &mut Renderer) -> Option<Frame> {
         if let Some(staged) = draft.staged {
+            self.tryout.adopt(staged.model().cloned());
             match Stage::upload(renderer, staged) {
                 Ok(stage) => {
                     if let Some(before) = self.stage.replace(stage) {
@@ -93,7 +219,24 @@ impl ViewportScene for Drawn {
                 tracing::error!(%error, "failed to show the edited mesh");
             }
         }
-        let mut frame = self.stage.as_ref()?.frame(draft.camera);
+        match &draft.swaying {
+            Some(swaying) => {
+                let ran = self.tryout.run(swaying, draft.tuned, draft.restarts);
+                let reached = self.tryout.reached();
+                let mut scene = self.scene.lock();
+                scene.trouble = ran.err();
+                scene.reached = reached;
+            }
+            None => self.tryout.trial = None,
+        }
+        let instance = self.tryout.trial.as_ref().map(Trial::instance);
+        let mut frame = self.stage.as_ref()?.frame_of(draft.camera, instance);
+        if let (Some(swaying), Some(instance)) = (&draft.swaying, instance)
+            && swaying.shows_guides
+        {
+            let chosen = swaying.chosen.as_deref();
+            Guides::new(instance, &self.tryout.swings, chosen).draw(&mut frame);
+        }
         frame.editor_grid(EditorGrid {
             plane: GridPlane::Floor,
             show_plane: true,
@@ -119,6 +262,7 @@ impl Drawn {
             stage: None,
             bench: None,
             is_edited: false,
+            tryout: Tryout::default(),
         }
     }
 
@@ -167,6 +311,48 @@ impl Scene {
         self.is_stale = true;
     }
 
+    /// Lets the figure move and swing, or stand still again.
+    pub(crate) fn sway(&mut self, swaying: Option<Swaying>) {
+        let held = self.swaying.as_ref().map(|held| held.hands);
+        self.swaying = swaying.map(|swaying| Swaying {
+            hands: Hands {
+                pull: held.and_then(|held| held.pull),
+                shift: held.map_or(Vec3::ZERO, |held| held.shift),
+                ..swaying.hands
+            },
+            ..swaying
+        });
+        if self.swaying.is_none() {
+            self.reached.clear();
+            self.grabbed = None;
+        }
+        self.is_stale = true;
+    }
+
+    /// Lets one swing feel another way while its values are still being chosen.
+    pub(crate) fn tune(&mut self, swing: Swing) {
+        self.tuned = Some(swing);
+        self.is_stale = true;
+    }
+
+    pub(crate) fn restart(&mut self) {
+        self.restarts = true;
+        self.is_stale = true;
+    }
+
+    /// Why the figure does not move, if it does not.
+    pub(crate) fn trouble(&self) -> Option<&str> {
+        self.trouble.as_deref()
+    }
+
+    /// The place on the plane of what is held that lies under the pointer.
+    fn under(&self, held: &Grabbed, at: Vec2, size: Vec2) -> Option<Vec3> {
+        let ray = self.sight(size)?.pick_ray(at)?;
+        let slant = ray.direction().dot(held.facing);
+        let away = (held.from - ray.origin()).dot(held.facing) / slant;
+        (slant.abs() > 1.0e-4 && away.is_finite() && away > 0.0).then(|| ray.at(away))
+    }
+
     pub(crate) fn recenter(&mut self) {
         self.orbit.look_like(&self.centered);
         self.is_stale = true;
@@ -193,7 +379,7 @@ impl Scene {
 
     fn draft(&mut self, ctx: SceneCtx<'_>) -> Option<Draft> {
         let size = PixelSize::new(ctx.width, ctx.height);
-        self.is_stale |= self.size != size;
+        self.is_stale |= self.size != size || self.is_alive();
         self.size = size;
         std::mem::take(&mut self.is_stale).then(|| Draft {
             staged: self.wanted.take(),
@@ -203,6 +389,9 @@ impl Scene {
             pieces: std::mem::take(&mut self.pieces),
             camera: self.orbit.camera(ctx.aspect()),
             distance: self.orbit.distance(),
+            swaying: self.swaying.clone(),
+            tuned: self.tuned.take(),
+            restarts: std::mem::take(&mut self.restarts),
         })
     }
 
@@ -249,6 +438,86 @@ impl Seen for Scene {
             Travel::Dolly => self.orbit.dolly(-by.y * 0.05),
         }
         self.is_stale = true;
+    }
+
+    fn is_alive(&self) -> bool {
+        let swaying = self.swaying.as_ref();
+        swaying.is_some_and(|swaying| swaying.is_playing)
+    }
+
+    fn grab(&mut self, at: Vec2, size: Vec2, whole: bool) -> bool {
+        if !self.is_alive() {
+            return false;
+        }
+        let Some(view) = self.sight(size) else {
+            return false;
+        };
+        let Some(facing) = view.pick_ray(at).map(|ray| ray.direction()) else {
+            return false;
+        };
+        if whole {
+            self.grabbed = Some(Grabbed {
+                bone: None,
+                from: self.centered.target(),
+                facing,
+            });
+            let grabbed = self.grabbed;
+            let from = grabbed.and_then(|held| self.under(&held, at, size));
+            if let (Some(held), Some(from)) = (&mut self.grabbed, from) {
+                held.from = from;
+            }
+            return true;
+        }
+        let nearest = self
+            .reached
+            .iter()
+            .filter_map(|reached| {
+                let ends = reached.ends.map(|end| view.project(end));
+                let [Some(head), Some(tip)] = ends else {
+                    return None;
+                };
+                let (head, tip) = (head.position, tip.position);
+                let span = tip - head;
+                let along = (at - head).dot(span) / span.length_squared().max(1.0e-6);
+                let along = along.clamp(0.0, 1.0);
+                Some((reached, along, (head + span * along).distance(at)))
+            })
+            .filter(|(.., away)| *away <= GRASP)
+            .min_by(|one, other| one.2.total_cmp(&other.2));
+        let Some((reached, along, _)) = nearest else {
+            return false;
+        };
+        let from = reached.ends[0].lerp(reached.ends[1], along);
+        self.grabbed = Some(Grabbed {
+            bone: Some((reached.node, reached.world.inverse().transform_point3(from))),
+            from,
+            facing,
+        });
+        self.haul(at, size);
+        true
+    }
+
+    fn haul(&mut self, at: Vec2, size: Vec2) {
+        let Some(held) = self.grabbed else {
+            return;
+        };
+        let Some(to) = self.under(&held, at, size) else {
+            return;
+        };
+        if let Some(swaying) = &mut self.swaying {
+            match held.bone {
+                Some((node, at)) => swaying.hands.pull = Some(Pull { node, at, to }),
+                None => swaying.hands.shift = to - held.from,
+            }
+        }
+    }
+
+    fn let_go(&mut self) {
+        self.grabbed = None;
+        if let Some(swaying) = &mut self.swaying {
+            swaying.hands.pull = None;
+            swaying.hands.shift = Vec3::ZERO;
+        }
     }
 
     fn zoom(&mut self, notches: f32, _: Vec2, _: Vec2) {

@@ -159,6 +159,11 @@ impl Stage {
 
     /// Draws the subject, with its lights, into a new frame.
     pub fn frame(&self, camera: Camera) -> Frame {
+        self.frame_of(camera, None)
+    }
+
+    /// Draws the subject as another instance of its model stands.
+    pub fn frame_of(&self, camera: Camera, other: Option<&Instance>) -> Frame {
         let mut frame = Frame::new(camera);
         frame.tone_mapping(ToneMapping::Clamp).outline(Outline {
             enabled: false,
@@ -171,7 +176,7 @@ impl Stage {
                 is_toon,
             } => {
                 light(&mut frame, *is_toon);
-                gpu.draw(&mut frame, instance);
+                gpu.draw(&mut frame, other.unwrap_or(instance));
             }
             Kind::Flat {
                 mesh,

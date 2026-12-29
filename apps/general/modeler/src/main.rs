@@ -16,6 +16,7 @@ mod panel;
 mod rail;
 mod scene;
 mod sheet;
+mod swaying;
 mod tip;
 mod tool;
 mod uv;

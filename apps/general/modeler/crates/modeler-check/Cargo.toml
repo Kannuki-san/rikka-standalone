@@ -21,6 +21,7 @@ path = "tests/main.rs"
 [dependencies]
 glam.workspace = true
 modeler-figure.workspace = true
+modeler-trial.workspace = true
 rikka-mesh-build.workspace = true
 rikka-mesh-check.workspace = true
 rikka-model-core.workspace = true

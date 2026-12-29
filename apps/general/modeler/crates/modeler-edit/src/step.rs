@@ -103,6 +103,8 @@ steps! {
     "rig.weight" => rig::Weight,
     "rig.smooth" => rig::SmoothWeights,
     "rig.swing" => rig::SetSwing,
+    "rig.sway" => rig::Sway,
+    "rig.body" => rig::FillBody,
     "rig.collider" => rig::SetCollider,
     "rig.remove" => rig::Remove,
     "pose.set" => rig::SetPose,

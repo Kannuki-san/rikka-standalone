@@ -96,6 +96,7 @@ impl Bones {
                     wind,
                     clock: tick.clock,
                     held: &swinging.held,
+                    pull: None,
                 },
             )?;
         }

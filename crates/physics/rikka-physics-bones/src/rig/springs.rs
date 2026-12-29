@@ -1,6 +1,6 @@
 use glam::{Mat4, Quat, Vec3};
 use rikka_model_core::{Model, NodeId};
-use rikka_vrm::{ExtendedColliders, ExtendedShape, Vrm, VrmVersion};
+use rikka_vrm::{ExtendedColliders, ExtendedShape, SpringLimit, Vrm, VrmVersion};
 
 const LEGACY_TAIL: f32 = 0.07;
 const SHORTEST_BONE: f32 = 1.0e-5;
@@ -49,6 +49,7 @@ pub(crate) struct SpringLink {
     pub stiffness: f32,
     pub gravity: Vec3,
     pub drag: f32,
+    pub limit: Option<SpringLimit>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -132,6 +133,7 @@ pub(super) fn rig(model: &Model, vrm: &Vrm, rest: &[Mat4]) -> SpringRig {
                         stiffness: joint.stiffness,
                         gravity: joint.gravity_direction * joint.gravity_power,
                         drag: joint.drag.clamp(0.0, 1.0),
+                        limit: joint.limit,
                     })
                 })
                 .collect();

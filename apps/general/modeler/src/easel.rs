@@ -1,4 +1,5 @@
 use std::sync::Arc;
+use std::time::Instant;
 
 use glam::Vec2;
 use modeler_session::Manner;
@@ -50,6 +51,21 @@ pub(crate) trait Seen: Send + 'static {
 
     fn zoom(&mut self, notches: f32, at: Vec2, size: Vec2);
 
+    /// Whether it moves by itself and has to be drawn again and again.
+    fn is_alive(&self) -> bool {
+        false
+    }
+
+    /// Takes hold of what lies under the pointer, or of the whole of it, if it can be held.
+    fn grab(&mut self, _at: Vec2, _size: Vec2, _whole: bool) -> bool {
+        false
+    }
+
+    /// Takes what is held along to another place.
+    fn haul(&mut self, _at: Vec2, _size: Vec2) {}
+
+    fn let_go(&mut self) {}
+
     /// Answers whether the key meant looking around.
     fn look_around(&mut self, key: Key, location: KeyLocation, held: Modifiers, size: Vec2)
     -> bool;
@@ -91,6 +107,7 @@ pub(crate) enum Travel {
 pub(crate) struct EaselState {
     travel: Option<(Point, Travel)>,
     is_pressed: bool,
+    is_holding: bool,
     lit: Option<Handle>,
     modifiers: Modifiers,
     /// Where the pointer is, while it is here.
@@ -131,6 +148,9 @@ impl<S: Seen> Widget for Easel<S> {
     fn paint(&self, state: &mut EaselState, ctx: &mut PaintCtx<'_>) {
         let bounds = ctx.bounds();
         let size = Vec2::new(bounds.width(), bounds.height());
+        if self.seen.lock().is_alive() {
+            ctx.wake_at(Instant::now());
+        }
         if let Some(gizmo) = self.gizmo.filter(|_| !self.is_moving)
             && let Some(view) = self.seen.lock().sight(size)
         {
@@ -178,6 +198,18 @@ impl<S: Seen> Widget for Easel<S> {
                 modifiers,
             } => {
                 ctx.request_focus();
+                let is_plain = !modifiers.shift && !modifiers.control;
+                let holds = !self.edits
+                    && match button {
+                        PointerButton::Primary => is_plain,
+                        button => button == PointerButton::Secondary,
+                    };
+                let whole = button == PointerButton::Secondary;
+                if holds && self.seen.lock().grab(local(position), size, whole) {
+                    state.is_holding = true;
+                    ctx.capture_pointer();
+                    return;
+                }
                 if let Some(travel) = self.travel(button, modifiers) {
                     state.travel = Some((position, travel));
                     ctx.capture_pointer();
@@ -211,6 +243,10 @@ impl<S: Seen> Widget for Easel<S> {
                 }
             }
             Event::PointerMoved(position) => {
+                if state.is_holding {
+                    self.seen.lock().haul(local(position), size);
+                    return;
+                }
                 if let Some((before, travel)) = state.travel {
                     state.travel = Some((position, travel));
                     let by = Vec2::new(position.x - before.x, position.y - before.y);
@@ -258,6 +294,10 @@ impl<S: Seen> Widget for Easel<S> {
                 ..
             } => {
                 ctx.release_pointer();
+                if std::mem::take(&mut state.is_holding) {
+                    self.seen.lock().let_go();
+                    return;
+                }
                 if state.travel.take().is_none() && std::mem::take(&mut state.is_pressed) {
                     let at = local(position);
                     point(ctx, Pointing::Release { at, modifiers });
@@ -269,6 +309,9 @@ impl<S: Seen> Widget for Easel<S> {
             }
             Event::PointerCancelled => {
                 state.travel = None;
+                if std::mem::take(&mut state.is_holding) {
+                    self.seen.lock().let_go();
+                }
                 if std::mem::take(&mut state.is_pressed) {
                     point(ctx, Pointing::Cancel);
                 }

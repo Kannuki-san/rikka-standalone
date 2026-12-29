@@ -24,6 +24,7 @@ const KNOWN: &[&str] = &[
     legacy::VRM,
     "VRMC_materials_hdr_emissiveMultiplier",
     raw::EXTENDED_COLLIDER,
+    raw::SPRING_LIMIT,
 ];
 
 pub(crate) fn read(input: &Input<'_>, ctx: &mut ImportCtx<'_>) -> Result<Model> {

@@ -1,4 +1,5 @@
 use glam::{Vec3, Vec4};
+use rikka_rk3d::Profile;
 use rikka_types::{Color, srgb};
 use serde::{Deserialize, Deserializer};
 
@@ -62,6 +63,13 @@ pub(crate) enum Along {
 }
 
 impl Along {
+    pub(crate) fn profile(&self) -> Profile {
+        match self {
+            Along::Same(value) => Profile::from(*value),
+            Along::Each(values) => Profile::through(values),
+        }
+    }
+
     pub(crate) fn at(&self, share: f32) -> f32 {
         match self {
             Along::Same(value) => *value,

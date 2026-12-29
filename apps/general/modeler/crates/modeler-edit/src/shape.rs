@@ -4,7 +4,7 @@ use rikka_mesh_build::{
     Cap, Filling, Frame, Ring, Sheet, frames_along, loft, resampled, revolve, tube,
 };
 use rikka_polymesh::Polymesh;
-use rikka_rk3d::{ElementRef, PartRef};
+use rikka_rk3d::{ElementRef, PartRef, SwingKind};
 use serde::Deserialize;
 
 use crate::Told;
@@ -443,6 +443,7 @@ pub(crate) struct Strands {
 const STRAND: [f32; 5] = [0.6, 1.0, 0.95, 0.6, 0.0];
 const STRAND_WIDTH: f32 = 0.035;
 const FLATNESS: f32 = 0.4;
+const SHORT_HAIR: f32 = 0.2;
 
 impl Act for Strands {
     fn run(&self, bench: &mut Bench) -> Told<()> {
@@ -495,10 +496,32 @@ impl Act for Strands {
                     .path
                     .iter()
                     .map(|at| *at * Vec3::new(*flip, 1.0, 1.0));
-                let (chain, line) = self.chain(bench, &path.collect::<Vec<_>>(), bones)?;
+                let path: Vec<Vec3> = path.collect();
+                let (chain, line) = self.chain(bench, chains.len(), &path, bones)?;
                 chains.push((points.start + start..points.end + start, chain, line));
             }
         }
+        let longest = chains
+            .iter()
+            .map(|(_, _, line): &(_, _, Vec<Vec3>)| {
+                let steps = line.windows(2).map(|pair| pair[0].distance(pair[1]));
+                steps.sum::<f32>()
+            })
+            .fold(0.0, f32::max);
+        let usual = match longest < SHORT_HAIR {
+            true => SwingKind::ShortHair,
+            false => SwingKind::LongHair,
+        };
+        let strands = chains.iter().map(|(_, chain, _)| chain.clone()).collect();
+        let values = rig::SwingValues::default();
+        rig::make_swing(
+            bench,
+            &self.part,
+            self.part.part.as_str(),
+            strands,
+            usual,
+            &values,
+        )?;
         bench.rework(&self.part, None, |mesh, _| {
             let positions = mesh.positions.clone();
             let mut hangs: Vec<Option<usize>> = vec![None; positions.len()];
@@ -529,14 +552,16 @@ impl Strands {
     fn chain(
         &self,
         bench: &mut Bench,
+        index: usize,
         path: &[Vec3],
         bones: usize,
     ) -> Told<(Vec<ElementRef>, Vec<Vec3>)> {
         let root = self.root.as_deref().unwrap_or("head");
-        let number = bench.part(&self.part)?.definition.swings.len() + 1;
+        let swings = &bench.part(&self.part)?.definition.swings;
+        let held: usize = swings.iter().map(|swing| swing.strands.len()).sum();
+        let number = held + index + 1;
         let stem = format!("{}-{number}", self.part.part);
         let chain = rig::make_chain(bench, &self.part, &stem, root, path, bones)?;
-        rig::make_swing(bench, &self.part, &chain, &rig::SwingValues::default())?;
         let line = rig::chain_line(&bench.bones(), &chain);
         Ok((chain, line))
     }

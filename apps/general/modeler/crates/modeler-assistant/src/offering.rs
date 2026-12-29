@@ -105,7 +105,8 @@ fn params(tool: Tool) -> Params {
         Tool::Check => Params::new()
             .optional("parts", texts())
             .optional("outfits", texts())
-            .optional("poses", texts()),
+            .optional("poses", texts())
+            .optional("moving", flag()),
         Tool::Edit => Params::new()
             .needed("name", text())
             .needed("steps", steps_schema(STEPS))

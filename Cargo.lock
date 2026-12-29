@@ -6310,6 +6310,7 @@ dependencies = [
  "glam",
  "modeler-edit",
  "modeler-figure",
+ "modeler-trial",
  "rikka-mesh-build",
  "rikka-mesh-check",
  "rikka-model-core",
@@ -6327,6 +6328,7 @@ dependencies = [
  "glam",
  "modeler-figure",
  "rikka-gpu",
+ "rikka-humanoid",
  "rikka-image",
  "rikka-mesh-bevel",
  "rikka-mesh-boolean",
@@ -6336,9 +6338,11 @@ dependencies = [
  "rikka-mesh-modifiers",
  "rikka-mesh-reduce",
  "rikka-model-core",
+ "rikka-physics-bones",
  "rikka-polymesh",
  "rikka-rk3d",
  "rikka-rk3d-build",
+ "rikka-rk3d-convert",
  "rikka-spatial",
  "rikka-surface-paint",
  "rikka-types",
@@ -6408,6 +6412,22 @@ dependencies = [
  "rikka-spatial",
  "rikka-uv-unwrap",
  "rustc-hash 2.1.4",
+]
+
+[[package]]
+name = "modeler-trial"
+version = "0.1.0"
+dependencies = [
+ "glam",
+ "modeler-bodies",
+ "modeler-edit",
+ "rikka-humanoid",
+ "rikka-model-core",
+ "rikka-physics-bones",
+ "rikka-physics-tailor",
+ "rikka-rk3d",
+ "rikka-rk3d-convert",
+ "serde_json",
 ]
 
 [[package]]
@@ -11039,9 +11059,11 @@ version = "0.1.0"
 dependencies = [
  "glam",
  "modeler-assistant",
+ "modeler-check",
  "modeler-edit",
  "modeler-paint",
  "modeler-session",
+ "modeler-trial",
  "modeler-view",
  "modeler-workshop",
  "rikka-app",
@@ -12089,6 +12111,7 @@ dependencies = [
  "rikka-model-core",
  "rikka-physics-tailor",
  "rikka-physics-world",
+ "rikka-spatial",
  "rikka-vrm",
  "thiserror 2.0.21",
 ]
@@ -13069,6 +13092,8 @@ dependencies = [
  "rikka-image",
  "rikka-mmd",
  "rikka-model-core",
+ "rikka-physics-bones",
+ "rikka-physics-tailor",
  "rikka-polymesh",
  "rikka-rk3d",
  "rikka-spatial",

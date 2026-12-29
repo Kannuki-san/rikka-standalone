@@ -1,9 +1,12 @@
 use std::sync::Arc;
 
-use rikka_model_core::glam::Vec3;
+use rikka_model_core::glam::{Quat, Vec3};
 use rikka_model_core::{Model, ModelBuilder, NodeId};
 use rikka_physics_bones::RigSource;
-use rikka_vrm::{Collider, ColliderGroup, ColliderShape, Spring, SpringBone, SpringJoint, Vrm};
+use rikka_vrm::{
+    Collider, ColliderGroup, ColliderShape, Spring, SpringBone, SpringJoint, SpringLimit,
+    SpringRange, Vrm,
+};
 
 use crate::support::{Run, avatar, node, rig_of};
 
@@ -28,6 +31,7 @@ fn strand(colliders: Vec<Collider>, pull: Vec3) -> Strand {
         gravity_power: pull.length(),
         gravity_direction: pull.normalize_or(Vec3::NEG_Y),
         drag: 0.4,
+        limit: None,
     };
     let groups = match colliders.is_empty() {
         true => Vec::new(),
@@ -132,4 +136,24 @@ fn the_sample_avatar_swings_finitely() {
     }
     assert!(run.instance.is_driven());
     assert!(run.instance.worlds().iter().all(|world| world.is_finite()));
+}
+
+#[test]
+fn a_limited_spring_chain_stays_within_its_limit() {
+    let widest = 0.2;
+    let Strand { model, joints } = strand(Vec::new(), Vec3::X * 3.0);
+    let mut model = Model::clone(&model);
+    let vrm = model.extensions.get_mut::<Vrm>().expect("the springs");
+    vrm.spring_bone.springs[0].joints[0].limit = Some(SpringLimit {
+        range: SpringRange::Cone { angle: widest },
+        rotation: Quat::IDENTITY,
+    });
+    let mut run = Run::new(Arc::new(model));
+    let mut opened: f32 = 0.0;
+    for _ in 0..120 {
+        run.step(&[]);
+        let along = run.shown(joints[1]) - run.shown(joints[0]);
+        opened = opened.max(along.angle_between(Vec3::NEG_Y));
+    }
+    assert!((widest * 0.9..widest + 0.01).contains(&opened), "{opened}");
 }

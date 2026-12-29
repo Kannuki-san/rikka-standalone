@@ -5,7 +5,7 @@ use modeler_assistant::{Listing, ModelOrder};
 use modeler_edit::{Layer, layers};
 use modeler_figure::Bones;
 use rikka_model::Bounds;
-use rikka_rk3d::{Document, ElementRef, Key, Part, PartRef, Shaded, TextureSlot};
+use rikka_rk3d::{Document, ElementRef, Key, Part, PartRef, Shaded, TextureSlot, Weave};
 use rikka_tool::Reply;
 
 use crate::workshop::Desk;
@@ -226,14 +226,36 @@ fn detailed(name: &PartRef, part: &Part) -> String {
     }
     if !definition.swings.is_empty() {
         let swings = definition.swings.iter().map(|swing| {
-            let spring = swing.vrm.as_ref();
+            let feel = &swing.feel;
+            let values = [
+                ("hertz", &feel.hertz),
+                ("damping", &feel.damping),
+                ("gravity", &feel.gravity),
+                ("support", &feel.support),
+                ("carried", &feel.carried),
+                ("air", &feel.air),
+                ("radius", &swing.radius),
+            ];
+            let values = values.map(|(name, value)| match value.keys.is_empty() {
+                true => format!("{name} {:.3}", value.value),
+                false => format!("{name} {:.3} to {:.3}", value.at(0.0), value.at(1.0)),
+            });
             format!(
-                "{} ({} bones, stiffness {}, drag {}, gravity {})",
+                "{} ({} strands of {} bones{}, {}, {}, {} colliders)",
                 swing.key,
-                swing.joints.len(),
-                spring.map_or(0.0, |spring| spring.stiffness),
-                spring.map_or(0.0, |spring| spring.drag),
-                spring.map_or(0.0, |spring| spring.gravity_power),
+                swing.strands.len(),
+                swing.strands.iter().map(Vec::len).max().unwrap_or(0),
+                match swing.weave {
+                    Weave::Loose => "",
+                    Weave::Open => " woven open",
+                    Weave::Loop => " woven into a loop",
+                },
+                values.join(", "),
+                match &swing.limit {
+                    Some(_) => "limited",
+                    None => "no limit",
+                },
+                swing.colliders.len(),
             )
         });
         let _ = write!(text, "\nSwings: {}", listed(swings));
@@ -353,6 +375,7 @@ impl Desk {
                     parts: order.parts,
                     outfits: order.outfits,
                     poses: order.poses,
+                    moving: order.moving,
                 },
             ),
         };

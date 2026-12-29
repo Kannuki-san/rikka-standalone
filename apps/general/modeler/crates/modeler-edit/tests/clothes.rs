@@ -90,8 +90,14 @@ fn a_skirt_hangs_on_chains_below_the_hips() {
     );
     let skirt = part(&made.document, "uniform/skirt");
     assert_eq!(skirt.definition.bones.len(), 24);
-    assert_eq!(skirt.definition.swings.len(), 8);
-    assert!(!skirt.definition.swings[0].colliders.is_empty());
+    let [swing] = skirt.definition.swings.as_slice() else {
+        panic!("a skirt swings as one");
+    };
+    assert_eq!(
+        (swing.strands.len(), swing.weave),
+        (8, rikka_rk3d::Weave::Loop)
+    );
+    assert!(!swing.colliders.is_empty());
     assert!(
         weight(
             &made.document,
@@ -120,7 +126,8 @@ fn strands_swing_on_their_own_bones_on_both_sides() {
         ]),
     );
     let hair = part(&made.document, "body/hair");
-    assert_eq!(hair.definition.swings.len(), 2);
+    assert_eq!(hair.definition.swings.len(), 1);
+    assert_eq!(hair.definition.swings[0].strands.len(), 2);
     let bones = Bones::of(&made.document);
     let tip = bones.named("hair-2-3", None).unwrap();
     assert!(bones.get(&tip).unwrap().head().x < 0.0);
@@ -214,7 +221,7 @@ fn a_hanging_skirt_keeps_its_form_when_it_is_cleared() {
 
 #[test]
 fn a_swing_keeps_the_values_nobody_asked_to_change() {
-    let mut document = done(
+    let document = done(
         &figure(),
         json!([
             { "op": "shape.strands", "part": "body/hair", "slot": "hair", "bones": 2,
@@ -223,23 +230,89 @@ fn a_swing_keeps_the_values_nobody_asked_to_change() {
         ]),
     )
     .document;
-    let hair = "body/hair".parse().unwrap();
-    let tuned = rikka_rk3d::Curve::from(0.42);
-    let swing = &mut document.part_mut(&hair).unwrap().definition.swings[0];
-    let bone = swing.physbone.as_mut().unwrap();
-    (bone.pull, bone.spring) = (tuned.clone(), tuned.clone());
+    let swing =
+        |document: &rikka_rk3d::Document| part(document, "body/hair").definition.swings[0].clone();
+    let before = swing(&document);
     let made = done(
         &document,
         json!([
             { "op": "rig.swing", "part": "body/hair", "colliders": ["skull"] },
-            { "op": "rig.swing", "part": "body/hair", "drag": 0.5 },
+            { "op": "rig.swing", "part": "body/hair", "hertz": [3.0, 1.5],
+              "limit": { "hinge": 30, "turn": [0, 45, 0] } },
+            { "op": "rig.swing", "part": "body/hair", "limit": { "hinge": 40 } },
         ]),
     );
-    let swing = &part(&made.document, "body/hair").definition.swings[0];
-    assert_eq!(swing.colliders.len(), 1);
-    let bone = swing.physbone.as_ref().unwrap();
-    assert_eq!(bone.pull, tuned);
-    assert_ne!(bone.spring, tuned, "the drag was asked for");
+    let after = swing(&made.document);
+    assert_eq!(after.colliders.len(), 1);
+    assert_eq!(
+        (after.feel.hertz.at(0.0), after.feel.hertz.at(1.0)),
+        (3.0, 1.5)
+    );
+    assert!(matches!(
+        after.limit.as_ref().map(|limit| &limit.range),
+        Some(rikka_rk3d::SwingRange::Hinge { .. })
+    ));
+    let turned = after.limit.as_ref().expect("a limit").rotation;
+    let asked = glam::Quat::from_rotation_y(45f32.to_radians());
+    assert!(turned.angle_between(asked) < 1e-3, "{turned}");
+    let restored = rikka_rk3d::Swing {
+        colliders: before.colliders.clone(),
+        limit: before.limit.clone(),
+        feel: rikka_rk3d::Feel {
+            hertz: before.feel.hertz.clone(),
+            ..after.feel.clone()
+        },
+        ..after
+    };
+    assert_eq!(restored, before);
+
+    let made = done(
+        &made.document,
+        json!([{ "op": "rig.swing", "part": "body/hair", "like": "tail", "limit": 180 }]),
+    );
+    let after = swing(&made.document);
+    assert_eq!(after.feel, rikka_rk3d::SwingKind::Tail.feel());
+    assert!(after.limit.is_none());
+}
+
+#[test]
+fn bones_that_are_there_swing_with_all_that_hangs_from_them() {
+    let made = done(
+        &figure(),
+        json!([
+            { "op": "shape.strands", "part": "body/hair", "slot": "hair", "bones": 3,
+              "strands": [{ "path": [[0.05, 1.7, 0.05], [0.12, 1.6, 0.05], [0.14, 1.3, 0.04]] }] },
+            { "op": "rig.bone", "part": "body/hair", "bone": "twig", "parent": "hair-1-1",
+              "at": [0.2, 1.6, 0.05], "tail": [0.25, 1.5, 0.05] },
+            { "op": "rig.sway", "part": "body/hair", "name": "lock", "bones": ["hair-1-1"], "like": "ribbon" },
+        ]),
+    );
+    let hair = part(&made.document, "body/hair");
+    let [swing] = hair.definition.swings.as_slice() else {
+        panic!("bones swing in one swing only");
+    };
+    let lengths: Vec<usize> = swing.strands.iter().map(Vec::len).collect();
+    assert_eq!((swing.key.as_str(), lengths), ("lock", vec![3, 1]));
+    assert_eq!(swing.feel, rikka_rk3d::SwingKind::Ribbon.feel());
+
+    let made = done(
+        &made.document,
+        json!([{ "op": "rig.sway", "part": "body/hair", "name": "end", "bones": ["hair-1-3"] }]),
+    );
+    let hair = part(&made.document, "body/hair");
+    let held: Vec<(&str, Vec<usize>)> = hair
+        .definition
+        .swings
+        .iter()
+        .map(|swing| {
+            let lengths = swing.strands.iter().map(Vec::len);
+            (swing.key.as_str(), lengths.collect())
+        })
+        .collect();
+    assert_eq!(held, [("lock", vec![2, 1]), ("end", vec![1])]);
+    let last = hair.definition.bones.iter();
+    let last = last.clone().find(|bone| bone.key.as_str() == "hair-1-2");
+    assert!(last.expect("a bone").tail.is_some(), "it swings no more");
 }
 
 #[test]

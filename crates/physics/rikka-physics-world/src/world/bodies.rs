@@ -247,6 +247,18 @@ impl World {
         Ok(())
     }
 
+    /// Changes where the drives of a [`D6`] pull its second frame, as seen from its first.
+    pub fn set_joint_target(&mut self, id: JointId, target: Transform) -> Result<()> {
+        if !target.p.is_finite() || !target.q.is_finite() {
+            return Err(Error::NotFinite {
+                what: "joint target",
+            });
+        }
+        self.rigid.joint_mut::<D6>(id)?.set_target(target);
+        self.log(Scope::Input, || Call::JointTarget(id, target));
+        Ok(())
+    }
+
     pub fn joint_reaction(&self, id: JointId) -> Result<(f32, f32)> {
         Ok(self.rigid.joint_reaction(id)?)
     }

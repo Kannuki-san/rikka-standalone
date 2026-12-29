@@ -69,6 +69,7 @@ impl BoneReference {
                     wind: Wind::CALM,
                     clock,
                     held: &[],
+                    pull: None,
                 },
             )
             .expect("a bone step");

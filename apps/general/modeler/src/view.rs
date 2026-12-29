@@ -87,7 +87,7 @@ fn workspace(modeler: &Modeler, shown: &Shown) -> Element {
     let edits = modeler.editing.is_some() || modeler.paints();
     let layout = match modeler.workspace {
         Workspace::Uv | Workspace::Paint => uv::pane(modeler).any(),
-        Workspace::Modelling => container(spacer()).fill().any(),
+        Workspace::Modelling | Workspace::Swings => container(spacer()).fill().any(),
     };
     column! {
         bar(modeler, shown);
@@ -99,7 +99,10 @@ fn workspace(modeler: &Modeler, shown: &Shown) -> Element {
             }
             container(
                 split(Axis::Horizontal, modeler.uv.share, stage(modeler), layout)
-                    .fold_second(modeler.workspace == Workspace::Modelling)
+                    .fold_second(matches!(
+                        modeler.workspace,
+                        Workspace::Modelling | Workspace::Swings
+                    ))
                     .on_resize(|modeler: &mut Modeler, share: f32| modeler.uv.share = share)
                     .fill(),
             )

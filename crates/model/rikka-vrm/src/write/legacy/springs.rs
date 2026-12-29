@@ -63,6 +63,12 @@ pub(super) fn write(
             _ => bone_groups.push((settings, vec![head.node.0])),
         }
     }
+    let mut joints = bone.springs.iter().flat_map(|spring| &spring.joints);
+    if joints.any(|joint| joint.limit.is_some()) {
+        ctx.warn(Warning::Unsupported(
+            "VRM 0.x has no limits for spring joints".to_owned(),
+        ));
+    }
     if !uneven.is_empty() {
         ctx.warn(Warning::Unsupported(format!(
             "VRM 0.x applies one setting to a whole spring, using the first joint of {}",

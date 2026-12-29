@@ -2,6 +2,7 @@ mod history;
 mod layers;
 mod modifiers;
 mod parts;
+mod swings;
 
 use rikka_app::prelude::*;
 use rikka_widgets::column;
@@ -17,6 +18,7 @@ pub(crate) enum Panel {
     Parts,
     Modifiers,
     Layers,
+    Swings,
     History,
 }
 
@@ -24,6 +26,7 @@ impl Panel {
     fn all(workspace: Workspace) -> [Panel; 3] {
         match workspace {
             Workspace::Paint => [Panel::Parts, Panel::Layers, Panel::History],
+            Workspace::Swings => [Panel::Parts, Panel::Swings, Panel::History],
             Workspace::Modelling | Workspace::Uv => {
                 [Panel::Parts, Panel::Modifiers, Panel::History]
             }
@@ -35,6 +38,7 @@ impl Panel {
             Panel::Parts => tr!("modeler.panel.parts"),
             Panel::Modifiers => tr!("modeler.panel.modifiers"),
             Panel::Layers => tr!("modeler.panel.layers"),
+            Panel::Swings => tr!("modeler.panel.swings"),
             Panel::History => tr!("modeler.panel.history"),
         }
     }
@@ -44,7 +48,8 @@ impl Panel {
         match (workspace, now) {
             (Workspace::Paint, Panel::History) => Panel::History,
             (Workspace::Paint, _) => Panel::Layers,
-            (_, Panel::Layers) => Panel::Parts,
+            (Workspace::Swings, _) => Panel::Swings,
+            (_, Panel::Layers | Panel::Swings) => Panel::Parts,
             (_, now) => now,
         }
     }
@@ -59,6 +64,7 @@ pub(crate) fn side(modeler: &Modeler) -> impl View {
         Panel::Parts => parts::list(modeler).any(),
         Panel::Modifiers => modifiers::stack(modeler).any(),
         Panel::Layers => layers::panel(modeler).any(),
+        Panel::Swings => swings::panel(modeler).any(),
         Panel::History => history::list(modeler).any(),
     };
     container(
