@@ -46,6 +46,8 @@ narrow = "会話の横に表示"
 close = "{app}を閉じる"
 opening = "{app}を開いています…"
 outside = "通常のウィンドウで開く"
+elsewhere = "いつものアプリで開く"
+empty = "{app}で開いているファイルはまだありません。"
 unsaved = "{app}に未保存の変更があります。保存してから、もう一度お試しください。"
 
 [ade.terminal]

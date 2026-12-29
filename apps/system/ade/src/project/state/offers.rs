@@ -59,6 +59,19 @@ impl Project {
         }
     }
 
+    pub(in crate::project) fn pointed_at(&mut self, thread: &str, place: &str) {
+        if self.open_thread() != thread || self.watching().is_some() {
+            return skip_view();
+        }
+        let text = self.draft.text();
+        let before = text.get(..self.draft.caret()).unwrap_or_default();
+        let gap = match before.ends_with(|last: char| !last.is_whitespace()) {
+            true => " ",
+            false => "",
+        };
+        self.draft.insert(format!("{gap}`{place}` "));
+    }
+
     pub(in crate::project) fn offer(&mut self) {
         let request = match self.offers.typed(&self.draft) {
             DraftChange::Command(query) => {

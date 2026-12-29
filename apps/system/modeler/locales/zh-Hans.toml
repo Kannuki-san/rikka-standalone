@@ -1,0 +1,37 @@
+[i18n]
+locale = "zh-Hans"
+name = "简体中文"
+
+[modeler]
+title = "建模"
+empty = "AI 打开模型后会显示在这里。"
+failed = "无法显示模型：{reason}"
+refused = "未能完成"
+triangles = "{count, plural, other {# 个三角形}}"
+errors = "{count, plural, other {# 个问题}}"
+warnings = "{count, plural, other {# 条提醒}}"
+no_file = "尚未保存到文件"
+unwritten = "无法保存：{reason}"
+follow = "跟随 AI 的视角"
+recenter = "显示全部"
+pointed = "已添加到输入框：{place}"
+
+[modeler.doing]
+reading = "正在查看模型内容"
+measuring = "测量 {part}"
+looking = "查看外观"
+checking = "检查问题"
+hanging = "放置参考图“{name}”"
+travelling = "浏览历史记录"
+beginning = "开始制作“{name}”"
+opening = "打开 {name}"
+saving = "保存"
+exporting = "导出 {name}"
+
+[modeler.act]
+stand = "查看站立时的摆动"
+walk = "查看行走动作"
+turn = "查看转身动作"
+jump = "查看跳跃动作"
+shake_head = "查看摇头动作"
+crouch = "查看蹲下动作"

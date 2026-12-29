@@ -6,7 +6,7 @@ use crate::{builder, host, web};
 
 const PROGRAM: &str = "modeler-bodies";
 
-const TARGET: &str = "apps/general/modeler/crates/modeler-bodies/bodies";
+const TARGET: &str = "apps/system/modeler/crates/modeler-bodies/bodies";
 
 const SCRATCH: &str = "target/xtask/bodies";
 

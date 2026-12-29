@@ -62,6 +62,10 @@ impl OpenFile {
         *self.media.as_ref().ok()?
     }
 
+    pub(crate) fn set_media(&mut self, media: Media) {
+        self.media = Ok(Some(media));
+    }
+
     pub(crate) fn kind(&self) -> Option<Kind> {
         self.media().map(Media::kind)
     }

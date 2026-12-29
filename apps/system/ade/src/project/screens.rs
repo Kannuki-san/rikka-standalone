@@ -51,6 +51,7 @@ enum Extent {
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 enum HeldBack {
+    Empty,
     Unsaved,
     Failed(String),
 }
@@ -279,7 +280,7 @@ fn header(runner: &Runner, exhibit: Exhibit, resize: Element) -> Option<Element>
         row! {
             icon(symbol).extent(Length::px(GLYPH)).color(palette().text_muted);
             text(title).label().no_wrap().grow(1.0).min_width(0.0);
-            outside(exhibit);
+            outside(runner, exhibit);
             resize;
             tool(MaterialSymbol::CLOSE, closing, move |project| project.close_exhibit(exhibit));
         }
@@ -293,10 +294,11 @@ fn header(runner: &Runner, exhibit: Exhibit, resize: Element) -> Option<Element>
     )
 }
 
-fn outside(exhibit: Exhibit) -> Option<Element> {
+fn outside(runner: &Runner, exhibit: Exhibit) -> Option<Element> {
     let label = match exhibit {
         Exhibit::Computer => return None,
         Exhibit::Browser => tr!("ade.browser.outside"),
+        Exhibit::App(id) if runner.app(id)?.opens_elsewhere => tr!("ade.screens.elsewhere"),
         Exhibit::App(_) => tr!("ade.screens.outside"),
     };
     Some(tool(MaterialSymbol::OPEN_IN_NEW, label, move |project| {
@@ -312,6 +314,10 @@ fn held_back(screens: &Screens, runner: &Runner, exhibit: Exhibit) -> Option<Ele
     let (message, color) = match reason {
         HeldBack::Unsaved => (
             tr!("ade.screens.unsaved", app = &runner.app(*id)?.title),
+            palette().accent,
+        ),
+        HeldBack::Empty => (
+            tr!("ade.screens.empty", app = &runner.app(*id)?.title),
             palette().accent,
         ),
         HeldBack::Failed(reason) => (Label::from(reason.clone()), palette().danger),
@@ -431,6 +437,7 @@ impl Project {
         }
         let reason = match opened {
             Ok(Handover::Opened) => return skip_view(),
+            Ok(Handover::Empty) => HeldBack::Empty,
             Ok(Handover::Unsaved) => HeldBack::Unsaved,
             Err(reason) => HeldBack::Failed(reason),
         };

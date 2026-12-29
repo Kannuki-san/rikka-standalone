@@ -1,19 +1,29 @@
-use rikka_sync::Mutex;
 use std::sync::Arc;
 use std::time::Instant;
 
 use futures_channel::oneshot;
-use rikka_model::glam::Vec3;
-use rikka_model::{Instance, Shading};
-use rikka_model_gpu::{Error as UploadError, GpuModel, Prepared};
+use rikka_model::glam::{Vec2, Vec3, Vec4};
+use rikka_model::{AnimationId, Instance, Model, NodeId, Shading};
+use rikka_model_gpu::{Error as UploadError, GpuModel, Prepared, Restyle};
+use rikka_physics_trial::{Guides, Hands, Pull, Trial};
 use rikka_renderer::{Renderer, Uploads};
-use rikka_renderer_3d::{Frame, Light, Outline, ShadowQuality, ToneMapping};
+use rikka_renderer_3d::{
+    Frame, Light, Outline, OverlayBatch, OverlayData, OverlayDepth, OverlayLines, ShadowQuality,
+    ToneMapping,
+};
+use rikka_spatial::{ClipSpace, View, Viewport};
+use rikka_sync::Mutex;
 use rikka_types::PixelSize;
 use rikka_viewport::{SceneCtx, ViewportScene};
 
 use crate::figure::orbit::Orbit;
+use crate::figure::tryout::{Abilities, Course, Tryout};
 
 const LONGEST_STEP: f32 = 0.1;
+const GRASP: f32 = 18.0;
+const GUIDE_WIDTH: f32 = 1.6;
+const GUIDE_BEHIND: f32 = 0.35;
+const EDGES: Vec4 = Vec4::new(0.02, 0.03, 0.05, 0.4);
 
 const TOON_AMBIENT: f32 = 0.1;
 const TOON_KEY: f32 = 0.9;
@@ -31,8 +41,20 @@ pub(crate) enum Refusal {
 
 pub(crate) struct Drawn(pub(crate) Shared);
 
+pub(crate) struct Ready {
+    pub(crate) prepared: Prepared,
+    pub(crate) trial: Option<Trial>,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Grabbed {
+    bone: Option<(NodeId, Vec3)>,
+    from: Vec3,
+    facing: Vec3,
+}
+
 pub(crate) struct Draft {
-    prepared: Option<Prepared>,
+    ready: Option<Ready>,
     elapsed: f32,
     aspect: f32,
 }
@@ -51,7 +73,7 @@ impl ViewportScene for Drawn {
 
 pub(crate) struct Scene {
     loaded: Option<LoadedModel>,
-    desired: Option<Prepared>,
+    desired: Option<Ready>,
     uploaded: Option<oneshot::Sender<()>>,
     animation: Option<usize>,
     playing: bool,
@@ -61,12 +83,24 @@ pub(crate) struct Scene {
     drawn_at: Option<Instant>,
     dirty: bool,
     uploads: Option<Uploads>,
+    tryout: Option<Tryout>,
+    hands: Hands,
+    grabbed: Option<Grabbed>,
+    trouble: Option<String>,
 }
 
 struct LoadedModel {
     gpu: GpuModel,
     instance: Instance,
     toon: bool,
+    trial: Option<Trial>,
+    edges: Option<Restyle>,
+}
+
+impl LoadedModel {
+    fn shown(&self) -> &Instance {
+        self.trial.as_ref().map_or(&self.instance, Trial::instance)
+    }
 }
 
 impl Scene {
@@ -83,28 +117,32 @@ impl Scene {
             drawn_at: None,
             dirty: true,
             uploads: None,
+            tryout: None,
+            hands: Hands::default(),
+            grabbed: None,
+            trouble: None,
         }
     }
 
-    pub(crate) fn show(&mut self, prepared: Prepared) -> oneshot::Receiver<()> {
+    pub(crate) fn show(&mut self, ready: Ready) -> oneshot::Receiver<()> {
         self.loaded = None;
         self.animation = None;
         self.playing = false;
-        self.want(prepared)
+        self.want(ready)
     }
 
     pub(crate) fn replace(
         &mut self,
-        prepared: Prepared,
+        ready: Ready,
         animation: Option<usize>,
     ) -> oneshot::Receiver<()> {
         self.animation = animation;
-        self.want(prepared)
+        self.want(ready)
     }
 
-    fn want(&mut self, prepared: Prepared) -> oneshot::Receiver<()> {
+    fn want(&mut self, ready: Ready) -> oneshot::Receiver<()> {
         let (notify, uploaded) = oneshot::channel();
-        self.desired = Some(prepared);
+        self.desired = Some(ready);
         self.uploaded = Some(notify);
         self.error = None;
         self.dirty = true;
@@ -117,11 +155,197 @@ impl Scene {
         if let Some(loaded) = &mut self.loaded {
             start(&mut loaded.instance, animation);
         }
+        self.follow_tryout(0.0);
         self.dirty = true;
+    }
+
+    pub(crate) fn try_out(&mut self, tryout: Option<Tryout>) {
+        let course = |tryout: &Option<Tryout>| tryout.map(|tryout| tryout.course);
+        let is_turned = course(&self.tryout) != course(&tryout);
+        let time = self.time();
+        self.tryout = tryout;
+        match tryout {
+            Some(tryout) => {
+                self.hands.wind = tryout.blowing();
+                self.hands.gravity = tryout.gravity;
+                if is_turned {
+                    self.follow_tryout(time);
+                }
+            }
+            None => {
+                self.let_go();
+                self.trouble = None;
+                if let Some(loaded) = &mut self.loaded
+                    && loaded.trial.take().is_some()
+                {
+                    loaded.edges = None;
+                    loaded.instance.seek(time);
+                    loaded.gpu.repaint();
+                }
+            }
+        }
+        self.dirty = true;
+    }
+
+    pub(crate) fn equip(&mut self, trial: Trial) {
+        let time = self.time();
+        if let Some(loaded) = &mut self.loaded
+            && self.tryout.is_some()
+            && Arc::ptr_eq(loaded.gpu.model(), trial.instance().model())
+        {
+            loaded.trial = Some(trial);
+            loaded.gpu.repaint();
+            self.follow_tryout(time);
+            self.dirty = true;
+        }
+    }
+
+    pub(crate) fn refuse(&mut self, reason: String) {
+        self.trouble = Some(reason);
+    }
+
+    pub(crate) fn tryout(&self) -> Option<Tryout> {
+        self.tryout
+    }
+
+    pub(crate) fn abilities(&self) -> Option<Abilities> {
+        Some(Abilities::of(self.loaded.as_ref()?.trial.as_ref()?))
+    }
+
+    fn follow_tryout(&mut self, from: f32) {
+        let animation = self.animation();
+        let Some((tryout, trial)) = self.tried() else {
+            return;
+        };
+        let begun = match (tryout.course, animation) {
+            (Course::Own, Some(animation)) => trial.play(animation, from),
+            (Course::Own, None) => return,
+            (Course::Act(act), _) => {
+                trial.begin(act);
+                Ok(())
+            }
+        };
+        self.trouble = begun.err().map(|error| error.to_string());
+    }
+
+    fn tried(&mut self) -> Option<(Tryout, &mut Trial)> {
+        self.tryout.zip(self.loaded.as_mut()?.trial.as_mut())
+    }
+
+    fn animation(&self) -> Option<AnimationId> {
+        self.loaded
+            .as_ref()?
+            .instance
+            .model()
+            .animation_id(self.animation?)
+    }
+
+    pub(crate) fn restart(&mut self) {
+        if let Some((_, trial)) = self.tried() {
+            self.trouble = trial.restart().err().map(|error| error.to_string());
+        }
+        self.dirty = true;
+    }
+
+    pub(crate) fn trouble(&self) -> Option<&str> {
+        self.trouble.as_deref()
+    }
+
+    fn sight(&self, size: Vec2) -> Option<View> {
+        let camera = self.orbit.camera(size.x / size.y.max(1.0));
+        View::new(
+            camera.view_projection(),
+            Viewport::new(Vec2::ZERO, size),
+            ClipSpace::VULKAN_REVERSED_Z,
+        )
+    }
+
+    fn under(&self, held: &Grabbed, at: Vec2, size: Vec2) -> Option<Vec3> {
+        let ray = self.sight(size)?.pick_ray(at)?;
+        let slant = ray.direction().dot(held.facing);
+        let away = (held.from - ray.origin()).dot(held.facing) / slant;
+        (slant.abs() > 1.0e-4 && away.is_finite() && away > 0.0).then(|| ray.at(away))
+    }
+
+    pub(crate) fn grab(&mut self, at: Vec2, size: Vec2, whole: bool) -> bool {
+        let grabbed = match whole {
+            true => self.grab_figure(at, size),
+            false => self.grab_bone(at, size),
+        };
+        self.grabbed = grabbed;
+        self.haul(at, size);
+        grabbed.is_some()
+    }
+
+    fn grab_figure(&self, at: Vec2, size: Vec2) -> Option<Grabbed> {
+        let loaded = self.loaded.as_ref()?;
+        loaded.trial.as_ref()?;
+        let held = Grabbed {
+            bone: None,
+            from: loaded.shown().bounds().center(),
+            facing: self.sight(size)?.pick_ray(at)?.direction(),
+        };
+        let from = self.under(&held, at, size)?;
+        Some(Grabbed { from, ..held })
+    }
+
+    fn grab_bone(&self, at: Vec2, size: Vec2) -> Option<Grabbed> {
+        let trial = self.loaded.as_ref()?.trial.as_ref()?;
+        let view = self.sight(size)?;
+        let eye = self.orbit.camera(size.x / size.y.max(1.0)).position();
+        let near: Vec<_> = trial
+            .reached()
+            .filter_map(|reached| {
+                let [Some(head), Some(tip)] = reached.ends.map(|end| view.project(end)) else {
+                    return None;
+                };
+                let (head, tip) = (head.position, tip.position);
+                let span = tip - head;
+                let along = (at - head).dot(span) / span.length_squared().max(1.0e-6);
+                let along = along.clamp(0.0, 1.0);
+                let place = reached.ends[0].lerp(reached.ends[1], along);
+                Some((reached, place, (head + span * along).distance(at)))
+            })
+            .filter(|(.., away)| *away <= GRASP)
+            .collect();
+        let least = near.iter().map(|(.., away)| *away).reduce(f32::min)?;
+        let (reached, from, _) = near
+            .into_iter()
+            .filter(|(.., away)| *away <= least + GRASP * 0.5)
+            .min_by(|(_, one, _), (_, other, _)| {
+                eye.distance(*one).total_cmp(&eye.distance(*other))
+            })?;
+        Some(Grabbed {
+            bone: Some((reached.node, reached.world.inverse().transform_point3(from))),
+            from,
+            facing: view.pick_ray(at)?.direction(),
+        })
+    }
+
+    pub(crate) fn haul(&mut self, at: Vec2, size: Vec2) {
+        let Some(held) = self.grabbed else {
+            return;
+        };
+        let Some(to) = self.under(&held, at, size) else {
+            return;
+        };
+        match held.bone {
+            Some((node, at)) => self.hands.pull = Some(Pull { node, at, to }),
+            None => self.hands.shift = to - held.from,
+        }
+    }
+
+    pub(crate) fn let_go(&mut self) {
+        self.grabbed = None;
+        self.hands.pull = None;
+        self.hands.shift = Vec3::ZERO;
     }
 
     pub(crate) fn set_playing(&mut self, playing: bool) {
         self.playing = playing;
+        if let Some(tryout) = &mut self.tryout {
+            tryout.is_playing = playing;
+        }
         if let Some(loaded) = &mut self.loaded {
             match playing && loaded.instance.player().duration() > 0.0 {
                 true => loaded.instance.player_mut().resume(),
@@ -132,19 +356,25 @@ impl Scene {
     }
 
     pub(crate) fn is_playing(&self) -> bool {
-        match &self.loaded {
-            Some(loaded) => loaded.instance.player().is_playing(),
-            None => self.playing,
+        match (&self.tryout, &self.loaded) {
+            (Some(tryout), Some(_)) => tryout.is_playing,
+            (None, Some(loaded)) => loaded.instance.player().is_playing(),
+            (_, None) => self.playing,
         }
     }
 
     pub(crate) fn time(&self) -> f32 {
         self.loaded
             .as_ref()
-            .map_or(0.0, |loaded| loaded.instance.player().time())
+            .map_or(0.0, |loaded| loaded.shown().player().time())
     }
 
     pub(crate) fn duration(&self) -> Option<f32> {
+        if let Some(tryout) = &self.tryout
+            && tryout.course != Course::Own
+        {
+            return None;
+        }
         self.loaded
             .as_ref()
             .map(|loaded| loaded.instance.player().duration())
@@ -152,6 +382,15 @@ impl Scene {
     }
 
     pub(crate) fn seek(&mut self, time: f32) {
+        if self
+            .loaded
+            .as_ref()
+            .is_some_and(|loaded| loaded.trial.is_some())
+        {
+            self.follow_tryout(time);
+            self.dirty = true;
+            return;
+        }
         let Some(loaded) = &mut self.loaded else {
             return;
         };
@@ -177,9 +416,15 @@ impl Scene {
 
     pub(crate) fn recenter(&mut self) {
         if let Some(loaded) = &self.loaded {
-            self.orbit = Orbit::framing(loaded.instance.bounds());
+            self.orbit = Orbit::framing(loaded.shown().bounds());
         }
         self.dirty = true;
+    }
+
+    pub(crate) fn model(&self) -> Option<Arc<Model>> {
+        self.loaded
+            .as_ref()
+            .map(|loaded| Arc::clone(loaded.gpu.model()))
     }
 
     pub(crate) fn error(&self) -> Option<&Refusal> {
@@ -203,15 +448,15 @@ impl Scene {
             self.dirty = true;
         }
         let elapsed = self.elapsed();
-        if let Some(prepared) = self.desired.take() {
+        if let Some(ready) = self.desired.take() {
             return Some(Draft {
-                prepared: Some(prepared),
+                ready: Some(ready),
                 elapsed,
                 aspect,
             });
         }
         self.advance(elapsed).then_some(Draft {
-            prepared: None,
+            ready: None,
             elapsed,
             aspect,
         })
@@ -221,7 +466,15 @@ impl Scene {
         let Some(loaded) = self.loaded.as_mut() else {
             return false;
         };
-        if loaded.instance.player().is_playing() {
+        if let (Some(tryout), Some(trial)) = (&mut self.tryout, &mut loaded.trial) {
+            if tryout.is_playing {
+                if let Err(error) = trial.pass(elapsed, &self.hands) {
+                    self.trouble = Some(error.to_string());
+                    tryout.is_playing = false;
+                }
+                self.dirty = true;
+            }
+        } else if loaded.instance.player().is_playing() {
             loaded.instance.advance(elapsed);
             self.dirty = true;
         }
@@ -239,8 +492,8 @@ impl Scene {
     }
 
     fn framed(&mut self, draft: Draft, renderer: &mut Renderer) -> Option<Frame> {
-        if let Some(prepared) = draft.prepared {
-            self.upload(renderer, prepared);
+        if let Some(ready) = draft.ready {
+            self.upload(renderer, ready);
             if !self.advance(draft.elapsed) {
                 return None;
             }
@@ -249,10 +502,11 @@ impl Scene {
             loaded,
             orbit,
             error,
+            tryout,
             ..
         } = self;
         let loaded = loaded.as_mut()?;
-        if let Err(refused) = loaded.gpu.refresh_materials(renderer, &loaded.instance) {
+        if let Err(refused) = loaded.gpu.refresh_materials(renderer, loaded.shown()) {
             *error = Some(Refusal::Upload(refused));
         }
         let mut frame = Frame::new(orbit.camera(draft.aspect));
@@ -261,11 +515,27 @@ impl Scene {
             enabled: false,
             ..Outline::default()
         });
-        loaded.gpu.draw(&mut frame, &loaded.instance);
+        loaded.gpu.draw(&mut frame, loaded.shown());
+        if let Some(tryout) = tryout {
+            if tryout.shows_edges && loaded.edges.is_none() {
+                match loaded.gpu.wireframe(renderer, EDGES) {
+                    Ok(edges) => loaded.edges = Some(edges),
+                    Err(refused) => *error = Some(Refusal::Upload(refused)),
+                }
+            }
+            if let Some(edges) = loaded.edges.as_ref().filter(|_| tryout.shows_edges) {
+                let drawing = loaded.gpu.drawing(loaded.shown());
+                drawing.restyled(edges).draw_into(&mut frame);
+            }
+            if let Some(trial) = &loaded.trial {
+                draw_guides(&mut frame, &Guides::new(trial, tryout.aids));
+            }
+        }
         Some(frame)
     }
 
-    fn upload(&mut self, renderer: &mut Renderer, prepared: Prepared) {
+    fn upload(&mut self, renderer: &mut Renderer, ready: Ready) {
+        let Ready { prepared, trial } = ready;
         if !renderer.gpu().draws_3d() {
             self.error = Some(Refusal::NoThreeD);
             return;
@@ -284,6 +554,10 @@ impl Scene {
         };
         let playing = self.is_playing();
         let resumed_at = self.loaded.as_ref().map(|_| self.time());
+        let before = self.loaded.take().and_then(|loaded| loaded.trial);
+        let trial = trial.filter(|_| self.tryout.is_some());
+        let trial = trial.and_then(|trial| follow(trial, before));
+        self.let_go();
         let mut instance = gpu.instance();
         if let Some(animation) = self.animation {
             start(&mut instance, animation);
@@ -302,7 +576,10 @@ impl Scene {
             gpu,
             instance,
             toon,
+            trial,
+            edges: None,
         });
+        self.follow_tryout(resumed_at.unwrap_or(0.0));
         self.dirty = true;
     }
 
@@ -324,6 +601,29 @@ impl std::fmt::Debug for Scene {
             .field("error", &self.error)
             .finish_non_exhaustive()
     }
+}
+
+fn follow(mut trial: Trial, before: Option<Trial>) -> Option<Trial> {
+    match before.map(|before| trial.carry_on(before)) {
+        Some(Err(error)) => {
+            tracing::warn!(%error, "trying the figure out anew");
+            None
+        }
+        Some(Ok(_)) | None => Some(trial),
+    }
+}
+
+fn draw_guides(frame: &mut Frame, guides: &Guides) {
+    if guides.points().is_empty() {
+        return;
+    }
+    let source = frame.overlay_data(&OverlayData {
+        positions: guides.points(),
+        colors: guides.colors(),
+        indices: &[],
+    });
+    let batch = OverlayBatch::new(source, OverlayLines::new(GUIDE_WIDTH));
+    frame.overlay(batch.depth(OverlayDepth::Faded(GUIDE_BEHIND)));
 }
 
 fn start(instance: &mut Instance, animation: usize) {

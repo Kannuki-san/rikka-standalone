@@ -18,6 +18,7 @@ const THREAD_NAME: &str = "ade-agent-apps";
 pub struct AgentApp {
     program: PathBuf,
     manifest: Arc<Manifest>,
+    only_for_agents: bool,
 }
 
 impl AgentApp {
@@ -26,7 +27,19 @@ impl AgentApp {
         AgentApp {
             program: program.into(),
             manifest: Arc::new(manifest),
+            only_for_agents: false,
         }
+    }
+
+    /// Whether people do not open the app themselves, so that its files belong to other apps.
+    #[must_use]
+    pub fn only_for_agents(mut self, only: bool) -> AgentApp {
+        self.only_for_agents = only;
+        self
+    }
+
+    pub(crate) fn is_only_for_agents(&self) -> bool {
+        self.only_for_agents
     }
 
     pub(crate) fn program(&self) -> &PathBuf {
@@ -147,11 +160,11 @@ async fn read() -> Vec<AgentApp> {
         .filter(|entry| entry.agent_tools && entry.is_installed())
         .filter_map(|entry| {
             let program = entry.command()?.into_iter().next()?;
-            Some((&entry.id, rikka_open::companion(&program)))
+            Some((entry, rikka_open::companion(&program)))
         })
-        .map(async |(id, program)| (id, Manifest::read(&program).await, program));
+        .map(async |(entry, program)| (entry, Manifest::read(&program).await, program));
     let mut apps: Vec<AgentApp> = Vec::new();
-    for (id, manifest, program) in join_all(described).await {
+    for (entry, manifest, program) in join_all(described).await {
         match manifest {
             Ok(manifest) => {
                 let taken = apps
@@ -159,10 +172,13 @@ async fn read() -> Vec<AgentApp> {
                     .any(|app| app.manifest().kit().eq_ignore_ascii_case(manifest.kit()));
                 match taken {
                     true => tracing::warn!("{} is installed twice", manifest.kit()),
-                    false => apps.push(AgentApp::new(program, manifest)),
+                    false => {
+                        let app = AgentApp::new(program, manifest);
+                        apps.push(app.only_for_agents(entry.no_display));
+                    }
                 }
             }
-            Err(error) => tracing::warn!("{id} has no usable tools: {error}"),
+            Err(error) => tracing::warn!("{} has no usable tools: {error}", entry.id),
         }
     }
     apps.sort_by(|one, other| one.manifest().kit().cmp(other.manifest().kit()));

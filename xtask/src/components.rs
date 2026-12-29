@@ -160,12 +160,11 @@ pub(crate) const COMPONENTS: &[Component] = &[
         Offer::Offered,
         &[named("rikka-modeler", "rikka-modeler")],
         &[data_file(
-            "apps/general/modeler/rikka-modeler.desktop",
+            "apps/system/modeler/rikka-modeler.desktop",
             APPLICATIONS_DIRECTORY,
         )],
         &[icon("rikka-modeler", "deployed_code")],
-    )
-    .on_windows(),
+    ),
     application(
         "proton",
         Offer::Offered,

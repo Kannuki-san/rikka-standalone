@@ -1,6 +1,7 @@
 mod guess;
 mod pmx;
 mod rigid;
+mod shapes;
 mod skin;
 mod springs;
 mod strands;
@@ -12,6 +13,7 @@ use rikka_model_core::{Model, NodeId, Swings};
 use rikka_vrm::Vrm;
 
 pub use guess::{body_colliders, guess_swings};
+pub use shapes::{RigBone, RigForm, RigShape};
 
 pub(crate) use rigid::{FLOOR_GROUP, PartMotion, PartShape, RigidRig, Span};
 pub(crate) use springs::{ColliderShape, SpringLink, SpringRig};

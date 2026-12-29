@@ -157,3 +157,16 @@ fn a_limited_spring_chain_stays_within_its_limit() {
     }
     assert!((widest * 0.9..widest + 0.01).contains(&opened), "{opened}");
 }
+
+#[test]
+fn a_spring_bone_ends_where_the_next_one_begins() {
+    let strand = strand(Vec::new(), Vec3::ZERO);
+    let rest = strand.model.world_transforms();
+    let place = |node: NodeId| rest[node.index()].w_axis.truncate();
+    let bones = rig_of(&strand.model).bones();
+    assert_eq!(bones.len(), 2);
+    for (bone, next) in bones.iter().zip(&strand.joints[1..]) {
+        let end = rest[bone.node.index()].transform_point3(bone.end);
+        assert!(end.distance(place(*next)) < 1.0e-5, "{end}");
+    }
+}

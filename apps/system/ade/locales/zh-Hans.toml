@@ -46,6 +46,8 @@ narrow = "在会话旁显示"
 close = "关闭 {app}"
 opening = "正在打开 {app}…"
 outside = "在独立窗口中打开"
+elsewhere = "在常用应用中打开"
+empty = "{app}尚未打开任何文件。"
 unsaved = "{app} 有未保存的更改。请先保存，然后重试。"
 
 [ade.terminal]

@@ -149,8 +149,8 @@ impl MaterialState {
     pub fn wireframe() -> Self {
         Self {
             polygon: Polygon::Line,
-            depth_bias: -64,
-            depth_bias_slope: -1.0,
+            depth_bias: 64,
+            depth_bias_slope: 1.0,
             ..Self::overlay()
         }
     }

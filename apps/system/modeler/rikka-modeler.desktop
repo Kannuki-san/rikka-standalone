@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Version=1.5
+Name=Modeler
+Name[ja]=モデラー
+Name[zh_CN]=建模
+Comment=The tools AI agents make 3D figures, clothes and props with
+Comment[ja]=AI が 3D のキャラクター、衣装、小物を作るための道具です
+Comment[zh_CN]=供 AI 制作 3D 角色、服装和道具的工具
+Exec=rikka-modeler
+Icon=applications-graphics
+Terminal=false
+NoDisplay=true
+X-Rikka-AgentTools=true
