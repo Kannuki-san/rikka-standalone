@@ -378,8 +378,24 @@ impl<R: Rules> Server<R> {
 
     fn metadata(&self, path: &Path) -> Outcome<Metadata> {
         let metadata = fs::metadata(self.folders.real(path)).map_err(failed)?;
-        let is_plain = metadata.is_dir() || metadata.is_file();
-        is_plain.then_some(metadata).ok_or(libc::ENOENT)
+        let is_shown = match metadata.is_dir() {
+            true => !self.leads_back(path),
+            false => metadata.is_file(),
+        };
+        is_shown.then_some(metadata).ok_or(libc::ENOENT)
+    }
+
+    /// Whether a folder is a link to one it lies in, so that whoever looks
+    /// through all folders never comes to an end.
+    fn leads_back(&self, path: &Path) -> bool {
+        let real = self.folders.real(path);
+        let is_link = fs::symlink_metadata(&real).is_ok_and(|link| link.is_symlink());
+        let Some(target) = is_link.then(|| fs::canonicalize(&real).ok()).flatten() else {
+            return false;
+        };
+        let above = path.ancestors().skip(1);
+        let mut above = above.map(|folder| fs::canonicalize(self.folders.real(folder)));
+        above.any(|folder| folder.is_ok_and(|folder| folder == target))
     }
 
     fn told(&self, node: u64, path: &Path, metadata: &Metadata) -> AttributesOut {

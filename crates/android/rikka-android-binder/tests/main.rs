@@ -192,3 +192,14 @@ fn broken_parcels_are_refused() {
     );
     assert!(forged.is_err());
 }
+
+#[test]
+fn arguments_that_older_callers_leave_out_are_zero() {
+    let mut data = Writer::new();
+    data.i32(5);
+    let mut data = Reader::from(data);
+    data.end_in_zeros();
+    assert_eq!(data.i32().unwrap(), 5);
+    assert_eq!(data.i64().unwrap(), 0);
+    assert!(!data.bool().unwrap());
+}

@@ -1,6 +1,7 @@
 use std::fs::{self, File};
 use std::io;
 use std::os::fd::OwnedFd;
+use std::os::unix::fs::symlink;
 use std::os::unix::net::UnixDatagram;
 use std::path::Path;
 
@@ -174,6 +175,20 @@ fn rules_decide_about_the_files_of_others() {
     assert_eq!(kernel.list(OTHER, ROOT), ["Music"]);
     kernel.ask(APP, UNLINK, ROOT, b"own\0").unwrap();
     assert!(!kernel.real("base/own").exists());
+}
+
+#[test]
+fn folders_never_lead_back_to_where_they_lie() -> io::Result<()> {
+    let kernel = Kernel::start();
+    fs::create_dir_all(kernel.real("music/live"))?;
+    fs::create_dir(kernel.real("elsewhere"))?;
+    symlink(kernel.real("music"), kernel.real("music/live/again"))?;
+    symlink(kernel.real("elsewhere"), kernel.real("music/live/more"))?;
+    let music = kernel.look_up(APP, ROOT, "Music").unwrap();
+    let live = kernel.look_up(APP, music, "live").unwrap();
+    assert_eq!(kernel.list(APP, live), ["more"]);
+    assert_eq!(kernel.look_up(APP, live, "again"), Err(NOT_THERE));
+    Ok(())
 }
 
 #[test]

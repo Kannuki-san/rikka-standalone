@@ -2,7 +2,7 @@ use std::fs::File;
 use std::io;
 use std::path::Path;
 
-use gbm::{BufferObjectFlags, Device, Format, Modifier};
+use gbm::{BufferObject, BufferObjectFlags, Device, Format, Modifier};
 use rikka_sync::Mutex;
 
 use crate::feedback::Formats;
@@ -12,6 +12,8 @@ use crate::{Dmabuf, Error, Plane, Result};
 const LINEAR: u64 = 0;
 const UNCACHED_BACKEND: &str = "nvidia";
 const SPARE_LEN: u64 = 1 << 16;
+const ROW_ALIGNMENT: u32 = 256;
+const PLANE_ALIGNMENT: u32 = 4096;
 const BYTES: u32 = u32::from_le_bytes(*b"R8  ");
 
 /// What a buffer is used for.
@@ -46,6 +48,21 @@ impl Planar {
             sample_len,
             has_pairs,
         })
+    }
+
+    /// The shortest rows with which all planes begin where drivers of NVIDIA
+    /// look for them.
+    fn stride(self, width_of_rows: u32, rows: u32) -> u32 {
+        let shortest = width_of_rows.next_multiple_of(ROW_ALIGNMENT);
+        let mut strides = (shortest..).step_by(ROW_ALIGNMENT as usize);
+        let is_aligned = |stride: &u32| {
+            let plane = match self.has_pairs {
+                true => stride * rows,
+                false => stride / 2 * (rows / 2),
+            };
+            plane.is_multiple_of(PLANE_ALIGNMENT)
+        };
+        strides.find(is_aligned).unwrap_or(shortest)
     }
 }
 
@@ -88,8 +105,11 @@ impl Allocator {
     }
 
     fn allocate_plain(&self, width: u32, height: u32, fourcc: u32) -> Result<Dmabuf> {
-        const ROW_ALIGNMENT: u32 = 256;
         let stride = (width * pixel_len(fourcc)).next_multiple_of(ROW_ALIGNMENT);
+        self.allocate_rows(width, height, fourcc, stride)
+    }
+
+    fn allocate_rows(&self, width: u32, height: u32, fourcc: u32, stride: u32) -> Result<Dmabuf> {
         let len = u64::from(stride) * u64::from(height);
         Ok(Dmabuf {
             width,
@@ -109,12 +129,16 @@ impl Allocator {
         fourcc: u32,
         planar: Planar,
     ) -> Result<Dmabuf> {
-        let usage = Usage { is_mapped: true };
         let (width_of_rows, rows) = (
             width.next_multiple_of(2) * planar.sample_len,
             height.next_multiple_of(2),
         );
-        let whole = self.allocate_whole(width_of_rows, rows + rows / 2, BYTES, usage)?;
+        let all_rows = rows + rows / 2;
+        let made = self.allocate_linear(width_of_rows, all_rows, BYTES);
+        let whole = made.or_else(|_| {
+            let stride = planar.stride(width_of_rows, rows);
+            self.allocate_rows(width_of_rows, all_rows, BYTES, stride)
+        })?;
         let Some(first) = whole.planes.first() else {
             return Err(Error::Format(fourcc));
         };
@@ -144,50 +168,61 @@ impl Allocator {
     }
 
     fn allocate_whole(&self, width: u32, height: u32, fourcc: u32, usage: Usage) -> Result<Dmabuf> {
+        if usage.is_mapped {
+            let made = self.allocate_linear(width, height, fourcc);
+            return made.or_else(|_| self.allocate_plain(width, height, fourcc));
+        }
         let format = Format::try_from(fourcc).map_err(|_| Error::Format(fourcc))?;
         let known = self.formats.modifiers.get(&fourcc);
-        let modifiers: Vec<_> = match usage.is_mapped {
-            true => vec![Modifier::from(LINEAR)],
-            false => known
-                .into_iter()
-                .flatten()
-                .map(|modifier| Modifier::from(*modifier))
-                .collect(),
-        };
+        let modifiers = known.into_iter().flatten();
+        let modifiers = modifiers.map(|modifier| Modifier::from(*modifier));
+        let device = self.device.lock();
+        let object = device
+            .create_buffer_object_with_modifiers2::<()>(
+                width,
+                height,
+                format,
+                modifiers,
+                BufferObjectFlags::RENDERING,
+            )
+            .or_else(|_| {
+                device.create_buffer_object(width, height, format, BufferObjectFlags::RENDERING)
+            })?;
+        described(&object, fourcc)
+    }
+
+    /// Makes an image that the processor can use too, if the graphics device
+    /// makes such.
+    fn allocate_linear(&self, width: u32, height: u32, fourcc: u32) -> Result<Dmabuf> {
+        let format = Format::try_from(fourcc).map_err(|_| Error::Format(fourcc))?;
         let device = self.device.lock();
         let object = device.create_buffer_object_with_modifiers2::<()>(
             width,
             height,
             format,
-            modifiers.into_iter(),
+            [Modifier::from(LINEAR)].into_iter(),
             BufferObjectFlags::RENDERING,
         );
-        let object = match object {
-            Ok(object) => object,
-            Err(error) if usage.is_mapped => {
-                tracing::debug!(%error, "graphics device makes no image the processor can use");
-                return self.allocate_plain(width, height, fourcc);
-            }
-            Err(_) => device.create_buffer_object::<()>(
-                width,
-                height,
-                format,
-                BufferObjectFlags::RENDERING,
-            )?,
-        };
-        let count = object.plane_count() as i32;
-        let plane = |index| Plane {
-            offset: object.offset(index),
-            stride: object.stride_for_plane(index),
-        };
-        Ok(Dmabuf {
-            width,
-            height,
-            fourcc,
-            modifier: object.modifier().into(),
-            file: object.fd().map_err(io::Error::other)?,
-            planes: (0..count).map(plane).collect(),
-            is_uncached_by_devices: false,
-        })
+        let object = object.inspect_err(|error| {
+            tracing::debug!(%error, "graphics device makes no image the processor can use");
+        })?;
+        described(&object, fourcc)
     }
+}
+
+fn described(object: &BufferObject<()>, fourcc: u32) -> Result<Dmabuf> {
+    let count = object.plane_count() as i32;
+    let plane = |index| Plane {
+        offset: object.offset(index),
+        stride: object.stride_for_plane(index),
+    };
+    Ok(Dmabuf {
+        width: object.width(),
+        height: object.height(),
+        fourcc,
+        modifier: object.modifier().into(),
+        file: object.fd().map_err(io::Error::other)?,
+        planes: (0..count).map(plane).collect(),
+        is_uncached_by_devices: false,
+    })
 }

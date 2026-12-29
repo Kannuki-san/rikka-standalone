@@ -15,6 +15,7 @@ const OBJECT_LEN: usize = size_of::<FlatObject>();
 pub struct Reader {
     contents: Contents,
     at: usize,
+    ends_in_zeros: bool,
 }
 
 #[derive(Debug)]
@@ -55,6 +56,7 @@ impl Reader {
                 taken: Vec::new(),
             },
             at: 0,
+            ends_in_zeros: false,
         }
     }
 
@@ -68,6 +70,7 @@ impl Reader {
         Self {
             contents: Contents::Own { connection, parcel },
             at: 0,
+            ends_in_zeros: false,
         }
     }
 
@@ -104,7 +107,16 @@ impl Reader {
         self.data().len() - self.at
     }
 
+    /// Reads numbers behind the end as zero from now on, as Java does:
+    /// callers leave out arguments that were added after them.
+    pub fn end_in_zeros(&mut self) {
+        self.ends_in_zeros = true;
+    }
+
     fn take<const LEN: usize>(&mut self) -> Result<[u8; LEN]> {
+        if self.ends_in_zeros && self.remaining() == 0 {
+            return Ok([0; LEN]);
+        }
         let bytes = self.data()[self.at..].first_chunk().copied();
         let bytes = bytes.ok_or(Error::Parcel)?;
         self.at += LEN;

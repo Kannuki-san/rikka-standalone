@@ -8,7 +8,7 @@ use crate::live::{exchange, support};
 use rikka_ffmpeg::CodecContext;
 use rikka_ffmpeg::Frame;
 use rikka_ffmpeg::Packet;
-use rikka_ffmpeg::avcodec::{self, AVCodecContext};
+use rikka_ffmpeg::avcodec::{self, AVCodec, AVCodecContext};
 use rikka_ffmpeg::avutil;
 use rikka_video_core::decode::{get_format_vulkan, supports_vulkan};
 use rikka_video_core::hw::HwDevice;
@@ -32,6 +32,19 @@ pub struct GpuLiveDecoder {
     device: HwDevice,
 }
 
+pub(super) fn vulkan_decoder(codec: LiveCodec) -> Option<*const AVCodec> {
+    let mut place = ptr::null_mut();
+    let all = std::iter::from_fn(|| {
+        let next = unsafe { avcodec::av_codec_iterate(&raw mut place) };
+        (!next.is_null()).then_some(next)
+    });
+    all.into_iter().find(|found| unsafe {
+        (**found).id == codec.id()
+            && avcodec::av_codec_is_decoder(*found) != 0
+            && supports_vulkan(*found)
+    })
+}
+
 pub(super) fn open_vulkan(
     codec: LiveCodec,
     handles: &VideoDeviceHandles,
@@ -39,12 +52,9 @@ pub(super) fn open_vulkan(
     configure: impl FnOnce(*mut AVCodecContext),
 ) -> Result<(CodecContext, HwDevice, String)> {
     init::ensure()?;
-    let found = unsafe { avcodec::avcodec_find_decoder(codec.id()) };
-    if found.is_null() || !unsafe { supports_vulkan(found) } {
-        return Err(Error::Unsupported(format!(
-            "Vulkan decoding of {codec:?} in this FFmpeg"
-        )));
-    }
+    let found = vulkan_decoder(codec).ok_or_else(|| {
+        Error::Unsupported(format!("Vulkan decoding of {codec:?} in this FFmpeg"))
+    })?;
     let device = HwDevice::new(handles)?;
     let context = unsafe { CodecContext::for_decoding(found) }?;
     let raw = context.as_ptr();

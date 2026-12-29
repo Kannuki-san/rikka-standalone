@@ -8,10 +8,16 @@ use rikka_gpu::{
     VideoFormat,
 };
 
+use rikka_video_core::init;
+
 use crate::live::decoder::LiveCodec;
+use crate::live::gpu_decoder::vulkan_decoder;
 
 pub(crate) fn decodes(handles: &VideoDeviceHandles, codec: LiveCodec, format: VideoFormat) -> bool {
     if format.chroma == VideoChroma::Yuv444 && !handles.features.full_chroma {
+        return false;
+    }
+    if init::ensure().is_err() || vulkan_decoder(codec).is_none() {
         return false;
     }
     let operations = handles

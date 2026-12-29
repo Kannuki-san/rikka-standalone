@@ -609,6 +609,8 @@ symbols::symbols! {
     -> c_int;
     fn avcodec_flush_buffers(avctx: *mut AVCodecContext);
 
+    fn av_codec_iterate(opaque: *mut *mut c_void) -> *const AVCodec;
+    fn av_codec_is_decoder(codec: *const AVCodec) -> c_int;
     fn avcodec_find_decoder(id: AVCodecID) -> *const AVCodec;
     fn avcodec_find_decoder_by_name(name: *const c_char) -> *const AVCodec;
     fn avcodec_find_encoder(id: AVCodecID) -> *const AVCodec;

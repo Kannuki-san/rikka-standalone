@@ -53,8 +53,11 @@ static OWNED: Mutex<Option<HashMap<u64, vk::DeviceMemory>>> = Mutex::new(None);
 static ASKED: Mutex<Vec<Description>> = Mutex::new(Vec::new());
 
 fn planes(description: &Description) -> Vec<vk::SubresourceLayout> {
-    let planes = &description.planes[..description.plane_count as usize];
-    planes
+    let mut planes = description.planes;
+    if PixelFormat(description.format) == PixelFormat::YV12 {
+        planes.swap(1, 2);
+    }
+    planes[..description.plane_count as usize]
         .iter()
         .map(|(offset, stride)| vk::SubresourceLayout {
             offset: u64::from(*offset),

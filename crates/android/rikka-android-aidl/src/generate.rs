@@ -452,7 +452,7 @@ impl Context<'_> {
              let caller = call.caller;\nlet mut answer = {RUNTIME}::Writer::new();\n\
              let name = method_name(call.code);\n\
              if name.is_none() {{ return Err({RUNTIME}::Error::UnknownTransaction(call.code)); }}\n\
-             call.data.interface()?;\nlet data = &mut call.data;\n\
+             call.data.interface()?;\nlet data = &mut call.data;\ndata.end_in_zeros();\n\
              {RUNTIME}::trace(\"{full_name}\", name, caller);\nanswer.status(None);\n\
              match call.code {{"
         );
