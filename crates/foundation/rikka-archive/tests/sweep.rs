@@ -124,8 +124,14 @@ pub(crate) fn entry_names_stay_inside(longest: u32) {
         let mut archive = Archive::from_reader(packed).unwrap();
         assert_eq!(archive.len(), 1);
         let parts = components(name);
-        let safe = !parts.is_empty() && !parts.contains(&"..");
+        let is_destination = parts.is_empty() && name.ends_with(['/', '\\']);
+        let safe = is_destination || !parts.is_empty() && !parts.contains(&"..");
         match (safe, archive.extract(nest.out())) {
+            (true, Ok(_)) if is_destination => {
+                assert_eq!(std::fs::read_dir(nest.out()).unwrap().count(), 0);
+                nest.assert_nothing_escaped(name);
+                nest.clear();
+            }
             (true, Ok(_)) => {
                 assert!(
                     nest.out().join(parts.join("/")).symlink_metadata().is_ok(),

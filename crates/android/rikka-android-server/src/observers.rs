@@ -406,7 +406,11 @@ impl IContentService for ContentService {
         self.get_current_syncs(caller)
     }
 
-    fn get_sync_adapter_types_as_user(&self, caller: Caller, _: i32) -> Result<Vec<SyncAdapterType>> {
+    fn get_sync_adapter_types_as_user(
+        &self,
+        caller: Caller,
+        _: i32,
+    ) -> Result<Vec<SyncAdapterType>> {
         self.get_sync_adapter_types(caller)
     }
 

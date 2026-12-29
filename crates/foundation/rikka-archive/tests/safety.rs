@@ -108,6 +108,21 @@ fn header(kind: tar::EntryType, mode: u32, size: u64) -> tar::Header {
 }
 
 #[test]
+fn the_folder_an_archive_was_made_of_is_its_destination() {
+    let directory = tempfile::tempdir().unwrap();
+    let source = directory.path().join("source");
+    std::fs::create_dir(&source).unwrap();
+    std::fs::write(source.join("inside"), b"data").unwrap();
+    let packed = directory.path().join("packed.tar");
+    tar_of(&packed, |builder| builder.append_dir_all(".", &source).unwrap());
+
+    let out = directory.path().join("out");
+    let summary = Archive::open(&packed).unwrap().extract(&out).unwrap();
+    assert_eq!((summary.files, summary.skipped), (1, 0));
+    assert_eq!(std::fs::read(out.join("inside")).unwrap(), b"data");
+}
+
+#[test]
 fn verbatim_links_keep_targets_but_never_carry_writes() {
     let directory = tempfile::tempdir().unwrap();
     let outside = directory.path().join("outside");
