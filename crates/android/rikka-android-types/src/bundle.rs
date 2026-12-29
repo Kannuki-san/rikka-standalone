@@ -1,3 +1,5 @@
+use std::sync::{Arc, OnceLock};
+
 use rikka_android_binder::{Binder, Error, Parcelable, Reader, Result, Writer};
 
 const MAGIC: i32 = 0x4c44_4e42;
@@ -11,7 +13,11 @@ pub struct Bundle(Contents);
 #[derive(Clone, Debug)]
 enum Contents {
     Known(Vec<(String, Variant)>),
-    Received { section: Writer, has_intent: bool },
+    Received {
+        section: Writer,
+        has_intent: bool,
+        values: Arc<OnceLock<Vec<(String, Variant)>>>,
+    },
 }
 
 /// A value of a bundle.
@@ -62,7 +68,7 @@ impl Bundle {
     #[must_use]
     pub fn with(mut self, name: impl Into<String>, value: Variant) -> Self {
         if let Contents::Received { .. } = self.0 {
-            self.0 = Contents::Known(self.values().unwrap_or_default());
+            self.0 = Contents::Known(self.values().unwrap_or_default().to_vec());
         }
         if let Contents::Known(values) = &mut self.0 {
             let name = name.into();
@@ -70,6 +76,13 @@ impl Bundle {
             values.push((name, value));
         }
         self
+    }
+
+    /// Adds the values of another bundle, in place of those with the same names.
+    #[must_use]
+    pub fn with_all(self, other: &Self) -> Self {
+        let added = other.values().unwrap_or_default().iter().cloned();
+        added.fold(self, |bundle, (name, value)| bundle.with(name, value))
     }
 
     /// Whether the bundle has no values.
@@ -82,31 +95,36 @@ impl Bundle {
 
     /// All values, as far as their kinds are known: a value whose length nobody
     /// can tell hides those behind it.
-    pub fn values(&self) -> Result<Vec<(String, Variant)>> {
-        match &self.0 {
-            Contents::Known(values) => Ok(values.clone()),
-            Contents::Received { section, .. } if section.is_empty() => Ok(Vec::new()),
-            Contents::Received { section, .. } => {
-                let mut parcel = Reader::from(section.clone());
-                let count = parcel.len()?.unwrap_or(0);
-                (0..count)
-                    .map(|_| Ok((parcel.string()?, Variant::read(&mut parcel)?)))
-                    .collect()
-            }
+    pub fn values(&self) -> Result<&[(String, Variant)]> {
+        let (section, values) = match &self.0 {
+            Contents::Known(values) => return Ok(values),
+            Contents::Received { section, .. } if section.is_empty() => return Ok(&[]),
+            Contents::Received {
+                section, values, ..
+            } => (section, values),
+        };
+        if let Some(values) = values.get() {
+            return Ok(values);
         }
+        let mut parcel = Reader::from(section.clone());
+        let count = parcel.len()?.unwrap_or(0);
+        let read = (0..count)
+            .map(|_| Ok((parcel.string()?, Variant::read(&mut parcel)?)))
+            .collect::<Result<_>>()?;
+        Ok(values.get_or_init(|| read))
     }
 
     /// The value of a name.
-    pub fn get(&self, name: &str) -> Option<Variant> {
+    pub fn get(&self, name: &str) -> Option<&Variant> {
         let values = self.values().ok()?;
-        let found = values.into_iter().find(|(known, _)| known == name);
+        let found = values.iter().find(|(known, _)| known == name);
         found.map(|(_, value)| value)
     }
 
     /// The text of a name, whether Java gave it styles or not.
     pub fn text(&self, name: &str) -> Option<String> {
         match self.get(name)? {
-            Variant::Text(text) | Variant::CharSequence(text) => Some(text),
+            Variant::Text(text) | Variant::CharSequence(text) => Some(text.clone()),
             _ => None,
         }
     }
@@ -114,7 +132,7 @@ impl Bundle {
     /// The number of a name.
     pub fn int(&self, name: &str) -> Option<i32> {
         match self.get(name)? {
-            Variant::Int(value) => Some(value),
+            Variant::Int(value) => Some(*value),
             _ => None,
         }
     }
@@ -122,7 +140,7 @@ impl Bundle {
     /// The truth value of a name.
     pub fn bool(&self, name: &str) -> Option<bool> {
         match self.get(name)? {
-            Variant::Bool(value) => Some(value),
+            Variant::Bool(value) => Some(*value),
             _ => None,
         }
     }
@@ -130,7 +148,7 @@ impl Bundle {
     /// The texts of a name.
     pub fn texts(&self, name: &str) -> Option<Vec<String>> {
         match self.get(name)? {
-            Variant::Texts(texts) => Some(texts),
+            Variant::Texts(texts) => Some(texts.clone()),
             _ => None,
         }
     }
@@ -143,7 +161,7 @@ impl Bundle {
                 kind: LIST,
                 contents,
             } => {
-                let mut parcel = Reader::from(contents);
+                let mut parcel = Reader::from(contents.clone());
                 let _len = parcel.i32().ok()?;
                 parcel.list(Variant::read).ok()
             }
@@ -178,11 +196,13 @@ impl Bundle {
         Ok(Some(Self(Contents::Received {
             section,
             has_intent,
+            values: Arc::default(),
         })))
     }
 }
 
-fn java_hash(text: &str) -> i32 {
+/// What Java's `String.hashCode` makes of a text, by which Android sorts names.
+pub fn java_hash(text: &str) -> i32 {
     let units = text.encode_utf16();
     units.fold(0, |hash: i32, unit| {
         hash.wrapping_mul(31).wrapping_add(unit.into())
@@ -198,6 +218,7 @@ impl Parcelable for Bundle {
             Contents::Received {
                 section,
                 has_intent,
+                ..
             } => {
                 parcel.i32(section.len() as i32);
                 parcel.i32(MAGIC);

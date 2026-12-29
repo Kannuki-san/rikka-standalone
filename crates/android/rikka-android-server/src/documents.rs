@@ -10,11 +10,14 @@ use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, percent_decode_str, utf8_perc
 use rand::RngExt as _;
 use rikka_android_content::{Asking, Cell, Provider, Refusal, Table};
 use rikka_android_types::{Bundle, Uri, Variant};
+use rikka_format::numbered_name;
+use rikka_fs::rename_new;
 use rikka_mime::Database;
 use rikka_sync::Mutex;
 use serde::{Deserialize, Serialize};
 
 use crate::System;
+use crate::store::Store;
 use crate::uri_grants::{READ, WRITE};
 
 pub(crate) const AUTHORITY: &str = "sh.rikka.documents";
@@ -60,7 +63,7 @@ struct Shared {
 
 #[derive(Debug)]
 pub(crate) struct Documents {
-    file: PathBuf,
+    store: Store,
     shared: Mutex<BTreeMap<String, Shared>>,
     types: Database,
 }
@@ -75,13 +78,9 @@ fn missing(what: impl ToString) -> Refusal {
 
 impl Documents {
     pub(crate) fn load(file: PathBuf) -> crate::Result<Self> {
-        let shared = match fs::read(&file) {
-            Ok(bytes) => serde_json::from_slice(&bytes)?,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => BTreeMap::new(),
-            Err(error) => return Err(error.into()),
-        };
+        let (store, shared) = Store::open(file)?;
         Ok(Self {
-            file,
+            store,
             shared: Mutex::new(shared),
             types: Database::load(),
         })
@@ -89,12 +88,7 @@ impl Documents {
 
     fn save(&self, shared: &BTreeMap<String, Shared>) {
         let kept: BTreeMap<_, _> = shared.iter().filter(|(_, shared)| shared.is_kept).collect();
-        let saved = serde_json::to_vec(&kept)
-            .map_err(io::Error::other)
-            .and_then(|bytes| rikka_fs::Replace::new(&self.file).write(bytes));
-        if let Err(error) = saved {
-            tracing::error!(%error, "failed to keep what apps may open");
-        }
+        self.store.keep(&kept);
     }
 
     fn key(&self, path: &Path) -> String {
@@ -158,7 +152,13 @@ impl Documents {
         }
     }
 
-    fn free_name(&self, folder: &Path, name: &str, kind: &str) -> Result<PathBuf, Refusal> {
+    fn make<T>(
+        &self,
+        folder: &Path,
+        name: &str,
+        kind: &str,
+        make: impl Fn(&Path) -> io::Result<T>,
+    ) -> Result<PathBuf, Refusal> {
         let is_name = !name.is_empty() && !name.contains('/') && name != "." && name != "..";
         if !is_name {
             return Err(Refusal::Invalid(format!("{name} is no name for a file")));
@@ -173,18 +173,19 @@ impl Documents {
         {
             name.push_str(ending);
         }
-        let (stem, ending) = match name.rsplit_once('.') {
-            Some((stem, ending)) if !is_folder && !stem.is_empty() => {
-                (stem.to_owned(), format!(".{ending}"))
-            }
-            _ => (name.clone(), String::new()),
+        let numbered = |number| match is_folder {
+            true => format!("{name} ({number})"),
+            false => numbered_name(&name, number),
         };
-        let names =
-            std::iter::once(name).chain((1..).map(|number| format!("{stem} ({number}){ending}")));
-        let mut paths = names.map(|name| folder.join(name));
-        paths
-            .find(|path| fs::symlink_metadata(path).is_err())
-            .ok_or_else(|| missing("no free name"))
+        let mut names = std::iter::once(name.clone()).chain((1..).map(numbered));
+        loop {
+            let name = names.next().ok_or_else(|| missing("no free name"))?;
+            let path = folder.join(name);
+            match make(&path) {
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+                made => return made.map(|_| path).map_err(missing),
+            }
+        }
     }
 }
 
@@ -275,7 +276,7 @@ impl DocumentsProvider {
             return;
         };
         let is_below = document.contains('/');
-        let mut flags = SUPPORTS_COPY;
+        let mut flags = if about.is_dir() { 0 } else { SUPPORTS_COPY };
         if !about.permissions().readonly() {
             flags |= match about.is_dir() {
                 true => SUPPORTS_CREATE,
@@ -305,12 +306,11 @@ impl DocumentsProvider {
     fn create(&self, place: &Place, folder: &Path, extras: &Bundle) -> Result<Uri, Refusal> {
         let kind = extras.text(TYPE).unwrap_or_default();
         let name = extras.text(NAME).unwrap_or_default();
-        let path = self.0.documents.free_name(folder, &name, &kind)?;
-        let made = match kind == FOLDER_TYPE {
-            true => fs::create_dir(&path),
-            false => File::create_new(&path).map(drop),
-        };
-        made.map_err(missing)?;
+        let documents = &self.0.documents;
+        let path = documents.make(folder, &name, &kind, |path| match kind == FOLDER_TYPE {
+            true => fs::create_dir(path),
+            false => File::create_new(path).map(drop),
+        })?;
         Ok(place.address_of(&place.child(&name_of(&path))))
     }
 
@@ -318,13 +318,15 @@ impl DocumentsProvider {
         let name = extras.text(NAME).unwrap_or_default();
         let folder = path.parent().ok_or_else(|| missing("no folder"))?;
         let kind = self.0.documents.type_of(path);
-        let to = self.0.documents.free_name(folder, &name, &kind)?;
-        fs::rename(path, &to).map_err(missing)?;
+        let documents = &self.0.documents;
+        let to = documents.make(folder, &name, &kind, |to| rename_new(path, to))?;
         match place.parent() {
             Some(parent) => Ok(place.address_of(&format!("{parent}/{}", name_of(&to)))),
             None => {
-                if let Some(shared) = self.0.documents.shared.lock().get_mut(&place.document) {
-                    shared.path = to;
+                let mut shared = documents.shared.lock();
+                if let Some(renamed) = shared.get_mut(&place.document) {
+                    renamed.path = to;
+                    documents.save(&shared);
                 }
                 Ok(place.address_of(&place.document))
             }
@@ -342,12 +344,11 @@ impl DocumentsProvider {
         let target = target.ok_or_else(|| Refusal::Invalid("target is missing".to_owned()))?;
         let (place, folder) = self.place(asking, &target, WRITE)?;
         let kind = self.0.documents.type_of(path);
-        let to = self.0.documents.free_name(&folder, &name_of(path), &kind)?;
-        let done = match is_move {
-            true => fs::rename(path, &to),
-            false => fs::copy(path, &to).map(drop),
-        };
-        done.map_err(missing)?;
+        let documents = &self.0.documents;
+        let to = documents.make(&folder, &name_of(path), &kind, |to| match is_move {
+            true => move_new(path, to),
+            false => copy_new(path, to),
+        })?;
         Ok(place.address_of(&place.child(&name_of(&to))))
     }
 }
@@ -355,6 +356,24 @@ impl DocumentsProvider {
 fn name_of(path: &Path) -> String {
     let name = path.file_name().unwrap_or_default();
     name.to_string_lossy().into_owned()
+}
+
+fn copy_new(from: &Path, to: &Path) -> io::Result<()> {
+    let mut source = File::open(from)?;
+    let mut copy = File::create_new(to)?;
+    io::copy(&mut source, &mut copy)
+        .map(drop)
+        .inspect_err(|_| drop(fs::remove_file(to)))
+}
+
+fn move_new(from: &Path, to: &Path) -> io::Result<()> {
+    match rename_new(from, to) {
+        Err(error) if error.kind() == io::ErrorKind::CrossesDevices && from.is_file() => {
+            copy_new(from, to)?;
+            fs::remove_file(from)
+        }
+        moved => moved,
+    }
 }
 
 fn remove(path: &Path) -> io::Result<()> {

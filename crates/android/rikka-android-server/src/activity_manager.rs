@@ -1,5 +1,4 @@
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
 
 use rikka_android_binder::{Binder, Caller, Error, Exception, Reader, Result, Writer};
 use rikka_android_interfaces::android::app::IActivityManager;
@@ -8,12 +7,13 @@ use rikka_android_types::{
     Bundle, ComponentName, Configuration, ContentProviderHolder, Intent, IntentFilter,
     Notification, Uri,
 };
+use rikka_sync::Mutex;
 
 use crate::System;
 use crate::activity_task_manager::into_exception;
 use crate::broadcasts::Receiver;
 use crate::packages::ANY_USER_GRANT;
-use crate::pending_intents::Pending;
+use crate::pending_intents::{CANCELED, Content, Pending};
 use crate::running_services::{Wanted, full_name};
 use crate::system::State;
 use crate::uri_grants::{READ, WRITE};
@@ -571,8 +571,10 @@ impl IActivityManager for ActivityManager {
             kind,
             package: package.unwrap_or_default(),
             user: caller.user,
-            intents,
-            mime_types,
+            content: Mutex::new(Content {
+                intents,
+                mime_types,
+            }),
             flags,
             request,
             result_to: activity.map(|activity| (activity, who)),
@@ -591,8 +593,9 @@ impl IActivityManager for ActivityManager {
     }
 
     fn cancel_intent_sender(&self, _: Caller, sender: Option<Binder>) -> Result<()> {
-        if let Some(pending) = sender.and_then(|sender| self.0.pending_intents.find(&sender)) {
-            pending.is_canceled.store(true, Ordering::Relaxed);
+        if let Some(canceled) = sender.and_then(|sender| self.0.pending_intents.find(&sender)) {
+            let is_canceled = |own: &Pending| std::ptr::eq(own, &*canceled);
+            self.0.pending_intents.forget(is_canceled);
         }
         Ok(())
     }
@@ -611,7 +614,7 @@ impl IActivityManager for ActivityManager {
         _: Option<Bundle>,
     ) -> Result<i32> {
         let pending = sender.and_then(|sender| self.0.pending_intents.find(&sender));
-        Ok(pending.map_or(-1, |pending| pending.fire(code, intent, finished)))
+        Ok(pending.map_or(CANCELED, |pending| pending.fire(code, intent, finished)))
     }
 }
 

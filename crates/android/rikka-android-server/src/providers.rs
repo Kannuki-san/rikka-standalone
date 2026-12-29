@@ -1,10 +1,9 @@
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use rikka_android_binder::{Binder, Caller, Exception};
 use rikka_android_content::serve;
 use rikka_android_types::{ContentProviderHolder, ProviderInfo};
-use rikka_sync::Condvar;
 
 use crate::activities::Token;
 use crate::documents::{self, DocumentsProvider};
@@ -14,12 +13,6 @@ use crate::settings::{self, SettingsProvider};
 use crate::{Error, System};
 
 const PROVIDER_WAIT: Duration = Duration::from_secs(20);
-
-#[derive(Debug)]
-pub(crate) struct ProviderWait {
-    authority: String,
-    changed: Arc<Condvar>,
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct ProviderUse {
@@ -67,11 +60,7 @@ impl System {
         if !state.provider_uses.contains(&usage) {
             state.provider_uses.push(usage);
         }
-        let changed = Arc::new(Condvar::new());
-        state.provider_waits.push(ProviderWait {
-            authority: authority.to_owned(),
-            changed: Arc::clone(&changed),
-        });
+        let until = Instant::now() + PROVIDER_WAIT;
         loop {
             let known = state.processes.get(process);
             let Some(known) = known else {
@@ -80,12 +69,12 @@ impl System {
             if let Some(provider) = known.providers.get(authority) {
                 return Ok(Some(holder(info, provider.clone())));
             }
-            let (next, is_late) = changed.wait_timeout(state, PROVIDER_WAIT);
-            state = next;
-            if is_late.timed_out() {
+            let left = until.saturating_duration_since(Instant::now());
+            if left.is_zero() {
                 tracing::warn!(authority, "provider was not made in time");
                 return Ok(None);
             }
+            state = self.providers_changed.wait_timeout(state, left).0;
         }
     }
 
@@ -147,14 +136,7 @@ impl System {
             }
         }
         let media = process.providers.get(media_store::AUTHORITY).cloned();
-        let known: Vec<_> = process.providers.keys().cloned().collect();
-        state.provider_waits.retain(|wait| {
-            let is_there = known.contains(&wait.authority);
-            if is_there {
-                wait.changed.notify_all();
-            }
-            !is_there
-        });
+        self.providers_changed.notify_all();
         drop(state);
         let is_new = self
             .media

@@ -15,9 +15,10 @@ use rikka_android_types::{
 use rikka_mpris::{Abilities, Command, Playback, Publisher, Status, Track};
 use rikka_sync::Mutex;
 use rikka_worker::block_on;
-use rustix::time::{ClockId, clock_gettime};
+use rustix::time::ClockId;
 
 use crate::System;
+use crate::alarms::milliseconds;
 
 const THREAD: &str = "rikka-android-media";
 
@@ -63,6 +64,7 @@ struct Shown {
     is_active: bool,
     flags: i32,
     metadata: Option<MediaMetadata>,
+    track: Option<Track>,
     state: Option<PlaybackState>,
     extras: Option<Bundle>,
     queue_title: Option<String>,
@@ -73,14 +75,11 @@ struct Shown {
     publisher: Option<Publisher>,
 }
 
-fn elapsed() -> i64 {
-    let time = clock_gettime(ClockId::Boottime);
-    time.tv_sec * 1000 + time.tv_nsec / 1_000_000
-}
-
 fn position(state: &PlaybackState) -> Duration {
     let passed = match PLAYING.contains(&state.state) {
-        true => (elapsed() - state.update_time) as f64 * f64::from(state.speed),
+        true => {
+            (milliseconds(ClockId::Boottime) - state.update_time) as f64 * f64::from(state.speed)
+        }
         false => 0.0,
     };
     Duration::from_millis((state.position as f64 + passed).max(0.0) as u64)
@@ -91,7 +90,7 @@ fn track(metadata: &MediaMetadata, package: &str) -> Option<Track> {
     let first = |names: &[&str]| names.iter().find_map(|name| values.text(name));
     let title = first(&TITLE)?;
     let length = match values.get(LENGTH) {
-        Some(Variant::Long(length)) => u64::try_from(length).ok().map(Duration::from_millis),
+        Some(Variant::Long(length)) => u64::try_from(*length).ok().map(Duration::from_millis),
         _ => None,
     };
     let art = first(&PICTURES).filter(|uri| uri.starts_with("http"));
@@ -107,7 +106,7 @@ fn track(metadata: &MediaMetadata, package: &str) -> Option<Track> {
 }
 
 impl Shown {
-    fn playback(&self, package: &str) -> Option<Playback> {
+    fn playback(&self) -> Option<Playback> {
         let state = self.state.as_ref().filter(|_| self.is_active)?;
         let status = match state.state {
             state if PLAYING.contains(&state) || state == BUFFERING => Status::Playing,
@@ -117,10 +116,7 @@ impl Shown {
         let can = |action: i64| state.actions & action != 0;
         Some(Playback {
             status,
-            track: self
-                .metadata
-                .as_ref()
-                .and_then(|metadata| track(metadata, package)),
+            track: self.track.clone(),
             position: position(state),
             rate: f64::from(state.speed).max(0.1),
             abilities: Abilities {
@@ -152,7 +148,7 @@ impl Session {
 
     fn show(self: &Arc<Self>) {
         let mut shown = self.shown.lock();
-        let Some(playback) = shown.playback(&self.package) else {
+        let Some(playback) = shown.playback() else {
             shown.publisher = None;
             return;
         };
@@ -290,7 +286,14 @@ impl ISession for Owner {
         _: i64,
         _: Option<String>,
     ) -> Result<()> {
-        self.0.shown.lock().metadata = metadata.clone();
+        let track = metadata
+            .as_ref()
+            .and_then(|metadata| track(metadata, &self.0.package));
+        {
+            let mut shown = self.0.shown.lock();
+            shown.metadata = metadata.clone();
+            shown.track = track;
+        }
         self.0
             .tell(|listener| listener.on_metadata_changed(&metadata));
         self.0.show();

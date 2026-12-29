@@ -27,7 +27,7 @@ pub use activity::{
     CompatibilityInfo, ContentProviderHolder, ProfilerInfo, ReferrerIntent, ResultInfo,
     ServiceStart, TransactionItem,
 };
-pub use bundle::{Bundle, Variant};
+pub use bundle::{Bundle, Variant, java_hash};
 pub use codec::{Codec, JavaClass, codecs};
 pub use configuration::{Configuration, LocaleList, WindowConfiguration};
 pub use display::{DisplayInfo, DisplayMode, DisplayShape, FrameRateCategoryRate, HdrCapabilities};

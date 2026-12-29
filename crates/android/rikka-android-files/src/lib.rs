@@ -1,6 +1,7 @@
 //! The folders all Android apps share, served from those of the person. Every
 //! access of an app is checked by rules, as the kernel only knows users.
 
+mod cases;
 mod folders;
 mod nodes;
 mod protocol;

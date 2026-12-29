@@ -1,16 +1,16 @@
-use std::io;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use rikka_android_binder::{Binder, Caller, Exception, Result};
 use rikka_android_interfaces::android::app::IUriGrantsManager;
 use rikka_android_types::{Intent, ParceledList, ProviderInfo, Uri, UriPermission};
+use rikka_types::unix_millis;
 use serde::{Deserialize, Serialize};
 
 use crate::System;
 use crate::observers::is_inside;
 use crate::packages::{ANY_USER_GRANT, NO_DETAILS};
+use crate::store::Store;
 
 pub(crate) const READ: i32 = 1;
 pub(crate) const WRITE: i32 = 1 << 1;
@@ -33,28 +33,19 @@ struct Grant {
 
 #[derive(Debug)]
 pub(crate) struct UriGrants {
-    file: PathBuf,
+    store: Store,
     grants: Vec<Grant>,
 }
 
 impl UriGrants {
     pub(crate) fn load(file: PathBuf) -> crate::Result<Self> {
-        let grants = match std::fs::read(&file) {
-            Ok(bytes) => serde_json::from_slice(&bytes)?,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Vec::new(),
-            Err(error) => return Err(error.into()),
-        };
-        Ok(Self { file, grants })
+        let (store, grants) = Store::open(file)?;
+        Ok(Self { store, grants })
     }
 
     fn save(&self) {
         let kept: Vec<_> = self.grants.iter().filter(|grant| grant.kept != 0).collect();
-        let saved = serde_json::to_vec(&kept)
-            .map_err(io::Error::other)
-            .and_then(|bytes| rikka_fs::Replace::new(&self.file).write(bytes));
-        if let Err(error) = saved {
-            tracing::error!(%error, "failed to keep what apps may open");
-        }
+        self.store.keep(&kept);
     }
 
     pub(crate) fn allows(&self, address: &str, user: u32, modes: i32) -> bool {
@@ -63,7 +54,7 @@ impl UriGrants {
                 && (grant.address == address
                     || grant.is_prefix && is_inside(address, &grant.address))
         });
-        held.fold(0, |held, grant| held | grant.modes) & modes == modes
+        modes != 0 && held.fold(0, |held, grant| held | grant.modes) & modes == modes
     }
 
     pub(crate) fn add(&mut self, address: &str, user: u32, flags: i32) {
@@ -91,8 +82,7 @@ impl UriGrants {
     }
 
     fn keep(&mut self, address: &str, user: u32, modes: i32) -> bool {
-        let now = SystemTime::now().duration_since(UNIX_EPOCH);
-        let now = now.map_or(0, |since| since.as_millis() as i64);
+        let now = unix_millis() as i64;
         let mut is_kept = false;
         for grant in &mut self.grants {
             if grant.user == user && grant.address == address && grant.keepable & modes == modes {
@@ -246,18 +236,22 @@ impl System {
         }
     }
 
-    pub(crate) fn no_longer_let(
-        self: &Arc<Self>,
-        from: Caller,
-        to: Option<&str>,
-        address: &Uri,
-        modes: i32,
-    ) {
-        if !self.may_hand_on(address, from.user, 0) {
-            return;
-        }
-        let user = to.and_then(|to| self.packages.lock().get(to).map(|app| app.user()));
-        if to.is_none() || user.is_some() {
+    pub(crate) fn no_longer_let(&self, from: Caller, to: Option<&str>, address: &Uri, modes: i32) {
+        let packages = self.packages.lock();
+        let provider = address
+            .authority()
+            .and_then(|authority| packages.provider(authority, NO_DETAILS));
+        let is_owner =
+            from.user <= ANY_USER_GRANT || provider.is_some_and(|(app, _)| app.user() == from.user);
+        let user = to.map(|to| packages.get(to).map(|app| app.user()));
+        drop(packages);
+        let user = match user {
+            Some(None) => return,
+            Some(user) => user,
+            None if is_owner => None,
+            None => Some(from.user),
+        };
+        if is_owner || user == Some(from.user) {
             let modes = modes & MODES;
             self.uri_grants.lock().revoke(&address.0, modes, user);
         }

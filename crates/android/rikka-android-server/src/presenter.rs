@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::IoSlice;
 use std::os::fd::OwnedFd;
 use std::sync::Arc;
@@ -14,7 +14,7 @@ use crate::allocator::dmabuf;
 use crate::completions::{HeldFrames, Told};
 use crate::surfaces::{Layer, Surfaces};
 use crate::system::State;
-use crate::transactions::{Buffer, Change, Transaction};
+use crate::transactions::{Buffer, Transaction};
 use crate::vsync::Vsync;
 use crate::{System, packages};
 
@@ -107,47 +107,74 @@ fn no_fence(parcel: &mut Writer) {
     [4, 0, 0].into_iter().for_each(|word| parcel.i32(word));
 }
 
-type Key = (Option<Binder>, u64);
+type Token = Option<Binder>;
 
-#[derive(Debug, Default)]
-pub(crate) struct BufferCache {
-    known: HashMap<Key, (u64, Arc<Dmabuf>, bool)>,
+#[derive(Debug)]
+struct Known {
+    identity: u64,
+    memory: Arc<Dmabuf>,
+    has_alpha: bool,
 }
 
+#[derive(Debug, Default)]
+pub(crate) struct BufferCache(Arc<Mutex<HashMap<Token, HashMap<u64, Known>>>>);
+
 impl BufferCache {
-    pub(crate) fn forget(&mut self, key: &Key) {
-        self.known.remove(key);
+    pub(crate) fn forget(&self, (token, number): &(Token, u64)) {
+        if let Some(of_app) = self.0.lock().get_mut(token) {
+            of_app.remove(number);
+        }
+    }
+
+    fn forget_with_app(&self, token: &Token) {
+        let Some(Binder::Remote(app)) = token else {
+            return;
+        };
+        let (cache, token) = (Arc::downgrade(&self.0), token.clone());
+        let watched = app.when_dead(move || {
+            if let Some(cache) = cache.upgrade() {
+                cache.lock().remove(&token);
+            }
+        });
+        if let Err(error) = watched {
+            tracing::debug!(%error, "app is gone before its buffers are shown");
+        }
     }
 
     pub(crate) fn take(
-        &mut self,
+        &self,
         buffer: Buffer,
         channel: Option<Arc<OwnedFd>>,
         held: &HeldFrames,
         vsync: &Arc<Vsync>,
     ) -> Option<Shown> {
+        let (token, number) = &buffer.key;
+        let mut cache = self.0.lock();
         if let Some(graphic) = buffer.graphic {
             let description = Description::read(&graphic.numbers)?;
             let memory = graphic.files.into_iter().next()?;
-            let has_alpha = PixelFormat(graphic.format).has_alpha();
-            let made = (
-                graphic.identity,
-                Arc::new(dmabuf(&description, memory)),
-                has_alpha,
-            );
-            self.known.insert(buffer.key.clone(), made);
+            let made = Known {
+                identity: graphic.identity,
+                memory: Arc::new(dmabuf(&description, memory)),
+                has_alpha: PixelFormat(graphic.format).has_alpha(),
+            };
+            let of_app = cache.entry(token.clone()).or_insert_with(|| {
+                self.forget_with_app(token);
+                HashMap::new()
+            });
+            of_app.insert(*number, made);
         }
-        let (identity, memory, has_alpha) = self.known.get(&buffer.key)?;
+        let known = cache.get(token)?.get(number)?;
         held.hold(buffer.frame);
         let replaced = Replaced::default();
         Some(Shown {
             replaced: replaced.clone(),
-            buffer: Arc::clone(memory),
-            has_alpha: *has_alpha,
+            buffer: Arc::clone(&known.memory),
+            has_alpha: known.has_alpha,
             pending: Mutex::new(Some(Pending {
                 acquire: buffer.acquire_fence,
                 release: Release {
-                    identity: *identity,
+                    identity: known.identity,
                     frame: buffer.frame,
                     listener: buffer.release_listener,
                     channel,
@@ -371,42 +398,31 @@ impl System {
             for key in &transaction.forgotten {
                 state.surfaces.cache.forget(key);
             }
-            for change in transaction.changes {
-                let Change {
-                    listeners, surface, ..
-                } = &change;
-                let (listeners, surface) = (listeners.clone(), surface.clone());
-                state.surfaces.apply(change, &self.vsync);
-                let changed = surface.and_then(|surface| state.surfaces.changed(&surface));
-                told.add(&listeners, changed.as_ref());
+            let mut touched = BTreeSet::new();
+            for mut change in transaction.changes {
+                let listeners = std::mem::take(&mut change.listeners);
+                let surface = change.surface.as_ref();
+                let Some(layer) = surface.and_then(|surface| state.surfaces.find(surface)) else {
+                    told.add(&listeners, None);
+                    continue;
+                };
+                touched.extend(state.surfaces.task_of(layer));
+                state.surfaces.apply(layer, change, &self.vsync);
+                touched.extend(state.surfaces.task_of(layer));
+                told.add(&listeners, state.surfaces.changed(layer).as_ref());
             }
-            self.show(&mut state);
+            for task in touched {
+                self.present(&mut state, task);
+            }
             told.commit(&mut state, &self.vsync)
         };
         ready.tell();
     }
 
     pub(crate) fn show(&self, state: &mut State) {
-        let tasks: Vec<_> = state
-            .tasks
-            .tasks
-            .iter()
-            .map(|task| (task.number, (task.width, task.height), task.keeps_size))
-            .collect();
-        for (task, size, keeps_size) in tasks {
-            let pieces = state.surfaces.pieces(task, size);
-            tracing::trace!(task, ?pieces, "shows layers");
-            if !state.opened.contains(&task) {
-                if pieces.is_empty() {
-                    continue;
-                }
-                let (title, app) = self.names_of(state, task);
-                let kept = keeps_size.then_some(size);
-                let size = kept.map_or(size, |kept| self.device.lock().first_size_of(kept));
-                self.desktop.open(task, &title, &app, size, kept);
-                state.opened.insert(task);
-            }
-            self.desktop.show(task, pieces);
+        let tasks: Vec<_> = state.tasks.tasks.iter().map(|task| task.number).collect();
+        for task in tasks {
+            self.present(state, task);
         }
         let gone: Vec<_> = state
             .opened
@@ -418,6 +434,26 @@ impl System {
             state.opened.remove(&task);
             self.desktop.close(task);
         }
+    }
+
+    fn present(&self, state: &mut State, number: i32) {
+        let Some(task) = state.tasks.task(number) else {
+            return;
+        };
+        let (size, keeps_size) = ((task.width, task.height), task.keeps_size);
+        let pieces = state.surfaces.pieces(number, size);
+        tracing::trace!(task = number, ?pieces, "shows layers");
+        if !state.opened.contains(&number) {
+            if pieces.is_empty() {
+                return;
+            }
+            let (title, app) = self.names_of(state, number);
+            let kept = keeps_size.then_some(size);
+            let size = kept.map_or(size, |kept| self.device.lock().first_size_of(kept));
+            self.desktop.open(number, &title, &app, size, kept);
+            state.opened.insert(number);
+        }
+        self.desktop.show(number, pieces);
     }
 
     fn names_of(&self, state: &State, task: i32) -> (String, String) {

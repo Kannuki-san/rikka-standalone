@@ -187,6 +187,16 @@ impl Binder {
         }
     }
 
+    /// Whether others hold the object too: another process, or a parcel on its
+    /// way there.
+    #[must_use]
+    pub fn is_shared(&self) -> bool {
+        match self {
+            Self::Local(local) => Arc::strong_count(&local.0) > 1,
+            Self::Remote(_) => true,
+        }
+    }
+
     /// Whether the process of the object still answers.
     pub fn is_alive(&self) -> bool {
         self.call(PING, Writer::new()).is_ok()

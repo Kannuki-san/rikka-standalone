@@ -1,4 +1,3 @@
-use std::fs;
 use std::io;
 use std::sync::Arc;
 
@@ -81,10 +80,7 @@ impl System {
 
     fn install_from(self: &Arc<Self>, address: &Uri, user: u32) -> io::Result<Outcome> {
         let session = self.new_session(user, None)?;
-        let outcome = self
-            .copy_from(address, &session.folder.join(FILE))
-            .map(|()| self.finish_session(&session).1);
-        fs::remove_dir_all(&session.folder)?;
-        outcome
+        self.copy_from(address, &session.file(FILE))?;
+        Ok(self.finish_session(&session).1)
     }
 }

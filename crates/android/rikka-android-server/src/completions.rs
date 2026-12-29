@@ -202,6 +202,7 @@ impl System {
     pub(crate) fn tell_completions(&self) {
         let ready = {
             let mut state = self.state.lock();
+            state.surfaces.drop_abandoned();
             let ready = state.completions.take_ready();
             if state.completions.waits_for_frame() {
                 self.vsync.ask_for_frame();

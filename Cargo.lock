@@ -8888,7 +8888,6 @@ dependencies = [
  "rikka-gpu-drivers",
  "rikka-nt-vulkan-registry",
  "rikka-sync",
- "serde_json",
  "tracing",
 ]
 
@@ -9021,8 +9020,10 @@ dependencies = [
  "rikka-android-types",
  "rikka-battery",
  "rikka-clipboard",
+ "rikka-format",
  "rikka-fs",
  "rikka-gamepad",
+ "rikka-interfaces",
  "rikka-mime",
  "rikka-mpris",
  "rikka-notify",

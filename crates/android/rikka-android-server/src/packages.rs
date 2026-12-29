@@ -1,9 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::io::{self, Write as _};
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use rikka_android_package::{
     AppFiles, Declared, Duty, Manifest, Package, Resources, Selection, Signer, Value,
@@ -13,8 +12,11 @@ use rikka_android_types::{
     ActivityInfo, ApplicationInfo, ComponentInfo, PackageInfo, PermissionInfo, ProviderInfo,
     ServiceInfo, Signature, SigningInfo,
 };
+use rikka_types::{hex, unix_millis};
 
+use crate::drafts::Draft;
 use crate::google;
+use crate::store::Store;
 use crate::{Device, Error, Keeper, Result};
 
 pub(crate) const ANDROID: &str = "android";
@@ -23,9 +25,9 @@ const APPS: &str = "app";
 const APEX: &str = "apex";
 const USERS: &str = "system/users.json";
 const RECORDS: &str = "system/packages.json";
-const BASE: &str = "base.apk";
+pub(crate) const BASE: &str = "base.apk";
 const SPLIT_PREFIX: &str = "split_";
-const PACKAGE_KIND: &str = "apk";
+pub(crate) const PACKAGE_KIND: &str = "apk";
 const NATIVE_PROCESSOR: &str = "x86_64";
 pub(crate) const TRANSLATED_PROCESSOR: &str = "arm64-v8a";
 const PROCESSORS: [&str; 2] = [NATIVE_PROCESSOR, TRANSLATED_PROCESSOR];
@@ -45,6 +47,7 @@ const ENABLED: i32 = 1;
 const META_DATA: i64 = 1 << 7;
 pub(crate) const NO_DETAILS: i64 = 0;
 const PRIVATE_FOLDER: u32 = 0o700;
+const OWN_FOLDERS: [&str; 2] = ["user/0", "user_de/0"];
 
 const PROTECTION_MASK: i32 = 0xf;
 const NORMAL: i32 = 0;
@@ -70,9 +73,48 @@ struct Record {
 #[derive(Debug)]
 pub(crate) struct Examined {
     pub(crate) files: AppFiles,
+    duties: Vec<Duty>,
     processor: Option<&'static str>,
     certificates: Vec<String>,
     scheme: i32,
+}
+
+impl Examined {
+    pub(crate) fn of(files: &[PathBuf], device: &Device) -> Result<Self> {
+        let selection = device.selection();
+        let mut files = AppFiles::open(files, &selection, &PROCESSORS)?;
+        let signers = files.verify()?;
+        let manifest = files.manifest();
+        let name = manifest.package.clone();
+        if manifest.application.min_sdk > Device::SDK {
+            return Err(Error::TooNew(name));
+        }
+        let processors = files.processors();
+        let processor = processor(&files);
+        if processor.is_none() && !processors.is_empty() {
+            return Err(Error::Processor {
+                name,
+                processors: Vec::from_iter(processors).join(", "),
+            });
+        }
+        Ok(Self {
+            duties: duties_of(files.duties(&selection), &name),
+            files,
+            processor,
+            certificates: certificates(&signers),
+            scheme: signers.first().map_or(0, |signer| signer.scheme),
+        })
+    }
+
+    pub(crate) fn extract_libraries(&mut self, folder: &Path) -> Result<()> {
+        let extracts = self.files.manifest().application.flags & EXTRACTS_LIBRARIES != 0;
+        let Some(processor) = self.processor.filter(|_| extracts) else {
+            return Ok(());
+        };
+        let libraries = folder.join("lib").join(processor);
+        fs::create_dir_all(&libraries)?;
+        Ok(self.files.extract_libraries(processor, &libraries)?)
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -96,36 +138,29 @@ pub(crate) struct Packages {
     installed: BTreeMap<String, Arc<Installed>>,
     permissions: BTreeMap<String, Definition>,
     users: BTreeMap<String, u32>,
+    known_users: Store,
+    records: Store,
 }
 
 fn now() -> i64 {
-    let since = SystemTime::now().duration_since(UNIX_EPOCH);
-    since.map_or(0, |since| since.as_millis() as i64)
-}
-
-pub(crate) fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
-}
-
-pub(crate) fn from_hex(text: &str) -> Vec<u8> {
-    let digits = text.as_bytes().chunks(2);
-    digits
-        .filter_map(|pair| u8::from_str_radix(std::str::from_utf8(pair).ok()?, 16).ok())
-        .collect()
+    unix_millis() as i64
 }
 
 impl Packages {
     pub(crate) fn load(android: &Path, data: &Path, device: &Device) -> Result<Self> {
+        let (known_users, users) = Store::open(data.join(USERS))?;
+        let (record_store, records): (_, BTreeMap<String, Record>) =
+            Store::open(data.join(RECORDS))?;
         let mut packages = Self {
             data: data.to_owned(),
             installed: BTreeMap::new(),
             permissions: BTreeMap::new(),
-            users: BTreeMap::new(),
+            users,
+            known_users,
+            records: record_store,
         };
         let selection = device.selection();
         let framework = android.join("system").join(FRAMEWORK);
-        packages.users = packages.stored(USERS)?;
-        let records: BTreeMap<String, Record> = packages.stored(RECORDS)?;
         packages.users.extend(
             records
                 .iter()
@@ -147,24 +182,19 @@ impl Packages {
                 }
             }
         }
-        packages.store(USERS, &packages.users)?;
+        packages.known_users.save(&packages.users)?;
         for (name, record) in records {
             let files = package_files(&packages.data.join(APPS).join(&name));
             match AppFiles::open(&files, &selection, &PROCESSORS) {
-                Ok(mut files) => packages.insert(&mut files, record, &selection),
+                Ok(mut files) => {
+                    let duties = duties_of(files.duties(&selection), &name);
+                    packages.insert(&files, duties, record);
+                }
                 Err(error) => tracing::warn!(%error, name, "failed to read installed app"),
             }
         }
         packages.settle_grants();
         Ok(packages)
-    }
-
-    fn stored<T: Default + serde::de::DeserializeOwned>(&self, name: &str) -> Result<T> {
-        match fs::read(self.data.join(name)) {
-            Ok(bytes) => Ok(serde_json::from_slice(&bytes)?),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(T::default()),
-            Err(error) => Err(error.into()),
-        }
     }
 
     fn save(&self) -> Result<()> {
@@ -174,16 +204,7 @@ impl Packages {
             .filter(|(_, app)| !app.is_system())
             .map(|(name, app)| (name, &app.record))
             .collect();
-        self.store(RECORDS, &records)
-    }
-
-    fn store(&self, name: &str, value: &impl serde::Serialize) -> Result<()> {
-        let path = self.data.join(name);
-        let draft = path.with_extension("draft");
-        let mut file = fs::File::create(&draft)?;
-        file.write_all(&serde_json::to_vec_pretty(value)?)?;
-        file.sync_all()?;
-        Ok(fs::rename(draft, path)?)
+        self.records.save(&records)
     }
 
     fn add_system(&mut self, file: &Path, inside: &str, selection: &Selection) -> Result<()> {
@@ -235,9 +256,7 @@ impl Packages {
         Ok(())
     }
 
-    fn insert(&mut self, package: &mut AppFiles, record: Record, selection: &Selection) {
-        let duties = duties_of(package.duties(selection), &package.manifest().package);
-        let package = &*package;
+    fn insert(&mut self, package: &AppFiles, duties: Vec<Duty>, record: Record) {
         let manifest = package.manifest();
         let folder = format!("/data/{APPS}/{}", manifest.package);
         let mut application = manifest.application.clone();
@@ -277,7 +296,7 @@ impl Packages {
             .insert(manifest.package.clone(), Arc::new(app));
     }
 
-    fn user_of(&mut self, package: &str) -> u32 {
+    pub(crate) fn user_of(&mut self, package: &str) -> u32 {
         if let Some(user) = self.users.get(package) {
             return *user;
         }
@@ -289,95 +308,52 @@ impl Packages {
         free
     }
 
-    pub(crate) fn examine(&self, files: &[PathBuf], device: &Device) -> Result<Examined> {
-        let package = AppFiles::open(files, &device.selection(), &PROCESSORS)?;
-        let signers = package.verify()?;
-        let manifest = package.manifest();
-        let name = manifest.package.clone();
-        if manifest.application.min_sdk > Device::SDK {
-            return Err(Error::TooNew(name));
+    pub(crate) fn check(&self, examined: &Examined) -> Result<()> {
+        let name = &examined.files.manifest().package;
+        let is_foreign = self.installed.get(name).is_some_and(|before| {
+            before.is_system() || before.record.certificates != examined.certificates
+        });
+        match is_foreign {
+            true => Err(Error::OtherSigner(name.clone())),
+            false => Ok(()),
         }
-        let processors = package.processors();
-        let processor = processor(&package);
-        if processor.is_none() && !processors.is_empty() {
-            return Err(Error::Processor {
-                name,
-                processors: Vec::from_iter(processors).join(", "),
-            });
-        }
-        let certificates = certificates(&signers);
-        if let Some(before) = self.installed.get(&name)
-            && (before.is_system() || before.record.certificates != certificates)
-        {
-            return Err(Error::OtherSigner(name));
-        }
-        Ok(Examined {
-            files: package,
-            processor,
-            certificates,
-            scheme: signers.first().map_or(0, |signer| signer.scheme),
-        })
     }
 
     pub(crate) fn install(
         &mut self,
-        files: &[PathBuf],
-        device: &Device,
-        keeper: &dyn Keeper,
+        draft: &Draft,
+        installer: Option<&str>,
     ) -> Result<Arc<Installed>> {
-        let Examined {
-            files: mut package,
-            processor,
-            certificates,
-            scheme,
-        } = self.examine(files, device)?;
-        let manifest = package.manifest().clone();
+        let examined = &draft.examined;
+        self.check(examined)?;
+        let manifest = examined.files.manifest();
         let name = manifest.package.clone();
-        let before = self.installed.get(&name).cloned();
-        let folder = self.data.join(APPS).join(&name);
-        let draft = self.data.join(APPS).join(format!("{name}.draft"));
-        let _ = fs::remove_dir_all(&draft);
-        fs::create_dir_all(&draft)?;
-        for (split, file) in package.files() {
-            let name = split.map_or_else(|| BASE.to_owned(), split_file);
-            fs::copy(file, draft.join(name))?;
-        }
-        if let Some(processor) = processor {
-            extract_libraries(&mut package, processor, &draft)?;
-        }
-        let _ = fs::remove_dir_all(&folder);
-        fs::rename(&draft, &folder)?;
-        let user = before
-            .as_ref()
-            .map_or_else(|| self.user_of(&name), |before| before.record.user);
-        let granted = match &before {
-            Some(before) => before.record.granted.clone(),
-            None if google::is_replacement(&certificates) => {
-                manifest.requested_permissions.iter().cloned().collect()
-            }
-            None => BTreeSet::new(),
+        let user = self.user_of(&name);
+        draft.put_into(&self.data.join(APPS).join(&name))?;
+        let record = match self.installed.get(&name) {
+            Some(before) => before.record.clone(),
+            None => Record {
+                user,
+                certificates: examined.certificates.clone(),
+                scheme: 0,
+                granted: match google::is_replacement(&examined.certificates) {
+                    true => manifest.requested_permissions.iter().cloned().collect(),
+                    false => BTreeSet::new(),
+                },
+                refusals: BTreeMap::new(),
+                installed_at: now(),
+                updated_at: 0,
+                components: BTreeMap::new(),
+                installer: None,
+            },
         };
         let record = Record {
-            user,
-            certificates,
-            scheme,
-            granted,
-            refusals: before
-                .as_ref()
-                .map(|before| before.record.refusals.clone())
-                .unwrap_or_default(),
-            installed_at: before
-                .as_ref()
-                .map_or_else(now, |before| before.record.installed_at),
+            scheme: examined.scheme,
             updated_at: now(),
-            components: before
-                .as_ref()
-                .map(|before| before.record.components.clone())
-                .unwrap_or_default(),
-            installer: before.and_then(|before| before.record.installer.clone()),
+            installer: installer.map(str::to_owned).or(record.installer),
+            ..record
         };
-        make_folders(keeper, &name, user)?;
-        self.insert(&mut package, record, &device.selection());
+        self.insert(&examined.files, examined.duties.clone(), record);
         self.settle_grants();
         self.save()?;
         Ok(Arc::clone(&self.installed[&name]))
@@ -421,37 +397,30 @@ impl Packages {
             .retain(|_, definition| definition.package != package);
     }
 
-    pub(crate) fn enable(&mut self, name: &str, class: &str, setting: i32) -> Result<()> {
-        if let Some(app) = self.installed.get_mut(name) {
-            let components = &mut Arc::make_mut(app).record.components;
-            match setting {
-                AS_DECLARED => components.remove(class),
-                setting => components.insert(class.to_owned(), setting),
-            };
+    pub(crate) fn enable(&mut self, name: &str, class: &str, setting: i32) -> Result<bool> {
+        let setting = Some(setting).filter(|setting| *setting != AS_DECLARED);
+        let Some(app) = self.installed.get_mut(name) else {
+            return Ok(false);
+        };
+        if app.record.components.get(class) == setting.as_ref() {
+            return Ok(false);
         }
-        self.save()
+        let components = &mut Arc::make_mut(app).record.components;
+        match setting {
+            Some(setting) => components.insert(class.to_owned(), setting),
+            None => components.remove(class),
+        };
+        self.save().map(|()| true)
     }
 
-    pub(crate) fn set_installer(&mut self, name: &str, installer: &str) -> Result<()> {
-        if let Some(app) = self.installed.get_mut(name) {
-            Arc::make_mut(app).record.installer = Some(installer.to_owned());
-        }
-        self.save()
-    }
-
-    pub(crate) fn remove(&mut self, name: &str, keeper: &dyn Keeper) -> Result<()> {
+    pub(crate) fn remove(&mut self, name: &str) -> Result<()> {
         let is_removable = self.installed.get(name).is_some_and(|app| !app.is_system());
         if !is_removable {
             return Err(Error::NotInstalled(name.to_owned()));
         }
         self.installed.remove(name);
         self.forget_definitions(name);
-        self.save()?;
-        let _ = fs::remove_dir_all(self.data.join(APPS).join(name));
-        for parent in ["user/0", "user_de/0"] {
-            keeper.remove_folder(&format!("/data/{parent}/{name}"))?;
-        }
-        Ok(())
+        self.save()
     }
 
     pub(crate) fn grant(&mut self, name: &str, permission: &str, is_granted: bool) -> Result<()> {
@@ -509,8 +478,18 @@ impl Packages {
     }
 }
 
+pub(crate) fn remove_folders(data: &Path, keeper: &dyn Keeper, package: &str) -> io::Result<()> {
+    let app = match fs::remove_dir_all(data.join(APPS).join(package)) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+        _ => Ok(()),
+    };
+    let stored =
+        OWN_FOLDERS.map(|parent| keeper.remove_folder(&format!("/data/{parent}/{package}")));
+    stored.into_iter().fold(app, Result::and)
+}
+
 pub(crate) fn make_folders(keeper: &dyn Keeper, package: &str, user: u32) -> io::Result<()> {
-    ["user/0", "user_de/0"].into_iter().try_for_each(|parent| {
+    OWN_FOLDERS.into_iter().try_for_each(|parent| {
         keeper.make_folder(&format!("/data/{parent}/{package}"), user, PRIVATE_FOLDER)
     })
 }
@@ -529,7 +508,7 @@ fn apex_app_folders(android: &Path) -> impl Iterator<Item = String> {
 fn certificates(signers: &[Signer]) -> Vec<String> {
     signers
         .iter()
-        .map(|signer| hex(&signer.certificate))
+        .map(|signer| hex::encode(&signer.certificate))
         .collect()
 }
 
@@ -550,7 +529,7 @@ fn duties_of(duties: rikka_android_package::Result<Vec<Duty>>, name: &str) -> Ve
     })
 }
 
-fn split_file(split: &str) -> String {
+pub(crate) fn split_file(split: &str) -> String {
     format!("{SPLIT_PREFIX}{split}.{PACKAGE_KIND}")
 }
 
@@ -567,15 +546,6 @@ fn processor(package: &AppFiles) -> Option<&'static str> {
     PROCESSORS
         .into_iter()
         .find(|processor| known.contains(*processor))
-}
-
-fn extract_libraries(package: &mut AppFiles, processor: &str, folder: &Path) -> Result<()> {
-    if package.manifest().application.flags & EXTRACTS_LIBRARIES == 0 {
-        return Ok(());
-    }
-    let libraries = folder.join("lib").join(processor);
-    fs::create_dir_all(&libraries)?;
-    Ok(package.extract_libraries(processor, &libraries)?)
 }
 
 fn complete(
@@ -653,7 +623,8 @@ impl Installed {
             Some(shown) => vec![shown],
             None => {
                 let own = self.record.certificates.iter();
-                own.map(|certificate| from_hex(certificate)).collect()
+                own.filter_map(|certificate| hex::decode(certificate).ok())
+                    .collect()
             }
         }
     }

@@ -6,9 +6,14 @@ use rikka_android_binder::Caller;
 use rikka_android_package::Contents;
 use rikka_android_session::{App, Candidate, Permission};
 use rikka_android_types::{ActivityInfo, Bundle, ComponentName, Intent, Uri, Variant};
+use tempfile::TempDir;
 
 use crate::activity_task_manager::Beginning;
-use crate::packages::{ANY_USER_GRANT, Installed, TRANSLATED_PROCESSOR, is_asked_for, label};
+use crate::drafts::Draft;
+use crate::packages::{
+    ANY_USER_GRANT, Examined, Installed, TRANSLATED_PROCESSOR, is_asked_for, label, make_folders,
+    remove_folders,
+};
 use crate::questions::is_special;
 use crate::{Error, Result, System};
 
@@ -20,7 +25,6 @@ const BROWSABLE: &str = "android.intent.category.BROWSABLE";
 const PACKAGE_ADDED: &str = "android.intent.action.PACKAGE_ADDED";
 const PACKAGE_REMOVED: &str = "android.intent.action.PACKAGE_REMOVED";
 const UID_EXTRA: &str = "android.intent.extra.UID";
-const UNPACKED: &str = "app/.unpacked-";
 const NEW_TASK: i32 = 0x1000_0000;
 const COMMON_SCHEMES: [&str; 7] = ["http", "https", "mailto", "file", "content", "tel", "sms"];
 
@@ -53,16 +57,8 @@ const USUAL_TYPES: [&str; 25] = [
 ];
 
 struct Unpacked {
-    folder: PathBuf,
+    _folder: TempDir,
     contents: Contents,
-}
-
-impl Drop for Unpacked {
-    fn drop(&mut self) {
-        if let Err(error) = fs::remove_dir_all(&self.folder) {
-            tracing::warn!(%error, "failed to remove unpacked app");
-        }
-    }
 }
 
 fn has(texts: Option<&[Option<String>]>, wanted: &str) -> bool {
@@ -145,8 +141,7 @@ impl System {
             .filter(|activity| activity.info.component.item.name == item.name)
             .flat_map(|activity| &activity.filters)
             .flat_map(|filter| &filter.hosts)
-            .filter_map(|known| known.host.as_deref())
-            .any(|known| !known.is_empty() && host.ends_with(known))
+            .any(|known| known.matches(host))
     }
 
     fn describe(&self, app: &Installed) -> App {
@@ -216,7 +211,8 @@ impl System {
         let device = self.device.lock().clone();
         let unpacked = self.unpack(file)?;
         let packages = &unpacked.contents.packages;
-        let examined = self.packages.lock().examine(packages, &device)?;
+        let examined = Examined::of(packages, &device)?;
+        self.packages.lock().check(&examined)?;
         let package = &examined.files;
         let manifest = package.manifest();
         let before = self.packages.lock().get(&manifest.package).cloned();
@@ -244,17 +240,26 @@ impl System {
     /// Installs a package file, or updates the app in it.
     pub fn install(self: &Arc<Self>, file: &Path) -> Result<App> {
         let unpacked = self.unpack(file)?;
-        let app = self.install_files(&unpacked.contents.packages)?;
+        let draft = self.draft(&unpacked.contents.packages)?;
+        let app = self.install_draft(draft, None)?;
         self.share_expansions(app.name(), &unpacked.contents.expansions)?;
         Ok(self.describe(&app))
     }
 
-    pub(crate) fn install_files(self: &Arc<Self>, files: &[PathBuf]) -> Result<Arc<Installed>> {
-        let device = self.device.lock().clone();
-        let app = self
-            .packages
-            .lock()
-            .install(files, &device, &*self.keeper)?;
+    pub(crate) fn install_draft(
+        self: &Arc<Self>,
+        draft: Draft,
+        installer: Option<&str>,
+    ) -> Result<Arc<Installed>> {
+        let _alone = self.installations.changes.lock();
+        let user = {
+            let mut packages = self.packages.lock();
+            packages.check(&draft.examined)?;
+            packages.user_of(draft.package())
+        };
+        make_folders(&*self.keeper, draft.package(), user)?;
+        let app = self.packages.lock().install(&draft, installer)?;
+        drop(draft);
         self.stop(Some(app.name()));
         self.sound_permissions_changed();
         self.draw_icons();
@@ -263,15 +268,11 @@ impl System {
     }
 
     fn unpack(&self, file: &Path) -> Result<Unpacked> {
-        let name = format!("{UNPACKED}{}", self.next_identity());
-        let folder = self.place.data.join(name);
-        fs::create_dir_all(&folder)?;
-        let mut unpacked = Unpacked {
-            folder,
-            contents: Contents::default(),
-        };
-        unpacked.contents = rikka_android_package::unpack(file, &unpacked.folder)?;
-        Ok(unpacked)
+        let folder = self.work_folder()?;
+        Ok(Unpacked {
+            contents: rikka_android_package::unpack(file, folder.path())?,
+            _folder: folder,
+        })
     }
 
     fn share_expansions(&self, package: &str, files: &[PathBuf]) -> Result<()> {
@@ -301,15 +302,22 @@ impl System {
     pub fn uninstall(self: &Arc<Self>, package: &str) -> Result<()> {
         let user = self.installed(package)?.user();
         self.stop(Some(package));
-        self.packages.lock().remove(package, &*self.keeper)?;
-        self.keys.forget(user)?;
+        let _alone = self.installations.changes.lock();
+        self.packages.lock().remove(package)?;
+        let files = remove_folders(&self.place.data, &*self.keeper, package);
+        let keys = self.keys.forget(user);
+        self.alarms.forget_user(user);
+        self.jobs.forget_user(user);
+        self.pending_intents.forget_user(user);
+        self.notifications.lock().forget_package(package);
         self.forget_accounts_without_app();
         self.uri_grants.lock().forget_user(user);
         self.forget_icon(package);
         self.sound_permissions_changed();
         self.apps_changed();
         self.package_changed(PACKAGE_REMOVED, package, user);
-        Ok(())
+        self.lifetimes.look_again();
+        Ok(files.and(keys)?)
     }
 
     /// Opens an app as its icon would.

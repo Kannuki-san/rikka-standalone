@@ -1,4 +1,4 @@
-use crate::{Intent, IntentFilter, PatternMatcher};
+use crate::{Host, Intent, IntentFilter, PatternMatcher};
 
 const ACTION_MAIN: &str = "android.intent.action.MAIN";
 const DEFAULT: &str = "android.intent.category.DEFAULT";
@@ -93,13 +93,7 @@ fn data_quality(filter: &IntentFilter, intent: &Intent, mime_type: Option<&str>)
                 }
             } else if !filter.hosts.is_empty() {
                 let host = data.host()?;
-                let of_host = filter.hosts.iter().filter(|known| {
-                    let wanted = known.host.as_deref().unwrap_or_default();
-                    match known.is_wild {
-                        true => host.to_lowercase().ends_with(&wanted.to_lowercase()),
-                        false => host.eq_ignore_ascii_case(wanted),
-                    }
-                });
+                let of_host = filter.hosts.iter().filter(|known| known.matches(host));
                 let port = port(&data.0);
                 let best = of_host
                     .filter_map(|known| match known.port {
@@ -133,6 +127,18 @@ fn data_quality(filter: &IntentFilter, intent: &Intent, mime_type: Option<&str>)
         }
         (Some(_), None) | (None, Some(_)) => None,
         (None, None) => Some(quality + ADJUSTMENT_NORMAL),
+    }
+}
+
+impl Host {
+    /// Whether this is the host of an address, or stands for it.
+    #[must_use]
+    pub fn matches(&self, host: &str) -> bool {
+        let wanted = self.host.as_deref().unwrap_or_default();
+        match self.is_wild {
+            true => host.to_lowercase().ends_with(&wanted.to_lowercase()),
+            false => host.eq_ignore_ascii_case(wanted),
+        }
     }
 }
 

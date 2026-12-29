@@ -5,7 +5,6 @@ use std::os::fd::OwnedFd;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Weak};
 use std::thread;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use rikka_android_binder::{
     Binder, Caller, CharSequence, Error, Exception, ParcelFile, Parcelable as _, Reader, Result,
@@ -20,12 +19,13 @@ use rikka_android_types::{
     Bitmap, Bundle, Intent, IntentSender, ParceledList, Variant, VersionedPackage,
 };
 use rikka_sync::Mutex;
+use rikka_types::unix_millis;
+use tempfile::TempDir;
 
 use crate::System;
 use crate::packages::label;
 
 pub(crate) const INSTALLS: &str = "android.permission.REQUEST_INSTALL_PACKAGES";
-const FOLDER: &str = "app/.sessions";
 const THREAD: &str = "rikka-android-installer";
 const INFO_CLASS: &str = "android.content.pm.PackageInstaller$SessionInfo";
 const PRESENT: i32 = 1;
@@ -48,7 +48,7 @@ pub(crate) struct Session {
     user: u32,
     installer: String,
     package: Option<String>,
-    pub(crate) folder: PathBuf,
+    folder: Arc<TempDir>,
     progress: f32,
     is_committed: bool,
     created: i64,
@@ -58,7 +58,8 @@ pub(crate) struct Session {
 #[derive(Debug, Default)]
 pub(crate) struct Installations {
     sessions: Mutex<BTreeMap<i32, Session>>,
-    listeners: Mutex<Vec<IPackageInstallerCallbackProxy>>,
+    listeners: Mutex<Vec<(i32, IPackageInstallerCallbackProxy)>>,
+    pub(crate) changes: Mutex<()>,
 }
 
 impl Session {
@@ -109,8 +110,12 @@ impl Session {
         parcel.bool(false);
     }
 
-    fn files(&self) -> std::io::Result<Vec<PathBuf>> {
-        let files = fs::read_dir(&self.folder)?;
+    pub(crate) fn file(&self, name: &str) -> PathBuf {
+        self.folder.path().join(name)
+    }
+
+    fn files(&self) -> io::Result<Vec<PathBuf>> {
+        let files = fs::read_dir(self.folder.path())?;
         Ok(files.flatten().map(|file| file.path()).collect())
     }
 }
@@ -133,12 +138,23 @@ impl Installations {
         }
     }
 
+    fn commit(&self, number: i32, caller: Caller) -> Result<Session> {
+        let mut sessions = self.sessions.lock();
+        let session = sessions
+            .get_mut(&number)
+            .filter(|session| session.user == caller.user && !session.is_committed)
+            .ok_or_else(|| Error::exception(Exception::Security, "no such open session"))?;
+        session.is_committed = true;
+        Ok(session.clone())
+    }
+
+    pub(crate) fn forget_process(&self, process: i32) {
+        self.listeners.lock().retain(|(own, _)| *own != process);
+    }
+
     fn end(&self, number: i32, is_done: bool) {
-        let Some(session) = self.sessions.lock().remove(&number) else {
+        if self.sessions.lock().remove(&number).is_none() {
             return;
-        };
-        if let Err(error) = fs::remove_dir_all(&session.folder) {
-            tracing::warn!(%error, "failed to remove files of installation");
         }
         self.tell(|listener| listener.on_session_finished(&number, &is_done));
     }
@@ -146,7 +162,7 @@ impl Installations {
     fn tell(&self, tell: impl Fn(&IPackageInstallerCallbackProxy) -> Result<()>) {
         self.listeners
             .lock()
-            .retain(|listener| tell(listener).is_ok());
+            .retain(|(_, listener)| tell(listener).is_ok());
     }
 }
 
@@ -200,37 +216,32 @@ impl System {
 
     pub(crate) fn new_session(&self, user: u32, package: Option<String>) -> io::Result<Session> {
         let number = self.next_identity();
-        let folder = self.place.data.join(FOLDER).join(number.to_string());
-        if folder.exists() {
-            fs::remove_dir_all(&folder)?;
-        }
-        fs::create_dir_all(&folder)?;
-        let since = SystemTime::now().duration_since(UNIX_EPOCH);
         Ok(Session {
             number,
             user,
             installer: self.package_of(user).unwrap_or_default(),
             package,
-            folder,
+            folder: Arc::new(self.work_folder()?),
             progress: 0.0,
             is_committed: false,
-            created: since.map_or(0, |since| since.as_millis() as i64),
+            created: unix_millis() as i64,
             approved: None,
         })
     }
 
     pub(crate) fn finish_session(self: &Arc<Self>, session: &Session) -> (Option<String>, Outcome) {
-        let files = match session.files() {
-            Ok(files) => files,
-            Err(error) => return (None, (FAILURE, error.to_string())),
-        };
-        let device = self.device.lock().clone();
-        let examined = self.packages.lock().examine(&files, &device);
-        let examined = match examined {
-            Ok(examined) => examined,
+        let files = session.files().map_err(crate::Error::from);
+        let drafted = files.and_then(|files| {
+            let draft = self.draft(&files)?;
+            self.packages.lock().check(&draft.examined)?;
+            Ok(draft)
+        });
+        let draft = match drafted {
+            Ok(draft) => draft,
             Err(error) => return (None, (FAILURE_INVALID, error.to_string())),
         };
-        let manifest = examined.files.manifest();
+        let files = &draft.examined.files;
+        let manifest = files.manifest();
         let package = manifest.package.clone();
         let before = self.packages.lock().get(&package).cloned();
         let is_own_update = before
@@ -238,7 +249,8 @@ impl System {
             .is_some_and(|app| app.installer() == Some(&session.installer));
         let is_approved = session.approved.as_ref() == Some(&package);
         if !is_own_update && !is_approved && !self.is_of_android(session.user) {
-            let name = label(&manifest.application, examined.files.resources(), &device);
+            let device = self.device.lock().clone();
+            let name = label(&manifest.application, files.resources(), &device);
             let question = Question::Install {
                 app: name.unwrap_or_else(|| package.clone()),
                 version: manifest.version_name.clone(),
@@ -251,13 +263,8 @@ impl System {
                 return (Some(package), (FAILURE_ABORTED, "refused".to_owned()));
             }
         }
-        let installed = self.install_files(&files).and_then(|app| {
-            self.packages
-                .lock()
-                .set_installer(app.name(), &session.installer)
-        });
-        match installed {
-            Ok(()) => (Some(package), (SUCCESS, "installed".to_owned())),
+        match self.install_draft(draft, Some(&session.installer)) {
+            Ok(_) => (Some(package), (SUCCESS, "installed".to_owned())),
             Err(error) => (Some(package), (FAILURE_INVALID, error.to_string())),
         }
     }
@@ -352,15 +359,15 @@ impl IPackageInstaller for Installer {
         Ok(self.list(|_| false))
     }
 
-    fn register_callback(&self, _: Caller, listener: Option<Binder>, _: i32) -> Result<()> {
-        let listener = listener.map(IPackageInstallerCallbackProxy);
+    fn register_callback(&self, caller: Caller, listener: Option<Binder>, _: i32) -> Result<()> {
+        let listener = listener.map(|own| (caller.process, IPackageInstallerCallbackProxy(own)));
         self.0.installations.listeners.lock().extend(listener);
         Ok(())
     }
 
     fn unregister_callback(&self, _: Caller, listener: Option<Binder>) -> Result<()> {
         let mut listeners = self.0.installations.listeners.lock();
-        listeners.retain(|known| Some(&known.0) != listener.as_ref());
+        listeners.retain(|(_, known)| Some(&known.0) != listener.as_ref());
         Ok(())
     }
 
@@ -406,7 +413,7 @@ impl OpenSession {
         let name = name.unwrap_or_default();
         let is_plain = Path::new(&name).file_name() == Some(name.as_ref());
         match is_plain && !session.is_committed {
-            true => Ok(session.folder.join(name)),
+            true => Ok(session.file(&name)),
             false => Err(Error::exception(Exception::IllegalArgument, "no such file")),
         }
     }
@@ -459,10 +466,8 @@ impl IPackageInstallerSession for OpenSession {
     }
 
     fn commit(&self, caller: Caller, report_to: Option<IntentSender>, _: bool) -> Result<()> {
-        let (system, session) = self.session(caller)?;
-        system
-            .installations
-            .change(self.number, |session| session.is_committed = true);
+        let system = self.system.upgrade().ok_or(Error::Dead)?;
+        let session = system.installations.commit(self.number, caller)?;
         thread::Builder::new()
             .name(THREAD.to_owned())
             .spawn(move || {

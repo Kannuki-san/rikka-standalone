@@ -52,7 +52,7 @@ impl AccountWish {
             features: texts(FEATURES),
             token_kind: extras.text(TOKEN_KIND),
             options: match extras.get(OPTIONS) {
-                Some(Variant::Bundle(options)) => Some(options),
+                Some(Variant::Bundle(options)) => Some(options.clone()),
                 _ => None,
             },
             is_new,

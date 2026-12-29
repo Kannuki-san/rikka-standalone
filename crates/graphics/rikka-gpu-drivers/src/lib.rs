@@ -1,9 +1,11 @@
+mod installed;
 mod kernel;
 mod manifest;
 mod selection;
 mod shipped;
 mod system;
 
+pub use installed::vulkan_drivers;
 pub use selection::{Adapter, AdapterKind, Chosen, PciAddress, Reason, Refusal, Selection, choose};
 pub use shipped::Drivers;
 pub use system::{VULKAN_SELECT_ENV, narrow_system};

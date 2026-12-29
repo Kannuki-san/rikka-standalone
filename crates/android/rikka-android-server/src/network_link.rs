@@ -1,5 +1,4 @@
 use std::collections::BTreeSet;
-use std::ffi::CStr;
 use std::fs;
 use std::io;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
@@ -8,6 +7,8 @@ use std::path::Path;
 
 use rikka_android_resolver::servers;
 use rikka_android_types::{LinkAddress, LinkProperties};
+use rikka_interfaces::interface_addresses;
+use rustix::io::Errno;
 use rustix::net::netlink::SocketAddrNetlink;
 use rustix::net::{AddressFamily, RecvFlags, SocketFlags, SocketType};
 
@@ -64,47 +65,13 @@ fn long_ways(text: &str) -> impl Iterator<Item = Way> {
 }
 
 fn addresses(interface: &str) -> io::Result<Vec<LinkAddress>> {
-    let mut list = std::ptr::null_mut();
-    if unsafe { libc::getifaddrs(&mut list) } != 0 {
-        return Err(io::Error::last_os_error());
-    }
-    let mut found = Vec::new();
-    let mut next = list;
-    while let Some(entry) = unsafe { next.as_ref() } {
-        next = entry.ifa_next;
-        let name = unsafe { CStr::from_ptr(entry.ifa_name) };
-        if name.to_bytes() != interface.as_bytes() {
-            continue;
-        }
-        let read = |place| unsafe { address_at(place) };
-        if let (Some(address), Some(mask)) = (read(entry.ifa_addr), read(entry.ifa_netmask)) {
-            let prefix_len = match mask {
-                IpAddr::V4(mask) => mask.to_bits().count_ones(),
-                IpAddr::V6(mask) => mask.to_bits().count_ones(),
-            };
-            found.push(LinkAddress {
-                address,
-                prefix_len: prefix_len as u8,
-            });
-        }
-    }
-    unsafe { libc::freeifaddrs(list) };
-    Ok(found)
-}
-
-unsafe fn address_at(place: *const libc::sockaddr) -> Option<IpAddr> {
-    let family = unsafe { place.as_ref() }?.sa_family;
-    match i32::from(family) {
-        libc::AF_INET => {
-            let place = place.cast::<libc::sockaddr_in>();
-            Some(Ipv4Addr::from(unsafe { (*place).sin_addr.s_addr }.to_ne_bytes()).into())
-        }
-        libc::AF_INET6 => {
-            let place = place.cast::<libc::sockaddr_in6>();
-            Some(Ipv6Addr::from(unsafe { (*place).sin6_addr.s6_addr }).into())
-        }
-        _ => None,
-    }
+    let all = interface_addresses()?.into_iter();
+    let own = all.filter(|known| known.name == interface);
+    let own = own.map(|known| LinkAddress {
+        address: known.address,
+        prefix_len: known.prefix_len,
+    });
+    Ok(own.collect())
 }
 
 impl Link {
@@ -157,8 +124,15 @@ impl Changes {
 
     pub(crate) fn wait(&self) -> io::Result<()> {
         let mut message = [0; 8192];
-        rustix::net::recv(&self.0, &mut message[..], RecvFlags::empty())?;
-        while rustix::net::recv(&self.0, &mut message[..], RecvFlags::DONTWAIT).is_ok() {}
+        let mut hear = |flags| rustix::net::recv(&self.0, &mut message[..], flags);
+        loop {
+            match hear(RecvFlags::empty()) {
+                Err(Errno::INTR) => {}
+                Ok(_) | Err(Errno::NOBUFS) => break,
+                Err(error) => return Err(error.into()),
+            }
+        }
+        while hear(RecvFlags::DONTWAIT).is_ok() {}
         Ok(())
     }
 }

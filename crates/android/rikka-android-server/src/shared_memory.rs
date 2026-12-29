@@ -1,6 +1,7 @@
 use std::io;
 use std::os::fd::OwnedFd;
 
+use rikka_android_types::java_hash;
 use rustix::fs::{MemfdFlags, SealFlags};
 
 const NAME: &str = "ApplicationSharedMemory";
@@ -12,12 +13,6 @@ const NOT_UPGRADING: i32 = 0;
 const UNAVAILABLE: i32 = i32::MIN;
 
 const KNOWN_FEATURES: &str = include_str!("../data/features.txt");
-
-fn java_hash(text: &str) -> i32 {
-    text.encode_utf16().fold(0_i32, |hash, unit| {
-        hash.wrapping_mul(31).wrapping_add(unit.into())
-    })
-}
 
 pub(crate) fn application_shared_memory(
     features: &[(&str, i32)],

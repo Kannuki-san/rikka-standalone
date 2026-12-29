@@ -74,7 +74,17 @@ struct Layer {
     explicit: Option<Explicit>,
     held: Vec<Held>,
     buffers: Vec<(Arc<Dmabuf>, WlBuffer)>,
-    target: Option<[i32; 4]>,
+    color: Option<([f32; 4], WlBuffer)>,
+    look: Option<Look>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+struct Look {
+    target: [i32; 4],
+    source: Option<[f64; 4]>,
+    transform: Transform,
+    alpha: f32,
+    is_opaque: bool,
 }
 
 pub(crate) struct Window {
@@ -83,8 +93,10 @@ pub(crate) struct Window {
     xdg: XdgSurface,
     pub(crate) toplevel: XdgToplevel,
     viewport: WpViewport,
+    black: WlBuffer,
     decoration: Option<ZxdgToplevelDecorationV1>,
     layers: HashMap<i32, Layer>,
+    order: Vec<i32>,
     leaving: Vec<Layer>,
     waiting: Option<Vec<Piece>>,
     pub(crate) size: (i32, i32),
@@ -137,8 +149,10 @@ impl Window {
             xdg,
             toplevel,
             viewport,
+            black: globals.pixels.create_u32_rgba_buffer(0, 0, 0, u32::MAX),
             decoration,
             layers: HashMap::new(),
+            order: Vec::new(),
             leaving: Vec::new(),
             waiting: None,
             size,
@@ -161,7 +175,7 @@ impl Window {
         self.is_configured = true;
         if is_first || size != self.size {
             self.size = size;
-            self.cover(globals);
+            self.cover();
         }
         match self.waiting.take() {
             Some(pieces) => self.show(globals, pieces),
@@ -169,13 +183,13 @@ impl Window {
         }
     }
 
-    pub(crate) fn resize(&mut self, globals: &Globals, size: (i32, i32)) -> bool {
+    pub(crate) fn resize(&mut self, size: (i32, i32)) -> bool {
         if self.is_fixed || size == self.size {
             return false;
         }
         self.size = size;
         if self.is_configured {
-            self.cover(globals);
+            self.cover();
         }
         true
     }
@@ -206,9 +220,8 @@ impl Window {
         self.kept.is_some()
     }
 
-    fn cover(&self, globals: &Globals) {
-        let black = globals.pixels.create_u32_rgba_buffer(0, 0, 0, u32::MAX);
-        self.surface.attach(Some(&black), 0, 0);
+    fn cover(&self) {
+        self.surface.attach(Some(&self.black), 0, 0);
         self.surface.damage_buffer(0, 0, i32::MAX, i32::MAX);
         self.viewport
             .set_destination(self.size.0.max(1), self.size.1.max(1));
@@ -234,7 +247,8 @@ impl Window {
         }
         let fit = self.fit();
         let mut below = self.surface.clone();
-        let mut shown = Vec::with_capacity(pieces.len());
+        let shown: Vec<_> = pieces.iter().map(|piece| piece.layer).collect();
+        let is_in_order = shown == self.order;
         for piece in pieces {
             let number = piece.layer;
             let layer = self
@@ -242,9 +256,10 @@ impl Window {
                 .entry(number)
                 .or_insert_with(|| Layer::new(globals, &self.surface));
             layer.show(globals, piece, fit);
-            layer.subsurface.place_above(&below);
+            if !is_in_order {
+                layer.subsurface.place_above(&below);
+            }
             below = layer.surface.clone();
-            shown.push(number);
         }
         let gone: Vec<_> = self
             .layers
@@ -258,7 +273,7 @@ impl Window {
                 self.leaving.push(layer);
             }
         }
-        self.surface.frame().with_key(self.number);
+        self.order = shown;
         self.surface.commit();
     }
 
@@ -291,6 +306,7 @@ impl Drop for Window {
         self.xdg.destroy();
         self.viewport.destroy();
         self.surface.destroy();
+        self.black.destroy();
     }
 }
 
@@ -319,7 +335,8 @@ impl Layer {
             explicit,
             held: Vec::new(),
             buffers: Vec::new(),
-            target: None,
+            color: None,
+            look: None,
         }
     }
 
@@ -353,40 +370,36 @@ impl Layer {
     }
 
     fn show(&mut self, globals: &Globals, piece: Piece, fit: Fit) {
-        let target = fit.place(piece.target);
-        let [left, top, width, height] = target;
-        let is_moved = self.target != Some(target);
-        if is_moved {
-            self.subsurface.set_position(left, top);
-            self.viewport.set_destination(width.max(1), height.max(1));
-            self.target = Some(target);
+        let look = Look {
+            target: fit.place(piece.target),
+            source: piece.source,
+            transform: piece.transform,
+            alpha: piece.alpha,
+            is_opaque: piece.is_opaque,
+        };
+        let is_same = self.look == Some(look);
+        let has_new_contents = match &piece.contents {
+            Contents::Unchanged => false,
+            Contents::Color(color) => self.color.as_ref().is_none_or(|(own, _)| own != color),
+            Contents::Buffer { .. } => true,
+        };
+        if is_same && !has_new_contents {
+            return;
         }
-        let [x, y, across, down] = piece.source.unwrap_or([NO_SOURCE; 4]);
-        self.viewport.set_source(x, y, across, down);
-        self.surface.set_buffer_transform(turned(piece.transform));
-        if let Some(alpha) = &self.alpha {
-            alpha.set_multiplier(
-                (f64::from(piece.alpha.clamp(0.0, 1.0)) * f64::from(u32::MAX)) as u32,
-            );
-        }
-        let region = piece.is_opaque.then(|| {
-            let region = globals.compositor.create_region();
-            region.add(0, 0, width, height);
-            region
-        });
-        self.surface.set_opaque_region(region.as_ref());
-        if let Some(region) = region {
-            region.destroy();
+        let mut before = None;
+        if !is_same {
+            self.wear(globals, look);
         }
         match piece.contents {
             Contents::Unchanged => {}
+            Contents::Color(_) if !has_new_contents => {}
             Contents::Color(color) => {
-                let [red, green, blue, alpha] = color
-                    .map(|part| (f64::from(part.clamp(0.0, 1.0)) * f64::from(u32::MAX)) as u32);
+                let [red, green, blue, alpha] = color.map(whole_of);
                 let pixel = globals
                     .pixels
                     .create_u32_rgba_buffer(red, green, blue, alpha);
                 self.surface.attach(Some(&pixel), 0, 0);
+                before = self.color.replace((color, pixel));
                 if let Some(synced) = self.explicit.as_mut().and_then(|own| own.surface.take()) {
                     synced.destroy();
                 }
@@ -397,6 +410,7 @@ impl Layer {
                 acquire,
                 released,
             } => {
+                before = self.color.take();
                 let shown = self.wayland_buffer(globals, &buffer);
                 self.surface.attach(Some(&shown), 0, 0);
                 self.surface.damage_buffer(0, 0, i32::MAX, i32::MAX);
@@ -408,6 +422,31 @@ impl Layer {
             }
         }
         self.surface.commit();
+        if let Some((_, pixel)) = before {
+            pixel.destroy();
+        }
+    }
+
+    fn wear(&mut self, globals: &Globals, look: Look) {
+        let [left, top, width, height] = look.target;
+        self.subsurface.set_position(left, top);
+        self.viewport.set_destination(width.max(1), height.max(1));
+        let [x, y, across, down] = look.source.unwrap_or([NO_SOURCE; 4]);
+        self.viewport.set_source(x, y, across, down);
+        self.surface.set_buffer_transform(turned(look.transform));
+        if let Some(alpha) = &self.alpha {
+            alpha.set_multiplier(whole_of(look.alpha));
+        }
+        let region = look.is_opaque.then(|| {
+            let region = globals.compositor.create_region();
+            region.add(0, 0, width, height);
+            region
+        });
+        self.surface.set_opaque_region(region.as_ref());
+        if let Some(region) = region {
+            region.destroy();
+        }
+        self.look = Some(look);
     }
 
     fn mark(&mut self, globals: &Globals, acquire: Option<std::os::fd::OwnedFd>) -> u64 {
@@ -487,6 +526,9 @@ impl Drop for Layer {
         for (_, buffer) in self.buffers.drain(..) {
             buffer.destroy();
         }
+        if let Some((_, pixel)) = self.color.take() {
+            pixel.destroy();
+        }
         if let Some(synced) = self.explicit.take().and_then(|explicit| explicit.surface) {
             synced.destroy();
         }
@@ -497,6 +539,10 @@ impl Drop for Layer {
         self.subsurface.destroy();
         self.surface.destroy();
     }
+}
+
+fn whole_of(part: f32) -> u32 {
+    (f64::from(part.clamp(0.0, 1.0)) * f64::from(u32::MAX)) as u32
 }
 
 fn turned(transform: Transform) -> wl_output::Transform {

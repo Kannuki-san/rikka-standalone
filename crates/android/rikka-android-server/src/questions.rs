@@ -86,10 +86,9 @@ impl System {
         caller: Caller,
         to: ResultTo,
     ) {
-        let names = match intent.extras.as_ref().and_then(|extras| extras.get(NAMES)) {
-            Some(Variant::Texts(names)) => names,
-            _ => Vec::new(),
-        };
+        let extras = intent.extras.as_ref();
+        let names = extras.and_then(|extras| extras.texts(NAMES));
+        let names = names.unwrap_or_default();
         let system = Arc::clone(self);
         let asked = thread::Builder::new()
             .name(THREAD.to_owned())

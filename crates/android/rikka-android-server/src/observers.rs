@@ -16,6 +16,7 @@ const SYNCS_TO_NETWORK: i32 = 1;
 
 #[derive(Clone, Debug)]
 struct Observer {
+    process: i32,
     address: String,
     hears_of_parts: bool,
     callback: IContentObserverProxy,
@@ -38,6 +39,10 @@ impl Observer {
 }
 
 impl Observers {
+    pub(crate) fn forget_process(&self, process: i32) {
+        self.0.lock().retain(|observer| observer.process != process);
+    }
+
     fn tell(&self, addresses: &[Uri], except: Option<&Binder>, flags: i32) {
         self.0.lock().retain(|observer| {
             let heard = addresses
@@ -68,7 +73,7 @@ pub(crate) struct ContentService(pub(crate) Arc<System>);
 impl IContentService for ContentService {
     fn register_content_observer(
         &self,
-        _: Caller,
+        caller: Caller,
         address: Option<Uri>,
         hears_of_parts: bool,
         callback: Option<Binder>,
@@ -77,6 +82,7 @@ impl IContentService for ContentService {
     ) -> Result<()> {
         if let (Some(Uri(address)), Some(callback)) = (address, callback) {
             self.0.observers.0.lock().push(Observer {
+                process: caller.process,
                 address,
                 hears_of_parts,
                 callback: IContentObserverProxy(callback),
@@ -309,12 +315,12 @@ impl IContentService for ContentService {
 
     fn add_status_change_listener(
         &self,
-        _: Caller,
+        caller: Caller,
         mask: i32,
         observer: Option<Binder>,
     ) -> Result<()> {
         if let Some(observer) = observer {
-            self.0.watch_syncs(mask, observer);
+            self.0.watch_syncs(caller.process, mask, observer);
         }
         Ok(())
     }

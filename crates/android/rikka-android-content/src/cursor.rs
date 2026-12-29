@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use rikka_android_binder::{Binder, Call, Error, Object, Reader, Result, Writer};
 
 use crate::table::{Cell, Table};
@@ -12,7 +14,7 @@ const GET_EXTRAS: u32 = 5;
 const RESPOND: u32 = 6;
 const CLOSE: u32 = 7;
 
-struct Cursor(Table);
+struct Cursor(Arc<Table>);
 
 impl Object for Cursor {
     fn descriptor(&self) -> &str {
@@ -46,14 +48,13 @@ fn no_bundle(answer: &mut Writer) {
 }
 
 pub(crate) fn write(parcel: &mut Writer, table: Table) {
-    let columns = table.columns.clone();
-    let rows = table.rows.clone();
-    parcel.binder(Some(&Binder::new(Cursor(table))));
-    parcel.list(&columns, |parcel, name| parcel.string(name));
+    let table = Arc::new(table);
+    parcel.binder(Some(&Binder::new(Cursor(Arc::clone(&table)))));
+    parcel.list(&table.columns, |parcel, name| parcel.string(name));
     parcel.i32(0);
-    parcel.i32(rows.len() as i32);
+    parcel.i32(table.rows.len() as i32);
     parcel.i32(1);
-    window::write(parcel, &rows, columns.len(), 0);
+    window::write(parcel, &table.rows, table.columns.len(), 0);
 }
 
 pub(crate) fn read(parcel: &mut Reader) -> Result<Table> {

@@ -620,8 +620,10 @@ impl IPackageManager for PackageManager {
         let mut packages = self.0.packages.lock();
         let changed = packages.enable(&name.package, &name.class, setting);
         drop(packages);
-        self.0.apps_changed();
-        changed.map_err(into_exception)
+        if changed.map_err(into_exception)? {
+            self.0.apps_changed();
+        }
+        Ok(())
     }
 
     fn get_installed_packages(

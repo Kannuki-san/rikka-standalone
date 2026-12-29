@@ -211,8 +211,7 @@ impl IDisplayEventConnection for Connection {
         _: &mut Reader,
         answer: &mut Writer,
     ) -> Result<()> {
-        let interval = self.vsync.interval;
-        let last = now() / interval * interval;
+        let (last, interval) = self.vsync.latest();
         answer.i32(1);
         answer.i64(interval);
         answer.u32(0);

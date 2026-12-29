@@ -21,23 +21,44 @@ const CANCELS_CURRENT: i32 = 1 << 28;
 const UPDATES_CURRENT: i32 = 1 << 27;
 const IS_ONE_SHOT: i32 = 1 << 30;
 const IS_IMMUTABLE: i32 = 1 << 26;
+pub(crate) const CANCELED: i32 = -96;
 
 pub(crate) struct Pending {
     pub(crate) system: Arc<System>,
     pub(crate) kind: i32,
     pub(crate) package: String,
     pub(crate) user: u32,
-    pub(crate) intents: Vec<Intent>,
-    pub(crate) mime_types: Vec<String>,
+    pub(crate) content: Mutex<Content>,
     pub(crate) flags: i32,
     pub(crate) request: i32,
     pub(crate) result_to: Option<(Binder, Option<String>)>,
     pub(crate) is_canceled: AtomicBool,
 }
 
+#[derive(Clone)]
+pub(crate) struct Content {
+    pub(crate) intents: Vec<Intent>,
+    pub(crate) mime_types: Vec<String>,
+}
+
 impl Pending {
+    fn is_same(&self, other: &Self) -> bool {
+        const HOW_TO_GET: i32 = NO_CREATE | CANCELS_CURRENT | UPDATES_CURRENT;
+        let (own, others) = (&self.content.lock().intents, &other.content.lock().intents);
+        self.kind == other.kind
+            && self.package == other.package
+            && self.user == other.user
+            && self.request == other.request
+            && self.flags & !HOW_TO_GET == other.flags & !HOW_TO_GET
+            && self.result_to == other.result_to
+            && own.len() == others.len()
+            && own
+                .iter()
+                .zip(others)
+                .all(|(own, other)| same_intent(own, other))
+    }
+
     pub(crate) fn fire(&self, code: i32, filling: Option<Intent>, finished: Option<Binder>) -> i32 {
-        const CANCELED: i32 = -96;
         let was_canceled = match self.flags & IS_ONE_SHOT {
             0 => self.is_canceled.load(Ordering::Relaxed),
             _ => self.is_canceled.swap(true, Ordering::Relaxed),
@@ -45,18 +66,26 @@ impl Pending {
         if was_canceled {
             return CANCELED;
         }
+        if self.flags & IS_ONE_SHOT != 0 {
+            self.system
+                .pending_intents
+                .forget(|own| std::ptr::eq(own, self));
+        }
         let caller = Caller {
             process: 0,
             user: self.user,
         };
-        let mut intents = self.intents.clone();
+        let Content {
+            mut intents,
+            mime_types,
+        } = self.content.lock().clone();
         if let (Some(last), Some(filling)) = (intents.last_mut(), filling)
             && self.flags & IS_IMMUTABLE == 0
         {
             fill_in(last, filling);
         }
         for (index, intent) in intents.iter().enumerate() {
-            let mime_type = self.mime_types.get(index).cloned();
+            let mime_type = mime_types.get(index).cloned();
             match self.kind {
                 PENDING_ACTIVITY => {
                     let mut intent = intent.clone();
@@ -121,13 +150,9 @@ fn fill_in(intent: &mut Intent, filling: Intent) {
     intent.package = intent.package.take().or(filling.package);
     intent.clip = intent.clip.take().or(filling.clip);
     intent.flags |= filling.flags;
-    let added = filling
-        .extras
-        .and_then(|extras| extras.values().ok())
-        .unwrap_or_default();
-    for (name, value) in added {
+    if let Some(added) = filling.extras {
         let extras = intent.extras.take().unwrap_or_default();
-        intent.extras = Some(extras.with(name, value));
+        intent.extras = Some(extras.with_all(&added));
     }
 }
 
@@ -162,6 +187,20 @@ impl std::fmt::Debug for PendingIntents {
 }
 
 impl PendingIntents {
+    pub(crate) fn forget(&self, is_meant: impl Fn(&Pending) -> bool) {
+        let gone: Vec<_> = {
+            let mut known = self.0.lock();
+            known.extract_if(.., |(_, own)| is_meant(own)).collect()
+        };
+        for (_, pending) in gone {
+            pending.is_canceled.store(true, Ordering::Relaxed);
+        }
+    }
+
+    pub(crate) fn forget_user(&self, user: u32) {
+        self.forget(|pending| pending.user == user);
+    }
+
     pub(crate) fn find(&self, sender: &Binder) -> Option<Arc<Pending>> {
         let known = self.0.lock();
         let found = known.iter().find(|(known, _)| known == sender);
@@ -170,26 +209,17 @@ impl PendingIntents {
 
     pub(crate) fn get(&self, pending: Pending) -> Option<Binder> {
         let mut known = self.0.lock();
-        let at = known.iter().position(|(_, other)| {
-            other.kind == pending.kind
-                && other.package == pending.package
-                && other.request == pending.request
-                && !other.is_canceled.load(Ordering::Relaxed)
-                && other.intents.len() == pending.intents.len()
-                && other
-                    .intents
-                    .iter()
-                    .zip(&pending.intents)
-                    .all(|(one, other)| same_intent(one, other))
-        });
-        if let Some(at) = at {
-            if pending.flags & (CANCELS_CURRENT | UPDATES_CURRENT) == 0 {
-                return Some(known[at].0.clone());
+        known.retain(|(sender, _)| sender.is_shared());
+        if let Some(at) = known.iter().position(|(_, other)| other.is_same(&pending)) {
+            if pending.flags & CANCELS_CURRENT == 0 {
+                let (sender, current) = &known[at];
+                if pending.flags & UPDATES_CURRENT != 0 {
+                    *current.content.lock() = pending.content.into_inner();
+                }
+                return Some(sender.clone());
             }
-            if pending.flags & CANCELS_CURRENT != 0 {
-                known[at].1.is_canceled.store(true, Ordering::Relaxed);
-            }
-            known.remove(at);
+            let (_, canceled) = known.remove(at);
+            canceled.is_canceled.store(true, Ordering::Relaxed);
         }
         if pending.flags & NO_CREATE != 0 {
             return None;
@@ -213,8 +243,10 @@ impl System {
             kind: PENDING_ACTIVITY,
             package: package.to_owned(),
             user,
-            intents: vec![intent],
-            mime_types: Vec::new(),
+            content: Mutex::new(Content {
+                intents: vec![intent],
+                mime_types: Vec::new(),
+            }),
             flags: UPDATES_CURRENT | IS_IMMUTABLE,
             request: 0,
             result_to: None,

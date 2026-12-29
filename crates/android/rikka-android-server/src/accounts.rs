@@ -1,5 +1,4 @@
 use std::collections::{BTreeMap, BTreeSet};
-use std::io;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -18,6 +17,7 @@ use crate::authenticators::{
     TOKEN, YES, chosen,
 };
 use crate::packages::ANY_USER_GRANT;
+use crate::store::Store;
 
 const ACCOUNTS: &str = "accounts";
 const CALLER_PACKAGE: &str = "androidPackageName";
@@ -65,7 +65,7 @@ struct Known {
 
 #[derive(Debug)]
 pub(crate) struct Accounts {
-    file: PathBuf,
+    store: Store,
     known: Mutex<Vec<Known>>,
 }
 
@@ -81,22 +81,13 @@ impl Known {
 
 impl Accounts {
     pub(crate) fn load(file: PathBuf) -> crate::Result<Self> {
-        let known = match std::fs::read(&file) {
-            Ok(bytes) => serde_json::from_slice(&bytes)?,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Vec::new(),
-            Err(error) => return Err(error.into()),
-        };
+        let (store, known) = Store::open(file)?;
         let known = Mutex::new(known);
-        Ok(Self { file, known })
+        Ok(Self { store, known })
     }
 
     fn save(&self, known: &[Known]) {
-        let saved = serde_json::to_vec(known)
-            .map_err(io::Error::other)
-            .and_then(|bytes| rikka_fs::Replace::new(&self.file).private().write(bytes));
-        if let Err(error) = saved {
-            tracing::error!(%error, "failed to keep accounts");
-        }
+        self.store.keep(&known);
     }
 
     fn look<T>(&self, account: &Account, look: impl FnOnce(&Known) -> T) -> Option<T> {
@@ -250,9 +241,10 @@ impl System {
         let (Some(name), Some(kind)) = (account.name.clone(), account.kind.clone()) else {
             return false;
         };
-        let data = data.and_then(|data| data.values().ok()).unwrap_or_default();
-        let texts = data.into_iter().filter_map(|(name, value)| match value {
-            Variant::Text(text) => Some((name, text)),
+        let data = data.unwrap_or_default();
+        let values = data.values().unwrap_or_default().iter();
+        let texts = values.filter_map(|(name, value)| match value {
+            Variant::Text(text) => Some((name.clone(), text.clone())),
             _ => None,
         });
         {
@@ -1017,13 +1009,8 @@ impl IAccountManager for AccountManager {
         let Some(kind) = kind else {
             return Self::turn_down(response, BAD_ARGUMENTS, "session is of no type");
         };
-        let added = Self::with_caller(caller, options).and_then(|options| options.values().ok());
-        let session = added
-            .into_iter()
-            .flatten()
-            .fold(session.unwrap_or_default(), |session, (name, value)| {
-                session.with(name, value)
-            });
+        let added = Self::with_caller(caller, options).unwrap_or_default();
+        let session = session.unwrap_or_default().with_all(&added);
         self.0.ask_authenticator(
             Asking::new(caller, kind.clone(), response.into())
                 .waits_for_activity(waits_for_activity),

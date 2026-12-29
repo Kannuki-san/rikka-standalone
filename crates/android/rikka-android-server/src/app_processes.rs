@@ -215,6 +215,10 @@ impl System {
         self.alarms.forget_process(number);
         self.focus.forget_process(number);
         self.connectivity.lock().forget_process(number);
+        self.gamepads.forget_process(number);
+        self.observers.forget_process(number);
+        self.syncs.forget_process(number);
+        self.installations.forget_process(number);
         let mut state = self.state.lock();
         let Some(process) = state.processes.remove(number) else {
             return;
@@ -246,15 +250,16 @@ impl System {
         layers
             .into_iter()
             .for_each(|layer| state.surfaces.remove(layer));
+        state.surfaces.drop_abandoned();
         state.windows.retain(|window| window.process != number);
         state.display_listeners.remove(&number);
         state
             .receivers
             .retain(|receiver| receiver.process != number);
-        state.bindings.retain(|binding| binding.process != number);
         state
             .provider_uses
             .retain(|usage| usage.user != number && usage.host != number);
+        self.providers_changed.notify_all();
         state
             .waiting_broadcasts
             .retain(|waiting| waiting.process != number);
@@ -278,6 +283,7 @@ impl System {
                 .bindings
                 .retain(|binding| binding.service != service.token);
         }
+        self.unbind(&mut state, |binding| binding.process == number);
         self.show(&mut state);
         drop(state);
         for (connection, name) in told {

@@ -4,7 +4,40 @@ use rikka_sync::Mutex;
 use crate::device::{device, device_of};
 
 #[derive(Debug, Default)]
-pub(crate) struct Signals(Mutex<Vec<(vk::Semaphore, vk::Fence)>>);
+pub(crate) struct Signals(Mutex<Vec<Signal>>);
+
+#[derive(Clone, Copy, Debug)]
+struct Signal {
+    semaphore: vk::Semaphore,
+    fence: vk::Fence,
+}
+
+impl Signal {
+    unsafe fn new(fns: &ash::Device) -> Result<Self, vk::Result> {
+        let mut export = vk::ExportSemaphoreCreateInfo::default()
+            .handle_types(vk::ExternalSemaphoreHandleTypeFlags::SYNC_FD);
+        let information = vk::SemaphoreCreateInfo::default().push_next(&mut export);
+        let semaphore = unsafe { fns.create_semaphore(&information, None) }?;
+        let fence = unsafe { fns.create_fence(&vk::FenceCreateInfo::default(), None) }
+            .inspect_err(|_| unsafe { fns.destroy_semaphore(semaphore, None) })?;
+        Ok(Self { semaphore, fence })
+    }
+
+    unsafe fn destroy(self, fns: &ash::Device) {
+        unsafe {
+            fns.destroy_semaphore(self.semaphore, None);
+            fns.destroy_fence(self.fence, None);
+        }
+    }
+}
+
+impl Signals {
+    pub(crate) unsafe fn destroy(&self, fns: &ash::Device) {
+        for signal in self.0.lock().drain(..) {
+            unsafe { signal.destroy(fns) };
+        }
+    }
+}
 
 pub(crate) unsafe extern "system" fn acquire(
     handle: vk::Device,
@@ -74,26 +107,14 @@ unsafe fn signal(
         let mut known = device.signals.0.lock();
         let at = known
             .iter()
-            .position(|(_, fence)| unsafe { fns.get_fence_status(*fence) }.unwrap_or(false));
+            .position(|known| unsafe { fns.get_fence_status(known.fence) }.unwrap_or(false));
         at.map(|at| known.swap_remove(at))
     };
-    let (semaphore, fence) = match free {
-        Some((semaphore, fence)) => {
-            unsafe { fns.reset_fences(&[fence]) }?;
-            (semaphore, fence)
-        }
-        None => {
-            let mut export = vk::ExportSemaphoreCreateInfo::default()
-                .handle_types(vk::ExternalSemaphoreHandleTypeFlags::SYNC_FD);
-            let information = vk::SemaphoreCreateInfo::default().push_next(&mut export);
-            unsafe {
-                (
-                    fns.create_semaphore(&information, None)?,
-                    fns.create_fence(&vk::FenceCreateInfo::default(), None)?,
-                )
-            }
-        }
+    let signal = match free {
+        Some(signal) => signal,
+        None => unsafe { Signal::new(fns) }?,
     };
+    let Signal { semaphore, fence } = signal;
     let waits = match wait_count {
         0 => &[],
         count => unsafe { std::slice::from_raw_parts(waits, count as usize) },
@@ -104,13 +125,20 @@ unsafe fn signal(
         .wait_semaphores(waits)
         .wait_dst_stage_mask(&stages)
         .signal_semaphores(&signals);
-    unsafe { fns.queue_submit(queue, &[submit], fence) }?;
+    let submitted = unsafe {
+        fns.reset_fences(&[fence])
+            .and_then(|()| fns.queue_submit(queue, &[submit], fence))
+    };
+    if let Err(error) = submitted {
+        unsafe { signal.destroy(fns) };
+        return Err(error);
+    }
     let ask = vk::SemaphoreGetFdInfoKHR::default()
         .semaphore(semaphore)
         .handle_type(vk::ExternalSemaphoreHandleTypeFlags::SYNC_FD);
     let mut file = -1;
     let result =
         unsafe { (device.semaphore_fd.get_semaphore_fd_khr)(device.handle, &ask, &mut file) };
-    device.signals.0.lock().push((semaphore, fence));
+    device.signals.0.lock().push(signal);
     result.result_with_success(file)
 }

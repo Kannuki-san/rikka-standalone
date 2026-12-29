@@ -26,21 +26,21 @@ impl Handle {
     }
 
     pub(crate) fn duplicate(&self) -> Option<Box<Self>> {
-        let files = self
-            .files
-            .map(|file| unsafe { libc::fcntl(file, libc::F_DUPFD_CLOEXEC, 0) });
         let copy = Box::new(Self {
-            version: self.version,
-            file_count: self.file_count,
-            number_count: self.number_count,
-            files,
-            numbers: self.numbers,
+            files: self
+                .files
+                .map(|file| unsafe { libc::fcntl(file, libc::F_DUPFD_CLOEXEC, 0) }),
+            ..*self
         });
-        files.iter().all(|file| *file >= 0).then_some(copy)
+        let is_whole = copy.files.iter().all(|file| *file >= 0);
+        if !is_whole {
+            copy.close();
+        }
+        is_whole.then_some(copy)
     }
 
     pub(crate) fn close(&self) {
-        for file in self.files {
+        for file in self.files.into_iter().filter(|file| *file >= 0) {
             unsafe { libc::close(file) };
         }
     }

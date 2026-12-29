@@ -27,5 +27,4 @@ rikka-android-textures.workspace = true
 rikka-gpu-drivers.workspace = true
 rikka-nt-vulkan-registry.workspace = true
 rikka-sync.workspace = true
-serde_json.workspace = true
 tracing.workspace = true

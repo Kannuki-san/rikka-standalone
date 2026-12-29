@@ -179,7 +179,10 @@ pub(crate) unsafe extern "system" fn destroy(handle: vk::Device, _: *const c_voi
     if let Some(textures) = &gone.textures {
         unsafe { textures.destroy(&gone.fns) };
     }
-    unsafe { gone.fns.destroy_device(None) };
+    unsafe {
+        gone.signals.destroy(&gone.fns);
+        gone.fns.destroy_device(None);
+    }
 }
 
 unsafe extern "system" fn find_by_any_name(

@@ -84,6 +84,10 @@ impl Manifest {
             return Err(Error::Broken("manifest"));
         }
         let package = root.plain("package").ok_or(Error::Missing("name"))?;
+        let split = root.plain("split");
+        if !is_name(package) || !split.is_none_or(is_name) {
+            return Err(Error::Broken("name"));
+        }
         let mut reading = Reading {
             package: package.to_owned(),
             resources,
@@ -98,7 +102,7 @@ impl Manifest {
         let major = i64::from(reading.int(root, attr::VERSION_CODE_MAJOR, 0));
         let mut manifest = Self {
             package: package.to_owned(),
-            split: root.plain("split").map(str::to_owned),
+            split: split.map(str::to_owned),
             version_code: major << 32 | version,
             version_name: reading.text(root, attr::VERSION_NAME),
             shared_user: reading.text(root, attr::SHARED_USER_ID),
@@ -713,4 +717,10 @@ fn matcher(pattern: String, kind: i32) -> PatternMatcher {
         kind,
         parsed: None,
     }
+}
+
+fn is_name(text: &str) -> bool {
+    let is_known = |letter: char| letter.is_ascii_alphanumeric() || letter == '_';
+    text.split('.')
+        .all(|part| !part.is_empty() && part.chars().all(is_known))
 }

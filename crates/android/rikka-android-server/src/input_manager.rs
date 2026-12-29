@@ -264,23 +264,23 @@ impl IInputManager for InputManager {
         Ok(())
     }
 
-    fn vibrate(&self, _: Caller, data: &mut Reader, _: &mut Writer) -> Result<()> {
+    fn vibrate(&self, caller: Caller, data: &mut Reader, _: &mut Writer) -> Result<()> {
         let device = data.i32()?;
         let effect = data.optional(|parcel| Effect::read(parcel, &MOTORS))?;
         let token = data.binder()?;
         self.0
             .gamepads
-            .vibrate(device, token, effect.unwrap_or_default());
+            .vibrate(caller.process, device, token, effect.unwrap_or_default());
         Ok(())
     }
 
-    fn vibrate_combined(&self, _: Caller, data: &mut Reader, _: &mut Writer) -> Result<()> {
+    fn vibrate_combined(&self, caller: Caller, data: &mut Reader, _: &mut Writer) -> Result<()> {
         let device = data.i32()?;
         let effect = data.optional(Effect::read_combined)?;
         let token = data.binder()?;
         self.0
             .gamepads
-            .vibrate(device, token, effect.unwrap_or_default());
+            .vibrate(caller.process, device, token, effect.unwrap_or_default());
         Ok(())
     }
 

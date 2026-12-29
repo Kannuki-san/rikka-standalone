@@ -1,8 +1,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::os::fd::OwnedFd;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::{Arc, OnceLock};
+use std::{fs, io};
 
 use rikka_android_audio::DesktopSound;
 use rikka_android_binder::{Binder, Connection};
@@ -32,7 +33,8 @@ use rikka_android_interfaces::com::android::internal::app::IAppOpsServiceServer;
 use rikka_android_interfaces::com::android::internal::view::IInputMethodManagerServer;
 use rikka_android_keystore::Keystore;
 use rikka_clipboard::Clipboard;
-use rikka_sync::Mutex;
+use rikka_sync::{Condvar, Mutex};
+use tempfile::TempDir;
 
 use crate::accounts::{AccountManager, Accounts};
 use crate::activities::Tasks;
@@ -46,6 +48,7 @@ use crate::battery::{BatteryProperties, Power};
 use crate::clipboard::{ClipboardService, Copied};
 use crate::compat::Changes;
 use crate::connectivity::{Connectivity, ConnectivityService};
+use crate::deadlines::Deadlines;
 use crate::displays::DisplayManager;
 use crate::documents::Documents;
 use crate::gamepads::Gamepads;
@@ -86,6 +89,7 @@ const JOBS: &str = "system/jobs.json";
 const SYNCS: &str = "system/syncs.json";
 const GRANTS: &str = "system/uri_grants.json";
 const DOCUMENTS: &str = "system/documents.json";
+const WORK: &str = "system/work";
 
 pub(crate) const FEATURES: [(&str, i32); 28] = [
     ("android.hardware.audio.low_latency", 0),
@@ -168,6 +172,8 @@ pub struct System {
     pub(crate) keyboard: Mutex<Keyboard>,
     pub(crate) writing: Mutex<Writing>,
     pub(crate) vsync: Arc<Vsync>,
+    pub(crate) deadlines: Arc<Deadlines>,
+    pub(crate) providers_changed: Condvar,
     identity: AtomicI32,
 }
 
@@ -188,7 +194,6 @@ pub(crate) struct State {
     pub(crate) receivers: Vec<crate::broadcasts::Receiver>,
     pub(crate) bindings: Vec<crate::running_services::Binding>,
     pub(crate) running: Vec<crate::running_services::Running>,
-    pub(crate) provider_waits: Vec<crate::providers::ProviderWait>,
     pub(crate) provider_uses: Vec<crate::providers::ProviderUse>,
     pub(crate) waiting_broadcasts: Vec<crate::broadcasts::Waiting>,
 }
@@ -203,6 +208,7 @@ impl System {
         keeper: impl Keeper,
         desk: impl Desk,
     ) -> Result<Arc<Self>> {
+        begin_work_anew(&place.data.join(WORK))?;
         let (keys, keystore) = rikka_android_keystore::keystore(&place.data.join(KEYS));
         let packages = Packages::load(&place.android, &place.data, &device)?;
         let keeper: Arc<dyn Keeper> = Arc::new(keeper);
@@ -227,6 +233,8 @@ impl System {
             state: Mutex::default(),
             pending_intents: Default::default(),
             vsync: Vsync::new(device.refresh_rate),
+            deadlines: Arc::default(),
+            providers_changed: Condvar::default(),
             desktop,
             clipboard: Clipboard::connect()?,
             copied: Mutex::default(),
@@ -385,9 +393,14 @@ impl System {
         system.serve_answers()?;
         system.serve_battery()?;
         system.serve_lifetimes()?;
+        system.serve_deadlines()?;
         system.serve_notifications()?;
         system.watch_network()?;
         Ok(system)
+    }
+
+    pub(crate) fn work_folder(&self) -> io::Result<TempDir> {
+        tempfile::tempdir_in(self.place.data.join(WORK))
     }
 
     pub(crate) fn next_identity(&self) -> i32 {
@@ -402,4 +415,12 @@ impl System {
         self.forget_process(process);
         self.lifetimes.look_again();
     }
+}
+
+fn begin_work_anew(folder: &Path) -> io::Result<()> {
+    match fs::remove_dir_all(folder) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+        _ => {}
+    }
+    fs::create_dir_all(folder)
 }

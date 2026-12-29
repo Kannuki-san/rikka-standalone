@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::os::fd::OwnedFd;
 use std::sync::Arc;
 
@@ -48,6 +48,12 @@ pub(crate) struct Layer {
     held: HeldFrames,
     frame: u64,
     previous_frame: u64,
+}
+
+impl Layer {
+    fn is_abandoned(&self) -> bool {
+        self.parent.is_none() && self.task.is_none() && !self.handle.is_shared()
+    }
 }
 
 #[derive(Debug, Default)]
@@ -166,22 +172,48 @@ impl Surfaces {
             .map(|(number, _)| *number)
     }
 
-    pub(crate) fn changed(&self, handle: &Binder) -> Option<Changed> {
-        let layer = self.layers.get(&self.find(handle)?)?;
+    pub(crate) fn drop_abandoned(&mut self) {
+        loop {
+            let abandoned: BTreeSet<_> = self
+                .layers
+                .iter()
+                .filter(|(_, layer)| layer.is_abandoned())
+                .map(|(number, _)| *number)
+                .collect();
+            if abandoned.is_empty() {
+                return;
+            }
+            self.layers.retain(|number, _| !abandoned.contains(number));
+            for layer in self.layers.values_mut() {
+                layer.parent = layer.parent.filter(|parent| !abandoned.contains(parent));
+            }
+        }
+    }
+
+    pub(crate) fn task_of(&self, number: i32) -> Option<i32> {
+        let mut layer = self.layers.get(&number)?;
+        for _ in 0..self.layers.len() {
+            match layer.relative_to.or(layer.parent) {
+                Some(around) => layer = self.layers.get(&around)?,
+                None => return layer.task,
+            }
+        }
+        None
+    }
+
+    pub(crate) fn changed(&self, number: i32) -> Option<Changed> {
+        let layer = self.layers.get(&number)?;
         Some(Changed {
-            surface: handle.clone(),
+            surface: layer.handle.clone(),
             frame: layer.frame,
             previous_frame: layer.previous_frame,
             held: layer.held.clone(),
         })
     }
 
-    pub(crate) fn apply(&mut self, change: Change, vsync: &Arc<Vsync>) {
+    pub(crate) fn apply(&mut self, number: i32, change: Change, vsync: &Arc<Vsync>) {
         let of_handle =
             |handle: &Option<Binder>| handle.as_ref().and_then(|handle| self.find(handle));
-        let Some(number) = of_handle(&change.surface) else {
-            return;
-        };
         let parent = change.parent.as_ref().map(of_handle);
         let relative_to = change.relative_to.as_ref().map(of_handle);
         let Some(layer) = self.layers.get_mut(&number) else {
@@ -247,6 +279,7 @@ impl ISurfaceComposerClient for ComposerClient {
         let flags = data.i32()?;
         let parent = data.binder()?;
         let mut state = self.0.state.lock();
+        state.surfaces.drop_abandoned();
         let parent = parent.and_then(|parent| state.surfaces.find(&parent));
         if parent.is_none() && flags & NOT_ROOTED == 0 {
             tracing::debug!(name, "app makes a layer outside of its windows");

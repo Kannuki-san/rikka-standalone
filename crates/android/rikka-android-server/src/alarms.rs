@@ -17,7 +17,7 @@ const COUNT_EXTRA: &str = "android.intent.extra.ALARM_COUNT";
 const ELAPSED_KINDS: [i32; 2] = [2, 3];
 const LONGEST_SLEEP: Duration = Duration::from_secs(60);
 
-fn milliseconds(clock: ClockId) -> i64 {
+pub(crate) fn milliseconds(clock: ClockId) -> i64 {
     let time = clock_gettime(clock);
     time.tv_sec * 1000 + time.tv_nsec / 1_000_000
 }
@@ -65,6 +65,10 @@ impl Alarms {
 
     pub(crate) fn forget_process(&self, process: i32) {
         self.remove(|alarm| alarm.process == process && matches!(alarm.woken, Woken::Listener(_)));
+    }
+
+    pub(crate) fn forget_user(&self, user: u32) {
+        self.remove(|alarm| alarm.user == user);
     }
 
     pub(crate) fn has_any(&self) -> bool {
@@ -204,7 +208,7 @@ impl IAlarmManager for AlarmManager {
     }
 
     fn remove_all(&self, caller: Caller, _: Option<String>) -> Result<()> {
-        self.0.alarms.remove(|alarm| alarm.user == caller.user);
+        self.0.alarms.forget_user(caller.user);
         Ok(())
     }
 

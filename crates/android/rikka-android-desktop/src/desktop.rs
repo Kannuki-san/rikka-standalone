@@ -12,7 +12,6 @@ use rikka_sync::{Condvar, Mutex};
 use rikka_syncobj::RenderNode;
 use rikka_types::{CursorShape, TextTarget};
 use rikka_wayland::{Display, EventLoop, FractionalScaleManager, output_scale};
-use rikka_wayland_client::wl_callback::{self, WlCallback};
 use rikka_wayland_client::wl_compositor::WlCompositor;
 use rikka_wayland_client::wl_keyboard::WlKeyboard;
 use rikka_wayland_client::wl_output::{self, WlOutput};
@@ -488,13 +487,6 @@ fn listen_to_windows(events: &mut EventLoop<State>) {
             });
         }
     });
-    events.on::<WlCallback>(|state, callback, event| {
-        if let (Some(window), wl_callback::Event::Done { .. }) = (callback.key::<u32>(), event) {
-            state.tell(Event::Frame {
-                window: window as i32,
-            });
-        }
-    });
 }
 
 impl SeatHost for State {
@@ -603,7 +595,7 @@ impl State {
                         Some(bounds) => (size.0.min(bounds.0), size.1.min(bounds.1)),
                         None => size,
                     };
-                    if window.resize(globals, size) {
+                    if window.resize(size) {
                         let (width, height) = window.pixels();
                         self.tell(Event::Resized {
                             window: number,

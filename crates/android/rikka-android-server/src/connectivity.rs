@@ -13,7 +13,6 @@ use crate::System;
 use crate::network_link::{Changes, Link};
 
 const THREAD: &str = "rikka-android-network";
-const TIMEOUT_THREAD: &str = "rikka-android-network-wish";
 
 const AVAILABLE: i32 = 2;
 const LOST: i32 = 4;
@@ -228,17 +227,35 @@ impl System {
         thread::Builder::new()
             .name(THREAD.to_owned())
             .spawn(move || {
-                while let Ok(()) = changes.wait() {
+                loop {
+                    if let Err(error) = changes.wait() {
+                        return tracing::error!(%error, "changes of the network are heard no more");
+                    }
                     let Some(system) = system.upgrade() else {
                         return;
                     };
                     match Link::current() {
-                        Ok(link) => system.connectivity.lock().update(link),
+                        Ok(link) => system.link_changed(link),
                         Err(error) => tracing::warn!(%error, "failed to look at the network"),
                     }
                 }
             })?;
         Ok(())
+    }
+}
+
+impl System {
+    pub(crate) fn is_connected(&self) -> bool {
+        self.connectivity.lock().link.is_some()
+    }
+
+    fn link_changed(&self, link: Option<Link>) {
+        let is_connected = link.is_some();
+        self.connectivity.lock().update(link);
+        if is_connected {
+            self.jobs.connected();
+            self.syncs.connected();
+        }
     }
 }
 
@@ -287,23 +304,18 @@ impl ConnectivityService {
         Ok((request, is_fulfilled))
     }
 
-    fn give_up_after(&self, number: i32, patience: Duration) -> Result<()> {
-        let system = Arc::clone(&self.0);
-        thread::Builder::new()
-            .name(TIMEOUT_THREAD.to_owned())
-            .spawn(move || {
-                thread::sleep(patience);
-                let mut connectivity = system.connectivity.lock();
-                let place = connectivity
-                    .wishes
-                    .iter()
-                    .position(|wish| wish.request.number == number && !wish.is_fulfilled);
-                if let Some(place) = place {
-                    let wish = connectivity.wishes.remove(place);
-                    wish.tell(&wish.message(UNAVAILABLE));
-                }
-            })?;
-        Ok(())
+    fn give_up_after(&self, number: i32, patience: Duration) {
+        self.0.after(patience, move |system| {
+            let mut connectivity = system.connectivity.lock();
+            let place = connectivity
+                .wishes
+                .iter()
+                .position(|wish| wish.request.number == number && !wish.is_fulfilled);
+            if let Some(place) = place {
+                let wish = connectivity.wishes.remove(place);
+                wish.tell(&wish.message(UNAVAILABLE));
+            }
+        });
     }
 }
 
@@ -416,7 +428,7 @@ impl IConnectivityManager for ConnectivityService {
         data.seek(start)?;
         let (request, is_fulfilled) = self.wish(caller, wanted, kind, data, legacy_kind)?;
         if patience > 0 && !is_fulfilled {
-            self.give_up_after(request.number, Duration::from_millis(patience as u64))?;
+            self.give_up_after(request.number, Duration::from_millis(patience as u64));
         }
         answer.optional(Some(&request), |answer, request| request.write(answer));
         Ok(())

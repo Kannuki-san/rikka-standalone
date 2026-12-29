@@ -1,6 +1,4 @@
 use std::collections::BTreeMap;
-use std::fs;
-use std::io;
 use std::os::fd::OwnedFd;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -9,9 +7,11 @@ use rand::RngExt as _;
 use rikka_android_content::{Asking, Cell, Provider, Refusal, Table};
 use rikka_android_types::{Bundle, Uri, Variant};
 use rikka_sync::Mutex;
+use rikka_types::hex;
 use sha2::{Digest as _, Sha256};
 
 use crate::System;
+use crate::store::Store;
 
 pub(crate) const AUTHORITY: &str = "settings";
 const ANDROID_ID: &str = "android_id";
@@ -49,7 +49,7 @@ const DEFAULTS: [(&str, &str); 22] = [
 
 #[derive(Debug)]
 pub(crate) struct Settings {
-    file: PathBuf,
+    store: Store,
     values: Mutex<Values>,
 }
 
@@ -61,17 +61,13 @@ struct Values {
 
 impl Settings {
     pub(crate) fn load(file: PathBuf) -> crate::Result<Self> {
-        let changed: BTreeMap<String, String> = match fs::read(&file) {
-            Ok(bytes) => serde_json::from_slice(&bytes)?,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => BTreeMap::new(),
-            Err(error) => return Err(error.into()),
-        };
+        let (store, changed): (_, BTreeMap<String, String>) = Store::open(file)?;
         let defaults = DEFAULTS.map(|(name, value)| (name.to_owned(), value.to_owned()));
         let mut current = BTreeMap::from(defaults);
         current.extend(changed.clone());
         let values = Values { current, changed };
         let settings = Self {
-            file,
+            store,
             values: Mutex::new(values),
         };
         if settings.get(DEVICE_KEY).is_none() {
@@ -97,12 +93,7 @@ impl Settings {
                 values.changed.remove(name);
             }
         }
-        let saved = serde_json::to_vec(&values.changed)
-            .map_err(io::Error::other)
-            .and_then(|bytes| rikka_fs::Replace::new(&self.file).private().write(bytes));
-        if let Err(error) = saved {
-            tracing::error!(%error, "failed to keep settings");
-        }
+        self.store.keep(&values.changed);
     }
 
     fn of_table(&self, table: &str) -> Vec<(String, String)> {
@@ -124,13 +115,7 @@ impl SettingsProvider {
         let mut digest = Sha256::new();
         digest.update(key.as_bytes());
         digest.update(package.as_bytes());
-        let digest = digest.finalize();
-        Some(
-            digest[..8]
-                .iter()
-                .map(|byte| format!("{byte:02x}"))
-                .collect(),
-        )
+        Some(hex::encode(&digest.finalize()[..8]))
     }
 
     fn read(&self, table: &str, name: &str, user: u32) -> Option<String> {

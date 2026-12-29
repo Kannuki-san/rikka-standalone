@@ -9,10 +9,14 @@ use std::sync::atomic::{AtomicI32, AtomicU64, Ordering};
 use std::sync::{Mutex, PoisonError, RwLock};
 
 use crate::context::{Context, Reason};
+use crate::cpu::Cpu;
+use crate::decode::decode;
+use crate::execute::Flow;
 use crate::translate::{HostState, Translation, Translator as Emitter, detour};
 
 const ROOM: usize = 1 << 30;
 const ALIGNMENT: usize = 16;
+const LONGEST_DETOUR: usize = 64;
 const PAGE: u64 = 4096;
 const USUAL_CONTROL: u32 = 0x1f80;
 const CONTROL_ROUNDING: u32 = 13;
@@ -23,6 +27,12 @@ const FLUSHES: u32 = 1 << 24;
 struct Block {
     code: u64,
     spans: Box<[Range<u64>]>,
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Found {
+    Code(u64),
+    Untranslated,
 }
 
 #[derive(Clone, Debug)]
@@ -142,6 +152,16 @@ fn set_control(value: u32) {
     unsafe { asm!("ldmxcsr [{}]", in(reg) &value, options(nostack, readonly)) };
 }
 
+unsafe fn interpret(cpu: &mut Cpu) -> Option<Stop> {
+    let word = unsafe { (cpu.pc as *const u32).read() };
+    match unsafe { cpu.execute(&decode(word)) } {
+        Flow::Next => cpu.pc += 4,
+        Flow::Jump(to) => cpu.pc = to,
+        _ => return Some(Stop::Instruction),
+    }
+    None
+}
+
 /// Whether this machine has the instructions translated code is made of.
 #[must_use]
 pub fn is_supported() -> bool {
@@ -178,16 +198,27 @@ impl Translator {
         blocks.known.get(&address).map(|block| block.code)
     }
 
-    unsafe fn find(&self, address: u64) -> Option<u64> {
+    unsafe fn place(&self, used: &mut usize, code: &[u8]) -> u64 {
+        assert!(
+            *used + code.len() <= ROOM,
+            "translated code outgrows its room"
+        );
+        let at = self.room + *used as u64;
+        unsafe { ptr::copy_nonoverlapping(code.as_ptr(), at as *mut u8, code.len()) };
+        *used += code.len().next_multiple_of(ALIGNMENT);
+        at
+    }
+
+    unsafe fn find(&self, address: u64) -> Option<Found> {
         if let Some(code) = self.known(address) {
-            return Some(code);
+            return Some(Found::Code(code));
         }
         if address % 4 != 0 || !(self.is_code)(address) {
             return None;
         }
         let mut used = self.used.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(code) = self.known(address) {
-            return Some(code);
+            return Some(Found::Code(code));
         }
         let origin = self.room + *used as u64;
         let Translation {
@@ -198,20 +229,18 @@ impl Translator {
             let tagged = self.tagged.lock().unwrap_or_else(PoisonError::into_inner);
             unsafe { Emitter::translate(address, origin, &*self.is_code, &tagged) }
         };
-        assert!(
-            *used + code.len() + ALIGNMENT < ROOM,
-            "no room is left for translated code"
-        );
-        unsafe { ptr::copy_nonoverlapping(code.as_ptr(), origin as *mut u8, code.len()) };
-        *used += code.len().next_multiple_of(ALIGNMENT);
+        let mut blocks = self.blocks.write().unwrap_or_else(PoisonError::into_inner);
+        let for_detours = (blocks.known.len() + 1) * LONGEST_DETOUR;
+        if *used + code.len() + ALIGNMENT + for_detours > ROOM {
+            return Some(Found::Untranslated);
+        }
         let block = Block {
-            code: origin,
+            code: unsafe { self.place(&mut used, &code) },
             spans,
         };
-        let mut blocks = self.blocks.write().unwrap_or_else(PoisonError::into_inner);
         blocks.add(address, block, tagged);
         self.count.fetch_add(1, Ordering::Relaxed);
-        Some(origin)
+        Some(Found::Code(origin))
     }
 
     /// Leads the host out of what it does for an instruction that a fault has
@@ -266,10 +295,7 @@ impl Translator {
         let mut used = self.used.lock().unwrap_or_else(PoisonError::into_inner);
         let mut blocks = self.blocks.write().unwrap_or_else(PoisonError::into_inner);
         for (address, block) in blocks.take(&range) {
-            let code = detour(address);
-            let at = self.room + *used as u64;
-            unsafe { ptr::copy_nonoverlapping(code.as_ptr(), at as *mut u8, code.len()) };
-            *used += code.len().next_multiple_of(ALIGNMENT);
+            let at = unsafe { self.place(&mut used, &detour(address)) };
             let by = (at as i64 - (block.code as i64 + 5)) as i32;
             let mut jump = [0x90; 8];
             jump[0] = 0xe9;
@@ -291,8 +317,16 @@ impl Translator {
                 return Stop::Interrupted;
             }
             let address = context.cpu.pc;
-            let Some(code) = (unsafe { self.find(address) }) else {
-                return Stop::Elsewhere;
+            let code = match unsafe { self.find(address) } {
+                Some(Found::Code(code)) => code,
+                Some(Found::Untranslated) => {
+                    place = None;
+                    match unsafe { interpret(&mut context.cpu) } {
+                        Some(stop) => return stop,
+                        None => continue,
+                    }
+                }
+                None => return Stop::Elsewhere,
             };
             if let Some(place) = place.take() {
                 let by = (code as i64 - (place as i64 + 4)) as i32;

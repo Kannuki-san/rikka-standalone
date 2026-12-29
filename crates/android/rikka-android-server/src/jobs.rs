@@ -1,5 +1,4 @@
 use std::collections::BTreeSet;
-use std::io;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Weak};
@@ -22,6 +21,7 @@ use serde::{Deserialize, Serialize};
 use crate::System;
 use crate::observers::is_inside;
 use crate::running_services::{CREATES, Wanted};
+use crate::store::Store;
 
 const THREAD: &str = "rikka-android-jobs";
 const JOB_CLASS: &str = "android.app.job.JobInfo";
@@ -36,7 +36,6 @@ const IS_WISHED_BY_PERSON: i32 = 1 << 5;
 const STOP_PATIENCE: Duration = Duration::from_secs(8);
 const LEAST_BACKOFF: u64 = 10_000;
 const LONGEST_BACKOFF: Duration = Duration::from_secs(5 * 60 * 60);
-const NETWORK_PATIENCE: Duration = Duration::from_secs(5);
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 struct Key {
@@ -76,7 +75,7 @@ struct Kept {
 
 #[derive(Debug)]
 pub(crate) struct Jobs {
-    file: PathBuf,
+    store: Store,
     jobs: Mutex<Vec<Job>>,
     ending: Mutex<Vec<(Arc<Run>, Instant)>>,
     changed: Condvar,
@@ -113,18 +112,14 @@ impl Job {
 
 impl Jobs {
     pub(crate) fn load(file: PathBuf) -> crate::Result<Self> {
-        let kept: Vec<Kept> = match std::fs::read(&file) {
-            Ok(bytes) => serde_json::from_slice(&bytes)?,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Vec::new(),
-            Err(error) => return Err(error.into()),
-        };
+        let (store, kept): (_, Vec<Kept>) = Store::open(file)?;
         let jobs = kept.into_iter().filter_map(|kept| {
             let info = from_bytes(&kept.info)
                 .inspect_err(|error| tracing::warn!(%error, "failed to read kept job"));
             Some(Job::new(kept.key, info.ok()?))
         });
         Ok(Self {
-            file,
+            store,
             jobs: Mutex::new(jobs.collect()),
             ending: Mutex::default(),
             changed: Condvar::default(),
@@ -142,12 +137,7 @@ impl Jobs {
                 })
             })
             .collect();
-        let saved = serde_json::to_vec(&kept)
-            .map_err(io::Error::other)
-            .and_then(|bytes| rikka_fs::Replace::new(&self.file).private().write(bytes));
-        if let Err(error) = saved {
-            tracing::error!(%error, "failed to keep jobs");
-        }
+        self.store.keep(&kept);
     }
 
     fn add(&self, key: Key, info: JobInfo, work: Option<JobWorkItem>) {
@@ -157,22 +147,21 @@ impl Jobs {
             .position(|job| job.key == key)
             .map(|at| jobs.remove(at));
         let mut replaced = None;
-        let (mut waiting, run) = match known {
-            Some(known) if work.is_some() => (known.waiting, known.run),
-            Some(known) => {
-                replaced = known.run.map(|run| (run, known.info));
-                (Vec::new(), None)
-            }
-            None => (Vec::new(), None),
-        };
-        waiting.extend(work);
+        let was_persisted = known.as_ref().is_some_and(|job| job.info.is_persisted);
         let is_persisted = info.is_persisted;
-        jobs.push(Job {
-            waiting,
-            run,
-            ..Job::new(key, info)
-        });
-        if is_persisted {
+        let mut job = Job::new(key, info);
+        match known {
+            Some(known) if work.is_some() => {
+                job.waiting = known.waiting;
+                job.given = known.given;
+                job.run = known.run;
+            }
+            Some(known) => replaced = known.run.map(|run| (run, known.info)),
+            None => {}
+        }
+        job.waiting.extend(work);
+        jobs.push(job);
+        if is_persisted || was_persisted {
             self.save(&jobs);
         }
         drop(jobs);
@@ -191,6 +180,7 @@ impl Jobs {
         };
         let now = Instant::now();
         let mut jobs = self.jobs.lock();
+        let mut has_changed = false;
         for job in jobs.iter_mut() {
             let heard = addresses
                 .iter()
@@ -204,8 +194,11 @@ impl Jobs {
             let next = now + given(job.info.content_delay, USUAL_DELAY);
             let latest = since + given(job.info.longest_content_delay, LONGEST_DELAY);
             job.due = next.min(latest);
+            has_changed = true;
         }
-        self.changed.notify_all();
+        if has_changed {
+            self.changed.notify_all();
+        }
     }
 
     fn remove(&self, is_meant: impl Fn(&Key) -> bool) {
@@ -218,6 +211,15 @@ impl Jobs {
         for job in gone {
             job.run.inspect(|run| self.stop(run, &job.info));
         }
+    }
+
+    pub(crate) fn forget_user(&self, user: u32) {
+        self.remove(|key| key.user == user);
+    }
+
+    pub(crate) fn connected(&self) {
+        let _jobs = self.jobs.lock();
+        self.changed.notify_all();
     }
 
     fn stop(&self, run: &Arc<Run>, info: &JobInfo) {
@@ -305,7 +307,7 @@ impl Jobs {
                     continue;
                 }
                 if job.due <= now && job.info.network.is_some() && !is_connected() {
-                    job.due = now + NETWORK_PATIENCE;
+                    continue;
                 }
                 if job.due <= now {
                     job.changed_since = None;
@@ -510,7 +512,7 @@ impl System {
                 loop {
                     let is_connected = || {
                         let system = system.upgrade();
-                        system.is_some_and(|system| system.connectivity.lock().network().is_some())
+                        system.is_some_and(|system| system.is_connected())
                     };
                     let (key, info, changed) = jobs.wait_for_due(is_connected);
                     let Some(system) = system.upgrade() else {
@@ -622,7 +624,7 @@ impl IJobScheduler for JobScheduler {
     }
 
     fn cancel_all(&self, caller: Caller) -> Result<()> {
-        self.0.jobs.remove(|known| known.user == caller.user);
+        self.0.jobs.forget_user(caller.user);
         Ok(())
     }
 

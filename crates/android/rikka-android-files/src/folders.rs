@@ -1,7 +1,6 @@
 use std::ffi::{CString, OsStr};
-use std::fs;
 use std::io;
-use std::os::unix::ffi::{OsStrExt as _, OsStringExt};
+use std::os::unix::ffi::OsStrExt as _;
 use std::path::{Path, PathBuf};
 
 use rustix::fs::{XattrFlags, getxattr, setxattr};
@@ -80,20 +79,6 @@ pub(crate) fn set_owner(file: &Path, owner: Option<&Owner>) {
     if let Err(error) = setxattr(file, OWNER, name.as_bytes(), XattrFlags::empty()) {
         tracing::debug!(%error, ?file, "nobody knows who made file");
     }
-}
-
-pub(crate) fn other_case(folder: &Path, name: &OsStr) -> Option<Vec<u8>> {
-    let wanted = name.to_str()?.to_lowercase();
-    let entries = fs::read_dir(folder).ok()?;
-    entries
-        .flatten()
-        .map(|entry| entry.file_name())
-        .find(|known| {
-            known
-                .to_str()
-                .is_some_and(|known| known.to_lowercase() == wanted)
-        })
-        .map(OsStringExt::into_vec)
 }
 
 pub(crate) fn c_path(path: &Path) -> io::Result<CString> {

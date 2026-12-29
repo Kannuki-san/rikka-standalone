@@ -64,6 +64,7 @@ struct Step {
 
 #[derive(Debug)]
 struct Tremor {
+    process: i32,
     device: i32,
     token: Option<Binder>,
     steps: Vec<Step>,
@@ -134,12 +135,13 @@ impl Gamepads {
         std::mem::take(&mut self.wanted.lock())
     }
 
-    pub(crate) fn vibrate(&self, device: i32, token: Option<Binder>, effect: Effect) {
+    pub(crate) fn vibrate(&self, process: i32, device: i32, token: Option<Binder>, effect: Effect) {
         let mut tremors = self.tremors.lock();
         tremors.retain(|tremor| tremor.device != device);
         if let Some(first) = effect.steps.first() {
             self.rumble(device, first.strong, first.weak);
             tremors.push(Tremor {
+                process,
                 device,
                 token,
                 until: Instant::now() + first.lasts,
@@ -152,13 +154,19 @@ impl Gamepads {
     }
 
     pub(crate) fn calm(&self, device: i32, token: Option<&Binder>) {
-        let mut tremors = self.tremors.lock();
-        let is_meant = |tremor: &Tremor| {
+        self.end(|tremor| {
             tremor.device == device && (token.is_none() || tremor.token.as_ref() == token)
-        };
-        if tremors.iter().any(is_meant) {
-            tremors.retain(|tremor| !is_meant(tremor));
-            self.rumble(device, 0, 0);
+        });
+    }
+
+    pub(crate) fn forget_process(&self, process: i32) {
+        self.end(|tremor| tremor.process == process);
+    }
+
+    fn end(&self, is_meant: impl Fn(&Tremor) -> bool) {
+        let mut tremors = self.tremors.lock();
+        for ended in tremors.extract_if(.., |tremor| is_meant(tremor)) {
+            self.rumble(ended.device, 0, 0);
         }
     }
 
@@ -342,7 +350,9 @@ fn hear(system: &Weak<System>, event: Event) {
             system.devices_changed();
         }
         Event::Left(number) => {
-            if system.gamepads.all.lock().remove(&number).is_some() {
+            let gone = system.gamepads.all.lock().remove(&number);
+            if let Some(gone) = gone {
+                system.gamepads.calm(gone.device, None);
                 system.devices_changed();
             }
         }

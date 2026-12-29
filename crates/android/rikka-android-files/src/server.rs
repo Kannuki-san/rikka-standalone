@@ -3,7 +3,7 @@ use std::ffi::{OsStr, OsString};
 use std::fs::{self, File, Metadata};
 use std::io::{self, IoSlice, Read as _};
 use std::os::fd::AsRawFd as _;
-use std::os::unix::ffi::{OsStrExt as _, OsStringExt as _};
+use std::os::unix::ffi::OsStrExt as _;
 use std::os::unix::fs::{FileExt as _, MetadataExt as _, OpenOptionsExt as _};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -13,7 +13,8 @@ use std::thread;
 use bytemuck::{Pod, bytes_of, pod_read_unaligned};
 use rikka_sync::Mutex;
 
-use crate::folders::{Folders, c_path, other_case, owner, set_owner};
+use crate::cases::Cases;
+use crate::folders::{Folders, c_path, owner, set_owner};
 use crate::nodes::Nodes;
 use crate::protocol::{
     Access, Allocate, Attributes, AttributesOut, Create, Entry, FolderEntry, Forget, ForgetOne,
@@ -45,7 +46,7 @@ pub fn open_device() -> io::Result<File> {
 #[derive(Debug)]
 enum Handle {
     File(File),
-    Folder(Vec<(OsString, bool)>),
+    Folder(Vec<OsString>),
 }
 
 struct Server<R> {
@@ -55,6 +56,7 @@ struct Server<R> {
     nodes: Mutex<Nodes>,
     handles: Mutex<BTreeMap<u64, Arc<Handle>>>,
     last_handle: AtomicU64,
+    cases: Cases,
 }
 
 /// Answers the kernel over `device` until the file system is gone.
@@ -66,6 +68,7 @@ pub fn serve(device: File, folders: Folders, rules: impl Rules) -> io::Result<()
         nodes: Mutex::default(),
         handles: Mutex::default(),
         last_handle: AtomicU64::new(0),
+        cases: Cases::default(),
     });
     for _ in 0..THREADS {
         let server = Arc::clone(&server);
@@ -242,7 +245,7 @@ impl<R: Rules> Server<R> {
                 self.permit(request.user, &path, true, None, Wish::Create)?;
                 let real = self.folders.real(&path);
                 fs::create_dir(&real).map_err(failed)?;
-                set_owner(&real, self.rules.package_of(request.user).as_ref());
+                self.made(request.user, &real);
                 bytes(bytes_of(&self.look_up(request, name)?))
             }
             operation::UNLINK | operation::RMDIR => {
@@ -415,9 +418,9 @@ impl<R: Rules> Server<R> {
         let mut found = self.metadata(&path);
         let mut known = name.to_owned();
         if matches!(found, Err(libc::ENOENT))
-            && let Some(other) = other_case(&self.folders.real(&folder), name)
+            && let Some(other) = self.cases.find(&self.folders.real(&folder), name)
         {
-            known = OsString::from_vec(other);
+            known = other;
             path = folder.join(&known);
             found = self.metadata(&path);
         }
@@ -500,8 +503,15 @@ impl<R: Rules> Server<R> {
             .custom_flags(kept)
             .open(&real)
             .map_err(failed)?;
-        set_owner(&real, self.rules.package_of(request.user).as_ref());
+        self.made(request.user, &real);
         Ok(created)
+    }
+
+    fn made(&self, user: u32, real: &Path) {
+        set_owner(real, self.rules.package_of(user).as_ref());
+        if let (Some(folder), Some(name)) = (real.parent(), real.file_name()) {
+            self.cases.add(folder, name);
+        }
     }
 
     fn remove(&self, request: &Incoming, name: &OsStr) -> Outcome<()> {
@@ -599,13 +609,13 @@ impl<R: Rules> Server<R> {
             names.sort_unstable();
             names.dedup();
         }
-        let seen = names.into_iter().filter_map(|name| {
-            let path = path.join(&name);
-            let is_folder = self.metadata(&path).ok()?.is_dir();
-            let seen = self.permit_known(request.user, &path, is_folder, Wish::See);
-            seen.is_ok().then_some((name, is_folder))
-        });
-        Ok(self.keep(Handle::Folder(seen.collect())))
+        Ok(self.keep(Handle::Folder(names)))
+    }
+
+    fn sees(&self, user: u32, path: &Path) -> Outcome<bool> {
+        let is_folder = self.metadata(path)?.is_dir();
+        self.permit_known(user, path, is_folder, Wish::See)?;
+        Ok(is_folder)
     }
 
     fn list(&self, request: &Incoming, read: &Read, has_entries: bool) -> Outcome<Vec<u8>> {
@@ -613,23 +623,31 @@ impl<R: Rules> Server<R> {
         let Handle::Folder(names) = &*handle else {
             return Err(libc::ENOTDIR);
         };
+        let folder = self.path(request.node)?;
         let mut listed = Vec::new();
         let start = usize::try_from(read.offset).unwrap_or(usize::MAX);
-        for (index, (name, is_folder)) in names.iter().enumerate().skip(start) {
+        for (index, name) in names.iter().enumerate().skip(start) {
             let entry_len = if has_entries { size_of::<Entry>() } else { 0 };
             let len = (entry_len + size_of::<FolderEntry>() + name.len()).next_multiple_of(8);
             if listed.len() + len > read.size as usize {
                 break;
             }
             let end = listed.len() + len;
-            if has_entries {
-                let entry = self.look_up(request, name).unwrap_or_default();
+            let is_folder = if has_entries {
+                let Ok(entry) = self.look_up(request, name) else {
+                    continue;
+                };
                 listed.extend_from_slice(bytes_of(&entry));
-            }
-            let kind = if *is_folder {
-                libc::DT_DIR
+                entry.attributes.mode == FOLDER_MODE
             } else {
-                libc::DT_REG
+                match self.sees(request.user, &folder.join(name)) {
+                    Ok(is_folder) => is_folder,
+                    Err(_) => continue,
+                }
+            };
+            let kind = match is_folder {
+                true => libc::DT_DIR,
+                false => libc::DT_REG,
             };
             listed.extend_from_slice(bytes_of(&FolderEntry {
                 inode: u64::MAX,

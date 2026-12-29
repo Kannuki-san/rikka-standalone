@@ -11,10 +11,12 @@ use std::thread;
 use rikka_android_server::{Keeper, Start};
 
 use crate::Outcome;
-use crate::process::{Child, ChildSignals, ended_children};
+use crate::process::{Child, ChildSignals, ended_children, fork};
 use crate::system::Android;
 
 const HEAR_THREAD: &str = "rikka-android-keeper";
+const TRASH: &str = "/data/.gone";
+const TRASH_MODE: u32 = 0o700;
 
 #[derive(Debug)]
 pub(crate) struct Channel(UnixStream);
@@ -47,6 +49,7 @@ impl Channel {
 }
 
 pub(crate) fn keep(android: &Android, channel: &Channel, server: &Child) -> Outcome<u8> {
+    let mut trash = Trash::empty()?;
     let signals = ChildSignals::watch()?;
     let mut requests = BufReader::new(channel.0.try_clone()?);
     channel.send(&Message::Ready)?;
@@ -64,13 +67,39 @@ pub(crate) fn keep(android: &Android, channel: &Channel, server: &Child) -> Outc
         if requests.read_line(&mut line)? == 0 {
             return Ok(server.wait()?);
         }
-        let done = perform(android, serde_json::from_str(&line)?);
+        let done = perform(android, &mut trash, serde_json::from_str(&line)?);
         let done = done.map_err(|error| error.raw_os_error().unwrap_or(libc::EIO));
         channel.send(&Message::Done(done))?;
     }
 }
 
-fn perform(android: &Android, request: Request) -> io::Result<i32> {
+struct Trash {
+    count: u64,
+}
+
+impl Trash {
+    fn empty() -> io::Result<Self> {
+        match fs::remove_dir_all(TRASH) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+            _ => {}
+        }
+        fs::create_dir(TRASH)?;
+        fs::set_permissions(TRASH, Permissions::from_mode(TRASH_MODE))?;
+        Ok(Self { count: 0 })
+    }
+
+    fn take(&mut self, folder: &str) -> io::Result<()> {
+        self.count += 1;
+        let gone = Path::new(TRASH).join(self.count.to_string());
+        match fs::rename(folder, &gone) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+            moved => moved?,
+        }
+        fork(|| Ok(fs::remove_dir_all(&gone).map(|()| 0)?)).map(drop)
+    }
+}
+
+fn perform(android: &Android, trash: &mut Trash, request: Request) -> io::Result<i32> {
     match request {
         Request::Start(start) => return Ok(android.start_program(&start)?.number()),
         Request::MakeFolder { path, user, mode } => {
@@ -85,10 +114,7 @@ fn perform(android: &Android, request: Request) -> io::Result<i32> {
             fs::set_permissions(folder, Permissions::from_mode(mode))?;
             chown(folder, Some(user), Some(user))?;
         }
-        Request::RemoveFolder { path } => match fs::remove_dir_all(path) {
-            Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
-            _ => {}
-        },
+        Request::RemoveFolder { path } => trash.take(&path)?,
         Request::Kill { process } => {
             if unsafe { libc::kill(process, libc::SIGKILL) } != 0 {
                 return Err(io::Error::last_os_error());

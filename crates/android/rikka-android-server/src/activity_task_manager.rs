@@ -170,7 +170,11 @@ impl System {
         if let Some(covered) = covered {
             pause(&state, &covered);
         }
-        self.launch(&mut state, &token)?;
+        if let Err(error) = self.launch(&mut state, &token) {
+            self.uncover(&mut state, &token);
+            state.tasks.remove(&token);
+            return Err(error);
+        }
         Ok(STARTED)
     }
 

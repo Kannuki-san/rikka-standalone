@@ -52,7 +52,7 @@ fn intents_survive_a_parcel() {
         panic!("{extras:?}");
     };
     assert_eq!(class, "android.graphics.Rect");
-    let rect = Rect::read(&mut Reader::from(contents)).unwrap();
+    let rect = Rect::read(&mut Reader::from(contents.clone())).unwrap();
     assert_eq!((rect.width(), rect.height()), (3, 4));
 }
 

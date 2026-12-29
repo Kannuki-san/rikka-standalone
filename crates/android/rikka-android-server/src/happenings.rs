@@ -73,7 +73,6 @@ impl System {
             Event::Written { window, text } => self.write_text(window, &text),
             Event::Keymap(keymap) => self.follow_layout(&keymap),
             Event::Released => self.tell_completions(),
-            Event::Frame { .. } => {}
         }
     }
 

@@ -357,15 +357,13 @@ impl System {
         if let Some(own) = self.own_path(address) {
             return Ok(own);
         }
-        let folder = tempfile::Builder::new()
-            .prefix("rikka-android-")
-            .tempdir()?
-            .keep();
-        let path = folder.join(match self.name_at(address) {
+        let folder = self.work_folder()?;
+        let path = folder.path().join(match self.name_at(address) {
             name if name.is_empty() => CONTENT.to_owned(),
             name => name,
         });
         self.copy_from(address, &path)?;
+        let _ = folder.keep();
         Ok(path)
     }
 

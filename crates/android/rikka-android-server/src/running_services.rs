@@ -122,12 +122,21 @@ impl System {
         Ok(Some(info))
     }
 
-    fn hand_to_service(self: &Arc<Self>, caller: Caller, wanted: &Wanted) -> Result<()> {
-        if let Some(info) = self.wanted_service(caller, wanted)? {
-            let user = info.component.application.uid as u32;
-            self.let_open_all(caller.user, user, &wanted.intent);
+    fn hand_to_service(
+        self: &Arc<Self>,
+        caller: Caller,
+        wanted: &Wanted,
+    ) -> Result<Option<ServiceInfo>> {
+        let found = self.wanted_service(caller, wanted)?;
+        let intent = &wanted.intent;
+        match &found {
+            Some(info) => {
+                let user = info.component.application.uid as u32;
+                self.let_open_all(caller.user, user, intent);
+            }
+            None => tracing::info!(?intent.action, ?intent.component, "no service answers intent"),
         }
-        Ok(())
+        Ok(found)
     }
 
     fn run_service(
@@ -135,12 +144,8 @@ impl System {
         state: &mut State,
         caller: Caller,
         wanted: &Wanted,
-    ) -> Result<Option<Binder>, Error> {
-        let Some(info) = self.wanted_service(caller, wanted)? else {
-            let intent = &wanted.intent;
-            tracing::info!(?intent.action, ?intent.component, "no service answers intent");
-            return Ok(None);
-        };
+        info: ServiceInfo,
+    ) -> Result<Binder, Error> {
         let application = info.component.application.clone();
         let user = application.uid as u32;
         let is_own = caller.user == user || caller.user <= ANY_USER_GRANT;
@@ -159,7 +164,7 @@ impl System {
             .iter()
             .find(|running| running.is(&name, wanted))
         {
-            return Ok(Some(running.token.clone()));
+            return Ok(running.token.clone());
         }
         let process_name = info.component.process_name.clone().unwrap_or_default();
         let process = if info.flags & IS_ISOLATED != 0 {
@@ -194,7 +199,7 @@ impl System {
         if let Some(thread) = thread {
             make_service(state, &token, &thread);
         }
-        Ok(Some(token))
+        Ok(token)
     }
 
     pub(crate) fn start_service(
@@ -207,11 +212,11 @@ impl System {
             mime_type: mime_type.map(str::to_owned),
             ..Wanted::new(intent)
         };
-        self.hand_to_service(caller, &wanted)?;
-        let mut state = self.state.lock();
-        let Some(token) = self.run_service(&mut state, caller, &wanted)? else {
+        let Some(info) = self.hand_to_service(caller, &wanted)? else {
             return Ok(None);
         };
+        let mut state = self.state.lock();
+        let token = self.run_service(&mut state, caller, &wanted, info)?;
         let Some(running) = state
             .running
             .iter_mut()
@@ -264,24 +269,21 @@ impl System {
         connection: Binder,
         flags: i64,
     ) -> Result<bool> {
-        self.hand_to_service(caller, &wanted)?;
+        let Some(info) = self.hand_to_service(caller, &wanted)? else {
+            return Ok(false);
+        };
+        let name = full_name(&info.component);
         let mut state = self.state.lock();
-        let is_running = self.wanted_service(caller, &wanted)?.is_some_and(|info| {
-            let name = full_name(&info.component);
-            state
-                .running
-                .iter()
-                .any(|running| running.is(&name, &wanted))
-        });
+        let is_running = state
+            .running
+            .iter()
+            .any(|running| running.is(&name, &wanted));
         if !is_running && flags & CREATES == 0 {
             return Ok(false);
         }
-        let found = self
-            .run_service(&mut state, caller, &wanted)
+        let service = self
+            .run_service(&mut state, caller, &wanted, info)
             .map_err(into_exception)?;
-        let Some(service) = found else {
-            return Ok(false);
-        };
         let running = state
             .running
             .iter_mut()
@@ -301,7 +303,6 @@ impl System {
             intent: wanted.intent,
             answer: None,
         });
-        let name = running.name.clone();
         let is_made = running.is_made;
         if is_new {
             running.binds.push(bind.clone());
@@ -329,20 +330,21 @@ impl System {
 
     pub(crate) fn unbind_from_service(self: &Arc<Self>, connection: &Binder) -> bool {
         let mut state = self.state.lock();
-        let of_connection = |binding: &Binding| binding.connection == *connection;
-        let services: Vec<_> = state
-            .bindings
-            .iter()
-            .filter(|binding| of_connection(binding))
-            .map(|binding| binding.service.clone())
-            .collect();
-        state.bindings.retain(|binding| !of_connection(binding));
-        for service in &services {
-            self.stop_if_unused(&mut state, service);
-        }
+        let is_bound = self.unbind(&mut state, |binding| binding.connection == *connection);
         drop(state);
         self.lifetimes.look_again();
-        !services.is_empty()
+        is_bound
+    }
+
+    pub(crate) fn unbind(&self, state: &mut State, is_meant: impl Fn(&Binding) -> bool) -> bool {
+        let gone: Vec<_> = state
+            .bindings
+            .extract_if(.., |binding| is_meant(binding))
+            .collect();
+        for binding in &gone {
+            self.stop_if_unused(state, &binding.service);
+        }
+        !gone.is_empty()
     }
 
     pub(crate) fn set_foreground(

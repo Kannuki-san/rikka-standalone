@@ -18,7 +18,7 @@ use crate::System;
 
 const SHOW_THREAD: &str = "rikka-android-notifications";
 const EVENT_THREAD: &str = "rikka-android-notified";
-const TOAST_THREAD: &str = "rikka-android-toast";
+const TOAST_TAG: &str = "rikka-android-toast";
 
 const CHANNEL: &str = "android.app.NotificationChannel";
 const CHANNEL_GROUP: &str = "android.app.NotificationChannelGroup";
@@ -64,6 +64,13 @@ pub(crate) struct Notifications {
     channels: BTreeMap<String, Vec<NotificationChannel>>,
     groups: BTreeMap<String, Vec<NotificationChannelGroup>>,
     requests: Option<Sender<Request>>,
+}
+
+impl Notifications {
+    pub(crate) fn forget_package(&mut self, package: &str) {
+        self.channels.remove(package);
+        self.groups.remove(package);
+    }
 }
 
 fn name_of(name: &Option<rikka_android_types::Name>) -> Option<&str> {
@@ -433,7 +440,7 @@ impl INotificationManager for NotificationManager {
         let shown = Shown {
             key: Key {
                 package,
-                tag: Some(TOAST_THREAD.to_owned()),
+                tag: Some(TOAST_TAG.to_owned()),
                 number: 0,
             },
             content: None,
@@ -460,14 +467,11 @@ impl INotificationManager for NotificationManager {
             return Ok(false);
         };
         callback.show(&token)?;
-        thread::Builder::new()
-            .name(TOAST_THREAD.to_owned())
-            .spawn(move || {
-                thread::sleep(toast_time(duration));
-                if let Err(error) = callback.hide() {
-                    tracing::debug!(%error, "toast is gone already");
-                }
-            })?;
+        self.0.after(toast_time(duration), move |_| {
+            if let Err(error) = callback.hide() {
+                tracing::debug!(%error, "toast is gone already");
+            }
+        });
         Ok(true)
     }
 }

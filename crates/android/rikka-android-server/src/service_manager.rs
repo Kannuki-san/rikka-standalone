@@ -48,10 +48,12 @@ impl Services {
             of_name.map(|(_, callback)| callback.clone()).collect()
         };
         for callback in waiting {
-            let told = IServiceCallbackProxy(callback)
+            let told = IServiceCallbackProxy(callback.clone())
                 .on_registration(&Some(name.to_owned()), &Some(service.clone()));
             if let Err(error) = told {
                 tracing::debug!(%error, name, "failed to announce service");
+                let mut known = self.known.lock();
+                known.waiting.retain(|(_, waiting)| *waiting != callback);
             }
         }
     }

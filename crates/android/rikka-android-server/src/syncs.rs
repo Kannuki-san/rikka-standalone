@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Weak};
 use std::thread;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 use rikka_android_binder::{Binder, Caller, Result, from_bytes, to_bytes};
 use rikka_android_interfaces::android::app::{IServiceConnection, IServiceConnectionServer};
@@ -16,11 +16,13 @@ use rikka_android_types::{
     Variant,
 };
 use rikka_sync::{Condvar, Mutex};
+use rikka_types::unix_millis;
 use serde::{Deserialize, Serialize};
 
 use crate::System;
 use crate::packages::ANY_USER_GRANT;
 use crate::running_services::{CREATES, Wanted};
+use crate::store::Store;
 
 const THREAD: &str = "rikka-android-syncs";
 const SYNC_ADAPTER: &str = "android.content.SyncAdapter";
@@ -42,7 +44,6 @@ const MOST_AT_ONCE: usize = 4;
 const LEAST_PERIOD: i64 = 15 * 60;
 const FIRST_PAUSE: Duration = Duration::from_secs(30);
 const LONGEST_PAUSE: Duration = Duration::from_secs(60 * 60);
-const NETWORK_PATIENCE: Duration = Duration::from_secs(5);
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 struct Period {
@@ -65,6 +66,15 @@ struct Rule {
 struct Kept {
     is_on: bool,
     rules: Vec<Rule>,
+}
+
+impl Default for Kept {
+    fn default() -> Self {
+        Self {
+            is_on: true,
+            rules: Vec::new(),
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -91,11 +101,11 @@ struct Run {
 
 #[derive(Debug)]
 pub(crate) struct Syncs {
-    file: PathBuf,
+    store: Store,
     kept: Mutex<Kept>,
     pending: Mutex<Vec<Pending>>,
     changed: Condvar,
-    observers: Mutex<Vec<(i32, ISyncStatusObserverProxy)>>,
+    observers: Mutex<Vec<(i32, i32, ISyncStatusObserverProxy)>>,
 }
 
 impl std::fmt::Debug for Run {
@@ -109,8 +119,7 @@ impl std::fmt::Debug for Run {
 }
 
 fn now() -> i64 {
-    let since = SystemTime::now().duration_since(UNIX_EPOCH);
-    since.map_or(0, |since| since.as_millis() as i64)
+    unix_millis() as i64
 }
 
 fn flat(extras: &Bundle) -> Vec<u8> {
@@ -159,16 +168,9 @@ impl Rule {
 
 impl Syncs {
     pub(crate) fn load(file: PathBuf) -> crate::Result<Self> {
-        let kept = match std::fs::read(&file) {
-            Ok(bytes) => serde_json::from_slice(&bytes)?,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Kept {
-                is_on: true,
-                rules: Vec::new(),
-            },
-            Err(error) => return Err(error.into()),
-        };
+        let (store, kept) = Store::open(file)?;
         Ok(Self {
-            file,
+            store,
             kept: Mutex::new(kept),
             pending: Mutex::default(),
             changed: Condvar::default(),
@@ -179,12 +181,7 @@ impl Syncs {
     fn change<T>(&self, change: impl FnOnce(&mut Kept) -> T) -> T {
         let mut kept = self.kept.lock();
         let changed = change(&mut kept);
-        let saved = serde_json::to_vec(&*kept)
-            .map_err(io::Error::other)
-            .and_then(|bytes| rikka_fs::Replace::new(&self.file).private().write(bytes));
-        if let Err(error) = saved {
-            tracing::error!(%error, "failed to keep what is synced");
-        }
+        self.store.keep(&*kept);
         changed
     }
 
@@ -214,7 +211,7 @@ impl Syncs {
     }
 
     fn tell(&self, what: i32) {
-        self.observers.lock().retain(|(mask, observer)| {
+        self.observers.lock().retain(|(_, mask, observer)| {
             mask & what == 0 || observer.on_status_changed(&what).is_ok()
         });
     }
@@ -318,7 +315,6 @@ impl Syncs {
         let at = startable(&pending).find(|at| pending[*at].due <= now)?;
         let due = &mut pending[at];
         if !is_connected() {
-            due.due = now + NETWORK_PATIENCE;
             return None;
         }
         let run = Arc::new(Run {
@@ -335,10 +331,20 @@ impl Syncs {
         Some(run)
     }
 
-    fn wait(&self) {
+    pub(crate) fn connected(&self) {
+        let _pending = self.pending.lock();
+        self.changed.notify_all();
+    }
+
+    pub(crate) fn forget_process(&self, process: i32) {
+        self.observers.lock().retain(|(own, _, _)| *own != process);
+    }
+
+    fn wait(&self, is_connected: impl Fn() -> bool) {
         let pending = self.pending.lock();
         let now = Instant::now();
         let next = startable(&pending)
+            .filter(|_| is_connected())
             .map(|at| pending[at].due.saturating_duration_since(now))
             .min();
         match next.into_iter().chain(self.next_period()).min() {
@@ -433,12 +439,15 @@ impl System {
                     for (account, authority, extras) in syncs.take_periods() {
                         alive.request_sync(Some(&account), Some(&authority), &extras);
                     }
-                    let is_connected = || alive.connectivity.lock().network().is_some();
+                    let is_connected = || alive.is_connected();
                     while let Some(run) = syncs.take_due(&system, is_connected) {
                         alive.sync(&run);
                     }
                     drop(alive);
-                    syncs.wait();
+                    syncs.wait(|| {
+                        let system = system.upgrade();
+                        system.is_some_and(|system| system.is_connected())
+                    });
                 }
             })
             .map(drop)
@@ -689,13 +698,13 @@ impl System {
         })
     }
 
-    pub(crate) fn watch_syncs(&self, mask: i32, observer: Binder) {
+    pub(crate) fn watch_syncs(&self, process: i32, mask: i32, observer: Binder) {
         let mut observers = self.syncs.observers.lock();
-        observers.push((mask, ISyncStatusObserverProxy(observer)));
+        observers.push((process, mask, ISyncStatusObserverProxy(observer)));
     }
 
     pub(crate) fn no_longer_watch_syncs(&self, observer: &Binder) {
         let mut observers = self.syncs.observers.lock();
-        observers.retain(|(_, known)| known.0 != *observer);
+        observers.retain(|(_, _, known)| known.0 != *observer);
     }
 }

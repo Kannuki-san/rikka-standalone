@@ -41,11 +41,6 @@ pub enum Event {
         window: i32,
         is_focused: bool,
     },
-    /// A window may draw again: the time its last frame showed, and how long
-    /// each takes, in nanoseconds.
-    Frame {
-        window: i32,
-    },
     /// The compositor has given buffers back.
     Released,
     Input {
