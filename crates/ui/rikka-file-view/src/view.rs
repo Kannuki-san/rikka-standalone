@@ -148,22 +148,25 @@ impl FileView {
 
     #[must_use]
     pub fn is_playing(&self) -> bool {
-        self.player().is_some_and(|player| player.is_playing())
+        match &self.screen {
+            Screen::Figure(figure) => figure.is_playing(),
+            _ => self.player().is_some_and(|player| player.is_playing()),
+        }
     }
 
     pub fn pause(&mut self) {
-        if let Some(player) = self.player().filter(|player| player.is_playing()) {
-            player.play_pause();
+        if self.is_playing() {
+            self.play_pause();
         }
     }
 
     /// Plays what is paused and pauses what plays, inside the view's scope.
     pub fn play_pause(&mut self) {
+        if matches!(self.screen, Screen::Figure(_)) {
+            return self.on_figure(Figure::play_pause);
+        }
         if let Some(player) = self.player() {
             player.play_pause();
-        }
-        if let Screen::Figure(figure) = &mut self.screen {
-            figure.follow();
         }
     }
 

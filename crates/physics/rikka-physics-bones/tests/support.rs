@@ -4,7 +4,7 @@ use rikka_humanoid::Anatomy;
 use rikka_mmd::PmxImporter;
 use rikka_model_core::glam::{Mat4, Vec3};
 use rikka_model_core::{Import, Instance, Model, Node, NodeId, Registry, Transform};
-use rikka_physics_bones::{BoneDynamics, BoneRig, Environment};
+use rikka_physics_bones::{BoneDynamics, BoneRig, Environment, Pull};
 use rikka_physics_tailor::Wind;
 use rikka_vrm::VrmImporter;
 
@@ -51,6 +51,7 @@ pub(crate) struct Run {
     pub dynamics: BoneDynamics,
     pub clock: f64,
     pub gravity: Vec3,
+    pub pull: Option<Pull>,
 }
 
 impl Run {
@@ -64,6 +65,7 @@ impl Run {
             dynamics,
             clock: 0.0,
             gravity: GRAVITY,
+            pull: None,
         }
     }
 
@@ -78,6 +80,7 @@ impl Run {
                     wind: Wind::CALM,
                     clock: self.clock,
                     held,
+                    pull: self.pull,
                 },
             )
             .expect("a bone step");

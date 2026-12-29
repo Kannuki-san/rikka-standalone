@@ -2,6 +2,7 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, channel};
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use ade_browser::{Browser, Engine};
@@ -43,16 +44,22 @@ fn an_app_offers_its_tools() {
     }
     let screen = PathBuf::from(std::env::var_os("WAYLAND_DISPLAY").expect("a screen"));
     let declared = KIT.declared().expect("the kit declares its tools");
+    let seat: Arc<OnceLock<ToolRegistration>> = Arc::default();
+    let seated = Arc::clone(&seat);
     let drawing = Function::new(declared[0].clone(), move |input: Value| {
         let on = screen.exists();
+        if let (Some(seat), Some(shape)) = (seated.get(), input["shape"].as_str()) {
+            seat.point(shape);
+        }
         async move { Ok::<_, String>(format!("drew {}, on a screen: {on}", input["shape"])) }
     });
-    let _seat = ToolRegistration::register(
+    let registered = ToolRegistration::register(
         KIT.offering(TITLE).expect("the kit prepares"),
         "Untitled",
         vec![drawing],
     )
     .expect("the tools are offered");
+    seat.set(registered).expect("the app is seated once");
     loop {
         std::thread::park();
     }
@@ -154,4 +161,18 @@ async fn conversations_do_not_share_an_app() {
         other.apps().opened()[0].embed,
         stage.apps().opened()[0].embed
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_place_pointed_at_in_an_app_reaches_the_conversation() {
+    let folder = tempfile::tempdir().expect("a folder for the app");
+    let stage = stage(folder.path());
+    let (pointed, places) = channel();
+    stage.apps().watch_pointing(move |place| {
+        let _ = pointed.send(place);
+    });
+    draw(&stage, "a cat").await;
+    assert_eq!(places.recv_timeout(PATIENCE).as_deref(), Ok("a cat"));
+    draw(&stage, "a dog").await;
+    assert_eq!(places.recv_timeout(PATIENCE).as_deref(), Ok("a dog"));
 }

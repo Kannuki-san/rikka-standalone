@@ -101,3 +101,17 @@ fn held_bones_follow_their_animation() {
     assert!(!run.instance.is_driven());
     assert!(run.largest_lag() < 1.0e-4, "lag {}", run.largest_lag());
 }
+
+#[test]
+fn every_body_shows_its_shape_where_the_figure_rests() {
+    let model = miku();
+    let pmx = model.extensions.get::<Pmx>().expect("a PMX figure");
+    let rest = model.world_transforms();
+    let shapes = rig_of(&model).shapes();
+    assert_eq!(shapes.len(), pmx.rigid_bodies.len());
+    for (shape, body) in shapes.iter().zip(&pmx.rigid_bodies) {
+        let bone = shape.node.map(|node| rest[node.index()]);
+        let at = (bone.unwrap_or_default() * shape.frame).w_axis.truncate();
+        assert!(at.distance(body.position) < 1.0e-4, "{}", body.name);
+    }
+}

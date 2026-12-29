@@ -32,15 +32,18 @@ rikka-model-gpu.workspace = true
 rikka-model.workspace = true
 rikka-movie.workspace = true
 rikka-open.workspace = true
+rikka-physics-trial.workspace = true
 rikka-psd-flatten.workspace = true
 rikka-renderer-3d.workspace = true
 rikka-renderer.workspace = true
+rikka-spatial.workspace = true
 rikka-svg.workspace = true
 rikka-sync.workspace = true
 rikka-types.workspace = true
 rikka-ui.workspace = true
 rikka-viewport.workspace = true
 rikka-widgets.workspace = true
+tracing.workspace = true
 
 [dev-dependencies]
 rikka-theme.workspace = true

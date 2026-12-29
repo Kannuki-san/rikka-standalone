@@ -6298,6 +6298,7 @@ dependencies = [
  "rikka-assist",
  "rikka-assist-steps",
  "rikka-model-core",
+ "rikka-physics-trial",
  "rikka-prompt",
  "rikka-rk3d",
  "rikka-tool",
@@ -6330,6 +6331,7 @@ dependencies = [
  "rikka-mesh-check",
  "rikka-model-core",
  "rikka-parallel",
+ "rikka-physics-trial",
  "rikka-polymesh",
  "rikka-rk3d",
  "rikka-uv-unwrap",
@@ -6343,6 +6345,7 @@ dependencies = [
  "glam",
  "modeler-figure",
  "rikka-gpu",
+ "rikka-humanoid",
  "rikka-image",
  "rikka-mesh-bevel",
  "rikka-mesh-boolean",
@@ -6352,9 +6355,11 @@ dependencies = [
  "rikka-mesh-modifiers",
  "rikka-mesh-reduce",
  "rikka-model-core",
+ "rikka-physics-bones",
  "rikka-polymesh",
  "rikka-rk3d",
  "rikka-rk3d-build",
+ "rikka-rk3d-convert",
  "rikka-spatial",
  "rikka-surface-paint",
  "rikka-types",
@@ -6369,25 +6374,14 @@ name = "modeler-figure"
 version = "0.1.0"
 dependencies = [
  "glam",
+ "modeler-bodies",
+ "modeler-edit",
  "rikka-model-core",
  "rikka-parallel",
+ "rikka-physics-trial",
  "rikka-polymesh",
  "rikka-rk3d",
-]
-
-[[package]]
-name = "modeler-paint"
-version = "0.1.0"
-dependencies = [
- "glam",
- "modeler-edit",
- "rikka-gpu",
- "rikka-image",
- "rikka-rk3d",
- "rikka-spatial",
- "rikka-surface-paint",
- "rikka-test-renderer",
- "rustc-hash 2.1.4",
+ "rikka-rk3d-convert",
  "serde_json",
 ]
 
@@ -6410,23 +6404,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "modeler-session"
-version = "0.1.0"
-dependencies = [
- "glam",
- "rikka-mesh-bevel",
- "rikka-mesh-build",
- "rikka-mesh-edit",
- "rikka-mesh-reduce",
- "rikka-model-core",
- "rikka-polymesh",
- "rikka-rk3d",
- "rikka-spatial",
- "rikka-uv-unwrap",
- "rustc-hash 2.1.4",
-]
-
-[[package]]
 name = "modeler-view"
 version = "0.1.0"
 dependencies = [
@@ -6437,16 +6414,14 @@ dependencies = [
  "rikka-contact-sheet",
  "rikka-gpu",
  "rikka-image",
- "rikka-mesh-edit",
  "rikka-model",
  "rikka-model-core",
  "rikka-model-gpu",
  "rikka-parallel",
- "rikka-polymesh",
  "rikka-renderer",
  "rikka-renderer-3d",
  "rikka-rk3d",
- "rikka-rk3d-convert",
+ "rikka-spatial",
  "rikka-test-renderer",
  "rikka-types",
  "serde_json",
@@ -6470,6 +6445,7 @@ dependencies = [
  "rikka-mesh-build",
  "rikka-mesh-check",
  "rikka-model",
+ "rikka-physics-trial",
  "rikka-rk3d",
  "rikka-surface-paint",
  "rikka-test-renderer",
@@ -10154,9 +10130,11 @@ dependencies = [
  "rikka-model-gpu",
  "rikka-movie",
  "rikka-open",
+ "rikka-physics-trial",
  "rikka-psd-flatten",
  "rikka-renderer",
  "rikka-renderer-3d",
+ "rikka-spatial",
  "rikka-svg",
  "rikka-sync",
  "rikka-theme",
@@ -10165,6 +10143,7 @@ dependencies = [
  "rikka-viewport",
  "rikka-widgets",
  "tempfile",
+ "tracing",
 ]
 
 [[package]]
@@ -11056,23 +11035,16 @@ version = "0.1.0"
 dependencies = [
  "glam",
  "modeler-assistant",
- "modeler-edit",
- "modeler-paint",
- "modeler-session",
+ "modeler-figure",
  "modeler-view",
  "modeler-workshop",
  "rikka-app",
  "rikka-assist",
- "rikka-assist-connect",
- "rikka-dialog",
  "rikka-dirs",
  "rikka-i18n",
- "rikka-input",
  "rikka-log",
- "rikka-mesh-edit",
  "rikka-model",
- "rikka-open",
- "rikka-picture",
+ "rikka-physics-trial",
  "rikka-renderer",
  "rikka-renderer-3d",
  "rikka-rk3d",
@@ -11082,8 +11054,6 @@ dependencies = [
  "rikka-ui",
  "rikka-viewport",
  "rikka-widgets",
- "rikka-windows-resource",
- "serde_json",
  "tracing",
 ]
 
@@ -12106,6 +12076,7 @@ dependencies = [
  "rikka-model-core",
  "rikka-physics-tailor",
  "rikka-physics-world",
+ "rikka-spatial",
  "rikka-vrm",
  "thiserror 2.0.21",
 ]
@@ -12233,6 +12204,19 @@ dependencies = [
  "serde",
  "tempfile",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "rikka-physics-trial"
+version = "0.1.0"
+dependencies = [
+ "glam",
+ "rikka-humanoid",
+ "rikka-mmd",
+ "rikka-model-core",
+ "rikka-physics-bones",
+ "rikka-physics-tailor",
+ "rikka-vrm",
 ]
 
 [[package]]
@@ -13086,6 +13070,8 @@ dependencies = [
  "rikka-image",
  "rikka-mmd",
  "rikka-model-core",
+ "rikka-physics-bones",
+ "rikka-physics-tailor",
  "rikka-polymesh",
  "rikka-rk3d",
  "rikka-spatial",
@@ -14512,11 +14498,14 @@ dependencies = [
  "rikka-file-kind",
  "rikka-file-view",
  "rikka-i18n",
+ "rikka-sync",
  "rikka-syntax",
  "rikka-text-file",
  "rikka-ui",
  "rikka-ui-video",
+ "rikka-watch",
  "rikka-widgets",
+ "tracing",
 ]
 
 [[package]]

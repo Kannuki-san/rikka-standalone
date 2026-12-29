@@ -3,9 +3,9 @@ use glam::{Quat, Vec3, Vec4};
 use super::report::{Problem, Report};
 use crate::PARALLEL;
 use crate::document::{
-    AlphaMode, Animation, Bone, ColorStop, Constraint, Curve, CurveKey, Document, Expression,
+    AlphaMode, Animation, Bone, ColorStop, Constraint, Curve, CurveKey, Document, Expression, Feel,
     ImageFormat, Materials, MeshPlace, MmdPart, Modifier, ModifierOperation, Outline, Overlap,
-    Paint, PaintNode, PaintView, Part, PhysBone, Relation, Rule, SurfaceMeasure,
+    Paint, PaintNode, PaintView, Part, PhysBone, Relation, Rule, SurfaceMeasure, Swing, SwingRange,
 };
 use crate::key::Key;
 use crate::mesh;
@@ -447,6 +447,50 @@ impl Values<'_> {
         }
     }
 
+    fn swing(&mut self, swing: &Swing) {
+        const ANGLES: std::ops::RangeInclusive<f32> = 0.0..=std::f32::consts::PI;
+        let key = &swing.key;
+        let feel = &swing.feel;
+        let values = [
+            ("radius", &swing.radius, 0.0..=Swing::MOST_RADIUS),
+            ("hertz", &feel.hertz, 0.0..=Feel::MOST_HERTZ),
+            ("damping", &feel.damping, 0.0..=10.0),
+            ("mass", &feel.mass, 0.0..=1000.0),
+            (
+                "gravity",
+                &feel.gravity,
+                -Feel::MOST_GRAVITY..=Feel::MOST_GRAVITY,
+            ),
+            ("support", &feel.support, 0.0..=1.0),
+            ("carried", &feel.carried, 0.0..=1.0),
+            ("air", &feel.air, 0.0..=1000.0),
+            ("wind", &feel.wind, 0.0..=10.0),
+            ("stretch", &feel.stretch, 0.0..=10.0),
+            ("squish", &feel.squish, 0.0..=1.0),
+        ];
+        let angles = match swing.limit.as_ref().map(|limit| &limit.range) {
+            Some(SwingRange::Cone { angle } | SwingRange::Hinge { angle }) => vec![angle],
+            Some(SwingRange::Spherical { pitch, yaw }) => vec![pitch, yaw],
+            None => Vec::new(),
+        };
+        let angles = angles.into_iter().map(|angle| ("limit", angle, ANGLES));
+        for (name, value, range) in values.into_iter().chain(angles) {
+            if !value.is_within(range.clone()) {
+                let (least, most) = range.into_inner();
+                self.fail(
+                    key,
+                    format!("`{name}` leaves {least} to {most} or its keys do not rise"),
+                );
+            }
+        }
+        if let Some(limit) = &swing.limit {
+            self.unit(key, limit.rotation);
+        }
+        if let Some(physbone) = &swing.physbone {
+            self.physbone(key, physbone);
+        }
+    }
+
     fn physbone(&mut self, element: impl std::fmt::Display + Copy, physbone: &PhysBone) {
         let curves: [&Curve; 11] = [
             &physbone.pull,
@@ -567,9 +611,7 @@ impl Values<'_> {
         self.constraints(&definition.constraints);
         self.overlaps(&definition.overlaps);
         for swing in &definition.swings {
-            if let Some(physbone) = &swing.physbone {
-                self.physbone(&swing.key, physbone);
-            }
+            self.swing(swing);
         }
         for contact in &definition.contacts {
             self.unit(&contact.key, contact.rotation);

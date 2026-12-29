@@ -112,6 +112,11 @@ impl Codec for Call {
                 out.put(velocity);
                 out.put(effort);
             }
+            Call::JointTarget(joint, target) => {
+                out.tag(25);
+                out.put(joint);
+                out.put(target);
+            }
         }
     }
 
@@ -147,6 +152,7 @@ impl Codec for Call {
                 input.get()?,
                 input.get()?,
             ),
+            25 => Call::JointTarget(input.get()?, input.get()?),
             _ => return Err(Error::MalformedRecording("unknown call")),
         })
     }

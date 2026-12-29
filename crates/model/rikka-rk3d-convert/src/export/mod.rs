@@ -3,9 +3,10 @@ mod bake;
 mod material;
 pub(crate) mod mesh;
 mod pmx;
+mod pmx_swings;
 mod rig;
 mod shapes;
-mod spring;
+mod swings;
 mod unity;
 mod vrm;
 
@@ -48,6 +49,17 @@ impl Purpose {
     pub(crate) fn is_detailed(self) -> bool {
         matches!(self, Self::Engine | Self::Unity)
     }
+}
+
+/// Like [`to_model`], and tells which node every bone became.
+pub fn to_model_with_bones(
+    document: &Document,
+    outfit: Option<&Key>,
+    purpose: Purpose,
+) -> Result<(Model, BTreeMap<ElementRef, NodeId>)> {
+    let resolved = document.resolve(outfit)?;
+    let built = Scene::new(document, resolved, purpose, Cuts::default())?.build()?;
+    Ok((built.model, built.rig))
 }
 
 /// Turns what one outfit shows into a model. What the model cannot hold is in its warnings.
@@ -191,6 +203,7 @@ impl<'a> Scene<'a> {
                 }
             }
         }
+        self.add_swings();
         self.add_animations();
         self.lift();
         for warning in self.warnings {

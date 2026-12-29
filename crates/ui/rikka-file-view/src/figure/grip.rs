@@ -1,6 +1,7 @@
 use std::sync::{Arc, MutexGuard};
 
-use rikka_types::Point;
+use rikka_model::glam::Vec2;
+use rikka_types::{Point, Rect};
 use rikka_ui::{Behavior, Event, EventCtx, Key, Modifiers, PaintCtx, PointerButton, Widget};
 
 use crate::figure::scene::{self, Scene};
@@ -24,6 +25,14 @@ pub(crate) struct GripState {
 enum DragMode {
     Orbit,
     Pan,
+    Haul,
+}
+
+fn within(position: Point, bounds: Rect) -> (Vec2, Vec2) {
+    (
+        Vec2::new(position.x - bounds.x(), position.y - bounds.y()),
+        Vec2::new(bounds.width(), bounds.height()),
+    )
 }
 
 impl Grip {
@@ -42,6 +51,7 @@ impl Grip {
         match hold {
             DragMode::Orbit => scene.turn(x, y),
             DragMode::Pan => scene.pan(x, y, height),
+            DragMode::Haul => {}
         }
     }
 
@@ -81,9 +91,13 @@ impl Widget for Grip {
                 button,
                 modifiers,
             } => {
-                let Some(hold) = hold(button, modifiers) else {
+                let Some(mut hold) = hold(button, modifiers) else {
                     return;
                 };
+                let (at, size) = within(position, ctx.bounds());
+                if hold == DragMode::Orbit && self.scene().grab(at, size, modifiers.control) {
+                    hold = DragMode::Haul;
+                }
                 ctx.request_focus();
                 state.grab = Some((position, hold));
                 ctx.capture_pointer();
@@ -93,6 +107,11 @@ impl Widget for Grip {
                     return;
                 };
                 state.grab = Some((position, hold));
+                if hold == DragMode::Haul {
+                    let (at, size) = within(position, ctx.bounds());
+                    self.scene().haul(at, size);
+                    return;
+                }
                 self.moved(
                     hold,
                     position.x - before.x,
@@ -102,8 +121,14 @@ impl Widget for Grip {
                 ctx.request_paint();
             }
             Event::PointerReleased { .. } => {
-                state.grab = None;
+                if let Some((_, DragMode::Haul)) = state.grab.take() {
+                    self.scene().let_go();
+                }
                 ctx.release_pointer();
+            }
+            Event::PointerCancelled => {
+                state.grab = None;
+                self.scene().let_go();
             }
             Event::Scroll { delta, .. } => {
                 self.scene().dolly(delta.zoom());

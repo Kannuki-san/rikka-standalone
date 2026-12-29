@@ -1,24 +1,34 @@
+mod guess;
 mod pmx;
 mod rigid;
+mod shapes;
 mod skin;
 mod springs;
-mod swings;
+mod strands;
 
-use glam::Vec3;
+use glam::{Mat4, Quat, Vec3};
 use rikka_humanoid::Anatomy;
 use rikka_mmd::Pmx;
-use rikka_model_core::{Model, NodeId};
+use rikka_model_core::{Model, NodeId, Swings};
 use rikka_vrm::Vrm;
+
+pub use guess::{body_colliders, guess_swings};
+pub use shapes::{RigBone, RigForm, RigShape};
 
 pub(crate) use rigid::{FLOOR_GROUP, PartMotion, PartShape, RigidRig, Span};
 pub(crate) use springs::{ColliderShape, SpringLink, SpringRig};
+pub(crate) use strands::{Holder, Reach, StrandCollider, StrandPart, StrandRig, StrandShape};
 
+/// What a rig was made from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum RigSource {
     Empty,
+    /// The model's own [`Swings`].
+    Swings,
     PmxBodies,
     VrmSprings,
-    Swings,
+    /// The swings [`guess_swings`] found.
+    Guess,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -34,6 +44,7 @@ pub(crate) enum Engine {
     Empty,
     Rigid(RigidRig),
     Springs(SpringRig),
+    Strands(StrandRig),
 }
 
 #[derive(Clone, Debug)]
@@ -46,6 +57,12 @@ pub struct BoneRig {
 impl BoneRig {
     #[must_use]
     pub fn from_model(model: &Model, anatomy: &Anatomy) -> BoneRig {
+        if let Some(rig) = model.extensions.get::<Swings>() {
+            let rig = BoneRig::from_swings(model, rig);
+            if !rig.is_empty() {
+                return rig;
+            }
+        }
         let rest = model.world_transforms();
         let pmx = model
             .extensions
@@ -63,10 +80,23 @@ impl BoneRig {
         if let Some(rig) = springs {
             return BoneRig::new(RigSource::VrmSprings, Engine::Springs(rig));
         }
-        let swings = swings::rig(model, anatomy, &rest).attach(&rest);
-        match swings.parts.is_empty() {
+        let guessed = BoneRig::from_swings(model, &guess_swings(model, anatomy));
+        match guessed.is_empty() {
+            true => guessed,
+            false => BoneRig {
+                source: RigSource::Guess,
+                ..guessed
+            },
+        }
+    }
+
+    /// A rig that swings the bones of a model in ways of the caller's choice.
+    #[must_use]
+    pub fn from_swings(model: &Model, swings: &Swings) -> BoneRig {
+        let rig = strands::rig(model, swings, &model.world_transforms());
+        match rig.parts.is_empty() {
             true => BoneRig::new(RigSource::Empty, Engine::Empty),
-            false => BoneRig::new(RigSource::Swings, Engine::Rigid(swings)),
+            false => BoneRig::new(RigSource::Swings, Engine::Strands(rig)),
         }
     }
 
@@ -84,6 +114,7 @@ impl BoneRig {
                 .iter()
                 .flat_map(|chain| chain.links.iter().map(|link| link.head))
                 .collect(),
+            Engine::Strands(rig) => rig.parts.iter().map(|part| part.node).collect(),
         };
         driven.sort_unstable();
         driven.dedup();
@@ -121,6 +152,12 @@ impl BoneRig {
                 chains: rig.chains.len(),
                 bones,
             },
+            Engine::Strands(rig) => RigCounts {
+                bodies: rig.parts.len(),
+                joints: rig.parts.len() + rig.links.len(),
+                chains: rig.strands,
+                bones,
+            },
         }
     }
 
@@ -139,11 +176,7 @@ impl BoneRig {
     }
 }
 
-pub(crate) fn nearest_on_segment(start: Vec3, end: Vec3, point: Vec3) -> Vec3 {
-    let span = end - start;
-    let length = span.length_squared();
-    if length <= f32::EPSILON {
-        return start;
-    }
-    start + span * ((point - start).dot(span) / length).clamp(0.0, 1.0)
+fn rigid_part(world: Mat4) -> (Vec3, Quat) {
+    let (_, rotation, translation) = world.to_scale_rotation_translation();
+    (translation, rotation.normalize())
 }

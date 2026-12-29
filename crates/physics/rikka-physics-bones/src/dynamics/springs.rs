@@ -1,9 +1,10 @@
 use glam::{Affine3A, Mat4, Quat, Vec3};
 use rikka_model_core::{Instance, NodeId};
+use rikka_spatial::closest_point_on_segment;
 
 use super::air::air_at;
 use super::{Environment, REFERENCE_GRAVITY, rotation_of};
-use crate::rig::{ColliderShape, SpringLink, SpringRig, nearest_on_segment};
+use crate::rig::{ColliderShape, SpringLink, SpringRig};
 
 const WIND_RESPONSE: f32 = 0.05;
 
@@ -96,8 +97,19 @@ impl SpringDynamics {
                 let stiffness = aim * link.axis * (link.stiffness * dt);
                 let blown = air_at(&airflow, environment.clock, current) * WIND_RESPONSE;
                 let external = (link.gravity * weight + blown) * dt;
-                let mut next = current + inertia + stiffness + external;
-                next = origin + (next - origin).normalize_or(aim * link.axis) * length;
+                let mut next = match &environment.pull {
+                    Some(pull) if pull.node == link.head => pull.to,
+                    _ => current + inertia + stiffness + external,
+                };
+                let hold = |at: Vec3| {
+                    let toward = (at - origin).normalize_or(aim * link.axis);
+                    let toward = match &link.limit {
+                        Some(limit) => aim * limit.hold(link.axis, aim.inverse() * toward),
+                        None => toward,
+                    };
+                    origin + toward * length
+                };
+                next = hold(next);
                 for collider in &chain.colliders {
                     let Some(collider) = rig.colliders.get(*collider) else {
                         continue;
@@ -106,7 +118,7 @@ impl SpringDynamics {
                     if let Some(pushed) =
                         collide(collider.shape, frame, next, link.hit_radius * scale)
                     {
-                        next = origin + (pushed - origin).normalize_or(aim * link.axis) * length;
+                        next = hold(pushed);
                     }
                 }
                 motion = motion.max(next.distance(current) / dt);
@@ -184,11 +196,12 @@ fn collide(shape: ColliderShape, frame: Mat4, point: Vec3, hit: f32) -> Option<V
             tail,
             radius,
         } => {
-            let nearest = nearest_on_segment(
+            let nearest = closest_point_on_segment(
+                point,
                 frame.transform_point3(offset),
                 frame.transform_point3(tail),
-                point,
-            );
+            )
+            .point;
             outside(nearest, point, radius * scale + hit)
         }
         ColliderShape::InsideSphere { offset, radius } => {
@@ -199,11 +212,12 @@ fn collide(shape: ColliderShape, frame: Mat4, point: Vec3, hit: f32) -> Option<V
             tail,
             radius,
         } => {
-            let nearest = nearest_on_segment(
+            let nearest = closest_point_on_segment(
+                point,
                 frame.transform_point3(offset),
                 frame.transform_point3(tail),
-                point,
-            );
+            )
+            .point;
             inside(nearest, point, radius * scale - hit)
         }
         ColliderShape::Plane { offset, normal } => {

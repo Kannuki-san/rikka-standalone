@@ -40,20 +40,6 @@ pub(crate) struct Span {
     pub upper: f32,
 }
 
-impl Span {
-    pub(crate) const LOCKED: Span = Span {
-        lower: 0.0,
-        upper: 0.0,
-    };
-
-    pub(crate) fn around(reach: f32) -> Span {
-        Span {
-            lower: -reach,
-            upper: reach,
-        }
-    }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct JointPart {
     pub bodies: (usize, usize),

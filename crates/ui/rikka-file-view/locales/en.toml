@@ -37,3 +37,27 @@ total_bytes = "This model and its files are too large to open ({actual}, limit {
 vertices = "This model has too many vertices to open ({actual}, limit {allowed})."
 indices = "This model has too many triangle indices to open ({actual}, limit {allowed})."
 keyframes = "This motion has too many keyframes to open ({actual}, limit {allowed})."
+
+[file-view.tryout]
+open = "Try out"
+play = "Play"
+pause = "Pause"
+restart = "Start over"
+wind = "Wind"
+gravity = "Gravity"
+bones = "Bones"
+shapes = "Collision shapes"
+edges = "Wireframe"
+hint = "Drag hair or clothes to pull them, or hold Ctrl and drag to move the whole figure."
+guessed = "This model has no physics of its own, so its movement is a guess."
+preparing = "Getting the physics ready…"
+stiff = "Nothing on this model swings."
+failed = "The figure stopped moving: {reason}"
+
+[file-view.tryout.act]
+stand = "Stand"
+walk = "Walk"
+turn = "Turn"
+jump = "Jump"
+shake_head = "Shake head"
+crouch = "Crouch"

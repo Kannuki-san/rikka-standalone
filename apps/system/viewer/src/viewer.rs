@@ -2,8 +2,9 @@ use std::io::ErrorKind;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use rikka_app::Sender;
 use rikka_app::prelude::*;
-use rikka_file_kind::{Neighbours, Step};
+use rikka_file_kind::{Kind, Media, Neighbours, Step};
 use rikka_file_view::{FileView, linked_file};
 use rikka_ui::search::Action;
 use rikka_widgets::column;
@@ -11,6 +12,9 @@ use rikka_widgets::column;
 use crate::bar;
 use crate::open_file::OpenFile;
 use crate::screen::Screen;
+use crate::watching::Watching;
+
+const REREADING: &str = "viewer.rereading";
 
 #[derive(Debug, State)]
 pub(crate) struct Viewer {
@@ -20,6 +24,8 @@ pub(crate) struct Viewer {
     shown: ShownFile,
     neighbours: Option<Arc<Neighbours>>,
     navigations: u64,
+    #[untracked]
+    watching: Option<Watching>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -47,7 +53,13 @@ impl Viewer {
             shown: ShownFile::default(),
             neighbours: None,
             navigations: 0,
+            watching: None,
         }
+    }
+
+    pub(crate) fn watched_by(mut self, sender: Sender<Viewer>) -> Self {
+        self.watching = Some(Watching::new(sender));
+        self
     }
 
     pub(crate) fn start(&mut self) {
@@ -56,11 +68,44 @@ impl Viewer {
     }
 
     fn start_screen(&mut self) {
+        if let Some(watching) = &self.watching {
+            watching.turn_to(self.file.path());
+        }
         match &mut self.screen {
             Screen::File(_) => act_keyed(self.shown, Viewer::file_view, FileView::start),
             Screen::Page(page) => page.start(),
             Screen::Status(_) => {}
         }
+    }
+
+    pub(crate) fn rewritten(&mut self) {
+        skip_view();
+        if !matches!(self.screen, Screen::File(_)) {
+            return;
+        }
+        let (path, shown) = (self.file.path().to_path_buf(), self.shown);
+        spawn_blocking_keyed(
+            REREADING,
+            move || rikka_file_kind::probe(&path).ok().flatten(),
+            move |viewer: &mut Viewer, media: Option<Media>| viewer.reread(shown, media),
+        );
+    }
+
+    fn reread(&mut self, shown: ShownFile, media: Option<Media>) {
+        let before = self.file.media();
+        let Some(media) = media.filter(|media| {
+            self.shown == shown
+                && media.bytes > 0
+                && media.kind() != Kind::Text
+                && before.is_none_or(|before| before.stamp != media.stamp)
+        }) else {
+            return skip_view();
+        };
+        self.file.set_media(media);
+        let path = self.file.path().to_path_buf();
+        act_keyed(shown, Viewer::file_view, move |view: &mut FileView| {
+            view.reload(&path, media);
+        });
     }
 
     fn file_view(&mut self, shown: ShownFile) -> Option<&mut FileView> {

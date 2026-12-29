@@ -40,6 +40,8 @@ rustc-hash.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
+rikka-physics-bones.workspace = true
+rikka-physics-tailor.workspace = true
 flate2.workspace = true
 rikka-gltf.workspace = true
 tar.workspace = true

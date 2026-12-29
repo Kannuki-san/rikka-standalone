@@ -46,6 +46,7 @@ mod rig;
 mod rig_facts;
 mod sink;
 mod skin;
+mod swing;
 mod texture;
 mod tints;
 mod toon_surface;
@@ -102,6 +103,10 @@ pub use rig::{ParentWorlds, Phase, PoseState, Rig, dependency_order};
 pub use rig_facts::{Follow, Reach, RigFacts};
 pub use sink::{DirectorySink, MemorySink, NoSink, Sink};
 pub use skin::{Skin, SkinId};
+pub use swing::{
+    ColliderShape, Feel, Panel, Profile, ProfileKey, Strand, Swing, SwingCollider, SwingKind,
+    SwingLimit, SwingRange, Swings, Weave, along_strand, lie_along,
+};
 pub use texture::{Filter, Image, ImageId, Sampler, Texture, TextureId, Wrap};
 pub use tints::Tints;
 pub use toon_surface::ToonSurface;

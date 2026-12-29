@@ -10,6 +10,7 @@ use rikka_physics_world::{
 
 use super::Environment;
 use super::air::air_at;
+use super::hand::Hand;
 use crate::error::Result;
 use crate::rig::{FLOOR_GROUP, PartMotion, PartShape, RigidRig, Span};
 
@@ -21,6 +22,7 @@ const FULL_DAMPING: f32 = 15.9;
 const FLOOR_FRICTION: f32 = 0.5;
 const WIND_RESPONSE: f32 = 0.6;
 const SMALLEST_SIZE: f32 = 1.0e-3;
+const GRASP: f32 = 400.0;
 
 #[derive(Debug)]
 struct Part {
@@ -63,6 +65,7 @@ pub(super) struct RigidDynamics {
     springs: Vec<Spring>,
     drivers: Vec<(NodeId, usize)>,
     drives: Vec<(NodeId, Mat4)>,
+    hand: Hand,
     angular_unit: f32,
     gravity: Vec3,
     motion: f32,
@@ -165,6 +168,7 @@ impl RigidDynamics {
             springs,
             drives: Vec::with_capacity(drivers.len()),
             drivers,
+            hand: Hand::default(),
             angular_unit: rig.length_unit * rig.length_unit,
             gravity: Vec3::ZERO,
             motion: 0.0,
@@ -208,6 +212,13 @@ impl RigidDynamics {
                 .node
                 .is_some_and(|node| environment.held.contains(&node));
         }
+        let (parts, drivers) = (&self.parts, &self.drivers);
+        self.hand
+            .reach(&mut self.world, environment.pull.as_ref(), |node, at| {
+                let (_, index) = drivers.iter().find(|(driven, _)| *driven == node)?;
+                let part = &parts[*index];
+                Some((part.id, part.offset.inverse().apply(at), part.mass * GRASP))
+            })?;
         let subtick = f64::from(self.world.tick_rate()).recip();
         let airflow = environment.wind.airflow_at(environment.clock);
         for tick in 1..=SUBTICKS {
@@ -420,7 +431,7 @@ fn swing_twist(rotation: Quat) -> [f32; 3] {
     ]
 }
 
-fn turn_rate(from: Quat, to: Quat) -> Vec3 {
+pub(super) fn turn_rate(from: Quat, to: Quat) -> Vec3 {
     let (axis, angle) = (to * from.inverse()).normalize().to_axis_angle();
     let angle = match angle > PI {
         true => angle - TAU,
@@ -429,11 +440,11 @@ fn turn_rate(from: Quat, to: Quat) -> Vec3 {
     axis * angle
 }
 
-fn transform_of(world: Mat4) -> Transform {
+pub(super) fn transform_of(world: Mat4) -> Transform {
     let (_, rotation, translation) = world.to_scale_rotation_translation();
     Transform::new(translation, rotation.normalize())
 }
 
-fn matrix_of(transform: Transform) -> Mat4 {
+pub(super) fn matrix_of(transform: Transform) -> Mat4 {
     Mat4::from_rotation_translation(transform.q, transform.p)
 }

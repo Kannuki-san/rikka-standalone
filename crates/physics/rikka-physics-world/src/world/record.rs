@@ -62,6 +62,7 @@ impl World {
             Call::JointMotor(joint, axis, velocity, effort) => {
                 self.set_joint_motor(*joint, *axis, *velocity, *effort)?
             }
+            Call::JointTarget(joint, target) => self.set_joint_target(*joint, *target)?,
         }
         Ok(())
     }

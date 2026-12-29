@@ -632,6 +632,12 @@ impl Runner {
             let thread = staged.clone();
             staging.say(move |project| project.staged(&thread));
         });
+        let pointing = notify.clone();
+        let pointed = thread.clone();
+        stage.apps().watch_pointing(move |place| {
+            let thread = pointed.clone();
+            pointing.say(move |project| project.pointed_at(&thread, &place));
+        });
         let browsing = notify.clone();
         let browsed = thread.clone();
         stage.browser().watch(move || {

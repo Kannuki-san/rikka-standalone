@@ -11,6 +11,7 @@ members = [
     "apps/system/calculator/crates/*",
     "apps/system/files/crates/*",
     "apps/system/installer/crates/*",
+    "apps/system/modeler/crates/*",
     "apps/system/music/crates/*",
     "apps/system/notepad/crates/*",
     "apps/system/packages/crates/*",
@@ -186,16 +187,14 @@ installer-core = { path = "apps/system/installer/crates/installer-core" }
 installer-sys = { path = "apps/system/installer/crates/installer-sys" }
 kernels = { path = "crates/graphics/rikka-image-edit/shaders" }
 launcher-sums = { path = "system/rikka-shell/crates/launcher-sums" }
-modeler-assistant = { path = "apps/general/modeler/crates/modeler-assistant" }
-modeler-bodies = { path = "apps/general/modeler/crates/modeler-bodies" }
-modeler-check = { path = "apps/general/modeler/crates/modeler-check" }
-modeler-edit = { path = "apps/general/modeler/crates/modeler-edit" }
-modeler-figure = { path = "apps/general/modeler/crates/modeler-figure" }
-modeler-paint = { path = "apps/general/modeler/crates/modeler-paint" }
-modeler-project = { path = "apps/general/modeler/crates/modeler-project" }
-modeler-session = { path = "apps/general/modeler/crates/modeler-session" }
-modeler-view = { path = "apps/general/modeler/crates/modeler-view" }
-modeler-workshop = { path = "apps/general/modeler/crates/modeler-workshop" }
+modeler-assistant = { path = "apps/system/modeler/crates/modeler-assistant" }
+modeler-bodies = { path = "apps/system/modeler/crates/modeler-bodies" }
+modeler-check = { path = "apps/system/modeler/crates/modeler-check" }
+modeler-edit = { path = "apps/system/modeler/crates/modeler-edit" }
+modeler-figure = { path = "apps/system/modeler/crates/modeler-figure" }
+modeler-project = { path = "apps/system/modeler/crates/modeler-project" }
+modeler-view = { path = "apps/system/modeler/crates/modeler-view" }
+modeler-workshop = { path = "apps/system/modeler/crates/modeler-workshop" }
 nt_kernels = { path = "crates/nt/rikka-nt-graphics/shaders" }
 music-blend = { path = "apps/system/music/crates/music-blend" }
 music-core = { path = "apps/system/music/crates/music-core" }
@@ -468,6 +467,7 @@ rikka-physics-liquid = { path = "crates/physics/rikka-physics-liquid" }
 rikka-physics-math = { path = "crates/physics/rikka-physics-math" }
 rikka-physics-rigid = { path = "crates/physics/rikka-physics-rigid" }
 rikka-physics-tailor = { path = "crates/physics/rikka-physics-tailor" }
+rikka-physics-trial = { path = "crates/physics/rikka-physics-trial" }
 rikka-physics-world = { path = "crates/physics/rikka-physics-world" }
 rikka-picture = { path = "crates/graphics/rikka-picture" }
 rikka-pipewire = { path = "crates/foundation/rikka-pipewire" }

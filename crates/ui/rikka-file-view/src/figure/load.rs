@@ -3,9 +3,10 @@ use std::sync::Arc;
 use rikka_model::mmd::Vmd;
 use rikka_model::{Error, Import, Member, Model, ModelFile, registry};
 use rikka_model_gpu::{Prepared, UploadOptions};
+use rikka_physics_trial::Trial;
 use rikka_types::CancelToken;
 
-use crate::figure::scene::Shared;
+use crate::figure::scene::{Ready, Shared};
 
 #[derive(Debug)]
 pub(crate) enum Purpose {
@@ -13,15 +14,13 @@ pub(crate) enum Purpose {
     Figure(Option<Arc<Model>>),
 }
 
-#[derive(Debug)]
 pub(crate) enum Loaded {
     Motion(Arc<Model>),
-    Figure(Shown),
+    Figure(Box<Shown>),
 }
 
-#[derive(Debug)]
 pub(crate) struct Shown {
-    pub(crate) prepared: Prepared,
+    pub(crate) ready: Ready,
     pub(crate) members: Vec<Member>,
     pub(crate) member: Option<usize>,
 }
@@ -30,6 +29,7 @@ pub(crate) fn read(
     file: &ModelFile,
     known: Vec<Member>,
     purpose: Purpose,
+    is_tried_out: bool,
     scene: &Shared,
     cancel: CancelToken,
 ) -> Result<Loaded, Error> {
@@ -48,16 +48,19 @@ pub(crate) fn read(
     {
         model.animations.push(vmd.animation(&model));
     }
-    let mut prepared = Prepared::new(Arc::new(model), &UploadOptions::default());
+    let model = Arc::new(model);
+    let trial = is_tried_out.then(|| Trial::new(Arc::clone(&model)));
+    let trial = trial.and_then(Result::ok);
+    let mut prepared = Prepared::new(model, &UploadOptions::default());
     let uploads = scene.lock().uploads();
     if let Some(uploads) = uploads {
         prepared.create_textures(&uploads);
     }
-    Ok(Loaded::Figure(Shown {
-        prepared,
+    Ok(Loaded::Figure(Box::new(Shown {
+        ready: Ready { prepared, trial },
         members,
         member,
-    }))
+    })))
 }
 
 fn members_of(

@@ -470,8 +470,8 @@ impl<'d> Fitting<'d> {
                     .bones
                     .retain(|bone| known(&place.element(bone.key.clone())).is_none());
                 part.definition.swings.retain(|swing| {
-                    let mut joints = swing.joints.iter();
-                    joints.any(|joint| known(&joint.bone).is_none_or(|bone| !swung.contains(bone)))
+                    let mut bones = swing.bones();
+                    bones.any(|bone| known(bone).is_none_or(|bone| !swung.contains(bone)))
                 });
                 for bone in &mut part.definition.bones {
                     if let Some(new) = refitted.get(&place.element(bone.key.clone())) {
@@ -508,12 +508,12 @@ impl<'d> Fitting<'d> {
                 continue;
             }
             let home = Scope::Part(place);
-            let joints = part
+            let bones = part
                 .definition
                 .swings
                 .iter()
-                .flat_map(|swing| &swing.joints);
-            swung.extend(joints.map(|joint| joint.bone.resolved(&home)));
+                .flat_map(rikka_rk3d::Swing::bones);
+            swung.extend(bones.map(|bone| bone.resolved(&home)));
         }
         swung
     }
@@ -538,12 +538,7 @@ impl<'d> Fitting<'d> {
                         .iter()
                         .filter_map(|bone| bone.parent.as_ref()),
                 )
-                .chain(
-                    definition
-                        .swings
-                        .iter()
-                        .flat_map(|swing| swing.joints.iter().map(|joint| &joint.bone)),
-                );
+                .chain(definition.swings.iter().flat_map(rikka_rk3d::Swing::bones));
             for bone in mentioned {
                 let mut next = Some(bone.resolved(&home));
                 while let Some(place) = next
@@ -673,7 +668,7 @@ fn ornaments(figure: PartDefinition, is_new: impl Fn(&ElementRef) -> bool) -> Pa
         mut constraints,
         ..
     } = figure;
-    swings.retain(|swing| swing.joints.iter().any(|joint| is_new(&joint.bone)));
+    swings.retain(|swing| swing.bones().any(&is_new));
     constraints.retain(|constraint| is_new(&constraint.bone));
     let slot = PartSlot::Accessories;
     PartDefinition {

@@ -46,6 +46,8 @@ narrow = "Show beside the conversation"
 close = "Close {app}"
 opening = "Opening {app}…"
 outside = "Open in a window of its own"
+elsewhere = "Open in your usual app"
+empty = "{app} has nothing open yet."
 unsaved = "{app} has unsaved changes. Save them, then try again."
 
 [ade.terminal]
