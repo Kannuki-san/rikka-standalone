@@ -83,7 +83,6 @@ impl Dialog {
         items::creation(self, rows, self.creating());
         items::paste(self, rows, pastable);
         items::reversal(self, rows);
-        items::arrangement(self, rows);
         if self.tab.at().is_local() {
             rows.command(
                 tr!("files.menu.show-in-files"),

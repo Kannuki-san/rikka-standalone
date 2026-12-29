@@ -8,7 +8,7 @@ use rikka_ui::{Element, View};
 use rikka_widgets::column;
 
 use crate::browsing::keys::{self, BACK};
-use crate::browsing::{Browsing, Commands, Menu, Menus, jobs, menus, sheets};
+use crate::browsing::{Browsing, Commands, Menu, Menus, jobs, menus, sheets, tools};
 use crate::chooser::dialog::{Dialog, Prompt};
 use crate::places::Places;
 use crate::services::ViewOption;
@@ -99,6 +99,8 @@ fn bar(dialog: &Dialog) -> impl View {
             .into(),
         );
     }
+    actions.push(tools::view(dialog));
+    actions.push(tools::sort(dialog));
     let shows_hidden = dialog.services.is_on(ViewOption::Hidden);
     let hidden = match shows_hidden {
         true => MaterialSymbol::VISIBILITY,

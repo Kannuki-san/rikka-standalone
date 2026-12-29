@@ -2,7 +2,7 @@ use std::collections::HashSet;
 use std::ops::Range;
 
 use files_convert::{Codec, Compression, Quality};
-use files_core::{Location, SortKey, ViewMode};
+use files_core::{Location, SortKey};
 use rikka_file_admin::Admin;
 
 use rikka_app::prelude::*;
@@ -10,8 +10,7 @@ use rikka_ui::{DragAction, DragOffer, Element, View};
 use rikka_widgets::column;
 
 use crate::browser::accept_files;
-use crate::browsing::items::VIEW_MODES;
-use crate::browsing::{Asking, Commands, Menu, Menus, jobs, menus, sheets};
+use crate::browsing::{Asking, Commands, Menu, Menus, jobs, menus, sheets, tools};
 use crate::clipboard;
 use crate::frame;
 use crate::places::Places;
@@ -150,45 +149,14 @@ fn bar(window: &WindowState) -> impl View {
         )
         .group(tool_group([tool_item(search)]).priority(ToolPriority::Pinned))
         .group(tool_group([
-            view_tool(tab.mode()),
-            menu_tool(
-                MaterialSymbol::SORT,
-                tr!("files.toolbar.sort"),
-                window.sort_menu_items(),
-            ),
-            menu_tool(
+            tools::view(window),
+            tools::sort(window),
+            tools::menu(
                 MaterialSymbol::MORE_VERT,
                 tr!("files.toolbar.tools"),
-                window.tool_menu_items(),
+                window.tool_items(),
             ),
         ]))
-}
-
-fn view_tool(mode: ViewMode) -> ToolItem {
-    let (symbol, other) = match mode {
-        ViewMode::Icons => (MaterialSymbol::VIEW_LIST, ViewMode::Details),
-        ViewMode::Details => (MaterialSymbol::GRID_VIEW, ViewMode::Icons),
-    };
-    let toggle = tool_button(symbol, wording::view_mode(other))
-        .control_size(ControlSize::Medium)
-        .on_press(move |window: &mut WindowState| window.view_as(other));
-    tool_item(toggle).overflow([menu_item(tr!("files.toolbar.view"))
-        .icon(MaterialSymbol::GRID_VIEW)
-        .choices(
-            VIEW_MODES.map(wording::view_mode),
-            VIEW_MODES.iter().position(|each| *each == mode),
-            |window: &mut WindowState, index: usize| {
-                if let Some(mode) = VIEW_MODES.get(index) {
-                    window.view_as(*mode);
-                }
-            },
-        )])
-}
-
-fn menu_tool(symbol: MaterialSymbol, label: Label, items: Vec<MenuItem>) -> ToolItem {
-    tool_menu(symbol, label, move || items.clone())
-        .control_size(ControlSize::Medium)
-        .into()
 }
 
 fn sidebar(window: &WindowState) -> impl View {
