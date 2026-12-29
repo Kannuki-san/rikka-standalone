@@ -114,7 +114,9 @@ fn the_folder_an_archive_was_made_of_is_its_destination() {
     std::fs::create_dir(&source).unwrap();
     std::fs::write(source.join("inside"), b"data").unwrap();
     let packed = directory.path().join("packed.tar");
-    tar_of(&packed, |builder| builder.append_dir_all(".", &source).unwrap());
+    tar_of(&packed, |builder| {
+        builder.append_dir_all(".", &source).unwrap()
+    });
 
     let out = directory.path().join("out");
     let summary = Archive::open(&packed).unwrap().extract(&out).unwrap();
