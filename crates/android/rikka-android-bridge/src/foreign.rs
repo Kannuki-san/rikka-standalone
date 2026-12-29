@@ -1,7 +1,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use rikka_android_elf::{Door, Export, ExportKind, Library, Word, exports};
+use rikka_android_elf::{Door, ExportKind, Interface, Library, Word, interface};
 
 use crate::{Error, Result};
 
@@ -12,6 +12,7 @@ pub(crate) const PROGRAM: &str = "program";
 pub(crate) const CONFIGURATION: &str = "ld.config.txt";
 const PUBLIC_LIBRARIES: &str = "/system/etc/public.libraries.txt";
 const PACKAGE_LIBRARIES: &str = "/linkerconfig/apex.libraries.config.txt";
+const DEFAULT: &str = "default";
 const COMPILER_LIBRARIES: &str = "libclang_rt";
 
 pub(crate) const STAND_IN: u16 = 0x5269;
@@ -56,19 +57,23 @@ pub fn files() -> Result<Vec<File>> {
             bytes: configuration(&read_text(PACKAGE_LIBRARIES)?).into_bytes(),
         },
     ];
-    for name in public_libraries()? {
-        if Path::new(SYSTEM_FOLDER).join(&name).exists() {
+    let public = public_libraries()?;
+    for name in &public {
+        if Path::new(SYSTEM_FOLDER).join(name).exists() {
             continue;
         }
-        let Some(path) = find_library(&name) else {
+        let Some(path) = find_library(name) else {
             tracing::warn!("no library has the public name {name}");
             continue;
         };
         let file = path.display().to_string();
         let bytes = fs::read(&path).map_err(|error| Error::Read(file.clone(), error))?;
-        let exports = exports(&bytes).map_err(|error| Error::Image(file, error))?;
-        let bytes = stand_in(&name, &exports)?;
-        files.push(File { name, bytes });
+        let mut interface = interface(&bytes).map_err(|error| Error::Image(file, error))?;
+        interface.needs.retain(|needed| public.contains(needed));
+        files.push(File {
+            name: name.clone(),
+            bytes: stand_in(name, &interface)?,
+        });
     }
     Ok(files)
 }
@@ -114,11 +119,13 @@ fn program() -> Result<Vec<u8>> {
         .map_err(|error| Error::Image(PROGRAM.to_owned(), error))
 }
 
-fn stand_in(name: &str, exports: &[Export]) -> Result<Vec<u8>> {
+fn stand_in(name: &str, interface: &Interface) -> Result<Vec<u8>> {
     const WORD: u64 = 8;
-    let mut library = Library::new(name, Door::Halt(STAND_IN));
+    let library = Library::new(name, Door::Halt(STAND_IN));
+    let needs = interface.needs.iter();
+    let mut library = needs.fold(library, |library, needed| library.needs(needed));
     let mut table = Vec::new();
-    for export in exports {
+    for export in &interface.exports {
         if LEFT_OUT.contains(&export.name.as_str()) {
             continue;
         }
@@ -157,13 +164,19 @@ fn configuration(packages: &str) -> String {
         "dir.arm64 = {FOLDER}/\n[arm64]\nadditional.namespaces = {}\n",
         names.join(",")
     );
-    for name in ["default"].into_iter().chain(names) {
+    for name in [DEFAULT].into_iter().chain(names) {
         text += &format!(
             "namespace.{name}.isolated = false\n\
              namespace.{name}.visible = true\n\
-             namespace.{name}.search.paths = {SYSTEM_FOLDER}\n\
-             namespace.{name}.search.paths += {FOLDER}\n"
+             namespace.{name}.search.paths = {FOLDER}\n"
         );
+        text += &match name {
+            DEFAULT => format!("namespace.{name}.search.paths += {SYSTEM_FOLDER}\n"),
+            _ => format!(
+                "namespace.{name}.links = {DEFAULT}\n\
+                 namespace.{name}.link.{DEFAULT}.allow_all_shared_libs = true\n"
+            ),
+        };
     }
     text
 }

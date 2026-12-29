@@ -1,7 +1,9 @@
 use std::fs;
 use std::os::raw::{c_char, c_int, c_void};
 
-use rikka_android_elf::{Door, Error, Export, ExportKind, Image, Library, Machine, Word, exports};
+use rikka_android_elf::{
+    Door, Error, Export, ExportKind, Image, Library, Machine, Word, interface,
+};
 
 const GATE: u32 = 0x1_0000;
 
@@ -108,15 +110,19 @@ fn zeroed_memory_begins_behind_file_pages() {
 }
 
 #[test]
-fn exports_of_a_file_are_listed() {
-    let library = library().object("import", vec![Word::Import("puts".to_owned())]);
+fn interface_of_a_file_is_read() {
+    let library = library()
+        .needs("libc.so")
+        .object("import", vec![Word::Import("puts".to_owned())]);
+    let interface = interface(&library.write().unwrap()).unwrap();
+    assert_eq!(interface.needs, ["libc.so"]);
     let export = |name: &str, kind, len| Export {
         name: name.to_owned(),
         kind,
         len,
     };
     assert_eq!(
-        exports(&library.write().unwrap()).unwrap(),
+        interface.exports,
         [
             export("open", ExportKind::Function, 16),
             export("close", ExportKind::Function, 16),

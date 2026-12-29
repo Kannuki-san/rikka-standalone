@@ -10,6 +10,7 @@ use rikka_android_content::Remote;
 use rikka_watch::{Event, Reach, Watcher};
 
 use crate::System;
+use crate::shared_files::is_hidden;
 use crate::storage::SHARED_FOLDER;
 
 pub(crate) const AUTHORITY: &str = "media";
@@ -43,7 +44,10 @@ impl System {
             .collect();
         let watcher = Watcher::spawn(move |event| {
             let next = match event {
-                Event::Changed(change) => folders.shared(&change.path).map(Look::At),
+                Event::Changed(change) => folders
+                    .shared(&change.path)
+                    .filter(|path| !path.parent().is_some_and(is_hidden))
+                    .map(Look::At),
                 Event::Lost => Some(Look::Everywhere),
             };
             if let Some(next) = next {

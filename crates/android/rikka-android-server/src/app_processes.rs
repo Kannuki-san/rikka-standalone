@@ -1,3 +1,4 @@
+use std::cmp::Reverse;
 use std::os::fd::AsFd as _;
 use std::sync::Arc;
 
@@ -122,9 +123,10 @@ impl System {
                 && app.is_enabled(component)
                 && component.process_name.as_deref() == Some(&process.name)
         });
-        let providers: Vec<_> = providers
+        let mut providers: Vec<_> = providers
             .map(|provider| app.provider(&provider.info, NO_DETAILS))
             .collect();
+        providers.sort_by_key(|provider| Reverse(provider.init_order));
         self.bind_application(&thread, &process.name, &process.application, providers)?;
         let activities: Vec<_> = state
             .tasks

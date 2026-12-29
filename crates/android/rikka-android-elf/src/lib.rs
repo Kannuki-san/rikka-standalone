@@ -7,6 +7,6 @@ mod image;
 mod library;
 
 pub use error::{Error, Result};
-pub use exports::{Export, ExportKind, exports};
+pub use exports::{Export, ExportKind, Interface, interface};
 pub use image::{Image, Machine, Segment, Symbols};
 pub use library::{Door, Library, Word};

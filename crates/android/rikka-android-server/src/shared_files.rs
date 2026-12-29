@@ -37,14 +37,19 @@ const MEDIA: [(&str, &[&str]); 3] = [
 
 struct SharedFiles(Weak<System>);
 
-/// What lies in a hidden folder is never media, and there may be a lot of it.
+/// Whether a folder is hidden or lies in one that is. What it holds is never
+/// media, and there may be a lot of it.
+pub(crate) fn is_hidden(folder: &Path) -> bool {
+    let mut parts = folder.iter();
+    parts.any(|part| part.as_encoded_bytes().starts_with(b"."))
+}
+
 fn is_worth_a_look(app: &Installed, subject: Subject<'_>) -> bool {
     let folder = match subject.is_folder {
         true => Some(subject.path),
         false => subject.path.parent(),
     };
-    let mut parts = folder.into_iter().flatten();
-    !app.provides(AUTHORITY) || !parts.any(|part| part.as_encoded_bytes().starts_with(b"."))
+    !app.provides(AUTHORITY) || !folder.is_some_and(is_hidden)
 }
 
 fn may_read(app: &Installed, path: &Path) -> bool {

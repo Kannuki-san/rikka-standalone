@@ -379,23 +379,26 @@ impl<R: Rules> Server<R> {
     fn metadata(&self, path: &Path) -> Outcome<Metadata> {
         let metadata = fs::metadata(self.folders.real(path)).map_err(failed)?;
         let is_shown = match metadata.is_dir() {
-            true => !self.leads_back(path),
+            true => !self.is_shown_elsewhere(path),
             false => metadata.is_file(),
         };
         is_shown.then_some(metadata).ok_or(libc::ENOENT)
     }
 
-    /// Whether a folder is a link to one it lies in, so that whoever looks
-    /// through all folders never comes to an end.
-    fn leads_back(&self, path: &Path) -> bool {
+    /// Whether a folder is a link to one that is shared anyway, or to one it
+    /// lies in, so that whoever looks through all folders sees each file once
+    /// and comes to an end.
+    fn is_shown_elsewhere(&self, path: &Path) -> bool {
         let real = self.folders.real(path);
         let is_link = fs::symlink_metadata(&real).is_ok_and(|link| link.is_symlink());
         let Some(target) = is_link.then(|| fs::canonicalize(&real).ok()).flatten() else {
             return false;
         };
-        let above = path.ancestors().skip(1);
-        let mut above = above.map(|folder| fs::canonicalize(self.folders.real(folder)));
-        above.any(|folder| folder.is_ok_and(|folder| folder == target))
+        let real = |folder: &Path| fs::canonicalize(self.folders.real(folder)).ok();
+        let mut tops = self.folders.tops().filter_map(|top| real(top.as_ref()));
+        let mut above = path.ancestors().skip(1).filter_map(real);
+        tops.any(|top| target.starts_with(&top) || top.starts_with(&target))
+            || above.any(|folder| folder == target)
     }
 
     fn told(&self, node: u64, path: &Path, metadata: &Metadata) -> AttributesOut {
