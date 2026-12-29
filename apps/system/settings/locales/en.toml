@@ -35,7 +35,6 @@ date-time = "Date & time"
 default-apps = "Default apps"
 windows-apps = "Windows apps"
 power = "Power & battery"
-llm = "AI"
 system = "System"
 backup = "Backup & restore"
 

@@ -85,8 +85,15 @@ impl Roster {
             .map(|(id, _)| *id)
     }
 
-    pub(crate) fn latest_visible(&self) -> Option<FrameId> {
-        self.latest(false)
+    pub(crate) fn settings_frame(&self) -> Option<FrameId> {
+        self.frames
+            .iter()
+            .find(|(_, frame)| frame.screen == Screen::Settings)
+            .map(|(id, _)| *id)
+    }
+
+    pub(crate) fn latest_frame(&self) -> Option<FrameId> {
+        self.latest(false).or_else(|| self.hidden_frame())
     }
 
     pub(crate) fn hidden_frame(&self) -> Option<FrameId> {

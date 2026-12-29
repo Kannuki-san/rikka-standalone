@@ -35,7 +35,6 @@ date-time = "日期和时间"
 default-apps = "默认应用"
 windows-apps = "Windows 应用"
 power = "电源和电池"
-llm = "AI"
 system = "系统"
 backup = "备份与恢复"
 
