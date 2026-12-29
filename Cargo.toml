@@ -678,6 +678,7 @@ settings-avatar = { path = "apps/system/settings/crates/settings-avatar" }
 settings-backup = { path = "apps/system/settings/crates/settings-backup" }
 settings-declared = { path = "apps/system/settings/crates/settings-declared" }
 settings-displays = { path = "apps/system/settings/crates/settings-displays" }
+settings-remote-firewall = { path = "apps/system/settings/crates/settings-remote-firewall" }
 settings-themes = { path = "apps/system/settings/crates/settings-themes" }
 shaders = { path = "crates/graphics/rikka-renderer/shaders" }
 shaders-3d = { path = "crates/graphics/rikka-renderer-3d/shaders" }

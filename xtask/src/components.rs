@@ -168,7 +168,7 @@ pub(crate) const COMPONENTS: &[Component] = &[
     ),
     application(
         "remote-viewer",
-        Offer::Offered,
+        Offer::Required,
         &[named("rikka-remote-viewer", "rikka-remote-viewer")],
         &[data_file(
             "apps/general/remote/rikka-remote-viewer.desktop",
@@ -461,7 +461,7 @@ const REMOTE: Component = Component {
         name: "Remote desktop server",
         summary: "Shares this session with Rikka Remote Viewer",
     },
-    offer: Offer::Offered,
+    offer: Offer::Required,
     windows: false,
     pam: &["rikka-remote"],
     session: Contents {
@@ -481,7 +481,7 @@ const REPLAY: Component = Component {
         name: "Instant replay",
         summary: "Keeps the last few minutes of the screen in memory to save as a clip",
     },
-    offer: Offer::Offered,
+    offer: Offer::Required,
     windows: false,
     pam: &[],
     session: Contents {

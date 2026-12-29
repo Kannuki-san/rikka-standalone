@@ -255,6 +255,22 @@ in
           capabilities = "cap_sys_nice+ep";
         };
 
+        security.wrappers.rikka-remote = {
+          source = lib.getExe' packages.remote "rikka-remote";
+          owner = "root";
+          group = "root";
+          capabilities = "cap_sys_nice+ep";
+        };
+
+        systemd.user.services.rikka-remote = {
+          overrideStrategy = "asDropin";
+          enableDefaultPath = false;
+          serviceConfig.ExecStart = [
+            ""
+            "${config.security.wrapperDir}/rikka-remote"
+          ];
+        };
+
         nix.settings = {
           substituters = [ cache.substituter ];
           trusted-public-keys = [ cache.publicKey ];
@@ -313,24 +329,6 @@ in
           monospace = lib.mkDefault [ "JetBrains Mono" ];
         };
       }
-
-      (lib.mkIf (lib.elem "remote" chosen) {
-        security.wrappers.rikka-remote = {
-          source = lib.getExe' packages.remote "rikka-remote";
-          owner = "root";
-          group = "root";
-          capabilities = "cap_sys_nice+ep";
-        };
-
-        systemd.user.services.rikka-remote = {
-          overrideStrategy = "asDropin";
-          enableDefaultPath = false;
-          serviceConfig.ExecStart = [
-            ""
-            "${config.security.wrapperDir}/rikka-remote"
-          ];
-        };
-      })
 
       (lib.mkIf cfg.fetch.enable {
         environment.systemPackages = [ pkgs.fastfetch ];

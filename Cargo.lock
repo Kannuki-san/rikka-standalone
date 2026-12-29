@@ -13910,6 +13910,7 @@ dependencies = [
  "settings-backup",
  "settings-declared",
  "settings-displays",
+ "settings-remote-firewall",
  "settings-themes",
  "tempfile",
  "tracing",
@@ -16177,6 +16178,14 @@ dependencies = [
  "rikka-seam",
  "rikka-settings",
  "rikka-types",
+]
+
+[[package]]
+name = "settings-remote-firewall"
+version = "0.1.0"
+dependencies = [
+ "rikka-nix",
+ "rikka-test-nixfmt",
 ]
 
 [[package]]
