@@ -1,10 +1,12 @@
-use rikka_ffmpeg::{CodecContext, Frame, Packet, avcodec, avutil};
+use rikka_ffmpeg::{Frame, avcodec, avutil};
+use rikka_gpu::ash::vk;
 use rikka_gpu::{ExternalVideoFrame, VideoDeviceHandles, VideoFormat};
 use rikka_video_core::hw::HwDevice;
 use rikka_video_core::interop;
 
-use crate::error::{Error, Result, check};
+use crate::error::Result;
 use crate::live::decoder::LiveCodec;
+use crate::live::exchange::{Damage, Exchange, take_from_device};
 use crate::live::gpu_decoder::open_vulkan;
 use crate::live::support;
 
@@ -37,10 +39,8 @@ pub struct StreamFrame {
 /// Decodes a stream on the graphics processor and gives its pictures in the
 /// order they are shown in, damaged ones too.
 pub struct GpuStreamDecoder {
-    codec: CodecContext,
+    exchange: Exchange,
     device: HwDevice,
-    packet: Packet,
-    frame: Frame,
 }
 
 impl GpuStreamDecoder {
@@ -55,103 +55,70 @@ impl GpuStreamDecoder {
             (*context).flags |= avcodec::AV_CODEC_FLAG_OUTPUT_CORRUPT;
         })?;
         Ok(Self {
-            codec,
+            exchange: Exchange::new(codec, Damage::Shown)?,
             device,
-            packet: Packet::new()?,
-            frame: Frame::new()?,
         })
     }
 
-    /// Decodes one access unit. Its picture may come later, with its stamp.
-    pub fn decode(&mut self, data: &[u8], stamp: i64) -> Result<Vec<StreamFrame>> {
-        let context = self.codec.as_ptr();
-        let mut frames = Vec::new();
-        loop {
-            let sent = self.packet.with_borrowed_data(data, |packet| unsafe {
-                packet.place(stamp, stamp, 0, false);
-                avcodec::avcodec_send_packet(context, packet.as_mut_ptr())
-            });
-            let before = frames.len();
-            self.receive(&mut frames)?;
-            match sent {
-                avutil::AVERROR_EAGAIN if frames.len() > before => {}
-                sent => {
-                    check("avcodec_send_packet", sent)?;
-                    return Ok(frames);
-                }
-            }
-        }
+    /// Decodes one access unit, and adds the pictures that are ready. Its own may
+    /// come later, with its stamp.
+    pub fn decode(&mut self, data: &[u8], stamp: i64, frames: &mut Vec<StreamFrame>) -> Result<()> {
+        let handles = self.device.handles();
+        self.exchange.decode(data, Some(stamp), |frame| {
+            frames.push(shown(take_from_device(frame)?, handles)?);
+            Ok(())
+        })
     }
 
-    /// Gives all pictures that are still held back. A new stream may follow.
-    pub fn finish(&mut self) -> Result<Vec<StreamFrame>> {
-        let mut frames = Vec::new();
-        let sent = unsafe { avcodec::avcodec_send_packet(self.codec.as_ptr(), std::ptr::null()) };
-        check("avcodec_send_packet", sent)?;
-        self.receive(&mut frames)?;
-        self.flush();
-        Ok(frames)
+    /// Adds all pictures that are still held back. A new stream may follow.
+    pub fn finish(&mut self, frames: &mut Vec<StreamFrame>) -> Result<()> {
+        let handles = self.device.handles();
+        self.exchange.finish(|frame| {
+            frames.push(shown(take_from_device(frame)?, handles)?);
+            Ok(())
+        })
     }
 
     /// Forgets the stream so far.
     pub fn flush(&mut self) {
-        unsafe { avcodec::avcodec_flush_buffers(self.codec.as_ptr()) };
+        self.exchange.flush();
     }
 
     /// How many pictures the stream holds back so that they come in order.
     #[must_use]
     pub fn delay(&self) -> u32 {
-        let held = unsafe { (*self.codec.as_ptr()).has_b_frames };
+        let held = unsafe { (*self.exchange.codec()).has_b_frames };
         u32::try_from(held).unwrap_or(0)
     }
+}
 
-    fn receive(&mut self, frames: &mut Vec<StreamFrame>) -> Result<()> {
-        loop {
-            let received = unsafe {
-                avcodec::avcodec_receive_frame(self.codec.as_ptr(), self.frame.as_mut_ptr())
-            };
-            if matches!(received, avutil::AVERROR_EAGAIN | avutil::AVERROR_EOF) {
-                return Ok(());
-            }
-            check("avcodec_receive_frame", received)?;
-            let frame = std::mem::replace(&mut self.frame, Frame::new()?);
-            if frame.format() != avutil::AV_PIX_FMT_VULKAN {
-                return Err(Error::Unsupported(
-                    "the decoder fell back to software frames".into(),
-                ));
-            }
-            frames.push(self.shown(frame)?);
-        }
-    }
-
-    fn shown(&self, frame: Frame) -> Result<StreamFrame> {
-        let code = |value: i32| u8::try_from(value).unwrap_or(2);
-        let color = VideoColor {
-            primaries: code(frame.color_primaries()),
-            transfer: code(frame.color_trc()),
-            matrix: code(frame.colorspace()),
-            is_full_range: match frame.color_range() {
-                avutil::AVCOL_RANGE_JPEG => Some(true),
-                avutil::AVCOL_RANGE_MPEG => Some(false),
-                _ => None,
-            },
-        };
-        let stamp = unsafe { (*frame.as_ptr()).pts };
-        let [width, height] = [frame.width(), frame.height()].map(|side| side.max(0) as u32);
-        let frame = interop::to_external(frame, self.device.handles())?;
-        let is_deep = frame
-            .planes
-            .iter()
-            .any(|plane| plane.view_format == rikka_gpu::ash::vk::Format::R16_UNORM);
-        Ok(StreamFrame {
-            stamp,
-            width,
-            height,
-            color,
-            is_deep,
-            frame,
-        })
-    }
+fn shown(frame: Frame, handles: &VideoDeviceHandles) -> Result<StreamFrame> {
+    let code = |value: i32| u8::try_from(value).unwrap_or(2);
+    let color = VideoColor {
+        primaries: code(frame.color_primaries()),
+        transfer: code(frame.color_trc()),
+        matrix: code(frame.colorspace()),
+        is_full_range: match frame.color_range() {
+            avutil::AVCOL_RANGE_JPEG => Some(true),
+            avutil::AVCOL_RANGE_MPEG => Some(false),
+            _ => None,
+        },
+    };
+    let stamp = unsafe { (*frame.as_ptr()).pts };
+    let [width, height] = [frame.width(), frame.height()].map(|side| side.max(0) as u32);
+    let frame = interop::to_external(frame, handles)?;
+    let is_deep = frame
+        .planes
+        .iter()
+        .any(|plane| plane.view_format == vk::Format::R16_UNORM);
+    Ok(StreamFrame {
+        stamp,
+        width,
+        height,
+        color,
+        is_deep,
+        frame,
+    })
 }
 
 impl std::fmt::Debug for GpuStreamDecoder {

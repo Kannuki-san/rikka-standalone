@@ -132,12 +132,16 @@ impl Surfaces {
     }
 
     pub(crate) fn put_into(&mut self, handle: &Binder, around: i32) {
-        if let Some(layer) = self
-            .find(handle)
-            .and_then(|number| self.layers.get_mut(&number))
-        {
+        let number = self.find(handle);
+        let number = number.filter(|number| !self.is_within(around, *number));
+        if let Some(layer) = number.and_then(|number| self.layers.get_mut(&number)) {
             layer.parent = Some(around);
         }
+    }
+
+    fn is_within(&self, number: i32, around: i32) -> bool {
+        let parent = |number: &i32| self.layers.get(number)?.parent;
+        std::iter::successors(Some(number), parent).any(|number| number == around)
     }
 
     pub(crate) fn remove(&mut self, number: i32) {
@@ -223,6 +227,8 @@ impl Surfaces {
         let of_handle =
             |handle: &Option<Binder>| handle.as_ref().and_then(|handle| self.find(handle));
         let parent = change.parent.as_ref().map(of_handle);
+        let parent =
+            parent.filter(|parent| !parent.is_some_and(|parent| self.is_within(parent, number)));
         let relative_to = change.relative_to.as_ref().map(of_handle);
         let Some(layer) = self.layers.get_mut(&number) else {
             return;

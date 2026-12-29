@@ -4,12 +4,10 @@ use rikka_gpu::{ExternalVideoFrame, VideoDeviceHandles, VideoFormat};
 
 use crate::error::{Error, Result, check};
 use crate::live::decoder::LiveCodec;
-use crate::live::{exchange, support};
+use crate::live::exchange::{self, Damage, Exchange, take_from_device};
+use crate::live::support;
 use rikka_ffmpeg::CodecContext;
-use rikka_ffmpeg::Frame;
-use rikka_ffmpeg::Packet;
 use rikka_ffmpeg::avcodec::{self, AVCodec, AVCodecContext};
-use rikka_ffmpeg::avutil;
 use rikka_video_core::decode::{get_format_vulkan, supports_vulkan};
 use rikka_video_core::hw::HwDevice;
 use rikka_video_core::init;
@@ -25,10 +23,8 @@ pub struct GpuFrame {
 }
 
 pub struct GpuLiveDecoder {
-    codec: CodecContext,
+    exchange: Exchange,
     name: String,
-    packet: Packet,
-    frame: Frame,
     device: HwDevice,
 }
 
@@ -83,10 +79,8 @@ impl GpuLiveDecoder {
             exchange::refuse_damage(context);
         })?;
         Ok(GpuLiveDecoder {
-            codec: context,
+            exchange: Exchange::new(context, Damage::Refused)?,
             name,
-            packet: Packet::new()?,
-            frame: Frame::new()?,
             device,
         })
     }
@@ -99,27 +93,16 @@ impl GpuLiveDecoder {
     pub fn decode(&mut self, data: &[u8]) -> Result<Vec<GpuFrame>> {
         let mut frames = Vec::new();
         let device = self.device.handles();
-        exchange::decode_packet(
-            &self.codec,
-            &mut self.packet,
-            data,
-            &mut self.frame,
-            |frame| {
-                if frame.format() != avutil::AV_PIX_FMT_VULKAN {
-                    return Err(Error::Unsupported(
-                        "the decoder fell back to software frames".into(),
-                    ));
-                }
-                let (width, height) = (frame.width().max(0) as u32, frame.height().max(0) as u32);
-                let taken = std::mem::replace(frame, Frame::new()?);
-                frames.push(GpuFrame {
-                    width,
-                    height,
-                    frame: interop::to_external(taken, device)?,
-                });
-                Ok(())
-            },
-        )?;
+        self.exchange.decode(data, None, |frame| {
+            let (width, height) = (frame.width().max(0) as u32, frame.height().max(0) as u32);
+            let taken = take_from_device(frame)?;
+            frames.push(GpuFrame {
+                width,
+                height,
+                frame: interop::to_external(taken, device)?,
+            });
+            Ok(())
+        })?;
         Ok(frames)
     }
 }

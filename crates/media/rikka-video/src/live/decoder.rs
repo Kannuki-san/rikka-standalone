@@ -3,10 +3,8 @@ use std::ptr;
 
 use crate::encode::set_option;
 use crate::error::{Error, Result, check};
-use crate::live::exchange;
+use crate::live::exchange::{self, Damage, Exchange};
 use rikka_ffmpeg::CodecContext;
-use rikka_ffmpeg::Frame;
-use rikka_ffmpeg::Packet;
 use rikka_ffmpeg::avcodec::{self, AVCodec, AVCodecID};
 use rikka_video_core::init;
 use rikka_video_core::sw::SwConverter;
@@ -57,10 +55,8 @@ impl std::fmt::Debug for LivePicture {
 }
 
 pub struct LiveDecoder {
-    codec: CodecContext,
+    exchange: Exchange,
     name: String,
-    packet: Packet,
-    frame: Frame,
     converter: SwConverter,
 }
 
@@ -86,24 +82,18 @@ impl LiveDecoder {
     pub fn decode(&mut self, data: &[u8], within: Option<(u32, u32)>) -> Result<Vec<LivePicture>> {
         let mut pictures = Vec::new();
         let converter = &mut self.converter;
-        exchange::decode_packet(
-            &self.codec,
-            &mut self.packet,
-            data,
-            &mut self.frame,
-            |frame| {
-                let mut rgba = Vec::new();
-                let shown = converter.rgba_within(frame, within, &mut rgba);
-                frame.unref();
-                let (width, height) = shown?;
-                pictures.push(LivePicture {
-                    width,
-                    height,
-                    rgba,
-                });
-                Ok(())
-            },
-        )?;
+        self.exchange.decode(data, None, |frame| {
+            let mut rgba = Vec::new();
+            let shown = converter.rgba_within(frame, within, &mut rgba);
+            frame.unref();
+            let (width, height) = shown?;
+            pictures.push(LivePicture {
+                width,
+                height,
+                rgba,
+            });
+            Ok(())
+        })?;
         Ok(pictures)
     }
 }
@@ -151,10 +141,8 @@ fn open_one(codec: *const AVCodec) -> Result<LiveDecoder> {
     let status = unsafe { avcodec::avcodec_open2(raw, codec, ptr::null_mut()) };
     check("avcodec_open2", status)?;
     Ok(LiveDecoder {
-        codec: context,
+        exchange: Exchange::new(context, Damage::Refused)?,
         name,
-        packet: Packet::new()?,
-        frame: Frame::new()?,
         converter: SwConverter::new(),
     })
 }

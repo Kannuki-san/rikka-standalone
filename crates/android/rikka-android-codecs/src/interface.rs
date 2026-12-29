@@ -1,4 +1,5 @@
 use rikka_android_binder::{Binder, Caller, Result};
+use rikka_android_codec_params::{Param, params};
 use rikka_android_interfaces::android::hardware::media::c2::i_configurable::{
     ConfigResult, QueryResult, QuerySupportedValuesResult,
 };
@@ -7,7 +8,6 @@ use rikka_android_interfaces::android::hardware::media::c2::{
     IConfigurableServer, ParamDescriptor, Params,
 };
 
-use crate::params::{Param, params};
 use crate::store::VERSION;
 
 #[derive(Clone, Debug)]

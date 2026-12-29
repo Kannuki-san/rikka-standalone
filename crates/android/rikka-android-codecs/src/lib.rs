@@ -16,8 +16,7 @@ mod store;
 mod work;
 mod worker;
 
-pub use crate::graphics::{Graphics, Images, Machine};
-pub use crate::params::{Param, params};
+pub use crate::graphics::Images;
 pub use crate::store::store;
 
 /// The name under which Android looks for the store.

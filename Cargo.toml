@@ -240,6 +240,7 @@ rikka-android-audio = { path = "crates/android/rikka-android-audio" }
 rikka-android-binder = { path = "crates/android/rikka-android-binder" }
 rikka-android-bridge = { path = "crates/android/rikka-android-bridge" }
 rikka-android-cpu = { path = "crates/android/rikka-android-cpu" }
+rikka-android-codec-params = { path = "crates/android/rikka-android-codec-params" }
 rikka-android-codecs = { path = "crates/android/rikka-android-codecs" }
 rikka-android-content = { path = "crates/android/rikka-android-content" }
 rikka-android-desktop = { path = "crates/android/rikka-android-desktop" }

@@ -9,16 +9,14 @@ use crate::kinds::{KINDS, Kind};
 
 const NAME: &str = "rikka-android";
 
-/// A device that decodes.
 #[derive(Clone, Debug)]
-pub struct Graphics {
+pub(crate) struct Graphics {
     pub(crate) gpu: Gpu,
     pub(crate) handles: VideoDeviceHandles,
 }
 
-/// Finds the graphics processor, which is only held while something decodes.
 #[derive(Debug, Default)]
-pub struct Machine {
+pub(crate) struct Machine {
     used: Mutex<Weak<Graphics>>,
     decoded: OnceLock<Vec<LiveCodec>>,
 }

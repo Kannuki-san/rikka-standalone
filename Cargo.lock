@@ -8788,10 +8788,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "rikka-android-codec-params"
+version = "0.1.0"
+
+[[package]]
 name = "rikka-android-codecs"
 version = "0.1.0"
 dependencies = [
  "rikka-android-binder",
+ "rikka-android-codec-params",
  "rikka-android-fmq",
  "rikka-android-gralloc",
  "rikka-android-interfaces",

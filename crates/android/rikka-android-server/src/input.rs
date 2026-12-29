@@ -80,6 +80,17 @@ struct Contact {
     y: f64,
 }
 
+impl Contact {
+    const fn of_pointer((x, y): (f64, f64)) -> Self {
+        Self {
+            finger: Finger::Pointer,
+            identity: 0,
+            x,
+            y,
+        }
+    }
+}
+
 #[derive(Debug, Default)]
 pub(crate) struct Gestures {
     buttons: i32,
@@ -430,6 +441,7 @@ impl System {
                 {
                     gestures.tell_pointer(window, HOVER_EXIT, 0);
                 }
+                gestures.let_go(state);
                 gestures.pointer = None;
             }
             Input::Button {
@@ -493,9 +505,7 @@ impl System {
                 }
             }
             Input::TouchCanceled => {
-                gestures.tell_touch(state, CANCEL);
-                gestures.fingers.clear();
-                gestures.target = None;
+                gestures.cancel_touch(state);
             }
         }
         state.gestures = gestures;
@@ -514,12 +524,27 @@ impl Gestures {
     }
 
     fn contact(&self) -> Contact {
-        let (x, y) = self.pointer.unwrap_or_default();
-        Contact {
-            finger: Finger::Pointer,
-            identity: 0,
-            x,
-            y,
+        Contact::of_pointer(self.pointer.unwrap_or_default())
+    }
+
+    fn cancel_touch(&mut self, state: &State) {
+        if !self.fingers.is_empty() {
+            self.tell_touch(state, CANCEL);
+            self.fingers.clear();
+            self.target = None;
+        }
+    }
+
+    fn let_go(&mut self, state: &State) {
+        let is_tapping = |contact: &Contact| contact.finger == Finger::Pointer;
+        if self.fingers.iter().any(is_tapping) {
+            self.cancel_touch(state);
+        }
+        if std::mem::take(&mut self.buttons) != 0
+            && let Some(target) = self.target.take()
+            && let Some(window) = state.window(&target)
+        {
+            self.tell_pointer(window, CANCEL, 0);
         }
     }
 
@@ -544,25 +569,12 @@ impl Gestures {
         });
     }
 
-    fn tell_captor(
-        &self,
-        state: &State,
-        action: i32,
-        button: i32,
-        (x, y): (f64, f64),
-        scroll: Scroll,
-    ) {
-        let contact = Contact {
-            finger: Finger::Pointer,
-            identity: 0,
-            x,
-            y,
-        };
+    fn tell_captor(&self, state: &State, action: i32, button: i32, by: (f64, f64), scroll: Scroll) {
         let captor = self.captor.as_ref();
         if let Some(window) = captor.and_then(|(captor, _)| state.window(captor)) {
             window.tell_motion(&Motion {
                 origin: Origin::Captured,
-                contacts: &[contact],
+                contacts: &[Contact::of_pointer(by)],
                 scroll,
                 ..self.pointer_motion(action, button)
             });
@@ -712,6 +724,9 @@ impl Gestures {
     }
 
     fn touch(&mut self, state: &State, task: i32, finger: Finger, x: f64, y: f64) {
+        if self.buttons != 0 {
+            self.let_go(state);
+        }
         let is_free = |identity: &i32| {
             let mut fingers = self.fingers.iter();
             fingers.all(|contact| contact.identity != *identity)
@@ -831,8 +846,10 @@ impl System {
         if captures == is_captor || captures && !is_focused {
             return;
         }
-        state.gestures.captor = captures.then_some(wanted);
-        state.gestures.buttons = 0;
+        let mut gestures = std::mem::take(&mut state.gestures);
+        gestures.let_go(&state);
+        gestures.captor = captures.then_some(wanted);
+        state.gestures = gestures;
         self.desktop.hold_pointer(task, captures);
         if let Some(window) = state.window(&client) {
             window.tell_capture(captures);

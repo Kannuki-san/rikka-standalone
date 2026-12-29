@@ -74,10 +74,14 @@ impl Default for Pending {
 }
 
 impl Pending {
-    fn next(&self) -> Option<u32> {
+    fn next(&self) -> Option<i32> {
         let signals = self.signals.load(Ordering::Acquire);
-        (signals != 0).then(|| signals.trailing_zeros())
+        (signals != 0).then(|| signals.trailing_zeros() as i32 + 1)
     }
+}
+
+const fn bit_of(signal: i32) -> u64 {
+    1 << (signal - 1)
 }
 
 #[repr(C)]
@@ -237,20 +241,20 @@ extern "C" fn on_signal(
     let pending = &mut thread.pending;
     let kept = pending.information[signal as usize].as_mut_ptr();
     unsafe { ptr::copy_nonoverlapping(information, kept, 1) };
-    pending.signals.fetch_or(1 << signal, Ordering::Release);
+    pending.signals.fetch_or(bit_of(signal), Ordering::Release);
     thread.context.interrupt();
 }
 
 pub(crate) fn answer_pending(thread: &mut Thread) {
     while let Some(signal) = thread.pending.next() {
-        let bit = 1 << signal;
+        let bit = bit_of(signal);
         let before = mask();
         let action = ACTIONS[signal as usize].get();
-        set_mask(before | action.mask | bit >> 1);
+        set_mask(before | action.mask | bit);
         if thread.pending.signals.fetch_and(!bit, Ordering::AcqRel) & bit != 0 {
             unsafe {
                 let information = thread.pending.information[signal as usize].assume_init();
-                answer(thread, signal as i32, &information);
+                answer(thread, signal, &information);
             }
         }
         set_mask(before);

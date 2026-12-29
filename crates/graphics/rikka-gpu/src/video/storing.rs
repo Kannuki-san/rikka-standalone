@@ -13,6 +13,7 @@ use crate::core::recorder::Recorder;
 use crate::drm::{buffer_len, import_memory};
 use crate::error::{Error, Result};
 use crate::gpu::Gpu;
+use crate::texture::packed::texel_bytes;
 use crate::video::frame::{ExternalVideoFrame, VideoFrameImage, VideoPlane};
 use crate::video::lease::FrameClaim;
 
@@ -103,15 +104,6 @@ impl Drop for SharedMemory {
     }
 }
 
-fn texel_len(format: vk::Format) -> Option<u32> {
-    match format {
-        vk::Format::R8_UNORM => Some(1),
-        vk::Format::R8G8_UNORM | vk::Format::R16_UNORM => Some(2),
-        vk::Format::R16G16_UNORM => Some(4),
-        _ => None,
-    }
-}
-
 fn copy_of(
     plane: &VideoPlane,
     index: usize,
@@ -119,7 +111,7 @@ fn copy_of(
     [width, height]: [u32; 2],
     len: u64,
 ) -> Result<vk::BufferImageCopy2<'static>> {
-    let texel_len = texel_len(plane.view_format)
+    let texel_len = texel_bytes(plane.view_format)
         .filter(|texel| into.stride.is_multiple_of(*texel))
         .ok_or_else(|| {
             Error::Unsupported(format!(

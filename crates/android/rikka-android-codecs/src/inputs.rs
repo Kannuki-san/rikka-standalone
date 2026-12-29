@@ -1,12 +1,14 @@
 use rikka_android_binder::Result;
+use rikka_android_codec_params::params;
 use rikka_android_interfaces::android::hardware::common::NativeHandle;
 use rikka_android_interfaces::android::hardware::media::c2::{
     BaseBlock, Block, Buffer, FrameData, WorkBundle,
 };
+use rustix::fd::OwnedFd;
+use rustix::io::{Errno, pread};
 use rustix::mm::{MapFlags, ProtFlags, mmap, munmap};
 
 use crate::failure::corrupted;
-use crate::params::params;
 use crate::pool::Pools;
 
 fn read(handle: &NativeHandle, start: usize, len: usize) -> Result<Vec<u8>> {
@@ -14,26 +16,45 @@ fn read(handle: &NativeHandle, start: usize, len: usize) -> Result<Vec<u8>> {
         .fds
         .first()
         .ok_or_else(|| corrupted("block has no memory"))?;
-    let end = start.checked_add(len);
     let whole = rustix::fs::seek(&file.0, rustix::fs::SeekFrom::End(0));
     let whole = whole.map_err(std::io::Error::from)?;
+    let end = start.checked_add(len);
     let end = end
         .filter(|end| *end as u64 <= whole)
         .ok_or_else(|| corrupted("block ends behind its memory"))?;
-    if len == 0 {
-        return Ok(Vec::new());
+    match read_file(&file.0, start, len) {
+        Err(Errno::INVAL | Errno::SPIPE) => read_device_memory(&file.0, start, end),
+        read => Ok(read.map_err(std::io::Error::from)?),
     }
+}
+
+fn read_file(file: &OwnedFd, start: usize, len: usize) -> rustix::io::Result<Vec<u8>> {
+    let mut bytes = vec![0; len];
+    let mut at = 0;
+    while at < len {
+        match pread(file, &mut bytes[at..], (start + at) as u64) {
+            Ok(0) => return Err(Errno::IO),
+            Ok(read) => at += read,
+            Err(Errno::INTR) => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(bytes)
+}
+
+fn read_device_memory(file: &OwnedFd, start: usize, end: usize) -> Result<Vec<u8>> {
     unsafe {
         let memory = mmap(
             std::ptr::null_mut(),
             end,
             ProtFlags::READ,
             MapFlags::SHARED,
-            &file.0,
+            file,
             0,
         )
         .map_err(std::io::Error::from)?;
-        let bytes = std::slice::from_raw_parts(memory.cast::<u8>().add(start), len).to_vec();
+        let bytes =
+            std::slice::from_raw_parts(memory.cast::<u8>().add(start), end - start).to_vec();
         if let Err(error) = munmap(memory, end) {
             tracing::warn!(%error, "failed to let go of a block");
         }

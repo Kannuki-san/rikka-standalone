@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::os::fd::{AsFd as _, BorrowedFd, OwnedFd};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant};
 
 use rikka_android_binder::{Error, Result};
 use rikka_android_gralloc::{Description, PixelFormat};
@@ -12,7 +13,7 @@ use rikka_android_interfaces::android::hardware::media::c2::status::{BLOCKING, T
 use rikka_android_types::HardwareBuffer;
 use rikka_gpu::{SharedMemory, StoredPlane, VideoStore};
 use rikka_sync::Mutex;
-use rustix::event::{PollFd, PollFlags, Timespec, poll};
+use rikka_worker::wait_readable;
 
 use crate::failure::{corrupted, not_ready};
 use crate::graphics::Images;
@@ -22,14 +23,7 @@ use crate::params::BLOCK_POOLS;
 const FIRST_OUTLET: u64 = 16;
 const DECODED_INTO: i64 = 1 << 22;
 const MOST_KNOWN: usize = 64;
-const AT_ONCE: Timespec = Timespec {
-    tv_sec: 0,
-    tv_nsec: 0,
-};
-const FENCE_PATIENCE: Timespec = Timespec {
-    tv_sec: 4,
-    tv_nsec: 0,
-};
+const FENCE_PATIENCE: Duration = Duration::from_secs(4);
 
 #[derive(Clone)]
 pub(crate) enum Outlet {
@@ -86,16 +80,35 @@ impl Outlets {
     }
 }
 
-pub(crate) struct Place {
-    pub(crate) buffer: HardwareBuffer,
-    pub(crate) memory: Arc<SharedMemory>,
-    pub(crate) planes: [StoredPlane; 2],
+pub(crate) enum Offer<T> {
+    Here(T),
+    Full,
+    Refused,
 }
 
-fn is_readable(file: &OwnedFd, patience: &Timespec) -> Result<bool> {
-    let mut waiting = [PollFd::new(file, PollFlags::IN)];
-    let ready = poll(&mut waiting, Some(patience)).map_err(std::io::Error::from)?;
-    Ok(ready > 0)
+pub(crate) struct Claim(Option<(IGraphicBufferAllocatorProxy, i64)>);
+
+impl Claim {
+    pub(crate) fn keep(mut self) {
+        self.0 = None;
+    }
+}
+
+impl Drop for Claim {
+    fn drop(&mut self) {
+        if let Some((allocator, identity)) = &self.0
+            && let Err(error) = allocator.deallocate(identity)
+        {
+            tracing::debug!(%error, "failed to return a buffer");
+        }
+    }
+}
+
+pub(crate) struct Place {
+    pub(crate) buffer: HardwareBuffer,
+    pub(crate) claim: Claim,
+    pub(crate) memory: Arc<SharedMemory>,
+    pub(crate) planes: [StoredPlane; 2],
 }
 
 impl Outlet {
@@ -110,15 +123,16 @@ impl Outlet {
         &self,
         [width, height]: [u32; 2],
         format: PixelFormat,
-    ) -> Result<Option<HardwareBuffer>> {
+    ) -> Result<Offer<(HardwareBuffer, Claim)>> {
         let (may_ask, allocator) = match self {
             Self::Screen { may_ask, allocator } => (may_ask, allocator),
             Self::Program(images) => {
-                return Ok(Some(images.image(width, height, format.0)?));
+                let image = images.image(width, height, format.0)?;
+                return Ok(Offer::Here((image, Claim(None))));
             }
         };
-        if !is_readable(may_ask, &AT_ONCE)? {
-            return Ok(None);
+        if !wait_readable(may_ask.as_fd(), Some(Instant::now()))? {
+            return Ok(Offer::Full);
         }
         let wish = Wish {
             width: width as i32,
@@ -131,28 +145,27 @@ impl Outlet {
             Err(Error::Exception {
                 code: BLOCKING | TIMED_OUT,
                 ..
-            }) => return Ok(None),
+            }) => return Ok(Offer::Refused),
             Err(error) => return Err(error),
         };
+        let buffer = allocation.buffer.ok_or(Error::Parcel)?;
+        let claim = Claim(Some((allocator.clone(), buffer.identity() as i64)));
         if let Some(fence) = &allocation.fence
-            && !is_readable(&fence.0, &FENCE_PATIENCE)?
+            && !wait_readable(fence.0.as_fd(), Some(Instant::now() + FENCE_PATIENCE))?
         {
             return Err(corrupted("nobody finishes with a buffer"));
         }
-        Ok(allocation.buffer)
-    }
-
-    pub(crate) fn give_back(&self, buffer: &HardwareBuffer) {
-        if let Self::Screen { allocator, .. } = self
-            && let Err(error) = allocator.deallocate(&(buffer.identity() as i64))
-        {
-            tracing::debug!(%error, "failed to return a buffer");
-        }
+        Ok(Offer::Here((buffer, claim)))
     }
 }
 
+type Imported = (Arc<SharedMemory>, [StoredPlane; 2]);
+
 #[derive(Default)]
-pub(crate) struct Places(HashMap<u64, (Arc<SharedMemory>, [StoredPlane; 2])>);
+pub(crate) struct Places {
+    shape: Option<([u32; 2], PixelFormat)>,
+    known: HashMap<u64, Imported>,
+}
 
 impl Places {
     pub(crate) fn next(
@@ -161,35 +174,50 @@ impl Places {
         store: &VideoStore,
         size: [u32; 2],
         is_deep: bool,
-    ) -> Result<Option<Place>> {
+    ) -> Result<Offer<Place>> {
         let format = match is_deep {
             true => PixelFormat::YCBCR_P010,
             false => PixelFormat::YCBCR_420_888,
         };
-        let Some(buffer) = outlet.buffer(size.map(|side| side.next_multiple_of(2)), format)? else {
-            return Ok(None);
+        let size = size.map(|side| side.next_multiple_of(2));
+        let (buffer, claim) = match outlet.buffer(size, format)? {
+            Offer::Here(found) => found,
+            Offer::Full => return Ok(Offer::Full),
+            Offer::Refused => return Ok(Offer::Refused),
         };
-        let identity = buffer.identity();
-        if !self.0.contains_key(&identity) {
-            if self.0.len() >= MOST_KNOWN {
-                self.0.clear();
-            }
-            self.0.insert(identity, import(store, &buffer, format)?);
-        }
-        let (memory, planes) = &self.0[&identity];
-        Ok(Some(Place {
+        let (memory, planes) = match outlet {
+            Outlet::Screen { .. } => self.imported(store, &buffer, (size, format))?,
+            Outlet::Program(_) => import(store, &buffer, format)?,
+        };
+        Ok(Offer::Here(Place {
             buffer,
-            memory: Arc::clone(memory),
-            planes: *planes,
+            claim,
+            memory,
+            planes,
         }))
+    }
+
+    fn imported(
+        &mut self,
+        store: &VideoStore,
+        buffer: &HardwareBuffer,
+        shape: ([u32; 2], PixelFormat),
+    ) -> Result<Imported> {
+        if self.shape != Some(shape) || self.known.len() >= MOST_KNOWN {
+            self.known.clear();
+            self.shape = Some(shape);
+        }
+        let identity = buffer.identity();
+        if let Some(known) = self.known.get(&identity) {
+            return Ok(known.clone());
+        }
+        let made = import(store, buffer, shape.1)?;
+        self.known.insert(identity, made.clone());
+        Ok(made)
     }
 }
 
-fn import(
-    store: &VideoStore,
-    buffer: &HardwareBuffer,
-    format: PixelFormat,
-) -> Result<(Arc<SharedMemory>, [StoredPlane; 2])> {
+fn import(store: &VideoStore, buffer: &HardwareBuffer, format: PixelFormat) -> Result<Imported> {
     let description = Description::read(buffer.numbers())
         .filter(|description| Some(description.fourcc) == format.fourcc())
         .ok_or_else(|| corrupted("buffer is laid out in another way"))?;

@@ -1,15 +1,16 @@
+use rikka_android_codec_params::Param;
 use rikka_android_interfaces::android::hardware::common::NativeHandle;
-use rikka_android_interfaces::android::hardware::media::c2::frame_data::END_OF_STREAM;
+use rikka_android_interfaces::android::hardware::media::c2::frame_data::{
+    END_OF_STREAM, FLAG_INCOMPLETE,
+};
 use rikka_android_interfaces::android::hardware::media::c2::{
     BaseBlock, Block, Buffer, FrameData, Params, Status, Work, WorkBundle, WorkOrdinal, Worklet,
 };
 use rikka_android_types::HardwareBuffer;
 
 use crate::interface::no_params;
-use crate::params::{Param, RECTANGLE};
-
-const INCOMPLETE: i32 =
-    rikka_android_interfaces::android::hardware::media::c2::frame_data::FLAG_INCOMPLETE;
+use crate::outputs::Claim;
+use crate::params::RECTANGLE;
 
 #[derive(Clone, Debug)]
 pub(crate) struct Task {
@@ -18,9 +19,9 @@ pub(crate) struct Task {
     pub(crate) data: Vec<u8>,
 }
 
-#[derive(Debug)]
 pub(crate) struct Picture {
     pub(crate) buffer: HardwareBuffer,
+    pub(crate) claim: Claim,
     pub(crate) size: [u32; 2],
     pub(crate) color: Param,
 }
@@ -96,7 +97,8 @@ impl Task {
                 fence: Some(NativeHandle::default()),
             }],
         };
-        let flags = if is_last { 0 } else { INCOMPLETE };
+        picture.claim.keep();
+        let flags = if is_last { 0 } else { FLAG_INCOMPLETE };
         WorkBundle {
             works: vec![self.work(flags, vec![buffer], changes)],
             base_blocks: vec![BaseBlock::HwbBlock(Some(picture.buffer))],

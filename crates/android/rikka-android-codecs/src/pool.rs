@@ -22,14 +22,18 @@ const NOBODY: i64 = -1;
 const UNUSED_FOR: Duration = Duration::from_secs(30);
 
 struct Sender {
-    pool: Binder,
     connection: IConnectionProxy,
     messages: Queue,
-    used: Instant,
+}
+
+struct Pool {
+    accessor: Binder,
+    used: Mutex<Instant>,
+    sender: Mutex<Sender>,
 }
 
 #[derive(Default)]
-pub(crate) struct Pools(Mutex<HashMap<i64, Arc<Mutex<Sender>>>>);
+pub(crate) struct Pools(Mutex<HashMap<i64, Arc<Pool>>>);
 
 impl std::fmt::Debug for Pools {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -47,23 +51,32 @@ impl IObserver for Deaf {
     }
 }
 
-impl Sender {
-    fn connect(pool: Binder) -> Result<(i64, Self)> {
+impl Pool {
+    fn connect(accessor: Binder) -> Result<(i64, Self)> {
         let observer = Binder::new(IObserverServer(Deaf));
-        let known = IAccessorProxy(pool.clone())
+        let known = IAccessorProxy(accessor.clone())
             .connect(&Some(observer))?
             .ok_or(Error::Parcel)?;
         let connection = known.connection.ok_or(Error::Parcel)?;
         let messages = known.to_fmq_desc.ok_or(Error::Parcel)?;
-        let sender = Self {
-            pool,
+        let sender = Sender {
             connection: IConnectionProxy(connection),
             messages: Queue::open(messages)?,
-            used: Instant::now(),
         };
-        Ok((known.connection_id, sender))
+        let pool = Self {
+            accessor,
+            used: Mutex::new(Instant::now()),
+            sender: Mutex::new(sender),
+        };
+        Ok((known.connection_id, pool))
     }
 
+    fn touch(&self) {
+        *self.used.lock() = Instant::now();
+    }
+}
+
+impl Sender {
     fn tell(&mut self, lent: &BufferStatusMessage, status: BufferStatus) -> Result<()> {
         let mut message = Vec::with_capacity(40);
         message.extend(lent.transaction_id.to_le_bytes());
@@ -97,25 +110,30 @@ impl Sender {
 }
 
 impl Pools {
-    fn register(&self, pool: Binder) -> Result<Registration> {
-        let mut known = self.0.lock();
-        known.retain(|_, sender| sender.lock().used.elapsed() < UNUSED_FOR);
-        for (number, sender) in known.iter() {
-            let mut sender = sender.lock();
-            if sender.pool == pool {
-                sender.used = Instant::now();
-                return Ok(Registration {
-                    connection_id: *number,
-                    is_new: false,
-                });
-            }
+    fn register(&self, accessor: Binder) -> Result<Registration> {
+        self.0
+            .lock()
+            .retain(|_, pool| pool.used.lock().elapsed() < UNUSED_FOR);
+        if let Some(connection_id) = self.known(&accessor) {
+            return Ok(Registration {
+                connection_id,
+                is_new: false,
+            });
         }
-        let (connection_id, sender) = Sender::connect(pool)?;
-        known.insert(connection_id, Arc::new(Mutex::new(sender)));
+        let (connection_id, pool) = Pool::connect(accessor)?;
+        self.0.lock().insert(connection_id, Arc::new(pool));
         Ok(Registration {
             connection_id,
             is_new: true,
         })
+    }
+
+    fn known(&self, accessor: &Binder) -> Option<i64> {
+        let known = self.0.lock();
+        let mut known = known.iter();
+        let (number, pool) = known.find(|(_, pool)| pool.accessor == *accessor)?;
+        pool.touch();
+        Some(*number)
     }
 
     pub(crate) fn with_lent<T>(
@@ -123,10 +141,10 @@ impl Pools {
         lent: &BufferStatusMessage,
         read: impl FnOnce(&NativeHandle) -> Result<T>,
     ) -> Result<T> {
-        let sender = self.0.lock().get(&lent.connection_id).cloned();
-        let sender = sender.ok_or_else(|| corrupted("nobody lends this buffer"))?;
-        let mut sender = sender.lock();
-        sender.used = Instant::now();
+        let pool = self.0.lock().get(&lent.connection_id).cloned();
+        let pool = pool.ok_or_else(|| corrupted("nobody lends this buffer"))?;
+        pool.touch();
+        let mut sender = pool.sender.lock();
         sender.tell(lent, BufferStatus::TRANSFER_FROM)?;
         let fetched = sender.fetch(lent);
         let status = match &fetched {
@@ -143,9 +161,9 @@ impl Pools {
 pub(crate) struct Manager(pub(crate) Weak<Pools>);
 
 impl Manager {
-    fn register(&self, pool: Option<Binder>) -> Result<Option<Registration>> {
+    fn register(&self, accessor: Option<Binder>) -> Result<Option<Registration>> {
         let pools = self.0.upgrade().ok_or(Error::Dead)?;
-        pools.register(pool.ok_or(Error::Parcel)?).map(Some)
+        pools.register(accessor.ok_or(Error::Parcel)?).map(Some)
     }
 }
 

@@ -1,13 +1,14 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
+use std::time::Duration;
 
 use rikka_android_binder::{Error, Result};
+use rikka_android_codec_params::Param;
 use rikka_android_interfaces::android::hardware::media::c2::frame_data::CODEC_CONFIG;
 use rikka_android_interfaces::android::hardware::media::c2::status::CORRUPTED;
 use rikka_android_interfaces::android::hardware::media::c2::{
     IComponentListenerProxy, Status, WorkBundle,
 };
-use rikka_android_types::HardwareBuffer;
 use rikka_gpu::{Storing, VideoStore};
 use rikka_video::{GpuStreamDecoder, StreamFrame};
 use rikka_worker::{CommandReceiver, Reply};
@@ -17,12 +18,13 @@ use crate::failure::not_ready;
 use crate::graphics::{Graphics, Machine};
 use crate::interface::Settings;
 use crate::kinds::Kind;
-use crate::outputs::{Outlet, Outlets, Places};
-use crate::params::{CODED_COLOR, COLOR, DEFAULT_COLOR, DELAY, PICTURE_SIZE, Param};
+use crate::outputs::{Offer, Outlet, Outlets, Places};
+use crate::params::{CODED_COLOR, COLOR, DEFAULT_COLOR, DELAY, PICTURE_SIZE};
 use crate::work::{Picture, Task};
 
 const MOST_STORING: usize = 4;
 const MOST_WAITING: usize = 32;
+const ASKS_AGAIN_AFTER: Duration = Duration::from_millis(5);
 
 pub(crate) enum Order {
     Decode(Vec<Task>),
@@ -71,6 +73,7 @@ pub(crate) struct Decoding {
     shown_until: i64,
     delay: u32,
     look: Option<Look>,
+    is_refused: bool,
     is_broken: bool,
 }
 
@@ -94,6 +97,7 @@ impl Decoding {
             shown_until: i64::MIN,
             delay: delay.unwrap_or(0),
             look: None,
+            is_refused: false,
             is_broken: false,
             told,
         })
@@ -157,6 +161,7 @@ impl Decoding {
             _ => None,
         };
         match outlet.and_then(Outlet::may_ask) {
+            Some(_) if self.is_refused => orders.wait_timeout(ASKS_AGAIN_AFTER),
             Some(may_ask) => orders.wait_readable(may_ask, None).map(drop),
             None => orders.wait(),
         }
@@ -207,26 +212,29 @@ impl Decoding {
         self.told.listener.on_work_done(&Some(bundle))
     }
 
-    fn decode(&mut self, task: Task) {
+    fn decode(&mut self, mut task: Task) {
+        let data = std::mem::take(&mut task.data);
         if task.flags & CODEC_CONFIG != 0 {
             if self.told.kind.is_mpeg {
-                self.preface.extend(&task.data);
+                self.preface.extend(&data);
             }
             self.decoded.push_back(Decoded::Nothing(task));
             return;
         }
         let number = task.number();
         let last = task.ends().then(|| task.clone());
-        if !task.data.is_empty() {
-            let mut data = std::mem::take(&mut self.preface);
-            data.extend(&task.data);
+        if !data.is_empty() {
+            let data = match self.preface.is_empty() {
+                true => data,
+                false => [std::mem::take(&mut self.preface), data].concat(),
+            };
             self.waiting.insert(number, task);
-            match self.decoder.decode(&data, number) {
-                Ok(frames) => self.arrive(frames),
-                Err(error) => {
-                    tracing::warn!(%error, number, "failed to decode a picture");
-                    self.give_up(number);
-                }
+            let mut frames = Vec::new();
+            let decoded = self.decoder.decode(&data, number, &mut frames);
+            self.arrive(frames);
+            if let Err(error) = decoded {
+                tracing::warn!(%error, number, "failed to decode a picture");
+                self.give_up(number);
             }
             if !self.told.kind.is_mpeg {
                 self.give_up(number);
@@ -242,10 +250,11 @@ impl Decoding {
     }
 
     fn finish(&mut self) {
-        match self.decoder.finish() {
-            Ok(frames) => self.arrive(frames),
-            Err(error) => tracing::warn!(%error, "failed to decode the last pictures"),
+        let mut frames = Vec::new();
+        if let Err(error) = self.decoder.finish(&mut frames) {
+            tracing::warn!(%error, "failed to decode the last pictures");
         }
+        self.arrive(frames);
         let lost = std::mem::take(&mut self.waiting).into_values();
         let lost = lost.filter(|task| !task.ends()).map(Decoded::Nothing);
         self.decoded.extend(lost);
@@ -290,27 +299,22 @@ impl Decoding {
         let outlet = self
             .outlet
             .get_or_insert_with(|| self.told.outlets.chosen(&self.told.settings));
-        let next = self.places.next(outlet, &self.store, size, frame.is_deep)?;
-        let Some(place) = next else {
+        let offer = self.places.next(outlet, &self.store, size, frame.is_deep)?;
+        self.is_refused = matches!(offer, Offer::Refused);
+        let Offer::Here(place) = offer else {
             self.decoded.push_front(Decoded::Picture { task, frame });
             return Ok(false);
         };
         let (color, changes) = self.look(&frame);
-        let stored = self
+        let storing = self
             .store
             .store(frame.frame, &place.memory, place.planes, size);
-        let storing = match stored {
-            Ok(storing) => storing,
-            Err(error) => {
-                self.give_back(&place.buffer);
-                return Err(not_ready(error));
-            }
-        };
         self.storing.push_back(Stored {
-            storing,
+            storing: storing.map_err(not_ready)?,
             task,
             picture: Picture {
                 buffer: place.buffer,
+                claim: place.claim,
                 size,
                 color,
             },
@@ -352,19 +356,21 @@ impl Decoding {
         (color, changes)
     }
 
-    fn give_back(&self, buffer: &HardwareBuffer) {
-        if let Some(outlet) = &self.outlet {
-            outlet.give_back(buffer);
-        }
-    }
-
     fn forget(&mut self) -> Vec<Task> {
-        let stored = std::mem::take(&mut self.storing);
-        for stored in &stored {
-            self.give_back(&stored.picture.buffer);
-        }
         self.outlet = None;
-        let stored = stored.into_iter().map(|stored| stored.task);
+        self.places = Places::default();
+        let stored = std::mem::take(&mut self.storing).into_iter();
+        let stored = stored.map(|stored| {
+            let Stored {
+                storing,
+                task,
+                picture,
+                ..
+            } = stored;
+            drop(storing);
+            drop(picture);
+            task
+        });
         let decoded = self.decoded.drain(..).map(|decoded| match decoded {
             Decoded::Picture { task, .. } | Decoded::Nothing(task) => task,
         });

@@ -39,9 +39,7 @@ pub fn trace(interface: &str, method: Option<&str>, caller: Caller) {
 pub fn note_unanswered(interface: &str, method: &str) {
     static KNOWN: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
     let name = format!("{interface}.{method}");
-    if KNOWN.lock().contains(&name) {
-        return;
+    if KNOWN.lock().insert(name.clone()) {
+        tracing::warn!(target: "rikka_android::unanswered", "{name}");
     }
-    tracing::warn!(target: "rikka_android::unanswered", "{name}");
-    KNOWN.lock().insert(name);
 }
