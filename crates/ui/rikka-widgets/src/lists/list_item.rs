@@ -4,11 +4,11 @@ use std::time::Instant;
 
 use rikka_symbols::MaterialSymbol;
 use rikka_text::IconSpec;
-use rikka_types::{Color, Key, PointerButton, Rect};
+use rikka_types::{Color, Key, Point, PointerButton, Rect};
 use rikka_ui::text::{Label, TextRun};
 use rikka_ui::{
     Action, Behavior, Element, Event, EventCtx, Handler, IconSource, IntoHandler, Layout, Length,
-    PaintCtx, Styled, View, Widget, hash_of, motion,
+    PaintCtx, Styled, Tooltip, View, Widget, hash_of, motion,
 };
 
 use crate::control::ControlSize;
@@ -44,6 +44,13 @@ struct Tag {
     color: Color,
 }
 
+#[derive(Clone, PartialEq)]
+struct RowAction {
+    symbol: MaterialSymbol,
+    tooltip: Tooltip,
+    press: Action,
+}
+
 #[must_use]
 #[derive(Clone)]
 pub struct ListItem {
@@ -51,7 +58,8 @@ pub struct ListItem {
     secondary: Option<Label>,
     trailing: Option<Label>,
     tags: Vec<Tag>,
-    action: Option<MaterialSymbol>,
+    action: Option<RowAction>,
+    action_always_shown: bool,
     check: Option<CheckState>,
     icon: Option<IconSource>,
     busy: bool,
@@ -65,7 +73,6 @@ pub struct ListItem {
     key: Option<u64>,
     on_check: Action<(bool,)>,
     on_expand: Action,
-    on_action: Action,
     menu: Option<Rc<dyn Fn() -> Vec<MenuItem>>>,
 }
 
@@ -76,6 +83,7 @@ pub fn list_item(label: impl Into<Label>) -> ListItem {
         trailing: None,
         tags: Vec::new(),
         action: None,
+        action_always_shown: false,
         check: None,
         icon: None,
         busy: false,
@@ -89,7 +97,6 @@ pub fn list_item(label: impl Into<Label>) -> ListItem {
         key: None,
         on_check: Action::default(),
         on_expand: Action::default(),
-        on_action: Action::default(),
         menu: None,
     }
 }
@@ -183,10 +190,19 @@ impl ListItem {
     pub fn on_action<Marker>(
         mut self,
         symbol: MaterialSymbol,
+        tooltip: impl Into<Tooltip>,
         on_action: impl IntoHandler<(), (), Marker>,
     ) -> Self {
-        self.action = Some(symbol);
-        self.on_action = Action::new(on_action);
+        self.action = Some(RowAction {
+            symbol,
+            tooltip: tooltip.into(),
+            press: Action::new(on_action),
+        });
+        self
+    }
+
+    pub fn action_always_shown(mut self) -> Self {
+        self.action_always_shown = true;
         self
     }
 
@@ -235,6 +251,7 @@ impl ListItem {
             && self.trailing == other.trailing
             && self.tags == other.tags
             && self.action == other.action
+            && self.action_always_shown == other.action_always_shown
             && self.check == other.check
             && self.icon == other.icon
             && self.busy == other.busy
@@ -248,7 +265,6 @@ impl ListItem {
             && self.key == other.key
             && self.on_check == other.on_check
             && self.on_expand == other.on_expand
-            && self.on_action == other.on_action
     }
 }
 
@@ -360,9 +376,8 @@ impl Metrics {
     }
 
     fn action_rect(&self, row: Rect, item: &ListItem) -> Option<Rect> {
-        item.action?;
-        item.on_action
-            .handler()
+        item.action
+            .as_ref()
             .map(|_| self.action_glyph_rect(row).inflate(ACTION_TARGET))
     }
 }
@@ -401,6 +416,7 @@ enum Leading {
 pub(crate) struct RowState {
     hovered: bool,
     hot_action: bool,
+    held_action: bool,
     spun: Option<Instant>,
     mark: MarkMotion,
     leading: Swap<Leading>,
@@ -408,7 +424,13 @@ pub(crate) struct RowState {
 
 impl Row {
     fn shows_action(&self, state: &RowState) -> bool {
-        self.item.on_action.is_set() && (state.hovered || self.selected)
+        self.item.action_always_shown || state.hovered || self.selected
+    }
+
+    fn is_on_action(&self, row: Rect, point: Point) -> bool {
+        self.metrics
+            .action_rect(row, &self.item)
+            .is_some_and(|target| target.contains(point))
     }
 
     fn paint_action(
@@ -417,10 +439,7 @@ impl Row {
         ctx: &mut PaintCtx<'_>,
         row: Rect,
     ) -> Option<(Rect, f32)> {
-        if !self.item.on_action.is_set() {
-            return None;
-        }
-        let glyph = self.item.action?;
+        let glyph = self.item.action.as_ref()?.symbol;
         let target = self.metrics.action_rect(row, &self.item)?;
         let shows = self.shows_action(state);
         let shown = ctx.presence(ACTION, shows, motion::HOVER, motion::HOVER);
@@ -431,7 +450,12 @@ impl Row {
                 true => palette.text,
                 false => palette.text_muted,
             };
-            (state.hot_action.then(|| theme.hover_layer()), color)
+            let layer = match (state.hot_action, state.held_action) {
+                (true, true) => Some(theme.press_layer()),
+                (true, false) => Some(theme.hover_layer()),
+                (false, _) => None,
+            };
+            (layer, color)
         };
         let layer = fade_in(ctx, ACTION_LAYER, layer, motion::HOVER);
         let color = ctx.animate_curve(ACTION_INK, color, motion::COLOR);
@@ -587,6 +611,10 @@ impl Widget for Row {
 
         let x = self.metrics.content_x(row, &self.item);
         let width = match self.paint_action(state, ctx, row) {
+            Some((occupied, _)) if self.item.action_always_shown => {
+                let before = Rect::new(row.x(), row.y(), occupied.x() - row.x(), row.height());
+                self.paint_ends(ctx, before, x, meta_color)
+            }
             Some((occupied, shown)) if shown >= 1.0 => (occupied.min_x() - x).max(0.0),
             Some((occupied, shown)) => {
                 let mut ends = 0.0;
@@ -616,12 +644,10 @@ impl Widget for Row {
     fn event(&self, state: &mut RowState, event: &Event, ctx: &mut EventCtx<'_>) {
         match event {
             Event::PointerMoved(position) => {
-                let hot = self
-                    .metrics
-                    .action_rect(ctx.bounds(), &self.item)
-                    .is_some_and(|target| target.contains(*position));
-                if !state.hovered || state.hot_action != hot {
-                    state.hovered = true;
+                let hovered = ctx.bounds().contains(*position);
+                let hot = self.is_on_action(ctx.bounds(), *position);
+                if state.hovered != hovered || state.hot_action != hot {
+                    state.hovered = hovered;
                     state.hot_action = hot;
                     ctx.request_paint();
                 }
@@ -660,16 +686,42 @@ impl Widget for Row {
                     ctx.act(&self.item.on_expand, ());
                     return;
                 }
-                if let Some(target) = self.metrics.action_rect(row, &self.item)
-                    && target.contains(*position)
-                    && self.item.on_action.is_set()
-                {
+                if self.is_on_action(row, *position) {
+                    state.held_action = true;
                     ctx.set_handled();
-                    ctx.act(&self.item.on_action, ());
+                    ctx.capture_pointer();
+                    ctx.request_paint();
                 }
+            }
+            Event::PointerReleased {
+                button: PointerButton::Primary,
+                position,
+                ..
+            } if state.held_action => {
+                state.held_action = false;
+                ctx.set_handled();
+                ctx.release_pointer();
+                ctx.request_paint();
+                if let Some(action) = &self.item.action
+                    && self.is_on_action(ctx.bounds(), *position)
+                {
+                    ctx.act(&action.press, ());
+                }
+            }
+            Event::PointerCancelled if state.held_action => {
+                state.held_action = false;
+                ctx.request_paint();
             }
             _ => {}
         }
+    }
+
+    fn tooltip_at(&self, _state: &RowState, bounds: Rect, point: Point) -> Option<(Tooltip, Rect)> {
+        let action = self.item.action.as_ref()?;
+        let target = self.metrics.action_rect(bounds, &self.item)?;
+        target
+            .contains(point)
+            .then(|| (action.tooltip.clone(), target))
     }
 
     fn same(&self, other: &Self) -> bool {

@@ -411,6 +411,7 @@ fn added_models(account: &Account) -> impl View {
         let removed = model.id().to_owned();
         list_item(model.name()).secondary(traits(model)).on_action(
             MaterialSymbol::CLOSE,
+            tr!("llm-settings.remove"),
             move |settings: &mut LlmSettings| {
                 settings.llm.remove_model(id, &removed);
             },

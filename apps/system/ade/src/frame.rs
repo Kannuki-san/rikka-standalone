@@ -301,6 +301,10 @@ fn project_root(path: PathBuf) -> Option<PathBuf> {
     folder.canonicalize().ok().filter(|folder| folder.is_dir())
 }
 
+pub(crate) fn new_chat_shortcut() -> Chord {
+    Chord::new(Modifiers::CONTROL | Modifiers::ALT, Key::Char('n'))
+}
+
 pub(crate) fn choose_folder_shortcut() -> Chord {
     Chord::new(Modifiers::CONTROL | Modifiers::SHIFT, Key::Char('o'))
 }

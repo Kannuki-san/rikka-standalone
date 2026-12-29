@@ -10,7 +10,6 @@ use crate::project::{explorer, git, shelf};
 use crate::workbench::{FrameId, Workbench};
 
 const WIDTH: f32 = 268.0;
-const GLYPH: f32 = 18.0;
 const SIDEBAR: &str = "ade-sidebar";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
@@ -102,14 +101,7 @@ fn threads_pane(workbench: &Workbench, frame: &FrameId) -> Element {
         return Element::empty();
     };
     let _minute = project.minute();
-    column! {
-        new_chat(*frame);
-        shelf::view(workbench, project, *frame);
-    }
-    .gap(Space::SNUG)
-    .grow(1.0)
-    .fill_width()
-    .any()
+    shelf::view(workbench, project, *frame)
 }
 
 fn files_pane(project: &Project) -> Element {
@@ -119,19 +111,4 @@ fn files_pane(project: &Project) -> Element {
 fn git_pane(project: &Project) -> impl View {
     let _minute = project.minute();
     git::sidebar(project.shown().git(), project.places())
-}
-
-fn new_chat(frame: FrameId) -> impl View {
-    button(
-        row! {
-            icon(MaterialSymbol::ADD).extent(Length::px(GLYPH));
-            text(tr!("ade.chats.new"));
-        }
-        .gap(Space::TIGHT)
-        .align_items(Align::Center),
-    )
-    .secondary()
-    .small()
-    .on_press(move |workbench: &mut Workbench| workbench.begin_chat(frame))
-    .fill_width()
 }

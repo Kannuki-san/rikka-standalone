@@ -208,12 +208,19 @@ fn chats(tree: &mut Tree, workbench: &Workbench, here: &Project, frame: FrameId)
     tree.push(
         list_header(tr!("ade.chats.title"))
             .keyed(("ade-shelf-section", Realm::Chat))
-            .on_action(MaterialSymbol::ADD, move |workbench: &mut Workbench| {
-                workbench.begin_chat(frame);
-            })
+            .on_action(
+                MaterialSymbol::ADD,
+                Tooltip::new(tr!("ade.chats.new")).shortcut(frame::new_chat_shortcut()),
+                move |workbench: &mut Workbench| workbench.begin_chat(frame),
+            )
+            .action_always_shown()
             .menu(move || {
                 let [up, down] = swapping(sections, Realm::Chat);
                 vec![
+                    menu_item(tr!("ade.chats.new"))
+                        .icon(MaterialSymbol::ADD)
+                        .shortcut(frame::new_chat_shortcut().to_string())
+                        .on_press(move |workbench: &mut Workbench| workbench.begin_chat(frame)),
                     menu_item(tr!("ade.chats.all"))
                         .icon(MaterialSymbol::SEARCH)
                         .on_press(move |workbench: &mut Workbench| {
@@ -234,9 +241,12 @@ fn projects(tree: &mut Tree, workbench: &Workbench, here: &Project, frame: Frame
     tree.push(
         list_header(tr!("ade.shelf.projects"))
             .keyed(("ade-shelf-section", Realm::Project))
-            .on_action(MaterialSymbol::CREATE_NEW_FOLDER, move || {
-                frame::choose_folder(frame);
-            })
+            .on_action(
+                MaterialSymbol::CREATE_NEW_FOLDER,
+                Tooltip::new(tr!("ade.shelf.add")).shortcut(frame::choose_folder_shortcut()),
+                move || frame::choose_folder(frame),
+            )
+            .action_always_shown()
             .menu(move || {
                 let [up, down] = swapping(sections, Realm::Project);
                 vec![
@@ -313,6 +323,7 @@ fn pinned_row(
         .trailing(name_of(&pin.project))
         .on_action(
             MaterialSymbol::KEEP_OFF,
+            tr!("ade.shelf.unpin"),
             move |workbench: &mut Workbench| {
                 workbench.unpin(&unpinning);
             },
@@ -501,9 +512,14 @@ fn header(
         .keyed(("ade-shelf-project", root))
         .expanded(!folded)
         .on_expand(move |workbench: &mut Workbench| workbench.fold(&folding, !folded))
-        .on_action(MaterialSymbol::ADD, move |workbench: &mut Workbench| {
-            workbench.begin_in(frame, beginning.clone());
-        })
+        .on_action(
+            MaterialSymbol::ADD,
+            tr!("ade.shelf.new-thread"),
+            move |workbench: &mut Workbench| {
+                workbench.begin_in(frame, beginning.clone());
+            },
+        )
+        .action_always_shown()
         .menu(move || menu(&menu_shelf, at, frame));
     let resting = match current {
         true => MaterialSymbol::FOLDER_OPEN,
@@ -636,9 +652,13 @@ fn thread(line: &Line<'_>, pin: &Pin, live: Option<ProjectId>, frame: FrameId) -
     let item = match live {
         Some(id) => {
             let doomed = pin.clone();
-            item.on_action(MaterialSymbol::DELETE, move |_: &mut Workbench| {
-                delete(id, doomed.clone());
-            })
+            item.on_action(
+                MaterialSymbol::DELETE,
+                tr!("ade.shelf.delete"),
+                move |_: &mut Workbench| {
+                    delete(id, doomed.clone());
+                },
+            )
         }
         None => item,
     };

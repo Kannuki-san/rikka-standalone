@@ -30,6 +30,7 @@ const TOOL_DETAILS: Key = Key::Char('o');
 
 pub(crate) fn view(frame: FrameId) -> impl View {
     let screens_shortcut = screens::shortcut();
+    let chat_shortcut = frame::new_chat_shortcut();
     let folder_shortcut = frame::choose_folder_shortcut();
     let body = column! {
         row! {
@@ -77,6 +78,11 @@ pub(crate) fn view(frame: FrameId) -> impl View {
             screens_shortcut.key(),
             screens_shortcut.modifiers(),
             act(Project::toggle_screens),
+        )
+        .on_chord(
+            chat_shortcut.key(),
+            chat_shortcut.modifiers(),
+            move |workbench: &mut Workbench| workbench.begin_chat(frame),
         )
         .on_chord(
             folder_shortcut.key(),
