@@ -457,7 +457,7 @@ impl System {
         self.desktop.show(number, pieces);
     }
 
-    fn names_of(&self, state: &State, task: i32) -> (String, String) {
+    pub(crate) fn names_of(&self, state: &State, task: i32) -> (String, String) {
         let package = state
             .tasks
             .task(task)

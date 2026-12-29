@@ -760,11 +760,14 @@ impl ParceledList {
 
     /// The items another program sent.
     pub fn read_items<T: Parcelable>(&self) -> Result<Vec<T>> {
+        match &self.received {
+            Some(received) => Self::take_items(&mut Reader::from(received.clone())),
+            None => Ok(Vec::new()),
+        }
+    }
+
+    pub(crate) fn take_items<T: Parcelable>(parcel: &mut Reader) -> Result<Vec<T>> {
         const MORE: u32 = 1;
-        let Some(received) = &self.received else {
-            return Ok(Vec::new());
-        };
-        let mut parcel = Reader::from(received.clone());
         let count = parcel.len()?.unwrap_or(0);
         if count == 0 {
             return Ok(Vec::new());
@@ -772,7 +775,7 @@ impl ParceledList {
         let _class = parcel.optional_string()?;
         let mut items = Vec::new();
         while items.len() < count && parcel.bool()? {
-            items.push(T::read(&mut parcel)?);
+            items.push(T::read(parcel)?);
         }
         if items.len() < count {
             let rest = parcel.binder()?.ok_or(Error::Parcel)?;

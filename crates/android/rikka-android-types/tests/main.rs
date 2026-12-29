@@ -2,8 +2,9 @@ mod matching;
 
 use rikka_android_binder::{Parcelable, Reader, Writer};
 use rikka_android_types::{
-    ActivityInfo, ApplicationInfo, Bundle, ComponentName, Configuration, Intent, ParceledList,
-    Rect, ServiceInfo, Uri, Variant,
+    ActivityInfo, ApplicationInfo, Bundle, Channels, ComponentName, Configuration, Intent, Name,
+    NotificationChannel, NotificationChannelGroup, ParceledList, Rect, ServiceInfo, SizeBuckets,
+    Uri, Variant,
 };
 
 fn returned<T: Parcelable>(value: &T) -> T {
@@ -180,4 +181,50 @@ fn long_lists_are_fetched_in_parts() {
         count = read(&mut answer);
     }
     assert_eq!(names[399], "Activity399");
+}
+
+#[test]
+fn sizes_with_other_resources_are_read_in_order() {
+    let mut parcel = Writer::new();
+    parcel.i32(0b1101);
+    for sizes in [&[600, 840][..], &[600], &[3]] {
+        parcel.list(sizes.iter().copied(), Writer::i32);
+    }
+    let sizes = SizeBuckets::read(&mut Reader::from(parcel)).unwrap();
+    let expected = SizeBuckets {
+        widths: vec![600, 840],
+        heights: Vec::new(),
+        smallest: vec![600],
+        layouts: vec![3],
+    };
+    assert_eq!(sizes, expected);
+    assert_eq!(returned(&sizes), sizes);
+}
+
+#[test]
+fn groups_of_notifications_bring_their_kinds() {
+    let named = |name: &str| {
+        Some(Name {
+            text: Some(name.to_owned()),
+        })
+    };
+    let channel = NotificationChannel {
+        identity: named("news"),
+        ..NotificationChannel::default()
+    };
+    for channels in [Vec::new(), vec![channel]] {
+        let group = NotificationChannelGroup {
+            identity: named("group"),
+            channels: Some(Channels(channels)),
+            locked_fields: 3,
+            ..NotificationChannelGroup::default()
+        };
+        let back = returned(&group);
+        let count = |group: &NotificationChannelGroup| {
+            let channels = group.channels.as_ref();
+            channels.map(|channels| channels.0.len())
+        };
+        assert_eq!(count(&back), count(&group));
+        assert_eq!(back.locked_fields, 3);
+    }
 }

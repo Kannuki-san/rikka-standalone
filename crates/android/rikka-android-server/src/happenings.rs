@@ -3,33 +3,12 @@ use std::sync::Arc;
 use std::sync::mpsc::Receiver;
 use std::thread;
 
-use rikka_android_binder::Binder;
 use rikka_android_desktop::Event;
-use rikka_android_types::{ActivityWindowInfo, Configuration, Rect, TransactionItem};
 
-use crate::activities::{Stage, Task};
-use crate::activity_task_manager::schedule;
+use crate::activities::Task;
 use crate::{Device, System};
 
 const THREAD: &str = "rikka-android-events";
-
-pub(crate) fn configuration_change(
-    activity: &Binder,
-    task: &Task,
-    configuration: &Configuration,
-) -> TransactionItem {
-    let bounds = Rect::of_size(task.width, task.height);
-    TransactionItem::ActivityConfiguration {
-        activity: activity.clone(),
-        configuration: Box::new(configuration.clone()),
-        window: ActivityWindowInfo {
-            is_embedded: false,
-            task_bounds: bounds.clone(),
-            fragment_bounds: bounds,
-        },
-        display: 0,
-    }
-}
 
 impl System {
     pub(crate) fn handle_of(&self, user: u32) -> Option<String> {
@@ -85,16 +64,7 @@ impl System {
             return;
         }
         (task.width, task.height) = (width, height);
-        let task = task.clone();
-        let configuration = self.task_configuration(&task);
-        for activity in task
-            .activities
-            .iter()
-            .filter(|activity| activity.stage != Stage::Waiting)
-        {
-            let change = configuration_change(&activity.token, &task, &configuration);
-            schedule(&state, activity, vec![change]);
-        }
+        self.reconfigure_shown(&mut state, number);
         self.resize_windows(&mut state, number);
     }
 

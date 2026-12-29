@@ -45,7 +45,7 @@ parcelables! {
         identity: Maybe<Name>,
         name: Maybe<Name>,
         description: Maybe<Name>,
-        channels: Maybe<ListOfClass>,
+        channels: Maybe<Channels>,
         is_blocked: Bool,
         locked_fields: Int,
     }
@@ -88,18 +88,19 @@ parcelables! {
 
 type Unread = crate::codecs::Always<Unknown>;
 
-/// A list with the name of its class before it.
+/// The kinds of notifications in a group.
 #[derive(Clone, Debug, Default)]
-pub struct ListOfClass(pub ParceledList);
+pub struct Channels(pub Vec<NotificationChannel>);
 
-impl Parcelable for ListOfClass {
+impl Parcelable for Channels {
     fn write(&self, parcel: &mut Writer) {
-        parcel.optional_string(Some("android.content.pm.ParceledListSlice"));
-        self.0.write(parcel);
+        parcel.string("android.content.pm.ParceledListSlice");
+        ParceledList::new("android.app.NotificationChannel", &self.0).write(parcel);
     }
 
-    fn read(_: &mut Reader) -> Result<Self> {
-        Err(Error::Parcel)
+    fn read(parcel: &mut Reader) -> Result<Self> {
+        let _class = parcel.string()?;
+        ParceledList::take_items(parcel).map(Self)
     }
 }
 

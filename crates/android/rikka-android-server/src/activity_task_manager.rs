@@ -7,7 +7,7 @@ use rikka_android_interfaces::android::app::{
 };
 use rikka_android_types::{
     ActivityInfo, ActivityLaunch, ActivityWindowInfo, Bundle, ClientTransaction, ComponentName,
-    Configuration, Intent, Point, ProfilerInfo, Rect, ResultInfo, TransactionItem,
+    Configuration, Intent, Point, ProfilerInfo, Rect, ResultInfo, SizeBuckets, TransactionItem,
 };
 
 use crate::account_choices::AccountWish;
@@ -155,6 +155,8 @@ impl System {
             result_to: result_to.filter(|to| to.request >= 0),
             results: Vec::new(),
             state: None,
+            configuration: None,
+            sizes: None,
         };
         let token = activity.token.clone();
         let covered = state.tasks.task(task).and_then(|task| {
@@ -294,18 +296,16 @@ impl System {
             referrer: None,
             caller: None,
         };
-        schedule(
-            state,
-            &target,
-            vec![
-                TransactionItem::NewIntents {
-                    activity: target.token.clone(),
-                    intents: vec![Some(new_intent)],
-                    resumes: true,
-                },
-                resume(&target),
-            ],
-        );
+        let mut items = self.reconfigure(state, &target.token);
+        items.extend([
+            TransactionItem::NewIntents {
+                activity: target.token.clone(),
+                intents: vec![Some(new_intent)],
+                resumes: true,
+            },
+            resume(&target),
+        ]);
+        schedule(state, &target, items);
         true
     }
 
@@ -364,7 +364,7 @@ impl System {
             token: Some(activity.token.clone()),
             identity: activity.identity,
             override_configuration: Some(configuration.clone()),
-            configuration: Some(configuration),
+            configuration: Some(configuration.clone()),
             referrer: activity.caller.clone(),
             process_state: TOP,
             state: activity.state.clone(),
@@ -391,6 +391,7 @@ impl System {
                 if let Some(activity) = state.tasks.activity_mut(token) {
                     activity.stage = Stage::Launched;
                     activity.results.clear();
+                    activity.configuration = Some(configuration);
                 }
             }
             Err(error) => tracing::warn!(%error, "failed to launch activity"),
@@ -471,7 +472,7 @@ impl System {
         if below.stage == Stage::Waiting {
             return;
         }
-        let mut items = Vec::new();
+        let mut items = self.reconfigure(state, &below.token);
         if !below.results.is_empty() {
             items.push(TransactionItem::Results {
                 activity: below.token.clone(),
@@ -823,7 +824,17 @@ impl IActivityClientController for ActivityClientController {
         Ok(())
     }
 
-    fn report_size_configurations(&self, _: Caller, _: &mut Reader, _: &mut Writer) -> Result<()> {
+    fn report_size_configurations(
+        &self,
+        _: Caller,
+        token: Option<Binder>,
+        sizes: Option<SizeBuckets>,
+    ) -> Result<()> {
+        let mut state = self.0.state.lock();
+        let activity = token.and_then(|token| state.tasks.activity_mut(&token));
+        if let Some(activity) = activity {
+            activity.sizes = sizes;
+        }
         Ok(())
     }
 

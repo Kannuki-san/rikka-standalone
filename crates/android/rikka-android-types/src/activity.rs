@@ -3,7 +3,7 @@ use rikka_android_binder::{Binder, Error, Parcelable, Reader, Result, Writer};
 use crate::codec::parcelables;
 use crate::codecs::{Always, Bool, Extras, Float, Int, List, Long, Maybe, Object, Text};
 use crate::package::ProviderInfo;
-use crate::{ActivityInfo, Codec, Configuration, Intent, Rect};
+use crate::{ActivityInfo, Codec, Configuration, Intent, MergedConfiguration, Rect};
 
 parcelables! {
     CameraCompatibilityInfo {
@@ -152,6 +152,15 @@ pub enum TransactionItem {
         activity: Binder,
         is_on_top: bool,
     },
+    Relaunch {
+        activity: Binder,
+        configuration: Box<MergedConfiguration>,
+        window: ActivityWindowInfo,
+        /// What of the configuration changed, in the bits of `ActivityInfo`.
+        changes: i32,
+        keeps_window: bool,
+        display: i32,
+    },
     ActivityConfiguration {
         activity: Binder,
         configuration: Box<Configuration>,
@@ -175,6 +184,7 @@ impl TransactionItem {
             Self::Results { .. } => "ActivityResultItem",
             Self::NewIntents { .. } => "NewIntentItem",
             Self::TopResumed { .. } => "TopResumedActivityChangeItem",
+            Self::Relaunch { .. } => "ActivityRelaunchItem",
             Self::ActivityConfiguration { .. } => "ActivityConfigurationChangeItem",
             Self::Configuration { .. } => "ConfigurationChangeItem",
         }
@@ -235,6 +245,26 @@ impl TransactionItem {
                 parcel.binder(Some(activity));
                 parcel.bool(*is_on_top);
             }
+            Self::Relaunch {
+                activity,
+                configuration,
+                window,
+                changes,
+                keeps_window,
+                display,
+            } => {
+                const NOTHING: i32 = -1;
+                parcel.binder(Some(activity));
+                parcel.i32(NOTHING);
+                parcel.i32(NOTHING);
+                parcel.bool(true);
+                configuration.write(parcel);
+                parcel.bool(true);
+                window.write(parcel);
+                parcel.i32(*changes);
+                parcel.bool(*keeps_window);
+                parcel.i32(*display);
+            }
             Self::ActivityConfiguration {
                 activity,
                 configuration,
@@ -257,6 +287,56 @@ impl TransactionItem {
                 parcel.i32(*device);
             }
         }
+    }
+}
+
+/// The sizes at which an app has other resources.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SizeBuckets {
+    pub widths: Vec<i32>,
+    pub heights: Vec<i32>,
+    pub smallest: Vec<i32>,
+    pub layouts: Vec<i32>,
+}
+
+impl SizeBuckets {
+    const WIDTHS: i32 = 1;
+    const HEIGHTS: i32 = 1 << 1;
+    const SMALLEST: i32 = 1 << 2;
+    const LAYOUTS: i32 = 1 << 3;
+
+    fn parts(&self) -> [(i32, &Vec<i32>); 4] {
+        [
+            (Self::WIDTHS, &self.widths),
+            (Self::HEIGHTS, &self.heights),
+            (Self::SMALLEST, &self.smallest),
+            (Self::LAYOUTS, &self.layouts),
+        ]
+    }
+}
+
+impl Parcelable for SizeBuckets {
+    fn write(&self, parcel: &mut Writer) {
+        let parts = self.parts();
+        let present = parts.iter().filter(|(_, sizes)| !sizes.is_empty());
+        parcel.i32(present.clone().fold(0, |all, (bit, _)| all | bit));
+        for (_, sizes) in present {
+            parcel.list(sizes.iter().copied(), Writer::i32);
+        }
+    }
+
+    fn read(parcel: &mut Reader) -> Result<Self> {
+        let present = parcel.i32()?;
+        let mut sizes = |bit: i32| match present & bit {
+            0 => Ok(Vec::new()),
+            _ => parcel.list(Reader::i32),
+        };
+        Ok(Self {
+            widths: sizes(Self::WIDTHS)?,
+            heights: sizes(Self::HEIGHTS)?,
+            smallest: sizes(Self::SMALLEST)?,
+            layouts: sizes(Self::LAYOUTS)?,
+        })
     }
 }
 

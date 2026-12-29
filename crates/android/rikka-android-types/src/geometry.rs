@@ -12,6 +12,7 @@ parcelables! {
         y: Int,
     }
 
+    #[derive(PartialEq)]
     Rect {
         left: Int,
         top: Int,

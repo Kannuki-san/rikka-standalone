@@ -3,11 +3,13 @@ use crate::codec::parcelables;
 use crate::codecs::{Always, Bool, Float, Int, Maybe, Text8};
 
 parcelables! {
+    #[derive(PartialEq)]
     LocaleList {
         /// Language tags with commas between them.
         tags: Text8,
     }
 
+    #[derive(PartialEq)]
     WindowConfiguration {
         bounds: Always<Rect>,
         app_bounds: Maybe<Rect>,
@@ -20,6 +22,7 @@ parcelables! {
     }
 
     /// Everything about the device and its settings that resources depend on.
+    #[derive(PartialEq)]
     Configuration {
         font_scale: Float,
         country_code: Int,

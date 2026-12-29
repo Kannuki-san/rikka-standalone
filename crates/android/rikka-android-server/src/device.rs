@@ -90,7 +90,6 @@ impl Device {
                 display_rotation: 0,
             },
             assets_sequence: 1,
-            sequence: 1,
             ..Configuration::default()
         }
     }

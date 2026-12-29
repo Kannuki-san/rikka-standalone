@@ -1,5 +1,5 @@
 use rikka_android_binder::{Binder, Call, Error, Object, Result, Writer};
-use rikka_android_types::{ActivityInfo, Intent, ResultInfo};
+use rikka_android_types::{ActivityInfo, Configuration, Intent, ResultInfo, SizeBuckets};
 
 pub(crate) struct Token(pub(crate) &'static str);
 
@@ -43,6 +43,8 @@ pub(crate) struct Activity {
     pub(crate) result_to: Option<ResultTo>,
     pub(crate) results: Vec<ResultInfo>,
     pub(crate) state: Option<rikka_android_types::Bundle>,
+    pub(crate) configuration: Option<Configuration>,
+    pub(crate) sizes: Option<SizeBuckets>,
 }
 
 impl Activity {

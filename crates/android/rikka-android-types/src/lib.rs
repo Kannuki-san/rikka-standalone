@@ -26,7 +26,7 @@ pub use account::{
 pub use activity::{
     ActivityLaunch, ActivityWindowInfo, CameraCompatibilityInfo, ClientTransaction,
     CompatibilityInfo, ContentProviderHolder, ProfilerInfo, ReferrerIntent, ResultInfo,
-    ServiceStart, TransactionItem,
+    ServiceStart, SizeBuckets, TransactionItem,
 };
 pub use bundle::{Bundle, Variant, java_hash};
 pub use codec::{Codec, JavaClass, codecs};
@@ -46,8 +46,8 @@ pub use network::{
     LinkAddress, LinkProperties, Message, Network, NetworkCapabilities, NetworkInfo, NetworkRequest,
 };
 pub use notification::{
-    AudioAttributes, Bitmap, Icon, IntentTarget, ListOfClass, Name, Notification,
-    NotificationAction, NotificationChannel, NotificationChannelGroup, RemoteInput,
+    AudioAttributes, Bitmap, Channels, Icon, IntentTarget, Name, Notification, NotificationAction,
+    NotificationChannel, NotificationChannelGroup, RemoteInput,
 };
 pub use package::{
     ActivityInfo, Answer, ApplicationInfo, Attribution, ComponentInfo, FeatureInfo,

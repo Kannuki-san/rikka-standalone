@@ -58,6 +58,7 @@ mod processes;
 mod providers;
 mod questions;
 mod quiet_services;
+mod reconfiguring;
 mod running_services;
 mod sensors;
 mod service_manager;

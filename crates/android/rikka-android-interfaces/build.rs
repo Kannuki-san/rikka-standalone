@@ -5,7 +5,11 @@ use rikka_android_aidl::Definitions;
 
 const DEFINITIONS: &str = "aidl";
 
-const KNOWN: [(&str, &str); 66] = [
+const KNOWN: [(&str, &str); 67] = [
+    (
+        "android.window.SizeConfigurationBuckets",
+        "::rikka_android_types::SizeBuckets",
+    ),
     (
         "android.hardware.HardwareBuffer",
         "::rikka_android_types::HardwareBuffer",

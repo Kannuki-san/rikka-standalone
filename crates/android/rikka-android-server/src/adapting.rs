@@ -2,9 +2,6 @@ use std::sync::Arc;
 
 use rikka_android_types::TransactionItem;
 
-use crate::activities::Stage;
-use crate::activity_task_manager::schedule;
-use crate::happenings::configuration_change;
 use crate::processes::Process;
 use crate::{Device, System};
 
@@ -28,18 +25,16 @@ impl System {
             languages = ?device.languages,
             "device changed"
         );
-        let state = self.state.lock();
+        let mut state = self.state.lock();
         let configuration = device.configuration(device.width, device.height);
         for (_, process) in state.processes.all() {
             tell(process, &configuration);
         }
-        for task in &state.tasks.tasks {
-            let configuration = device.configuration(task.width, task.height);
-            let shown = task.activities.iter();
-            for activity in shown.filter(|activity| activity.stage != Stage::Waiting) {
-                let change = configuration_change(&activity.token, task, &configuration);
-                schedule(&state, activity, vec![change]);
-            }
+        let tasks: Vec<_> = state.tasks.tasks.iter().map(|task| task.number).collect();
+        for task in tasks {
+            self.reconfigure_shown(&mut state, task);
+            let (title, _) = self.names_of(&state, task);
+            self.desktop.set_title(task, &title);
         }
         drop(state);
         self.apps_changed();
