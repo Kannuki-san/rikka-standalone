@@ -1,5 +1,4 @@
 use rikka_app::prelude::*;
-use rikka_llm_settings::{LlmSettings, llm_settings};
 use rikka_nix::{Progress, Stage};
 use rikka_session::settings_app::{Link, Spot};
 use rikka_sound::NodeKind;
@@ -72,7 +71,6 @@ pub(crate) struct Settings {
     date_time: DateTimePage,
     defaults: Defaults,
     windows_apps: WindowsApps,
-    llm: LlmSettings,
     system: System,
     backup: Backup,
     pending: Pending,
@@ -111,7 +109,6 @@ impl Settings {
             date_time: DateTimePage::new(),
             defaults: Defaults::new(),
             windows_apps: WindowsApps::new(),
-            llm: LlmSettings::load(),
             system: System::new(),
             backup: Backup::new(),
             pending: Pending::new(move |progress| {
@@ -259,7 +256,6 @@ impl Settings {
             Section::DateTime => &mut self.date_time,
             Section::Defaults => &mut self.defaults,
             Section::WindowsApps => &mut self.windows_apps,
-            Section::Llm => &mut self.llm,
             Section::System => &mut self.system,
             Section::Backup => &mut self.backup,
         };
@@ -362,7 +358,6 @@ fn body(settings: &Settings) -> impl View {
                 Section::DateTime => date_time::view(&settings.date_time, pending),
                 Section::Defaults => defaults::view(&settings.defaults),
                 Section::WindowsApps => windows_apps::view(&settings.windows_apps),
-                Section::Llm => llm_settings(&settings.llm),
                 Section::System => system::view(&settings.system, pending),
                 Section::Backup => backup::view(&settings.backup),
             }

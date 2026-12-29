@@ -88,7 +88,6 @@ const fn about(section: Section) -> About {
         Section::DateTime => (Group::System, MaterialSymbol::SCHEDULE, Needs::Draft),
         Section::Defaults => (Group::System, MaterialSymbol::APPS, Needs::Nothing),
         Section::WindowsApps => (Group::System, MaterialSymbol::GRID_VIEW, Needs::Nothing),
-        Section::Llm => (Group::System, MaterialSymbol::AUTO_AWESOME, Needs::Nothing),
         Section::System => (Group::System, MaterialSymbol::COMPUTER, Needs::Nixos),
         Section::Backup => (
             Group::System,

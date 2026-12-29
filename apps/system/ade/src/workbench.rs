@@ -554,6 +554,9 @@ impl Workbench {
 
     pub(crate) fn open_settings(&mut self, frame: FrameId, section: Section) {
         self.settings.select(section);
+        if self.roster.settings_frame() == Some(frame) {
+            return;
+        }
         self.roster.set_screen(frame, Screen::Settings);
         let shown = self
             .roster

@@ -5,6 +5,7 @@ use std::rc::Rc;
 use rikka_app::prelude::*;
 use rikka_dialog::{Chooser, ChooserResponse};
 use rikka_input::Chord;
+use rikka_session::ade_app;
 use rikka_types::{Key, Modifiers};
 use rikka_widgets::row;
 
@@ -157,6 +158,9 @@ fn started(
                 None => greet(workbench, frame),
             }
             more.extend(roots);
+            if request.has_flag(ade_app::AI_SETTINGS) {
+                workbench.open_settings(frame, Section::Llm);
+            }
         }
         Arrival::Show(root) => {
             workbench.show(frame, root);
@@ -179,6 +183,10 @@ fn greet(workbench: &mut Workbench, frame: FrameId) {
 
 fn launched(shared: &mut Shared<Workbench>, request: LaunchRequest) {
     let token = request.token().map(str::to_owned);
+    if request.has_flag(ade_app::AI_SETTINGS) {
+        summon_ai_settings(shared.get_mut(), token);
+        return;
+    }
     let mut roots = roots_of(&request).into_iter();
     match (roots.next(), request.has_flag(NEW_WINDOW)) {
         (first, true) => open_frame(shared, first, Summons::Token(token)),
@@ -203,20 +211,30 @@ fn summon(shared: &mut Shared<Workbench>, root: Option<PathBuf>, token: Option<S
         .as_deref()
         .and_then(|root| workbench.live(root))
         .and_then(|id| workbench.roster().shown_in(id));
-    let roster = workbench.roster();
-    let target = shown
-        .or_else(|| roster.latest_visible())
-        .or_else(|| roster.hidden_frame());
+    let target = shown.or_else(|| workbench.roster().latest_frame());
     let Some(frame) = target else {
         open_frame(shared, root, Summons::Token(token));
         return;
     };
-    let hidden = roster.is_hidden(frame);
+    let hidden = workbench.roster().is_hidden(frame);
     match root {
         Some(root) if shown.is_none() => workbench.show(frame, root),
         None if hidden => greet(workbench, frame),
         _ => {}
     }
+    workbench.roster_mut().activate(frame, token);
+}
+
+fn summon_ai_settings(workbench: &mut Workbench, token: Option<String>) {
+    let roster = workbench.roster();
+    let Some(frame) = roster.settings_frame().or_else(|| roster.latest_frame()) else {
+        tracing::error!("there is no ADE window to show the AI settings in");
+        return;
+    };
+    if workbench.roster().is_hidden(frame) {
+        greet(workbench, frame);
+    }
+    workbench.open_settings(frame, Section::Llm);
     workbench.roster_mut().activate(frame, token);
 }
 

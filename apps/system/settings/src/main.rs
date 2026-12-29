@@ -17,7 +17,6 @@ mod info_row;
 mod keyboard;
 mod keyring;
 mod language;
-mod llm;
 mod lock;
 mod network;
 mod night_light;
@@ -51,13 +50,7 @@ rikka_app::global_allocator!();
 fn main() -> rikka_app::Result<()> {
     App::new("rikka-settings")
         .instance(Instance::single())
-        .i18n(
-            rikka_i18n::embedded!()
-                .embedded(rikka_usage_bar::CATALOGS)
-                .embedded(rikka_llm_accounts::CATALOGS)
-                .embedded(rikka_llm_settings::CATALOGS)
-                .embedded(rikka_color_formats::CATALOGS),
-        )
+        .i18n(rikka_i18n::embedded!().embedded(rikka_color_formats::CATALOGS))
         .window(
             Window::new(Settings::new, settings::view)
                 .title(tr!("settings.title"))

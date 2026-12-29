@@ -62,6 +62,7 @@ rikka-llm.workspace = true
 rikka-open.workspace = true
 rikka-power.workspace = true
 rikka-prompt.workspace = true
+rikka-session.workspace = true
 rikka-settings.workspace = true
 rikka-sync.workspace = true
 rikka-syntax.workspace = true

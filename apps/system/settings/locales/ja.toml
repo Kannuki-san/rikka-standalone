@@ -35,7 +35,6 @@ date-time = "日付と時刻"
 default-apps = "既定のアプリ"
 windows-apps = "Windows アプリ"
 power = "電源とバッテリー"
-llm = "AI"
 system = "システム"
 backup = "バックアップと復元"
 
