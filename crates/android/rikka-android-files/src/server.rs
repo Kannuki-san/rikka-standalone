@@ -385,9 +385,6 @@ impl<R: Rules> Server<R> {
         is_shown.then_some(metadata).ok_or(libc::ENOENT)
     }
 
-    /// Whether a folder is a link to one that is shared anyway, or to one it
-    /// lies in, so that whoever looks through all folders sees each file once
-    /// and comes to an end.
     fn is_shown_elsewhere(&self, path: &Path) -> bool {
         let real = self.folders.real(path);
         let is_link = fs::symlink_metadata(&real).is_ok_and(|link| link.is_symlink());

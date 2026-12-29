@@ -52,7 +52,6 @@ pub(crate) fn aspects(color: VideoColor) -> [u32; 4] {
     [range, primaries, transfer, matrix]
 }
 
-/// Colours with what a stream leaves unsaid taken from `known`.
 pub(crate) fn filled(coded: [u32; 4], known: Option<&Param>) -> [u32; 4] {
     let known = known.and_then(|known| known.words.first_chunk());
     let known: &[u32; 4] = known.unwrap_or(&[UNSAID; 4]);

@@ -152,7 +152,6 @@ fn signer(bytes: &[u8], statement: &[u8]) -> Result<Signer> {
     })
 }
 
-/// Checks a package that is signed like an archive of Java, file by file.
 pub(crate) fn signers(archive: &mut Archive, is_trusted: bool) -> Result<Vec<Signer>> {
     let names: Vec<_> = archive
         .entries()

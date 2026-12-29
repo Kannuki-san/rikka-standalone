@@ -12,7 +12,6 @@ static FORMATS: RwLock<BTreeMap<u64, vk::Format>> = RwLock::new(BTreeMap::new())
 
 const LARGE_ROWS: u32 = 720;
 
-/// How the samples of a picture in luma and chroma stand for colours.
 pub(crate) struct Coding {
     pub(crate) model: vk::SamplerYcbcrModelConversion,
     pub(crate) range: vk::SamplerYcbcrRange,
@@ -57,7 +56,6 @@ pub(crate) fn forget(image: vk::Image) {
     }
 }
 
-/// The format of an image that programs only know as a foreign one.
 pub(crate) fn format(image: vk::Image) -> Option<vk::Format> {
     FORMATS.read().get(&image.as_raw()).copied()
 }

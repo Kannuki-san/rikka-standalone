@@ -9,7 +9,6 @@ pub struct Compressed {
     pub bytes: u32,
     /// What an image is made of that holds the pixels.
     pub plain: vk::Format,
-    /// What the pixels are written as.
     pub(crate) store: vk::Format,
     pub(crate) kernel: Kernel,
 }

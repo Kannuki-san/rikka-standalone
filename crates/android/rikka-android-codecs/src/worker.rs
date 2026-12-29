@@ -31,7 +31,6 @@ pub(crate) enum Order {
     Wake,
 }
 
-/// What a decoder is told when it starts.
 pub(crate) struct Told {
     pub(crate) kind: &'static Kind,
     pub(crate) settings: Settings,
@@ -163,7 +162,6 @@ impl Decoding {
         }
     }
 
-    /// Does what comes next. False if only others can change something.
     fn advance(&mut self) -> Result<bool> {
         let is_stored = |stored: &Stored| stored.storing.is_done();
         if self.storing.front().is_some_and(is_stored) {
@@ -273,8 +271,6 @@ impl Decoding {
         }
     }
 
-    /// Pictures come in the order they are shown in, so those from before the
-    /// last one are lost once more wait than a stream holds back.
     fn give_up_lost(&mut self) {
         if self.waiting.len() <= self.decoder.delay() as usize + 1 {
             return;
@@ -289,7 +285,6 @@ impl Decoding {
         }
     }
 
-    /// Stores a picture where it is wanted. False if there is no room yet.
     fn show(&mut self, task: Task, frame: Box<StreamFrame>) -> Result<bool> {
         let size = [frame.width, frame.height];
         let outlet = self
@@ -324,7 +319,6 @@ impl Decoding {
         Ok(true)
     }
 
-    /// The colours of a picture, and what changes with it.
     fn look(&mut self, frame: &StreamFrame) -> (Param, Vec<Param>) {
         let mut changes = Vec::new();
         let delay = self.decoder.delay();

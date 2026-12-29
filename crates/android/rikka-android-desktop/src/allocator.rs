@@ -50,8 +50,6 @@ impl Planar {
         })
     }
 
-    /// The shortest rows with which all planes begin where drivers of NVIDIA
-    /// look for them.
     fn stride(self, width_of_rows: u32, rows: u32) -> u32 {
         let shortest = width_of_rows.next_multiple_of(ROW_ALIGNMENT);
         let mut strides = (shortest..).step_by(ROW_ALIGNMENT as usize);
@@ -191,8 +189,6 @@ impl Allocator {
         described(&object, fourcc)
     }
 
-    /// Makes an image that the processor can use too, if the graphics device
-    /// makes such.
     fn allocate_linear(&self, width: u32, height: u32, fourcc: u32) -> Result<Dmabuf> {
         let format = Format::try_from(fourcc).map_err(|_| Error::Format(fourcc))?;
         let device = self.device.lock();

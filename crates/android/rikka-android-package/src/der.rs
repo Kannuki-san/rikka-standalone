@@ -45,7 +45,6 @@ pub(crate) fn all(mut contents: &[u8]) -> impl Iterator<Item = Element<'_>> {
     std::iter::from_fn(move || next(&mut contents))
 }
 
-/// The key a certificate vouches for.
 pub(crate) fn key_of(mut certificate: &[u8]) -> Option<&[u8]> {
     const BEFORE_KEY: usize = 5;
     let mut parts = element(&mut certificate, SEQUENCE)?;

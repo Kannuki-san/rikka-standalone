@@ -28,7 +28,6 @@ struct Sender {
     used: Instant,
 }
 
-/// The buffers that apps lend from pools of theirs.
 #[derive(Default)]
 pub(crate) struct Pools(Mutex<HashMap<i64, Arc<Mutex<Sender>>>>);
 

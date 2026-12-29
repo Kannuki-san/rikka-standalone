@@ -87,9 +87,6 @@ pub(crate) fn reads_flags(op: &Op) -> bool {
     )
 }
 
-/// Whether flags may be read from `address` on. Functions may hand flags to
-/// each other: compilers move what many functions have in common into
-/// functions of its own, wherever it begins and ends.
 pub(crate) unsafe fn needs_flags(address: u64, is_code: &dyn Fn(u64) -> bool) -> bool {
     let mut address = address;
     for _ in 0..LOOK_AHEAD {

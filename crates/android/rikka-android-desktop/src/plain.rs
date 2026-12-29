@@ -20,8 +20,6 @@ struct Create {
     len: u64,
 }
 
-/// Writes the zeros of new memory out of the caches, which would otherwise
-/// overwrite later what a device has drawn.
 fn settle(memory: &OwnedFd, len: usize) -> io::Result<()> {
     unsafe {
         let start = mmap(

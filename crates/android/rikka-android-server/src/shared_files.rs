@@ -37,8 +37,6 @@ const MEDIA: [(&str, &[&str]); 3] = [
 
 struct SharedFiles(Weak<System>);
 
-/// Whether a folder is hidden or lies in one that is. What it holds is never
-/// media, and there may be a lot of it.
 pub(crate) fn is_hidden(folder: &Path) -> bool {
     let mut parts = folder.iter();
     parts.any(|part| part.as_encoded_bytes().starts_with(b"."))

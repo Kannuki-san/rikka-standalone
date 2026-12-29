@@ -5,7 +5,6 @@ use rikka_android_aidl::Definitions;
 
 const DEFINITIONS: &str = "aidl";
 
-/// Parcelables that Java writes by itself, and their counterparts here.
 const KNOWN: [(&str, &str); 66] = [
     (
         "android.hardware.HardwareBuffer",

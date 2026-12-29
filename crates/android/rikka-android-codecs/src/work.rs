@@ -11,7 +11,6 @@ use crate::params::{Param, RECTANGLE};
 const INCOMPLETE: i32 =
     rikka_android_interfaces::android::hardware::media::c2::frame_data::FLAG_INCOMPLETE;
 
-/// What an app wants decoded.
 #[derive(Clone, Debug)]
 pub(crate) struct Task {
     pub(crate) flags: i32,
@@ -19,7 +18,6 @@ pub(crate) struct Task {
     pub(crate) data: Vec<u8>,
 }
 
-/// A picture for an app.
 #[derive(Debug)]
 pub(crate) struct Picture {
     pub(crate) buffer: HardwareBuffer,

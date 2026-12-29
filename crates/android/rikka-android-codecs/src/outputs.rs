@@ -31,7 +31,6 @@ const FENCE_PATIENCE: Timespec = Timespec {
     tv_nsec: 0,
 };
 
-/// Where the pictures of a component go.
 #[derive(Clone)]
 pub(crate) enum Outlet {
     Screen {
@@ -41,7 +40,6 @@ pub(crate) enum Outlet {
     Program(Arc<dyn Images>),
 }
 
-/// Where the pictures of a component may go, by numbers that apps choose with.
 pub(crate) struct Outlets {
     known: Mutex<HashMap<u64, Outlet>>,
     next: AtomicU64,
@@ -101,8 +99,6 @@ fn is_readable(file: &OwnedFd, patience: &Timespec) -> Result<bool> {
 }
 
 impl Outlet {
-    /// Becomes readable once a buffer may be had, if one may have to be waited
-    /// for.
     pub(crate) fn may_ask(&self) -> Option<BorrowedFd<'_>> {
         match self {
             Self::Screen { may_ask, .. } => Some(may_ask.as_fd()),
@@ -110,7 +106,6 @@ impl Outlet {
         }
     }
 
-    /// A buffer to decode into, or nothing if none is free.
     fn buffer(
         &self,
         [width, height]: [u32; 2],
@@ -147,7 +142,6 @@ impl Outlet {
         Ok(allocation.buffer)
     }
 
-    /// Returns a buffer that was not sent to anyone.
     pub(crate) fn give_back(&self, buffer: &HardwareBuffer) {
         if let Self::Screen { allocator, .. } = self
             && let Err(error) = allocator.deallocate(&(buffer.identity() as i64))
@@ -157,7 +151,6 @@ impl Outlet {
     }
 }
 
-/// The memory of buffers that are used again and again.
 #[derive(Default)]
 pub(crate) struct Places(HashMap<u64, (Arc<SharedMemory>, [StoredPlane; 2])>);
 

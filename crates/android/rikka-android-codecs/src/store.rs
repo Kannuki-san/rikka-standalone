@@ -21,7 +21,6 @@ use crate::pool::{Manager, Pools};
 pub(crate) const VERSION: i32 = 2;
 const RANK: i32 = 128;
 
-/// Finds the store with the software decoders, and waits until it is there.
 type Software = Box<dyn Fn() -> Option<Binder> + Send + Sync>;
 
 struct Store {

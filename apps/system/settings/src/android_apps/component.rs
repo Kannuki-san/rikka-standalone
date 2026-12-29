@@ -19,7 +19,6 @@ const WATCHING: &str = "android-apps-watching";
 const OPENER: &str = "rikka-android-desk";
 const PACKAGES: [&str; 4] = ["apk", "apks", "apkm", "xapk"];
 
-/// How everything stands.
 #[derive(Clone, Debug)]
 pub(super) struct Reading {
     pub(super) is_installed: bool,
@@ -37,11 +36,9 @@ impl Reading {
     }
 }
 
-/// An app whose details are shown.
 #[derive(Clone, Debug)]
 pub(super) struct Unfolded {
     pub(super) package: String,
-    /// What it may ask for, once that is known.
     pub(super) permissions: Option<Vec<Permission>>,
 }
 

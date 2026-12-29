@@ -62,7 +62,6 @@ fn block(pools: &Pools, bases: &[BaseBlock], block: &Block) -> Result<Vec<u8>> {
     }
 }
 
-/// The bytes that the works of a bundle bring, in their order.
 pub(crate) fn taken(pools: &Pools, bundle: &WorkBundle) -> Result<Vec<Vec<u8>>> {
     let of_input = |input: Option<&FrameData>| -> Result<Vec<u8>> {
         let buffers = input.map(|input| input.buffers.as_slice());
