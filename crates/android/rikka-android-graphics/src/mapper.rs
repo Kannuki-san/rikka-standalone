@@ -3,9 +3,10 @@ use std::ffi::{CStr, c_char, c_void};
 use std::sync::OnceLock;
 
 use rikka_android_cpu::{HostFunction, guest_pointer};
-use rikka_android_gralloc::{BufferUsage, Description, FILE_COUNT, NUMBER_COUNT, PixelFormat};
+use rikka_android_gralloc::{
+    BufferUsage, Description, FILE_COUNT, NUMBER_COUNT, PixelFormat, write_back,
+};
 
-use crate::caches::write_back;
 use crate::handle::Handle;
 use crate::notes::Notes;
 

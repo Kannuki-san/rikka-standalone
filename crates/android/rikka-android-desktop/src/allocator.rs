@@ -116,7 +116,7 @@ impl Allocator {
             height,
             fourcc,
             modifier: LINEAR,
-            file: plain_memory(len + SPARE_LEN)?,
+            file: plain_memory(len + SPARE_LEN, self.is_uncached_by_devices)?,
             planes: vec![Plane { offset: 0, stride }],
             is_uncached_by_devices: self.is_uncached_by_devices,
         })

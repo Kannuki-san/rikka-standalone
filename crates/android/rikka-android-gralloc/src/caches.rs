@@ -10,7 +10,9 @@ static HAS_UNORDERED_FLUSH: LazyLock<bool> = LazyLock::new(|| {
     __cpuid_count(FEATURES, 0).ebx & CLFLUSHOPT != 0
 });
 
-pub(crate) fn write_back(memory: &[u8]) {
+/// Makes memory and the caches of the processor agree, for devices that do not
+/// look into the caches.
+pub fn write_back(memory: &[u8]) {
     let range = memory.as_ptr_range();
     let lines = (range.start.addr() & !(LINE - 1)..range.end.addr()).step_by(LINE);
     if *HAS_UNORDERED_FLUSH {

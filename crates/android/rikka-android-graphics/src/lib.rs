@@ -2,7 +2,6 @@
 //! processor: here the driver of the host itself, called inside the process of
 //! the app.
 
-mod caches;
 mod commands;
 mod device;
 mod driver;

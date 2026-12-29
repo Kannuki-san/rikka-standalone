@@ -2,7 +2,9 @@ use std::fs::File;
 use std::io;
 use std::os::fd::{AsRawFd as _, FromRawFd as _, OwnedFd};
 
+use rikka_android_gralloc::write_back;
 use rustix::fs::{MemfdFlags, SealFlags, fcntl_add_seals, ftruncate, memfd_create};
+use rustix::mm::{MapFlags, ProtFlags, mmap, munmap};
 
 const DEVICE: &str = "/dev/udmabuf";
 const NAME: &str = "rikka-android-buffer";
@@ -18,7 +20,25 @@ struct Create {
     len: u64,
 }
 
-pub(crate) fn plain_memory(len: u64) -> io::Result<OwnedFd> {
+/// Writes the zeros of new memory out of the caches, which would otherwise
+/// overwrite later what a device has drawn.
+fn settle(memory: &OwnedFd, len: usize) -> io::Result<()> {
+    unsafe {
+        let start = mmap(
+            std::ptr::null_mut(),
+            len,
+            ProtFlags::READ,
+            MapFlags::SHARED | MapFlags::POPULATE,
+            memory,
+            0,
+        )?;
+        write_back(std::slice::from_raw_parts(start.cast(), len));
+        munmap(start, len)?;
+    }
+    Ok(())
+}
+
+pub(crate) fn plain_memory(len: u64, is_uncached_by_devices: bool) -> io::Result<OwnedFd> {
     let len = len.next_multiple_of(LARGEST_PAGE);
     let memory = memfd_create(NAME, MemfdFlags::CLOEXEC | MemfdFlags::ALLOW_SEALING)?;
     ftruncate(&memory, len)?;
@@ -36,8 +56,12 @@ pub(crate) fn plain_memory(len: u64) -> io::Result<OwnedFd> {
         offset: 0,
         len,
     };
-    match unsafe { libc::ioctl(device.as_raw_fd(), CREATE, &create) } {
-        -1 => Err(io::Error::last_os_error()),
-        shared => Ok(unsafe { OwnedFd::from_raw_fd(shared) }),
+    let shared = match unsafe { libc::ioctl(device.as_raw_fd(), CREATE, &create) } {
+        -1 => return Err(io::Error::last_os_error()),
+        shared => unsafe { OwnedFd::from_raw_fd(shared) },
+    };
+    if is_uncached_by_devices {
+        settle(&memory, len as usize)?;
     }
+    Ok(shared)
 }

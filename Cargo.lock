@@ -8847,6 +8847,7 @@ version = "0.1.0"
 dependencies = [
  "gbm",
  "libc",
+ "rikka-android-gralloc",
  "rikka-input",
  "rikka-seat",
  "rikka-sync",

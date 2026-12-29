@@ -1,6 +1,10 @@
 //! What the buffers of apps are like: the formats Android has names for, and
 //! the numbers that travel with the memory of each buffer.
 
+mod caches;
+
+pub use crate::caches::write_back;
+
 /// What Android calls the maker of this device in the names of its libraries.
 pub const HARDWARE: &str = "rikka";
 

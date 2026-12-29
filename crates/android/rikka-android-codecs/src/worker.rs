@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
 
-use rikka_android_binder::Result;
+use rikka_android_binder::{Error, Result};
 use rikka_android_interfaces::android::hardware::media::c2::frame_data::CODEC_CONFIG;
 use rikka_android_interfaces::android::hardware::media::c2::status::CORRUPTED;
 use rikka_android_interfaces::android::hardware::media::c2::{
@@ -139,10 +139,13 @@ impl Decoding {
         }
     }
 
-    fn fail(&mut self, error: &rikka_android_binder::Error) {
-        tracing::error!(%error, component = self.told.kind.name, "failed to go on");
+    fn fail(&mut self, error: &Error) {
         self.is_broken = true;
         self.forget();
+        if matches!(error, Error::Dead) {
+            return;
+        }
+        tracing::error!(%error, component = self.told.kind.name, "failed to go on");
         let status = Status { status: CORRUPTED };
         if let Err(error) = self.told.listener.on_error(&Some(status), &CORRUPTED) {
             tracing::debug!(%error, "nobody hears of a failure");
