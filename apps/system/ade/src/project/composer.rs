@@ -4,8 +4,11 @@ use rikka_app::prelude::*;
 use rikka_llm::{ModelInfo, Trouble};
 use rikka_widgets::row;
 
+use crate::project::act::act;
 use crate::project::chat::AdeChat;
+use crate::project::realm::{Lifetime, Realm};
 use crate::project::runner::Runner;
+use crate::project::state::Project;
 use crate::project::terminal::{self, Terminal};
 use crate::project::worktree;
 use crate::workbench::Workbench;
@@ -13,6 +16,8 @@ use crate::workbench::Workbench;
 const MODELS: f32 = 260.0;
 const WORKTREE: &str = "ade-composer-worktree";
 const GAUGE: &str = "ade-composer-gauge";
+const LIFETIME: &str = "ade-composer-lifetime";
+const GLYPH: f32 = 18.0;
 
 const NAMING: usize = 2;
 
@@ -20,6 +25,7 @@ const SHELL: usize = 3;
 
 pub(super) struct Composing<'a> {
     pub(super) thread: &'a str,
+    pub(super) placeholder: Label,
     pub(super) draft: &'a TextDocument,
     pub(super) attached: &'a [Attachment],
     pub(super) model: Option<&'a ModelInfo>,
@@ -40,6 +46,7 @@ pub(super) fn view(composing: Composing<'_>) -> impl View {
         component(|workbench: &Workbench| workbench, controls),
     )
     .thread(composing.thread)
+    .placeholder(composing.placeholder)
     .attached(composing.attached)
     .model(composing.model)
     .asking(composing.asking)
@@ -56,6 +63,29 @@ pub(super) fn view(composing: Composing<'_>) -> impl View {
         _ => {}
     }
     composer.view()
+}
+
+fn lifetime_toggle(project: &Project) -> Option<Element> {
+    let is_temporary = project.lifetime() == Lifetime::Temporary;
+    if project.realm() != Realm::Chat || !(is_temporary || project.is_blank_chat()) {
+        return None;
+    }
+    let face = row! {
+        icon(MaterialSymbol::CHAT_DASHED).extent(Length::px(GLYPH));
+        if is_temporary {
+            text(tr!("ade.chats.temporary")).label();
+        }
+    }
+    .gap(Space::TIGHT)
+    .align_items(Align::Center);
+    let toggle = match is_temporary {
+        true => button(face).secondary(),
+        false => button(face).icon_only().ghost(),
+    }
+    .small()
+    .on_press(act(Project::toggle_lifetime))
+    .tooltip(tr!("ade.chats.temporary-start"));
+    Some(motion::swap((LIFETIME, is_temporary), toggle))
 }
 
 fn controls(workbench: &Workbench) -> Element {
@@ -83,6 +113,7 @@ fn controls(workbench: &Workbench) -> Element {
         if let Some(choosing) = project.choosing(&offers).as_ref() {
             motion::swap(WORKTREE, worktree::picker(choosing));
         }
+        lifetime_toggle(project);
         spacer().grow(1.0);
         gauge.map(|gauge| container(motion::swap(GAUGE, gauge)).shrink(0.0));
         container(outgoing_message::<AdeChat>(

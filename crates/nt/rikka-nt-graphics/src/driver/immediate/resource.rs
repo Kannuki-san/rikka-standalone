@@ -235,7 +235,7 @@ impl Resource {
         asked: &CreateResource,
         size: LevelSize,
     ) -> Result<(Self, Backing), Error> {
-        let mut texture = Texture::described(asked, size)?;
+        let mut texture = Texture::described(device, asked, size)?;
         let (image, backing) = Image::exported(device, &texture.describe(asked.bind))?;
         texture.image = Some(image);
         Ok((Self::of_texture(texture, asked.usage), backing))
@@ -247,7 +247,7 @@ impl Resource {
         size: LevelSize,
         backing: &Backing,
     ) -> Result<Self, Error> {
-        let mut texture = Texture::described(asked, size)?;
+        let mut texture = Texture::described(device, asked, size)?;
         let image = Image::imported(device, &texture.describe(asked.bind), backing)?;
         texture.image = Some(image);
         Ok(Self::of_texture(texture, asked.usage))
@@ -341,7 +341,7 @@ impl Texture {
         size: LevelSize,
         is_shown: bool,
     ) -> Result<Self, Error> {
-        let texture = Self::described(asked, size)?;
+        let texture = Self::described(device, asked, size)?;
         let memory = match asked.usage {
             usage::STAGING => Memory::Linear(MemoryLocation::GpuToCpu),
             usage::DYNAMIC => Memory::Both(MemoryLocation::CpuToGpu),
@@ -351,10 +351,10 @@ impl Texture {
         texture.with_memory(device, asked.bind, memory)
     }
 
-    fn described(asked: &CreateResource, size: LevelSize) -> Result<Self, Error> {
+    fn described(device: &Device, asked: &CreateResource, size: LevelSize) -> Result<Self, Error> {
         let is_depth = asked.bind & bind::DEPTH != 0 || Format::is_depth_only(asked.format);
         let format = if is_depth {
-            Format::depth(asked.format)
+            device.gpu.depth_format(asked.format)
         } else {
             Format::color(asked.format)
         };

@@ -43,7 +43,7 @@ fn capability(session: &Session, index: u32) -> i32 {
         88 | 90 => dots,
         106 => 0,
         108 => 0,
-        116 => 60,
+        116 => session.display.screen().hertz() as i32,
         117 => exact.height,
         118 => exact.width,
         119 => 0,

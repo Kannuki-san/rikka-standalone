@@ -1,10 +1,12 @@
 use std::ops::Range;
 
+use rikka_math::Setting;
 use rikka_text::{FontStyle, TextSpan};
 use rikka_theme::Palette;
 use rikka_ui::font;
-use rikka_widgets::SpanFill;
+use rikka_widgets::{Inlay, SpanFill};
 
+use crate::formula::{Formula, one_line};
 use crate::style::MarkdownStyle;
 
 const RAISED_SCALE: f32 = 0.75;
@@ -72,6 +74,7 @@ pub(crate) struct StyledText {
     pub(crate) text: String,
     pub(crate) spans: Vec<TextSpan>,
     pub(crate) fills: Vec<SpanFill>,
+    pub(crate) inlays: Vec<Inlay>,
     pub(crate) links: Vec<Range<usize>>,
     pub(crate) targets: Vec<String>,
 }
@@ -81,6 +84,7 @@ pub(crate) struct Inline {
     pieces: Vec<Piece>,
     pending: StyledText,
     faces: Vec<(Range<usize>, Face)>,
+    formulas: Vec<(Range<usize>, String)>,
     open: OpenMarks,
     run: Option<(usize, Face)>,
     links: Vec<(usize, String)>,
@@ -98,6 +102,16 @@ impl Inline {
 
     pub(crate) fn code(&mut self, text: &str) {
         self.append(text, self.open.face(true));
+    }
+
+    pub(crate) fn formula(&mut self, latex: &str) {
+        self.close_run();
+        let latex = one_line(latex);
+        let start = self.pending.text.len();
+        self.pending.text.push('$');
+        self.pending.text.push_str(&latex);
+        self.pending.text.push('$');
+        self.formulas.push((start..self.pending.text.len(), latex));
     }
 
     pub(crate) fn soft_break(&mut self) {
@@ -145,6 +159,7 @@ impl Inline {
         };
         self.run = None;
         self.faces.clear();
+        self.formulas.clear();
         let alt = std::mem::take(&mut self.pending).text;
         self.pieces.push(Piece::Image { url, alt });
     }
@@ -191,6 +206,28 @@ impl Inline {
     }
 
     fn style_spans(&mut self, ink: Ink<'_>) {
+        for (range, latex) in std::mem::take(&mut self.formulas) {
+            let typeset = Formula::typeset(
+                &latex,
+                Setting::Inline,
+                ink.size,
+                ink.palette.text,
+                range.clone(),
+            );
+            match typeset {
+                Some(Formula { span, inlay }) => {
+                    self.pending.spans.push(span);
+                    self.pending.inlays.push(inlay);
+                }
+                None => self.faces.push((
+                    range,
+                    Face {
+                        code: true,
+                        ..Face::default()
+                    },
+                )),
+            }
+        }
         for (range, face) in std::mem::take(&mut self.faces) {
             let mut span = TextSpan::new(range.clone());
             if face.bold {

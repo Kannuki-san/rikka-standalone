@@ -2,6 +2,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use ade_config::Pin;
+use ade_shelf::{Excerpt, Extent};
 use ade_thread::Summary;
 use rikka_app::prelude::*;
 use rikka_ui::{
@@ -12,6 +13,7 @@ use rikka_widgets::{Lift, Reordered, Transfer, drop_zone};
 
 use crate::frame;
 use crate::labels;
+use crate::project::realm::{Realm, chat_root, name_of};
 use crate::project::sidebar::{Line, Standing};
 use crate::project::state::Project;
 use crate::workbench::{self, FrameId, ProjectId, Workbench};
@@ -24,13 +26,20 @@ struct ProjectDrag(PathBuf);
 
 #[derive(Clone, Debug)]
 enum Target {
+    Section,
     Project(PathBuf),
     Thread(Pin),
     Pinned(Pin),
+    Extent(PathBuf, Extent),
+    Library(PathBuf),
     Nothing,
 }
 
 impl Target {
+    fn is_section(&self) -> bool {
+        matches!(self, Target::Section)
+    }
+
     fn is_project(&self) -> bool {
         matches!(self, Target::Project(_))
     }
@@ -62,10 +71,12 @@ impl Tree {
 
 pub(super) fn view(workbench: &Workbench, here: &Project, frame: FrameId) -> Element {
     let mut tree = Tree::default();
-    pinned(&mut tree, workbench, here);
-    let shelf: Rc<[PathBuf]> = workbench.shelf().into();
-    for at in 0..shelf.len() {
-        grow(&mut tree, workbench, here, frame, &shelf, at);
+    pinned(&mut tree, workbench, here, frame);
+    for realm in workbench.sections() {
+        match realm {
+            Realm::Chat => chats(&mut tree, workbench, here, frame),
+            Realm::Project => projects(&mut tree, workbench, here, frame),
+        }
     }
     let Tree {
         items,
@@ -122,7 +133,24 @@ fn lift(targets: &[Target], index: usize) -> Option<Lift> {
             .filter(move |(_, target)| kind(target))
             .map(|(at, _)| at)
     };
+    let next_where = |kind: fn(&Target) -> bool| {
+        rows_where(kind)
+            .find(|row| *row > index)
+            .unwrap_or(targets.len())
+    };
     match targets.get(index)? {
+        Target::Section => {
+            let heads = rows_where(Target::is_section);
+            let first = heads.clone().next()?;
+            let contents = rows_where(|target| !target.is_section()).filter(|row| *row > first);
+            Some(
+                Lift::new(
+                    index..next_where(Target::is_section),
+                    heads.chain([targets.len()]),
+                )
+                .folding(contents),
+            )
+        }
         Target::Pinned(_) => {
             let pins = rows_where(Target::is_pinned);
             let end = pins.clone().next_back()? + 1;
@@ -130,22 +158,21 @@ fn lift(targets: &[Target], index: usize) -> Option<Lift> {
         }
         Target::Project(root) => {
             let heads = rows_where(Target::is_project);
-            let end = heads
-                .clone()
-                .find(|head| *head > index)
-                .unwrap_or(targets.len());
+            let section_end = next_where(Target::is_section);
+            let end = next_where(Target::is_project).min(section_end);
             Some(
-                Lift::new(index..end, heads.chain([targets.len()]))
+                Lift::new(index..end, heads.chain([section_end]))
                     .offer(Transfer::offer(GROUP, &labels::file_name(root)))
                     .carrying(ProjectDrag(root.clone())),
             )
         }
-        Target::Thread(_) | Target::Nothing => None,
+        Target::Thread(_) | Target::Extent(..) | Target::Library(_) | Target::Nothing => None,
     }
 }
 
 fn reorder(workbench: &mut Workbench, targets: &[Target], Reordered { rows, before }: Reordered) {
     match (targets.get(rows.start), targets.get(before)) {
+        (Some(Target::Section), _) => workbench.swap_sections(),
         (Some(Target::Pinned(pin)), Some(Target::Pinned(next))) => {
             workbench.move_pin(pin, Some(next));
         }
@@ -168,7 +195,69 @@ fn ended(end: DragEnd, ctx: &mut EventCtx<'_>, tearing: &Handler) {
     }
 }
 
-fn pinned(tree: &mut Tree, workbench: &Workbench, here: &Project) {
+fn swapping(sections: [Realm; 2], realm: Realm) -> [MenuItem; 2] {
+    let at = usize::from(sections[0] != realm);
+    shifting(&sections, at, |workbench, _| workbench.swap_sections())
+}
+
+fn chats(tree: &mut Tree, workbench: &Workbench, here: &Project, frame: FrameId) {
+    let Some(root) = chat_root() else {
+        return;
+    };
+    let sections = workbench.sections();
+    tree.push(
+        list_header(tr!("ade.chats.title"))
+            .keyed(("ade-shelf-section", Realm::Chat))
+            .on_action(MaterialSymbol::ADD, move |workbench: &mut Workbench| {
+                workbench.begin_chat(frame);
+            })
+            .menu(move || {
+                let [up, down] = swapping(sections, Realm::Chat);
+                vec![
+                    menu_item(tr!("ade.chats.all"))
+                        .icon(MaterialSymbol::SEARCH)
+                        .on_press(move |workbench: &mut Workbench| {
+                            workbench.open_library(frame, root.to_owned());
+                        }),
+                    menu_separator(),
+                    up,
+                    down,
+                ]
+            }),
+        Target::Section,
+    );
+    contents(tree, workbench, here, frame, root);
+}
+
+fn projects(tree: &mut Tree, workbench: &Workbench, here: &Project, frame: FrameId) {
+    let sections = workbench.sections();
+    tree.push(
+        list_header(tr!("ade.shelf.projects"))
+            .keyed(("ade-shelf-section", Realm::Project))
+            .on_action(MaterialSymbol::CREATE_NEW_FOLDER, move || {
+                frame::choose_folder(frame);
+            })
+            .menu(move || {
+                let [up, down] = swapping(sections, Realm::Project);
+                vec![
+                    menu_item(tr!("ade.shelf.add"))
+                        .icon(MaterialSymbol::CREATE_NEW_FOLDER)
+                        .shortcut(frame::choose_folder_shortcut().to_string())
+                        .on_press(move || frame::choose_folder(frame)),
+                    menu_separator(),
+                    up,
+                    down,
+                ]
+            }),
+        Target::Section,
+    );
+    let shelf: Rc<[PathBuf]> = workbench.shelf().into();
+    for at in 0..shelf.len() {
+        grow(tree, workbench, here, frame, &shelf, at);
+    }
+}
+
+fn pinned(tree: &mut Tree, workbench: &Workbench, here: &Project, frame: FrameId) {
     let lines: Vec<(&Pin, Line<'_>, Option<ProjectId>)> = workbench
         .pinned()
         .iter()
@@ -190,14 +279,10 @@ fn pinned(tree: &mut Tree, workbench: &Workbench, here: &Project) {
             tree.selected = Some(tree.items.len());
         }
         tree.push(
-            pinned_row(line, pin, *live, &shown, at),
+            pinned_row(line, pin, *live, frame, &shown, at),
             Target::Pinned((*pin).clone()),
         );
     }
-    tree.push(
-        list_header(tr!("ade.shelf.projects")).keyed("ade-shelf-projects"),
-        Target::Nothing,
-    );
 }
 
 fn pinned_line<'a>(workbench: &'a Workbench, pin: &Pin) -> Option<(Line<'a>, Option<ProjectId>)> {
@@ -215,23 +300,35 @@ fn pinned_row(
     line: &Line<'_>,
     pin: &Pin,
     live: Option<ProjectId>,
+    frame: FrameId,
     shown: &Rc<[Pin]>,
     at: usize,
 ) -> ListItem {
+    let named: Rc<str> = line.thread.title().into();
     let unpinning = pin.clone();
     let menu_pin = pin.clone();
     let shown = Rc::clone(shown);
-    let item = list_item(title(line.thread))
-        .keyed(pin.thread.as_str())
-        .trailing(labels::file_name(&pin.project))
+    let item = list_item(title(&pin.project, line.thread))
+        .keyed(pin)
+        .trailing(name_of(&pin.project))
         .on_action(
             MaterialSymbol::KEEP_OFF,
             move |workbench: &mut Workbench| {
                 workbench.unpin(&unpinning);
             },
         )
-        .menu(move || pinned_menu(&menu_pin, live, &shown, at));
-    marked(item, line.standing, resting_symbol(line.thread))
+        .menu(move || {
+            let mut items = pinned_menu(&menu_pin, live, &shown, at);
+            if live.is_some() {
+                items.insert(1, renaming(&menu_pin, frame, &named));
+            }
+            items
+        });
+    marked(
+        item,
+        line.standing,
+        resting_symbol(&pin.project, line.thread),
+    )
 }
 
 fn pinned_menu(pin: &Pin, live: Option<ProjectId>, shown: &[Pin], at: usize) -> Vec<MenuItem> {
@@ -280,35 +377,112 @@ fn grow(
         header(shelf, at, frame, current, folded, standing),
         Target::Project(root.clone()),
     );
-    if folded {
+    if !folded {
+        contents(tree, workbench, here, frame, root);
+    }
+}
+
+fn contents(tree: &mut Tree, workbench: &Workbench, here: &Project, frame: FrameId, root: &Path) {
+    let Some(mut listed) = lines(workbench, root) else {
+        tree.push(reading(root), Target::Nothing);
+        return;
+    };
+    if listed.is_empty() {
+        tree.push(empty(root), Target::Nothing);
         return;
     }
-    let unpinned = |thread: &str| !workbench.is_pinned(root, thread);
-    match (project, live) {
-        (Some(project), Some(id)) => match project.lines() {
-            Some(lines) if lines.is_empty() => tree.push(empty(root), Target::Nothing),
-            Some(lines) => {
-                for line in lines.iter().filter(|line| unpinned(line.thread.id())) {
-                    if current && line.thread.id() == here.open_thread() {
-                        tree.selected = Some(tree.items.len());
-                    }
-                    let pin = pin_of(root, line.thread);
-                    tree.push(thread(line, &pin, Some(id)), Target::Thread(pin));
-                }
-            }
-            None => tree.push(reading(root), Target::Nothing),
-        },
-        _ => match workbench.glance(root) {
-            Some([]) => tree.push(empty(root), Target::Nothing),
-            Some(listed) => {
-                for summary in listed.iter().filter(|summary| unpinned(summary.id())) {
-                    let pin = pin_of(root, summary);
-                    tree.push(thread(&resting(summary), &pin, None), Target::Thread(pin));
-                }
-            }
-            None => tree.push(reading(root), Target::Nothing),
-        },
+    listed.retain(|line| !workbench.is_pinned(root, line.thread.id()));
+    let group = Group {
+        root,
+        frame,
+        live: workbench.live(root),
+        open: (here.root() == root).then(|| here.open_thread()),
+        extent: workbench.extent(root),
+    };
+    threads(tree, &group, &listed);
+}
+
+pub(super) fn lines<'a>(workbench: &'a Workbench, root: &Path) -> Option<Vec<Line<'a>>> {
+    match workbench.live(root).and_then(|id| workbench.project(id)) {
+        Some(project) => project.lines(),
+        None => workbench
+            .glance(root)
+            .map(|listed| listed.iter().map(resting).collect()),
     }
+}
+
+struct Group<'a> {
+    root: &'a Path,
+    frame: FrameId,
+    live: Option<ProjectId>,
+    open: Option<&'a str>,
+    extent: Extent,
+}
+
+fn depth_in(root: &Path) -> usize {
+    match Realm::of(root) {
+        Realm::Chat => 0,
+        Realm::Project => 1,
+    }
+}
+
+fn threads(tree: &mut Tree, group: &Group<'_>, lines: &[Line<'_>]) {
+    let Group {
+        root,
+        frame,
+        live,
+        open,
+        extent,
+    } = *group;
+    let is_open = |line: &Line<'_>| open == Some(line.thread.id());
+    let excerpt = Excerpt::of(lines.len(), extent, |row| {
+        is_open(&lines[row]) || lines[row].standing != Standing::Settled
+    });
+    for line in excerpt.shown().iter().map(|row| &lines[*row]) {
+        if is_open(line) {
+            tree.selected = Some(tree.items.len());
+        }
+        let pin = pin_of(root, line.thread);
+        tree.push(thread(line, &pin, live, frame), Target::Thread(pin));
+    }
+    match extent {
+        Extent::Few if excerpt.hidden() > 0 => tree.push(
+            extending(root, Extent::More, tr!("ade.shelf.more"))
+                .trailing(excerpt.hidden().to_string()),
+            Target::Extent(root.to_owned(), Extent::More),
+        ),
+        Extent::Few => {}
+        Extent::More => {
+            if excerpt.hidden() > 0 {
+                tree.push(
+                    list_item(match Realm::of(root) {
+                        Realm::Chat => tr!("ade.chats.all"),
+                        Realm::Project => tr!("ade.shelf.all"),
+                    })
+                    .keyed(("ade-shelf-all", root))
+                    .depth(depth_in(root))
+                    .icon(MaterialSymbol::SEARCH)
+                    .trailing(lines.len().to_string()),
+                    Target::Library(root.to_owned()),
+                );
+            }
+            tree.push(
+                extending(root, Extent::Few, tr!("ade.shelf.fewer")),
+                Target::Extent(root.to_owned(), Extent::Few),
+            );
+        }
+    }
+}
+
+fn extending(root: &Path, extent: Extent, label: Label) -> ListItem {
+    let symbol = match extent {
+        Extent::Few => MaterialSymbol::UNFOLD_LESS,
+        Extent::More => MaterialSymbol::UNFOLD_MORE,
+    };
+    list_item(label)
+        .keyed(("ade-shelf-extent", root))
+        .depth(depth_in(root))
+        .icon(symbol)
 }
 
 fn header(
@@ -321,16 +495,15 @@ fn header(
 ) -> ListItem {
     let root = &shelf[at];
     let folding = root.clone();
-    let detaching = root.clone();
+    let beginning = root.clone();
     let menu_shelf = Rc::clone(shelf);
     let item = list_item(labels::file_name(root))
         .keyed(("ade-shelf-project", root))
         .expanded(!folded)
         .on_expand(move |workbench: &mut Workbench| workbench.fold(&folding, !folded))
-        .on_action(
-            MaterialSymbol::OPEN_IN_NEW,
-            move |shared: &mut Shared<Workbench>| frame::detach(shared, frame, detaching.clone()),
-        )
+        .on_action(MaterialSymbol::ADD, move |workbench: &mut Workbench| {
+            workbench.begin_in(frame, beginning.clone());
+        })
         .menu(move || menu(&menu_shelf, at, frame));
     let resting = match current {
         true => MaterialSymbol::FOLDER_OPEN,
@@ -339,7 +512,7 @@ fn header(
     marked(item, standing, resting)
 }
 
-fn marked(item: ListItem, standing: Standing, resting: MaterialSymbol) -> ListItem {
+pub(super) fn marked(item: ListItem, standing: Standing, resting: MaterialSymbol) -> ListItem {
     match standing {
         Standing::Asking => item.icon(MaterialSymbol::HELP).tint(palette().warning),
         Standing::Working => item.busy(true),
@@ -354,6 +527,7 @@ fn menu(shelf: &[PathBuf], at: usize, frame: FrameId) -> Vec<MenuItem> {
     let root = &shelf[at];
     let beginning = root.clone();
     let detaching = root.clone();
+    let searching = root.clone();
     let forgetting = root.clone();
     let moving = root.clone();
     let [up, down] = shifting(shelf, at, move |workbench, before| {
@@ -369,6 +543,11 @@ fn menu(shelf: &[PathBuf], at: usize, frame: FrameId) -> Vec<MenuItem> {
             .icon(MaterialSymbol::OPEN_IN_NEW)
             .on_press(move |shared: &mut Shared<Workbench>| {
                 frame::detach(shared, frame, detaching.clone());
+            }),
+        menu_item(tr!("ade.shelf.all"))
+            .icon(MaterialSymbol::SEARCH)
+            .on_press(move |workbench: &mut Workbench| {
+                workbench.open_library(frame, searching.clone());
             }),
         menu_separator(),
         up,
@@ -426,31 +605,33 @@ fn resting(summary: &Summary) -> Line<'_> {
     }
 }
 
-fn pin_of(root: &Path, summary: &Summary) -> Pin {
+pub(super) fn pin_of(root: &Path, summary: &Summary) -> Pin {
     Pin {
         project: root.to_owned(),
         thread: summary.id().to_owned(),
     }
 }
 
-fn title(summary: &Summary) -> Label {
-    match summary.title().is_empty() {
-        true => tr!("ade.sidebar.untitled"),
-        false => Label::from(summary.title()),
+pub(super) fn title(root: &Path, summary: &Summary) -> Label {
+    match (summary.title(), Realm::of(root)) {
+        ("", Realm::Chat) => tr!("ade.chats.new"),
+        ("", Realm::Project) => tr!("ade.sidebar.untitled"),
+        (title, _) => Label::from(title),
     }
 }
 
-fn resting_symbol(summary: &Summary) -> MaterialSymbol {
-    match summary.worktree() {
-        Some(_) => MaterialSymbol::CALL_SPLIT,
-        None => MaterialSymbol::CHAT_BUBBLE,
+pub(super) fn resting_symbol(root: &Path, summary: &Summary) -> MaterialSymbol {
+    match (Realm::of(root), summary.worktree()) {
+        (Realm::Project, Some(_)) => MaterialSymbol::CALL_SPLIT,
+        (Realm::Project, None) | (Realm::Chat, _) => MaterialSymbol::CHAT_BUBBLE,
     }
 }
 
-fn thread(line: &Line<'_>, pin: &Pin, live: Option<ProjectId>) -> ListItem {
-    let item = list_item(title(line.thread))
-        .keyed(line.thread.id())
-        .depth(1)
+fn thread(line: &Line<'_>, pin: &Pin, live: Option<ProjectId>, frame: FrameId) -> ListItem {
+    let named: Rc<str> = line.thread.title().into();
+    let item = list_item(title(&pin.project, line.thread))
+        .keyed(pin)
+        .depth(depth_in(&pin.project))
         .trailing(labels::time_ago(line.thread.sent_at()));
     let item = match live {
         Some(id) => {
@@ -462,11 +643,29 @@ fn thread(line: &Line<'_>, pin: &Pin, live: Option<ProjectId>) -> ListItem {
         None => item,
     };
     let menu_pin = pin.clone();
-    let item = item.menu(move || thread_menu(&menu_pin, live));
-    marked(item, line.standing, resting_symbol(line.thread))
+    let item = item.menu(move || thread_menu(&menu_pin, live, frame, &named));
+    marked(
+        item,
+        line.standing,
+        resting_symbol(&pin.project, line.thread),
+    )
 }
 
-fn thread_menu(pin: &Pin, live: Option<ProjectId>) -> Vec<MenuItem> {
+fn renaming(pin: &Pin, frame: FrameId, named: &Rc<str>) -> MenuItem {
+    let (pin, named) = (pin.clone(), Rc::clone(named));
+    menu_item(tr!("ade.shelf.rename"))
+        .icon(MaterialSymbol::EDIT)
+        .on_press(move |workbench: &mut Workbench| {
+            workbench.open_renaming(frame, pin.clone(), &named);
+        })
+}
+
+fn thread_menu(
+    pin: &Pin,
+    live: Option<ProjectId>,
+    frame: FrameId,
+    named: &Rc<str>,
+) -> Vec<MenuItem> {
     let pinning = pin.clone();
     let mut items = vec![
         menu_item(tr!("ade.shelf.pin"))
@@ -474,7 +673,11 @@ fn thread_menu(pin: &Pin, live: Option<ProjectId>) -> Vec<MenuItem> {
             .on_press(move |workbench: &mut Workbench| workbench.pin(pinning.clone())),
     ];
     if let Some(id) = live {
-        items.extend([menu_separator(), deleting(pin, id)]);
+        items.extend([
+            renaming(pin, frame, named),
+            menu_separator(),
+            deleting(pin, id),
+        ]);
     }
     items
 }
@@ -494,31 +697,42 @@ fn delete(id: ProjectId, pin: Pin) {
 }
 
 fn reading(root: &Path) -> ListItem {
-    list_item(tr!("ade.sidebar.reading"))
-        .keyed(("ade-shelf-reading", root))
-        .depth(1)
-        .enabled(false)
+    list_item(match Realm::of(root) {
+        Realm::Chat => tr!("ade.chats.reading"),
+        Realm::Project => tr!("ade.sidebar.reading"),
+    })
+    .keyed(("ade-shelf-reading", root))
+    .depth(depth_in(root))
+    .enabled(false)
 }
 
 fn empty(root: &Path) -> ListItem {
-    list_item(tr!("ade.sidebar.no-threads"))
-        .keyed(("ade-shelf-empty", root))
-        .depth(1)
-        .enabled(false)
+    list_item(match Realm::of(root) {
+        Realm::Chat => tr!("ade.chats.none"),
+        Realm::Project => tr!("ade.sidebar.no-threads"),
+    })
+    .keyed(("ade-shelf-empty", root))
+    .depth(depth_in(root))
+    .enabled(false)
 }
 
 fn pick(workbench: &mut Workbench, frame: FrameId, target: Option<Target>) {
-    let here = scope_key::<ProjectId>();
     match target {
-        Some(Target::Thread(pin) | Target::Pinned(pin)) if here == workbench.live(&pin.project) => {
-            workbench.work_here(|project, setup| project.choose(pin.thread, setup));
-        }
-        Some(Target::Thread(pin) | Target::Pinned(pin)) => {
-            workbench.choose_in(frame, pin.project, pin.thread);
-        }
-        Some(Target::Project(root)) if here != workbench.live(&root) => {
+        Some(Target::Thread(pin) | Target::Pinned(pin)) => choose(workbench, frame, pin),
+        Some(Target::Project(root)) if scope_key::<ProjectId>() != workbench.live(&root) => {
             workbench.show(frame, root);
         }
-        Some(Target::Project(_) | Target::Nothing) | None => skip_view(),
+        Some(Target::Extent(root, extent)) => workbench.extend(root, extent),
+        Some(Target::Library(root)) => workbench.open_library(frame, root),
+        Some(Target::Section | Target::Project(_) | Target::Nothing) | None => skip_view(),
+    }
+}
+
+pub(super) fn choose(workbench: &mut Workbench, frame: FrameId, pin: Pin) {
+    match scope_key::<ProjectId>() == workbench.live(&pin.project) {
+        true => {
+            workbench.work_here(|project, setup| project.choose(pin.thread, setup));
+        }
+        false => workbench.choose_in(frame, pin.project, pin.thread),
     }
 }

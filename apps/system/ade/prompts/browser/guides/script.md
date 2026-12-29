@@ -13,7 +13,7 @@ Every helper returns a promise; `await` it. A helper that fails throws.
 | `look("picture", { region })` | Adds the picture to the reply. |
 | `tabs()`, `selectTab(n)`, `sleep(seconds)` | |
 
-`state` is one object that lives across runs. Print little: filter and count in the script, not in the reply.
+`state` is one object that lives across runs while a page is open. Print little: filter and count in the script, not in the reply.
 
 ## Patterns
 

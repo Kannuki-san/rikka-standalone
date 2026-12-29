@@ -15,7 +15,18 @@ struct Args {
     path: String,
 }
 
-pub(crate) fn declare(files: &Arc<Files>, prompt: &Prompt, facts: &Facts) -> Result<Function> {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Sight {
+    Everywhere,
+    Inside,
+}
+
+pub(crate) fn declare(
+    files: &Arc<Files>,
+    sight: Sight,
+    prompt: &Prompt,
+    facts: &Facts,
+) -> Result<Function> {
     let tool = Tool::new(prompt.name())
         .description(prompt.body(facts)?)
         .string("path", prompt.param("path", facts)?)
@@ -31,18 +42,28 @@ pub(crate) fn declare(files: &Arc<Files>, prompt: &Prompt, facts: &Facts) -> Res
     Ok(Function::new(tool, move |input: Value| {
         let files = Arc::clone(&files);
         async move {
-            tokio::task::spawn_blocking(move || run(&files, largest, input))
+            tokio::task::spawn_blocking(move || run(&files, sight, largest, input))
                 .await
                 .map_err(|error| format!("the picture was not looked at: {error}"))?
         }
     }))
 }
 
-fn run(files: &Files, largest: u64, input: Value) -> std::result::Result<Reply, String> {
+fn run(
+    files: &Files,
+    sight: Sight,
+    largest: u64,
+    input: Value,
+) -> std::result::Result<Reply, String> {
     let args: Args =
         serde_json::from_value(input).map_err(|error| format!("invalid arguments: {error}"))?;
 
-    let path = files.resolve(&args.path);
+    let path = match sight {
+        Sight::Everywhere => files.resolve(&args.path),
+        Sight::Inside => files
+            .resolve_inside(&args.path)
+            .map_err(|error| error.to_string())?,
+    };
     let name = files.relative_path(&path);
 
     let about = std::fs::metadata(&path).map_err(|error| match error.kind() {

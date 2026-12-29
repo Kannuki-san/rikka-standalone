@@ -1,15 +1,15 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use rikka_format::{RelativeTime, relative_time};
-use rikka_llm::{Scope, Span, UsageLevel, Window};
+use rikka_llm::{Amount, Scope, Span, UsageLevel, Window};
 use rikka_ui::{Align, Color, Element, Label, Space, Styled, TextStyled, View, palette, text, tr};
 use rikka_widgets::{column, progress, row};
 
 #[must_use]
 pub struct UsageBar {
     name: Label,
-    used: Label,
-    share: f32,
+    amount: Label,
+    share: Option<f32>,
     tint: UsageLevel,
     refills: Option<Label>,
     compact: bool,
@@ -18,8 +18,8 @@ pub struct UsageBar {
 pub fn usage_bar(window: &Window) -> UsageBar {
     UsageBar {
         name: named(window),
-        used: used(window),
-        share: (window.used_percent() / 100.0) as f32,
+        amount: amount(window.amount()),
+        share: share(window.amount()),
         tint: window.usage_level(),
         refills: refills(window),
         compact: false,
@@ -37,7 +37,7 @@ impl View for UsageBar {
     fn build(self) -> Element {
         let UsageBar {
             name,
-            used,
+            amount,
             share,
             tint,
             refills,
@@ -47,15 +47,20 @@ impl View for UsageBar {
             true => text(name).caption(),
             false => text(name).label().medium(),
         };
+        let amount = text(amount).caption().no_wrap();
+        let amount = match (share, tint) {
+            (None, UsageLevel::Warning | UsageLevel::Critical) => amount.color(tinted(tint)),
+            _ => amount.muted(),
+        };
         column! {
             row! {
                 name.no_wrap().grow(1.0);
-                text(used).caption().muted().no_wrap();
+                amount;
             }
             .gap(Space::SNUG)
             .align_items(Align::Center)
             .fill_width();
-            progress(share).color(tinted(tint));
+            share.map(|share| progress(share).color(tinted(tint)));
             refills.map(|refills| text(refills).caption().muted().no_wrap());
         }
         .gap(Space::TIGHT)
@@ -94,13 +99,28 @@ fn span(span: Span) -> Label {
     }
 }
 
-fn used(window: &Window) -> Label {
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "a share of a hundred, which an i64 always holds"
-    )]
-    let percent = window.used_percent().floor() as i64;
-    tr!("usage.used", percent = percent)
+fn amount(amount: Amount) -> Label {
+    match amount {
+        Amount::UsedPercent(used) => {
+            #[expect(
+                clippy::cast_possible_truncation,
+                reason = "a share of a hundred, which an i64 always holds"
+            )]
+            let percent = used.floor() as i64;
+            tr!("usage.used", percent = percent)
+        }
+        Amount::Left(left) => {
+            let count = i64::try_from(left).unwrap_or(i64::MAX);
+            tr!("usage.remaining", count = count)
+        }
+    }
+}
+
+fn share(amount: Amount) -> Option<f32> {
+    match amount {
+        Amount::UsedPercent(used) => Some((used / 100.0) as f32),
+        Amount::Left(_) => None,
+    }
 }
 
 fn refills(window: &Window) -> Option<Label> {

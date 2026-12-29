@@ -133,8 +133,18 @@ impl Goal {
             Self::Test { .. } => ["test", "--no-run", "--tests"].map(str::to_owned).to_vec(),
             Self::Document => vec!["build".to_owned(), "--lib".to_owned()],
         };
+        let featured = variant
+            .features
+            .iter()
+            .filter_map(|feature| feature.split_once('/'))
+            .map(|(package, _)| package);
+        let packages: BTreeSet<&str> = selected
+            .iter()
+            .map(String::as_str)
+            .chain(featured)
+            .collect();
         command.extend(
-            selected
+            packages
                 .iter()
                 .map(|package| format!("--package={package}")),
         );

@@ -5,8 +5,6 @@ use rikka_ui::{Handler, Label};
 use crate::attaching::Attached;
 
 pub trait Labels: 'static {
-    fn placeholder() -> Label;
-
     fn answering() -> Label;
 
     fn folding() -> Label;

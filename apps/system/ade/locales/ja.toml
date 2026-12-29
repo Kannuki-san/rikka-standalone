@@ -64,9 +64,33 @@ pinned = "ピン留め"
 projects = "プロジェクト"
 pin = "ピン留め"
 unpin = "ピン留めを外す"
+rename = "名前を変更…"
 move-up = "上へ移動"
 move-down = "下へ移動"
 delete = "削除"
+more = "さらに表示"
+fewer = "表示を減らす"
+all = "すべてのスレッド"
+
+[ade.chats]
+title = "チャット"
+new = "新しいチャット"
+none = "チャットはありません"
+reading = "チャットを読み込み中…"
+all = "すべてのチャット"
+start = "何でも聞いてください"
+placeholder = "メッセージを入力"
+temporary = "一時チャット"
+temporary-start = "この会話は保存されません。離れると消えます。"
+
+[ade.rename]
+title = "名前を変更"
+cancel = "キャンセル"
+accept = "変更"
+
+[ade.library]
+search = "{project} のスレッドを検索"
+nothing = "一致なし"
 
 [ade.sidebar]
 show = "サイドバーを表示"
@@ -74,7 +98,7 @@ hide = "サイドバーを隠す"
 files = "ファイル"
 threads = "スレッド"
 git = "Git"
-new = "新しいスレッド"
+in-projects = "{name}: プロジェクトで使えます"
 untitled = "新しいスレッド"
 no-threads = "スレッドはありません"
 no-files = "このフォルダーは空です"

@@ -154,6 +154,13 @@ pub(crate) const SHARED: &[Shared] = &[
         found_by: "RIKKA_POPPLER_PATH",
         into: "lib/rikka-poppler",
     },
+    Shared {
+        name: "sandbox",
+        library: "ade-tools",
+        provision: Provision::Flake,
+        found_by: "RIKKA_SANDBOX_PATH",
+        into: "lib/rikka-sandbox",
+    },
 ];
 
 pub(crate) const MATERIAL_LISTING: Supplied = Supplied {

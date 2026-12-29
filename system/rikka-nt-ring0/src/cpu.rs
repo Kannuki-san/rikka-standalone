@@ -51,6 +51,17 @@ pub(crate) fn tables() -> u64 {
     root
 }
 
+pub(crate) mod control {
+    pub(crate) const OPENS_SEGMENT_BASES: u64 = 1 << 16;
+    pub(crate) const KEEPS_EXTENDED_REGISTERS: u64 = 1 << 18;
+}
+
+pub(crate) fn has_turned_on(ability: u64) -> bool {
+    let turned_on: u64;
+    unsafe { asm!("mov {}, cr4", out(reg) turned_on, options(nomem, nostack)) };
+    turned_on & ability != 0
+}
+
 pub(crate) unsafe fn set_tables(root: u64) {
     unsafe { asm!("mov cr3, {}", in(reg) root, options(nostack)) };
 }

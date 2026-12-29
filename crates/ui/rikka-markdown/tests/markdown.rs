@@ -65,3 +65,15 @@ fn link_only_document_reports_target() {
 
     assert_eq!(ui.state().followed, vec!["target://somewhere".to_owned()]);
 }
+
+#[test]
+fn formulas_keep_their_latex_as_text() {
+    let source = "Its roots are $x = \\frac{-b}{2a}$ here.\n\n$$\n\\int_0^1 x\\,dx\n= \\frac{1}{2}\n$$\n\n$\\undefinedcommand$";
+
+    assert_eq!(
+        &*rikka_markdown::markdown_text(source),
+        "Its roots are $x = \\frac{-b}{2a}$ here.\n\n\
+         $$\\int_0^1 x\\,dx = \\frac{1}{2}$$\n\n\
+         $\\undefinedcommand$"
+    );
+}

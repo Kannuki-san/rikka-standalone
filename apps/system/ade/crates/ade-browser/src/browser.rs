@@ -239,6 +239,7 @@ impl std::fmt::Debug for Browser {
 
 impl Inner {
     pub(crate) async fn serve(self: Arc<Inner>, order: Order) -> Told<Reply> {
+        let _lease = self.engine.lease();
         let _turn = self.turn.lock().await;
         self.turns.rested().await;
         let reply = match order {
@@ -280,6 +281,10 @@ impl Inner {
         })
     }
 
+    pub(crate) async fn forget_scripts(&self) {
+        self.control.lock().await.take();
+    }
+
     pub(crate) fn note(&self, note: String) {
         self.notes.lock().say(note);
     }
@@ -317,7 +322,7 @@ impl Inner {
         let tab = {
             let mut tabs = self.tabs.lock();
             tabs.last += 1;
-            let tab = Arc::new(Tab::new(tabs.last, session));
+            let tab = Arc::new(Tab::new(tabs.last, session, self.engine.lease()));
             tabs.open.push(Arc::clone(&tab));
             if active {
                 tabs.active = Some(tab.id);

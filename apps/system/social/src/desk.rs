@@ -54,10 +54,7 @@ pub(crate) fn view(social: &Social) -> Element {
     .fill();
     let mut layers = vec![body.any()];
     layers.extend(finder_view::view(social));
-    column_of(layers)
-        .fill()
-        .background(palette().background)
-        .any()
+    column_of(layers).fill().any()
 }
 
 pub(crate) fn whole(social: &Social, held: Held) -> Element {
@@ -149,7 +146,6 @@ fn pane_view(social: &Social, pane: &PaneId) -> Element {
     .fill();
     container(body)
         .fill()
-        .background(palette().surface)
         .border(
             1.0,
             match focused {

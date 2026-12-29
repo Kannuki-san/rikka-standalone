@@ -150,16 +150,16 @@ fn shown(chat: &Chat) -> Option<Element> {
         .fill_width()
     });
     Some(
-        container(
+        column! {
+            rule();
             column! {
                 connected;
                 collapsible(more).fill_width();
             }
             .gap(Space::SNUG)
-            .fill_width(),
-        )
-        .padding(Inset::xy(Space::NORMAL, Space::SNUG))
-        .background(palette().surface)
+            .padding(Inset::xy(Space::NORMAL, Space::SNUG))
+            .fill_width();
+        }
         .fill_width()
         .any(),
     )

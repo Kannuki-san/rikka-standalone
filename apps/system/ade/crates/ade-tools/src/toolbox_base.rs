@@ -10,8 +10,8 @@ use rikka_sync::Mutex;
 
 use crate::askpass::Askpass;
 use crate::docs::{
-    ASK, BASH, COMPUTER, DEFERRED, Docs, EDIT, JOB, SECRET, TOOL_SEARCH, TOOL_SEARCH_SERVERS, VIEW,
-    WEB_FETCH, WEB_SEARCH, WRITE,
+    ASK, BASH, COMPUTER, DEFERRED, Docs, EDIT, JOB, SANDBOX, SECRET, TOOL_SEARCH,
+    TOOL_SEARCH_SERVERS, VIEW, WEB_FETCH, WEB_SEARCH, WRITE,
 };
 use crate::error::{Error, Result};
 use crate::file_access::FileAccess;
@@ -22,8 +22,10 @@ use crate::logs::Logs;
 use crate::machine::Machine;
 use crate::path_instructions::PathInstructions;
 use crate::questions::Questions;
+use crate::sandbox::Sandbox;
 use crate::secrets::Secrets;
 use crate::toolbox_builder::ToolboxBuilder;
+use crate::view::Sight;
 use crate::{
     ask, bash, edit, job, request_secret, tool_search, view, web_fetch, web_search, write,
 };
@@ -40,6 +42,7 @@ pub(crate) struct ToolboxBase {
     files: Arc<Files>,
     logs: Logs,
     askpass: Option<PathBuf>,
+    sandbox: Option<Sandbox>,
 }
 
 pub(crate) struct Owned {
@@ -105,6 +108,7 @@ impl ToolboxBase {
             files: Arc::new(files),
             logs,
             askpass: builder.askpass.clone(),
+            sandbox: builder.sandbox.clone(),
         })
     }
 
@@ -122,12 +126,17 @@ impl ToolboxBase {
 
         let bash = docs.get(BASH)?;
         let jobs = Jobs::new(Notices::new(), most(bash, "retain_bytes")?);
+        let (bash, sight) = match self.sandbox {
+            Some(_) => (docs.get(SANDBOX)?, Sight::Inside),
+            None => (bash, Sight::Everywhere),
+        };
 
         let shell = bash::Bash {
             files: Arc::clone(&self.files),
             jobs: jobs.clone(),
             logs: self.logs.clone(),
             machine: machine.clone(),
+            sandbox: self.sandbox.clone(),
             secrets: secrets.clone(),
             askpass,
             told_failure: Mutex::new(None),
@@ -135,7 +144,7 @@ impl ToolboxBase {
         let mut functions = vec![
             bash::declare(shell, bash, facts)?,
             job::declare(&jobs, docs.get(JOB)?, facts)?,
-            view::declare(&self.files, docs.get(VIEW)?, facts)?,
+            view::declare(&self.files, sight, docs.get(VIEW)?, facts)?,
         ];
         if let Some(machine) = &machine {
             functions.push(machine.tool(docs.get(COMPUTER)?, facts)?);
@@ -159,12 +168,14 @@ impl ToolboxBase {
 
         if let Some(questions) = &questions {
             functions.push(ask::declare(questions, docs.get(ASK)?, facts)?);
-            functions.push(request_secret::declare(
-                questions,
-                &secrets,
-                docs.get(SECRET)?,
-                facts,
-            )?);
+            if self.sandbox.is_none() {
+                functions.push(request_secret::declare(
+                    questions,
+                    &secrets,
+                    docs.get(SECRET)?,
+                    facts,
+                )?);
+            }
         }
         functions.extend(self.tools.iter().cloned());
 

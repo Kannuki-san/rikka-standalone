@@ -74,6 +74,7 @@ ade-outline = { path = "apps/system/ade/crates/ade-outline" }
 ade-paths = { path = "apps/system/ade/crates/ade-paths" }
 ade-prompt = { path = "apps/system/ade/crates/ade-prompt" }
 ade-scope = { path = "apps/system/ade/crates/ade-scope" }
+ade-shelf = { path = "apps/system/ade/crates/ade-shelf" }
 ade-skill = { path = "apps/system/ade/crates/ade-skill" }
 ade-stage = { path = "apps/system/ade/crates/ade-stage" }
 ade-turns = { path = "apps/system/ade/crates/ade-turns" }
@@ -390,12 +391,14 @@ rikka-llm-anthropic = { path = "crates/ai/providers/rikka-llm-anthropic" }
 rikka-llm-claude-code = { path = "crates/ai/providers/rikka-llm-claude-code" }
 rikka-llm-codex = { path = "crates/ai/providers/rikka-llm-codex" }
 rikka-llm-compatible = { path = "crates/ai/providers/rikka-llm-compatible" }
+rikka-llm-lumo = { path = "crates/ai/providers/rikka-llm-lumo" }
 rikka-llm-openrouter = { path = "crates/ai/providers/rikka-llm-openrouter" }
 rikka-llm-providers = { path = "crates/ai/rikka-llm-providers" }
 rikka-llm-settings = { path = "crates/ai/rikka-llm-settings" }
 rikka-log = { path = "crates/foundation/rikka-log" }
 rikka-ltc = { path = "crates/graphics/rikka-ltc" }
 rikka-markdown = { path = "crates/ui/rikka-markdown" }
+rikka-math = { path = "crates/text/rikka-math" }
 rikka-material-color = { path = "crates/graphics/rikka-material-color" }
 rikka-mcp = { path = "crates/ai/rikka-mcp" }
 rikka-media = { path = "crates/media/rikka-media" }
@@ -439,6 +442,7 @@ rikka-nt-etl = { path = "crates/nt/rikka-nt-etl" }
 rikka-nt-graphics = { path = "crates/nt/rikka-nt-graphics" }
 rikka-nt-hive = { path = "crates/nt/rikka-nt-hive" }
 rikka-nt-names = { path = "crates/nt/rikka-nt-names" }
+rikka-nt-processor = { path = "crates/nt/rikka-nt-processor" }
 rikka-nt-executive = { path = "crates/nt/rikka-nt-executive" }
 rikka-nt-home = { path = "crates/nt/rikka-nt-home" }
 rikka-nt-image = { path = "crates/nt/rikka-nt-image" }
@@ -540,6 +544,7 @@ rikka-rk3d-build = { path = "crates/model/rikka-rk3d-build" }
 rikka-rk3d-convert = { path = "crates/model/rikka-rk3d-convert" }
 rikka-screencast = { path = "crates/desktop/rikka-screencast" }
 rikka-screensaver = { path = "crates/daemons/rikka-screensaver" }
+rikka-seccomp = { path = "crates/foundation/rikka-seccomp" }
 rikka-seam = { path = "crates/session/rikka-seam" }
 rikka-seat = { path = "crates/ui/rikka-seat" }
 rikka-secrets = { path = "crates/desktop/rikka-secrets" }
@@ -791,6 +796,7 @@ material-colors = { version = "0.5.0", default-features = false, features = ["qu
 md-5 = "0.11"
 memchr = "2"
 mimalloc = { version = "0.1", features = ["no_thp"] }
+mathrax = { version = "0.2", default-features = false, features = ["bundled-font", "latex", "svg"] }
 mime_guess = "2"
 moxcms = "0.9"
 nvml-wrapper = "0.13"

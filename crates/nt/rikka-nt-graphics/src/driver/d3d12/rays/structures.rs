@@ -7,8 +7,8 @@ use rikka_sync::Mutex;
 
 use crate::driver::d3d12::addresses;
 use crate::driver::d3d12::device::Owner;
-use crate::driver::d3d12::list::{EVERYTHING, ListSlot, Recording, record};
-use crate::gpu::{Device, Error, Format, RayCommands};
+use crate::driver::d3d12::list::{ListSlot, Recording, record};
+use crate::gpu::{Device, EVERYTHING, Error, Format, RayCommands};
 use crate::kmt::structures;
 
 structures! {

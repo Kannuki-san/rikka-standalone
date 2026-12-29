@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use futures_util::FutureExt;
 use futures_util::future::BoxFuture;
-use rikka_llm_adapter::{SharedTokens, TokenStore};
+use rikka_llm_adapter::{SharedTokens, TokenStore, Unreadable};
 use serde_json::Value;
 
 use crate::backend::Backend;
@@ -12,7 +12,8 @@ use crate::credential::Credential;
 pub trait CredentialStore: Send + Sync + 'static {
     fn lock(&self, backend: Backend) -> BoxFuture<'_, Option<File>>;
 
-    fn load(&self, backend: Backend) -> BoxFuture<'_, Option<Credential>>;
+    /// The backend's credential, or `None` once it is signed out.
+    fn load(&self, backend: Backend) -> BoxFuture<'_, Result<Option<Credential>, Unreadable>>;
 
     fn save(&self, backend: Backend, credential: Credential) -> BoxFuture<'_, ()>;
 }
@@ -70,13 +71,13 @@ impl TokenStore for Kept {
         self.store.lock(self.backend)
     }
 
-    fn load(&self) -> BoxFuture<'_, Option<Value>> {
+    fn load(&self) -> BoxFuture<'_, Result<Option<Value>, Unreadable>> {
         self.store
             .load(self.backend)
             .map(|loaded| {
-                loaded
+                Ok(loaded?
                     .filter(|credential| credential.backend() == Some(self.backend))
-                    .and_then(|credential| credential.tokens().cloned())
+                    .and_then(|credential| credential.tokens().cloned()))
             })
             .boxed()
     }

@@ -43,11 +43,7 @@ fn view(bili: &Bili) -> Element {
         ),
         Stage::Desk => (DESK, "desk", component(|bili: &Bili| bili, desk).any()),
     };
-    page_stack(rank, page.fill())
-        .named(name)
-        .fill()
-        .background(palette().background)
-        .any()
+    page_stack(rank, page.fill()).named(name).fill().any()
 }
 
 fn desk(_: &Bili) -> Element {
@@ -135,7 +131,9 @@ fn suggestion_list(suggestions: &[String]) -> Element {
         .collect();
     container(column_of(rows).fill_width())
         .background(palette().surface)
+        .pane()
         .radius(Corner::Panel)
+        .border(1.0, palette().outline)
         .padding(Inset::xy(Space::NONE, Space::TIGHT))
         .transition(emerge())
         .keyed("bilibili-suggestions")

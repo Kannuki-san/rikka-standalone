@@ -120,8 +120,12 @@ impl Log {
         self.writing.lock().wrote(bytes);
     }
 
-    pub(crate) fn forget(&self) {
+    pub(crate) fn finish(&self) {
         self.writing.lock().file = None;
+    }
+
+    pub(crate) fn forget(&self) {
+        self.finish();
         let _ = std::fs::remove_file(&self.at);
     }
 }

@@ -315,7 +315,7 @@ impl Pipeline {
         let step = self
             .depth
             .and_then(Surface::plain_format)
-            .map_or(1.0, |format| depth_step(format.raw));
+            .map_or(1.0, |format| depth_step(&format));
         let is_transformed = self.declaration.is_some_and(Declaration::is_transformed);
         let asked = self.state.raster(step, !is_transformed);
         let raster = self.rasters.get(bytes_of(&asked), |_| Ok(asked))?;

@@ -205,7 +205,7 @@ fn row_of_line(line: &Line) -> Element {
         row! {
             pictures::face(line.picture.as_ref(), &line.name, FACE)
                 .status(status_color(line.status))
-                .ring(palette().surface);
+                .ring(palette().background);
             column! {
                 row! {
                     text(line.name.clone()).label().semibold().no_wrap();

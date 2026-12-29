@@ -12,6 +12,7 @@ use tokio::sync::{OnceCell, broadcast, watch};
 use crate::Told;
 use crate::browser::Inner;
 use crate::elements::Elements;
+use crate::lease::Lease;
 
 const HEARD_EVENTS: usize = 1024;
 const LOAD_PATIENCE: Duration = Duration::from_secs(20);
@@ -38,10 +39,11 @@ pub(crate) struct Tab {
     devtools: OnceCell<Arc<Devtools>>,
     pub(crate) heard: broadcast::Sender<DevtoolsEvent>,
     frames: Mutex<HashMap<String, String>>,
+    _lease: Lease,
 }
 
 impl Tab {
-    pub(crate) fn new(id: u64, session: Session) -> Tab {
+    pub(crate) fn new(id: u64, session: Session, lease: Lease) -> Tab {
         session.draw_unseen(true);
         Tab {
             id,
@@ -55,6 +57,7 @@ impl Tab {
             devtools: OnceCell::new(),
             heard: broadcast::channel(HEARD_EVENTS).0,
             frames: Mutex::default(),
+            _lease: lease,
         }
     }
 

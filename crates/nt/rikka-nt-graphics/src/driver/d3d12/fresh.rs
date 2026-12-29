@@ -6,8 +6,7 @@ use ash::vk;
 use rikka_sync::Mutex;
 
 use super::heap::{Bytes, Contained, Resource};
-use super::list::EVERYTHING;
-use crate::gpu::{Device, Error, Format, Timeline, blank_image, first_layout};
+use crate::gpu::{Device, EVERYTHING, Error, Format, Timeline, blank_image, first_layout};
 
 struct Picture {
     range: vk::ImageSubresourceRange,

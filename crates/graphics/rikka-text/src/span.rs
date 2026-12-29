@@ -16,6 +16,7 @@ pub struct TextSpan {
     pub font_size: Option<f32>,
     pub underline: bool,
     pub strikethrough: bool,
+    pub box_width: Option<f32>,
 }
 
 impl TextSpan {
@@ -61,6 +62,13 @@ impl TextSpan {
         self
     }
 
+    /// Sets the whole range as one unbreakable box `width` px wide instead of its glyphs, for
+    /// something drawn in its place.
+    pub fn box_width(mut self, width: f32) -> Self {
+        self.box_width = Some(width);
+        self
+    }
+
     pub(crate) fn shapes(&self) -> bool {
         self.family.is_some()
             || self.weight.is_some()
@@ -68,6 +76,7 @@ impl TextSpan {
             || self.font_size.is_some()
             || self.underline
             || self.strikethrough
+            || self.box_width.is_some()
     }
 
     pub(crate) fn shapes_like(&self, other: &TextSpan) -> bool {
@@ -78,6 +87,7 @@ impl TextSpan {
             && self.font_size.map(f32::to_bits) == other.font_size.map(f32::to_bits)
             && self.underline == other.underline
             && self.strikethrough == other.strikethrough
+            && self.box_width.map(f32::to_bits) == other.box_width.map(f32::to_bits)
     }
 
     pub(crate) fn hash_shape(&self, state: &mut impl Hasher) {
@@ -88,6 +98,7 @@ impl TextSpan {
         self.font_size.map(f32::to_bits).hash(state);
         self.underline.hash(state);
         self.strikethrough.hash(state);
+        self.box_width.map(f32::to_bits).hash(state);
     }
 
     pub(crate) fn style_span(&self) -> StyleSpan {
@@ -105,6 +116,9 @@ impl TextSpan {
         }
         if let Some(font_size) = self.font_size {
             span = span.font_size(font_size.max(1.0));
+        }
+        if let Some(width) = self.box_width {
+            span = span.box_width(width);
         }
         span
     }

@@ -1,4 +1,5 @@
 mod any_text;
+mod boxes;
 mod complex_scripts;
 mod editing;
 mod ellipsis;

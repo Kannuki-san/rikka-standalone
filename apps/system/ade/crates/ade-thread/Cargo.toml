@@ -9,6 +9,7 @@ visibility = ["apps/system/ade/**"]
 inputs = [
     "apps/system/ade/prompts/diffed.md",
     "apps/system/ade/prompts/revised.md",
+    "apps/system/ade/prompts/title.md",
 ]
 
 [lints]

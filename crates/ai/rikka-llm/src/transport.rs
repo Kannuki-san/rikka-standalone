@@ -18,6 +18,7 @@ use crate::stop::Stop;
 
 const READ_TIMEOUT: Duration = Duration::from_secs(180);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
+const REFUSALS_ANSWERED: usize = 2;
 
 pub fn client(read: Duration, connect: Duration) -> Result<Client> {
     Client::builder()
@@ -41,7 +42,9 @@ fn shared_client() -> Result<Client> {
 pub(crate) type Events = Pin<Box<dyn FuturesStream<Item = Result<rikka_net::Event>> + Send>>;
 
 pub trait Authorize: Debug + Send + Sync + 'static {
-    fn headers(&self) -> Call<'_, HeaderMap>;
+    /// The headers that sign a request. `refused` holds the ones the server just answered 401 to,
+    /// which must not be handed out again.
+    fn headers<'a>(&'a self, refused: Option<&'a HeaderMap>) -> Call<'a, HeaderMap>;
 }
 
 #[derive(Debug, Clone)]
@@ -89,29 +92,72 @@ impl Transport {
         &self.endpoint
     }
 
-    async fn assembled(&self, extra: &HeaderMap) -> Result<HeaderMap> {
+    fn assembled(&self, signature: &HeaderMap, extra: &HeaderMap) -> HeaderMap {
         let mut headers = self.headers.clone();
-
-        if let Some(authorize) = &self.authorize {
-            for (name, value) in authorize.headers().await? {
-                if let Some(name) = name {
-                    headers.insert(name, value);
-                }
-            }
-        }
-        for (name, value) in extra {
+        for (name, value) in signature.iter().chain(extra) {
             headers.insert(name.clone(), value.clone());
         }
+        headers
+    }
 
-        Ok(headers)
+    async fn sent(
+        &self,
+        extra: &HeaderMap,
+        call: impl Fn(HeaderMap) -> RequestBuilder,
+    ) -> Result<Response, Failure> {
+        let Some(authorize) = &self.authorize else {
+            return sent(call(self.assembled(&HeaderMap::new(), extra))).await;
+        };
+
+        let mut signature = authorize.headers(None).await?;
+        for _ in 0..REFUSALS_ANSWERED {
+            match sent(call(self.assembled(&signature, extra))).await {
+                Err(refused) if refused.is_unauthorized() => {
+                    signature = authorize.headers(Some(&signature)).await?;
+                }
+                answered => return answered,
+            }
+        }
+        sent(call(self.assembled(&signature, extra))).await
+    }
+
+    async fn posted(
+        &self,
+        body: Value,
+        request: &Request,
+        mut extra: HeaderMap,
+    ) -> Result<Response, Failure> {
+        extra.insert(
+            header::CONTENT_TYPE,
+            HeaderValue::from_static("application/json"),
+        );
+        let bytes = Bytes::from(body.to_string());
+        drop(body);
+
+        self.sent(&extra, |headers| {
+            let mut call = self
+                .client
+                .post(self.endpoint.clone())
+                .headers(headers)
+                .body(bytes.clone());
+            if let Some(token) = &request.cancel {
+                call = call.cancel_token(token.clone());
+            }
+            if let Some(timeout) = request.timeout {
+                call = call.timeout(timeout);
+            }
+            call
+        })
+        .await
     }
 
     pub(crate) async fn get(&self) -> Result<Value> {
-        let call = self
-            .client
-            .get(self.endpoint.clone())
-            .headers(self.assembled(&HeaderMap::new()).await?);
-        Ok(read(call).await?)
+        let answer = self
+            .sent(&HeaderMap::new(), |headers| {
+                self.client.get(self.endpoint.clone()).headers(headers)
+            })
+            .await?;
+        Ok(read(answer).await?)
     }
 
     pub(crate) async fn post(
@@ -129,21 +175,7 @@ impl Transport {
         request: &Request,
         extra: &HeaderMap,
     ) -> Result<Value, Failure> {
-        let mut call = self
-            .client
-            .post(self.endpoint.clone())
-            .headers(self.assembled(extra).await?)
-            .json(&body);
-        drop(body);
-
-        if let Some(token) = &request.cancel {
-            call = call.cancel_token(token.clone());
-        }
-        if let Some(timeout) = request.timeout {
-            call = call.timeout(timeout);
-        }
-
-        read(call).await
+        read(self.posted(body, request, extra.clone()).await?).await
     }
 
     pub(crate) async fn events(
@@ -161,7 +193,7 @@ impl Transport {
         request: &Request,
         extra: &HeaderMap,
     ) -> Result<Events, Failure> {
-        let mut headers = self.assembled(extra).await?;
+        let mut headers = extra.clone();
         headers.insert(
             header::ACCEPT,
             HeaderValue::from_static("text/event-stream"),
@@ -171,21 +203,9 @@ impl Transport {
             HeaderValue::from_static("identity"),
         );
 
-        let mut call = self
-            .client
-            .post(self.endpoint.clone())
-            .headers(headers)
-            .json(&body);
-        drop(body);
-
-        if let Some(token) = &request.cancel {
-            call = call.cancel_token(token.clone());
-        }
-        if let Some(timeout) = request.timeout {
-            call = call.timeout(timeout);
-        }
-
-        Ok(decode(sent(call).await?.bytes_stream()))
+        Ok(decode(
+            self.posted(body, request, headers).await?.bytes_stream(),
+        ))
     }
 }
 
@@ -193,8 +213,8 @@ async fn sent(call: RequestBuilder) -> Result<Response, Failure> {
     Ok(call.send().await?.error_for_status().await?)
 }
 
-async fn read(call: RequestBuilder) -> Result<Value, Failure> {
-    Ok(sent(call).await?.json().await?)
+async fn read(answer: Response) -> Result<Value, Failure> {
+    Ok(answer.json().await?)
 }
 
 struct Decoding<S> {

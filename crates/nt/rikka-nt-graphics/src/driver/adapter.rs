@@ -1,6 +1,6 @@
 use std::sync::OnceLock;
 
-use rikka_nt_abi::NtStatus;
+use rikka_nt_abi::{NtStatus, flags_of};
 use rikka_nt_kernel::subsystem::{User, driver_functions};
 
 use super::fields::{Address, Fields, Request, requests, write_pointer, write_table};
@@ -36,6 +36,9 @@ fn functions() -> Result<&'static [u64], NtStatus> {
 
 pub(super) fn open(request: u64) -> u32 {
     const ADAPTER: u64 = 1;
+    if Device::current().is_none() {
+        return result::FAILED;
+    }
     let done = || {
         let mut asked = Fields::new(request);
         asked.pointer()?;
@@ -84,22 +87,29 @@ fn capabilities(_adapter: u64, request: Request<GetCapabilities>) -> u32 {
     const HAS_ORDERED_VIEWS: u32 = 0x40;
     const YES: u32 = 1;
     const ADDRESS_BITS: u32 = 40;
+    const KEEPS_DEBUG_BINARIES: u32 = 1;
     const LEVELS: u32 = 0b1111;
 
     let Ok(asked) = request.read() else {
         return result::INVALID_ARGUMENT;
     };
     let to = User::<u32>::new(asked.data.0);
-    let device = Device::current();
-    let has_order = device.is_some_and(|device| device.abilities.has_ordered_views);
-    let shader =
-        HAS_COMPUTE | HAS_DOUBLES | READS_UNORDERED | if has_order { HAS_ORDERED_VIEWS } else { 0 };
-    let raster = device.map_or(0, |device| device.abilities.conservative_tier());
+    let Some(Device { abilities, .. }) = Device::current() else {
+        return result::FAILED;
+    };
+    let shader = flags_of([
+        (true, HAS_COMPUTE),
+        (abilities.has_doubles, HAS_DOUBLES),
+        (abilities.reads_without_format, READS_UNORDERED),
+        (abilities.has_ordered_views, HAS_ORDERED_VIEWS),
+    ]);
+    let has_logic = abilities.has_logic_operations.into();
+    let raster = abilities.conservative_tier();
     let answer: &[u32] = match asked.kind {
         THREADING => &[CREATES_ANYWHERE],
         SHADER => &[shader],
         PIPELINE => &[LEVELS],
-        OPTIONS => &[1, 1],
+        OPTIONS => &[has_logic, KEEPS_DEBUG_BINARIES],
         ARCHITECTURE => &[0],
         MIN_PRECISION | MEMORY_ARCHITECTURE => &[0, 0],
         TILES => &[0],

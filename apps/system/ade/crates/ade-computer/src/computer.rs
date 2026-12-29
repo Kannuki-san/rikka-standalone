@@ -2,7 +2,7 @@ use std::any::Any;
 use std::path::PathBuf;
 use std::process::Command;
 use std::sync::{Arc, OnceLock, Weak};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use ade_tools::{Entry, Machine};
 use ade_turns::Turns;
@@ -29,6 +29,8 @@ use crate::steward::{Duty, Steward, Stewarded};
 use crate::wait;
 use crate::watcher::{Event, Watcher};
 
+const REST: Duration = Duration::from_secs(10 * 60);
+
 #[derive(Clone, Debug, Default)]
 pub struct Computer {
     inner: Arc<Inner>,
@@ -45,8 +47,8 @@ struct Inner {
 
 #[derive(Debug, Default)]
 struct State {
-    armed: Option<Armed>,
     power: Power,
+    armed: Option<Armed>,
     boots: u64,
 }
 
@@ -72,6 +74,7 @@ struct Running {
     session: Session,
     boot: u64,
     windows: bool,
+    used: Instant,
 }
 
 impl State {
@@ -329,7 +332,10 @@ impl Computer {
     fn with_session<T>(&self, action: impl FnOnce(&mut Session) -> Result<T>) -> Result<T> {
         let mut state = self.ready(Display::default())?;
         match &mut state.power {
-            Power::On(running) => action(&mut running.session),
+            Power::On(running) => {
+                running.used = Instant::now();
+                action(&mut running.session)
+            }
             Power::Off | Power::Starting(_) | Power::Failed(_) => Err(Error::Stopped),
         }
     }
@@ -404,6 +410,7 @@ impl Stewarded for Stewardship {
                 session,
                 boot,
                 windows: false,
+                used: Instant::now(),
             })),
             Err(error) => {
                 tracing::warn!(%error, "failed to start the machine");
@@ -424,8 +431,16 @@ impl Stewarded for Stewardship {
         };
         if running.windows != windows {
             running.windows = windows;
+            running.used = Instant::now();
             inner.watcher.notify(Event::Status(state.status()));
         }
+    }
+
+    fn rests_in(&self, boot: u64) -> Option<Duration> {
+        let inner = self.inner.upgrade()?;
+        let mut state = inner.state.lock();
+        let running = state.running(boot).filter(|running| !running.windows)?;
+        Some(REST.saturating_sub(running.used.elapsed()))
     }
 
     fn lose(&self, boot: u64) {

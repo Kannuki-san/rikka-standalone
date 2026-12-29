@@ -52,6 +52,7 @@ const PASSWORD: usize = 3;
 pub struct Composer<'a, C> {
     draft: &'a TextDocument,
     thread: &'a str,
+    placeholder: Label,
     controls: Element,
     attached: &'a [Attachment],
     model: Option<&'a ModelInfo>,
@@ -72,6 +73,7 @@ impl<'a, C: Chat> Composer<'a, C> {
         Composer {
             draft,
             thread: "",
+            placeholder: Label::from(""),
             controls: controls.any(),
             attached: &[],
             model: None,
@@ -90,6 +92,12 @@ impl<'a, C: Chat> Composer<'a, C> {
     #[must_use]
     pub fn thread(mut self, thread: &'a str) -> Self {
         self.thread = thread;
+        self
+    }
+
+    #[must_use]
+    pub fn placeholder(mut self, placeholder: impl Into<Label>) -> Self {
+        self.placeholder = placeholder.into();
         self
     }
 
@@ -191,6 +199,7 @@ impl<'a, C: Chat> Composer<'a, C> {
         let Composer {
             draft,
             thread,
+            placeholder,
             controls,
             attached,
             model,
@@ -217,6 +226,7 @@ impl<'a, C: Chat> Composer<'a, C> {
                 writing::<C>(Writing {
                     draft,
                     thread,
+                    placeholder,
                     controls,
                     attached,
                     unseen: model.filter(|model| {
@@ -275,6 +285,7 @@ fn trouble(trouble: &Trouble) -> Banner {
 struct Writing<'a> {
     draft: &'a TextDocument,
     thread: &'a str,
+    placeholder: Label,
     controls: Element,
     attached: &'a [Attachment],
     unseen: Option<&'a ModelInfo>,
@@ -287,6 +298,7 @@ fn writing<C: Chat>(writing: Writing<'_>) -> impl View + use<C> {
     let Writing {
         draft,
         thread,
+        placeholder,
         controls,
         attached,
         unseen,
@@ -308,7 +320,7 @@ fn writing<C: Chat>(writing: Writing<'_>) -> impl View + use<C> {
             motion::unfold(UNSEEN, attachment::unseen(model));
         }
         text_editor(draft)
-            .placeholder(C::placeholder())
+            .placeholder(placeholder)
             .autofocus(!watching)
             .read_only(watching)
             .gutter(false)

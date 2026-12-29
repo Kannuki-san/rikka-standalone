@@ -17,7 +17,7 @@ use crate::driver::stage_flags;
 use crate::driver::state::{
     Blend, DepthRequest, RasterRequest, StencilSide, TARGETS, compare, stencil, topology,
 };
-use crate::gpu::{Attachments, Draft, Error};
+use crate::gpu::{Attachments, Draft, Error, Format};
 use rikka_nt_hazards::Phases;
 
 const LONG_LINK: Duration = Duration::from_millis(1);
@@ -598,6 +598,11 @@ impl Context {
         }
     }
 
+    fn depth_format(&self) -> Option<Format> {
+        let depth = self.bound.depth?;
+        depth.resource.texture().map(|texture| texture.format)
+    }
+
     fn set_raster(&self, commands: vk::CommandBuffer) {
         const WIREFRAME: u32 = 2;
         const CULL_FRONT: u32 = 2;
@@ -634,11 +639,10 @@ impl Context {
                 },
             );
             raw.cmd_set_depth_bias_enable(commands, has_bias);
-            raw.cmd_set_depth_bias(
+            self.device.bias_depth(
                 commands,
-                raster.bias as f32,
-                raster.bias_clamp,
-                raster.bias_slope,
+                self.depth_format(),
+                [raster.bias as f32, raster.bias_clamp, raster.bias_slope],
             );
             dynamic.cmd_set_depth_clamp_enable(commands, raster.clips_depth == 0);
             dynamic.cmd_set_depth_clip_enable(commands, raster.clips_depth != 0);

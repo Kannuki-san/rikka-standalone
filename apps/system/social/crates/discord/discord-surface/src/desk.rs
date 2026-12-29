@@ -90,17 +90,16 @@ fn desk(chat: &Chat) -> Element {
             component(|chat: &Chat| chat, banner::view);
             component(|chat: &Chat| chat, conversation::view).grow(1.0).fill_width();
         }
-        .background(palette().surface)
         .fill()
         .any(),
         false => row! {
             component(|chat: &Chat| chat, rail::view);
             component(|chat: &Chat| chat, sidebar::view);
+            rule_upright();
             column! {
                 component(|chat: &Chat| chat, banner::view);
                 component(|chat: &Chat| chat, region).grow(1.0).fill_width();
             }
-            .background(palette().surface)
             .grow(1.0)
             .fill_height();
         }
@@ -166,11 +165,14 @@ fn pane(chat: &Chat) -> (usize, Element) {
             channel_info.kind.holds_messages() && channel_info.kind != ChannelKind::Voice
         });
     let members = listed.then(|| {
-        container(component_with(|chat: &Chat| chat, channel, members::view))
-            .fill_height()
-            .build()
-            .keyed(MEMBERS)
-            .transition(fade() + offset(MEMBERS_SHIFT, 0.0))
+        row! {
+            rule_upright();
+            component_with(|chat: &Chat| chat, channel, members::view).fill_height();
+        }
+        .fill_height()
+        .build()
+        .keyed(MEMBERS)
+        .transition(fade() + offset(MEMBERS_SHIFT, 0.0))
     });
     (
         CONVERSATION,

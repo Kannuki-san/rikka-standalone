@@ -8,11 +8,12 @@ use ade_memory::DESCRIBED;
 use ade_prompt::{AGENT, Facts, Prompt, Prompts, SKILL};
 use ade_stage::{AgentApp, Embedding, Installed, Stage};
 use ade_thread::Assistant;
-use ade_tools::Toolbox;
+use ade_tools::{Sandbox, Toolbox};
 use ade_web::Web;
 use rikka_agent::{CompactionPrompts, Function, ToolKit};
 
 use crate::project::catalogs::Catalogs;
+use crate::project::realm::Realm;
 use crate::setup::Setup;
 
 const ASKPASS: &str = "rikka-ade-askpass";
@@ -33,10 +34,14 @@ pub(crate) enum AssemblyError {
 
     #[error(transparent)]
     Thread(#[from] ade_thread::Error),
+
+    #[error("the sandbox chats run in is not installed")]
+    Unsandboxed,
 }
 
 #[derive(Clone, Debug)]
 pub(crate) struct Assembly {
+    pub(crate) realm: Realm,
     pub(crate) hub: Hub,
     pub(crate) engine: Engine,
     pub(crate) installed: Installed,
@@ -47,8 +52,9 @@ pub(crate) struct Assembly {
 }
 
 impl Assembly {
-    pub(crate) fn new(hub: Hub, setup: &Setup) -> Assembly {
+    pub(crate) fn new(realm: Realm, hub: Hub, setup: &Setup) -> Assembly {
         Assembly {
+            realm,
             hub,
             engine: setup.engine.clone(),
             installed: setup.installed.clone(),
@@ -66,9 +72,49 @@ pub(crate) fn assemble(
     catalogs: &Catalogs,
 ) -> Result<Assistant, AssemblyError> {
     let prompts = Prompts::load()?;
-    let mut facts = prompts.facts(root, &assembly.language)?;
+    let facts = prompts.facts(root, &assembly.language)?;
+    match assembly.realm {
+        Realm::Chat => assemble_chat(root, assembly, &prompts, &facts),
+        Realm::Project => assemble_project(root, assembly, catalogs, &prompts, facts),
+    }
+}
+
+fn assemble_chat(
+    root: &Path,
+    assembly: &Assembly,
+    prompts: &Prompts,
+    facts: &Facts,
+) -> Result<Assistant, AssemblyError> {
+    let sandbox = Sandbox::shipped().ok_or(AssemblyError::Unsandboxed)?;
+    let toolbox = assembly
+        .hub
+        .lend(
+            Toolbox::builder(root)
+                .sandboxed(sandbox)
+                .web(assembly.web.clone()),
+        )
+        .build()?;
+    let mut making = Assistant::builder(toolbox)
+        .interjection_lead(prompts.interjected().body(facts)?)
+        .compaction_prompts(CompactionPrompts::new(prompts.compact().body(facts)?))
+        .instruction(prompts.chat().body(facts)?);
+    if let Some(servers) = assembly.hub.lent_instruction() {
+        making = making.instruction(servers);
+    }
+    Ok(making
+        .instruction(prompts.chat_environment().body(facts)?)
+        .build()?)
+}
+
+fn assemble_project(
+    root: &Path,
+    assembly: &Assembly,
+    catalogs: &Catalogs,
+    prompts: &Prompts,
+    mut facts: Facts,
+) -> Result<Assistant, AssemblyError> {
     facts.set("models", assembly.models.clone());
-    let standing = standing(&prompts, &facts, catalogs, assembly)?;
+    let standing = standing(prompts, &facts, catalogs, assembly)?;
     let skills = &catalogs.skills;
 
     let mut setup = assembly.hub.equip(

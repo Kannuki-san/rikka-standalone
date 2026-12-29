@@ -55,7 +55,7 @@ impl Device {
     fn make_sampler(&self, asked: &SamplerKey) -> Result<vk::Sampler, Error> {
         let mut border;
         let mut mode;
-        let mut information = asked.information();
+        let mut information = asked.information(self.gpu.most_anisotropy());
         if let Some(color) = asked.custom_border() {
             border =
                 vk::SamplerCustomBorderColorCreateInfoEXT::default().custom_border_color(color);
@@ -103,7 +103,7 @@ impl SamplerKey {
         })
     }
 
-    pub(super) fn information(&self) -> vk::SamplerCreateInfo<'static> {
+    pub(super) fn information(&self, most_anisotropy: u32) -> vk::SamplerCreateInfo<'static> {
         const LINEAR_MIP: u32 = 0x01;
         const LINEAR_MAG: u32 = 0x04;
         const LINEAR_MIN: u32 = 0x10;
@@ -117,7 +117,8 @@ impl SamplerKey {
                 vk::Filter::NEAREST
             }
         };
-        let is_anisotropic = self.filter & ANISOTROPIC != 0 && self.anisotropy > 1;
+        let anisotropy = self.anisotropy.clamp(1, most_anisotropy);
+        let is_anisotropic = self.filter & ANISOTROPIC != 0 && anisotropy > 1;
         let modes = self.address.map(address);
         let bias = f32::from_bits(self.bias).clamp(-GREATEST_BIAS, GREATEST_BIAS);
         vk::SamplerCreateInfo::default()
@@ -133,7 +134,7 @@ impl SamplerKey {
             .address_mode_w(modes[2])
             .mip_lod_bias(bias)
             .anisotropy_enable(is_anisotropic)
-            .max_anisotropy(self.anisotropy.clamp(1, 16) as f32)
+            .max_anisotropy(anisotropy as f32)
             .compare_enable(self.filter & Self::REDUCTION == COMPARES)
             .compare_op(compare(self.compare))
             .min_lod(f32::from_bits(self.least_level).max(0.0))

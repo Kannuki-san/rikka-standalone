@@ -184,7 +184,11 @@ impl Recording {
         Ok(())
     }
 
-    fn can_draw(&self) -> bool {
+    pub(super) fn can_dispatch(&self) -> bool {
+        Some(self.parts.family) != self.device.copy_family
+    }
+
+    pub(super) fn can_draw(&self) -> bool {
         self.parts.family == self.device.family
     }
 
@@ -253,11 +257,10 @@ impl Recording {
             return;
         }
         self.tell_factors();
+        self.tell_depth_bias();
         let (raw, commands) = (&self.device.raw, self.commands);
         let told = &self.told;
-        let [bias, clamp, slope] = told.depth_bias;
         unsafe {
-            raw.cmd_set_depth_bias(commands, bias, clamp, slope);
             if !told.viewports.is_empty() {
                 raw.cmd_set_viewport_with_count(commands, &told.viewports);
             }

@@ -2,12 +2,12 @@ use ash::vk;
 use rikka_nt_kernel::subsystem::{Argument as _, User};
 
 use super::device::Owner;
-use super::list::{EVERYTHING, Recording};
+use super::list::Recording;
 use super::root::{RootSignature, push_range};
 use crate::driver::result;
 use crate::driver::slot::Slot;
 use crate::gpu::generated::{Sequence, Stored, Token};
-use crate::gpu::{Device, Error};
+use crate::gpu::{Device, EVERYTHING, Error};
 use crate::kmt::structures;
 
 structures! {

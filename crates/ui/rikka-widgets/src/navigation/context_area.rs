@@ -1,7 +1,7 @@
 use rikka_types::{Point, PointerButton};
 use rikka_ui::{
-    Command, Element, Event, EventCtx, Handler, IntoHandler, Layout, PaintCtx, Style, Styled, View,
-    Widget,
+    Behavior, Command, Element, Event, EventCtx, Handler, IntoHandler, Layout, PaintCtx, Style,
+    Styled, View, Widget,
 };
 
 use crate::navigation::menu::{ContextMenu, MenuItem};
@@ -69,7 +69,11 @@ impl Widget for ContextArea {
     }
 
     fn event(&self, state: &mut ContextAreaState, event: &Event, ctx: &mut EventCtx<'_>) {
+        let was_open = state.menu.is_open();
         if state.menu.event(event, ctx) {
+            if was_open && !state.menu.is_open() {
+                ctx.return_focus();
+            }
             return;
         }
         match *event {
@@ -81,6 +85,10 @@ impl Widget for ContextArea {
             Event::Command(Command::ContextMenu) => self.open(state, None, ctx),
             _ => {}
         }
+    }
+
+    fn behavior(&self, state: &ContextAreaState) -> Behavior {
+        Behavior::FOCUSABLE.when(state.menu.is_open()) | Behavior::NO_TAB_STOP
     }
 
     fn debug_name(&self) -> &'static str {

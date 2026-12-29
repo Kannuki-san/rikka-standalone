@@ -21,6 +21,7 @@ use crate::logs::Log;
 use crate::machine::Entry;
 use crate::masks::Masking;
 use crate::output_buffer::OutputBuffer;
+use crate::sandbox::Sandbox;
 use crate::secrets::Secrets;
 
 const FLUSHING: Duration = Duration::from_millis(500);
@@ -59,6 +60,7 @@ impl Limits {
 pub(crate) struct CommandSpec<'a> {
     pub(crate) command: &'a str,
     pub(crate) at: &'a Path,
+    pub(crate) sandbox: Option<&'a Sandbox>,
     pub(crate) environment: Option<&'a Environment>,
     pub(crate) entry: Option<&'a dyn Entry>,
     pub(crate) secrets: &'a Secrets,
@@ -100,7 +102,18 @@ impl Running {
             return Ok(());
         }
 
-        let mut shell = Command::new("bash");
+        let shell = match command.sandbox {
+            Some(sandbox) => sandbox.shell(command.at),
+            None => Ok(Command::new("bash")),
+        };
+        let mut shell = match shell {
+            Ok(shell) => shell,
+            Err(error) => {
+                let reason = format!("the sandbox could not be prepared: {error}");
+                self.end(Ended::Unstarted(reason.clone()));
+                return Err(reason);
+            }
+        };
         shell
             .arg("-lc")
             .arg(command.command)
@@ -179,6 +192,9 @@ impl Running {
     }
 
     fn end(&self, ended: Ended) {
+        if let Some(log) = &self.log {
+            log.finish();
+        }
         self.ended.lock().get_or_insert(ended);
         self.exited.notify_waiters();
     }

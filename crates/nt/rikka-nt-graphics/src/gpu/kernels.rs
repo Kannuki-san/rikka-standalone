@@ -26,6 +26,12 @@ impl Kernel {
 }
 
 #[derive(Clone, Copy, Debug)]
+pub(crate) struct Rows {
+    pub(crate) address: u64,
+    pub(crate) row_len: u32,
+}
+
+#[derive(Clone, Copy, Debug)]
 pub(crate) enum FeedbackWay {
     Finest,
     Level(u32),
@@ -37,7 +43,14 @@ pub(crate) enum FeedbackWay {
 pub(crate) struct Kernels {
     any_samples: OnceLock<Option<Kernel>>,
     counted_rays: OnceLock<Option<Kernel>>,
+    depth_rows: OnceLock<Option<Kernel>>,
     feedback: OnceLock<Option<Kernel>>,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(super) enum DepthWay {
+    ToReal = 0,
+    FromReal = 1,
 }
 
 fn dispatch(
@@ -73,35 +86,57 @@ fn dispatch(
 }
 
 impl Device {
-    pub(crate) fn turn_feedback(
+    fn turn_rows(
         &'static self,
         commands: vk::CommandBuffer,
-        addresses: [u64; 2],
+        (kernel, shader): (&'static OnceLock<Option<Kernel>>, &Shader),
+        [from, to]: [Rows; 2],
         [width, height]: [u32; 2],
-        row_lens: [u32; 2],
-        way: FeedbackWay,
+        way: &[u32],
     ) {
         const TEXELS_OF_GROUP: [u32; 2] = [32, 8];
         let words = |address: u64| [address as u32, (address >> 32) as u32];
-        let addresses = addresses.map(words).concat();
+        let addresses = [from.address, to.address].map(words).concat();
+        let sizes = [width, height, from.row_len, to.row_len];
+        dispatch(
+            self,
+            commands,
+            kernel,
+            shader,
+            &[&addresses[..], &sizes, way].concat(),
+            [
+                width.div_ceil(TEXELS_OF_GROUP[0]),
+                height.div_ceil(TEXELS_OF_GROUP[1]),
+            ],
+        );
+    }
+
+    pub(crate) fn turn_feedback(
+        &'static self,
+        commands: vk::CommandBuffer,
+        rows: [Rows; 2],
+        size: [u32; 2],
+        way: FeedbackWay,
+    ) {
         let (way, level) = match way {
             FeedbackWay::Finest => (0, 0),
             FeedbackWay::Level(level) => (1, level),
             FeedbackWay::FromFinest => (2, 0),
             FeedbackWay::FromLevel(level) => (3, level),
         };
-        let push = [&addresses[..], &[width, height], &row_lens, &[way, level]].concat();
-        dispatch(
-            self,
-            commands,
-            &self.kernels.feedback,
-            &nt_kernels::FEEDBACK_COMP,
-            &push,
-            [
-                width.div_ceil(TEXELS_OF_GROUP[0]),
-                height.div_ceil(TEXELS_OF_GROUP[1]),
-            ],
-        );
+        let kernel = (&self.kernels.feedback, &nt_kernels::FEEDBACK_COMP);
+        self.turn_rows(commands, kernel, rows, size, &[way, level]);
+    }
+
+    pub(super) fn turn_depth(
+        &'static self,
+        commands: vk::CommandBuffer,
+        rows: [Rows; 2],
+        size: [u32; 2],
+        way: DepthWay,
+    ) {
+        let kernel = (&self.kernels.depth_rows, &nt_kernels::DEPTH_ROWS_COMP);
+        self.turn_rows(commands, kernel, rows, size, &[way as u32]);
     }
 
     pub(crate) fn count_rays(

@@ -1,11 +1,15 @@
 use std::io::{BufRead, BufReader, Write};
 use std::net::{TcpListener, TcpStream};
+use std::os::fd::{AsFd as _, OwnedFd};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use ade_browser::{Browser, Engine};
 use rikka_picture::SharedGpu;
 use rikka_tool::{Function, Reply, Value, json};
+use rikka_worker::wait_readable;
+use rustix::process::{Pid, PidfdFlags, pidfd_open};
 
 const FORM: &str = r#"<!doctype html><title>Order</title>
 <h1>Tea</h1>
@@ -54,6 +58,8 @@ fn serve(mut stream: TcpStream, port: u16) {
     );
 }
 
+const LINGER: Duration = Duration::from_millis(200);
+
 struct Agent {
     browser: Browser,
     tokio: tokio::runtime::Runtime,
@@ -61,7 +67,11 @@ struct Agent {
 
 impl Agent {
     fn new() -> Agent {
-        let engine = Engine::new(None, None, |builder, preferences| {
+        Agent::keeping(None)
+    }
+
+    fn keeping(folder: Option<PathBuf>) -> Agent {
+        let engine = Engine::new(folder, None, LINGER, |builder, preferences| {
             builder.preferences(preferences).gpu(SharedGpu {
                 primary_node: None,
                 render_node: None,
@@ -254,4 +264,41 @@ fn conversations_have_their_own_tabs() {
     agent.call("Open", json!({ "url": "about:blank" }));
     assert_eq!(agent.browser.tabs().len(), 1);
     assert!(other.tabs().is_empty());
+}
+
+fn engine_of(profile: &Path) -> OwnedFd {
+    let lock = std::fs::read_link(profile.join("SingletonLock")).expect("the profile is in use");
+    let pid = lock
+        .to_str()
+        .and_then(|lock| lock.rsplit_once('-'))
+        .and_then(|(_, pid)| pid.parse().ok())
+        .and_then(Pid::from_raw)
+        .expect("the lock names the engine's process");
+    pidfd_open(pid, PidfdFlags::empty()).expect("the engine runs")
+}
+
+fn has_quit(engine: &OwnedFd, patience: Duration) -> bool {
+    wait_readable(engine.as_fd(), Some(Instant::now() + patience)).expect("the engine is watched")
+}
+
+#[test]
+fn the_engine_quits_after_the_last_page_and_comes_back_with_its_profile() {
+    let profile = tempfile::tempdir().expect("a profile folder");
+    let agent = Agent::keeping(Some(profile.path().to_owned()));
+    let url = format!("http://127.0.0.1:{}", served());
+
+    agent.call("Open", json!({ "url": url }));
+    agent.run("await page(() => { document.cookie = 'tea=green; max-age=3600'; })");
+    let engine = engine_of(profile.path());
+    assert!(!has_quit(&engine, LINGER * 5), "an open page keeps it");
+
+    agent.browser.close_all();
+    assert!(
+        has_quit(&engine, Duration::from_secs(20)),
+        "it runs without a page"
+    );
+
+    agent.call("Open", json!({ "url": url }));
+    let kept = agent.run("return page(() => document.cookie)");
+    assert_eq!(kept.text(), "tea=green");
 }

@@ -200,10 +200,11 @@ pub(crate) fn create_paging_queue(request: User<CreatePagingQueue>) -> Reply {
 pub(crate) fn calibrate(request: User<Calibration>) -> Reply {
     let mut asked = request.read()?;
     let device = Device::current().ok_or(NtStatus::NOT_FOUND)?;
-    let (ticks, counter) = device.clocks().map_err(|error| {
+    let clocks = device.clocks().map_err(|error| {
         tracing::error!("failed to read clocks: {error}");
         NtStatus::UNSUCCESSFUL
     })?;
+    let (ticks, counter) = clocks.ok_or(NtStatus::NOT_SUPPORTED)?;
     let halves = |number: u64| [number as u32, (number >> 32) as u32];
     asked.frequency = halves(device.clock_frequency());
     asked.ticks = halves(ticks);

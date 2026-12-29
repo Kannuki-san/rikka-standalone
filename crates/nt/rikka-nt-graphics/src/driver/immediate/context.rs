@@ -22,6 +22,7 @@ use crate::video::Side;
 use rikka_nt_hazards::{Hazards, Phases};
 
 const DESCRIPTOR_BLOCK: u64 = 4 << 20;
+const SCRATCH_BLOCK: u64 = 1 << 20;
 const CONSTANT_BLOCK: u64 = 4 << 20;
 const DRAWS_TO_BEGIN_WITH: u32 = 512;
 
@@ -60,6 +61,7 @@ pub(in crate::driver) struct Context {
     garbage: VecDeque<(u64, Garbage)>,
     pub(in crate::driver) descriptors: Ring,
     pub(in crate::driver) constants: Ring,
+    pub(super) scratch: Ring,
     pub(super) drafts: [Draft; STAGES.len()],
     pub(super) made: [Option<&'static Made>; GRAPHICS_STAGES],
     pub(super) writing: Dirty,
@@ -106,6 +108,11 @@ impl Context {
                 timeline.clone(),
                 vk::BufferUsageFlags::UNIFORM_BUFFER,
                 CONSTANT_BLOCK,
+            ),
+            scratch: Ring::new(
+                timeline.clone(),
+                vk::BufferUsageFlags::STORAGE_BUFFER | vk::BufferUsageFlags::TRANSFER_SRC,
+                SCRATCH_BLOCK,
             ),
             drafts: STAGES.map(|_| Draft::new(device.descriptors.set_len)),
             made: [None; GRAPHICS_STAGES],
@@ -374,6 +381,7 @@ impl Context {
         self.waiting.push_back((count, recording));
         self.descriptors.submitted(count);
         self.constants.submitted(count);
+        self.scratch.submitted(count);
         self.releases.submitted(count, self.done);
         self.draw_count = 0;
         self.uploaded = 0;
