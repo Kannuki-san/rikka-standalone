@@ -50,8 +50,7 @@ impl Record<'_> {
         built: &'f BuiltFrame,
         layer: Layer,
     ) -> ImageId {
-        let depth =
-            graph.create(ImageSpec::new(layer.name(), DEPTH_FORMAT, Size::Viewport).nearest());
+        let depth = graph.create(ImageSpec::new(layer.name(), DEPTH_FORMAT, Size::Viewport));
         graph.publish(depth);
         let mut pass = graph
             .render(layer.name())

@@ -6,7 +6,7 @@ use rikka_types::{Color, Point, Rect, RoundedRect};
 
 fn renderer() -> TestRenderer {
     rikka_test_renderer::renderer("rikka-renderer-test")
-        .expect("a Vulkan 1.3 device is required for these tests")
+        .expect("a Vulkan 1.4 device is required for these tests")
 }
 
 type Pixel = (u8, u8, u8, u8);

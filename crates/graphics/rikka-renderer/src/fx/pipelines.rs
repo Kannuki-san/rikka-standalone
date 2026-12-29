@@ -1,15 +1,13 @@
 use std::sync::{Arc, Weak};
 
-use ash::vk;
 use rikka_sync::Mutex;
+use rikka_vulkan::vk;
 use rustc_hash::FxHashMap;
 
 use crate::fx::effect::{BackdropShader, WeakShader};
 use crate::fx::pool::FX_FORMAT;
 use rikka_gpu::core::device::RenderDevice;
-use rikka_gpu::core::pipeline::{
-    Blend, Compiling, GraphicsPipelineDesc, Pipeline, PipelineHandles,
-};
+use rikka_gpu::core::pipeline::{Blend, Compiling, GraphicsPipelineDesc, Pipeline};
 use rikka_gpu::error::Result;
 
 static WATCHING: Mutex<Vec<Weak<FxPipelines>>> = Mutex::new(Vec::new());
@@ -38,22 +36,16 @@ struct PipelineSet {
 
 pub(crate) struct FxPipelines {
     device: Arc<RenderDevice>,
-    table_layout: vk::DescriptorSetLayout,
-    push_size: u32,
     built: Mutex<PipelineSet>,
 }
 
 impl FxPipelines {
     pub(crate) fn start(
         device: Arc<RenderDevice>,
-        table_layout: vk::DescriptorSetLayout,
-        push_size: u32,
         family: impl IntoIterator<Item = (BackdropShader, vk::Format, Blend)>,
     ) -> Arc<Self> {
         let pipelines = Arc::new(Self {
             device,
-            table_layout,
-            push_size,
             built: Mutex::new(PipelineSet {
                 open: true,
                 pipelines: FxHashMap::default(),
@@ -82,13 +74,13 @@ impl FxPipelines {
         shader: &BackdropShader,
         format: vk::Format,
         blend: Blend,
-    ) -> Result<PipelineHandles> {
+    ) -> Result<vk::Pipeline> {
         let mut built = self.built.lock();
         let compiling = built
             .pipelines
             .entry((shader.hash(), format, blend))
             .or_insert_with(|| self.compile(shader, format, blend));
-        Ok(compiling.get()?.handles())
+        Ok(compiling.get()?.handle())
     }
 
     pub(crate) fn close(&self) {
@@ -115,7 +107,6 @@ impl FxPipelines {
         blend: Blend,
     ) -> Compiling<Pipeline> {
         let shader = shader.clone();
-        let (table_layout, push_size) = (self.table_layout, self.push_size);
         Compiling::start(&self.device, move |device| {
             Pipeline::build(
                 device,
@@ -123,9 +114,6 @@ impl FxPipelines {
                 &GraphicsPipelineDesc {
                     vertex_spv: shaders_gpu::FULLSCREEN_VERT.spirv,
                     fragment_spv: shader.spirv(),
-                    set_layouts: &[table_layout],
-                    push_constant_size: push_size,
-                    push_constant_stages: vk::ShaderStageFlags::FRAGMENT,
                     color_format: format,
                     blend,
                 },

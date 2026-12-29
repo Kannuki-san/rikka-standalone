@@ -1,7 +1,6 @@
 use std::fmt;
 
-use ash::vk;
-use ash::vk::native;
+use rikka_vulkan::vk;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum VideoChroma {
@@ -67,17 +66,11 @@ impl VideoFormat {
 
     /// The H.265 profile that codes this format.
     #[must_use]
-    pub fn h265_profile(self) -> native::StdVideoH265ProfileIdc {
+    pub fn h265_profile(self) -> vk::H265ProfileIdc {
         match (self.chroma, self.depth) {
-            (VideoChroma::Yuv420, VideoDepth::Eight) => {
-                native::StdVideoH265ProfileIdc_STD_VIDEO_H265_PROFILE_IDC_MAIN
-            }
-            (VideoChroma::Yuv420, VideoDepth::Ten) => {
-                native::StdVideoH265ProfileIdc_STD_VIDEO_H265_PROFILE_IDC_MAIN_10
-            }
-            (VideoChroma::Yuv444, _) => {
-                native::StdVideoH265ProfileIdc_STD_VIDEO_H265_PROFILE_IDC_FORMAT_RANGE_EXTENSIONS
-            }
+            (VideoChroma::Yuv420, VideoDepth::Eight) => vk::H265ProfileIdc::MAIN,
+            (VideoChroma::Yuv420, VideoDepth::Ten) => vk::H265ProfileIdc::MAIN_10,
+            (VideoChroma::Yuv444, _) => vk::H265ProfileIdc::FORMAT_RANGE_EXTENSIONS,
         }
     }
 

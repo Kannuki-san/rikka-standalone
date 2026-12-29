@@ -9,13 +9,13 @@ An x86_64 machine.
 
 ## Graphics
 
-A GPU with Vulkan 1.3 and a kernel modesetting (KMS) driver:
+A GPU with Vulkan 1.4 and a kernel modesetting (KMS) driver:
 
 - Intel
 - AMD
 - NVIDIA Turing (GTX 16xx / RTX 20xx) or newer
 
-NVIDIA cards need the open kernel modules. See
+NVIDIA cards need driver 610 or newer with the open kernel modules. See
 [Graphics drivers](/hardware/graphics/).
 
 :::caution[Virtual machines]

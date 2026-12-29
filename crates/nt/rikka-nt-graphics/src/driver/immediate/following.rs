@@ -1,4 +1,4 @@
-use ash::vk;
+use rikka_vulkan::vk;
 
 use crate::gpu::{Device, Error};
 use crate::shared::{Held, Shared, SharedMemory};
@@ -29,7 +29,7 @@ impl Following {
     }
 
     pub(in crate::driver) fn destroy(&self, device: &Device) {
-        unsafe { device.raw.destroy_semaphore(self.timeline, None) };
+        unsafe { device.raw.destroy_semaphore(self.timeline) };
     }
 }
 

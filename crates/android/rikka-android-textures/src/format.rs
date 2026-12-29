@@ -1,4 +1,4 @@
-use ash::vk;
+use rikka_vulkan::vk;
 
 /// A compressed format, and the plain ones that stand in for it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

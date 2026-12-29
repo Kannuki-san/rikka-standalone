@@ -1,4 +1,4 @@
-use ash::vk;
+use rikka_vulkan::vk;
 
 use crate::gpu::GpuPassPush;
 use crate::graph::{Attachment, FrameGraph, Load};

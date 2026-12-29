@@ -2,15 +2,17 @@ use std::any::Any;
 use std::os::fd::BorrowedFd;
 use std::sync::Arc;
 
-use ash::vk;
+use rikka_vulkan::vk;
 
+use crate::core::copies::image_rows;
 use crate::core::device::{QueueRole, RenderDevice};
 use crate::core::frame::FrameTimeline;
 use crate::core::image::{
-    ImageAccess, QueueTransfer, color_subresource_range, image_barrier, record_barriers,
+    ImageAccess, QueueTransfer, color_subresource_layers, color_subresource_range, image_barrier,
+    record_barriers,
 };
 use crate::core::recorder::Recorder;
-use crate::drm::{buffer_len, import_memory};
+use crate::drm::SharedMemory;
 use crate::error::{Error, Result};
 use crate::gpu::Gpu;
 use crate::texture::packed::texel_bytes;
@@ -20,21 +22,14 @@ use crate::video::lease::FrameClaim;
 const COPIED: ImageAccess = ImageAccess {
     stage: vk::PipelineStageFlags2::COPY,
     access: vk::AccessFlags2::TRANSFER_READ,
-    layout: vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
+    layout: vk::ImageLayout::GENERAL,
 };
 
 const GIVEN_BACK: ImageAccess = ImageAccess {
     stage: vk::PipelineStageFlags2::ALL_COMMANDS,
     access: vk::AccessFlags2::NONE,
-    layout: vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
+    layout: vk::ImageLayout::GENERAL,
 };
-
-pub struct SharedMemory {
-    device: Arc<RenderDevice>,
-    buffer: vk::Buffer,
-    memory: vk::DeviceMemory,
-    len: u64,
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StoredPlane {
@@ -58,59 +53,13 @@ pub struct Storing {
     _memory: Arc<SharedMemory>,
 }
 
-impl SharedMemory {
-    fn import(device: &Arc<RenderDevice>, file: BorrowedFd<'_>) -> Result<Self> {
-        let len = buffer_len(file)?;
-        let mut external = vk::ExternalMemoryBufferCreateInfo::default()
-            .handle_types(vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT);
-        let info = vk::BufferCreateInfo::default()
-            .size(len)
-            .usage(vk::BufferUsageFlags::TRANSFER_DST)
-            .sharing_mode(vk::SharingMode::EXCLUSIVE)
-            .push_next(&mut external);
-        let handle = device.handle();
-        let buffer = unsafe { handle.create_buffer(&info, None) }?;
-        let requirements = unsafe { handle.get_buffer_memory_requirements(buffer) };
-        let bound = import_memory(device, file, requirements, None).and_then(|memory| {
-            match unsafe { handle.bind_buffer_memory(buffer, memory, 0) } {
-                Ok(()) => Ok(memory),
-                Err(error) => {
-                    unsafe { handle.free_memory(memory, None) };
-                    Err(error.into())
-                }
-            }
-        });
-        match bound {
-            Ok(memory) => Ok(Self {
-                device: Arc::clone(device),
-                buffer,
-                memory,
-                len,
-            }),
-            Err(error) => {
-                unsafe { handle.destroy_buffer(buffer, None) };
-                Err(error)
-            }
-        }
-    }
-}
-
-impl Drop for SharedMemory {
-    fn drop(&mut self) {
-        unsafe {
-            self.device.handle().destroy_buffer(self.buffer, None);
-            self.device.handle().free_memory(self.memory, None);
-        }
-    }
-}
-
 fn copy_of(
     plane: &VideoPlane,
     index: usize,
     into: StoredPlane,
     [width, height]: [u32; 2],
-    len: u64,
-) -> Result<vk::BufferImageCopy2<'static>> {
+    memory: &SharedMemory,
+) -> Result<vk::DeviceMemoryImageCopyKHR<'static>> {
     let texel_len = texel_bytes(plane.view_format)
         .filter(|texel| into.stride.is_multiple_of(*texel))
         .ok_or_else(|| {
@@ -122,23 +71,21 @@ fn copy_of(
     let shift = u32::from(index > 0);
     let [width, height] = [width, height].map(|side| side.div_ceil(1 << shift));
     let end = u64::from(into.offset) + u64::from(into.stride) * u64::from(height);
-    if end > len || width * texel_len > into.stride {
+    let memory = memory.whole();
+    if end > memory.size || width * texel_len > into.stride {
         return Err(Error::Invalid(format!(
             "video plane of {width}x{height} does not fit into its memory"
         )));
     }
-    Ok(vk::BufferImageCopy2::default()
-        .buffer_offset(into.offset.into())
-        .buffer_row_length(into.stride / texel_len)
-        .image_subresource(
-            vk::ImageSubresourceLayers::default()
-                .aspect_mask(plane.aspect)
-                .layer_count(1),
-        )
-        .image_extent(vk::Extent3D {
-            width,
-            height,
-            depth: 1,
+    let rows = vk::DeviceAddressRangeKHR {
+        address: memory.address + u64::from(into.offset),
+        size: end - u64::from(into.offset),
+    };
+    Ok(image_rows(rows, [0, 0], [width, height])
+        .address_row_length(into.stride / texel_len)
+        .image_subresource(vk::ImageSubresourceLayers {
+            aspect_mask: plane.aspect,
+            ..color_subresource_layers()
         }))
 }
 
@@ -206,7 +153,7 @@ impl VideoStore {
             .zip(planes)
             .enumerate()
             .map(|(index, (plane, place))| {
-                Ok((plane.image, copy_of(plane, index, place, size, into.len)?))
+                Ok((plane.image, copy_of(plane, index, place, size, into)?))
             })
             .collect::<Result<Vec<_>>>()?;
         let finished = self.timeline.finished()?;
@@ -215,13 +162,7 @@ impl VideoStore {
             .as_mut()
             .expect("a store records until it drops");
         let commands = recorder.command_buffer(&self.device, finished)?;
-        let recorded = record(
-            &self.device,
-            commands,
-            frame.lease.claim(),
-            &copies,
-            into.buffer,
-        );
+        let recorded = record(&self.device, commands, frame.lease.claim(), &copies);
         let value = self.next;
         let submitted = recorded.and_then(|()| {
             submit(
@@ -250,8 +191,7 @@ fn record(
     device: &RenderDevice,
     commands: vk::CommandBuffer,
     claim: &FrameClaim,
-    copies: &[(vk::Image, vk::BufferImageCopy2<'_>)],
-    into: vk::Buffer,
+    copies: &[(vk::Image, vk::DeviceMemoryImageCopyKHR<'_>)],
 ) -> Result<()> {
     let handle = device.handle();
     let family = device.queue_family();
@@ -262,12 +202,7 @@ fn record(
     let before: Vec<_> = images.map(|image| taken(image, family)).collect();
     record_barriers(device, commands, &before);
     for (image, copy) in copies {
-        let copy = vk::CopyImageToBufferInfo2::default()
-            .src_image(*image)
-            .src_image_layout(COPIED.layout)
-            .dst_buffer(into)
-            .regions(std::slice::from_ref(copy));
-        unsafe { handle.cmd_copy_image_to_buffer2(commands, &copy) };
+        device.copy_image_to_rows(commands, *image, std::slice::from_ref(copy));
     }
     let after: Vec<_> = claim.images.iter().map(given_back).collect();
     record_barriers(device, commands, &after);
@@ -332,15 +267,6 @@ impl Drop for VideoStore {
         if let Some(recorder) = self.recorder.take() {
             recorder.destroy(&self.device);
         }
-    }
-}
-
-impl std::fmt::Debug for SharedMemory {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter
-            .debug_struct("SharedMemory")
-            .field("len", &self.len)
-            .finish_non_exhaustive()
     }
 }
 

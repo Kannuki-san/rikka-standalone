@@ -1,5 +1,4 @@
 use std::alloc::{GlobalAlloc, Layout, System};
-use std::ffi::c_void;
 use std::fs::File;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -8,9 +7,10 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, RwLockWriteGuard};
 use std::time::{Duration, Instant};
 
-use ash::vk;
 use rikka_sync::{Mutex, RwLock};
+use rikka_vulkan::{Device, vk};
 
+use crate::core::instance::VulkanInstance;
 use crate::error::{Error, Result};
 
 const HEADER_SIZE: usize = 32;
@@ -25,7 +25,7 @@ const UNNAMED: &str = "rikka";
 struct Identity {
     vendor_id: u32,
     device_id: u32,
-    uuid: [u8; vk::UUID_SIZE],
+    uuid: [u8; vk::UUID_SIZE as usize],
 }
 
 impl Identity {
@@ -67,7 +67,7 @@ pub(crate) struct PipelineCache {
 }
 
 pub(crate) struct PersistentCache {
-    device: ash::Device,
+    device: Device,
     handle: vk::PipelineCache,
     path: Option<PathBuf>,
     saved: Mutex<Option<Written>>,
@@ -83,12 +83,14 @@ struct Written {
 
 impl PipelineCache {
     pub(crate) fn open(
-        device: &ash::Device,
-        properties: &vk::PhysicalDeviceProperties,
-        app_name: &str,
+        device: &Device,
+        instance: &VulkanInstance,
+        physical: vk::PhysicalDevice,
     ) -> Result<Self> {
-        let identity = Identity::from_properties(properties);
-        let path = cache_directory(app_name).map(|directory| directory.join(identity.file_name()));
+        let properties = unsafe { instance.handle().device_properties(physical) };
+        let identity = Identity::from_properties(&properties);
+        let path = cache_directory(instance.app_name())
+            .map(|directory| directory.join(identity.file_name()));
         let saved = path.as_deref().and_then(Saved::read).filter(|saved| {
             let accepted = identity.accepts(saved.bytes());
             if !accepted {
@@ -99,13 +101,11 @@ impl PipelineCache {
         let initial = saved.as_ref().map_or(&[][..], Saved::bytes);
 
         let info = vk::PipelineCacheCreateInfo::default().initial_data(initial);
-        let handle = match unsafe { device.create_pipeline_cache(&info, None) } {
+        let handle = match unsafe { device.create_pipeline_cache(&info) } {
             Ok(handle) => handle,
             Err(err) if !initial.is_empty() => {
                 tracing::warn!("driver rejected saved pipeline cache: {err}");
-                unsafe {
-                    device.create_pipeline_cache(&vk::PipelineCacheCreateInfo::default(), None)?
-                }
+                unsafe { device.create_pipeline_cache(&vk::PipelineCacheCreateInfo::default())? }
             }
             Err(err) => return Err(err.into()),
         };
@@ -167,11 +167,7 @@ impl PipelineCache {
             tracing::warn!(%error, "failed to save pipeline cache");
         }
         *saved = None;
-        unsafe {
-            self.persisted
-                .device
-                .destroy_pipeline_cache(self.handle, None)
-        };
+        unsafe { self.persisted.device.destroy_pipeline_cache(self.handle) };
     }
 }
 
@@ -247,17 +243,7 @@ impl PersistentCache {
     }
 
     fn size(&self) -> Result<usize> {
-        let mut size = 0usize;
-        unsafe {
-            (self.device.fp_v1_0().get_pipeline_cache_data)(
-                self.device.handle(),
-                self.handle,
-                &mut size,
-                std::ptr::null_mut::<c_void>(),
-            )
-        }
-        .result()?;
-        Ok(size)
+        Ok(unsafe { self.device.get_pipeline_cache_data_len(self.handle)? })
     }
 }
 

@@ -89,7 +89,6 @@ fn close_unused() {
 fn build() -> rikka_gpu::Result<rikka_gpu::Gpu> {
     rikka_gpu::Gpu::builder()
         .app_name(APP)
-        .compute_support()
         .video_encode()
         .latency_critical()
         .build()

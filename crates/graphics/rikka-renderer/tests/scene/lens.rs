@@ -11,7 +11,7 @@ const LIMB: Rect = Rect::new(100.0, 40.0, 120.0, 90.0);
 
 fn renderer() -> TestRenderer {
     rikka_test_renderer::renderer("rikka-renderer-lens")
-        .expect("a Vulkan 1.3 device is required for these tests")
+        .expect("a Vulkan 1.4 device is required for these tests")
 }
 
 fn blur() -> Blur {

@@ -2,10 +2,10 @@ use std::collections::HashMap;
 use std::ffi::c_void;
 use std::sync::OnceLock;
 
-use ash::vk::{self, Handle as _};
 use rikka_android_cpu::call_guest;
 use rikka_android_gralloc::{Description, PixelFormat};
 use rikka_sync::Mutex;
+use rikka_vulkan::vk;
 
 use crate::commands::loaded;
 use crate::device::{Device, device};
@@ -104,7 +104,7 @@ unsafe fn create_for(
     if let Some(formats) = &mut formats {
         information = information.push_next(formats);
     }
-    unsafe { device.fns.create_image(&information, None) }
+    unsafe { device.fns.create_image(&information) }
 }
 
 fn format_of(description: &Description) -> vk::Format {
@@ -124,7 +124,7 @@ fn format_of(description: &Description) -> vk::Format {
 fn memory_kinds(device: &Device, file: i32) -> u32 {
     let mut properties = vk::MemoryFdPropertiesKHR::default();
     let result = unsafe {
-        (device.memory_fd.get_memory_fd_properties_khr)(
+        (device.fns.commands().get_memory_fd_properties)(
             device.handle,
             vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT,
             file,
@@ -158,11 +158,11 @@ unsafe fn import(
         .memory_type_index(kinds.trailing_zeros())
         .push_next(&mut import)
         .push_next(&mut dedicated);
-    let memory = unsafe { fns.allocate_memory(&information, None) }.inspect_err(|_| {
+    let memory = unsafe { fns.allocate_memory(&information) }.inspect_err(|_| {
         unsafe { libc::close(file) };
     })?;
     unsafe { fns.bind_image_memory(image, memory, 0) }
-        .inspect_err(|_| unsafe { fns.free_memory(memory, None) })?;
+        .inspect_err(|_| unsafe { fns.free_memory(memory) })?;
     Ok(memory)
 }
 
@@ -176,7 +176,7 @@ unsafe fn create_for_window(
     let description = handle.description().ok_or(invalid)?;
     let image = unsafe { create_for(device, given, &description) }?;
     let memory = unsafe { import(device, image, handle) }
-        .inspect_err(|_| unsafe { device.fns.destroy_image(image, None) })?;
+        .inspect_err(|_| unsafe { device.fns.destroy_image(image) })?;
     let mut owned = OWNED.lock();
     owned
         .get_or_insert_with(HashMap::new)
@@ -239,7 +239,7 @@ pub(crate) unsafe extern "system" fn create(
             textures.and_then(|textures| Some((textures, textures.stand_in(given.format)?)));
         match stand_in {
             Some((textures, format)) => unsafe { textures.create(&device.fns, given, format) },
-            None => unsafe { device.fns.create_image(given, None) },
+            None => unsafe { device.fns.create_image(given) },
         }
     };
     match made {
@@ -266,13 +266,13 @@ pub(crate) unsafe extern "system" fn destroy(
         unsafe { textures.forget(&device.fns, image) };
     }
     split::forget(image);
-    unsafe { device.fns.destroy_image(image, None) };
+    unsafe { device.fns.destroy_image(image) };
     let memory = OWNED
         .lock()
         .as_mut()
         .and_then(|owned| owned.remove(&image.as_raw()));
     if let Some(memory) = memory {
-        unsafe { device.fns.free_memory(memory, None) };
+        unsafe { device.fns.free_memory(memory) };
     }
 }
 
@@ -393,7 +393,7 @@ pub(crate) unsafe extern "system" fn allocate(
     };
     let Some(import) = import else {
         return unsafe {
-            (device.fns.fp_v1_0().allocate_memory)(handle, given, std::ptr::null(), out)
+            (device.fns.commands().allocate_memory)(handle, given, std::ptr::null(), out)
         };
     };
     let Some(native) = (unsafe { native_handle((*import).buffer.cast()) }) else {
@@ -427,7 +427,7 @@ pub(crate) unsafe extern "system" fn allocate(
         wanted = wanted.push_next(dedicated);
     }
     let result =
-        unsafe { (device.fns.fp_v1_0().allocate_memory)(handle, &wanted, std::ptr::null(), out) };
+        unsafe { (device.fns.commands().allocate_memory)(handle, &wanted, std::ptr::null(), out) };
     if result != vk::Result::SUCCESS {
         unsafe { libc::close(file) };
         tracing::warn!(error = %result, size, "failed to import memory");

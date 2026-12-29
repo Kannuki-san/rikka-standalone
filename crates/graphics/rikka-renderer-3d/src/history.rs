@@ -1,7 +1,7 @@
 use std::hash::{Hash, Hasher};
 
-use ash::vk;
 use glam::Mat4;
+use rikka_vulkan::vk;
 use rustc_hash::FxHasher;
 
 use crate::error::Result;
@@ -59,7 +59,7 @@ impl ViewHistory {
 
     pub(crate) fn previous_positions(&self, signature: u64) -> Option<vk::DeviceAddress> {
         match (&self.positions, self.signature) {
-            (Some(buffer), Some(stored)) if stored == signature => Some(buffer.device_address()),
+            (Some(buffer), Some(stored)) if stored == signature => Some(buffer.address()),
             _ => None,
         }
     }
@@ -68,7 +68,7 @@ impl ViewHistory {
         &mut self,
         ctx: &mut GpuFrameCtx<'_>,
         bytes: u64,
-    ) -> Result<Option<vk::Buffer>> {
+    ) -> Result<Option<vk::DeviceAddress>> {
         self.signature = None;
         if bytes == 0 {
             if let Some(buffer) = self.positions.take() {
@@ -81,18 +81,17 @@ impl ViewHistory {
             .as_ref()
             .is_some_and(|buffer| buffer.size() >= bytes);
         if !fits {
-            let replacement = GpuBuffer::addressable(
+            let replacement = GpuBuffer::new(
                 ctx.device.clone(),
                 "rikka.three.previous_positions",
                 bytes.next_power_of_two(),
-                vk::BufferUsageFlags::STORAGE_BUFFER | vk::BufferUsageFlags::TRANSFER_DST,
                 Placement::Device,
             )?;
             if let Some(previous) = self.positions.replace(replacement) {
                 ctx.retire.defer(ctx.frame_value, Box::new(previous));
             }
         }
-        Ok(self.positions.as_ref().map(GpuBuffer::handle))
+        Ok(self.positions.as_ref().map(GpuBuffer::address))
     }
 
     pub(crate) fn remember(&mut self, signature: u64) {

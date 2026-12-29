@@ -1,15 +1,14 @@
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
-use ash::vk;
-use gpu_allocator::MemoryLocation;
 use rikka_nt_abi::NtStatus;
 use rikka_nt_hazards::Marks;
 use rikka_nt_kernel::subsystem::User;
+use rikka_vulkan::vk;
 
 use super::following::Following;
 use super::storage::{Kind, Place, Storage};
 use crate::driver::fields::{Address, Request, requests};
-use crate::gpu::{Buffer, Device, Error, Format, Image, Shown};
+use crate::gpu::{Buffer, Device, Error, Format, Image, Shown, level_of};
 use crate::kmt::structures;
 use crate::shared::Backing;
 
@@ -90,8 +89,8 @@ impl From<Subresource> for Contents {
 #[derive(Clone, Copy, Debug)]
 pub(in crate::driver) enum Memory {
     Image,
-    Linear(MemoryLocation),
-    Both(MemoryLocation),
+    Linear(rikka_vulkan_memory::Placement),
+    Both(rikka_vulkan_memory::Placement),
     Shown,
 }
 
@@ -145,39 +144,37 @@ pub(in crate::driver) struct Resource {
 const ALLOCATION_STEP: u32 = 0x40;
 static NEXT_NUMBER: AtomicU32 = AtomicU32::new(0x8000_0000);
 
-const BUFFER_USAGE: vk::BufferUsageFlags = vk::BufferUsageFlags::from_raw(
-    vk::BufferUsageFlags::TRANSFER_SRC.as_raw()
-        | vk::BufferUsageFlags::TRANSFER_DST.as_raw()
-        | vk::BufferUsageFlags::UNIFORM_BUFFER.as_raw()
-        | vk::BufferUsageFlags::STORAGE_BUFFER.as_raw()
-        | vk::BufferUsageFlags::UNIFORM_TEXEL_BUFFER.as_raw()
-        | vk::BufferUsageFlags::STORAGE_TEXEL_BUFFER.as_raw()
-        | vk::BufferUsageFlags::VERTEX_BUFFER.as_raw()
-        | vk::BufferUsageFlags::INDEX_BUFFER.as_raw()
-        | vk::BufferUsageFlags::INDIRECT_BUFFER.as_raw()
-        | vk::BufferUsageFlags::TRANSFORM_FEEDBACK_BUFFER_EXT.as_raw(),
-);
+const BUFFER_USAGE: vk::BufferUsageFlags2 = vk::BufferUsageFlags2::TRANSFER_SRC
+    .union(vk::BufferUsageFlags2::TRANSFER_DST)
+    .union(vk::BufferUsageFlags2::UNIFORM_BUFFER)
+    .union(vk::BufferUsageFlags2::STORAGE_BUFFER)
+    .union(vk::BufferUsageFlags2::UNIFORM_TEXEL_BUFFER)
+    .union(vk::BufferUsageFlags2::STORAGE_TEXEL_BUFFER)
+    .union(vk::BufferUsageFlags2::VERTEX_BUFFER)
+    .union(vk::BufferUsageFlags2::INDEX_BUFFER)
+    .union(vk::BufferUsageFlags2::INDIRECT_BUFFER)
+    .union(vk::BufferUsageFlags2::TRANSFORM_FEEDBACK_BUFFER_EXT);
 
 impl Kind {
     fn of_buffer(device: &Device, usage: u32, has_constants: bool) -> Self {
         Self {
             usage: BUFFER_USAGE,
             location: match usage {
-                usage::STAGING => MemoryLocation::GpuToCpu,
+                usage::STAGING => rikka_vulkan_memory::Placement::Readback,
                 _ if has_constants && device.gpu.reads_constants_from_afar() => {
-                    MemoryLocation::GpuToCpu
+                    rikka_vulkan_memory::Placement::Readback
                 }
-                usage::DYNAMIC => MemoryLocation::CpuToGpu,
-                _ if has_constants => MemoryLocation::CpuToGpu,
-                _ => MemoryLocation::GpuOnly,
+                usage::DYNAMIC => rikka_vulkan_memory::Placement::Upload,
+                _ if has_constants => rikka_vulkan_memory::Placement::Upload,
+                _ => rikka_vulkan_memory::Placement::Device,
             },
             has_constants,
         }
     }
 
-    pub(in crate::driver) fn of_texture(location: MemoryLocation) -> Self {
+    pub(in crate::driver) fn of_texture(location: rikka_vulkan_memory::Placement) -> Self {
         Self {
-            usage: vk::BufferUsageFlags::TRANSFER_SRC | vk::BufferUsageFlags::TRANSFER_DST,
+            usage: vk::BufferUsageFlags2::TRANSFER_SRC | vk::BufferUsageFlags2::TRANSFER_DST,
             location,
             has_constants: false,
         }
@@ -214,9 +211,14 @@ impl Resource {
             let kind = Kind::of_buffer(device, asked.usage, has_constants);
             let contained = Contained::Buffer(Storage::new(device, len, kind)?);
             let counter = if asked.bind & bind::STREAM_OUTPUT != 0 {
-                let usage = vk::BufferUsageFlags::TRANSFORM_FEEDBACK_COUNTER_BUFFER_EXT
-                    | vk::BufferUsageFlags::INDIRECT_BUFFER;
-                Some(Buffer::new(device, 4, usage, MemoryLocation::GpuOnly)?)
+                let usage = vk::BufferUsageFlags2::TRANSFORM_FEEDBACK_COUNTER_BUFFER_EXT
+                    | vk::BufferUsageFlags2::INDIRECT_BUFFER;
+                Some(Buffer::new(
+                    device,
+                    4,
+                    usage,
+                    rikka_vulkan_memory::Placement::Device,
+                )?)
             } else {
                 None
             };
@@ -277,10 +279,8 @@ impl Resource {
         Some(self.texture()?.image.as_ref()?.raw)
     }
 
-    pub(in crate::driver) fn written_len(&self) -> vk::Buffer {
-        self.counter
-            .as_ref()
-            .map_or(vk::Buffer::null(), |counter| counter.raw)
+    pub(in crate::driver) fn written_len(&self) -> u64 {
+        self.counter.as_ref().map_or(0, |counter| counter.address)
     }
 
     pub(in crate::driver) fn buffer(&self) -> Option<&'static Place> {
@@ -343,8 +343,8 @@ impl Texture {
     ) -> Result<Self, Error> {
         let texture = Self::described(device, asked, size)?;
         let memory = match asked.usage {
-            usage::STAGING => Memory::Linear(MemoryLocation::GpuToCpu),
-            usage::DYNAMIC => Memory::Both(MemoryLocation::CpuToGpu),
+            usage::STAGING => Memory::Linear(rikka_vulkan_memory::Placement::Readback),
+            usage::DYNAMIC => Memory::Both(rikka_vulkan_memory::Placement::Upload),
             _ if is_shown && texture.can_be_shown() => Memory::Shown,
             _ => Memory::Image,
         };
@@ -464,11 +464,7 @@ impl Texture {
     }
 
     pub(in crate::driver) fn level_extent(&self, level: u32) -> vk::Extent3D {
-        vk::Extent3D {
-            width: (self.extent.width >> level).max(1),
-            height: (self.extent.height >> level).max(1),
-            depth: (self.extent.depth >> level).max(1),
-        }
+        level_of(self.extent, level)
     }
 
     pub(in crate::driver) fn place(&self, subresource: u32) -> (u32, u32) {

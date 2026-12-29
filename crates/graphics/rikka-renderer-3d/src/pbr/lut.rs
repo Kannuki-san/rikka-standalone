@@ -1,5 +1,5 @@
-use ash::vk;
 use bytemuck::{Pod, Zeroable};
+use rikka_vulkan::vk;
 
 use crate::graph::{FrameGraph, ImageSpec, Size, groups};
 use crate::record::{Record, SceneImages};

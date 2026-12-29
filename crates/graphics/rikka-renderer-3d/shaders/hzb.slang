@@ -4,7 +4,7 @@ static const uint GROUP_SIZE = 256u;
 static const uint RIKKA_PYRAMID_LEVELS = 16;
 static const uint RIKKA_TILE_LEVELS = 6u;
 
-[[vk::binding(3, 0)]] [[vk::image_format("r32f")]] globallycoherent RWTexture2D<float> rikka_pyramid[];
+[[vk::binding(2, 0)]] [[vk::image_format("r32f")]] globallycoherent RWTexture2D<float> rikka_pyramid[];
 
 struct Push {
     RikkaCounterRef counter;

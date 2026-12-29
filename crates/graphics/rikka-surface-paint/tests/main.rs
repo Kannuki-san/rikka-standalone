@@ -68,7 +68,7 @@ fn paint(nodes: Vec<(&str, PaintNode)>) -> Paint {
 }
 
 fn baked(document: &Document, paint: &Paint) -> Painted {
-    let renderer = rikka_test_renderer::compute_renderer("surface-paint").expect("a renderer");
+    let renderer = rikka_test_renderer::renderer("surface-paint").expect("a renderer");
     let compute = renderer.gpu().compute().expect("compute");
     let wood: ElementRef = "body#wood".parse().expect("a name");
     Canvas::new(document, &wood, paint)
@@ -268,7 +268,7 @@ fn drawable() -> (Document, Paint) {
 #[test]
 fn drawing_works_out_only_what_changed_and_comes_to_the_same() {
     let (mut document, paint) = drawable();
-    let renderer = rikka_test_renderer::compute_renderer("surface-paint").expect("a renderer");
+    let renderer = rikka_test_renderer::renderer("surface-paint").expect("a renderer");
     let compute = renderer.gpu().compute().expect("compute");
     let home = Scope::Owner(Owner::Body);
     let canvas = || Canvas::new(&document, &wood(), &paint).unwrap();
@@ -390,7 +390,7 @@ fn a_program_that_does_not_run_names_its_node() {
             seed: 0,
         },
     )]);
-    let renderer = rikka_test_renderer::compute_renderer("surface-paint").expect("a renderer");
+    let renderer = rikka_test_renderer::renderer("surface-paint").expect("a renderer");
     let compute = renderer.gpu().compute().expect("compute");
     let wood: ElementRef = "body#wood".parse().expect("a name");
     let refused = Canvas::new(&document, &wood, &paint)

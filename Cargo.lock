@@ -1806,15 +1806,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "47a64a0fd06e123e9e3cf3ad01432af17dcab8185e8023edcf184fe696f9675d"
 
 [[package]]
-name = "ash"
-version = "0.38.0+1.3.281"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0bb44936d800fea8f016d7f2311c6a4f97aebd5dc86f09906139ec848cf3a46f"
-dependencies = [
- "libloading 0.8.9",
-]
-
-[[package]]
 name = "asn1-rs"
 version = "0.7.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4722,18 +4713,6 @@ dependencies = [
  "log",
  "regex-automata",
  "regex-syntax",
-]
-
-[[package]]
-name = "gpu-allocator"
-version = "0.28.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "51255ea7cfaadb6c5f1528d43e92a82acb2b96c43365989a28b2d44ee38f8795"
-dependencies = [
- "ash",
- "log",
- "presser",
- "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -7886,12 +7865,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "presser"
-version = "0.3.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e8cf8e6a8aa66ce33f63993ffc4ea4271eb5b0530a9002db8455ea6050c77bfa"
-
-[[package]]
 name = "prettyplease"
 version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -9047,7 +9020,6 @@ version = "0.1.0"
 name = "rikka-android-graphics"
 version = "0.1.0"
 dependencies = [
- "ash",
  "libc",
  "rikka-android-cpu",
  "rikka-android-elf",
@@ -9056,6 +9028,7 @@ dependencies = [
  "rikka-gpu-drivers",
  "rikka-nt-vulkan-registry",
  "rikka-sync",
+ "rikka-vulkan",
  "tracing",
 ]
 
@@ -9230,9 +9203,9 @@ name = "rikka-android-textures"
 version = "0.1.0"
 dependencies = [
  "android_kernels",
- "ash",
  "rikka-spirv",
  "rikka-sync",
+ "rikka-vulkan",
 ]
 
 [[package]]
@@ -10783,9 +10756,7 @@ dependencies = [
 name = "rikka-gpu"
 version = "0.1.0"
 dependencies = [
- "ash",
  "bytemuck",
- "gpu-allocator",
  "half",
  "libc",
  "libloading 0.9.1",
@@ -10797,6 +10768,8 @@ dependencies = [
  "rikka-spirv",
  "rikka-sync",
  "rikka-types",
+ "rikka-vulkan",
+ "rikka-vulkan-memory",
  "rustc-hash 2.1.4",
  "serde",
  "shaders-gpu",
@@ -11999,8 +11972,6 @@ dependencies = [
 name = "rikka-nt-graphics"
 version = "0.1.0"
 dependencies = [
- "ash",
- "gpu-allocator",
  "nt_kernels",
  "rikka-file-format",
  "rikka-nt-abi",
@@ -12018,6 +11989,8 @@ dependencies = [
  "rikka-syncobj",
  "rikka-types",
  "rikka-vector",
+ "rikka-vulkan",
+ "rikka-vulkan-memory",
  "rustc-hash 2.1.4",
  "rustix 1.1.6",
  "smallvec",
@@ -12029,7 +12002,7 @@ dependencies = [
 name = "rikka-nt-hazards"
 version = "0.1.0"
 dependencies = [
- "ash",
+ "rikka-vulkan",
 ]
 
 [[package]]
@@ -12387,20 +12360,20 @@ dependencies = [
 name = "rikka-nt-video"
 version = "0.1.0"
 dependencies = [
- "ash",
+ "rikka-vulkan",
 ]
 
 [[package]]
 name = "rikka-nt-vulkan"
 version = "0.1.0"
 dependencies = [
- "ash",
  "rikka-nt-abi",
  "rikka-nt-graphics",
  "rikka-nt-kernel",
  "rikka-nt-vulkan-registry",
  "rikka-sync",
  "rikka-syncobj",
+ "rikka-vulkan",
  "rustix 1.1.6",
  "tracing",
 ]
@@ -12409,7 +12382,8 @@ dependencies = [
 name = "rikka-nt-vulkan-registry"
 version = "0.1.0"
 dependencies = [
- "ash",
+ "rikka-vulkan",
+ "rikka-vulkan-scanner",
  "rustix 1.1.6",
  "tracing",
 ]
@@ -13529,7 +13503,6 @@ dependencies = [
 name = "rikka-renderer"
 version = "0.1.0"
 dependencies = [
- "ash",
  "bytemuck",
  "etagere",
  "rikka-colorimetry",
@@ -13541,6 +13514,7 @@ dependencies = [
  "rikka-test-renderer",
  "rikka-text",
  "rikka-types",
+ "rikka-vulkan",
  "rikka-watch",
  "rustc-hash 2.1.4",
  "shaders",
@@ -13553,7 +13527,6 @@ dependencies = [
 name = "rikka-renderer-3d"
 version = "0.1.0"
 dependencies = [
- "ash",
  "bytemuck",
  "glam",
  "half",
@@ -13570,6 +13543,7 @@ dependencies = [
  "rikka-test-renderer",
  "rikka-test-renderer-3d",
  "rikka-types",
+ "rikka-vulkan",
  "rustc-hash 2.1.4",
  "serde",
  "shaders-3d",
@@ -14239,9 +14213,9 @@ dependencies = [
 name = "rikka-swapchain"
 version = "0.1.0"
 dependencies = [
- "ash",
  "rikka-renderer",
  "rikka-types",
+ "rikka-vulkan",
  "tracing",
  "windows",
 ]
@@ -15002,6 +14976,7 @@ dependencies = [
  "rikka-types",
  "rikka-video-core",
  "rikka-video-play",
+ "rikka-vulkan",
  "rikka-vulkan-video",
  "rikka-worker",
  "tempfile",
@@ -15034,10 +15009,10 @@ dependencies = [
 name = "rikka-video-core"
 version = "0.1.0"
 dependencies = [
- "ash",
  "rikka-ffmpeg",
  "rikka-gpu",
  "rikka-sync",
+ "rikka-vulkan",
  "rikka-worker",
  "thiserror 2.0.21",
  "tracing",
@@ -15262,13 +15237,40 @@ dependencies = [
 ]
 
 [[package]]
+name = "rikka-vulkan"
+version = "0.1.0"
+dependencies = [
+ "libloading 0.9.1",
+ "rikka-vulkan-scanner",
+]
+
+[[package]]
+name = "rikka-vulkan-memory"
+version = "0.1.0"
+dependencies = [
+ "rikka-sync",
+ "rikka-test-property",
+ "rikka-vulkan",
+ "thiserror 2.0.21",
+ "tracing",
+]
+
+[[package]]
+name = "rikka-vulkan-scanner"
+version = "0.1.0"
+dependencies = [
+ "rikka-xml",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "rikka-vulkan-video"
 version = "0.1.0"
 dependencies = [
- "ash",
  "rikka-annexb",
  "rikka-dmabuf-convert",
  "rikka-gpu",
+ "rikka-vulkan",
  "thiserror 2.0.21",
  "tracing",
 ]

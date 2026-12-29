@@ -13,8 +13,8 @@ use rikka_types::{Color, Rect};
 const SIZE: u32 = 128;
 
 fn renderer() -> TestRenderer {
-    rikka_test_renderer::renderer_3d("rikka-three-passes-test")
-        .expect("a Vulkan 1.3 device with the mesh feature set is required for these tests")
+    rikka_test_renderer::renderer("rikka-three-passes-test")
+        .expect("a Vulkan 1.4 device with the mesh feature set is required for these tests")
 }
 
 fn pixel(pixels: &[u8], x: usize, y: usize) -> (u8, u8, u8, u8) {

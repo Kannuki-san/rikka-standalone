@@ -6,11 +6,13 @@ struct Push {
     uint chroma_packed;
 
     uint chroma_swapped;
-    uint4 planes;
+    uint3 planes;
+    uint sampler;
     float2 chroma_offset;
 }
 
-[[vk::binding(0, 0)]] Sampler2D textures[];
+[[vk::binding(0, 0)]] Texture2D<float4> textures[];
+[[vk::binding(1, 0)]] SamplerState samplers[];
 
 [[vk::push_constant]] ConstantBuffer<Push> pc;
 
@@ -24,7 +26,7 @@ float2 extent_of(uint plane) {
 float4 sample_plane(uint plane, float2 uv) {
     float2 texels = extent_of(plane);
     float2 inside = min(uv, pc.uv_scale - 0.5 / texels);
-    return textures[plane].Sample(inside);
+    return textures[plane].Sample(samplers[pc.sampler], inside);
 }
 
 float2 chroma_uv(float2 uv) {

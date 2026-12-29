@@ -139,7 +139,7 @@ float3 rikka_shadow_tint(RikkaFrameRef frame, RikkaShadowSlot slot, RikkaShadowT
     float2 uv = clamp(tile.uv, tile.lowest, tile.highest);
     float in_front = rikka_images[view.shadow_tint_depth].SampleCmpLevelZero(
         rikka_shadow_samplers[RIKKA_SAMPLER_SHADOW], uv, tile.reference);
-    float3 tint = rikka_images[view.shadow_tint].SampleLevel(rikka_samplers[1], uv, 0.0).rgb;
+    float3 tint = rikka_images[view.shadow_tint].SampleLevel(rikka_samplers[RIKKA_SAMPLER_LINEAR_CLAMP], uv, 0.0).rgb;
     return lerp(tint, float3(1.0), in_front);
 }
 

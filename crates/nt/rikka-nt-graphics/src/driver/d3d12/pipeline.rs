@@ -1,9 +1,9 @@
 use std::sync::Arc;
 use std::sync::atomic::AtomicU32;
 
-use ash::vk;
 use rikka_nt_kernel::subsystem::User;
 use rikka_nt_shader::{Adaptation, Compiled, Component, Interface, Stage, StreamOutput};
+use rikka_vulkan::vk;
 use smallvec::SmallVec;
 
 use super::device::Owner;
@@ -145,7 +145,6 @@ pub(super) struct Pipeline {
     pub(super) has_vertices: bool,
     pub(super) depth_bias: [f32; 3],
     pub(super) depth_format: Option<Format>,
-    pub(super) layout: Option<vk::PipelineLayout>,
     pub(super) stack: Option<AtomicU32>,
 }
 
@@ -306,7 +305,7 @@ pub(super) fn create(
 
 pub(super) fn destroy(owner: Owner, slot: Slot<Pipeline>) {
     if let (Some(state), Some(pipeline)) = (owner.get(), slot.take()) {
-        unsafe { state.gpu.raw.destroy_pipeline(pipeline.raw, None) };
+        unsafe { state.gpu.raw.destroy_pipeline(pipeline.raw) };
     }
 }
 
@@ -334,14 +333,13 @@ fn compute_pipeline(
     };
     let compiled = shader.translated(device, &adaptation)?;
     Ok(Pipeline {
-        raw: device.compute_pipeline(&compiled.spirv, root.binding.seen(), compiled.wave_sizes)?,
+        raw: device.compute_pipeline(&compiled.spirv, &root.mappings, compiled.wave_sizes)?,
         point: vk::PipelineBindPoint::COMPUTE,
         cuts_strips: false,
         has_captures: false,
         has_vertices: false,
         depth_bias: [0.0; 3],
         depth_format: None,
-        layout: None,
         stack: None,
     })
 }
@@ -460,7 +458,7 @@ fn graphics_pipeline(
         .iter()
         .filter(|binding| binding.input_rate == vk::VertexInputRate::INSTANCE)
         .map(|binding| {
-            vk::VertexInputBindingDivisorDescriptionEXT::default()
+            vk::VertexInputBindingDivisorDescription::default()
                 .binding(binding.binding)
                 .divisor(binding.divisor)
         })
@@ -483,8 +481,8 @@ fn graphics_pipeline(
                 .offset(attribute.offset)
         })
         .collect();
-    let mut divisor_state = vk::PipelineVertexInputDivisorStateCreateInfoEXT::default()
-        .vertex_binding_divisors(&divisors);
+    let mut divisor_state =
+        vk::PipelineVertexInputDivisorStateCreateInfo::default().vertex_binding_divisors(&divisors);
     let mut input = vk::PipelineVertexInputStateCreateInfo::default()
         .vertex_binding_descriptions(&bindings)
         .vertex_attribute_descriptions(&attributes);
@@ -601,12 +599,12 @@ fn graphics_pipeline(
     if mesh.is_none() {
         dynamic.extend(DYNAMIC_OF_VERTICES);
     }
-    if device.positions.is_some() {
+    if device.abilities.sample_grid > 0 {
         dynamic.push(vk::DynamicState::SAMPLE_LOCATIONS_ENABLE_EXT);
         dynamic.push(vk::DynamicState::SAMPLE_LOCATIONS_EXT);
     }
     let mut flags = vk::PipelineCreateFlags::empty();
-    if device.rates.is_some() {
+    if device.abilities.has_shading_rates {
         dynamic.push(vk::DynamicState::FRAGMENT_SHADING_RATE_KHR);
         flags |= vk::PipelineCreateFlags::RENDERING_FRAGMENT_SHADING_RATE_ATTACHMENT_KHR;
     }
@@ -623,7 +621,7 @@ fn graphics_pipeline(
         .color_blend_state(&color)
         .dynamic_state(&dynamic);
     Ok(Pipeline {
-        raw: device.pipeline_with(&modules, root.binding.seen(), information, rendering)?,
+        raw: device.pipeline_with(&modules, &root.mappings, information, rendering)?,
         point: vk::PipelineBindPoint::GRAPHICS,
         cuts_strips: asked.strip_cut != 0,
         has_captures: capture.is_some(),
@@ -632,7 +630,6 @@ fn graphics_pipeline(
             [raster.bias, raster.bias_clamp, raster.bias_slope]
         }),
         depth_format,
-        layout: None,
         stack: None,
     })
 }

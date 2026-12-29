@@ -22,4 +22,5 @@ hardware.nvidia = {
 nixpkgs.config.allowUnfree = true;
 ```
 
-Rikka supports NVIDIA Turing (GTX 16xx / RTX 20xx) and newer GPUs.
+Rikka supports NVIDIA Turing (GTX 16xx / RTX 20xx) and newer GPUs with driver 610 or
+newer.

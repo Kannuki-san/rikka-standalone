@@ -1,8 +1,8 @@
 use std::collections::VecDeque;
 use std::sync::Arc;
 
-use ash::vk;
 use rikka_sync::Mutex;
+use rikka_vulkan::vk;
 
 use crate::core::buffer::GpuBuffer;
 use crate::core::device::RenderDevice;
@@ -89,8 +89,7 @@ pub struct RingSpan {
     ring: Arc<UploadRing>,
     block: u64,
     sequence: u64,
-    buffer: vk::Buffer,
-    offset: vk::DeviceSize,
+    address: vk::DeviceAddress,
     len: usize,
     at: usize,
     retire: Option<Retire>,
@@ -130,11 +129,10 @@ impl UploadRing {
                     .device
                     .transfer_family()
                     .map(|transfer| [self.device.queue_family(), transfer]);
-                let mut buffer = GpuBuffer::create(
+                let mut buffer = GpuBuffer::shared(
                     self.device.clone(),
                     "rikka.upload_ring",
                     capacity,
-                    vk::BufferUsageFlags::TRANSFER_SRC,
                     Placement::Staging,
                     shared_by,
                 )?;
@@ -165,8 +163,7 @@ impl UploadRing {
             ring: Arc::clone(self),
             block: block.id,
             sequence,
-            buffer: block.buffer.handle(),
-            offset: start,
+            address: block.buffer.address() + start,
             len,
             at: block.base + start as usize,
             retire: None,
@@ -218,12 +215,11 @@ impl RingSpan {
         unsafe { std::slice::from_raw_parts_mut(self.at as *mut u8, self.len) }
     }
 
-    pub(crate) fn buffer(&self) -> vk::Buffer {
-        self.buffer
-    }
-
-    pub(crate) fn offset(&self) -> vk::DeviceSize {
-        self.offset
+    pub(crate) fn memory(&self) -> vk::DeviceAddressRangeKHR {
+        vk::DeviceAddressRangeKHR {
+            address: self.address,
+            size: self.len as vk::DeviceSize,
+        }
     }
 
     pub(crate) fn retire_after(&mut self, retire: Retire) {

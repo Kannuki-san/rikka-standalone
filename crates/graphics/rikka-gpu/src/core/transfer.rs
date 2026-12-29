@@ -1,8 +1,8 @@
 use std::any::Any;
 use std::sync::Arc;
 
-use ash::vk;
 use rikka_sync::Mutex;
+use rikka_vulkan::vk;
 
 use crate::core::device::{QueueRole, RenderDevice};
 use crate::core::frame::FrameTimeline;
@@ -86,13 +86,13 @@ impl TransferLane {
             return Ok(None);
         };
         let timeline = FrameTimeline::named(device.clone(), "rikka.transfer_timeline")?;
-        let ticks = Ticks::new(&device, family).filter(|_| device.resets_queries_on_host());
+        let ticks = Ticks::new(&device, family);
         let queries = match ticks {
             Some(_) => {
                 let info = vk::QueryPoolCreateInfo::default()
                     .query_type(vk::QueryType::TIMESTAMP)
                     .query_count(SLOTS as u32 * 2);
-                let pool = unsafe { device.handle().create_query_pool(&info, None)? };
+                let pool = unsafe { device.handle().create_query_pool(&info)? };
                 device.set_object_name(pool, "rikka.transfer.passes");
                 pool
             }
@@ -226,7 +226,6 @@ impl TransferLane {
                     &vk::CommandPoolCreateInfo::default()
                         .flags(vk::CommandPoolCreateFlags::TRANSIENT)
                         .queue_family_index(self.family),
-                    None,
                 )?
             };
             let allocated = unsafe {
@@ -240,7 +239,7 @@ impl TransferLane {
             let cmd = match allocated {
                 Ok(buffers) => buffers[0],
                 Err(error) => {
-                    unsafe { self.device.handle().destroy_command_pool(pool, None) };
+                    unsafe { self.device.handle().destroy_command_pool(pool) };
                     return Err(error.into());
                 }
             };
@@ -295,10 +294,10 @@ impl Drop for TransferLane {
         self.deferred.items.lock().clear();
         unsafe {
             for slot in &self.slots {
-                self.device.handle().destroy_command_pool(slot.pool, None);
+                self.device.handle().destroy_command_pool(slot.pool);
             }
             if self.queries != vk::QueryPool::null() {
-                self.device.handle().destroy_query_pool(self.queries, None);
+                self.device.handle().destroy_query_pool(self.queries);
             }
         }
     }

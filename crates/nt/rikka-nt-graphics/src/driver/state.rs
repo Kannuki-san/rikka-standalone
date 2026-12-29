@@ -1,9 +1,9 @@
-use ash::vk;
 use rikka_nt_abi::NtStatus;
 use rikka_nt_kernel::subsystem::User;
+use rikka_vulkan::vk;
 
 pub(in crate::driver) use crate::gpu::compare;
-use crate::gpu::{Descriptor, Device, Error, Format, SamplerKey};
+use crate::gpu::{Device, Error, Format, SamplerKey};
 use crate::kmt::structures;
 
 pub(in crate::driver) const TARGETS: usize = 8;
@@ -111,7 +111,7 @@ impl Attribute {
 
 #[derive(Debug)]
 pub(in crate::driver) struct Sampler {
-    pub(in crate::driver) descriptor: Descriptor,
+    pub(in crate::driver) index: u32,
 }
 
 fn factor(number: u32) -> vk::BlendFactor {
@@ -178,7 +178,7 @@ impl Blend {
         Self {
             covers_by_alpha: asked.covers_by_alpha != 0,
             logic: (asked.targets[0].has_logic != 0).then(|| logic(asked.targets[0].logic)),
-            enabled: all.map(|index| target(index).is_enabled),
+            enabled: all.map(|index| (target(index).is_enabled != 0).into()),
             equations: all.map(|index| {
                 let target = target(index);
                 vk::ColorBlendEquationEXT::default()
@@ -292,9 +292,8 @@ pub(in crate::driver) fn stencil(number: u32) -> vk::StencilOp {
 
 impl Sampler {
     pub(in crate::driver) fn new(device: &Device, asked: &SamplerKey) -> Result<Self, Error> {
-        let raw = device.sampler(asked)?;
         Ok(Self {
-            descriptor: device.descriptors.sampler(&raw),
+            index: device.heaps.sampler_index(device, asked)?,
         })
     }
 }

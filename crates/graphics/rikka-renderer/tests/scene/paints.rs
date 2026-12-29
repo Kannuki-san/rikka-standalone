@@ -8,7 +8,7 @@ const SIDE: u32 = 64;
 
 fn renderer() -> TestRenderer {
     rikka_test_renderer::renderer("rikka-renderer-scene-paints")
-        .expect("a Vulkan 1.3 device is required for these tests")
+        .expect("a Vulkan 1.4 device is required for these tests")
 }
 
 fn pixel(renderer: &mut TestRenderer, target: &mut OffscreenTarget, x: u32, y: u32) -> [u8; 4] {

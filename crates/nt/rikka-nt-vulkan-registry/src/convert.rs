@@ -1,7 +1,7 @@
 use crate::arena::Arena;
 use crate::kind::{Access, Choice, Command, Count, Kind, Target};
 use crate::layout::{Placed, Tables, Width};
-use crate::structures::CHOICES;
+use crate::tables::CHOICES;
 
 const NARROW: usize = Width::Narrow.word();
 const WIDE: usize = Width::Wide.word();

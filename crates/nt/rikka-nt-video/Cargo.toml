@@ -22,4 +22,4 @@ name = "main"
 path = "tests/main.rs"
 
 [dependencies]
-ash.workspace = true
+rikka-vulkan.workspace = true

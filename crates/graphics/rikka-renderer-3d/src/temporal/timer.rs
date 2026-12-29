@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use ash::vk;
+use rikka_vulkan::vk;
 
 use crate::error::Result;
 use rikka_gpu::core::device::RenderDevice;
@@ -39,7 +39,7 @@ impl ViewTimer {
         let info = vk::QueryPoolCreateInfo::default()
             .query_type(vk::QueryType::TIMESTAMP)
             .query_count(SLOTS as u32 * 2);
-        let pool = unsafe { device.handle().create_query_pool(&info, None)? };
+        let pool = unsafe { device.handle().create_query_pool(&info)? };
         device.set_object_name(pool, "rikka.three.view_timer");
         Ok(Some(Self {
             device: device.clone(),
@@ -121,6 +121,6 @@ impl ViewTimer {
 
 impl Drop for ViewTimer {
     fn drop(&mut self) {
-        unsafe { self.device.handle().destroy_query_pool(self.pool, None) };
+        unsafe { self.device.handle().destroy_query_pool(self.pool) };
     }
 }

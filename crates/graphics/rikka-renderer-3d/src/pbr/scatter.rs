@@ -1,5 +1,5 @@
-use ash::vk;
 use bytemuck::{Pod, Zeroable};
+use rikka_vulkan::vk;
 
 use crate::build::BuiltFrame;
 use crate::error::Result;
@@ -54,7 +54,7 @@ impl Record<'_> {
             return;
         };
         let image = |graph: &mut FrameGraph<'f>, name| {
-            graph.create(ImageSpec::new(name, COLOR_FORMAT, Size::Viewport).nearest())
+            graph.create(ImageSpec::new(name, COLOR_FORMAT, Size::Viewport))
         };
         let diffuse = image(graph, "rikka.three.scatter.diffuse");
         let profile = image(graph, "rikka.three.scatter.profile");

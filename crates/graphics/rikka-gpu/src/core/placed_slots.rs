@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use ash::vk;
+use rikka_vulkan::vk;
 
 use crate::core::buffer::GpuBuffer;
 use crate::core::device::RenderDevice;
@@ -26,7 +26,6 @@ impl PlacedSlots {
             device,
             "rikka.placed_extents",
             (PLACED_SLOTS as usize * EXTENT_BYTES) as vk::DeviceSize,
-            vk::BufferUsageFlags::STORAGE_BUFFER,
             Placement::Upload,
         )?;
         extents
@@ -40,8 +39,8 @@ impl PlacedSlots {
         })
     }
 
-    pub(crate) fn buffer(&self) -> vk::Buffer {
-        self.extents.handle()
+    pub(crate) fn range(&self) -> vk::DeviceAddressRangeKHR {
+        self.extents.whole()
     }
 
     pub(crate) fn begin(&mut self, frame_slot: usize) {

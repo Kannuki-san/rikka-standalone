@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use ash::vk;
+use rikka_vulkan::vk;
 
 use crate::error::Result;
 use crate::gpu::{CLUSTER_SLICES, CLUSTER_TILE, NONE_INDEX};
@@ -13,6 +13,7 @@ use crate::shader::Tracing;
 use crate::temporal::{Antialiasing, TemporalState};
 use rikka_gpu::core::device::RenderDevice;
 use rikka_gpu::core::image::{GpuImage, ImageDesc, mip_levels_for};
+use rikka_gpu::core::resource_table::{NEVER_USED, ResourceTable};
 use rikka_gpu::core::runtime::{BindPoint, Recycler};
 use rikka_gpu::reclaim::Reclaimer;
 use rikka_gpu::texture::TextureId;
@@ -167,6 +168,15 @@ pub(crate) struct Hzb {
     pub level_slots: Vec<u32>,
 }
 
+impl Hzb {
+    fn release(&self, resources: &mut ResourceTable, value: u64) {
+        resources.release(self.sampled_slot, value);
+        for &slot in &self.level_slots {
+            resources.release_storage(slot, value);
+        }
+    }
+}
+
 impl Viewport {
     pub fn width(&self) -> u32 {
         self.config.width
@@ -297,25 +307,11 @@ impl Targets {
         let identity_resolved = create("rikka.three.identity", identity_resolved)?;
         let outline = create("rikka.three.outline", outline)?;
 
-        let resolved_slot = bind
-            .resources
-            .allocate(resolved.view(), bind.samplers.linear_clamp())?;
-        let depth_resolved_slot = bind
-            .resources
-            .allocate(depth_resolved.view(), bind.samplers.depth_reduce())?;
-        let nearest = |bind: &mut BindPoint<'_>, image: &Option<GpuImage>| match image {
-            Some(image) => bind
-                .resources
-                .allocate(image.view(), bind.samplers.nearest_clamp()),
-            None => Ok(NONE_INDEX),
-        };
-        let identity_slot = nearest(bind, &identity_resolved)?;
-        let outline_slot = nearest(bind, &outline)?;
         let hzb = match config.occlusion_culling {
             true => Some(create_hzb(device, bind, capacity)?),
             false => None,
         };
-        Ok(Self {
+        let mut targets = Self {
             extent: capacity,
             capacity,
             images: ViewportImages {
@@ -329,28 +325,48 @@ impl Targets {
                 hzb,
             },
             cluster_counts: cluster_counts(capacity),
-            resolved_slot,
-            depth_resolved_slot,
-            identity_slot,
-            outline_slot,
-        })
+            resolved_slot: NONE_INDEX,
+            depth_resolved_slot: NONE_INDEX,
+            identity_slot: NONE_INDEX,
+            outline_slot: NONE_INDEX,
+        };
+        targets
+            .take_slots(bind.resources)
+            .inspect_err(|_| targets.release_slots(bind.resources, NEVER_USED))?;
+        Ok(targets)
+    }
+
+    fn take_slots(&mut self, resources: &mut ResourceTable) -> Result<()> {
+        let images = &self.images;
+        self.resolved_slot = resources.allocate(&images.resolved.described())?;
+        self.depth_resolved_slot = resources.allocate(&images.depth_resolved.described())?;
+        if let Some(identity) = &images.identity_resolved {
+            self.identity_slot = resources.allocate(&identity.described())?;
+        }
+        if let Some(outline) = &images.outline {
+            self.outline_slot = resources.allocate(&outline.described())?;
+        }
+        Ok(())
+    }
+
+    fn release_slots(&self, resources: &mut ResourceTable, value: u64) {
+        let slots = [
+            self.resolved_slot,
+            self.depth_resolved_slot,
+            self.identity_slot,
+            self.outline_slot,
+        ];
+        for slot in slots.into_iter().filter(|slot| *slot != NONE_INDEX) {
+            resources.release(slot, value);
+        }
+        if let Some(hzb) = &self.images.hzb {
+            hzb.release(resources, value);
+        }
     }
 
     pub(crate) fn release(self, recycler: &mut Recycler<'_>) {
         let value = recycler.value;
-        recycler.resources.release(self.resolved_slot, value);
-        recycler.resources.release(self.depth_resolved_slot, value);
-        for slot in [self.identity_slot, self.outline_slot] {
-            if slot != NONE_INDEX {
-                recycler.resources.release(slot, value);
-            }
-        }
-        if let Some(hzb) = &self.images.hzb {
-            recycler.resources.release(hzb.sampled_slot, value);
-            for &slot in &hzb.level_slots {
-                recycler.resources.release_storage(slot, value);
-            }
-        }
+        self.release_slots(recycler.resources, value);
         recycler.retire.defer(value, Box::new(self.images));
     }
 }
@@ -429,7 +445,7 @@ pub(crate) fn create_hzb(
 ) -> Result<Hzb> {
     let extent = hzb_extent(extent);
     let levels = mip_levels_for(extent);
-    let mut image = GpuImage::create(
+    let image = GpuImage::create(
         device.clone(),
         "rikka.three.hzb",
         &ImageDesc::color(
@@ -440,24 +456,23 @@ pub(crate) fn create_hzb(
         .mips(levels),
     )?;
 
-    let sampled_slot = bind.resources.allocate_in(
-        image.view(),
-        bind.samplers.depth_reduce(),
-        vk::ImageLayout::GENERAL,
-    )?;
-    let mut level_slots = Vec::with_capacity(levels as usize);
-    for level in 0..levels {
-        let view = image.mip_view(level)?;
-        level_slots.push(bind.resources.allocate_storage(view)?);
-    }
-
-    Ok(Hzb {
+    let sampled_slot = bind.resources.allocate(&image.described())?;
+    let mut hzb = Hzb {
         image,
         extent,
         levels,
         sampled_slot,
-        level_slots,
-    })
+        level_slots: Vec::with_capacity(levels as usize),
+    };
+    for level in 0..levels {
+        let level = hzb.image.described_level(level);
+        let slot = bind
+            .resources
+            .allocate_storage(&level)
+            .inspect_err(|_| hzb.release(bind.resources, NEVER_USED))?;
+        hzb.level_slots.push(slot);
+    }
+    Ok(hzb)
 }
 
 pub(crate) struct Attachments {

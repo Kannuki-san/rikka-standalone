@@ -1,5 +1,5 @@
-use ash::vk;
 use bytemuck::{Pod, Zeroable};
+use rikka_vulkan::vk;
 
 use crate::graph::{FrameGraph, ImageId, ImageSpec, Size, groups, scaled};
 use crate::record::{Chain, SceneImages};
@@ -27,8 +27,11 @@ struct ResolvePush {
 
 pub(super) fn trace(graph: &mut FrameGraph<'_>, scene: &SceneImages, chain: &Chain) -> ImageId {
     let half = scaled(graph.extent(), 2);
-    let trace =
-        graph.create(ImageSpec::new("rikka.space.trace", FORMAT, Size::Divided(2)).nearest());
+    let trace = graph.create(ImageSpec::new(
+        "rikka.space.trace",
+        FORMAT,
+        Size::Divided(2),
+    ));
     let source = chain.current();
     graph
         .compute("rikka.space.trace")

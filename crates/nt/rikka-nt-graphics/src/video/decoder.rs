@@ -1,14 +1,14 @@
 use std::collections::VecDeque;
 use std::sync::Arc;
 
-use ash::vk;
 use rikka_nt_video::{Bitstream, Info, Picture, Profile};
+use rikka_vulkan::vk;
 
 use super::codec::Codec;
 use super::copy::{Decoded, Reading, Release};
 use super::engine::{Engine, Limits};
 use super::session::{Session, with_picture};
-use crate::gpu::{Buffer, Device, Error};
+use crate::gpu::{Buffer, Device, Error, volume_of};
 
 const OUTPUTS: u32 = 6;
 
@@ -75,7 +75,7 @@ impl Pictures {
             let information = vk::ImageCreateInfo::default()
                 .image_type(vk::ImageType::TYPE_2D)
                 .format(codec.format())
-                .extent(extent.into())
+                .extent(volume_of(extent))
                 .mip_levels(1)
                 .array_layers(layers)
                 .samples(vk::SampleCountFlags::TYPE_1)
@@ -84,7 +84,7 @@ impl Pictures {
                 .sharing_mode(vk::SharingMode::CONCURRENT)
                 .queue_family_indices(&engine.families)
                 .push_next(&mut list);
-            unsafe { raw.create_image(&information, None) }
+            unsafe { raw.create_image(&information) }
         })?;
         let requirements = unsafe { raw.get_image_memory_requirements(image) };
         let mut made = Self {
@@ -93,7 +93,9 @@ impl Pictures {
             views: Vec::new(),
         };
         let kind = device
-            .memory_kind(
+            .gpu
+            .memory
+            .find_type(
                 requirements.memory_type_bits,
                 vk::MemoryPropertyFlags::DEVICE_LOCAL,
             )
@@ -102,7 +104,7 @@ impl Pictures {
             let information = vk::MemoryAllocateInfo::default()
                 .allocation_size(requirements.size)
                 .memory_type_index(kind?);
-            made.memory = unsafe { raw.allocate_memory(&information, None)? };
+            made.memory = unsafe { raw.allocate_memory(&information)? };
             unsafe { raw.bind_image_memory(image, made.memory, 0)? };
             for layer in 0..layers {
                 let information = vk::ImageViewCreateInfo::default()
@@ -111,7 +113,7 @@ impl Pictures {
                     .format(codec.format())
                     .subresource_range(range(layer));
                 made.views
-                    .push(unsafe { raw.create_image_view(&information, None)? });
+                    .push(unsafe { raw.create_image_view(&information)? });
             }
             Ok(())
         };
@@ -127,10 +129,10 @@ impl Pictures {
     fn destroy(&self, device: &Device) {
         unsafe {
             for view in &self.views {
-                device.raw.destroy_image_view(*view, None);
+                device.raw.destroy_image_view(*view);
             }
-            device.raw.destroy_image(self.image, None);
-            device.raw.free_memory(self.memory, None);
+            device.raw.destroy_image(self.image);
+            device.raw.free_memory(self.memory);
         }
     }
 }
@@ -175,7 +177,7 @@ impl Decoder {
             Usage::VIDEO_DECODE_DPB_KHR | Usage::VIDEO_DECODE_DST_KHR | Usage::TRANSFER_SRC
         };
         let references = Pictures::new(device, engine, codec, extent, slots, usage)
-            .inspect_err(|_| session.destroy(device, engine))?;
+            .inspect_err(|_| session.destroy(device))?;
         Ok(Self {
             device,
             codec,
@@ -276,8 +278,8 @@ impl Decoder {
             .is_some_and(|flight| flight.done <= done || self.flights.len() >= MOST_FLIGHTS);
         if is_free && let Some(mut flight) = self.flights.pop_front() {
             self.device.wait_for(engine.timeline, flight.done);
-            engine.destroy_parameters(self.device, &mut flight.parameters);
             unsafe {
+                raw.destroy_video_session_parameters(std::mem::take(&mut flight.parameters));
                 raw.reset_command_pool(flight.pool, vk::CommandPoolResetFlags::empty())?;
             }
             return Ok(flight);
@@ -285,7 +287,7 @@ impl Decoder {
         let information = vk::CommandPoolCreateInfo::default()
             .flags(vk::CommandPoolCreateFlags::TRANSIENT)
             .queue_family_index(engine.family);
-        let pool = unsafe { raw.create_command_pool(&information, None)? };
+        let pool = unsafe { raw.create_command_pool(&information)? };
         let information = vk::CommandBufferAllocateInfo::default()
             .command_pool(pool)
             .command_buffer_count(1);
@@ -361,7 +363,7 @@ impl Decoder {
             })
             .collect();
         let mut flight = self.flight(engine)?;
-        let recorded = self.record(engine, &mut flight, picture, bitstream, slot, output);
+        let recorded = self.record(&mut flight, picture, bitstream, slot, output);
         let done = recorded.and_then(|()| engine.submit(device, flight.commands, &waits));
         flight.done = *done.as_ref().unwrap_or(&0);
         self.flights.push_back(flight);
@@ -397,7 +399,6 @@ impl Decoder {
 
     fn record(
         &self,
-        engine: &Engine,
         flight: &mut Flight,
         picture: &Picture,
         bitstream: &Bitstream,
@@ -406,7 +407,7 @@ impl Decoder {
     ) -> Result<(), Error> {
         let raw = &self.device.raw;
         let (buffer, len) = self.fill(flight, &bitstream.data)?;
-        flight.parameters = self.session.parameters(self.device, engine, picture)?;
+        flight.parameters = self.session.parameters(self.device, picture)?;
         let commands = flight.commands;
         let information = vk::CommandBufferBeginInfo::default()
             .flags(vk::CommandBufferUsageFlags::ONE_TIME_SUBMIT);
@@ -502,15 +503,12 @@ impl Decoder {
                         .reference_slots(&references)
                 };
                 unsafe {
-                    (engine.queue.cmd_begin_video_coding_khr)(commands, &begin);
+                    raw.cmd_begin_video_coding(commands, &begin);
                     if self.is_fresh {
-                        (engine.queue.cmd_control_video_coding_khr)(commands, &reset);
+                        raw.cmd_control_video_coding(commands, &reset);
                     }
-                    (engine.decode.cmd_decode_video_khr)(commands, &decode);
-                    (engine.queue.cmd_end_video_coding_khr)(
-                        commands,
-                        &vk::VideoEndCodingInfoKHR::default(),
-                    );
+                    raw.cmd_decode_video(commands, &decode);
+                    raw.cmd_end_video_coding(commands, &vk::VideoEndCodingInfoKHR::default());
                 }
             },
         )?;
@@ -580,16 +578,17 @@ impl Drop for Decoder {
         }
         for mut flight in self.flights.drain(..) {
             self.device.wait_for(engine.timeline, flight.done);
-            engine.destroy_parameters(self.device, &mut flight.parameters);
+            let parameters = std::mem::take(&mut flight.parameters);
+            unsafe { self.device.raw.destroy_video_session_parameters(parameters) };
             if let Some(buffer) = flight.bitstream.take() {
                 buffer.destroy(self.device);
             }
-            unsafe { self.device.raw.destroy_command_pool(flight.pool, None) };
+            unsafe { self.device.raw.destroy_command_pool(flight.pool) };
         }
         self.references.destroy(self.device);
         if let Some(outputs) = &self.outputs {
             outputs.destroy(self.device);
         }
-        self.session.destroy(self.device, engine);
+        self.session.destroy(self.device);
     }
 }

@@ -1,7 +1,7 @@
 use std::any::Any;
 use std::sync::Arc;
 
-use ash::vk;
+use rikka_vulkan::vk;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::material::features::ALL_FEATURES;
@@ -11,9 +11,8 @@ use crate::shader::MaterialShader;
 use crate::viewport::{IDENTITY_FORMAT, OUTLINE_FORMAT};
 use rikka_gpu::core::compute::create_compute_pipeline;
 use rikka_gpu::core::device::RenderDevice;
-use rikka_gpu::core::pipeline::{
-    Blend, Compiling, blend_state, create_stage_modules, destroy_stage_modules,
-};
+use rikka_gpu::core::pipeline::{Blend, Compiling, blend_state};
+use rikka_gpu::core::shader::ShaderCode;
 use rikka_gpu::error::Result;
 use rikka_spirv::PackedShader;
 
@@ -201,7 +200,7 @@ impl DrawState {
         }
     }
 
-    pub(crate) fn record(self, device: &ash::Device, cmd: vk::CommandBuffer) {
+    pub(crate) fn record(self, device: &rikka_vulkan::Device, cmd: vk::CommandBuffer) {
         unsafe {
             device.cmd_set_cull_mode(cmd, cull_mode(self.cull));
             device.cmd_set_depth_test_enable(cmd, self.depth_test);
@@ -288,15 +287,23 @@ struct OwnedPipeline {
     pipeline: vk::Pipeline,
 }
 
+impl OwnedPipeline {
+    fn compute(device: &Arc<RenderDevice>, spirv: &[u8]) -> Result<Self> {
+        Ok(Self {
+            device: device.clone(),
+            pipeline: create_compute_pipeline(device, spirv)?,
+        })
+    }
+}
+
 impl Drop for OwnedPipeline {
     fn drop(&mut self) {
-        unsafe { self.device.handle().destroy_pipeline(self.pipeline, None) };
+        unsafe { self.device.handle().destroy_pipeline(self.pipeline) };
     }
 }
 
 pub(crate) struct MeshPipelines {
     device: Arc<RenderDevice>,
-    layout: vk::PipelineLayout,
     pipelines: FxHashMap<PipelineKey, Compiling<OwnedPipeline>>,
     computes: Vec<Compiling<OwnedPipeline>>,
     kernels: FxHashMap<u64, Compiling<OwnedPipeline>>,
@@ -304,50 +311,22 @@ pub(crate) struct MeshPipelines {
 }
 
 impl MeshPipelines {
-    pub(crate) fn new(
-        device: Arc<RenderDevice>,
-        set_layout: vk::DescriptorSetLayout,
-    ) -> Result<Self> {
-        let set_layouts = [set_layout];
-        let ranges = [vk::PushConstantRange::default()
-            .stage_flags(
-                vk::ShaderStageFlags::VERTEX
-                    | vk::ShaderStageFlags::FRAGMENT
-                    | vk::ShaderStageFlags::COMPUTE,
-            )
-            .offset(0)
-            .size(crate::state::PUSH_SIZE)];
-        let info = vk::PipelineLayoutCreateInfo::default()
-            .set_layouts(&set_layouts)
-            .push_constant_ranges(&ranges);
-        let layout = unsafe { device.handle().create_pipeline_layout(&info, None)? };
+    pub(crate) fn new(device: Arc<RenderDevice>) -> Self {
         let computes = Compute::ALL
             .into_iter()
             .map(|compute| {
                 Compiling::start(&device, move |device| {
-                    Ok(OwnedPipeline {
-                        device: device.clone(),
-                        pipeline: create_compute_pipeline(
-                            device,
-                            &compute.shader().spirv(),
-                            layout,
-                        )?,
-                    })
+                    OwnedPipeline::compute(device, &compute.shader().spirv())
                 })
             })
             .collect();
-        Ok(Self {
+        Self {
             device,
-            layout,
             pipelines: FxHashMap::default(),
             computes,
             kernels: FxHashMap::default(),
             material_kernels: FxHashMap::default(),
-        })
-    }
-
-    pub(crate) fn layout(&self) -> vk::PipelineLayout {
-        self.layout
+        }
     }
 
     pub(crate) fn prepare(&mut self, recipe: &Recipe) {
@@ -355,11 +334,10 @@ impl MeshPipelines {
     }
 
     fn compiling(&mut self, recipe: &Recipe) -> &mut Compiling<OwnedPipeline> {
-        let layout = self.layout;
         let device = &self.device;
         self.pipelines.entry(recipe.key).or_insert_with(|| {
             let owned = recipe.clone();
-            Compiling::start(device, move |device| build_graphics(device, layout, &owned))
+            Compiling::start(device, move |device| build_graphics(device, &owned))
         })
     }
 
@@ -390,13 +368,9 @@ impl MeshPipelines {
     }
 
     fn compiling_kernel(&mut self, shader: PackedShader) -> &mut Compiling<OwnedPipeline> {
-        let layout = self.layout;
         self.kernels.entry(shader.hash).or_insert_with(|| {
             Compiling::start(&self.device, move |device| {
-                Ok(OwnedPipeline {
-                    device: device.clone(),
-                    pipeline: create_compute_pipeline(device, &shader.spirv(), layout)?,
-                })
+                OwnedPipeline::compute(device, &shader.spirv())
             })
         })
     }
@@ -418,16 +392,12 @@ impl MeshPipelines {
     }
 
     fn compiling_material(&mut self, shader: &MaterialShader) -> &mut Compiling<OwnedPipeline> {
-        let layout = self.layout;
         self.material_kernels
             .entry(shader.hash())
             .or_insert_with(|| {
                 let shader = shader.clone();
                 Compiling::start(&self.device, move |device| {
-                    Ok(OwnedPipeline {
-                        device: device.clone(),
-                        pipeline: create_compute_pipeline(device, &shader.spirv(), layout)?,
-                    })
+                    OwnedPipeline::compute(device, &shader.spirv())
                 })
             })
     }
@@ -463,45 +433,25 @@ impl MeshPipelines {
     }
 }
 
-impl Drop for MeshPipelines {
-    fn drop(&mut self) {
-        self.pipelines.clear();
-        self.computes.clear();
-        self.kernels.clear();
-        self.material_kernels.clear();
-        unsafe {
-            self.device
-                .handle()
-                .destroy_pipeline_layout(self.layout, None)
-        };
-    }
-}
-
-fn build_graphics(
-    device: &Arc<RenderDevice>,
-    layout: vk::PipelineLayout,
-    recipe: &Recipe,
-) -> Result<OwnedPipeline> {
-    let vertex_spirv = recipe.vertex.spirv();
-    let fragment_spirv = recipe.fragment.as_ref().map(MaterialShader::spirv);
-    let (vertex, fragment) =
-        create_stage_modules(device, &vertex_spirv, fragment_spirv.as_deref())?;
-    let pipeline = assemble(device, layout, &recipe.key, vertex, fragment);
-    unsafe { destroy_stage_modules(device, vertex, fragment) };
+fn build_graphics(device: &Arc<RenderDevice>, recipe: &Recipe) -> Result<OwnedPipeline> {
+    let vertex = ShaderCode::new(&recipe.vertex.spirv())?;
+    let fragment = match &recipe.fragment {
+        Some(fragment) => Some(ShaderCode::new(&fragment.spirv())?),
+        None => None,
+    };
     Ok(OwnedPipeline {
         device: device.clone(),
-        pipeline: pipeline?,
+        pipeline: assemble(device, &recipe.key, &vertex, fragment.as_ref())?,
     })
 }
 
 fn assemble(
     device: &RenderDevice,
-    layout: vk::PipelineLayout,
     key: &PipelineKey,
-    vertex: vk::ShaderModule,
-    fragment: Option<vk::ShaderModule>,
+    vertex: &ShaderCode,
+    fragment: Option<&ShaderCode>,
 ) -> Result<vk::Pipeline> {
-    let data = [vk::TRUE, key.features, vk::TRUE];
+    let data = [1, key.features, 1u32];
     let entry = |id: u32, slot: u32| {
         vk::SpecializationMapEntry::default()
             .constant_id(id)
@@ -518,23 +468,22 @@ fn assemble(
     if key.clipping {
         entries.push(entry(SPEC_CLIPPING, 2));
     }
-    let used = entries.as_slice();
     let specialization = vk::SpecializationInfo::default()
-        .map_entries(used)
+        .map_entries(&entries)
         .data(bytemuck::cast_slice(&data));
-    let stage = |stage: vk::ShaderStageFlags, module: vk::ShaderModule| {
-        let info = vk::PipelineShaderStageCreateInfo::default()
-            .stage(stage)
-            .module(module)
-            .name(c"main");
-        match used.is_empty() {
-            false => info.specialization_info(&specialization),
-            true => info,
-        }
-    };
-    let mut stages = vec![stage(vk::ShaderStageFlags::VERTEX, vertex)];
-    if let Some(fragment) = fragment {
-        stages.push(stage(vk::ShaderStageFlags::FRAGMENT, fragment));
+    let mut vertex = vertex.linked(device);
+    let mut fragment = fragment.map(|fragment| fragment.linked(device));
+    let mut stages = vec![
+        vertex
+            .stage(vk::ShaderStageFlags::VERTEX)
+            .specialization_info(&specialization),
+    ];
+    if let Some(fragment) = &mut fragment {
+        stages.push(
+            fragment
+                .stage(vk::ShaderStageFlags::FRAGMENT)
+                .specialization_info(&specialization),
+        );
     }
 
     let vertex_input = vk::PipelineVertexInputStateCreateInfo::default();
@@ -574,7 +523,6 @@ fn assemble(
         .depth_stencil_state(&depth_stencil)
         .color_blend_state(&color_blend)
         .dynamic_state(&dynamic)
-        .layout(layout)
         .push_next(&mut rendering);
 
     device.build_graphics_pipeline(&info)

@@ -12,8 +12,8 @@ const SIZE: u32 = 96;
 const GREY: f32 = 0.45;
 
 fn renderer() -> TestRenderer {
-    rikka_test_renderer::renderer_3d("rikka-pbr-test")
-        .expect("a Vulkan 1.3 device with the mesh feature set is required for these tests")
+    rikka_test_renderer::renderer("rikka-pbr-test")
+        .expect("a Vulkan 1.4 device with the mesh feature set is required for these tests")
 }
 
 fn standard() -> MaterialDesc {

@@ -1,5 +1,5 @@
-use ash::vk;
 use glam::{Mat4, Vec4};
+use rikka_vulkan::vk;
 
 use crate::error::{Error, Result};
 use crate::fluid::gpu::{GpuFluid, GpuFluidLayer, GpuFluidMaterial, GpuFluidView};

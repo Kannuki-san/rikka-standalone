@@ -65,7 +65,7 @@ fn is_red(pixel: &[u8]) -> bool {
 
 #[test]
 fn panoramas_put_what_lies_ahead_in_the_middle() {
-    let (_gpu, renderer) = rikka_test_renderer::renderer_3d("animator-panorama-test")
+    let (_gpu, renderer) = rikka_test_renderer::renderer("animator-panorama-test")
         .expect("a Vulkan device for the stage")
         .split();
     let shaders = SharedShaders::default();
@@ -124,7 +124,7 @@ fn panoramas_put_what_lies_ahead_in_the_middle() {
 
 #[test]
 fn a_board_shows_what_a_camera_item_films() {
-    let mut renderer = rikka_test_renderer::renderer_3d("animator-screen-test")
+    let mut renderer = rikka_test_renderer::renderer("animator-screen-test")
         .expect("a Vulkan device for the stage");
     let shaders = SharedShaders::default();
     let compiler = SharedCompiler::default();

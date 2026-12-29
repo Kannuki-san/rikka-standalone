@@ -1,4 +1,4 @@
-use ash::vk;
+use rikka_vulkan::vk;
 
 use crate::graph::{FrameGraph, ImageId, ImageSpec, Size};
 use crate::record::stage::FluidImages;
@@ -24,23 +24,23 @@ pub(crate) fn declare(graph: &mut FrameGraph<'_>) -> FluidImages {
     FluidImages {
         depth: image(
             graph,
-            ImageSpec::new("rikka.fluid.depth", DEPTH_FORMAT, Size::Viewport).nearest(),
+            ImageSpec::new("rikka.fluid.depth", DEPTH_FORMAT, Size::Viewport),
             true,
         ),
         front: image(
             graph,
-            ImageSpec::new("rikka.fluid.front", FRONT_FORMAT, Size::Viewport).nearest(),
+            ImageSpec::new("rikka.fluid.front", FRONT_FORMAT, Size::Viewport),
             true,
         ),
         smoothed: [
             image(
                 graph,
-                ImageSpec::new("rikka.fluid.smoothed", SMOOTHED_FORMAT, Size::Viewport).nearest(),
+                ImageSpec::new("rikka.fluid.smoothed", SMOOTHED_FORMAT, Size::Viewport),
                 true,
             ),
             image(
                 graph,
-                ImageSpec::new("rikka.fluid.smoothed", SMOOTHED_FORMAT, Size::Viewport).nearest(),
+                ImageSpec::new("rikka.fluid.smoothed", SMOOTHED_FORMAT, Size::Viewport),
                 false,
             ),
         ],

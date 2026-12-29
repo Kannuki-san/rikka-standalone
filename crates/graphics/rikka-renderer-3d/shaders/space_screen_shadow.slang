@@ -20,7 +20,6 @@ static const uint SPAN = WAVE + SAMPLES;
 static const uint HARD = 4u;
 static const float FADE_START = 0.6;
 static const float BLEND_LIMIT = 0.02;
-static const uint NEAREST_CLAMP = 3u;
 static const int ROW_MARGIN = 1;
 static const int64_t FIXED = 64;
 
@@ -214,7 +213,7 @@ void compute_main(uint3 group: SV_GroupID, uint lane: SV_GroupIndex) {
             float t = minor - float(low);
             int high = low + 1;
             float2 corner = float2(pixel_of(s, along, low)) + 1.0;
-            float4 gathered = depth_image.GatherRed(rikka_samplers[NEAREST_CLAMP], corner / view.capacity);
+            float4 gathered = depth_image.GatherRed(rikka_samplers[RIKKA_SAMPLER_NEAREST_CLAMP], corner / view.capacity);
             float below = low >= 0 && low < extent_minor ? gathered.w : 0.0;
             float above = high >= 0 && high < extent_minor
                 ? (s.major == 0u ? gathered.x : gathered.z)

@@ -1,7 +1,7 @@
 use std::collections::VecDeque;
 use std::sync::Arc;
 
-use ash::vk;
+use rikka_vulkan::vk;
 
 use super::context::Context;
 use super::query::Query;
@@ -88,7 +88,7 @@ impl Counters {
         }
         if pool.free.is_empty() {
             let information = what.describe().query_count(LEN);
-            let new = unsafe { device.raw.create_query_pool(&information, None)? };
+            let new = unsafe { device.raw.create_query_pool(&information)? };
             pool.pools.push(new);
             pool.free
                 .extend((0..LEN).rev().map(|index| Counter { pool: new, index }));
@@ -114,7 +114,7 @@ impl Counters {
     pub(in crate::driver) fn destroy(&mut self, device: &Device) {
         for pool in &mut self.pools {
             for pool in pool.pools.drain(..) {
-                unsafe { device.raw.destroy_query_pool(pool, None) };
+                unsafe { device.raw.destroy_query_pool(pool) };
             }
         }
     }
@@ -142,8 +142,11 @@ impl Context {
                 vk::QueryControlFlags::empty()
             };
             if let Counted::Stream(stream) = what {
-                let begin = device.streams.fp().cmd_begin_query_indexed_ext;
-                unsafe { begin(commands, pool, index, control, stream) };
+                unsafe {
+                    device
+                        .raw
+                        .cmd_begin_query_indexed(commands, pool, index, control, stream)
+                };
             } else {
                 unsafe { device.raw.cmd_begin_query(commands, pool, index, control) };
             }
@@ -179,8 +182,11 @@ impl Context {
             };
             let Counter { pool, index } = *counter;
             if let Counted::Stream(stream) = what {
-                let end = device.streams.fp().cmd_end_query_indexed_ext;
-                unsafe { end(commands, pool, index, stream) };
+                unsafe {
+                    device
+                        .raw
+                        .cmd_end_query_indexed(commands, pool, index, stream)
+                };
             } else {
                 unsafe { device.raw.cmd_end_query(commands, pool, index) };
             }

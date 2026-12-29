@@ -1,13 +1,12 @@
 use std::collections::HashMap;
 use std::ffi::c_void;
 
-use ash::vk::{self, Handle as _};
 use rikka_nt_graphics::{ColorSpace, modifiers_of, screen};
 use rikka_sync::Mutex;
+use rikka_vulkan::vk;
 
 use crate::chain::chained;
 use crate::instance::{current, give, has, latest};
-use crate::modern::{SurfaceCapabilitiesPresentId2, SurfaceCapabilitiesPresentWait2};
 
 pub(crate) const LEAST_IMAGES: u32 = 3;
 const MOST_IMAGES: u32 = 8;
@@ -112,15 +111,13 @@ pub(crate) unsafe extern "C" fn destroy(
 }
 
 fn can_show(physical: vk::PhysicalDevice, family: u32) -> bool {
-    const COMMANDS: vk::QueueFlags = vk::QueueFlags::from_raw(
-        vk::QueueFlags::GRAPHICS.as_raw()
-            | vk::QueueFlags::COMPUTE.as_raw()
-            | vk::QueueFlags::TRANSFER.as_raw(),
-    );
+    const COMMANDS: vk::QueueFlags = vk::QueueFlags::GRAPHICS
+        .union(vk::QueueFlags::COMPUTE)
+        .union(vk::QueueFlags::TRANSFER);
     let Some(instance) = current() else {
         return false;
     };
-    let families = unsafe { instance.get_physical_device_queue_family_properties(physical) };
+    let families = unsafe { instance.device_queue_families(physical) };
     families
         .get(family as usize)
         .is_some_and(|family| family.queue_flags.intersects(COMMANDS))
@@ -141,7 +138,7 @@ pub(crate) unsafe extern "C" fn supports(
 }
 
 pub(crate) fn modifiers_for(
-    instance: &ash::Instance,
+    instance: &rikka_vulkan::Instance,
     physical: vk::PhysicalDevice,
     shown: ShownFormat,
     needed: vk::FormatFeatureFlags,
@@ -159,13 +156,11 @@ pub(crate) fn shown_format(format: vk::Format) -> Option<ShownFormat> {
     FORMATS.into_iter().find(|shown| shown.format == format)
 }
 
-const USUAL: vk::ImageUsageFlags = vk::ImageUsageFlags::from_raw(
-    vk::ImageUsageFlags::COLOR_ATTACHMENT.as_raw()
-        | vk::ImageUsageFlags::INPUT_ATTACHMENT.as_raw()
-        | vk::ImageUsageFlags::SAMPLED.as_raw()
-        | vk::ImageUsageFlags::TRANSFER_SRC.as_raw()
-        | vk::ImageUsageFlags::TRANSFER_DST.as_raw(),
-);
+const USUAL: vk::ImageUsageFlags = vk::ImageUsageFlags::COLOR_ATTACHMENT
+    .union(vk::ImageUsageFlags::INPUT_ATTACHMENT)
+    .union(vk::ImageUsageFlags::SAMPLED)
+    .union(vk::ImageUsageFlags::TRANSFER_SRC)
+    .union(vk::ImageUsageFlags::TRANSFER_DST);
 
 pub(crate) fn features_for(usage: vk::ImageUsageFlags) -> vk::FormatFeatureFlags {
     const PAIRS: [(vk::ImageUsageFlags, vk::FormatFeatureFlags); 5] = [
@@ -252,11 +247,11 @@ pub(crate) unsafe extern "C" fn more_capabilities(
     {
         exclusive.full_screen_exclusive_supported = vk::TRUE;
     }
-    if let Some(named) = unsafe { chained::<SurfaceCapabilitiesPresentId2>(next) } {
-        named.is_supported = vk::TRUE;
+    if let Some(named) = unsafe { chained::<vk::SurfaceCapabilitiesPresentId2KHR<'_>>(next) } {
+        named.present_id2_supported = vk::TRUE;
     }
-    if let Some(waited) = unsafe { chained::<SurfaceCapabilitiesPresentWait2>(next) } {
-        waited.is_supported = vk::TRUE;
+    if let Some(waited) = unsafe { chained::<vk::SurfaceCapabilitiesPresentWait2KHR<'_>>(next) } {
+        waited.present_wait2_supported = vk::TRUE;
     }
     if let Some(quick) = unsafe { chained::<vk::LatencySurfaceCapabilitiesNV<'_>>(next) } {
         let count = &raw mut quick.present_mode_count;
@@ -265,15 +260,15 @@ pub(crate) unsafe extern "C" fn more_capabilities(
     if let Some(protected) = unsafe { chained::<vk::SurfaceProtectedCapabilitiesKHR<'_>>(next) } {
         protected.supports_protected = vk::FALSE;
     }
-    if let Some(scaling) = unsafe { chained::<vk::SurfacePresentScalingCapabilitiesEXT<'_>>(next) }
+    if let Some(scaling) = unsafe { chained::<vk::SurfacePresentScalingCapabilitiesKHR<'_>>(next) }
     {
-        scaling.supported_present_scaling = vk::PresentScalingFlagsEXT::empty();
-        scaling.supported_present_gravity_x = vk::PresentGravityFlagsEXT::empty();
-        scaling.supported_present_gravity_y = vk::PresentGravityFlagsEXT::empty();
+        scaling.supported_present_scaling = vk::PresentScalingFlagsKHR::empty();
+        scaling.supported_present_gravity_x = vk::PresentGravityFlagsKHR::empty();
+        scaling.supported_present_gravity_y = vk::PresentGravityFlagsKHR::empty();
         scaling.min_scaled_image_extent = found.min_image_extent;
         scaling.max_scaled_image_extent = found.max_image_extent;
     }
-    if let Some(compatible) = unsafe { chained::<vk::SurfacePresentModeCompatibilityEXT<'_>>(next) }
+    if let Some(compatible) = unsafe { chained::<vk::SurfacePresentModeCompatibilityKHR<'_>>(next) }
     {
         let count = &raw mut compatible.present_mode_count;
         return unsafe { give(&MODES, count, compatible.p_present_modes) };
@@ -289,7 +284,7 @@ fn spaces_of(format: vk::Format) -> Vec<vk::ColorSpaceKHR> {
         }
         _ => return vec![vk::ColorSpaceKHR::SRGB_NONLINEAR],
     };
-    let is_there = has(latest(), ash::ext::swapchain_colorspace::NAME)
+    let is_there = has(latest(), vk::Extension::ExtSwapchainColorspace.name())
         && screen()
             .is_some_and(|screen| screen.light().is_high && screen.takes(color_space(bright)));
     let usual =
@@ -396,7 +391,7 @@ pub(crate) unsafe extern "C" fn group_capabilities(
     to: *mut vk::DeviceGroupPresentCapabilitiesKHR<'_>,
 ) -> vk::Result {
     let to = unsafe { &mut *to };
-    to.present_mask = [0; vk::MAX_DEVICE_GROUP_SIZE];
+    to.present_mask = [0; vk::MAX_DEVICE_GROUP_SIZE as usize];
     to.present_mask[0] = 1;
     to.modes = vk::DeviceGroupPresentModeFlagsKHR::LOCAL;
     vk::Result::SUCCESS

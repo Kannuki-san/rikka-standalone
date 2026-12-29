@@ -1,9 +1,10 @@
 use std::sync::Arc;
 
-use ash::vk;
+use rikka_vulkan::vk;
 
 use crate::error::Result;
 use rikka_gpu::core::buffer::GpuBuffer;
+use rikka_gpu::core::copies::BUFFER_MEMORY;
 use rikka_gpu::core::device::RenderDevice;
 use rikka_gpu::core::memory::Placement;
 
@@ -21,24 +22,15 @@ impl Structure {
         ty: vk::AccelerationStructureTypeKHR,
         size: vk::DeviceSize,
     ) -> Result<Self> {
-        let rays = device
-            .ray_tracing()
-            .expect("acceleration structures exist only with ray tracing");
-        let buffer = GpuBuffer::addressable(
-            device.clone(),
-            name,
-            size,
-            vk::BufferUsageFlags::ACCELERATION_STRUCTURE_STORAGE_KHR,
-            Placement::Device,
-        )?;
-        let info = vk::AccelerationStructureCreateInfoKHR::default()
-            .buffer(buffer.handle())
-            .size(size)
+        let buffer = GpuBuffer::new(device.clone(), name, size, Placement::Device)?;
+        let info = vk::AccelerationStructureCreateInfo2KHR::default()
+            .address_range(buffer.whole())
+            .address_flags(BUFFER_MEMORY)
             .ty(ty);
-        let handle = unsafe { rays.structures.create_acceleration_structure(&info, None)? };
+        let handle = unsafe { device.handle().create_acceleration_structure2(&info)? };
         device.set_object_name(handle, name);
         let address = unsafe {
-            rays.structures.get_acceleration_structure_device_address(
+            device.handle().get_acceleration_structure_device_address(
                 &vk::AccelerationStructureDeviceAddressInfoKHR::default()
                     .acceleration_structure(handle),
             )
@@ -58,11 +50,10 @@ impl Structure {
 
 impl Drop for Structure {
     fn drop(&mut self) {
-        if let Some(rays) = self.device.ray_tracing() {
-            unsafe {
-                rays.structures
-                    .destroy_acceleration_structure(self.handle, None)
-            };
-        }
+        unsafe {
+            self.device
+                .handle()
+                .destroy_acceleration_structure(self.handle)
+        };
     }
 }

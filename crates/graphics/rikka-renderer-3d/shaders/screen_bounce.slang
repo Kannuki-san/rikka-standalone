@@ -49,7 +49,7 @@ float3 previous_radiance(RikkaFrameRef frame, float2 hit_uv, int2 hit_pixel, out
     }
     found = true;
     return rikka_images[push.radiance]
-        .SampleLevel(rikka_samplers[1], rikka_previous_render_uv(frame.view, uv, 2u), 0.0).rgb;
+        .SampleLevel(rikka_samplers[RIKKA_SAMPLER_LINEAR_CLAMP], rikka_previous_render_uv(frame.view, uv, 2u), 0.0).rgb;
 }
 
 float3 incoming(RikkaFrameRef frame, SpaceView v, float3 origin, float3 normal_view, float3 direction_world,
@@ -113,7 +113,7 @@ void compute_main(uint3 global_id: SV_DispatchThreadID) {
     uint occlusion = frame.look.space.occlusion_image;
     float ambient = occlusion == RIKKA_NONE
         ? 1.0
-        : rikka_images[occlusion].SampleLevel(rikka_samplers[1], rikka_render_uv(frame.view, uv, 1u), 0.0).x;
+        : rikka_images[occlusion].SampleLevel(rikka_samplers[RIKKA_SAMPLER_LINEAR_CLAMP], rikka_render_uv(frame.view, uv, 1u), 0.0).x;
     float3 sum = float3(0.0);
     uint samples = max(push.samples, 1u);
     for (uint s = 0u; s < samples; ++s) {

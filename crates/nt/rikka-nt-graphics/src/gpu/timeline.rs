@@ -1,6 +1,6 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use ash::vk;
+use rikka_vulkan::vk;
 
 use super::{Device, Error};
 
@@ -83,6 +83,6 @@ impl Timeline {
 
 impl Drop for Timeline {
     fn drop(&mut self) {
-        unsafe { self.device.raw.destroy_semaphore(self.raw, None) };
+        unsafe { self.device.raw.destroy_semaphore(self.raw) };
     }
 }

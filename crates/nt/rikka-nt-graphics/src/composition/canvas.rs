@@ -1,10 +1,10 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use ash::vk;
 use rikka_sync::{Condvar, Mutex};
+use rikka_vulkan::vk;
 
-use crate::gpu::{Device, Error, Image, Timeline};
+use crate::gpu::{Device, Error, Image, Timeline, volume_of};
 use crate::swapchain::{COLOR, GENERAL};
 
 #[derive(Debug)]
@@ -47,7 +47,7 @@ pub(super) struct Canvas {
 
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Contents {
-    pub(super) view: vk::ImageView,
+    pub(super) image: vk::Image,
     pub(super) format: vk::Format,
     pub(super) extent: [u32; 2],
 }
@@ -65,7 +65,7 @@ impl Sheet {
         let information = vk::ImageCreateInfo::default()
             .image_type(vk::ImageType::TYPE_2D)
             .format(original.format)
-            .extent(original.extent.into())
+            .extent(volume_of(original.extent))
             .mip_levels(1)
             .array_layers(1)
             .samples(vk::SampleCountFlags::TYPE_1)
@@ -77,7 +77,7 @@ impl Sheet {
             .view_type(vk::ImageViewType::TYPE_2D)
             .format(original.format)
             .subresource_range(COLOR);
-        let view = unsafe { device.raw.create_image_view(&information, None)? };
+        let view = unsafe { device.raw.create_image_view(&information)? };
         Ok(Self {
             image,
             view,
@@ -87,7 +87,7 @@ impl Sheet {
     }
 
     fn destroy(self, device: &Device) {
-        unsafe { device.raw.destroy_image_view(self.view, None) };
+        unsafe { device.raw.destroy_image_view(self.view) };
         self.image.destroy(device);
     }
 }
@@ -204,7 +204,7 @@ impl Canvas {
 
     pub(super) fn contents(&self) -> Option<Contents> {
         self.state.lock().sheet.as_ref().map(|sheet| Contents {
-            view: sheet.view,
+            image: sheet.image.raw,
             format: sheet.format,
             extent: [sheet.extent.width, sheet.extent.height],
         })

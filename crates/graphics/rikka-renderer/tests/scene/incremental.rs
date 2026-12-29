@@ -35,7 +35,7 @@ const OPACITIES: [f32; 4] = [0.0, 0.25, 0.6, 1.0];
 
 fn renderer() -> TestRenderer {
     rikka_test_renderer::renderer("rikka-renderer-incremental")
-        .expect("a Vulkan 1.3 device is required for these tests")
+        .expect("a Vulkan 1.4 device is required for these tests")
 }
 
 struct Random(u64);

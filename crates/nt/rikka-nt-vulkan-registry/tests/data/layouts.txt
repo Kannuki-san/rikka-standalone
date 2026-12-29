@@ -95,12 +95,12 @@ VkComputePipelineCreateInfo 72 0 4 8 16 48 56 64 | 96 0 8 16 24 72 80 88
 VkComputePipelineIndirectBufferInfoNV 32 0 4 8 16 24 | 40 0 8 16 24 32
 VkConditionalRenderingBeginInfo2EXT 32 0 4 8 24 28 | 40 0 8 16 32 36
 VkConditionalRenderingBeginInfoEXT 32 0 4 8 16 24 | 40 0 8 16 24 32
-VkConvertCooperativeVectorMatrixInfoNV 72 0 4 8 16 24 32 40 44 48 52 56 60 64 68 | 96 0 8 16 24 32 40 48 52 56 60 64 72 80 88
+VkConvertCooperativeVectorMatrixInfoEXT 72 0 4 8 16 24 32 40 44 48 52 56 60 64 68 | 96 0 8 16 24 32 40 48 52 56 60 64 72 80 88
 VkCooperativeMatrixFlexibleDimensionsPropertiesNV 48 0 4 8 12 16 20 24 28 32 36 40 44 | 56 0 8 16 20 24 28 32 36 40 44 48 52
 VkCooperativeMatrixProperties2EXT 36 0 4 8 12 16 20 24 28 32 | 48 0 8 16 20 24 28 32 36 40
 VkCooperativeMatrixPropertiesKHR 44 0 4 8 12 16 20 24 28 32 36 40 | 56 0 8 16 20 24 28 32 36 40 44 48
 VkCooperativeMatrixPropertiesNV 40 0 4 8 12 16 20 24 28 32 36 | 48 0 8 16 20 24 28 32 36 40 44
-VkCooperativeVectorPropertiesNV 32 0 4 8 12 16 20 24 28 | 40 0 8 16 20 24 28 32 36
+VkCooperativeVectorPropertiesEXT 32 0 4 8 12 16 20 24 28 | 40 0 8 16 20 24 28 32 36
 VkCopyAccelerationStructureInfoKHR 32 0 4 8 16 24 | 40 0 8 16 24 32
 VkCopyAccelerationStructureToMemoryInfoKHR 32 0 4 8 16 24 | 40 0 8 16 24 32
 VkCopyBufferInfo2 32 0 4 8 16 24 28 | 48 0 8 16 24 32 40
@@ -483,7 +483,7 @@ VkPhysicalDeviceCooperativeMatrixMaintenance1FeaturesEXT 28 0 4 8 12 16 20 24 | 
 VkPhysicalDeviceCooperativeMatrixPropertiesKHR 12 0 4 8 | 24 0 8 16
 VkPhysicalDeviceCooperativeMatrixPropertiesNV 12 0 4 8 | 24 0 8 16
 VkPhysicalDeviceCooperativeVectorFeaturesNV 16 0 4 8 12 | 24 0 8 16 20
-VkPhysicalDeviceCooperativeVectorPropertiesNV 24 0 4 8 12 16 20 | 32 0 8 16 20 24 28
+VkPhysicalDeviceCooperativeVectorPropertiesEXT 24 0 4 8 12 16 20 | 32 0 8 16 20 24 28
 VkPhysicalDeviceCopyMemoryIndirectFeaturesKHR 16 0 4 8 12 | 24 0 8 16 20
 VkPhysicalDeviceCopyMemoryIndirectFeaturesNV 12 0 4 8 | 24 0 8 16
 VkPhysicalDeviceCopyMemoryIndirectPropertiesKHR 12 0 4 8 | 24 0 8 16
@@ -690,8 +690,6 @@ VkPhysicalDevicePipelineProtectedAccessFeatures 12 0 4 8 | 24 0 8 16
 VkPhysicalDevicePipelineRobustnessFeatures 12 0 4 8 | 24 0 8 16
 VkPhysicalDevicePipelineRobustnessProperties 24 0 4 8 12 16 20 | 32 0 8 16 20 24 28
 VkPhysicalDevicePointClippingProperties 12 0 4 8 | 24 0 8 16
-VkPhysicalDevicePortabilitySubsetFeaturesKHR 68 0 4 8 12 16 20 24 28 32 36 40 44 48 52 56 60 64 | 80 0 8 16 20 24 28 32 36 40 44 48 52 56 60 64 68 72
-VkPhysicalDevicePortabilitySubsetPropertiesKHR 12 0 4 8 | 24 0 8 16
 VkPhysicalDevicePresentBarrierFeaturesNV 12 0 4 8 | 24 0 8 16
 VkPhysicalDevicePresentId2FeaturesKHR 12 0 4 8 | 24 0 8 16
 VkPhysicalDevicePresentIdFeaturesKHR 12 0 4 8 | 24 0 8 16

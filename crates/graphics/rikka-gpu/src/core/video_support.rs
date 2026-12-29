@@ -1,26 +1,16 @@
-use std::collections::HashSet;
-use std::ffi::{CStr, CString};
+use rikka_vulkan::{Instance, vk};
+use vk::Extension;
 
-use ash::vk;
-
-use crate::core::instance::VulkanInstance;
-use crate::video::DECODE_VP9_EXTENSION;
-
-const VIDEO_QUEUE: &CStr = c"VK_KHR_video_queue";
-const VIDEO_DECODE_QUEUE: &CStr = c"VK_KHR_video_decode_queue";
-const VIDEO_ENCODE_QUEUE: &CStr = c"VK_KHR_video_encode_queue";
-const VIDEO_MAINTENANCE1: &CStr = c"VK_KHR_video_maintenance1";
-const FULL_CHROMA: &CStr = c"VK_EXT_ycbcr_2plane_444_formats";
-const DECODE_CODECS: [&CStr; 4] = [
-    c"VK_KHR_video_decode_h264",
-    c"VK_KHR_video_decode_h265",
-    c"VK_KHR_video_decode_av1",
-    DECODE_VP9_EXTENSION,
+const DECODE_CODECS: [Extension; 4] = [
+    Extension::KhrVideoDecodeH264,
+    Extension::KhrVideoDecodeH265,
+    Extension::KhrVideoDecodeAv1,
+    Extension::KhrVideoDecodeVp9,
 ];
-const ENCODE_CODECS: [&CStr; 3] = [
-    c"VK_KHR_video_encode_h264",
-    c"VK_KHR_video_encode_h265",
-    c"VK_KHR_video_encode_av1",
+const ENCODE_CODECS: [Extension; 3] = [
+    Extension::KhrVideoEncodeH264,
+    Extension::KhrVideoEncodeH265,
+    Extension::KhrVideoEncodeAv1,
 ];
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -44,48 +34,43 @@ pub(crate) struct VideoQueueFamilyInfo {
 
 #[derive(Clone, Debug)]
 pub(crate) struct VideoSupport {
-    pub extensions: Vec<&'static CStr>,
+    pub extensions: vk::ExtensionSet,
     pub families: Vec<VideoQueueFamilyInfo>,
-    pub video_maintenance1: bool,
-    pub full_chroma: bool,
-    pub vp9: bool,
+}
+
+impl VideoSupport {
+    /// Whether images may hold 4:4:4 video in two planes.
+    pub(crate) fn has_full_chroma(&self) -> bool {
+        self.extensions
+            .contains(Extension::ExtYcbcr2plane444Formats)
+    }
+
+    pub(crate) fn has_maintenance1(&self) -> bool {
+        self.extensions.contains(Extension::KhrVideoMaintenance1)
+    }
 }
 
 pub(crate) fn detect(
-    instance: &VulkanInstance,
+    instance: &Instance,
     physical: vk::PhysicalDevice,
     graphics_family: u32,
-    available: &HashSet<CString>,
+    offered: &vk::ExtensionSet,
     need: VideoNeed,
 ) -> Option<VideoSupport> {
-    let has = |name: &CStr| available.contains(name);
-
-    let decode = need.decode && has(VIDEO_DECODE_QUEUE) && DECODE_CODECS.iter().any(|c| has(c));
-    let encode = need.encode && has(VIDEO_ENCODE_QUEUE) && ENCODE_CODECS.iter().any(|c| has(c));
-    if !has(VIDEO_QUEUE) || (!decode && !encode) {
-        return None;
-    }
-
-    let mut features11 = vk::PhysicalDeviceVulkan11Features::default();
-    let mut two_planes = vk::PhysicalDeviceYcbcr2Plane444FormatsFeaturesEXT::default();
-    let mut features2 = vk::PhysicalDeviceFeatures2::default().push_next(&mut features11);
-    if has(FULL_CHROMA) {
-        features2 = features2.push_next(&mut two_planes);
-    }
-    unsafe {
-        instance
-            .handle()
-            .get_physical_device_features2(physical, &mut features2);
-    }
-    if features11.sampler_ycbcr_conversion == vk::FALSE {
-        return None;
-    }
-
-    let family_count = unsafe {
-        instance
-            .handle()
-            .get_physical_device_queue_family_properties2_len(physical)
+    let has = |extension| offered.contains(extension);
+    let codecs_in = |codecs: &[Extension]| -> vk::ExtensionSet {
+        codecs.iter().copied().filter(|codec| has(*codec)).collect()
     };
+    let decoders = codecs_in(&DECODE_CODECS);
+    let encoders = codecs_in(&ENCODE_CODECS);
+    let decode = need.decode && has(Extension::KhrVideoDecodeQueue) && !decoders.is_empty();
+    let encode = need.encode && has(Extension::KhrVideoEncodeQueue) && !encoders.is_empty();
+    if !has(Extension::KhrVideoQueue) || (!decode && !encode) {
+        return None;
+    }
+
+    let family_count =
+        unsafe { instance.get_physical_device_queue_family_properties2_len(physical) };
     let mut video_properties = vec![vk::QueueFamilyVideoPropertiesKHR::default(); family_count];
     let mut family_properties: Vec<vk::QueueFamilyProperties2<'_>> = video_properties
         .iter_mut()
@@ -93,8 +78,7 @@ pub(crate) fn detect(
         .collect();
     unsafe {
         instance
-            .handle()
-            .get_physical_device_queue_family_properties2(physical, &mut family_properties);
+            .get_physical_device_queue_family_properties2_into(physical, &mut family_properties);
     }
 
     let family_flags: Vec<vk::QueueFlags> = family_properties
@@ -128,29 +112,38 @@ pub(crate) fn detect(
         return None;
     }
 
-    let mut extensions = vec![VIDEO_QUEUE];
+    let mut extensions = vk::ExtensionSet::from_iter([Extension::KhrVideoQueue]);
     if decoding.is_some() {
-        extensions.push(VIDEO_DECODE_QUEUE);
-        extensions.extend(DECODE_CODECS.iter().copied().filter(|c| has(c)));
+        extensions.insert(Extension::KhrVideoDecodeQueue);
+        extensions.extend(decoders.iter());
     }
     if encoding.is_some() {
-        extensions.push(VIDEO_ENCODE_QUEUE);
-        extensions.extend(ENCODE_CODECS.iter().copied().filter(|c| has(c)));
+        extensions.insert(Extension::KhrVideoEncodeQueue);
+        extensions.extend(encoders.iter());
     }
-    let video_maintenance1 = has(VIDEO_MAINTENANCE1);
-    if video_maintenance1 {
-        extensions.push(VIDEO_MAINTENANCE1);
+    if has(Extension::KhrVideoMaintenance1) {
+        extensions.insert(Extension::KhrVideoMaintenance1);
     }
-    let full_chroma = two_planes.ycbcr2plane444_formats == vk::TRUE;
-    if full_chroma {
-        extensions.push(FULL_CHROMA);
+    if offers_full_chroma(instance, physical, offered) {
+        extensions.insert(Extension::ExtYcbcr2plane444Formats);
     }
 
     Some(VideoSupport {
-        vp9: extensions.contains(&DECODE_VP9_EXTENSION),
         extensions,
         families,
-        video_maintenance1,
-        full_chroma,
     })
+}
+
+fn offers_full_chroma(
+    instance: &Instance,
+    physical: vk::PhysicalDevice,
+    offered: &vk::ExtensionSet,
+) -> bool {
+    if !offered.contains(Extension::ExtYcbcr2plane444Formats) {
+        return false;
+    }
+    let mut formats = vk::PhysicalDeviceYcbcr2Plane444FormatsFeaturesEXT::default();
+    let mut features = vk::PhysicalDeviceFeatures2::default().push_next(&mut formats);
+    unsafe { instance.get_physical_device_features2(physical, &mut features) };
+    formats.ycbcr2plane444_formats.get()
 }

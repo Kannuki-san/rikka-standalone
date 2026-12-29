@@ -1,11 +1,11 @@
-use ash::vk;
 use rikka_nt_kernel::subsystem::User;
+use rikka_vulkan::vk;
 
 use super::heap::{Resource, Texture};
 use super::list::{ListSlot, Recording, layers_of, record};
 use super::{feedback, view};
 use crate::driver::slot::Slot;
-use crate::gpu::{EVERYTHING, Error, Format, Numbers, Resolve, Way, Written};
+use crate::gpu::{EVERYTHING, Error, Format, Numbers, Resolve, Way, Written, volume_of};
 
 const GENERAL: vk::ImageLayout = vk::ImageLayout::GENERAL;
 
@@ -81,7 +81,7 @@ impl Step {
             .src_offset(deep(self.corner))
             .dst_subresource(layers_of(self.to, self.to_part))
             .dst_offset(deep(self.place))
-            .extent(self.extent.into())];
+            .extent(volume_of(self.extent))];
         let raw = &recording.device.raw;
         let (from, to) = (self.from.image, self.to.image);
         unsafe { raw.cmd_copy_image(recording.commands, from, GENERAL, to, GENERAL, &copies) };
@@ -93,7 +93,7 @@ impl Step {
             .src_offset(deep(self.corner))
             .dst_subresource(layers_of(self.to, self.to_part))
             .dst_offset(deep(self.place))
-            .extent(self.extent.into())];
+            .extent(volume_of(self.extent))];
         let raw = &recording.device.raw;
         let (from, to) = (self.from.image, self.to.image);
         unsafe { raw.cmd_resolve_image(recording.commands, from, GENERAL, to, GENERAL, &regions) };
@@ -109,11 +109,8 @@ impl Step {
             return Ok(());
         }
         let device = recording.device;
-        let (seen, sampled) = (
-            self.seen(self.from, self.from_part),
-            vk::ImageUsageFlags::SAMPLED,
-        );
-        let from = view::part(device, self.from, self.from_part, seen, sampled)?;
+        let seen = self.seen(self.from, self.from_part);
+        let from = view::described_part(self.from, self.from_part, seen);
         let seen = self.seen(self.to, self.to_part);
         let (written, usage) = match self.to.part(self.to_part).0 {
             vk::ImageAspectFlags::DEPTH => (
@@ -128,8 +125,10 @@ impl Step {
         };
         let to = view::part(device, self.to, self.to_part, seen, usage)?;
         recording.barrier(EVERYTHING);
+        let room = recording.pool.heap_room(device, 1)?;
         device.resolve(
             recording.commands,
+            &room,
             &Resolve {
                 from,
                 samples: self.from.samples,
@@ -144,6 +143,7 @@ impl Step {
             },
         )?;
         recording.tell_again();
+        recording.forget_bindings();
         recording.barrier(EVERYTHING);
         Ok(())
     }

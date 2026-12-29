@@ -1,6 +1,6 @@
-use ash::vk;
 use rikka_nt_kernel::subsystem::User;
 use rikka_nt_video::{Conversion, Placement, Space, Turn};
+use rikka_vulkan::vk;
 
 use super::descriptor::resource_of;
 use super::device::Owner;
@@ -9,10 +9,11 @@ use super::list::{ListSlot, record};
 use super::view;
 use crate::driver::slot::Slot;
 use crate::driver::{area_of, result};
-use crate::gpu::{Device, EVERYTHING, Error};
+use crate::gpu::{EVERYTHING, Error};
 use crate::kmt::structures;
 use crate::video::{
-    Background, Blend, FILTERS, Format, Layer, Processor, Side, intersection, screen_light, tuning,
+    Background, Blend, FILTERS, Format, Layer, Processor, Side, image_count, intersection,
+    screen_light, tuning,
 };
 
 structures! {
@@ -144,9 +145,8 @@ impl Stream {
         })
     }
 
-    fn side(&self, device: &Device) -> Result<Side, Error> {
-        let part = self.arguments.inputs[0].part;
-        view::picture(device, self.texture, part, vk::ImageUsageFlags::SAMPLED)
+    fn side(&self) -> Result<Side, Error> {
+        view::picture_read(self.texture, self.arguments.inputs[0].part)
     }
 
     fn field(&self) -> Option<u32> {
@@ -265,17 +265,19 @@ pub(super) fn process(
     record(list, move |recording| {
         recording.barrier(EVERYTHING);
         let device = recording.device;
-        let usage = vk::ImageUsageFlags::COLOR_ATTACHMENT;
-        let to = view::picture(device, target.texture, target.part, usage)?;
+        let to = view::picture_drawn(device, target.texture, target.part)?;
         let clip = area_of(target.area);
         let sides = { streams.iter() }
-            .map(|stream| stream.side(device))
+            .map(Stream::side)
             .collect::<Result<Vec<_>, _>>()?;
         let layers: Vec<_> = { streams.iter().zip(&sides) }
             .map(|(stream, side)| stream.layer(side, &target.description, &to, clip))
             .collect();
         let background = target.background();
-        Processor::of(device)?.record(device, recording.commands, &to, background, &layers)?;
+        let room = recording.pool.heap_room(device, image_count(&layers))?;
+        let commands = recording.commands;
+        Processor::of(device)?.record(device, commands, &to, background, &layers, &room)?;
+        recording.forget_bindings();
         recording.barrier(EVERYTHING);
         Ok(())
     });

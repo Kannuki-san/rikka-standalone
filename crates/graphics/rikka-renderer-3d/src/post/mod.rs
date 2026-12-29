@@ -6,7 +6,7 @@ mod kernel;
 pub(crate) mod motion;
 mod optics;
 
-use ash::vk;
+use rikka_vulkan::vk;
 
 use crate::gpu::NONE_INDEX;
 use crate::graph::{ImageId, PassScope};

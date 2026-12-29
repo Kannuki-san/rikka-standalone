@@ -22,7 +22,7 @@ fn scratch_home() -> (PathBuf, PathBuf) {
 
 fn draw_and_save() {
     let mut renderer = rikka_test_renderer::renderer(APP)
-        .expect("a Vulkan 1.3 device is required for these tests");
+        .expect("a Vulkan 1.4 device is required for these tests");
     let mut target = renderer.create_target(64, 64).expect("an offscreen target");
     let mut scene = Scene::new();
     scene.set_background(Color::rgb(0.2, 0.4, 0.6));
@@ -65,7 +65,7 @@ fn pipeline_cache_is_saved_once_builds_settle() {
         .expect("the cache folder is watched");
 
     let renderer = rikka_test_renderer::renderer(APP)
-        .expect("a Vulkan 1.3 device is required for these tests");
+        .expect("a Vulkan 1.4 device is required for these tests");
     while saved_caches(&directory).is_empty() {
         changes
             .recv_timeout(PATIENCE)

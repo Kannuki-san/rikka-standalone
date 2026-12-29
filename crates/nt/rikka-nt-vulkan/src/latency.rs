@@ -2,14 +2,15 @@ use std::collections::BTreeMap;
 use std::os::fd::{AsFd as _, OwnedFd};
 use std::time::{Duration, Instant};
 
-use ash::vk::{self, Handle as _};
 use rikka_nt_graphics::Pace;
 use rikka_nt_kernel::subsystem::preferences;
 use rikka_sync::Mutex;
+use rikka_vulkan::vk;
 use rustix::time::{ClockId, clock_gettime};
 
 use crate::device::known;
 use crate::fence_time::{finished_at, wait};
+use crate::instance::result;
 use crate::swapchain::find;
 
 const MOST_REPORTS: usize = 64;
@@ -223,7 +224,7 @@ pub(crate) unsafe extern "C" fn sleep(
     let signal = vk::SemaphoreSignalInfo::default()
         .semaphore(asked.signal_semaphore)
         .value(asked.value);
-    unsafe { device.signal_semaphore(&signal) }
+    result(unsafe { device.raw.signal_semaphore(&signal) })
 }
 
 pub(crate) unsafe extern "C" fn mark(

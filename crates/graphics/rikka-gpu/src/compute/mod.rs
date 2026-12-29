@@ -10,7 +10,6 @@ mod kernel;
 mod lane;
 mod pool;
 mod slots;
-mod table;
 mod ticket;
 mod timing;
 

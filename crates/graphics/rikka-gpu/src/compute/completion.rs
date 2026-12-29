@@ -1,8 +1,8 @@
 use std::sync::Arc;
 use std::thread::JoinHandle;
 
-use ash::vk;
 use rikka_sync::{Condvar, Mutex};
+use rikka_vulkan::vk;
 
 use crate::compute::lane::{Lane, Marks};
 use crate::core::device::RenderDevice;

@@ -4,6 +4,7 @@ pub mod buffer;
 pub mod caps;
 pub mod compute;
 pub mod convert;
+pub mod copies;
 pub mod device;
 #[cfg(unix)]
 mod direct_drivers;
@@ -14,6 +15,7 @@ pub(crate) mod fault;
 pub mod frame;
 pub mod frame_ctx;
 pub mod geom;
+pub mod heap;
 pub mod image;
 pub mod instance;
 pub mod memory;

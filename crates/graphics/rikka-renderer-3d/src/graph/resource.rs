@@ -1,4 +1,4 @@
-use ash::vk;
+use rikka_vulkan::vk;
 
 use rikka_gpu::core::image::ImageAccess;
 
@@ -9,12 +9,6 @@ impl ImageId {
     pub(super) fn index(self) -> usize {
         self.0 as usize
     }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub(crate) enum Filter {
-    Linear,
-    Nearest,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -52,7 +46,6 @@ pub(crate) struct ImageSpec {
     pub name: &'static str,
     pub format: vk::Format,
     pub size: Size,
-    pub filter: Filter,
     pub keep: Keep,
     pub samples: vk::SampleCountFlags,
 }
@@ -63,15 +56,9 @@ impl ImageSpec {
             name,
             format,
             size,
-            filter: Filter::Linear,
             keep: Keep::Transient,
             samples: vk::SampleCountFlags::TYPE_1,
         }
-    }
-
-    pub(crate) fn nearest(mut self) -> Self {
-        self.filter = Filter::Nearest;
-        self
     }
 
     pub(crate) fn history(mut self, key: u64) -> Self {
@@ -156,16 +143,12 @@ impl ImageUse {
         }
     }
 
-    pub(super) fn access(
-        self,
-        stage: vk::PipelineStageFlags2,
-        sampled_layout: vk::ImageLayout,
-    ) -> ImageAccess {
+    pub(super) fn access(self, stage: vk::PipelineStageFlags2) -> ImageAccess {
         match self {
             Self::Sampled => ImageAccess {
                 stage,
                 access: vk::AccessFlags2::SHADER_SAMPLED_READ,
-                layout: sampled_layout,
+                layout: vk::ImageLayout::GENERAL,
             },
             Self::Write | Self::Modify => ImageAccess {
                 stage,
@@ -183,23 +166,19 @@ impl ImageUse {
 }
 
 pub(crate) const DEPTH_TARGET: ImageAccess = ImageAccess {
-    stage: vk::PipelineStageFlags2::from_raw(
-        vk::PipelineStageFlags2::EARLY_FRAGMENT_TESTS.as_raw()
-            | vk::PipelineStageFlags2::LATE_FRAGMENT_TESTS.as_raw()
-            | vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT.as_raw(),
-    ),
-    access: vk::AccessFlags2::from_raw(
-        vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_READ.as_raw()
-            | vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_WRITE.as_raw()
-            | vk::AccessFlags2::COLOR_ATTACHMENT_READ.as_raw(),
-    ),
-    layout: vk::ImageLayout::DEPTH_ATTACHMENT_OPTIMAL,
+    stage: vk::PipelineStageFlags2::EARLY_FRAGMENT_TESTS
+        .union(vk::PipelineStageFlags2::LATE_FRAGMENT_TESTS)
+        .union(vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT),
+    access: vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_READ
+        .union(vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_WRITE)
+        .union(vk::AccessFlags2::COLOR_ATTACHMENT_READ),
+    layout: vk::ImageLayout::GENERAL,
 };
 
 const DEPTH_RESOLVE_TARGET: ImageAccess = ImageAccess {
     stage: vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT,
     access: vk::AccessFlags2::COLOR_ATTACHMENT_WRITE,
-    layout: vk::ImageLayout::DEPTH_ATTACHMENT_OPTIMAL,
+    layout: vk::ImageLayout::GENERAL,
 };
 
 #[derive(Clone, Copy)]
@@ -281,12 +260,12 @@ impl Buffer {
                     true => vk::PipelineStageFlags2::ACCELERATION_STRUCTURE_BUILD_KHR,
                     false => vk::PipelineStageFlags2::NONE,
                 };
-                Carried::read(SHADER_STAGES | vk::PipelineStageFlags2::TRANSFER | built)
+                Carried::read(SHADER_STAGES | vk::PipelineStageFlags2::ALL_TRANSFER | built)
             }
             Self::Environment => Carried::read(SHADER_STAGES),
             Self::History => Carried {
                 write: Some(BufferUse::new(
-                    vk::PipelineStageFlags2::TRANSFER,
+                    vk::PipelineStageFlags2::ALL_TRANSFER,
                     vk::AccessFlags2::TRANSFER_WRITE,
                 )),
                 readers: vk::PipelineStageFlags2::NONE,
@@ -318,18 +297,14 @@ impl Carried {
     }
 }
 
-pub(crate) const SHADER_STAGES: vk::PipelineStageFlags2 = vk::PipelineStageFlags2::from_raw(
-    vk::PipelineStageFlags2::VERTEX_SHADER.as_raw()
-        | vk::PipelineStageFlags2::FRAGMENT_SHADER.as_raw()
-        | vk::PipelineStageFlags2::COMPUTE_SHADER.as_raw(),
-);
+pub(crate) const SHADER_STAGES: vk::PipelineStageFlags2 = vk::PipelineStageFlags2::VERTEX_SHADER
+    .union(vk::PipelineStageFlags2::FRAGMENT_SHADER)
+    .union(vk::PipelineStageFlags2::COMPUTE_SHADER);
 
-const BUFFER_WRITES: vk::AccessFlags2 = vk::AccessFlags2::from_raw(
-    vk::AccessFlags2::SHADER_STORAGE_WRITE.as_raw()
-        | vk::AccessFlags2::TRANSFER_WRITE.as_raw()
-        | vk::AccessFlags2::MEMORY_WRITE.as_raw()
-        | vk::AccessFlags2::ACCELERATION_STRUCTURE_WRITE_KHR.as_raw(),
-);
+const BUFFER_WRITES: vk::AccessFlags2 = vk::AccessFlags2::SHADER_STORAGE_WRITE
+    .union(vk::AccessFlags2::TRANSFER_WRITE)
+    .union(vk::AccessFlags2::MEMORY_WRITE)
+    .union(vk::AccessFlags2::ACCELERATION_STRUCTURE_WRITE_KHR);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct BufferUse {

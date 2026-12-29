@@ -261,7 +261,8 @@ float2 rikka_pbr_dfg(RikkaFrameRef frame, float n_dot_v, float roughness) {
     float scale = float(RIKKA_PBR_LUT_SIZE - 1u) / float(RIKKA_PBR_LUT_SIZE);
     float bias = 0.5 / float(RIKKA_PBR_LUT_SIZE);
     float2 uv = float2(clamp(n_dot_v, 0.0, 1.0), clamp(roughness, 0.0, 1.0)) * scale + bias;
-    return rikka_textures[NonUniformResourceIndex(lut)].SampleLevel(uv, 0.0).rg;
+    return rikka_images[NonUniformResourceIndex(lut)]
+        .SampleLevel(rikka_samplers[RIKKA_SAMPLER_LINEAR_CLAMP], uv, 0.0).rg;
 }
 
 float3 rikka_pbr_energy(float3 f0, float2 dfg) {

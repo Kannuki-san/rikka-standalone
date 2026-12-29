@@ -14,7 +14,6 @@ fn packed_spirv_unpacks_to_the_same_bytes() {
     let shader = PackedShader {
         packed: leaked,
         hash: rikka_spirv::content_hash(&spirv),
-        uses_storage_images: false,
         push_bytes: 0,
     };
     assert_eq!(shader.spirv(), spirv);

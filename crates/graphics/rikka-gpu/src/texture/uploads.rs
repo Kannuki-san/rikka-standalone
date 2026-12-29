@@ -323,6 +323,9 @@ impl Uploads {
 
     fn insert_created(&self, created: Created) -> Result<TextureId> {
         let slot = self.queue.slots.reserve()?;
+        created
+            .bind(slot)
+            .inspect_err(|_| self.queue.slots.release_unused(slot))?;
         let id = self.queue.book.allocate_id();
         self.queue.book.list(id, created.listing(slot));
         self.send(Upload::Insert {
@@ -371,7 +374,7 @@ impl Waiting {
                 });
                 self.uploads.retain(|earlier| earlier.texture() != id);
                 if let Some(slot) = unapplied {
-                    slots.release_unbound(slot);
+                    slots.release_unused(slot);
                     return;
                 }
             }

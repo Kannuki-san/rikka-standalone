@@ -139,10 +139,7 @@ fn drawn(renderer: &mut Renderer, graphed: &Material, value: f32) -> Vec<u8> {
     let id: MaterialId = material(renderer, desc);
     let mesh = sphere(renderer);
     let shown = pixels(renderer, &lit(mesh, &[id], LIGHT));
-    renderer
-        .three()
-        .destroy_material(id)
-        .expect("a live material");
+    assert!(renderer.three().destroy_material(id), "a live material");
     shown
 }
 

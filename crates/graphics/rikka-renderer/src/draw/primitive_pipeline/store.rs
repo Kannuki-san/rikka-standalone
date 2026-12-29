@@ -1,10 +1,12 @@
 use std::sync::Arc;
 use std::time::Instant;
 
-use ash::vk;
+use rikka_vulkan::vk;
 
 use crate::draw::batcher::Ledgered;
-use rikka_gpu::core::buffer::{BufferBinding, GpuBuffer};
+use rikka_gpu::core::barrier::MemoryAccess;
+use rikka_gpu::core::buffer::GpuBuffer;
+use rikka_gpu::core::copies::memory_copy;
 use rikka_gpu::core::device::RenderDevice;
 use rikka_gpu::core::frame::MAX_FRAMES_IN_FLIGHT;
 use rikka_gpu::core::frame_ctx::GpuFrameCtx;
@@ -43,7 +45,7 @@ impl RingTable {
         ctx: &mut GpuFrameCtx<'_>,
         name: &'static str,
         ledgered: &Ledgered<'_, T>,
-    ) -> Result<(BufferBinding, usize)> {
+    ) -> Result<(vk::DeviceAddress, usize)> {
         let stride = size_of::<T>();
         let required =
             (size_of_val(ledgered.data).max(stride) as vk::DeviceSize).next_power_of_two();
@@ -54,13 +56,7 @@ impl RingTable {
             size >= required && size / SHRINK_BELOW <= required
         };
         if slot.as_ref().is_none_or(|entry| !fits(entry)) {
-            let buffer = GpuBuffer::new(
-                device.clone(),
-                name,
-                required,
-                vk::BufferUsageFlags::STORAGE_BUFFER,
-                Placement::Upload,
-            )?;
+            let buffer = GpuBuffer::new(device.clone(), name, required, Placement::Upload)?;
             if let Some(old) = slot.replace(RingSlot {
                 buffer,
                 epoch: 0,
@@ -92,7 +88,7 @@ impl RingTable {
         }
         entry.epoch = ledger.epoch;
         entry.version = ledger.version;
-        Ok((entry.buffer.binding(), sent))
+        Ok((entry.buffer.address(), sent))
     }
 
     pub(super) fn reset_epochs(&mut self) {
@@ -137,7 +133,7 @@ pub(super) fn refresh<T: bytemuck::Pod>(
     buffer_slot: &mut Option<StoreBuffer>,
     name: &'static str,
     ledgered: &Ledgered<'_, T>,
-) -> Result<(BufferBinding, usize)> {
+) -> Result<(vk::DeviceAddress, usize)> {
     let stride = size_of::<T>();
     let required = (size_of_val(ledgered.data).max(stride) as vk::DeviceSize).next_power_of_two();
     let ledger = ledgered.ledger;
@@ -181,22 +177,22 @@ pub(super) fn refresh<T: bytemuck::Pod>(
         };
         if let Some(old) = buffer_slot.replace(fresh) {
             let current = old.epoch == ledger.epoch && old.version >= ledger.since();
-            let copies: Vec<vk::BufferCopy> = match relocation {
+            let copies: Vec<Part> = match relocation {
                 Some(relocation) => relocation
                     .moves
                     .iter()
                     .map(|moved| {
                         let unit = |at: u32| vk::DeviceSize::from(at) * stride as vk::DeviceSize;
-                        vk::BufferCopy {
-                            src_offset: unit(moved.from),
-                            dst_offset: unit(moved.to),
+                        Part {
+                            from: unit(moved.from),
+                            to: unit(moved.to),
                             size: unit(moved.count),
                         }
                     })
                     .collect(),
-                None if current => vec![vk::BufferCopy {
-                    src_offset: 0,
-                    dst_offset: 0,
+                None if current => vec![Part {
+                    from: 0,
+                    to: 0,
                     size: old.buffer.size(),
                 }],
                 None => Vec::new(),
@@ -237,7 +233,7 @@ pub(super) fn refresh<T: bytemuck::Pod>(
             store_buffer(device, name, size)
         }));
     }
-    Ok((buffer_slot.buffer.binding(), sent))
+    Ok((buffer_slot.buffer.address(), sent))
 }
 
 fn nearly_full(filled: vk::DeviceSize, size: vk::DeviceSize) -> bool {
@@ -245,15 +241,7 @@ fn nearly_full(filled: vk::DeviceSize, size: vk::DeviceSize) -> bool {
 }
 
 fn store_buffer(device: Arc<RenderDevice>, name: &str, size: vk::DeviceSize) -> Result<GpuBuffer> {
-    GpuBuffer::new(
-        device,
-        name,
-        size,
-        vk::BufferUsageFlags::STORAGE_BUFFER
-            | vk::BufferUsageFlags::TRANSFER_SRC
-            | vk::BufferUsageFlags::TRANSFER_DST,
-        Placement::Device,
-    )
+    GpuBuffer::new(device, name, size, Placement::Device)
 }
 
 fn provided(
@@ -276,70 +264,46 @@ fn provided(
     }
 }
 
+/// Bytes to carry over from one buffer into another.
+#[derive(Clone, Copy)]
+struct Part {
+    from: vk::DeviceSize,
+    to: vk::DeviceSize,
+    size: vk::DeviceSize,
+}
+
 fn copy_contents(
     ctx: &mut GpuFrameCtx<'_>,
     from: &GpuBuffer,
     to: &GpuBuffer,
-    mut copies: Vec<vk::BufferCopy>,
+    parts: Vec<Part>,
 ) -> bool {
-    for copy in &mut copies {
-        copy.size = copy
+    let copies = parts.into_iter().filter_map(|part| {
+        let size = part
             .size
-            .min(from.size().saturating_sub(copy.src_offset))
-            .min(to.size().saturating_sub(copy.dst_offset));
-    }
-    copies.retain(|copy| copy.size > 0);
+            .min(from.size().saturating_sub(part.from))
+            .min(to.size().saturating_sub(part.to));
+        (size > 0).then(|| memory_copy(from.address() + part.from, to.address() + part.to, size))
+    });
+    let copies: Vec<_> = copies.collect();
     if copies.is_empty() {
         return false;
     }
-    let barrier =
-        |buffer: &GpuBuffer,
-         (from_stage, from_access): (vk::PipelineStageFlags2, vk::AccessFlags2),
-         (to_stage, to_access): (vk::PipelineStageFlags2, vk::AccessFlags2)| {
-            vk::BufferMemoryBarrier2::default()
-                .src_stage_mask(from_stage)
-                .src_access_mask(from_access)
-                .dst_stage_mask(to_stage)
-                .dst_access_mask(to_access)
-                .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
-                .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
-                .buffer(buffer.handle())
-                .offset(0)
-                .size(vk::WHOLE_SIZE)
-        };
-    let written = (
-        vk::PipelineStageFlags2::COPY,
-        vk::AccessFlags2::TRANSFER_WRITE,
+    let copy = vk::PipelineStageFlags2::COPY;
+    let written = MemoryAccess::new(copy, vk::AccessFlags2::TRANSFER_WRITE);
+    ctx.begin_pass("rikka.instances.copy_contents");
+    ctx.memory_barrier(
+        written,
+        MemoryAccess::new(copy, vk::AccessFlags2::TRANSFER_READ),
     );
-    let before = [barrier(
-        from,
+    ctx.device.copy_memory(ctx.cmd, &copies);
+    ctx.memory_barrier(
         written,
-        (
-            vk::PipelineStageFlags2::COPY,
-            vk::AccessFlags2::TRANSFER_READ,
-        ),
-    )];
-    let after = [barrier(
-        to,
-        written,
-        (
-            vk::PipelineStageFlags2::COPY | vk::PipelineStageFlags2::VERTEX_SHADER,
+        MemoryAccess::new(
+            copy | vk::PipelineStageFlags2::VERTEX_SHADER,
             vk::AccessFlags2::TRANSFER_WRITE | vk::AccessFlags2::SHADER_STORAGE_READ,
         ),
-    )];
-    ctx.begin_pass("rikka.instances.copy_contents");
-    let device = ctx.device.handle();
-    unsafe {
-        device.cmd_pipeline_barrier2(
-            ctx.cmd,
-            &vk::DependencyInfo::default().buffer_memory_barriers(&before),
-        );
-        device.cmd_copy_buffer(ctx.cmd, from.handle(), to.handle(), &copies);
-        device.cmd_pipeline_barrier2(
-            ctx.cmd,
-            &vk::DependencyInfo::default().buffer_memory_barriers(&after),
-        );
-    }
+    );
     ctx.end_pass();
     true
 }

@@ -24,6 +24,6 @@ path = "tests/main.rs"
 
 [dependencies]
 android_kernels.workspace = true
-ash.workspace = true
 rikka-spirv.workspace = true
 rikka-sync.workspace = true
+rikka-vulkan.workspace = true

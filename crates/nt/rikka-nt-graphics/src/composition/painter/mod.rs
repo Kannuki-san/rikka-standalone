@@ -6,21 +6,25 @@ mod raw;
 use std::collections::VecDeque;
 use std::sync::Arc;
 
-use ash::vk;
-use gpu_allocator::MemoryLocation;
+use rikka_vulkan::vk;
+use rikka_vulkan_memory::Placement;
 
 use self::images::{Sheet, Sheets};
-use self::pipelines::{MOST_IMAGES, Pipelines, SAMPLERS, STAGES};
+use self::pipelines::{MOST_IMAGES, Pipelines};
 use self::plan::{Plan, Step, Target};
 use self::raw::Push;
 use super::picture::Shape;
-use crate::gpu::{Buffer, Device, Error, Timeline};
+use crate::gpu::{
+    Buffer, Device, EVERYTHING, Error, HeapRoom, Ring, Timeline, bytes_of, full_area, range,
+    volume_of,
+};
 use crate::swapchain::{self, Borrowed, COLOR, Destination, Frame, GENERAL, borrowing};
+
+const HEAP_BLOCK: u64 = 1 << 16;
 
 struct Flight {
     pool: vk::CommandPool,
     commands: vk::CommandBuffer,
-    descriptors: (vk::DescriptorPool, u32),
     memory: Option<Buffer>,
     done: u64,
 }
@@ -30,6 +34,7 @@ pub(super) struct Painter {
     timeline: Arc<Timeline>,
     pipelines: Pipelines,
     flights: VecDeque<Flight>,
+    heaps: Ring,
     sheets: Sheets,
 }
 
@@ -46,9 +51,12 @@ struct Used {
 
 impl Painter {
     pub(super) fn new(device: &'static Device) -> Result<Self, Error> {
+        let timeline = Arc::new(Timeline::new(device)?);
+        let reserve = device.heaps.resource_reserve();
         Ok(Self {
             device,
-            timeline: Arc::new(Timeline::new(device)?),
+            heaps: Ring::of_heaps(timeline.clone(), HEAP_BLOCK, reserve),
+            timeline,
             pipelines: Pipelines::new(device)?,
             flights: VecDeque::new(),
             sheets: Sheets::default(),
@@ -71,14 +79,13 @@ impl Painter {
         let information = vk::CommandPoolCreateInfo::default()
             .flags(vk::CommandPoolCreateFlags::TRANSIENT)
             .queue_family_index(self.device.family);
-        let pool = unsafe { raw.create_command_pool(&information, None)? };
+        let pool = unsafe { raw.create_command_pool(&information)? };
         let information = vk::CommandBufferAllocateInfo::default()
             .command_pool(pool)
             .command_buffer_count(1);
         Ok(Flight {
             pool,
             commands: unsafe { raw.allocate_command_buffers(&information)? }[0],
-            descriptors: (vk::DescriptorPool::null(), 0),
             memory: None,
             done: 0,
         })
@@ -101,8 +108,18 @@ impl Painter {
             view: pending.view,
         };
         let planned = plan.whole(shapes, [width, height], corner.map(|side| side as f32));
-        let recorded =
-            planned.and_then(|()| record(self.device, &self.pipelines, &mut flight, whole, &plan));
+        let recorded = planned
+            .and_then(|()| self.heaps.heap_room(self.device, shown(&plan).len()))
+            .and_then(|room| {
+                record(
+                    self.device,
+                    &self.pipelines,
+                    &mut flight,
+                    &room,
+                    whole,
+                    &plan,
+                )
+            });
         let used = Used {
             sheets: plan.sheets,
             borrowed: plan.borrowed,
@@ -116,6 +133,7 @@ impl Painter {
         let count = drawn.as_ref().copied().unwrap_or_default();
         flight.done = count;
         self.flights.push_back(flight);
+        self.heaps.submitted(count);
         self.sheets
             .give_back(self.device, &self.timeline, used.sheets, count);
         if let Err(error) = drawn {
@@ -131,14 +149,17 @@ impl Painter {
     }
 }
 
-fn bytes_of<T: Copy>(all: &[T]) -> &[u8] {
-    unsafe { std::slice::from_raw_parts(all.as_ptr().cast(), size_of_val(all)) }
+fn shown<'plan>(plan: &'plan Plan<'_>) -> &'plan [vk::ImageViewCreateInfo<'static>] {
+    &plan.images[..plan.images.len().min(MOST_IMAGES)]
 }
+
+const PUSH_WORDS: usize = size_of::<Push>() / size_of::<u32>();
 
 fn record(
     device: &Device,
     pipelines: &Pipelines,
     flight: &mut Flight,
+    heap_room: &HeapRoom,
     whole: Canvas,
     plan: &Plan<'_>,
 ) -> Result<(), Error> {
@@ -159,7 +180,7 @@ fn record(
         start
     });
     let memory = room(device, flight, len as u64)?;
-    let (Some(mapped), address, buffer) = (memory.mapped, memory.address, memory.raw) else {
+    let (Some(mapped), address) = (memory.mapped, memory.address) else {
         return Err(Error::NoGpu);
     };
     for (part, start) in parts.iter().zip(starts) {
@@ -169,16 +190,13 @@ fn record(
                 .copy_from_nonoverlapping(part.as_ptr(), part.len());
         }
     }
-    let views = &plan.views[..plan.views.len().min(MOST_IMAGES as usize)];
-    let set = set(device, pipelines, flight, views)?;
     let recording = Recording {
         device,
         pipelines,
         commands,
         whole,
         sheets: &plan.sheets,
-        buffer,
-        bytes_start: starts[4],
+        bytes: range(address + starts[4] as u64, (len - starts[4]) as u64),
         push: Push {
             quads: address + starts[0] as u64,
             clips: address + starts[1] as u64,
@@ -192,8 +210,8 @@ fn record(
     unsafe {
         raw.begin_command_buffer(commands, &information)?;
         recording.take();
-        let graphics = vk::PipelineBindPoint::GRAPHICS;
-        raw.cmd_bind_descriptor_sets(commands, graphics, pipelines.layout, 0, &[set], &[]);
+        let first = device.heaps.show(device, commands, heap_room, shown(plan));
+        device.heaps.push(commands, PUSH_WORDS, &[first]);
         for step in &plan.steps {
             recording.step(step);
         }
@@ -209,8 +227,7 @@ struct Recording<'plan> {
     commands: vk::CommandBuffer,
     whole: Canvas,
     sheets: &'plan [Sheet],
-    buffer: vk::Buffer,
-    bytes_start: usize,
+    bytes: vk::DeviceAddressRangeKHR,
     push: Push,
 }
 
@@ -228,11 +245,7 @@ impl Recording<'_> {
     fn take(&self) {
         let everything = vk::PipelineStageFlags2::ALL_COMMANDS;
         let written = vk::AccessFlags2::MEMORY_WRITE;
-        let memory = [vk::MemoryBarrier2::default()
-            .src_stage_mask(everything)
-            .src_access_mask(written)
-            .dst_stage_mask(everything)
-            .dst_access_mask(vk::AccessFlags2::MEMORY_READ | written)];
+        let memory = [EVERYTHING];
         let whole = std::iter::once(self.whole.image);
         let images: Vec<_> = whole
             .chain(self.sheets.iter().map(|sheet| sheet.image.raw))
@@ -263,7 +276,7 @@ impl Recording<'_> {
         let written = vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT
             | vk::PipelineStageFlags2::ALL_TRANSFER;
         let read = vk::PipelineStageFlags2::FRAGMENT_SHADER;
-        let barriers = [vk::MemoryBarrier2::default()
+        let barrier = vk::MemoryBarrier2::default()
             .src_stage_mask(written)
             .src_access_mask(
                 vk::AccessFlags2::COLOR_ATTACHMENT_WRITE | vk::AccessFlags2::TRANSFER_WRITE,
@@ -275,13 +288,8 @@ impl Recording<'_> {
                     | vk::AccessFlags2::COLOR_ATTACHMENT_WRITE
                     | vk::AccessFlags2::TRANSFER_READ
                     | vk::AccessFlags2::TRANSFER_WRITE,
-            )];
-        let dependency = vk::DependencyInfo::default().memory_barriers(&barriers);
-        unsafe {
-            self.device
-                .raw
-                .cmd_pipeline_barrier2(self.commands, &dependency)
-        };
+            );
+        self.device.put_barrier(self.commands, barrier);
     }
 
     fn give(&self) {
@@ -352,10 +360,7 @@ impl Recording<'_> {
                 vk::AttachmentLoadOp::LOAD
             })
             .store_op(vk::AttachmentStoreOp::STORE)];
-        let area = vk::Rect2D {
-            offset: vk::Offset2D::default(),
-            extent: vk::Extent2D { width, height },
-        };
+        let area = full_area(vk::Extent2D { width, height });
         let rendering = vk::RenderingInfo::default()
             .render_area(area)
             .layer_count(1)
@@ -367,40 +372,28 @@ impl Recording<'_> {
             max_depth: 1.0,
             ..vk::Viewport::default()
         };
-        let push = [Push {
+        let push = Push {
             extent,
             ..self.push
-        }];
+        };
         unsafe {
             raw.cmd_begin_rendering(self.commands, &rendering);
             raw.cmd_set_viewport(self.commands, 0, &[viewport]);
             raw.cmd_set_scissor(self.commands, 0, &[area]);
-            let layout = self.pipelines.layout;
-            raw.cmd_push_constants(self.commands, layout, STAGES, 0, bytes_of(&push));
         }
+        self.device.heaps.push_all(self.commands, &push);
     }
 
     fn fill(&self, to: Target, [width, height]: [u32; 2], start: usize) {
         let copies = [vk::BufferImageCopy {
-            buffer_offset: (self.bytes_start + start) as u64,
+            buffer_offset: start as u64,
             image_subresource: LAYERS,
-            image_extent: vk::Extent3D {
-                width,
-                height,
-                depth: 1,
-            },
+            image_extent: volume_of(vk::Extent2D { width, height }),
             ..vk::BufferImageCopy::default()
         }];
         let image = self.canvas(to).image;
-        unsafe {
-            self.device.raw.cmd_copy_buffer_to_image(
-                self.commands,
-                self.buffer,
-                image,
-                GENERAL,
-                &copies,
-            );
-        }
+        self.device
+            .copy_to_image(self.commands, self.bytes, image, &copies);
     }
 
     fn copy(&self, from: Target, [x, y]: [i32; 2], to: Target, [width, height]: [u32; 2]) {
@@ -409,11 +402,7 @@ impl Recording<'_> {
             src_offset: vk::Offset3D { x, y, z: 0 },
             dst_subresource: LAYERS,
             dst_offset: vk::Offset3D::default(),
-            extent: vk::Extent3D {
-                width,
-                height,
-                depth: 1,
-            },
+            extent: volume_of(vk::Extent2D { width, height }),
         }];
         unsafe {
             self.device.raw.cmd_copy_image(
@@ -449,70 +438,8 @@ fn room<'flight>(
         none => Ok(none.insert(Buffer::new(
             device,
             len.next_power_of_two().max(LEAST),
-            vk::BufferUsageFlags::STORAGE_BUFFER | vk::BufferUsageFlags::TRANSFER_SRC,
-            MemoryLocation::CpuToGpu,
+            vk::BufferUsageFlags2::STORAGE_BUFFER | vk::BufferUsageFlags2::TRANSFER_SRC,
+            Placement::Upload,
         )?)),
     }
-}
-
-fn set(
-    device: &Device,
-    pipelines: &Pipelines,
-    flight: &mut Flight,
-    views: &[vk::ImageView],
-) -> Result<vk::DescriptorSet, Error> {
-    const LEAST: u32 = 64;
-    let raw = &device.raw;
-    let wanted = views.len() as u32;
-    let (pool, capacity) = flight.descriptors;
-    if capacity < wanted || pool == vk::DescriptorPool::null() {
-        let capacity = wanted.next_power_of_two().max(LEAST);
-        let sizes = [
-            (vk::DescriptorType::SAMPLER, SAMPLERS),
-            (vk::DescriptorType::SAMPLED_IMAGE, capacity),
-        ]
-        .map(|(kind, count)| {
-            vk::DescriptorPoolSize::default()
-                .ty(kind)
-                .descriptor_count(count)
-        });
-        let information = vk::DescriptorPoolCreateInfo::default()
-            .max_sets(1)
-            .pool_sizes(&sizes);
-        unsafe {
-            raw.destroy_descriptor_pool(pool, None);
-            let pool = raw.create_descriptor_pool(&information, None)?;
-            flight.descriptors = (pool, capacity);
-        }
-    } else {
-        unsafe {
-            raw.reset_descriptor_pool(pool, vk::DescriptorPoolResetFlags::empty())?;
-        }
-    }
-    let counts = [wanted];
-    let mut counts =
-        vk::DescriptorSetVariableDescriptorCountAllocateInfo::default().descriptor_counts(&counts);
-    let layouts = [pipelines.set_layout];
-    let information = vk::DescriptorSetAllocateInfo::default()
-        .descriptor_pool(flight.descriptors.0)
-        .set_layouts(&layouts)
-        .push_next(&mut counts);
-    let set = unsafe { raw.allocate_descriptor_sets(&information)? }[0];
-    let images: Vec<_> = views
-        .iter()
-        .map(|view| {
-            vk::DescriptorImageInfo::default()
-                .image_view(*view)
-                .image_layout(GENERAL)
-        })
-        .collect();
-    if !images.is_empty() {
-        let writes = [vk::WriteDescriptorSet::default()
-            .dst_set(set)
-            .dst_binding(1)
-            .descriptor_type(vk::DescriptorType::SAMPLED_IMAGE)
-            .image_info(&images)];
-        unsafe { raw.update_descriptor_sets(&writes, &[]) };
-    }
-    Ok(set)
 }

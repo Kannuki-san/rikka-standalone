@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
-use ash::vk;
 use rikka_sync::Mutex;
+use rikka_vulkan::vk;
 
 use crate::core::device::{QueueRole, RenderDevice};
 use crate::core::frame::FrameTimeline;

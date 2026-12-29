@@ -1,10 +1,11 @@
 use std::sync::Arc;
 
-use ash::vk;
+use rikka_vulkan::vk;
 
 use crate::error::{Error, Result};
 use rikka_gpu::core::barrier::MemoryAccess;
 use rikka_gpu::core::buffer::GpuBuffer;
+use rikka_gpu::core::copies::memory_copy;
 use rikka_gpu::core::device::RenderDevice;
 use rikka_gpu::core::frame_ctx::GpuFrameCtx;
 use rikka_gpu::core::memory::Placement;
@@ -148,7 +149,6 @@ pub(crate) struct Lane {
     device: Arc<RenderDevice>,
     name: &'static str,
     stride: u32,
-    usage: vk::BufferUsageFlags,
     buffer: GpuBuffer,
     capacity: u32,
     pending: Vec<Upload>,
@@ -159,18 +159,12 @@ pub(crate) struct Lane {
 const INITIAL_CAPACITY: u32 = 4096;
 
 impl Lane {
-    fn new(
-        device: Arc<RenderDevice>,
-        name: &'static str,
-        stride: u32,
-        usage: vk::BufferUsageFlags,
-    ) -> Result<Self> {
-        let buffer = Self::allocate(&device, name, stride, usage, INITIAL_CAPACITY)?;
+    fn new(device: Arc<RenderDevice>, name: &'static str, stride: u32) -> Result<Self> {
+        let buffer = Self::allocate(&device, name, stride, INITIAL_CAPACITY)?;
         Ok(Self {
             device,
             name,
             stride,
-            usage,
             buffer,
             capacity: INITIAL_CAPACITY,
             pending: Vec::new(),
@@ -183,24 +177,18 @@ impl Lane {
         device: &Arc<RenderDevice>,
         name: &'static str,
         stride: u32,
-        usage: vk::BufferUsageFlags,
         capacity: u32,
     ) -> rikka_gpu::Result<GpuBuffer> {
-        GpuBuffer::addressable(
+        GpuBuffer::new(
             device.clone(),
             name,
             u64::from(capacity) * u64::from(stride),
-            usage | vk::BufferUsageFlags::TRANSFER_DST | vk::BufferUsageFlags::TRANSFER_SRC,
             Placement::Device,
         )
     }
 
     pub(crate) fn address(&self) -> vk::DeviceAddress {
-        self.buffer.device_address()
-    }
-
-    pub(crate) fn handle(&self) -> vk::Buffer {
-        self.buffer.handle()
+        self.buffer.address()
     }
 
     fn count_of(&self, data: &[u8]) -> Result<u32> {
@@ -223,8 +211,7 @@ impl Lane {
             .checked_next_power_of_two()
             .unwrap_or(u32::MAX)
             .max(INITIAL_CAPACITY);
-        let replacement =
-            Self::allocate(&self.device, self.name, self.stride, self.usage, capacity)?;
+        let replacement = Self::allocate(&self.device, self.name, self.stride, capacity)?;
         let previous = std::mem::replace(&mut self.buffer, replacement);
         if self.copy_forward.is_none() {
             self.copy_forward = Some(previous);
@@ -251,40 +238,27 @@ impl Lane {
         if let Some(previous) = self.copy_forward.take() {
             let bytes = u64::from(watermark) * u64::from(self.stride);
             if bytes > 0 {
-                let region = vk::BufferCopy {
-                    src_offset: 0,
-                    dst_offset: 0,
-                    size: bytes.min(previous.size()),
-                };
-                unsafe {
-                    ctx.device.handle().cmd_copy_buffer(
-                        ctx.cmd,
-                        previous.handle(),
-                        self.buffer.handle(),
-                        &[region],
-                    );
-                }
+                let kept = bytes.min(previous.size());
+                let copy = memory_copy(previous.address(), self.buffer.address(), kept);
+                ctx.device.copy_memory(ctx.cmd, &[copy]);
             }
             ctx.retire.defer(ctx.frame_value, Box::new(previous));
 
             ctx.memory_barrier(copied(), copied());
         }
 
+        let mut copies = Vec::with_capacity(self.pending.len());
         for upload in std::mem::take(&mut self.pending) {
             let slice = ctx.staging.stage(&upload.data)?;
-            let region = vk::BufferCopy {
-                src_offset: slice.offset,
-                dst_offset: u64::from(upload.offset) * u64::from(self.stride),
-                size: upload.data.len() as vk::DeviceSize,
-            };
-            unsafe {
-                ctx.device.handle().cmd_copy_buffer(
-                    ctx.cmd,
-                    slice.buffer,
-                    self.buffer.handle(),
-                    &[region],
-                );
-            }
+            let at = u64::from(upload.offset) * u64::from(self.stride);
+            copies.push(memory_copy(
+                slice.address,
+                self.buffer.address() + at,
+                slice.size,
+            ));
+        }
+        if !copies.is_empty() {
+            ctx.device.copy_memory(ctx.cmd, &copies);
         }
         Ok(())
     }
@@ -303,7 +277,6 @@ pub(crate) struct GpuArena<const LANES: usize> {
 pub(crate) struct LaneSpec {
     pub name: &'static str,
     pub stride: u32,
-    pub usage: vk::BufferUsageFlags,
 }
 
 impl<const LANES: usize> GpuArena<LANES> {
@@ -311,12 +284,7 @@ impl<const LANES: usize> GpuArena<LANES> {
         let name = lanes.first().map_or("rikka.three.arena", |lane| lane.name);
         let mut built = Vec::with_capacity(LANES);
         for lane in lanes {
-            built.push(Lane::new(
-                device.clone(),
-                lane.name,
-                lane.stride,
-                lane.usage,
-            )?);
+            built.push(Lane::new(device.clone(), lane.name, lane.stride)?);
         }
         let Ok(lanes) = built.try_into() else {
             unreachable!("one lane per spec")
@@ -418,24 +386,16 @@ impl GpuArena<1> {
         device: &Arc<RenderDevice>,
         name: &'static str,
         stride: u32,
-        usage: vk::BufferUsageFlags,
     ) -> Result<Self> {
-        Self::new(
-            device,
-            [LaneSpec {
-                name,
-                stride,
-                usage,
-            }],
-        )
+        Self::new(device, [LaneSpec { name, stride }])
     }
 
     pub(crate) fn address(&self) -> vk::DeviceAddress {
         self.lanes[0].address()
     }
 
-    pub(crate) fn handle(&self) -> vk::Buffer {
-        self.lanes[0].handle()
+    pub(crate) fn memory(&self) -> vk::DeviceAddressRangeKHR {
+        self.lanes[0].buffer.whole()
     }
 }
 

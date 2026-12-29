@@ -1,4 +1,4 @@
-use ash::vk;
+use rikka_vulkan::vk;
 
 use crate::error::Result;
 use crate::frame_data::FrameAddresses;

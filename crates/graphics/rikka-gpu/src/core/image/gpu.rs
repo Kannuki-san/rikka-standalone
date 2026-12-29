@@ -1,7 +1,7 @@
 use std::mem::ManuallyDrop;
 use std::sync::Arc;
 
-use ash::vk;
+use rikka_vulkan::vk;
 
 use crate::core::device::RenderDevice;
 #[cfg(unix)]
@@ -15,6 +15,9 @@ use crate::core::image::mips::Texels;
 use crate::core::image::recording::{LayoutState, Tracking};
 use crate::core::memory::Allocation;
 use crate::error::Result;
+
+const ATTACHED: vk::ImageUsageFlags =
+    vk::ImageUsageFlags::COLOR_ATTACHMENT.union(vk::ImageUsageFlags::DEPTH_STENCIL_ATTACHMENT);
 
 pub(crate) enum ImageMemory {
     Allocated(ManuallyDrop<Allocation>),
@@ -42,7 +45,7 @@ impl<'a> PartialImage<'a> {
         self.memory = Some(memory);
     }
 
-    fn into_memory(mut self) -> ImageMemory {
+    fn finish(mut self) -> ImageMemory {
         let memory = self.memory.take().expect("image memory is bound");
         std::mem::forget(self);
         memory
@@ -51,14 +54,14 @@ impl<'a> PartialImage<'a> {
 
 impl Drop for PartialImage<'_> {
     fn drop(&mut self) {
-        unsafe { self.device.handle().destroy_image(self.image, None) };
+        unsafe { self.device.handle().destroy_image(self.image) };
         match self.memory.take() {
             Some(ImageMemory::Allocated(allocation)) => {
                 self.device.free(ManuallyDrop::into_inner(allocation))
             }
             #[cfg(unix)]
             Some(ImageMemory::Imported(memory)) => unsafe {
-                self.device.handle().free_memory(memory, None)
+                self.device.handle().free_memory(memory)
             },
             Some(ImageMemory::Placed) | None => {}
         }
@@ -69,10 +72,11 @@ pub struct GpuImage {
     device: Arc<RenderDevice>,
     image: vk::Image,
     view: vk::ImageView,
+    view_type: vk::ImageViewType,
+    components: vk::ComponentMapping,
     format: vk::Format,
     extent: vk::Extent2D,
     range: vk::ImageSubresourceRange,
-    mip_views: Vec<vk::ImageView>,
     memory: ManuallyDrop<ImageMemory>,
     tracking: Tracking,
 }
@@ -91,18 +95,15 @@ impl GpuImage {
     pub fn create(device: Arc<RenderDevice>, name: &str, desc: &ImageDesc) -> Result<Self> {
         validate_extent(&device, desc.extent)?;
         let families = desc.shared_by.unwrap_or_default();
-        let image = unsafe {
-            device
-                .handle()
-                .create_image(&desc.create_info(&families), None)?
-        };
+        let image = unsafe { device.handle().create_image(&desc.create_info(&families))? };
         let mut partial = PartialImage::new(&device, image);
 
         let allocation = device.allocate_image(name, image, desc.usage)?;
         let (memory, offset) = (allocation.memory(), allocation.offset());
         partial.bound(ImageMemory::Allocated(ManuallyDrop::new(allocation)));
         unsafe { device.handle().bind_image_memory(image, memory, offset)? };
-        Self::finish_created(device.clone(), name, desc, partial)
+        let memory = partial.finish();
+        Self::finish_created(device, name, desc, image, memory)
     }
 
     pub fn requirements(device: &RenderDevice, desc: &ImageDesc) -> vk::MemoryRequirements {
@@ -127,45 +128,46 @@ impl GpuImage {
     ) -> Result<Self> {
         validate_extent(&device, desc.extent)?;
         let families = desc.shared_by.unwrap_or_default();
-        let image = unsafe {
-            device
-                .handle()
-                .create_image(&desc.create_info(&families), None)?
-        };
+        let image = unsafe { device.handle().create_image(&desc.create_info(&families))? };
         let mut partial = PartialImage::new(&device, image);
         partial.bound(ImageMemory::Placed);
         unsafe { device.handle().bind_image_memory(image, memory, offset)? };
-        Self::finish_created(device.clone(), name, desc, partial)
+        let memory = partial.finish();
+        Self::finish_created(device, name, desc, image, memory)
     }
 
     fn finish_created(
         device: Arc<RenderDevice>,
         name: &str,
         desc: &ImageDesc,
-        partial: PartialImage<'_>,
+        image: vk::Image,
+        memory: ImageMemory,
     ) -> Result<Self> {
-        let image = partial.image;
         device.set_object_name(image, name);
-        let view_info = vk::ImageViewCreateInfo::default()
-            .image(image)
-            .view_type(desc.view_type)
-            .format(desc.format)
-            .components(desc.components)
-            .subresource_range(desc.range());
-        let view = unsafe { device.handle().create_image_view(&view_info, None)? };
-        device.set_object_name(view, name);
-
-        Ok(Self {
-            device: device.clone(),
+        let mut created = Self {
+            device,
             image,
-            view,
+            view: vk::ImageView::null(),
+            view_type: desc.view_type,
+            components: desc.components,
             format: desc.format,
             extent: desc.extent,
             range: desc.range(),
-            mip_views: Vec::new(),
-            memory: ManuallyDrop::new(partial.into_memory()),
+            memory: ManuallyDrop::new(memory),
             tracking: Tracking::fresh(),
-        })
+        };
+        if desc.usage.intersects(ATTACHED) {
+            created.attach(name)?;
+        }
+        Ok(created)
+    }
+
+    /// Makes the view rendering needs; shaders find images without one.
+    fn attach(&mut self, name: &str) -> Result<()> {
+        let info = self.described();
+        self.view = unsafe { self.device.handle().create_image_view(&info)? };
+        self.device.set_object_name(self.view, name);
+        Ok(())
     }
 
     #[cfg(unix)]
@@ -175,27 +177,25 @@ impl GpuImage {
         format: vk::Format,
         extent: vk::Extent2D,
         components: vk::ComponentMapping,
+        usage: vk::ImageUsageFlags,
     ) -> Result<Self> {
         let image = partial.image;
-        let view_info = vk::ImageViewCreateInfo::default()
-            .image(image)
-            .view_type(vk::ImageViewType::TYPE_2D)
-            .format(format)
-            .components(components)
-            .subresource_range(color_subresource_range());
-        let view = unsafe { device.handle().create_image_view(&view_info, None)? };
-
-        Ok(Self {
+        let mut finished = Self {
             device: device.clone(),
             image,
-            view,
+            view: vk::ImageView::null(),
+            view_type: vk::ImageViewType::TYPE_2D,
+            components,
             format,
             extent,
             range: color_subresource_range(),
-            mip_views: Vec::new(),
-            memory: ManuallyDrop::new(partial.into_memory()),
+            memory: ManuallyDrop::new(partial.finish()),
             tracking: Tracking::fresh(),
-        })
+        };
+        if usage.intersects(ATTACHED) {
+            finished.attach("rikka.dmabuf")?;
+        }
+        Ok(finished)
     }
 
     pub fn device(&self) -> &Arc<RenderDevice> {
@@ -206,8 +206,43 @@ impl GpuImage {
         self.image
     }
 
+    /// The view rendering draws to it through.
+    ///
+    /// # Panics
+    ///
+    /// Panics for an image that is no attachment.
     pub fn view(&self) -> vk::ImageView {
-        self.view
+        self.attached_view().expect("only attachments have a view")
+    }
+
+    /// The view rendering draws to it through, if it is an attachment.
+    pub fn attached_view(&self) -> Option<vk::ImageView> {
+        (!self.view.is_null()).then_some(self.view)
+    }
+
+    /// How shaders see all of it.
+    pub fn described(&self) -> vk::ImageViewCreateInfo<'static> {
+        vk::ImageViewCreateInfo::default()
+            .image(self.image)
+            .view_type(self.view_type)
+            .format(self.format)
+            .components(self.components)
+            .subresource_range(self.range)
+    }
+
+    /// How shaders see one level of it.
+    pub fn described_level(&self, level: u32) -> vk::ImageViewCreateInfo<'static> {
+        vk::ImageViewCreateInfo::default()
+            .image(self.image)
+            .view_type(vk::ImageViewType::TYPE_2D)
+            .format(self.format)
+            .subresource_range(vk::ImageSubresourceRange {
+                aspect_mask: self.range.aspect_mask,
+                base_mip_level: level,
+                level_count: 1,
+                base_array_layer: 0,
+                layer_count: 1,
+            })
     }
 
     pub fn format(&self) -> vk::Format {
@@ -231,30 +266,6 @@ impl GpuImage {
             width: (self.extent.width >> level).max(1),
             height: (self.extent.height >> level).max(1),
         }
-    }
-
-    pub fn mip_view(&mut self, level: u32) -> Result<vk::ImageView> {
-        if self.mip_views.is_empty() {
-            self.mip_views = vec![vk::ImageView::null(); self.range.level_count as usize];
-        }
-        let slot = &mut self.mip_views[level as usize];
-        if *slot != vk::ImageView::null() {
-            return Ok(*slot);
-        }
-        let info = vk::ImageViewCreateInfo::default()
-            .image(self.image)
-            .view_type(vk::ImageViewType::TYPE_2D)
-            .format(self.format)
-            .subresource_range(vk::ImageSubresourceRange {
-                aspect_mask: self.range.aspect_mask,
-                base_mip_level: level,
-                level_count: 1,
-                base_array_layer: 0,
-                layer_count: 1,
-            });
-        let view = unsafe { self.device.handle().create_image_view(&info, None)? };
-        *slot = view;
-        Ok(view)
     }
 
     pub fn barrier_to(&mut self, cmd: vk::CommandBuffer, next: ImageAccess) {
@@ -368,9 +379,9 @@ impl GpuImage {
         let blits = [blit];
         let info = vk::BlitImageInfo2::default()
             .src_image(self.image)
-            .src_image_layout(vk::ImageLayout::TRANSFER_SRC_OPTIMAL)
+            .src_image_layout(vk::ImageLayout::GENERAL)
             .dst_image(self.image)
-            .dst_image_layout(vk::ImageLayout::TRANSFER_DST_OPTIMAL)
+            .dst_image_layout(vk::ImageLayout::GENERAL)
             .regions(&blits)
             .filter(vk::Filter::LINEAR);
         unsafe { self.device.handle().cmd_blit_image2(cmd, &info) };
@@ -381,19 +392,14 @@ impl GpuImage {
 impl Drop for GpuImage {
     fn drop(&mut self) {
         unsafe {
-            for &view in &self.mip_views {
-                if view != vk::ImageView::null() {
-                    self.device.handle().destroy_image_view(view, None);
-                }
-            }
-            self.device.handle().destroy_image_view(self.view, None);
-            self.device.handle().destroy_image(self.image, None);
+            self.device.handle().destroy_image_view(self.view);
+            self.device.handle().destroy_image(self.image);
             match ManuallyDrop::take(&mut self.memory) {
                 ImageMemory::Allocated(allocation) => {
                     self.device.free(ManuallyDrop::into_inner(allocation))
                 }
                 #[cfg(unix)]
-                ImageMemory::Imported(memory) => self.device.handle().free_memory(memory, None),
+                ImageMemory::Imported(memory) => self.device.handle().free_memory(memory),
                 ImageMemory::Placed => {}
             }
         }

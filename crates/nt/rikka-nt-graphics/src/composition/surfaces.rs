@@ -2,13 +2,13 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
-use ash::vk;
 use rikka_nt_abi::{Handle, NtStatus};
 use rikka_nt_kernel::subsystem::{
     DONE, ObjectRef, Reply, User, performance_counter_at, process_id, windows_build,
 };
 use rikka_nt_motion::Way;
 use rikka_sync::Mutex;
+use rikka_vulkan::vk;
 
 use super::canvas::{Canvas, Original};
 use super::flips::{self, Kept};

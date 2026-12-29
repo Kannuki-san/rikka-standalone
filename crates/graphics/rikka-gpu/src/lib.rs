@@ -34,23 +34,21 @@ pub use crate::core::sampler::Filtering;
 #[cfg(unix)]
 pub use crate::drm::{
     ChromaSiting, DRM_FORMAT_MOD_INVALID, DRM_FORMAT_MOD_LINEAR, DmabufPlane, DmabufSpec,
-    DmabufTarget, DrmFormat, ExportedDmabuf, ExportedPlane, SharedRows, Ycbcr, YcbcrMatrix,
-    YcbcrRange, device_node,
+    DmabufTarget, DrmFormat, ExportedDmabuf, ExportedPlane, SharedMemory, SharedRows, Ycbcr,
+    YcbcrMatrix, YcbcrRange, device_node,
 };
-pub use crate::error::{Capability, Cause, Error, Resource, Result, Store};
+pub use crate::error::{Cause, Error, Resource, Result, Store};
 pub use crate::gpu::{Gpu, GpuBuilder};
 pub use crate::reclaim::Reclaimer;
 pub use crate::texture::{Pixels, Rows, Staged, TexelRect, TextureFormat, TextureId, Uploads};
 pub use crate::video::{
-    DECODE_VP9, DecodeVp9Limits, DecodeVp9Profile, ExternalVideoFrame, FrameClaim, LentFrame,
-    QueueLock, VideoChroma, VideoDepth, VideoDeviceFeatures, VideoDeviceHandles, VideoFormat,
-    VideoFrameImage, VideoLease, VideoPlane, VideoQueueFamily,
+    ExternalVideoFrame, FrameClaim, LentFrame, QueueLock, VideoChroma, VideoDepth,
+    VideoDeviceFeatures, VideoDeviceHandles, VideoFormat, VideoFrameImage, VideoLease, VideoPlane,
+    VideoQueueFamily,
 };
 #[cfg(unix)]
-pub use crate::video::{SharedMemory, StoredPlane, Storing, VideoStore};
+pub use crate::video::{StoredPlane, Storing, VideoStore};
 #[cfg(windows)]
 pub use crate::win32::{
     Acquire, Shown, Surface, SurfaceFit, Swapchain, SwapchainConfig, SwapchainImage,
 };
-
-pub use ash;

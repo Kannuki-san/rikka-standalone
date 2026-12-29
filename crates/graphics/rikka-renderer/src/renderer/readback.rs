@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use ash::vk;
+use rikka_vulkan::vk;
 
 use crate::renderer::Renderer;
 use crate::renderer::copy_out::{record_copy, region};
@@ -43,18 +43,18 @@ impl Renderer {
         areas: &[TexelRect],
     ) -> Result<()> {
         let extent = target.image.extent();
-        let regions: Vec<vk::BufferImageCopy> = areas
+        let rows = into.reserve(self.gpu.device(), self.gpu.completed_value(), extent)?;
+        let regions: Vec<_> = areas
             .iter()
-            .filter_map(|area| region(*area, extent, extent.width))
+            .filter_map(|area| region(rows, *area, extent, extent.width))
             .collect();
         if regions.is_empty() {
             return Ok(());
         }
-        let buffer = into.reserve(self.gpu.device(), self.gpu.completed_value(), extent)?;
         let device = self.gpu.device().clone();
         let ready_at = self.gpu.record_once(|cmd| {
             target.image.barrier_to(cmd, ImageAccess::TRANSFER_SRC);
-            record_copy(&device, cmd, target.image.handle(), buffer, &regions);
+            record_copy(&device, cmd, target.image.handle(), &regions);
         })?;
         into.arm(ready_at, (extent.width, extent.height));
         Ok(())
@@ -130,7 +130,7 @@ impl Readback {
         device: &Arc<RenderDevice>,
         completed: u64,
         extent: vk::Extent2D,
-    ) -> Result<vk::Buffer> {
+    ) -> Result<vk::DeviceAddressRangeKHR> {
         let size = u64::from(extent.width) * u64::from(extent.height) * 4;
         if self.ready_at > completed
             || self
@@ -142,11 +142,10 @@ impl Readback {
                 device.clone(),
                 "rikka.readback",
                 size,
-                vk::BufferUsageFlags::TRANSFER_DST,
                 Placement::Readback,
             )?));
         }
-        Ok(self.buffer.as_ref().expect("buffer exists").handle())
+        Ok(self.buffer.as_ref().expect("buffer exists").whole())
     }
 
     pub(super) fn arm(&mut self, ready_at: u64, extent: (u32, u32)) {

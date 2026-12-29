@@ -29,8 +29,8 @@ struct Particle {
 }
 
 fn renderer() -> TestRenderer {
-    rikka_test_renderer::fluid_renderer("rikka-fluid-test")
-        .expect("a Vulkan 1.3 device with mesh and compute support is required for these tests")
+    rikka_test_renderer::renderer("rikka-fluid-test")
+        .expect("a Vulkan 1.4 device with mesh and compute support is required for these tests")
 }
 
 fn compute(renderer: &TestRenderer) -> Compute {

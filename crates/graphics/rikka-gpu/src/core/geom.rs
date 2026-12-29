@@ -1,5 +1,5 @@
-use ash::vk;
 use rikka_types::Rect;
+use rikka_vulkan::vk;
 
 pub fn rect_to_viewport(rect: Rect) -> vk::Viewport {
     vk::Viewport {

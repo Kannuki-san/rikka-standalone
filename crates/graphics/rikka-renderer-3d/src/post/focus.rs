@@ -1,5 +1,5 @@
-use ash::vk;
 use bytemuck::{Pod, Zeroable};
+use rikka_vulkan::vk;
 
 use crate::composite::DepthOfField;
 use crate::graph::{FrameGraph, ImageId, ImageSpec, Size, scaled};

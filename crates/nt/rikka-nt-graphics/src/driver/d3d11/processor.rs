@@ -1,8 +1,8 @@
-use ash::vk;
 use rikka_nt_abi::Guid;
 use rikka_nt_kernel::subsystem::{Argument as _, Long, User};
 use rikka_nt_video::{Conversion, Depth, Light, Placement, Space, Tuning, Turn};
 use rikka_sync::Mutex;
+use rikka_vulkan::vk;
 
 use super::calls::{Owner, make, post, resource_of, throw_away};
 use super::result;
@@ -13,9 +13,10 @@ use crate::driver::immediate::context::Garbage;
 use crate::driver::immediate::hazards::{Phase, Use};
 use crate::driver::immediate::resource::Resource;
 use crate::driver::slot::Slot;
-use crate::gpu::{Device, Error};
+use crate::gpu::Error;
 use crate::video::{
-    Background, Blend, FILTERS, Format, LEVELS, Layer, Processor, Side, screen_light, tuning,
+    Background, Blend, FILTERS, Format, LEVELS, Layer, Processor, Side, image_count, screen_light,
+    tuning,
 };
 
 requests! {
@@ -127,19 +128,14 @@ pub(super) struct PictureView {
 
 type ProcessorSlot = Slot<ProcessorState>;
 
-fn view(
-    device: &Device,
-    resource: u64,
-    (level, layer): (u32, u32),
-    usage: vk::ImageUsageFlags,
-) -> Result<PictureView, Error> {
+fn view(resource: u64, (level, layer): (u32, u32)) -> Result<PictureView, Error> {
     const UNKNOWN: Error = Error::Call(vk::Result::ERROR_FORMAT_NOT_SUPPORTED);
     let resource = resource_of(resource)?;
     let texture = resource.texture().ok_or(UNKNOWN)?;
     let image = resource.image().ok_or(UNKNOWN)?;
     let format = Format::from_number(texture.number).ok_or(UNKNOWN)?;
     let size = texture.size(level);
-    let side = Side::new(device, image, format, size, (level, layer), usage)?;
+    let side = Side::new(image, format, size, (level, layer));
     Ok(PictureView {
         resource,
         side: Box::new(side),
@@ -152,15 +148,10 @@ pub(super) fn create_input_view(
     slot: Slot<PictureView>,
     _runtime: u64,
 ) -> u32 {
-    make(owner, slot, |device| {
+    make(owner, slot, |_| {
         let asked = request.read()?;
         let place = (asked.level, asked.layer);
-        view(
-            device,
-            asked.resource.0,
-            place,
-            vk::ImageUsageFlags::SAMPLED,
-        )
+        view(asked.resource.0, place)
     });
     made(slot)
 }
@@ -171,11 +162,10 @@ pub(super) fn create_output_view(
     slot: Slot<PictureView>,
     _runtime: u64,
 ) -> u32 {
-    make(owner, slot, |device| {
+    make(owner, slot, |_| {
         let asked = request.read()?;
         let place = (asked.level, asked.layer);
-        let usage = vk::ImageUsageFlags::COLOR_ATTACHMENT;
-        view(device, asked.resource.0, place, usage)
+        view(asked.resource.0, place)
     });
     made(slot)
 }
@@ -646,8 +636,9 @@ pub(super) fn blit(
             color,
             area: area_of(target),
         };
+        let room = context.heap_room(image_count(&layers))?;
         let device = context.device;
-        Processor::of(device)?.record(device, commands, side, Some(background), &layers)?;
+        Processor::of(device)?.record(device, commands, side, Some(background), &layers, &room)?;
         context.dirty = Dirty::ALL;
         Ok(())
     });

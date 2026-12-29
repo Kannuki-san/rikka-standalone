@@ -1,5 +1,4 @@
-use crate::error::{Error, Result};
-use rikka_gpu::error::Capability;
+use crate::error::Result;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Tier {
@@ -23,7 +22,7 @@ impl Tier {
             (Self::Off, _) => Ok(Mode::Off),
             (Self::ScreenSpace, _) | (Self::Auto, false) => Ok(Mode::ScreenSpace),
             (Self::RayTraced | Self::Auto, true) => Ok(Mode::RayTraced),
-            (Self::RayTraced, false) => Err(Error::not_enabled(Capability::RayTracing)),
+            (Self::RayTraced, false) => Err(rikka_gpu::Error::NoRayTracing.into()),
         }
     }
 }

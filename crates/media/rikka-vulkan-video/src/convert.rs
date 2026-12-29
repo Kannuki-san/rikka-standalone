@@ -1,5 +1,5 @@
-use ash::vk;
 use rikka_gpu::{VideoFormat, VideoFrameImage, VideoPlane, VideoTarget};
+use rikka_vulkan::vk;
 
 pub(crate) struct Target {
     pub(crate) image: vk::Image,

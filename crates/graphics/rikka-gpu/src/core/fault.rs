@@ -1,60 +1,56 @@
-use std::collections::HashSet;
-use std::ffi::{CStr, CString, FromBytesUntilNulError};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
-use ash::{ext, vk};
+use rikka_vulkan::{Device, Instance, vk};
 
-use crate::core::instance::VulkanInstance;
+const COLLECTED_WITHIN: Duration = Duration::from_secs(1);
 
 pub(crate) fn supported(
-    instance: &VulkanInstance,
+    instance: &Instance,
     physical: vk::PhysicalDevice,
-    extensions: &HashSet<CString>,
+    offered: &vk::ExtensionSet,
 ) -> bool {
-    if !extensions.contains(ext::device_fault::NAME) {
+    if !offered.contains(vk::Extension::KhrDeviceFault) {
         return false;
     }
-    let mut fault = vk::PhysicalDeviceFaultFeaturesEXT::default();
+    let mut fault = vk::PhysicalDeviceFaultFeaturesKHR::default();
     let mut features = vk::PhysicalDeviceFeatures2::default().push_next(&mut fault);
-    unsafe {
-        instance
-            .handle()
-            .get_physical_device_features2(physical, &mut features)
-    };
-    fault.device_fault == vk::TRUE
+    unsafe { instance.get_physical_device_features2(physical, &mut features) };
+    fault.device_fault.get()
 }
 
+/// Tells once why a device was lost, as far as the driver knows.
+#[derive(Debug)]
 pub(crate) struct FaultReport {
-    loader: Option<ext::device_fault::Device>,
+    is_offered: bool,
     gpu: String,
     reported: AtomicBool,
 }
 
 impl FaultReport {
-    pub(crate) fn new(
-        instance: &VulkanInstance,
-        physical: vk::PhysicalDevice,
-        device: &ash::Device,
-        enabled: bool,
-    ) -> Self {
+    pub(crate) fn new(instance: &Instance, physical: vk::PhysicalDevice, is_offered: bool) -> Self {
         Self {
-            loader: enabled.then(|| ext::device_fault::Device::new(instance.handle(), device)),
+            is_offered,
             gpu: gpu_name(instance, physical),
             reported: AtomicBool::new(false),
         }
     }
 
-    pub(crate) fn observe(&self, result: vk::Result) {
+    pub(crate) fn observe(&self, device: &Device, result: vk::Result) {
         if result != vk::Result::ERROR_DEVICE_LOST || self.reported.swap(true, Ordering::AcqRel) {
             return;
         }
         let gpu = &self.gpu;
-        let Some(loader) = &self.loader else {
+        if !self.is_offered {
             tracing::error!(%gpu, "GPU device lost; the driver offers no fault report");
             return;
-        };
-        match describe(loader) {
-            Ok(report) => tracing::error!(%gpu, "GPU device lost: {report}"),
+        }
+        let within = COLLECTED_WITHIN.as_nanos() as u64;
+        match unsafe { device.get_device_fault_reports(within) } {
+            Ok(faults) => {
+                let faults: Vec<_> = faults.iter().map(describe).collect();
+                tracing::error!(%gpu, "GPU device lost: {}", faults.join("; "));
+            }
             Err(error) => {
                 tracing::error!(%gpu, "GPU device lost; failed to read the fault report: {error}")
             }
@@ -62,74 +58,43 @@ impl FaultReport {
     }
 }
 
-fn gpu_name(instance: &VulkanInstance, physical: vk::PhysicalDevice) -> String {
-    let mut driver = vk::PhysicalDeviceDriverProperties::default();
+fn gpu_name(instance: &Instance, physical: vk::PhysicalDevice) -> String {
+    let mut driver = vk::PhysicalDeviceVulkan12Properties::default();
     let mut properties = vk::PhysicalDeviceProperties2::default().push_next(&mut driver);
-    unsafe {
-        instance
-            .handle()
-            .get_physical_device_properties2(physical, &mut properties)
-    };
+    unsafe { instance.get_physical_device_properties2(physical, &mut properties) };
     format!(
         "{} ({} {})",
-        text(properties.properties.device_name_as_c_str()),
-        text(driver.driver_name_as_c_str()),
-        text(driver.driver_info_as_c_str())
+        properties.properties.device_name().to_string_lossy(),
+        driver.driver_name().to_string_lossy(),
+        driver.driver_info().to_string_lossy()
     )
 }
 
-impl std::fmt::Debug for FaultReport {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("FaultReport")
-            .field("enabled", &self.loader.is_some())
-            .finish_non_exhaustive()
+fn describe(fault: &vk::DeviceFaultInfoKHR<'_>) -> String {
+    let mut parts = vec![format!(
+        "{} ({:?})",
+        fault.description().to_string_lossy(),
+        fault.flags
+    )];
+    for (what, address) in [
+        ("memory", &fault.fault_address_info),
+        ("instruction", &fault.instruction_address_info),
+    ] {
+        if address.address_type != vk::DeviceFaultAddressTypeKHR::NONE {
+            parts.push(format!(
+                "{what} {:?} at {:#x} (±{:#x})",
+                address.address_type, address.reported_address, address.address_precision
+            ));
+        }
     }
-}
-
-fn describe(loader: &ext::device_fault::Device) -> Result<String, vk::Result> {
-    let read = loader.fp().get_device_fault_info_ext;
-    let mut counts = vk::DeviceFaultCountsEXT::default();
-    unsafe { read(loader.device(), &mut counts, std::ptr::null_mut()) }.result()?;
-    let mut addresses =
-        vec![vk::DeviceFaultAddressInfoEXT::default(); counts.address_info_count as usize];
-    let mut vendors =
-        vec![vk::DeviceFaultVendorInfoEXT::default(); counts.vendor_info_count as usize];
-    counts.vendor_binary_size = 0;
-    let mut info = vk::DeviceFaultInfoEXT {
-        p_address_infos: addresses.as_mut_ptr(),
-        p_vendor_infos: vendors.as_mut_ptr(),
-        ..Default::default()
-    };
-    match unsafe { read(loader.device(), &mut counts, &mut info) } {
-        vk::Result::SUCCESS | vk::Result::INCOMPLETE => {}
-        failed => return Err(failed),
-    }
-    addresses.truncate(counts.address_info_count as usize);
-    vendors.truncate(counts.vendor_info_count as usize);
-    let faults = addresses.iter().map(|address| {
-        format!(
-            "{:?} at {:#x} (±{:#x})",
-            address.address_type, address.reported_address, address.address_precision
-        )
-    });
-    let codes = vendors.iter().map(|vendor| {
-        format!(
+    let vendor = &fault.vendor_info;
+    if !vendor.description().is_empty() {
+        parts.push(format!(
             "{} (code {:#x}, data {:#x})",
-            text(vendor.description_as_c_str()),
+            vendor.description().to_string_lossy(),
             vendor.vendor_fault_code,
             vendor.vendor_fault_data
-        )
-    });
-    Ok(std::iter::once(text(info.description_as_c_str()))
-        .chain(faults)
-        .chain(codes)
-        .collect::<Vec<_>>()
-        .join("; "))
-}
-
-fn text(name: Result<&CStr, FromBytesUntilNulError>) -> String {
-    name.map_or_else(
-        |_| String::new(),
-        |name| name.to_string_lossy().into_owned(),
-    )
+        ));
+    }
+    parts.join(", ")
 }

@@ -113,7 +113,7 @@ fn assert_same(step: &str, got: &[u8], want: &[u8]) {
 #[test]
 fn occluded_content_matches_fresh_draw() {
     let mut renderer = rikka_test_renderer::renderer("rikka-renderer-occlusion")
-        .expect("a Vulkan 1.3 device is required for these tests");
+        .expect("a Vulkan 1.4 device is required for these tests");
     let mut target = renderer.create_target(WIDTH, HEIGHT).unwrap();
     let mut whole = renderer.create_target(WIDTH, HEIGHT).unwrap();
     let ground = renderer.textures().create(ground()).unwrap();

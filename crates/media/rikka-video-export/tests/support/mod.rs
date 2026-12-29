@@ -23,7 +23,7 @@ pub(crate) struct Engine {
 pub(crate) fn engine() -> Engine {
     let turn = TURN.lock();
     Engine {
-        imaging: Imaging::headless().expect("a Vulkan 1.3 device that can compute is required"),
+        imaging: Imaging::headless().expect("a Vulkan 1.4 device that can compute is required"),
         _turn: turn,
     }
 }

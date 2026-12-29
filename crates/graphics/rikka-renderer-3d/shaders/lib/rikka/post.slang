@@ -1,10 +1,9 @@
 __exported import rikka.common;
 
-static const uint POST_LINEAR_CLAMP = 1u;
 static const float POST_SKY_DEPTH = 65000.0;
 
 float4 post_sample(uint image, float2 uv) {
-    return rikka_images[image].SampleLevel(rikka_samplers[POST_LINEAR_CLAMP], uv, 0.0);
+    return rikka_images[image].SampleLevel(rikka_samplers[RIKKA_SAMPLER_LINEAR_CLAMP], uv, 0.0);
 }
 
 float4 post_fetch(uint image, int2 texel) {

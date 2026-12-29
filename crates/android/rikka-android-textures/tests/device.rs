@@ -1,11 +1,10 @@
-use ash::{khr, vk};
 use rikka_android_textures::{Compressed, Copy, Decoder, Support};
+use rikka_vulkan::vk;
 
 pub(crate) struct Device {
-    _entry: ash::Entry,
-    instance: ash::Instance,
-    device: ash::Device,
-    push: khr::push_descriptor::DeviceFn,
+    _entry: rikka_vulkan::Entry,
+    instance: rikka_vulkan::Instance,
+    device: rikka_vulkan::Device,
     memory: vk::PhysicalDeviceMemoryProperties,
     queue: vk::Queue,
     pool: vk::CommandPool,
@@ -30,26 +29,25 @@ fn pixel_bytes(format: vk::Format) -> u64 {
 impl Device {
     pub(crate) fn new() -> Self {
         unsafe {
-            let entry = ash::Entry::load().unwrap();
-            let application = vk::ApplicationInfo::default().api_version(vk::API_VERSION_1_3);
+            let entry = rikka_vulkan::Entry::load().unwrap();
+            let application = vk::ApplicationInfo::default().api_version(vk::API_VERSION_1_4);
             let information = vk::InstanceCreateInfo::default().application_info(&application);
-            let instance = entry.create_instance(&information, None).unwrap();
+            let instance = entry.create_instance(&information).unwrap();
             let physical = instance.enumerate_physical_devices().unwrap()[0];
-            let limits = instance.get_physical_device_properties(physical).limits;
-            let memory = instance.get_physical_device_memory_properties(physical);
+            let limits = instance.device_properties(physical).limits;
+            let memory = instance.device_memory(physical);
             let queues = [vk::DeviceQueueCreateInfo::default().queue_priorities(&[1.0])];
-            let features = instance.get_physical_device_features(physical);
-            let extensions = [khr::push_descriptor::NAME.as_ptr()];
+            let features = instance.device_features(physical);
+            let mut pushed = vk::PhysicalDeviceVulkan14Features::default().push_descriptor(true);
+            let mut newer = vk::PhysicalDeviceVulkan13Features::default().synchronization2(true);
             let information = vk::DeviceCreateInfo::default()
                 .queue_create_infos(&queues)
                 .enabled_features(&features)
-                .enabled_extension_names(&extensions);
-            let device = instance
-                .create_device(physical, &information, None)
-                .unwrap();
-            let push = khr::push_descriptor::Device::new(&instance, &device);
+                .push_next(&mut pushed)
+                .push_next(&mut newer);
+            let device = instance.create_device(physical, &information).unwrap();
             let pool = device
-                .create_command_pool(&vk::CommandPoolCreateInfo::default(), None)
+                .create_command_pool(&vk::CommandPoolCreateInfo::default())
                 .unwrap();
             let support = Support {
                 memory,
@@ -58,8 +56,7 @@ impl Device {
             };
             Self {
                 queue: device.get_device_queue(0, 0),
-                decoder: Decoder::new(&device, &support).unwrap(),
-                push: push.fp().clone(),
+                decoder: Decoder::new(instance.replaced(device.handle()), &support).unwrap(),
                 _entry: entry,
                 instance,
                 device,
@@ -74,7 +71,7 @@ impl Device {
         needs: vk::MemoryRequirements,
         wanted: vk::MemoryPropertyFlags,
     ) -> vk::DeviceMemory {
-        let kinds = self.memory.memory_types_as_slice();
+        let kinds = self.memory.memory_types();
         let kind = (0..kinds.len())
             .find(|index| {
                 needs.memory_type_bits & 1 << index != 0
@@ -84,7 +81,7 @@ impl Device {
         let information = vk::MemoryAllocateInfo::default()
             .allocation_size(needs.size)
             .memory_type_index(kind as u32);
-        unsafe { self.device.allocate_memory(&information, None) }.unwrap()
+        unsafe { self.device.allocate_memory(&information) }.unwrap()
     }
 
     unsafe fn buffer(&self, size: u64) -> (vk::Buffer, vk::DeviceMemory) {
@@ -93,7 +90,7 @@ impl Device {
             | vk::BufferUsageFlags::TRANSFER_DST;
         let information = vk::BufferCreateInfo::default().size(size).usage(usage);
         unsafe {
-            let buffer = self.device.create_buffer(&information, None).unwrap();
+            let buffer = self.device.create_buffer(&information).unwrap();
             let needs = self.device.get_buffer_memory_requirements(buffer);
             let wanted =
                 vk::MemoryPropertyFlags::HOST_VISIBLE | vk::MemoryPropertyFlags::HOST_COHERENT;
@@ -124,7 +121,7 @@ impl Device {
             .samples(vk::SampleCountFlags::TYPE_1)
             .usage(usage);
         unsafe {
-            let image = self.device.create_image(&information, None).unwrap();
+            let image = self.device.create_image(&information).unwrap();
             let needs = self.device.get_image_memory_requirements(image);
             let memory = self.allocate(needs, vk::MemoryPropertyFlags::empty());
             self.device.bind_image_memory(image, memory, 0).unwrap();
@@ -139,8 +136,13 @@ impl Device {
         from: vk::ImageLayout,
         to: vk::ImageLayout,
     ) {
-        let all = vk::AccessFlags::MEMORY_READ | vk::AccessFlags::MEMORY_WRITE;
-        let barrier = vk::ImageMemoryBarrier::default()
+        let (stages, all) = (
+            vk::PipelineStageFlags2::ALL_COMMANDS,
+            vk::AccessFlags2::MEMORY_READ | vk::AccessFlags2::MEMORY_WRITE,
+        );
+        let barrier = [vk::ImageMemoryBarrier2::default()
+            .src_stage_mask(stages)
+            .dst_stage_mask(stages)
             .image(image)
             .old_layout(from)
             .new_layout(to)
@@ -152,17 +154,10 @@ impl Device {
                 level_count: 1,
                 base_array_layer: 0,
                 layer_count: 1,
-            });
+            })];
+        let dependency = vk::DependencyInfo::default().image_memory_barriers(&barrier);
         unsafe {
-            self.device.cmd_pipeline_barrier(
-                commands,
-                vk::PipelineStageFlags::ALL_COMMANDS,
-                vk::PipelineStageFlags::ALL_COMMANDS,
-                vk::DependencyFlags::empty(),
-                &[],
-                &[],
-                &[barrier],
-            );
+            self.device.cmd_pipeline_barrier2(commands, &dependency);
         }
     }
 
@@ -208,10 +203,10 @@ impl Device {
             self.device
                 .cmd_copy_image_to_buffer(commands, image, layout, result, &[region]);
             self.device.end_command_buffer(commands).unwrap();
-            let all = [commands];
-            let submission = vk::SubmitInfo::default().command_buffers(&all);
+            let all = [vk::CommandBufferSubmitInfo::default().command_buffer(commands)];
+            let submission = vk::SubmitInfo2::default().command_buffer_infos(&all);
             self.device
-                .queue_submit(self.queue, &[submission], vk::Fence::null())
+                .queue_submit2(self.queue, &[submission], vk::Fence::null())
                 .unwrap();
             self.device.queue_wait_idle(self.queue).unwrap();
             let address = self
@@ -265,9 +260,7 @@ impl Device {
                         origin: (0, top),
                         extent: (extent.0, height),
                     };
-                    self.decoder
-                        .copy(&self.device, &self.push, commands, &copy)
-                        .unwrap();
+                    self.decoder.copy(&self.device, commands, &copy).unwrap();
                 }
                 self.change(commands, image, filled, read);
                 image
@@ -281,9 +274,9 @@ impl Drop for Device {
         unsafe {
             self.device.device_wait_idle().unwrap();
             self.decoder.destroy(&self.device);
-            self.device.destroy_command_pool(self.pool, None);
-            self.device.destroy_device(None);
-            self.instance.destroy_instance(None);
+            self.device.destroy_command_pool(self.pool);
+            self.device.destroy_device();
+            self.instance.destroy_instance();
         }
     }
 }

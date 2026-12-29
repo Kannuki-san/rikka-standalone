@@ -1,7 +1,7 @@
 use std::ffi::c_void;
 
-use ash::vk;
 use rikka_nt_vulkan_registry::length_of;
+use rikka_vulkan::vk;
 
 #[derive(Debug, Default)]
 pub(crate) struct Chain(Vec<Box<[u64]>>);

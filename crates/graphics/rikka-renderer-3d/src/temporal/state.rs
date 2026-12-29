@@ -1,8 +1,8 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use ash::vk;
 use glam::Vec2;
+use rikka_vulkan::vk;
 
 use crate::error::Result;
 use crate::temporal::jitter::{moving_phases, offset};

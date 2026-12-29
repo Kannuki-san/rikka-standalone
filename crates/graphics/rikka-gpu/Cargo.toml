@@ -14,9 +14,7 @@ doctest = false
 validation = []
 
 [dependencies]
-ash.workspace = true
 bytemuck.workspace = true
-gpu-allocator.workspace = true
 half.workspace = true
 libc.workspace = true
 rikka-color-lookup.workspace = true
@@ -25,6 +23,8 @@ rikka-fs.workspace = true
 rikka-spirv.workspace = true
 rikka-sync.workspace = true
 rikka-types.workspace = true
+rikka-vulkan.workspace = true
+rikka-vulkan-memory.workspace = true
 rustc-hash.workspace = true
 serde.workspace = true
 shaders-gpu.workspace = true

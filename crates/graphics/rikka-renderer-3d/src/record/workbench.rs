@@ -107,8 +107,8 @@ impl Record<'_> {
                         Raster::FILL,
                         PassFormats::color(
                             COLOR_FORMAT,
-                            ash::vk::Format::UNDEFINED,
-                            ash::vk::SampleCountFlags::TYPE_1,
+                            rikka_vulkan::vk::Format::UNDEFINED,
+                            rikka_vulkan::vk::SampleCountFlags::TYPE_1,
                         ),
                     ),
                     DrawState::NO_DEPTH,

@@ -1,5 +1,5 @@
-use ash::vk;
 use rikka_sync::Mutex;
+use rikka_vulkan::vk;
 use rustc_hash::FxHashMap;
 
 use super::{Device, Error};
@@ -41,6 +41,24 @@ fn address(mode: u32) -> vk::SamplerAddressMode {
     }
 }
 
+impl SamplerKey {
+    const NEAREST: u32 = 0;
+    const LINEAR: u32 = 0x15;
+    const TO_EDGE: u32 = 3;
+
+    pub(crate) fn at_edge(is_linear: bool) -> Self {
+        Self {
+            filter: if is_linear {
+                Self::LINEAR
+            } else {
+                Self::NEAREST
+            },
+            address: [Self::TO_EDGE; 3],
+            ..Self::default()
+        }
+    }
+}
+
 impl Device {
     pub(crate) fn sampler(&self, asked: &SamplerKey) -> Result<vk::Sampler, Error> {
         let mut samplers = self.samplers.lock();
@@ -65,7 +83,7 @@ impl Device {
             mode = vk::SamplerReductionModeCreateInfo::default().reduction_mode(reduction);
             information = information.push_next(&mut mode);
         }
-        Ok(unsafe { self.raw.create_sampler(&information, None)? })
+        Ok(unsafe { self.replaced.create_sampler(&information)? })
     }
 }
 

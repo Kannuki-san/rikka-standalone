@@ -33,12 +33,6 @@ const FILL: f32 = 0.8;
 
 pub(crate) type Shared = Arc<Mutex<Scene>>;
 
-#[derive(Debug)]
-pub(crate) enum Refusal {
-    NoThreeD,
-    Upload(UploadError),
-}
-
 pub(crate) struct Drawn(pub(crate) Shared);
 
 pub(crate) struct Ready {
@@ -78,7 +72,7 @@ pub(crate) struct Scene {
     animation: Option<usize>,
     playing: bool,
     orbit: Orbit,
-    error: Option<Refusal>,
+    error: Option<UploadError>,
     size: PixelSize,
     drawn_at: Option<Instant>,
     dirty: bool,
@@ -427,7 +421,7 @@ impl Scene {
             .map(|loaded| Arc::clone(loaded.gpu.model()))
     }
 
-    pub(crate) fn error(&self) -> Option<&Refusal> {
+    pub(crate) fn error(&self) -> Option<&UploadError> {
         self.error.as_ref()
     }
 
@@ -507,7 +501,7 @@ impl Scene {
         } = self;
         let loaded = loaded.as_mut()?;
         if let Err(refused) = loaded.gpu.refresh_materials(renderer, loaded.shown()) {
-            *error = Some(Refusal::Upload(refused));
+            *error = Some(refused);
         }
         let mut frame = Frame::new(orbit.camera(draft.aspect));
         light(&mut frame, loaded.toon);
@@ -520,7 +514,7 @@ impl Scene {
             if tryout.shows_edges && loaded.edges.is_none() {
                 match loaded.gpu.wireframe(renderer, EDGES) {
                     Ok(edges) => loaded.edges = Some(edges),
-                    Err(refused) => *error = Some(Refusal::Upload(refused)),
+                    Err(refused) => *error = Some(refused),
                 }
             }
             if let Some(edges) = loaded.edges.as_ref().filter(|_| tryout.shows_edges) {
@@ -536,10 +530,6 @@ impl Scene {
 
     fn upload(&mut self, renderer: &mut Renderer, ready: Ready) {
         let Ready { prepared, trial } = ready;
-        if !renderer.gpu().draws_3d() {
-            self.error = Some(Refusal::NoThreeD);
-            return;
-        }
         let toon = prepared
             .model()
             .materials
@@ -548,7 +538,7 @@ impl Scene {
         let gpu = match GpuModel::upload_prepared(renderer, prepared) {
             Ok(gpu) => gpu,
             Err(error) => {
-                self.error = Some(Refusal::Upload(error));
+                self.error = Some(error);
                 return;
             }
         };

@@ -34,9 +34,9 @@ fn main() {
             .app_name("render-bench")
             .ray_tracing()
             .build()
-            .expect("Vulkan 1.3 device"),
+            .expect("Vulkan 1.4 device"),
     )
-    .expect("Vulkan 1.3 device");
+    .expect("Vulkan 1.4 device");
     for scenario in Scenario::ALL {
         if !filters.is_empty()
             && !filters

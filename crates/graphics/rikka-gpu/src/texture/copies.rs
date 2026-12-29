@@ -1,6 +1,7 @@
-use ash::vk;
+use rikka_vulkan::vk;
 
 use crate::compute::ComputedCopy;
+use crate::core::device::RenderDevice;
 use crate::core::image::{
     GpuImage, ImageAccess, QueueTransfer, Texels, color_subresource_layers, image_barrier,
 };
@@ -20,8 +21,8 @@ fn overlaps(a: Texels, b: Texels) -> bool {
     a.min[0] < b.max[0] && b.min[0] < a.max[0] && a.min[1] < b.max[1] && b.min[1] < a.max[1]
 }
 
-pub(super) fn whole_region(extent: vk::Extent2D) -> vk::ImageCopy {
-    vk::ImageCopy::default()
+pub(super) fn whole_region(extent: vk::Extent2D) -> vk::ImageCopy2<'static> {
+    vk::ImageCopy2::default()
         .src_subresource(color_subresource_layers())
         .dst_subresource(color_subresource_layers())
         .extent(vk::Extent3D {
@@ -35,9 +36,9 @@ pub(super) fn computed_region(
     copy: &ComputedCopy,
     offset: [u32; 2],
     extent: [u32; 2],
-) -> vk::ImageCopy {
+) -> vk::ImageCopy2<'static> {
     let [x, y] = copy.origin();
-    vk::ImageCopy::default()
+    vk::ImageCopy2::default()
         .src_subresource(color_subresource_layers())
         .src_offset(vk::Offset3D {
             x: x as i32,
@@ -58,45 +59,30 @@ pub(super) fn computed_region(
 }
 
 pub(super) fn record_copies(
-    device: &ash::Device,
+    device: &RenderDevice,
     cmd: vk::CommandBuffer,
     image: vk::Image,
-    group: &[&CopySource],
+    copies: &[&CopySource],
 ) {
-    match group {
-        [CopySource::Staged(buffer, _), ..] => {
-            let regions: Vec<vk::BufferImageCopy> = group
-                .iter()
-                .filter_map(|copy| match copy {
-                    CopySource::Staged(_, region) => Some(*region),
-                    CopySource::Image(..) => None,
-                })
-                .collect();
-            unsafe {
-                device.cmd_copy_buffer_to_image(
-                    cmd,
-                    *buffer,
-                    image,
-                    vk::ImageLayout::TRANSFER_DST_OPTIMAL,
-                    &regions,
-                )
-            };
-        }
-        _ => {
-            for copy in group {
-                if let CopySource::Image(source, layout, region) = copy {
-                    unsafe {
-                        device.cmd_copy_image(
-                            cmd,
-                            *source,
-                            *layout,
-                            image,
-                            vk::ImageLayout::TRANSFER_DST_OPTIMAL,
-                            std::slice::from_ref(region),
-                        )
-                    };
-                }
-            }
+    let rows: Vec<_> = copies
+        .iter()
+        .filter_map(|copy| match copy {
+            CopySource::Staged(rows) => Some(*rows),
+            CopySource::Image(..) => None,
+        })
+        .collect();
+    if !rows.is_empty() {
+        device.copy_rows_to_image(cmd, image, &rows);
+    }
+    for copy in copies {
+        if let CopySource::Image(source, region) = copy {
+            let info = vk::CopyImageInfo2::default()
+                .src_image(*source)
+                .src_image_layout(vk::ImageLayout::GENERAL)
+                .dst_image(image)
+                .dst_image_layout(vk::ImageLayout::GENERAL)
+                .regions(std::slice::from_ref(region));
+            unsafe { device.handle().cmd_copy_image2(cmd, &info) };
         }
     }
 }
@@ -112,26 +98,6 @@ pub(super) fn wait_on(
         Some(named) => named.value = named.value.max(wait.value),
         None => waits.push(wait),
     }
-}
-
-pub(super) fn copy_region(
-    at: vk::DeviceSize,
-    offset: [u32; 2],
-    extent: [u32; 2],
-) -> vk::BufferImageCopy {
-    vk::BufferImageCopy::default()
-        .buffer_offset(at)
-        .image_subresource(color_subresource_layers())
-        .image_offset(vk::Offset3D {
-            x: offset[0] as i32,
-            y: offset[1] as i32,
-            z: 0,
-        })
-        .image_extent(vk::Extent3D {
-            width: extent[0],
-            height: extent[1],
-            depth: 1,
-        })
 }
 
 pub(super) fn rewrite_barrier(image: &GpuImage) -> vk::ImageMemoryBarrier2<'static> {

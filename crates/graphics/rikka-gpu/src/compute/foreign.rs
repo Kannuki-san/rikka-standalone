@@ -2,18 +2,18 @@ use std::any::Any;
 use std::ops::Range;
 use std::sync::Arc;
 
-use ash::vk;
 use rikka_sync::Mutex;
+use rikka_vulkan::vk;
 
 use crate::compute::context::Shared;
 use crate::compute::lane::{Lane, Marks, Uses};
-use crate::core::device::RenderDevice;
+use crate::core::heap::Region;
 #[cfg(unix)]
 use crate::core::image::GpuImage;
 use crate::core::image::{ImageAccess, QueueTransfer, color_subresource_range, image_barrier};
 #[cfg(unix)]
 use crate::drm::{DmabufSpec, TextureLayout, import_color, texture_format};
-use crate::error::{Error, Result, Store};
+use crate::error::{Error, Result};
 use crate::video::{VideoFrameImage, VideoPlane};
 
 #[cfg(unix)]
@@ -73,8 +73,6 @@ enum Body {
 }
 
 struct BorrowedVideo {
-    device: Arc<RenderDevice>,
-    views: Vec<vk::ImageView>,
     images: Vec<VideoFrameImage>,
     sync: Mutex<Option<QueueSync>>,
     _keepalive: Mutex<Box<dyn Any + Send>>,
@@ -104,14 +102,15 @@ impl ForeignImage {
                 ))
             })?;
         let image = import_color(shared.device.clone(), spec, format)?;
-        let slot = take_slots(shared, 1)?;
-        shared.table.write_sampled(slot, image.view());
-        Ok(Self::from_slots(
+        let view = image.described();
+        let extent = [spec.width, spec.height];
+        Self::shown(
             shared,
-            slot..slot + 1,
-            [spec.width, spec.height],
+            Region::ComputeReads,
+            &[view],
+            extent,
             Body::Dmabuf(image),
-        ))
+        )
     }
 
     pub(crate) fn video(shared: &Arc<Shared>, target: VideoTarget) -> Result<Self> {
@@ -139,41 +138,36 @@ impl ForeignImage {
                 stray.aspect
             )));
         }
-        let device = shared.device.clone();
-        let mut borrowed = BorrowedVideo {
-            device: device.clone(),
-            views: Vec::with_capacity(planes.len()),
+        let borrowed = BorrowedVideo {
             images,
             sync: Mutex::new(Some(QueueSync { waits, signals })),
             _keepalive: Mutex::new(keepalive),
         };
-        for plane in &planes {
-            borrowed.views.push(storage_view(&device, plane)?);
-        }
-        let count = planes.len() as u32;
-        let start = take_slots(shared, count)?;
-        for (slot, view) in (start..).zip(&borrowed.views) {
-            shared.table.write_storage(slot, *view);
-        }
-        Ok(Self::from_slots(
-            shared,
-            start..start + count,
-            extent,
-            Body::Video(borrowed),
-        ))
+        let views: Vec<_> = planes.iter().map(VideoPlane::described).collect();
+        let body = Body::Video(borrowed);
+        Self::shown(shared, Region::ComputeWrites, &views, extent, body)
     }
 
-    fn from_slots(shared: &Arc<Shared>, slots: Range<u32>, extent: [u32; 2], body: Body) -> Self {
-        ForeignImage {
-            inner: Arc::new(Foreign {
-                shared: Arc::clone(shared),
-                id: shared.allocate_id(),
-                slots,
-                extent,
-                body: Some(body),
-                uses: Uses::default(),
-            }),
+    fn shown(
+        shared: &Arc<Shared>,
+        region: Region,
+        views: &[vk::ImageViewCreateInfo<'_>],
+        extent: [u32; 2],
+        body: Body,
+    ) -> Result<Self> {
+        let slots = shared.take_slots(views.len() as u32, "foreign image")?;
+        let inner = Arc::new(Foreign {
+            shared: Arc::clone(shared),
+            id: shared.allocate_id(),
+            slots: slots.clone(),
+            extent,
+            body: Some(body),
+            uses: Uses::default(),
+        });
+        for (slot, view) in slots.zip(views) {
+            shared.device.heap().write_image(region, slot, view)?;
         }
+        Ok(ForeignImage { inner })
     }
 
     #[must_use]
@@ -279,45 +273,6 @@ impl ForeignImage {
                 color_subresource_range(),
             )),
             Body::Video(_) => None,
-        }
-    }
-}
-
-fn take_slots(shared: &Arc<Shared>, count: u32) -> Result<u32> {
-    let mut state = shared.state.lock();
-    if let Some(start) = state.slots.take(count) {
-        return Ok(start);
-    }
-    state.slots.collect(shared.finished());
-    state.slots.take(count).ok_or(Error::Full(Store::Table {
-        what: "foreign image",
-        slots: shared.table.capacity(),
-    }))
-}
-
-fn storage_view(device: &RenderDevice, plane: &VideoPlane) -> Result<vk::ImageView> {
-    let mut usage = vk::ImageViewUsageCreateInfo::default().usage(vk::ImageUsageFlags::STORAGE);
-    let info = vk::ImageViewCreateInfo::default()
-        .image(plane.image)
-        .view_type(vk::ImageViewType::TYPE_2D)
-        .format(plane.view_format)
-        .subresource_range(vk::ImageSubresourceRange {
-            aspect_mask: plane.aspect,
-            base_mip_level: 0,
-            level_count: 1,
-            base_array_layer: 0,
-            layer_count: 1,
-        })
-        .push_next(&mut usage);
-    let view = unsafe { device.handle().create_image_view(&info, None)? };
-    device.set_object_name(view, "rikka.compute.video_plane");
-    Ok(view)
-}
-
-impl Drop for BorrowedVideo {
-    fn drop(&mut self) {
-        for view in self.views.drain(..) {
-            unsafe { self.device.handle().destroy_image_view(view, None) };
         }
     }
 }

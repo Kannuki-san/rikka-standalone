@@ -27,7 +27,7 @@ use rikka_widgets::{
 
 use crate::figure::grip::Grip;
 use crate::figure::load::{Loaded, Purpose, Shown};
-use crate::figure::scene::{Refusal, Scene};
+use crate::figure::scene::Scene;
 use crate::figure::tryout::Tryout;
 use crate::player::{Player, Ticker};
 use crate::readout::{readout, tool};
@@ -413,10 +413,7 @@ impl Figure {
             scene
                 .error()
                 .filter(|_| scene.is_empty())
-                .map(|refusal| match refusal {
-                    Refusal::NoThreeD => tr!("file-view.figure.no-3d"),
-                    Refusal::Upload(error) => wording::unreadable(error),
-                })
+                .map(|error| wording::unreadable(error))
         };
         if let Some(reason) = failure {
             self.state = State::Failed(reason);
@@ -427,10 +424,10 @@ impl Figure {
     }
 
     fn note_trouble(&mut self) -> bool {
-        let trouble = self.scene().error().map(|refusal| match refusal {
-            Refusal::NoThreeD => tr!("file-view.figure.no-3d"),
-            Refusal::Upload(error) => Label::from(error.to_string()),
-        });
+        let trouble = self
+            .scene()
+            .error()
+            .map(|error| Label::from(error.to_string()));
         let State::Ready(info) = &mut self.state else {
             return false;
         };

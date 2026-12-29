@@ -40,9 +40,7 @@ impl TexturePool {
             .shared_by(entry.shared_by);
         let created =
             GpuImage::create(bind.device.clone(), "rikka.texture", &desc).and_then(|image| {
-                let slot = bind
-                    .resources
-                    .allocate(image.view(), bind.samplers.linear_clamp())?;
+                let slot = bind.resources.allocate(&image.described())?;
                 Ok((image, slot))
             });
         let (image, slot) = match created {

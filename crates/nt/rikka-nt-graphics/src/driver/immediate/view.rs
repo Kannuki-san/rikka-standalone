@@ -1,12 +1,12 @@
 use std::sync::atomic::Ordering::Relaxed;
 
-use ash::vk;
 use rikka_nt_abi::NtStatus;
+use rikka_vulkan::vk;
 
 use super::hazards::Phase;
 use super::resource::{Resource, Texture, dimension};
 use crate::driver::fields::{Address, Request, requests};
-use crate::gpu::{Descriptor, Device, Error, Format, ImagePart, Numbers, Plane};
+use crate::gpu::{Descriptor, Device, Error, Format, ImagePart, LateView, Numbers, Plane};
 
 requests! {
     CreateView {
@@ -31,11 +31,11 @@ pub(in crate::driver) struct Range {
     pub(in crate::driver) format: vk::Format,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Debug)]
 pub(in crate::driver) enum Seen {
     Buffer(Range),
     Image {
-        view: vk::ImageView,
+        view: Box<LateView>,
         descriptor: Descriptor,
         cleared: Option<(ImagePart, vk::Format)>,
     },
@@ -70,13 +70,12 @@ impl TargetView {
     }
 }
 
-pub(in crate::driver) fn part(
-    device: &Device,
+pub(super) fn part(
     resource: &Resource,
     subresource: u32,
     format: vk::Format,
     usage: vk::ImageUsageFlags,
-) -> Result<vk::ImageView, Error> {
+) -> Result<Seeing, Error> {
     let texture = resource
         .texture()
         .ok_or(Error::Call(vk::Result::ERROR_FEATURE_NOT_PRESENT))?;
@@ -88,9 +87,13 @@ pub(in crate::driver) fn part(
         layer,
         layers: 1,
     };
-    let components = vk::ComponentMapping::default();
-    let aspects = vk::ImageAspectFlags::COLOR;
-    image_view(device, resource, &shape, format, aspects, components, usage)
+    Ok(Seeing {
+        shape,
+        format,
+        aspects: vk::ImageAspectFlags::COLOR,
+        components: vk::ComponentMapping::default(),
+        usage,
+    })
 }
 
 const IS_RAW: u32 = 1;
@@ -124,34 +127,59 @@ pub(in crate::driver) struct Shape {
     pub(in crate::driver) layers: u32,
 }
 
-fn image_view(
-    device: &Device,
-    resource: &Resource,
-    shape: &Shape,
-    format: vk::Format,
-    aspects: vk::ImageAspectFlags,
-    components: vk::ComponentMapping,
-    usage: vk::ImageUsageFlags,
-) -> Result<vk::ImageView, Error> {
-    let image = resource
-        .image()
-        .ok_or(Error::Call(vk::Result::ERROR_FEATURE_NOT_PRESENT))?;
-    let mut only = vk::ImageViewUsageCreateInfo::default().usage(usage);
-    let information = vk::ImageViewCreateInfo::default()
-        .image(image)
-        .view_type(shape.kind)
-        .format(format)
-        .components(components)
-        .subresource_range(
-            vk::ImageSubresourceRange::default()
-                .aspect_mask(aspects)
-                .base_mip_level(shape.level)
-                .level_count(shape.levels)
-                .base_array_layer(shape.layer)
-                .layer_count(shape.layers),
-        )
-        .push_next(&mut only);
-    Ok(unsafe { device.raw.create_image_view(&information, None)? })
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Seeing {
+    pub(super) shape: Shape,
+    pub(super) format: vk::Format,
+    pub(super) aspects: vk::ImageAspectFlags,
+    pub(super) components: vk::ComponentMapping,
+    pub(super) usage: vk::ImageUsageFlags,
+}
+
+impl Seeing {
+    pub(super) fn described(
+        &self,
+        resource: &Resource,
+    ) -> Result<vk::ImageViewCreateInfo<'static>, Error> {
+        let image = resource
+            .image()
+            .ok_or(Error::Call(vk::Result::ERROR_FEATURE_NOT_PRESENT))?;
+        let shape = &self.shape;
+        Ok(vk::ImageViewCreateInfo::default()
+            .image(image)
+            .view_type(shape.kind)
+            .format(self.format)
+            .components(self.components)
+            .subresource_range(
+                vk::ImageSubresourceRange::default()
+                    .aspect_mask(self.aspects)
+                    .base_mip_level(shape.level)
+                    .level_count(shape.levels)
+                    .base_array_layer(shape.layer)
+                    .layer_count(shape.layers),
+            ))
+    }
+
+    pub(super) fn view(
+        &self,
+        device: &Device,
+        resource: &Resource,
+    ) -> Result<vk::ImageView, Error> {
+        let mut only = vk::ImageViewUsageCreateInfo::default().usage(self.usage);
+        let information = self.described(resource)?.push_next(&mut only);
+        Ok(unsafe { device.raw.create_image_view(&information)? })
+    }
+
+    fn descriptor(&self, device: &Device, resource: &Resource) -> Result<Descriptor, Error> {
+        let mut only = vk::ImageViewUsageCreateInfo::default().usage(self.usage);
+        let information = self.described(resource)?.push_next(&mut only);
+        let kind = if self.usage == vk::ImageUsageFlags::STORAGE {
+            vk::DescriptorType::STORAGE_IMAGE
+        } else {
+            vk::DescriptorType::SAMPLED_IMAGE
+        };
+        Ok(device.heaps.image(kind, &information))
+    }
 }
 
 impl Texture {
@@ -238,10 +266,15 @@ impl ShaderView {
         components: vk::ComponentMapping,
     ) -> Result<Self, Error> {
         let usage = vk::ImageUsageFlags::SAMPLED;
-        let view = image_view(device, resource, shape, format, aspects, components, usage)?;
-        let descriptor = device
-            .descriptors
-            .image(vk::DescriptorType::SAMPLED_IMAGE, view);
+        let seen = Seeing {
+            shape: *shape,
+            format,
+            aspects,
+            components,
+            usage,
+        };
+        let view = Box::new(LateView::new(seen.described(resource)?, seen.usage));
+        let descriptor = seen.descriptor(device, resource)?;
         Ok(Self {
             resource,
             seen: Seen::Image {
@@ -270,10 +303,10 @@ impl ShaderView {
                 view.counter = Some(crate::gpu::Buffer::new(
                     device,
                     4,
-                    vk::BufferUsageFlags::STORAGE_BUFFER
-                        | vk::BufferUsageFlags::TRANSFER_DST
-                        | vk::BufferUsageFlags::TRANSFER_SRC,
-                    gpu_allocator::MemoryLocation::GpuOnly,
+                    vk::BufferUsageFlags2::STORAGE_BUFFER
+                        | vk::BufferUsageFlags2::TRANSFER_DST
+                        | vk::BufferUsageFlags2::TRANSFER_SRC,
+                    rikka_vulkan_memory::Placement::Device,
                 )?);
             }
             return Ok(view);
@@ -306,18 +339,15 @@ impl ShaderView {
         let (aspects, extent) = (texture.plane(format).0, texture.level_extent(shape.level));
         let extent = texture.plane(format).1.extent(extent);
         let format = format.raw;
-        let view = image_view(
-            device,
-            resource,
-            &shape,
+        let seen = Seeing {
+            shape,
             format,
             aspects,
-            vk::ComponentMapping::default(),
-            vk::ImageUsageFlags::STORAGE,
-        )?;
-        let descriptor = device
-            .descriptors
-            .image(vk::DescriptorType::STORAGE_IMAGE, view);
+            components: vk::ComponentMapping::default(),
+            usage: vk::ImageUsageFlags::STORAGE,
+        };
+        let view = Box::new(LateView::new(seen.described(resource)?, seen.usage));
+        let descriptor = seen.descriptor(device, resource)?;
         let part = ImagePart {
             image: resource.image().ok_or(Error::NoGpu)?,
             format: texture.format.raw,
@@ -343,7 +373,7 @@ impl ShaderView {
 
     pub(in crate::driver) fn destroy(self, device: &Device) {
         if let Seen::Image { view, .. } = self.seen {
-            unsafe { device.raw.destroy_image_view(view, None) };
+            view.destroy(device);
         }
         if let Some(counter) = self.counter {
             counter.destroy(device);
@@ -398,15 +428,14 @@ impl TargetView {
         };
         resource.can_be_target.store(true, Relaxed);
         Ok(Self {
-            view: image_view(
-                device,
-                resource,
-                &shape,
+            view: Seeing {
+                shape,
                 format,
                 aspects,
-                vk::ComponentMapping::default(),
+                components: vk::ComponentMapping::default(),
                 usage,
-            )?,
+            }
+            .view(device, resource)?,
             resource,
             extent: vk::Extent2D {
                 width: extent.width,
@@ -421,7 +450,7 @@ impl TargetView {
     }
 
     pub(in crate::driver) fn destroy(self, device: &Device) {
-        unsafe { device.raw.destroy_image_view(self.view, None) };
+        unsafe { device.raw.destroy_image_view(self.view) };
     }
 }
 

@@ -18,8 +18,8 @@ const HEIGHT: u32 = 512;
 const RADIUS: f32 = 0.8;
 
 fn renderer() -> TestRenderer {
-    rikka_test_renderer::renderer_3d("rikka-environment-test")
-        .expect("a Vulkan 1.3 device with the mesh feature set is required for these tests")
+    rikka_test_renderer::renderer("rikka-environment-test")
+        .expect("a Vulkan 1.4 device with the mesh feature set is required for these tests")
 }
 
 fn texel_direction(x: u32, y: u32) -> Vec3 {

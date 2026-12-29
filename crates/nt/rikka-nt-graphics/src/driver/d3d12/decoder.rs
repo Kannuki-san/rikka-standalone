@@ -1,10 +1,10 @@
 use std::sync::Arc;
 
-use ash::vk;
 use rikka_nt_abi::NtStatus;
 use rikka_nt_kernel::subsystem::User;
 use rikka_nt_video::Profile;
 use rikka_sync::Mutex;
+use rikka_vulkan::vk;
 
 use super::descriptor::resource_of;
 use super::device::Owner;
@@ -12,7 +12,7 @@ use super::heap::{Bytes, Resource, Texture};
 use super::list::{ListSlot, record};
 use crate::driver::result;
 use crate::driver::slot::Slot;
-use crate::gpu::{Device, Error};
+use crate::gpu::{Device, Error, memory_copy};
 use crate::kmt::structures;
 use crate::video::{Decoded, Feed, Given, Names, Task, ways};
 
@@ -201,11 +201,9 @@ impl Order {
             matrices: argument(parameter::MATRICES)?,
             slices: argument(parameter::SLICES)?,
             coded: Bytes {
-                offset: coded.offset + input.coded_offset,
                 len: input.coded_len.min(left),
                 address: coded.address + input.coded_offset,
                 mapped: coded.mapped.map(|mapped| mapped + input.coded_offset),
-                ..*coded
             },
             names: Names {
                 own,
@@ -225,11 +223,9 @@ impl Order {
         Some(unsafe { std::slice::from_raw_parts(start, self.coded.len as usize) })
     }
 
-    pub(super) fn read_back(&self, raw: &ash::Device, commands: vk::CommandBuffer, to: vk::Buffer) {
-        let copies = [vk::BufferCopy::default()
-            .src_offset(self.coded.offset)
-            .size(self.coded.len)];
-        unsafe { raw.cmd_copy_buffer(commands, self.coded.buffer, to, &copies) };
+    pub(super) fn read_back(&self, device: &Device, commands: vk::CommandBuffer, to: u64) {
+        let copy = memory_copy(self.coded.address, to, self.coded.len);
+        device.copy(commands, &[copy]);
     }
 
     pub(super) fn decode(&self, coded: &[u8]) -> Option<Decoded> {
@@ -245,7 +241,7 @@ impl Order {
 
     pub(super) fn hand_on(
         &self,
-        raw: &ash::Device,
+        raw: &rikka_vulkan::Device,
         commands: vk::CommandBuffer,
         decoded: &Decoded,
     ) {

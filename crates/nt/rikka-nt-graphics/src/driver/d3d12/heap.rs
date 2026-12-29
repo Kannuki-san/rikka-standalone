@@ -2,11 +2,11 @@ use std::cell::Cell;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use ash::vk;
-use gpu_allocator::MemoryLocation;
 use rikka_nt_abi::{Handle, NtStatus};
 use rikka_nt_kernel::subsystem::{User, map_section, unmap_section};
 use rikka_sync::Mutex;
+use rikka_vulkan::vk;
+use rikka_vulkan_memory::Placement;
 
 use super::device::{DeviceState, Owner};
 use super::feedback::Feedback;
@@ -17,7 +17,7 @@ use crate::allocation::{self, ProgramMemory};
 use crate::driver::result;
 use crate::driver::sharing::Description;
 use crate::driver::slot::Slot;
-use crate::gpu::{Buffer, Device, Error, Format, Image, Layout, Plane};
+use crate::gpu::{Buffer, Device, Error, Format, Image, Layout, Plane, level_of};
 use crate::kmt::structures;
 use crate::shared::SharedMemory;
 
@@ -99,29 +99,27 @@ mod flag {
     pub(super) const UNORDERED: u32 = 0x80;
 }
 
-const BUFFER_USAGE: vk::BufferUsageFlags = vk::BufferUsageFlags::from_raw(
-    vk::BufferUsageFlags::TRANSFER_SRC.as_raw()
-        | vk::BufferUsageFlags::TRANSFER_DST.as_raw()
-        | vk::BufferUsageFlags::UNIFORM_BUFFER.as_raw()
-        | vk::BufferUsageFlags::STORAGE_BUFFER.as_raw()
-        | vk::BufferUsageFlags::UNIFORM_TEXEL_BUFFER.as_raw()
-        | vk::BufferUsageFlags::STORAGE_TEXEL_BUFFER.as_raw()
-        | vk::BufferUsageFlags::VERTEX_BUFFER.as_raw()
-        | vk::BufferUsageFlags::INDEX_BUFFER.as_raw()
-        | vk::BufferUsageFlags::INDIRECT_BUFFER.as_raw()
-        | vk::BufferUsageFlags::CONDITIONAL_RENDERING_EXT.as_raw()
-        | vk::BufferUsageFlags::TRANSFORM_FEEDBACK_BUFFER_EXT.as_raw()
-        | vk::BufferUsageFlags::TRANSFORM_FEEDBACK_COUNTER_BUFFER_EXT.as_raw(),
-);
+const BUFFER_USAGE: vk::BufferUsageFlags2 = vk::BufferUsageFlags2::TRANSFER_SRC
+    .union(vk::BufferUsageFlags2::TRANSFER_DST)
+    .union(vk::BufferUsageFlags2::UNIFORM_BUFFER)
+    .union(vk::BufferUsageFlags2::STORAGE_BUFFER)
+    .union(vk::BufferUsageFlags2::UNIFORM_TEXEL_BUFFER)
+    .union(vk::BufferUsageFlags2::STORAGE_TEXEL_BUFFER)
+    .union(vk::BufferUsageFlags2::VERTEX_BUFFER)
+    .union(vk::BufferUsageFlags2::INDEX_BUFFER)
+    .union(vk::BufferUsageFlags2::INDIRECT_BUFFER)
+    .union(vk::BufferUsageFlags2::CONDITIONAL_RENDERING_EXT)
+    .union(vk::BufferUsageFlags2::TRANSFORM_FEEDBACK_BUFFER_EXT)
+    .union(vk::BufferUsageFlags2::TRANSFORM_FEEDBACK_COUNTER_BUFFER_EXT);
 
-fn buffer_usage(device: &Device) -> vk::BufferUsageFlags {
-    if device.rays.is_none() {
+fn buffer_usage(device: &Device) -> vk::BufferUsageFlags2 {
+    if !device.abilities.has_rays {
         return BUFFER_USAGE;
     }
     BUFFER_USAGE
-        | vk::BufferUsageFlags::ACCELERATION_STRUCTURE_STORAGE_KHR
-        | vk::BufferUsageFlags::ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_KHR
-        | vk::BufferUsageFlags::SHADER_BINDING_TABLE_KHR
+        | vk::BufferUsageFlags2::ACCELERATION_STRUCTURE_STORAGE_KHR
+        | vk::BufferUsageFlags2::ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_KHR
+        | vk::BufferUsageFlags2::SHADER_BINDING_TABLE_KHR
 }
 
 #[derive(Debug)]
@@ -150,8 +148,6 @@ pub(super) struct Texture {
 
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Bytes {
-    pub(super) buffer: vk::Buffer,
-    pub(super) offset: u64,
     pub(super) len: u64,
     pub(super) address: u64,
     pub(super) mapped: Option<u64>,
@@ -197,7 +193,7 @@ impl Heap {
     }
 
     fn over(buffer: Buffer, runtime: u64, is_shared: bool) -> Self {
-        addresses::add(buffer.address, buffer.len, buffer.raw);
+        addresses::add(buffer.address, buffer.len);
         Self {
             buffer: Some(buffer),
             alone: vk::DeviceMemory::null(),
@@ -230,21 +226,19 @@ impl Heap {
             addresses::remove(buffer.address);
             buffer.destroy(device);
         }
-        unsafe { device.raw.free_memory(self.alone, None) };
+        unsafe { device.raw.free_memory(self.alone) };
         if let Some(Err(status)) = self.view.map(unmap_section) {
             tracing::warn!(%status, "failed to unmap memory of a program");
         }
     }
 
     fn allocate(device: &Device, asked: &CreateHeap) -> Result<Buffer, Error> {
-        const SYSTEM_POOL: u32 = 0;
         const NOT_MAPPED: u32 = 0;
         const WRITE_BACK: u32 = 2;
-        let location = match (asked.pool, asked.page) {
-            (_, NOT_MAPPED) => MemoryLocation::GpuOnly,
-            (_, WRITE_BACK) => MemoryLocation::GpuToCpu,
-            (SYSTEM_POOL, _) => MemoryLocation::CpuToGpu,
-            _ => MemoryLocation::CpuToGpu,
+        let location = match asked.page {
+            NOT_MAPPED => Placement::Device,
+            WRITE_BACK => Placement::Readback,
+            _ => Placement::Upload,
         };
         let alignment = asked.alignment.max(TILE_LEN);
         Buffer::aligned(device, asked.len, buffer_usage(device), location, alignment)
@@ -286,7 +280,7 @@ impl Resource {
                 device
                     .raw
                     .bind_image_memory(texture.image, memory.memory, memory.offset)
-                    .inspect_err(|_| device.raw.destroy_image(texture.image, None))?;
+                    .inspect_err(|_| device.raw.destroy_image(texture.image))?;
             }
             Contained::Texture(texture)
         };
@@ -310,10 +304,8 @@ impl Resource {
             let buffer = reserved_buffer(device, len)?;
             let at = vk::BufferDeviceAddressInfo::default().buffer(buffer);
             let address = unsafe { device.raw.get_buffer_device_address(&at) };
-            addresses::add(address, len, buffer);
+            addresses::add(address, len);
             let bytes = Bytes {
-                buffer,
-                offset: 0,
                 len: asked.width,
                 address,
                 mapped: None,
@@ -322,7 +314,7 @@ impl Resource {
         } else {
             let texture = Texture::new(device, asked, Sort::Reserved)?;
             let tiling = Tiling::of_texture(device, &texture)
-                .inspect_err(|_| unsafe { device.raw.destroy_image(texture.image, None) })?;
+                .inspect_err(|_| unsafe { device.raw.destroy_image(texture.image) })?;
             (Contained::Texture(texture), tiling)
         };
         Ok(Self {
@@ -342,10 +334,10 @@ impl Resource {
         super::descriptor::forget_long_texels(self.number);
         if let Contained::Texture(texture) = &self.contained {
             texture.views.destroy(device);
-            unsafe { device.raw.destroy_image(texture.image, None) };
+            unsafe { device.raw.destroy_image(texture.image) };
         } else if let (Contained::Bytes(bytes), Some(tiling)) = (&self.contained, &self.tiling) {
             addresses::remove(bytes.address);
-            unsafe { device.raw.destroy_buffer(tiling.buffer, None) };
+            unsafe { device.raw.destroy_buffer(tiling.buffer) };
         }
     }
 }
@@ -445,7 +437,9 @@ impl Texture {
                 usage |= needed;
             }
         }
-        if device.rates.is_some() && format.raw == vk::Format::R8_UINT && texture.takes_rates(kind)
+        if device.abilities.has_shading_rates
+            && format.raw == vk::Format::R8_UINT
+            && texture.takes_rates(kind)
         {
             usage |= vk::ImageUsageFlags::FRAGMENT_SHADING_RATE_ATTACHMENT_KHR;
         }
@@ -472,7 +466,9 @@ impl Texture {
         };
         if !is_depth {
             flags |= vk::ImageCreateFlags::MUTABLE_FORMAT | vk::ImageCreateFlags::EXTENDED_USAGE;
-        } else if texture.samples != vk::SampleCountFlags::TYPE_1 && device.positions.is_some() {
+        } else if texture.samples != vk::SampleCountFlags::TYPE_1
+            && device.abilities.sample_grid > 0
+        {
             flags |= vk::ImageCreateFlags::SAMPLE_LOCATIONS_COMPATIBLE_DEPTH_EXT;
         }
         let is_square = texture.extent.width == texture.extent.height;
@@ -508,7 +504,7 @@ impl Texture {
                 .sharing_mode(vk::SharingMode::CONCURRENT)
                 .queue_family_indices(&device.families);
         }
-        texture.image = unsafe { device.raw.create_image(&information, None)? };
+        texture.image = unsafe { device.raw.create_image(&information)? };
         Ok(texture)
     }
 
@@ -519,11 +515,7 @@ impl Texture {
     }
 
     pub(super) fn level_extent(&self, level: u32) -> vk::Extent3D {
-        vk::Extent3D {
-            width: (self.extent.width >> level).max(1),
-            height: (self.extent.height >> level).max(1),
-            depth: (self.extent.depth >> level).max(1),
-        }
+        level_of(self.extent, level)
     }
 
     pub(super) fn part(&self, subresource: u32) -> (vk::ImageAspectFlags, u32, u32) {
@@ -554,7 +546,7 @@ impl Texture {
                 .gpu
                 .features_of(self.format)
                 .optimal_tiling_features
-                .contains(vk::FormatFeatureFlags::COLOR_ATTACHMENT)
+                .contains(vk::FormatFeatureFlags2::COLOR_ATTACHMENT)
     }
 
     pub(super) fn plane(&self, plane: u32) -> Option<Plane> {
@@ -671,7 +663,6 @@ pub(super) fn create(
                 is_shared: base.is_shared,
             };
             let bytes = Bytes {
-                offset: bytes.offset + asked.placed_at,
                 address: bytes.address + asked.placed_at,
                 mapped: bytes.mapped.map(|mapped| mapped + asked.placed_at),
                 ..*bytes
@@ -725,8 +716,6 @@ fn place_in(heap: &Heap) -> Result<(Place, Bytes), Error> {
             is_shared,
         },
         Bytes {
-            buffer: buffer.raw,
-            offset: 0,
             len: buffer.len,
             address: buffer.address,
             mapped: buffer.mapped,

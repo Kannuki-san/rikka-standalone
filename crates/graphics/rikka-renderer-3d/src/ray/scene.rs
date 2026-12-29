@@ -1,9 +1,9 @@
 use std::sync::Arc;
 
-use ash::vk;
 use bytemuck::{Pod, Zeroable};
 use glam::Mat4;
 use rikka_shader_programs::Variant;
+use rikka_vulkan::vk;
 use rustc_hash::FxHashMap;
 
 use crate::build::BuiltFrame;
@@ -274,10 +274,8 @@ impl RayScene {
         let info = vk::QueryPoolCreateInfo::default()
             .query_type(vk::QueryType::ACCELERATION_STRUCTURE_COMPACTED_SIZE_KHR)
             .query_count(QUERIES);
-        let queries = unsafe { device.handle().create_query_pool(&info, None)? };
-        if device.resets_queries_on_host() {
-            unsafe { device.handle().reset_query_pool(queries, 0, QUERIES) };
-        }
+        let queries = unsafe { device.handle().create_query_pool(&info)? };
+        unsafe { device.handle().reset_query_pool(queries, 0, QUERIES) };
         Ok(Self {
             budget: device_local_budget(&device) / BUDGET_SHARE,
             hooks: Hooks::new(device.clone()),
@@ -628,8 +626,7 @@ impl RayScene {
             }
             let flags = shape.flags(rebuild_after);
             let probe = self.frame.push_geometries(mesh, parts, source, indices);
-            let rays = self.device.ray_tracing().expect("ray tracing is enabled");
-            let sizes = self.frame.sizes(rays, flags, probe.clone());
+            let sizes = self.frame.sizes(&self.device, flags, probe.clone());
             self.frame.forget_geometries(probe);
             let structure = Structure::new(
                 &self.device,
@@ -799,7 +796,6 @@ impl RayScene {
         let flags = vk::BuildAccelerationStructureFlagsKHR::PREFER_FAST_TRACE;
         if self.top.is_none() || count > self.top_capacity {
             let capacity = count.next_power_of_two().max(MIN_INSTANCES);
-            let rays = self.device.ray_tracing().expect("ray tracing is enabled");
             let geometries = [top_geometry(0)];
             let info = vk::AccelerationStructureBuildGeometryInfoKHR::default()
                 .ty(vk::AccelerationStructureTypeKHR::TOP_LEVEL)
@@ -808,7 +804,7 @@ impl RayScene {
                 .geometries(&geometries);
             let mut sizes = vk::AccelerationStructureBuildSizesInfoKHR::default();
             unsafe {
-                rays.structures.get_acceleration_structure_build_sizes(
+                self.device.handle().get_acceleration_structure_build_sizes(
                     vk::AccelerationStructureBuildTypeKHR::DEVICE,
                     &info,
                     &[capacity],
@@ -842,11 +838,10 @@ impl RayScene {
         {
             return Ok(());
         }
-        let replacement = GpuBuffer::addressable(
+        let replacement = GpuBuffer::new(
             self.device.clone(),
             "rikka.ray.scratch",
             size.next_power_of_two(),
-            vk::BufferUsageFlags::STORAGE_BUFFER,
             Placement::Device,
         )?;
         if let Some(former) = self.scratch.replace(replacement) {
@@ -884,17 +879,15 @@ impl RayScene {
             .expect("ray parts are host-visible")[..parts.len()]
             .copy_from_slice(parts);
         if let Some(job) = &mut self.top_job {
-            job.0 = slot.instances.device_address();
+            job.0 = slot.instances.address();
         }
-        Ok(slot.parts.device_address())
+        Ok(slot.parts.address())
     }
 
     pub(crate) fn record(&mut self, ctx: &GpuFrameCtx<'_>) {
         let rays = self.device.ray_tracing().expect("ray tracing is enabled");
         let scratch = self.scratch.as_ref().map_or(0, |scratch| {
-            scratch
-                .device_address()
-                .next_multiple_of(rays.scratch_alignment)
+            scratch.address().next_multiple_of(rays.scratch_alignment)
         });
         self.frame
             .record(&self.device, ctx.cmd, scratch, self.queries);
@@ -913,13 +906,13 @@ impl RayScene {
                 device_address: scratch + offset,
             });
         let range = [vk::AccelerationStructureBuildRangeInfoKHR::default().primitive_count(count)];
-        build(rays, ctx.cmd, &info, &range);
+        build(&self.device, ctx.cmd, &info, &range);
     }
 }
 
 impl Drop for RayScene {
     fn drop(&mut self) {
-        unsafe { self.device.handle().destroy_query_pool(self.queries, None) };
+        unsafe { self.device.handle().destroy_query_pool(self.queries) };
     }
 }
 
@@ -940,21 +933,19 @@ fn top_geometry(instances: vk::DeviceAddress) -> vk::AccelerationStructureGeomet
 }
 
 fn instance_buffer(device: &Arc<RenderDevice>, capacity: u32) -> rikka_gpu::Result<GpuBuffer> {
-    GpuBuffer::addressable(
+    GpuBuffer::new(
         device.clone(),
         "rikka.ray.instances",
         u64::from(capacity) * size_of::<GpuRayInstance>() as u64,
-        vk::BufferUsageFlags::ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_KHR,
         Placement::Upload,
     )
 }
 
 fn part_buffer(device: &Arc<RenderDevice>, capacity: u64) -> rikka_gpu::Result<GpuBuffer> {
-    GpuBuffer::addressable(
+    GpuBuffer::new(
         device.clone(),
         "rikka.ray.parts",
         capacity * 4,
-        vk::BufferUsageFlags::STORAGE_BUFFER,
         Placement::Upload,
     )
 }
@@ -968,12 +959,7 @@ fn device_local_budget(device: &RenderDevice) -> u64 {
             .max()
             .unwrap_or(0),
         None => {
-            let properties = unsafe {
-                device
-                    .instance()
-                    .handle()
-                    .get_physical_device_memory_properties(device.physical())
-            };
+            let properties = unsafe { device.instance().handle().device_memory(device.physical()) };
             properties.memory_heaps[..properties.memory_heap_count as usize]
                 .iter()
                 .filter(|heap| heap.flags.contains(vk::MemoryHeapFlags::DEVICE_LOCAL))

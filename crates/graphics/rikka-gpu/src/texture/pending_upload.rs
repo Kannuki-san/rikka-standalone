@@ -1,4 +1,4 @@
-use ash::vk;
+use rikka_vulkan::vk;
 
 use crate::compute::ComputedCopy;
 use crate::core::image::Texels;

@@ -18,7 +18,7 @@ const BACKDROPS: [Color; 7] = [
 
 fn renderer() -> TestRenderer {
     rikka_test_renderer::renderer("rikka-renderer-frost")
-        .expect("a Vulkan 1.3 device is required for these tests")
+        .expect("a Vulkan 1.4 device is required for these tests")
 }
 
 fn drawn(

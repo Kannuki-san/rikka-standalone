@@ -1,27 +1,26 @@
-use std::ffi::{CStr, CString, c_void};
+use std::ffi::c_void;
 
-use ash::{ext, khr, vk};
+use rikka_vulkan::vk;
 
-pub(super) const EXTENSIONS: [&CStr; 19] = [
-    ext::mutable_descriptor_type::NAME,
-    ext::extended_dynamic_state2::NAME,
-    ext::extended_dynamic_state3::NAME,
-    ext::vertex_input_dynamic_state::NAME,
-    ext::shader_object::NAME,
-    ext::descriptor_buffer::NAME,
-    ext::robustness2::NAME,
-    ext::custom_border_color::NAME,
-    ext::transform_feedback::NAME,
-    ext::depth_clip_enable::NAME,
-    ext::vertex_attribute_divisor::NAME,
-    ext::conditional_rendering::NAME,
-    ext::image_drm_format_modifier::NAME,
-    ext::external_memory_dma_buf::NAME,
-    ext::queue_family_foreign::NAME,
-    khr::external_memory_fd::NAME,
-    khr::external_semaphore_fd::NAME,
-    khr::maintenance5::NAME,
-    khr::push_descriptor::NAME,
+use super::Heaps;
+
+pub(super) const EXTENSIONS: [vk::Extension; 16] = [
+    vk::Extension::ExtExtendedDynamicState2,
+    vk::Extension::ExtExtendedDynamicState3,
+    vk::Extension::ExtVertexInputDynamicState,
+    vk::Extension::ExtShaderObject,
+    vk::Extension::ExtDescriptorHeap,
+    vk::Extension::ExtRobustness2,
+    vk::Extension::ExtCustomBorderColor,
+    vk::Extension::ExtTransformFeedback,
+    vk::Extension::ExtDepthClipEnable,
+    vk::Extension::ExtConditionalRendering,
+    vk::Extension::ExtImageDrmFormatModifier,
+    vk::Extension::ExtExternalMemoryDmaBuf,
+    vk::Extension::ExtQueueFamilyForeign,
+    vk::Extension::KhrExternalMemoryFd,
+    vk::Extension::KhrExternalSemaphoreFd,
+    vk::Extension::KhrDeviceAddressCommands,
 ];
 
 macro_rules! needed_features {
@@ -40,7 +39,7 @@ macro_rules! needed_features {
                 }
             }
 
-            fn asked(instance: &ash::Instance, physical: vk::PhysicalDevice) -> Self {
+            fn asked(instance: &rikka_vulkan::Instance, physical: vk::PhysicalDevice) -> Self {
                 let mut needed = Self {
                     $($part: vk::$kind::default(),)*
                 };
@@ -61,10 +60,10 @@ macro_rules! needed_features {
                 first
             }
 
-            fn missing(&self) -> Vec<&'static str> {
-                let known = [$($((stringify!($feature), self.$part.$feature),)*)*];
-                let missing = known.into_iter().filter(|(_, has)| *has == vk::FALSE);
-                missing.map(|(name, _)| name).collect()
+            fn missing_from(&self, offered: &Self) -> Vec<&'static str> {
+                let mut missing = Vec::new();
+                $(missing.extend(self.$part.missing_from(&offered.$part));)*
+                missing
             }
         }
     };
@@ -88,7 +87,6 @@ needed_features! {
         scalar_block_layout,
         descriptor_indexing,
         runtime_descriptor_array,
-        descriptor_binding_variable_descriptor_count,
         shader_uniform_buffer_array_non_uniform_indexing,
         shader_sampled_image_array_non_uniform_indexing,
         shader_storage_buffer_array_non_uniform_indexing,
@@ -104,16 +102,21 @@ needed_features! {
         shader_integer_dot_product,
         shader_demote_to_helper_invocation,
     }
+    fourth: PhysicalDeviceVulkan14Features {
+        maintenance5,
+        vertex_attribute_instance_rate_divisor,
+        vertex_attribute_instance_rate_zero_divisor,
+    }
     shader_objects: PhysicalDeviceShaderObjectFeaturesEXT {
         shader_object,
     }
-    descriptor_buffers: PhysicalDeviceDescriptorBufferFeaturesEXT {
-        descriptor_buffer,
+    descriptor_heaps: PhysicalDeviceDescriptorHeapFeaturesEXT {
+        descriptor_heap,
     }
-    mutable: PhysicalDeviceMutableDescriptorTypeFeaturesEXT {
-        mutable_descriptor_type,
+    addressing: PhysicalDeviceDeviceAddressCommandsFeaturesKHR {
+        device_address_commands,
     }
-    robustness: PhysicalDeviceRobustness2FeaturesEXT {
+    robustness: PhysicalDeviceRobustness2FeaturesKHR {
         robust_buffer_access2,
         robust_image_access2,
         null_descriptor,
@@ -132,28 +135,25 @@ needed_features! {
     clips: PhysicalDeviceDepthClipEnableFeaturesEXT {
         depth_clip_enable,
     }
-    divisors: PhysicalDeviceVertexAttributeDivisorFeaturesEXT {
-        vertex_attribute_instance_rate_divisor,
-        vertex_attribute_instance_rate_zero_divisor,
-    }
-    maintenance: PhysicalDeviceMaintenance5FeaturesKHR {
-        maintenance5,
-    }
 }
 
 pub(super) fn missing(
-    instance: &ash::Instance,
+    instance: &rikka_vulkan::Instance,
     physical: vk::PhysicalDevice,
-    extensions: &[CString],
+    offered: &vk::ExtensionSet,
 ) -> Vec<String> {
-    let is_missing = |name: &&CStr| !extensions.iter().any(|known| known.as_c_str() == *name);
-    let missing = EXTENSIONS.into_iter().filter(is_missing);
+    let missing = EXTENSIONS
+        .into_iter()
+        .filter(|name| !offered.contains(*name));
     let missing: Vec<_> = missing
-        .map(|name| name.to_string_lossy().into_owned())
+        .map(|name| name.name().to_string_lossy().into_owned())
         .collect();
     if !missing.is_empty() {
         return missing;
     }
-    let features = Needed::asked(instance, physical).missing();
-    features.into_iter().map(str::to_owned).collect()
+    let features = Needed::turned_on().missing_from(&Needed::asked(instance, physical));
+    let heaps = Heaps::missing_from(instance, physical);
+    { features.into_iter().chain(heaps) }
+        .map(str::to_owned)
+        .collect()
 }

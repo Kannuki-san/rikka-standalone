@@ -26,10 +26,10 @@ pub(crate) enum IndexWidth {
 }
 
 impl IndexWidth {
-    pub(crate) fn index_type(self) -> ash::vk::IndexType {
+    pub(crate) fn index_type(self) -> rikka_vulkan::vk::IndexType {
         match self {
-            Self::U16 => ash::vk::IndexType::UINT16,
-            Self::U32 => ash::vk::IndexType::UINT32,
+            Self::U16 => rikka_vulkan::vk::IndexType::UINT16,
+            Self::U32 => rikka_vulkan::vk::IndexType::UINT32,
         }
     }
 }

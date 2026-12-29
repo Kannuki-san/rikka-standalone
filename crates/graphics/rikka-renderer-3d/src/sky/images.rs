@@ -1,4 +1,4 @@
-use ash::vk;
+use rikka_vulkan::vk;
 
 use crate::gpu::NONE_INDEX;
 use crate::graph::{FrameGraph, ImageId, ImageSpec, Size, scaled};

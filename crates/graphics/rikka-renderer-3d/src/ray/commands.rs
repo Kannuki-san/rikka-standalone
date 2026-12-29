@@ -1,13 +1,12 @@
 use std::ops::Range;
 
-use ash::vk;
+use rikka_vulkan::vk;
 
 use crate::mesh::{IndexWidth, MeshEntry};
 use crate::reach::Part;
 use crate::vertex::GpuPosition;
 use rikka_gpu::core::barrier::{MemoryAccess, record_memory_barrier};
 use rikka_gpu::core::device::RenderDevice;
-use rikka_gpu::core::ray_support::RayTracing;
 
 pub(super) struct Job {
     pub flags: vk::BuildAccelerationStructureFlagsKHR,
@@ -82,7 +81,7 @@ impl Batch {
 
     pub(super) fn sizes(
         &self,
-        rays: &RayTracing,
+        device: &RenderDevice,
         flags: vk::BuildAccelerationStructureFlagsKHR,
         geometries: Range<usize>,
     ) -> vk::AccelerationStructureBuildSizesInfoKHR<'static> {
@@ -97,7 +96,7 @@ impl Batch {
             .collect();
         let mut sizes = vk::AccelerationStructureBuildSizesInfoKHR::default();
         unsafe {
-            rays.structures.get_acceleration_structure_build_sizes(
+            device.handle().get_acceleration_structure_build_sizes(
                 vk::AccelerationStructureBuildTypeKHR::DEVICE,
                 &info,
                 &counts,
@@ -120,7 +119,6 @@ impl Batch {
         scratch: vk::DeviceAddress,
         queries: vk::QueryPool,
     ) {
-        let rays = device.ray_tracing().expect("ray tracing is enabled");
         let structures = MemoryAccess::new(
             vk::PipelineStageFlags2::ACCELERATION_STRUCTURE_BUILD_KHR,
             vk::AccessFlags2::ACCELERATION_STRUCTURE_READ_KHR
@@ -131,7 +129,7 @@ impl Batch {
                 .src(src)
                 .dst(dst)
                 .mode(vk::CopyAccelerationStructureModeKHR::COMPACT);
-            unsafe { rays.structures.cmd_copy_acceleration_structure(cmd, &info) };
+            unsafe { device.handle().cmd_copy_acceleration_structure(cmd, &info) };
         }
         for job in &self.jobs {
             let info = vk::AccelerationStructureBuildGeometryInfoKHR::default()
@@ -147,7 +145,7 @@ impl Batch {
                 .scratch_data(vk::DeviceOrHostAddressKHR {
                     device_address: scratch + job.scratch,
                 });
-            build(rays, cmd, &info, &self.ranges[job.geometries.clone()]);
+            build(device, cmd, &info, &self.ranges[job.geometries.clone()]);
         }
         if !self.jobs.is_empty() || !self.copies.is_empty() || !self.measured.is_empty() {
             record_memory_barrier(device, cmd, structures, structures);
@@ -155,7 +153,8 @@ impl Batch {
         for &(structure, query) in &self.measured {
             unsafe {
                 device.handle().cmd_reset_query_pool(cmd, queries, query, 1);
-                rays.structures
+                device
+                    .handle()
                     .cmd_write_acceleration_structures_properties(
                         cmd,
                         &[structure],
@@ -169,13 +168,16 @@ impl Batch {
 }
 
 pub(super) fn build(
-    rays: &RayTracing,
+    device: &RenderDevice,
     cmd: vk::CommandBuffer,
     info: &vk::AccelerationStructureBuildGeometryInfoKHR<'_>,
     ranges: &[vk::AccelerationStructureBuildRangeInfoKHR],
 ) {
-    let ranges = ranges.as_ptr();
     unsafe {
-        (rays.structures.fp().cmd_build_acceleration_structures_khr)(cmd, 1, info, &ranges);
+        device.handle().cmd_build_acceleration_structures(
+            cmd,
+            std::slice::from_ref(info),
+            &[ranges],
+        );
     }
 }

@@ -1,78 +1,61 @@
-use std::ffi::{CStr, c_char};
+use std::mem::ManuallyDrop;
+use std::sync::Arc;
 
-#[cfg(unix)]
-use ash::khr;
-use ash::{ext, vk};
+use rikka_vulkan::{Device, Instance, vk};
+use vk::Extension;
 
-use crate::core::caps::{DeviceProperties, FeatureChain, FeatureRequest};
-#[cfg(unix)]
-use crate::core::dmabuf_support::DmabufSupport;
+use crate::core::caps::{DeviceProperties, Features, REQUIRED_EXTENSIONS};
 use crate::core::fault::FaultReport;
+use crate::core::heap::DescriptorHeap;
 use crate::core::instance::VulkanInstance;
 use crate::core::memory::{DeviceMemory, MemoryFeatures};
 use crate::core::pipeline_cache::PipelineCache;
 use crate::core::ray_support::{self, RayTracing};
 use crate::core::video_support::{self, VideoSupport};
 use crate::error::Result;
-use crate::video::DecodeVp9Features;
 
-#[cfg(unix)]
-use super::DmabufDevice;
 use super::queues::QueuePlan;
 use super::request::DeviceRequest;
-use super::selection::{Candidate, global_priority, supports_pageable_memory};
+use super::selection::{Candidate, supports_pageable_memory, unifies_image_layouts};
 use super::{Interop, RenderDevice};
-#[cfg(windows)]
-use crate::win32::Win32Device;
 
 impl RenderDevice {
     pub fn new(instance: VulkanInstance, request: DeviceRequest) -> Result<Self> {
         let candidate = Self::pick_physical_device(&instance, request)?;
         let video = detect_video(&instance, &candidate, request);
         let plan = QueuePlan::new(&instance, &candidate, request, video.as_ref());
-        let enabled = EnabledExtensions::negotiate(&instance, &candidate, request, video.as_ref());
-        let wants = feature_request(&instance, &candidate, request, plan.transfer.is_some());
-        let device = create_device(
-            &instance,
+        let enabled = Enabled::negotiate(instance.handle(), &candidate, request, video.as_ref());
+        let features = Features::required().with_half_floats(&candidate.features);
+        let created = Unfinished(Some(create_device(
+            instance.handle(),
             &candidate,
             request,
             &plan.queue_infos(candidate.queue_family, video.as_ref()),
             &enabled,
-            wants,
-            video.as_ref(),
-        )?;
+            features.clone(),
+        )?));
+        let device = created.device().clone();
         let queues = plan.take_queues(&device, candidate.queue_family);
-        let extensions = enabled
-            .names
-            .iter()
-            .map(|&name| unsafe { CStr::from_ptr(name) }.to_owned())
-            .collect();
-        let interop = open_interop(&instance, &device, &candidate);
         let physical = candidate.physical;
 
-        let memory = DeviceMemory::new(
-            instance.handle(),
-            physical,
+        let properties = DeviceProperties::query(instance.handle(), physical);
+        let memory = DeviceMemory::new(instance.handle(), physical, &device, enabled.memory);
+        let pipeline_cache = PipelineCache::open(&device, &instance, physical)?;
+        let heap = DescriptorHeap::new(
             &device,
-            enabled.memory,
-            wants.three_d || wants.compute,
-        )?;
-        let physical_properties =
-            unsafe { instance.handle().get_physical_device_properties(physical) };
-        let pipeline_cache =
-            PipelineCache::open(&device, &physical_properties, instance.app_name())?;
+            &memory,
+            &properties.heap,
+            properties.limits.max_sampler_anisotropy,
+        )
+        .inspect_err(|_| unsafe { pipeline_cache.close() })?;
+        created.finish();
 
-        let properties = DeviceProperties::query(instance.handle(), physical, wants);
-        let debug = instance
-            .extensions()
-            .iter()
-            .any(|name| name.as_c_str() == ext::debug_utils::NAME)
-            .then(|| ext::debug_utils::Device::new(instance.handle(), &device));
-        let ray_tracing = enabled
-            .ray_tracing
-            .then(|| RayTracing::new(&instance, physical, &device));
-        let fault = FaultReport::new(&instance, physical, &device, enabled.faults);
         let built = Self {
+            names_objects: instance.has_extension(Extension::ExtDebugUtils),
+            ray_tracing: enabled
+                .ray_tracing
+                .then(|| RayTracing::new(instance.handle(), physical)),
+            fault: FaultReport::new(instance.handle(), physical, enabled.faults),
             instance,
             physical,
             queue_family: candidate.queue_family,
@@ -80,19 +63,14 @@ impl RenderDevice {
             graphics: queues.graphics,
             background: queues.background,
             transfer: queues.transfer,
-            memory,
+            heap: ManuallyDrop::new(heap),
+            memory: ManuallyDrop::new(memory),
             pipeline_cache,
             properties,
-            extensions,
+            features: Arc::new(features),
+            extensions: enabled.extensions,
             video,
-            interop,
-            three_d: wants.three_d,
-            compute: wants.compute,
-            anisotropy: wants.three_d || wants.anisotropy,
-            resets_queries_on_host: wants.host_query_reset,
-            debug,
-            ray_tracing,
-            fault,
+            interop: Interop::open(&candidate),
         };
         built.set_object_name(built.graphics.handle(), "rikka.queue.graphics");
         if let Some(background) = &built.background {
@@ -106,60 +84,84 @@ impl RenderDevice {
     }
 }
 
-struct EnabledExtensions {
-    names: Vec<*const c_char>,
+/// Destroys a device whose other parts could not be made.
+struct Unfinished(Option<Device>);
+
+impl Unfinished {
+    fn device(&self) -> &Device {
+        self.0
+            .as_ref()
+            .expect("a device is there until it is finished")
+    }
+
+    fn finish(mut self) {
+        self.0 = None;
+    }
+}
+
+impl Drop for Unfinished {
+    fn drop(&mut self) {
+        if let Some(device) = &self.0 {
+            unsafe { device.destroy_device() };
+        }
+    }
+}
+
+struct Enabled {
+    extensions: vk::ExtensionSet,
     memory: MemoryFeatures,
     ray_tracing: bool,
     faults: bool,
 }
 
-impl EnabledExtensions {
+impl Enabled {
     fn negotiate(
-        instance: &VulkanInstance,
+        instance: &Instance,
         candidate: &Candidate,
         request: DeviceRequest,
         video: Option<&VideoSupport>,
-    ) -> EnabledExtensions {
+    ) -> Self {
         let offered = &candidate.extensions;
-        let mut names: Vec<*const c_char> = Vec::new();
+        let physical = candidate.physical;
+        let mut extensions = vk::ExtensionSet::from_iter(REQUIRED_EXTENSIONS);
         if let Some(support) = video {
-            names.extend(support.extensions.iter().map(|name| name.as_ptr()));
+            extensions.extend(support.extensions.iter());
         }
         #[cfg(unix)]
         if let Some(support) = &candidate.dmabuf {
-            names.extend(support.extensions.iter().map(|name| name.as_ptr()));
+            extensions.extend(support.extensions.iter());
         }
         #[cfg(windows)]
         if let Some(presentation) = candidate.presentation {
-            names.extend(presentation.extensions().map(CStr::as_ptr));
+            extensions.extend(presentation.extensions());
         }
         let memory = MemoryFeatures {
-            budget: offered.contains(ext::memory_budget::NAME),
-            pageable: offered.contains(ext::memory_priority::NAME)
-                && offered.contains(ext::pageable_device_local_memory::NAME)
-                && supports_pageable_memory(instance, candidate.physical),
+            budget: offered.contains(Extension::ExtMemoryBudget),
+            pageable: supports_pageable_memory(instance, physical, offered),
         };
         if memory.budget {
-            names.push(ext::memory_budget::NAME.as_ptr());
+            extensions.insert(Extension::ExtMemoryBudget);
         }
         if memory.pageable {
-            names.push(ext::memory_priority::NAME.as_ptr());
-            names.push(ext::pageable_device_local_memory::NAME.as_ptr());
+            extensions.insert(Extension::ExtMemoryPriority);
+            extensions.insert(Extension::ExtPageableDeviceLocalMemory);
         }
-        let ray_tracing = request.ray_tracing
-            && request.three_d
-            && ray_support::supported(instance, candidate.physical, offered);
+        if unifies_image_layouts(instance, physical, offered) {
+            extensions.insert(Extension::KhrUnifiedImageLayouts);
+        }
+        let ray_tracing =
+            request.ray_tracing && ray_support::supported(instance, physical, offered);
         if request.ray_tracing && !ray_tracing {
             tracing::info!("{} does not support ray queries", candidate.name);
         }
         if ray_tracing {
-            names.extend(ray_support::EXTENSIONS.iter().map(|name| name.as_ptr()));
+            extensions.extend(ray_support::EXTENSIONS);
         }
         if candidate.faults {
-            names.push(ext::device_fault::NAME.as_ptr());
+            extensions.insert(Extension::KhrDeviceFault);
         }
-        EnabledExtensions {
-            names,
+        Self {
+            extensions,
             memory,
             ray_tracing,
             faults: candidate.faults,
@@ -176,7 +178,7 @@ fn detect_video(
         return None;
     }
     let video = video_support::detect(
-        instance,
+        instance.handle(),
         candidate.physical,
         candidate.queue_family,
         &candidate.extensions,
@@ -184,8 +186,8 @@ fn detect_video(
     );
     match &video {
         Some(support) => tracing::info!(
-            "Vulkan Video enabled: {} extensions, {} extra queue families",
-            support.extensions.len(),
+            "Vulkan Video enabled: {:?}, {} extra queue families",
+            support.extensions,
             support.families.len()
         ),
         None => tracing::info!("Vulkan Video not supported; video will be coded in software"),
@@ -193,172 +195,74 @@ fn detect_video(
     video
 }
 
-fn feature_request(
-    instance: &VulkanInstance,
-    candidate: &Candidate,
-    request: DeviceRequest,
-    transfer_queue: bool,
-) -> FeatureRequest {
-    let features = &candidate.features;
-    let compute_missing = match request.compute {
-        true => {
-            FeatureRequest::computing().missing_on(instance.handle(), candidate.physical, features)
-        }
-        false => Vec::new(),
-    };
-    let wants = FeatureRequest {
-        ycbcr: features.features11.sampler_ycbcr_conversion == vk::TRUE,
-        three_d: request.three_d,
-        compute: request.compute && compute_missing.is_empty(),
-        anisotropy: features.features10.sampler_anisotropy == vk::TRUE,
-        host_query_reset: transfer_queue && features.features12.host_query_reset == vk::TRUE,
-        float16: features.features12.shader_float16 == vk::TRUE,
-        int16: features.features10.shader_int16 == vk::TRUE,
-    };
-    if !compute_missing.is_empty() {
-        tracing::warn!(
-            "{} cannot run compute work, it lacks {}",
-            candidate.name,
-            compute_missing.join(", ")
-        );
-    }
-    wants
-}
-
 fn create_device(
-    instance: &VulkanInstance,
+    instance: &Instance,
     candidate: &Candidate,
     request: DeviceRequest,
     queue_infos: &[vk::DeviceQueueCreateInfo<'_>],
-    enabled: &EnabledExtensions,
-    wants: FeatureRequest,
-    video: Option<&VideoSupport>,
-) -> Result<ash::Device> {
-    let required = FeatureChain::required(wants);
-    let mut features11 = required.features11;
-    let mut features12 = required.features12;
-    let mut features13 = required.features13;
+    enabled: &Enabled,
+    mut features: Features,
+) -> Result<Device> {
     let mut video_maintenance1 =
         vk::PhysicalDeviceVideoMaintenance1FeaturesKHR::default().video_maintenance1(true);
     let mut full_chroma =
         vk::PhysicalDeviceYcbcr2Plane444FormatsFeaturesEXT::default().ycbcr2plane444_formats(true);
-    let mut vp9 = DecodeVp9Features::enabled();
+    let mut vp9 = vk::PhysicalDeviceVideoDecodeVP9FeaturesKHR::default().video_decode_vp9(true);
     let mut memory_priority =
         vk::PhysicalDeviceMemoryPriorityFeaturesEXT::default().memory_priority(true);
     let mut pageable_memory = vk::PhysicalDevicePageableDeviceLocalMemoryFeaturesEXT::default()
         .pageable_device_local_memory(true);
+    let mut unified_layouts =
+        vk::PhysicalDeviceUnifiedImageLayoutsFeaturesKHR::default().unified_image_layouts(true);
     let mut structures =
         vk::PhysicalDeviceAccelerationStructureFeaturesKHR::default().acceleration_structure(true);
     let mut ray_query = vk::PhysicalDeviceRayQueryFeaturesKHR::default().ray_query(true);
-    let mut faults = vk::PhysicalDeviceFaultFeaturesEXT::default().device_fault(true);
+    let mut faults = vk::PhysicalDeviceFaultFeaturesKHR::default().device_fault(true);
 
-    let mut device_info = vk::DeviceCreateInfo::default()
-        .queue_create_infos(queue_infos)
-        .enabled_extension_names(&enabled.names)
-        .enabled_features(&required.features10)
-        .push_next(&mut features11)
-        .push_next(&mut features12)
-        .push_next(&mut features13);
-    if video.is_some_and(|support| support.video_maintenance1) {
-        device_info = device_info.push_next(&mut video_maintenance1);
+    let names = enabled.extensions.names();
+    let has = |extension| enabled.extensions.contains(extension);
+    let mut info = features.enable(vk::DeviceCreateInfo::default().enabled_extension_names(&names));
+    if has(Extension::KhrVideoMaintenance1) {
+        info = info.push_next(&mut video_maintenance1);
     }
-    if video.is_some_and(|support| support.full_chroma) {
-        device_info = device_info.push_next(&mut full_chroma);
+    if has(Extension::ExtYcbcr2plane444Formats) {
+        info = info.push_next(&mut full_chroma);
     }
-    if video.is_some_and(|support| support.vp9) {
-        device_info = device_info.push_next(&mut vp9);
+    if has(Extension::KhrVideoDecodeVp9) {
+        info = info.push_next(&mut vp9);
     }
     if enabled.memory.pageable {
-        device_info = device_info
+        info = info
             .push_next(&mut memory_priority)
             .push_next(&mut pageable_memory);
     }
+    if has(Extension::KhrUnifiedImageLayouts) {
+        info = info.push_next(&mut unified_layouts);
+    }
     if enabled.ray_tracing {
-        device_info = device_info
-            .push_next(&mut structures)
-            .push_next(&mut ray_query);
+        info = info.push_next(&mut structures).push_next(&mut ray_query);
     }
     if enabled.faults {
-        device_info = device_info.push_next(&mut faults);
+        info = info.push_next(&mut faults);
     }
 
-    let create = |infos: &[vk::DeviceQueueCreateInfo<'_>], names: &[*const c_char]| unsafe {
-        instance.handle().create_device(
-            candidate.physical,
-            &device_info
-                .queue_create_infos(infos)
-                .enabled_extension_names(names),
-            None,
-        )
+    let create = |queues: &[vk::DeviceQueueCreateInfo<'_>]| unsafe {
+        instance.create_device(candidate.physical, &info.queue_create_infos(queues))
     };
-    let prioritized = request
-        .prioritized
-        .then(|| global_priority(&candidate.extensions))
-        .flatten();
-    let Some(priority_extension) = prioritized else {
-        return Ok(create(queue_infos, &enabled.names)?);
-    };
-    let mut high = vk::DeviceQueueGlobalPriorityCreateInfoKHR::default()
-        .global_priority(vk::QueueGlobalPriorityKHR::HIGH);
-    let mut infos = queue_infos.to_vec();
-    infos[0] = infos[0].push_next(&mut high);
-    let mut names = enabled.names.clone();
-    names.push(priority_extension.as_ptr());
-    match create(&infos, &names) {
+    if !request.prioritized {
+        return Ok(create(queue_infos)?);
+    }
+    let mut high = vk::DeviceQueueGlobalPriorityCreateInfo::default()
+        .global_priority(vk::QueueGlobalPriority::HIGH);
+    let mut raised = queue_infos.to_vec();
+    raised[0] = raised[0].push_next(&mut high);
+    match create(&raised) {
         Err(
-            refused @ (vk::Result::ERROR_NOT_PERMITTED_KHR
-            | vk::Result::ERROR_INITIALIZATION_FAILED),
+            refused @ (vk::Result::ERROR_NOT_PERMITTED | vk::Result::ERROR_INITIALIZATION_FAILED),
         ) => {
             tracing::info!("high queue priority refused, using normal priority: {refused}");
-            Ok(create(queue_infos, &enabled.names)?)
+            Ok(create(queue_infos)?)
         }
         created => Ok(created?),
     }
-}
-
-#[cfg(unix)]
-fn open_interop(instance: &VulkanInstance, device: &ash::Device, candidate: &Candidate) -> Interop {
-    Interop {
-        dmabuf: candidate
-            .dmabuf
-            .clone()
-            .map(|support| open_dmabuf(instance, device, support)),
-        drm_nodes: candidate.drm_nodes,
-        implicit: std::sync::OnceLock::new(),
-    }
-}
-
-#[cfg(windows)]
-fn open_interop(instance: &VulkanInstance, device: &ash::Device, candidate: &Candidate) -> Interop {
-    let win32 = match candidate.presentation {
-        Some(presentation) => Some(Win32Device::new(instance, device, presentation)),
-        None => {
-            tracing::warn!("{} cannot present to windows", candidate.name);
-            None
-        }
-    };
-    Interop { win32 }
-}
-
-#[cfg(unix)]
-fn open_dmabuf(
-    instance: &VulkanInstance,
-    device: &ash::Device,
-    support: DmabufSupport,
-) -> DmabufDevice {
-    let semaphore_fd = support
-        .sync_file()
-        .then(|| khr::external_semaphore_fd::Device::new(instance.handle(), device));
-    let dmabuf = DmabufDevice {
-        memory_fd: khr::external_memory_fd::Device::new(instance.handle(), device),
-        modifiers: ext::image_drm_format_modifier::Device::new(instance.handle(), device),
-        semaphore_fd,
-        support,
-    };
-    tracing::info!(
-        export = dmabuf.support.sync_file_export,
-        import = dmabuf.support.sync_file_import,
-        "dmabuf import enabled"
-    );
-    dmabuf
 }

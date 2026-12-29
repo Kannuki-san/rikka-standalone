@@ -20,7 +20,6 @@ impl Gpu {
             let built = rikka_gpu::Gpu::builder()
                 .app_name("rikka-replay")
                 .drm_node(major, minor)
-                .compute_support()
                 .video_encode()
                 .build();
             match built {

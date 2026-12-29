@@ -1,7 +1,7 @@
-use ash::vk;
 use rikka_nt_abi::NtStatus;
 use rikka_nt_kernel::subsystem::User;
 use rikka_sync::Mutex;
+use rikka_vulkan::vk;
 
 use super::device::Owner;
 use super::heap::{Heap, Resource, Texture};
@@ -439,8 +439,8 @@ pub(super) fn packing(
 }
 
 pub(super) enum Copies {
-    Bytes(Vec<vk::BufferCopy2<'static>>),
-    Texels(Vec<vk::BufferImageCopy2<'static>>),
+    Bytes(Vec<vk::BufferCopy>),
+    Texels(Vec<vk::BufferImageCopy>),
 }
 
 impl Copies {
@@ -456,7 +456,7 @@ impl Copies {
             let copies = tiles
                 .into_iter()
                 .map(|tile| {
-                    let copy = vk::BufferCopy2::default()
+                    let copy = vk::BufferCopy::default()
                         .src_offset(u64::from(tile) * TILE_LEN)
                         .dst_offset(bytes_at)
                         .size(TILE_LEN);
@@ -478,7 +478,7 @@ impl Copies {
                 let whole = texture.level_extent(level);
                 let [x, y, z] = [x * shape.width, y * shape.height, z * shape.depth];
                 copies.push(
-                    vk::BufferImageCopy2::default()
+                    vk::BufferImageCopy::default()
                         .buffer_offset(bytes_at)
                         .buffer_row_length(shape.width)
                         .buffer_image_height(shape.height)

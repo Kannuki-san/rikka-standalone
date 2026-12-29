@@ -1,4 +1,4 @@
-use ash::vk;
+use rikka_vulkan::vk;
 
 use super::dispatch::{Launch, Push};
 
@@ -25,14 +25,13 @@ pub(super) enum Command {
     },
     Upload {
         image: vk::Image,
-        staging: vk::Buffer,
-        region: vk::BufferImageCopy,
+        rows: vk::DeviceMemoryImageCopyKHR<'static>,
         key: Key,
     },
     Copy {
         from: vk::Image,
         to: vk::Image,
-        region: vk::ImageCopy,
+        region: vk::ImageCopy2<'static>,
         read: Key,
         write: Key,
     },
@@ -43,34 +42,25 @@ pub(super) enum Command {
         key: Key,
     },
     Fill {
-        buffer: vk::Buffer,
-        at: u64,
-        size: u64,
+        memory: vk::DeviceAddressRangeKHR,
         value: u32,
         key: Key,
     },
     WriteBuffer {
-        staging: vk::Buffer,
-        buffer: vk::Buffer,
-        region: vk::BufferCopy,
+        copy: vk::DeviceMemoryCopyKHR<'static>,
         key: Key,
     },
     ImageOut {
         image: vk::Image,
-        download_slot: vk::Buffer,
-        region: vk::BufferImageCopy,
+        rows: vk::DeviceMemoryImageCopyKHR<'static>,
         key: Key,
     },
     BufferOut {
-        buffer: vk::Buffer,
-        download_slot: vk::Buffer,
-        region: vk::BufferCopy,
+        copy: vk::DeviceMemoryCopyKHR<'static>,
         key: Key,
     },
     CopyBuffer {
-        from: vk::Buffer,
-        to: vk::Buffer,
-        region: vk::BufferCopy,
+        copy: vk::DeviceMemoryCopyKHR<'static>,
         read: Key,
         write: Key,
     },

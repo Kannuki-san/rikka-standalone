@@ -1,5 +1,3 @@
-use ash::vk;
-
 use crate::core::image::GpuImage;
 use crate::core::resource_table::{ResourceTable, TextureSlots};
 use crate::core::runtime::Recycler;
@@ -11,12 +9,8 @@ pub struct TableImage {
 }
 
 impl TableImage {
-    pub fn register(
-        image: GpuImage,
-        resources: &mut ResourceTable,
-        sampler: vk::Sampler,
-    ) -> Result<Self> {
-        let tex = resources.allocate(image.view(), sampler)?;
+    pub fn register(image: GpuImage, resources: &mut ResourceTable) -> Result<Self> {
+        let tex = resources.allocate(&image.described())?;
         Ok(Self { image, tex })
     }
 
@@ -25,8 +19,8 @@ impl TableImage {
         Ok(Self { image, tex })
     }
 
-    pub fn bind(&self, resources: &mut ResourceTable, sampler: vk::Sampler) {
-        resources.bind_reserved(self.tex, self.image.view(), sampler);
+    pub fn bind(&self, resources: &mut ResourceTable) -> Result<()> {
+        resources.bind_reserved(self.tex, &self.image.described())
     }
 
     pub fn retire(self, recycler: &mut Recycler<'_>) {

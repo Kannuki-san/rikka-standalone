@@ -14,7 +14,7 @@ const HDR: HdrSpace = HdrSpace {
 
 fn renderer() -> TestRenderer {
     rikka_test_renderer::renderer("rikka-renderer-color")
-        .expect("a Vulkan 1.3 device is required for these tests")
+        .expect("a Vulkan 1.4 device is required for these tests")
 }
 
 fn whole() -> Rect {

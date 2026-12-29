@@ -18,8 +18,8 @@ const STILL_FRAMES: u32 = 128;
 const LOWEST_SCALE: f32 = 0.25;
 
 fn renderer() -> TestRenderer {
-    rikka_test_renderer::renderer_3d("rikka-temporal-test")
-        .expect("a Vulkan 1.3 device with the mesh feature set is required for these tests")
+    rikka_test_renderer::renderer("rikka-temporal-test")
+        .expect("a Vulkan 1.4 device with the mesh feature set is required for these tests")
 }
 
 fn viewport(

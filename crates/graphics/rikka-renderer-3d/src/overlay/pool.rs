@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use ash::vk;
+use rikka_vulkan::vk;
 use rustc_hash::FxHashMap;
 
 use crate::arena::{GpuArena, LaneSpec, Span};
@@ -40,7 +40,6 @@ pub(crate) struct OverlayPool {
 
 impl OverlayPool {
     pub(crate) fn new(device: &Arc<RenderDevice>) -> Result<Self> {
-        let storage = vk::BufferUsageFlags::STORAGE_BUFFER;
         Ok(Self {
             vertices: GpuArena::new(
                 device,
@@ -48,21 +47,14 @@ impl OverlayPool {
                     LaneSpec {
                         name: "rikka.three.overlay_positions",
                         stride: POSITION_BYTES as u32,
-                        usage: storage,
                     },
                     LaneSpec {
                         name: "rikka.three.overlay_colors",
                         stride: COLOR_BYTES as u32,
-                        usage: storage,
                     },
                 ],
             )?,
-            indices: GpuArena::single(
-                device,
-                "rikka.three.overlay_indices",
-                INDEX_BYTES as u32,
-                storage,
-            )?,
+            indices: GpuArena::single(device, "rikka.three.overlay_indices", INDEX_BYTES as u32)?,
             buffers: FxHashMap::default(),
         })
     }

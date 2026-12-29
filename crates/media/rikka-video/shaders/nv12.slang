@@ -11,8 +11,8 @@ struct Push {
     int2 origin;
 }
 
-[[vk::binding(0, 0)]] Texture2D<float4> reads[];
-[[vk::binding(1, 0)]] [format("unknown")] WTexture2D<float4> writes[];
+[[vk::binding(0, 2)]] Texture2D<float4> reads[];
+[[vk::binding(1, 2)]] [format("unknown")] WTexture2D<float4> writes[];
 
 [[vk::push_constant]] ConstantBuffer<Push> pc;
 

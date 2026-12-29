@@ -1,13 +1,13 @@
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Arc, Weak};
 
-use ash::vk;
 use rikka_sync::Mutex;
+use rikka_vulkan::vk;
 
 use crate::core::background::{Pool, Slot};
 use crate::core::device::RenderDevice;
 use crate::core::pipeline_cache::PersistentCache;
-use crate::core::shader::create_shader_module;
+use crate::core::shader::ShaderCode;
 use crate::error::{Error, Result};
 
 pub const CANVAS_FORMATS: [vk::Format; 2] =
@@ -187,22 +187,13 @@ pub enum Blend {
 pub struct GraphicsPipelineDesc<'a> {
     pub vertex_spv: &'a [u8],
     pub fragment_spv: &'a [u8],
-    pub set_layouts: &'a [vk::DescriptorSetLayout],
-    pub push_constant_size: u32,
-    pub push_constant_stages: vk::ShaderStageFlags,
     pub color_format: vk::Format,
     pub blend: Blend,
 }
 
-#[derive(Clone, Copy, Debug)]
-pub struct PipelineHandles {
-    pub layout: vk::PipelineLayout,
-    pub pipeline: vk::Pipeline,
-}
-
 pub struct Pipeline {
     device: Arc<RenderDevice>,
-    handles: PipelineHandles,
+    pipeline: vk::Pipeline,
 }
 
 impl Pipeline {
@@ -211,69 +202,35 @@ impl Pipeline {
         name: &str,
         desc: &GraphicsPipelineDesc<'_>,
     ) -> Result<Self> {
-        let handles = create_graphics_pipeline(device, desc)?;
-        device.set_object_name(handles.pipeline, name);
+        let pipeline = create_graphics_pipeline(device, desc)?;
+        device.set_object_name(pipeline, name);
         Ok(Self {
             device: device.clone(),
-            handles,
+            pipeline,
         })
     }
 
-    pub fn handles(&self) -> PipelineHandles {
-        self.handles
+    pub fn handle(&self) -> vk::Pipeline {
+        self.pipeline
     }
 }
 
 impl Drop for Pipeline {
     fn drop(&mut self) {
-        unsafe { destroy_pipeline(&self.device, self.handles) };
+        unsafe { self.device.handle().destroy_pipeline(self.pipeline) };
     }
 }
 
 fn create_graphics_pipeline(
     device: &RenderDevice,
     desc: &GraphicsPipelineDesc<'_>,
-) -> Result<PipelineHandles> {
-    let (vertex, fragment) =
-        create_stage_modules(device, desc.vertex_spv, Some(desc.fragment_spv))?;
-    let fragment = fragment.expect("fragment stage is present");
-
-    let result = build(device, desc, vertex, fragment);
-
-    unsafe { destroy_stage_modules(device, vertex, Some(fragment)) };
-
-    result
-}
-
-fn build(
-    device: &RenderDevice,
-    desc: &GraphicsPipelineDesc<'_>,
-    vertex: vk::ShaderModule,
-    fragment: vk::ShaderModule,
-) -> Result<PipelineHandles> {
-    let mut push_ranges = Vec::new();
-    if desc.push_constant_size > 0 {
-        push_ranges.push(
-            vk::PushConstantRange::default()
-                .stage_flags(desc.push_constant_stages)
-                .offset(0)
-                .size(desc.push_constant_size),
-        );
-    }
-    let layout_info = vk::PipelineLayoutCreateInfo::default()
-        .set_layouts(desc.set_layouts)
-        .push_constant_ranges(&push_ranges);
-    let layout = unsafe { device.handle().create_pipeline_layout(&layout_info, None)? };
-
+) -> Result<vk::Pipeline> {
+    let vertex = ShaderCode::new(desc.vertex_spv)?;
+    let fragment = ShaderCode::new(desc.fragment_spv)?;
+    let (mut vertex, mut fragment) = (vertex.linked(device), fragment.linked(device));
     let stages = [
-        vk::PipelineShaderStageCreateInfo::default()
-            .stage(vk::ShaderStageFlags::VERTEX)
-            .module(vertex)
-            .name(c"main"),
-        vk::PipelineShaderStageCreateInfo::default()
-            .stage(vk::ShaderStageFlags::FRAGMENT)
-            .module(fragment)
-            .name(c"main"),
+        vertex.stage(vk::ShaderStageFlags::VERTEX),
+        fragment.stage(vk::ShaderStageFlags::FRAGMENT),
     ];
 
     let vertex_input = vk::PipelineVertexInputStateCreateInfo::default();
@@ -319,16 +276,9 @@ fn build(
         .multisample_state(&multisample)
         .color_blend_state(&color_blend)
         .dynamic_state(&dynamic)
-        .layout(layout)
         .push_next(&mut rendering);
 
-    match device.build_graphics_pipeline(&pipeline_info) {
-        Ok(pipeline) => Ok(PipelineHandles { layout, pipeline }),
-        Err(error) => {
-            unsafe { device.handle().destroy_pipeline_layout(layout, None) };
-            Err(error)
-        }
-    }
+    device.build_graphics_pipeline(&pipeline_info)
 }
 
 pub fn blend_state(blend: Blend) -> vk::PipelineColorBlendAttachmentState {
@@ -384,47 +334,6 @@ pub fn blend_state(blend: Blend) -> vk::PipelineColorBlendAttachmentState {
             .src_alpha_blend_factor(vk::BlendFactor::ZERO)
             .dst_alpha_blend_factor(vk::BlendFactor::SRC_ALPHA)
             .alpha_blend_op(vk::BlendOp::ADD),
-    }
-}
-
-pub fn create_stage_modules(
-    device: &RenderDevice,
-    vertex_spv: &[u8],
-    fragment_spv: Option<&[u8]>,
-) -> Result<(vk::ShaderModule, Option<vk::ShaderModule>)> {
-    let vertex = create_shader_module(device, vertex_spv)?;
-    let fragment = match fragment_spv {
-        Some(spv) => match create_shader_module(device, spv) {
-            Ok(module) => Some(module),
-            Err(err) => {
-                unsafe { device.handle().destroy_shader_module(vertex, None) };
-                return Err(err);
-            }
-        },
-        None => None,
-    };
-    Ok((vertex, fragment))
-}
-
-pub unsafe fn destroy_stage_modules(
-    device: &RenderDevice,
-    vertex: vk::ShaderModule,
-    fragment: Option<vk::ShaderModule>,
-) {
-    unsafe {
-        device.handle().destroy_shader_module(vertex, None);
-        if let Some(fragment) = fragment {
-            device.handle().destroy_shader_module(fragment, None);
-        }
-    }
-}
-
-unsafe fn destroy_pipeline(device: &RenderDevice, handles: PipelineHandles) {
-    unsafe {
-        device.handle().destroy_pipeline(handles.pipeline, None);
-        device
-            .handle()
-            .destroy_pipeline_layout(handles.layout, None);
     }
 }
 

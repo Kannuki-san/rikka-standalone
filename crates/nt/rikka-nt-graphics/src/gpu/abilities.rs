@@ -1,6 +1,6 @@
-use std::ffi::{CStr, c_void};
+use std::ffi::c_void;
 
-use ash::{ext, khr, vk};
+use rikka_vulkan::vk;
 
 use super::Gpu;
 
@@ -9,11 +9,11 @@ macro_rules! optional_features {
         #[derive(Default)]
         pub(super) struct Optional {
             $($field: vk::$kind<'static>,)*
-            derivatives: vk::PhysicalDeviceComputeShaderDerivativesFeaturesNV<'static>,
+            derivatives: vk::PhysicalDeviceComputeShaderDerivativesFeaturesKHR<'static>,
         }
 
         impl Optional {
-            pub(super) fn link(&mut self, gpu: &Gpu, next: *mut c_void) -> (*mut c_void, Vec<&'static CStr>) {
+            pub(super) fn link(&mut self, gpu: &Gpu, next: *mut c_void) -> (*mut c_void, Vec<vk::Extension>) {
                 let mut first = next;
                 let mut names = Vec::new();
                 $(if gpu.has_extension($extension) {
@@ -33,40 +33,40 @@ macro_rules! optional_features {
 }
 
 optional_features! {
-    long_images: PhysicalDeviceShaderImageAtomicInt64FeaturesEXT = ext::shader_image_atomic_int64::NAME,
-    barycentrics: PhysicalDeviceFragmentShaderBarycentricFeaturesKHR = khr::fragment_shader_barycentric::NAME,
-    interlock: PhysicalDeviceFragmentShaderInterlockFeaturesEXT = ext::fragment_shader_interlock::NAME,
-    meshes: PhysicalDeviceMeshShaderFeaturesEXT = ext::mesh_shader::NAME,
-    structures: PhysicalDeviceAccelerationStructureFeaturesKHR = khr::acceleration_structure::NAME,
-    ray_queries: PhysicalDeviceRayQueryFeaturesKHR = khr::ray_query::NAME,
-    ray_pipelines: PhysicalDeviceRayTracingPipelineFeaturesKHR = khr::ray_tracing_pipeline::NAME,
-    ray_maintenance: PhysicalDeviceRayTracingMaintenance1FeaturesKHR = khr::ray_tracing_maintenance1::NAME,
-    group_handles: PhysicalDevicePipelineLibraryGroupHandlesFeaturesEXT = ext::pipeline_library_group_handles::NAME,
-    byte_pointers: PhysicalDeviceRawAccessChainsFeaturesNV = ash::nv::raw_access_chains::NAME,
-    linear_targets: PhysicalDeviceLinearColorAttachmentFeaturesNV = ash::nv::linear_color_attachment::NAME,
-    libraries: PhysicalDeviceGraphicsPipelineLibraryFeaturesEXT = ext::graphics_pipeline_library::NAME,
-    shading_rates: PhysicalDeviceFragmentShadingRateFeaturesKHR = khr::fragment_shading_rate::NAME,
-    depth_bias: PhysicalDeviceDepthBiasControlFeaturesEXT = ext::depth_bias_control::NAME,
+    long_images: PhysicalDeviceShaderImageAtomicInt64FeaturesEXT = vk::Extension::ExtShaderImageAtomicInt64,
+    barycentrics: PhysicalDeviceFragmentShaderBarycentricFeaturesKHR = vk::Extension::KhrFragmentShaderBarycentric,
+    interlock: PhysicalDeviceFragmentShaderInterlockFeaturesEXT = vk::Extension::ExtFragmentShaderInterlock,
+    meshes: PhysicalDeviceMeshShaderFeaturesEXT = vk::Extension::ExtMeshShader,
+    structures: PhysicalDeviceAccelerationStructureFeaturesKHR = vk::Extension::KhrAccelerationStructure,
+    ray_queries: PhysicalDeviceRayQueryFeaturesKHR = vk::Extension::KhrRayQuery,
+    ray_pipelines: PhysicalDeviceRayTracingPipelineFeaturesKHR = vk::Extension::KhrRayTracingPipeline,
+    ray_maintenance: PhysicalDeviceRayTracingMaintenance1FeaturesKHR = vk::Extension::KhrRayTracingMaintenance1,
+    group_handles: PhysicalDevicePipelineLibraryGroupHandlesFeaturesKHR = vk::Extension::ExtPipelineLibraryGroupHandles,
+    byte_pointers: PhysicalDeviceRawAccessChainsFeaturesNV = vk::Extension::NvRawAccessChains,
+    linear_targets: PhysicalDeviceLinearColorAttachmentFeaturesNV = vk::Extension::NvLinearColorAttachment,
+    libraries: PhysicalDeviceGraphicsPipelineLibraryFeaturesEXT = vk::Extension::ExtGraphicsPipelineLibrary,
+    shading_rates: PhysicalDeviceFragmentShadingRateFeaturesKHR = vk::Extension::KhrFragmentShadingRate,
+    depth_bias: PhysicalDeviceDepthBiasControlFeaturesEXT = vk::Extension::ExtDepthBiasControl,
 }
 
-const DERIVATIVES_OF_KHRONOS: &CStr = c"VK_KHR_compute_shader_derivatives";
+const DERIVATIVES_OF_KHRONOS: vk::Extension = vk::Extension::KhrComputeShaderDerivatives;
 
-fn derivatives_of(gpu: &Gpu) -> Option<&'static CStr> {
+fn derivatives_of(gpu: &Gpu) -> Option<vk::Extension> {
     let names = [
         DERIVATIVES_OF_KHRONOS,
-        ash::nv::compute_shader_derivatives::NAME,
+        vk::Extension::NvComputeShaderDerivatives,
     ];
-    names.into_iter().find(|name| gpu.has_extension(name))
+    names.into_iter().find(|name| gpu.has_extension(*name))
 }
 
 fn lanes_at_once(gpu: &Gpu, [least, most]: [u32; 2]) -> u32 {
     let mut of_nvidia = vk::PhysicalDeviceShaderSMBuiltinsPropertiesNV::default();
     let mut of_amd = vk::PhysicalDeviceShaderCorePropertiesAMD::default();
     let mut properties = vk::PhysicalDeviceProperties2::default();
-    if gpu.has_extension(ash::nv::shader_sm_builtins::NAME) {
+    if gpu.has_extension(vk::Extension::NvShaderSmBuiltins) {
         properties = properties.push_next(&mut of_nvidia);
     }
-    if gpu.has_extension(ash::amd::shader_core_properties::NAME) {
+    if gpu.has_extension(vk::Extension::AmdShaderCoreProperties) {
         properties = properties.push_next(&mut of_amd);
     }
     unsafe {
@@ -94,13 +94,13 @@ impl Optional {
     }
 }
 
-const PLAIN: [&CStr; 6] = [
-    ext::shader_stencil_export::NAME,
-    ext::conservative_rasterization::NAME,
-    khr::deferred_host_operations::NAME,
-    khr::pipeline_library::NAME,
-    ash::nv::shader_subgroup_partitioned::NAME,
-    ext::sample_locations::NAME,
+const PLAIN: [vk::Extension; 6] = [
+    vk::Extension::ExtShaderStencilExport,
+    vk::Extension::ExtConservativeRasterization,
+    vk::Extension::KhrDeferredHostOperations,
+    vk::Extension::KhrPipelineLibrary,
+    vk::Extension::NvShaderSubgroupPartitioned,
+    vk::Extension::ExtSampleLocations,
 ];
 
 #[derive(Clone, Debug, Default)]
@@ -166,10 +166,6 @@ impl FitsTables for vk::PhysicalDeviceRayTracingPipelinePropertiesKHR<'_> {
     }
 }
 
-const fn is_on(value: vk::Bool32) -> bool {
-    value == vk::TRUE
-}
-
 impl Abilities {
     pub(crate) fn conservative_tier(&self) -> u32 {
         const WITHOUT_INNER_COVERAGE: u32 = 1;
@@ -181,7 +177,7 @@ impl Abilities {
         }
     }
 
-    pub(super) fn query(gpu: &Gpu, optional: &mut Optional) -> (Self, Vec<&'static CStr>) {
+    pub(super) fn query(gpu: &Gpu, optional: &mut Optional) -> (Self, Vec<vk::Extension>) {
         let mut versions = Versions::default();
         versions.first.p_next = (&raw mut versions.second).cast();
         versions.second.p_next = (&raw mut versions.third).cast();
@@ -195,7 +191,7 @@ impl Abilities {
                 .get_physical_device_features2(gpu.physical, &mut all);
         }
         optional.leave_out_replay();
-        names.extend(PLAIN.into_iter().filter(|name| gpu.has_extension(name)));
+        names.extend(PLAIN.into_iter().filter(|name| gpu.has_extension(*name)));
 
         let mut waves = vk::PhysicalDeviceVulkan13Properties::default();
         let mut groups = vk::PhysicalDeviceVulkan11Properties::default();
@@ -208,16 +204,16 @@ impl Abilities {
             .push_next(&mut waves)
             .push_next(&mut groups)
             .push_next(&mut numbers);
-        if gpu.has_extension(ext::conservative_rasterization::NAME) {
+        if gpu.has_extension(vk::Extension::ExtConservativeRasterization) {
             properties = properties.push_next(&mut raster);
         }
-        if gpu.has_extension(khr::fragment_shading_rate::NAME) {
+        if gpu.has_extension(vk::Extension::KhrFragmentShadingRate) {
             properties = properties.push_next(&mut rates);
         }
-        if gpu.has_extension(ext::sample_locations::NAME) {
+        if gpu.has_extension(vk::Extension::ExtSampleLocations) {
             properties = properties.push_next(&mut positions);
         }
-        if gpu.has_extension(khr::ray_tracing_pipeline::NAME) {
+        if gpu.has_extension(vk::Extension::KhrRayTracingPipeline) {
             properties = properties.push_next(&mut rays);
         }
         unsafe {
@@ -239,98 +235,99 @@ impl Abilities {
         let wanted_stages = vk::ShaderStageFlags::COMPUTE | vk::ShaderStageFlags::FRAGMENT;
         let lanes = [waves.min_subgroup_size, waves.max_subgroup_size];
         let abilities = Self {
-            has_short_numbers: is_on(second.shader_float16)
-                && is_on(core.shader_int16)
-                && is_on(versions.first.storage_buffer16_bit_access),
-            has_long_numbers: is_on(core.shader_int64),
-            has_long_atomics: is_on(second.shader_buffer_int64_atomics),
-            has_shared_long_atomics: is_on(second.shader_shared_int64_atomics),
-            has_image_long_atomics: is_on(optional.long_images.shader_image_int64_atomics),
-            has_stencil_output: gpu.has_extension(ext::shader_stencil_export::NAME),
+            has_short_numbers: second.shader_float16.get()
+                && core.shader_int16.get()
+                && versions.first.storage_buffer16_bit_access.get(),
+            has_long_numbers: core.shader_int64.get(),
+            has_long_atomics: second.shader_buffer_int64_atomics.get(),
+            has_shared_long_atomics: second.shader_shared_int64_atomics.get(),
+            has_image_long_atomics: optional.long_images.shader_image_int64_atomics.get(),
+            has_stencil_output: gpu.has_extension(vk::Extension::ExtShaderStencilExport),
             has_waves: groups.subgroup_supported_operations.contains(wanted_groups)
                 && groups.subgroup_supported_stages.contains(wanted_stages)
-                && is_on(third.subgroup_size_control)
-                && is_on(third.compute_full_subgroups),
+                && third.subgroup_size_control.get()
+                && third.compute_full_subgroups.get(),
             lanes,
             lanes_at_once: lanes_at_once(gpu, lanes),
-            has_doubles: is_on(core.shader_float64),
-            has_logic_operations: is_on(core.logic_op),
-            has_depth_bounds: is_on(core.depth_bounds),
+            has_doubles: core.shader_float64.get(),
+            has_logic_operations: core.logic_op.get(),
+            has_depth_bounds: core.depth_bounds.get(),
             has_copy_timestamps: false,
-            has_depth_bias_units: is_on(
-                optional
-                    .depth_bias
-                    .least_representable_value_force_unorm_representation,
-            ),
-            reads_without_format: is_on(core.shader_storage_image_read_without_format),
+            has_depth_bias_units: optional
+                .depth_bias
+                .least_representable_value_force_unorm_representation
+                .get(),
+            reads_without_format: core.shader_storage_image_read_without_format.get(),
             derives_as_khronos: derivatives_of(gpu) == Some(DERIVATIVES_OF_KHRONOS),
             counts_without_targets: gpu
                 .properties
                 .limits
                 .framebuffer_no_attachments_sample_counts,
-            has_barycentrics: is_on(optional.barycentrics.fragment_shader_barycentric),
-            has_ordered_views: is_on(optional.interlock.fragment_shader_pixel_interlock)
-                && is_on(optional.interlock.fragment_shader_sample_interlock),
-            has_compute_derivatives: is_on(optional.derivatives.compute_derivative_group_quads)
-                && is_on(optional.derivatives.compute_derivative_group_linear),
-            has_conservative_raster: gpu.has_extension(ext::conservative_rasterization::NAME)
-                && is_on(raster.degenerate_triangles_rasterized),
-            has_full_coverage: is_on(raster.fully_covered_fragment_shader_input_variable),
-            has_meshes: is_on(optional.meshes.mesh_shader) && is_on(optional.meshes.task_shader),
-            has_rays: is_on(optional.structures.acceleration_structure)
-                && is_on(optional.ray_queries.ray_query)
-                && is_on(optional.ray_pipelines.ray_tracing_pipeline)
-                && is_on(
-                    optional
-                        .ray_pipelines
-                        .ray_tracing_pipeline_trace_rays_indirect,
-                )
-                && is_on(optional.ray_pipelines.ray_traversal_primitive_culling)
-                && is_on(optional.ray_maintenance.ray_tracing_maintenance1)
-                && is_on(
-                    optional
-                        .ray_maintenance
-                        .ray_tracing_pipeline_trace_rays_indirect2,
-                )
-                && is_on(optional.group_handles.pipeline_library_group_handles)
+            has_barycentrics: optional.barycentrics.fragment_shader_barycentric.get(),
+            has_ordered_views: optional.interlock.fragment_shader_pixel_interlock.get()
+                && optional.interlock.fragment_shader_sample_interlock.get(),
+            has_compute_derivatives: optional.derivatives.compute_derivative_group_quads.get()
+                && optional.derivatives.compute_derivative_group_linear.get(),
+            has_conservative_raster: gpu.has_extension(vk::Extension::ExtConservativeRasterization)
+                && raster.degenerate_triangles_rasterized.get(),
+            has_full_coverage: raster.fully_covered_fragment_shader_input_variable.get(),
+            has_meshes: optional.meshes.mesh_shader.get() && optional.meshes.task_shader.get(),
+            has_rays: optional.structures.acceleration_structure.get()
+                && optional.ray_queries.ray_query.get()
+                && optional.ray_pipelines.ray_tracing_pipeline.get()
+                && optional
+                    .ray_pipelines
+                    .ray_tracing_pipeline_trace_rays_indirect
+                    .get()
+                && optional.ray_pipelines.ray_traversal_primitive_culling.get()
+                && optional.ray_maintenance.ray_tracing_maintenance1.get()
+                && optional
+                    .ray_maintenance
+                    .ray_tracing_pipeline_trace_rays_indirect2
+                    .get()
+                && optional.group_handles.pipeline_library_group_handles.get()
                 && rays.fits_tables(),
-            has_shading_rates: is_on(optional.shading_rates.pipeline_fragment_shading_rate)
-                && is_on(optional.shading_rates.primitive_fragment_shading_rate)
-                && is_on(optional.shading_rates.attachment_fragment_shading_rate),
+            has_shading_rates: optional.shading_rates.pipeline_fragment_shading_rate.get()
+                && optional.shading_rates.primitive_fragment_shading_rate.get()
+                && optional
+                    .shading_rates
+                    .attachment_fragment_shading_rate
+                    .get(),
             has_coarse_rates: rates.max_fragment_size.width >= 4
                 && rates.max_fragment_size.height >= 4,
-            has_product_of_rates: is_on(rates.fragment_shading_rate_non_trivial_combiner_ops)
-                && is_on(rates.fragment_shading_rate_strict_multiply_combiner),
-            has_rates_with_viewports: is_on(
-                rates.primitive_fragment_shading_rate_with_multiple_viewports,
-            ),
-            has_rates_from_meshes: is_on(
-                optional.meshes.primitive_fragment_shading_rate_mesh_shader,
-            ),
-            sample_grid: if is_on(positions.variable_sample_locations) {
+            has_product_of_rates: rates.fragment_shading_rate_non_trivial_combiner_ops.get()
+                && rates.fragment_shading_rate_strict_multiply_combiner.get(),
+            has_rates_with_viewports: rates
+                .primitive_fragment_shading_rate_with_multiple_viewports
+                .get(),
+            has_rates_from_meshes: optional
+                .meshes
+                .primitive_fragment_shading_rate_mesh_shader
+                .get(),
+            sample_grid: if positions.variable_sample_locations.get() {
                 let grid = positions.max_sample_location_grid_size;
                 grid.width.min(grid.height).min(2)
             } else {
                 0
             },
             rate_tile: rates.min_fragment_shading_rate_attachment_texel_size.width,
-            has_byte_pointers: is_on(optional.byte_pointers.shader_raw_access_chains),
-            keeps_special_numbers: is_on(numbers.shader_signed_zero_inf_nan_preserve_float32),
-            has_sparse_images: is_on(core.sparse_binding)
-                && is_on(core.sparse_residency_buffer)
-                && is_on(core.sparse_residency_image2_d)
-                && is_on(core.sparse_residency_aliased)
+            has_byte_pointers: optional.byte_pointers.shader_raw_access_chains.get(),
+            keeps_special_numbers: numbers.shader_signed_zero_inf_nan_preserve_float32.get(),
+            has_sparse_images: core.sparse_binding.get()
+                && core.sparse_residency_buffer.get()
+                && core.sparse_residency_image_2d.get()
+                && core.sparse_residency_aliased.get()
                 && gpu
                     .properties
                     .sparse_properties
-                    .residency_standard2_d_block_shape
-                    == vk::TRUE,
-            has_sparse_volumes: is_on(core.sparse_residency_image3_d)
+                    .residency_standard_2d_block_shape
+                    .get(),
+            has_sparse_volumes: core.sparse_residency_image_3d.get()
                 && gpu
                     .properties
                     .sparse_properties
-                    .residency_standard3_d_block_shape
-                    == vk::TRUE,
+                    .residency_standard_3d_block_shape
+                    .get(),
         };
         tracing::debug!(?abilities, "abilities");
         (abilities, names)

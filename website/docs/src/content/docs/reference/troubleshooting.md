@@ -42,5 +42,5 @@ journalctl -b -u rikka-autologin   # with rikka.autologin.user
 journalctl -b --user               # with a display manager
 ```
 
-Common causes are a missing Vulkan 1.3 driver and a GPU without KMS support. See
+Common causes are a missing Vulkan 1.4 driver and a GPU without KMS support. See
 [Requirements](/requirements/) and [Graphics drivers](/hardware/graphics/).

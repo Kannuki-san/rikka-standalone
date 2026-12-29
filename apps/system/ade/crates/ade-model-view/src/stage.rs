@@ -245,10 +245,10 @@ impl Stage {
         {
             let mut three = renderer.three();
             if let Some(mesh) = mesh {
-                let _ = three.destroy_mesh(*mesh);
+                three.destroy_mesh(*mesh);
             }
             for material in materials {
-                let _ = three.destroy_material(*material);
+                three.destroy_material(*material);
             }
         }
     }

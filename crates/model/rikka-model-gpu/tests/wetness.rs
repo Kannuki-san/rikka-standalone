@@ -14,8 +14,7 @@ const LEFT: f32 = -0.6;
 const RIGHT: f32 = 0.6;
 
 fn renderer() -> TestRenderer {
-    rikka_test_renderer::fluid_renderer("rikka-model-wetness-test")
-        .expect("a Vulkan 1.3 device with mesh and compute support is required for these tests")
+    rikka_test_renderer::renderer("rikka-model-wetness-test").expect("a Vulkan 1.4 device")
 }
 
 fn card(centre: f32) -> Mesh {

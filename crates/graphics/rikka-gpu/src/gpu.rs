@@ -67,18 +67,8 @@ impl GpuBuilder {
         self
     }
 
-    pub fn with_3d(mut self) -> Self {
-        self.request.three_d = true;
-        self
-    }
-
-    pub fn compute_support(mut self) -> Self {
-        self.request.compute = true;
-        self
-    }
-
+    /// Computes beside drawing, on a queue of its own.
     pub fn background_compute(mut self) -> Self {
-        self.request.compute = true;
         self.request.background = true;
         self
     }
@@ -104,7 +94,6 @@ impl GpuBuilder {
     }
 
     pub fn ray_tracing(mut self) -> Self {
-        self.request.three_d = true;
         self.request.ray_tracing = true;
         self
     }
@@ -161,11 +150,6 @@ impl Gpu {
     }
 
     #[must_use]
-    pub fn draws_3d(&self) -> bool {
-        self.device().three_d()
-    }
-
-    #[must_use]
     pub fn traces_rays(&self) -> bool {
         self.shared.device.ray_tracing().is_some()
     }
@@ -196,6 +180,7 @@ impl Gpu {
         if let Some(compute) = self.shared.compute.get() {
             compute.trim();
         }
+        self.shared.device.trim_memory();
         self.shared.device.save_pipeline_cache_in_background();
         self.shared.device.report_memory();
     }

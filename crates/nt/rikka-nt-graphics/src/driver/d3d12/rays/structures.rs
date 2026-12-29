@@ -1,14 +1,14 @@
 use std::collections::BTreeMap;
 
-use ash::vk;
 use rikka_nt_abi::{NtStatus, Plain};
 use rikka_nt_kernel::subsystem::User;
 use rikka_sync::Mutex;
+use rikka_vulkan::vk;
 
 use crate::driver::d3d12::addresses;
 use crate::driver::d3d12::device::Owner;
 use crate::driver::d3d12::list::{ListSlot, Recording, record};
-use crate::gpu::{Device, EVERYTHING, Error, Format, RayCommands};
+use crate::gpu::{ADDRESS_FLAGS, Device, EVERYTHING, Error, Format, range};
 use crate::kmt::structures;
 
 structures! {
@@ -77,28 +77,21 @@ const _: () = assert!(size_of::<Build>() == 64);
 
 static KNOWN: Mutex<BTreeMap<u64, vk::AccelerationStructureKHR>> = Mutex::new(BTreeMap::new());
 
-fn at(rays: &RayCommands, address: u64) -> Result<vk::AccelerationStructureKHR, Error> {
+fn at(rays: &rikka_vulkan::Device, address: u64) -> Result<vk::AccelerationStructureKHR, Error> {
     let mut known = KNOWN.lock();
     if let Some(known) = known.get(&address) {
         return Ok(*known);
     }
     let missing = Error::Call(vk::Result::ERROR_INVALID_OPAQUE_CAPTURE_ADDRESS);
-    let (buffer, offset, len) = addresses::rest(address).ok_or(missing)?;
-    let information = vk::AccelerationStructureCreateInfoKHR::default()
-        .buffer(buffer)
-        .offset(offset)
-        .size(len)
+    let len = addresses::rest(address).ok_or(missing)?;
+    let information = vk::AccelerationStructureCreateInfo2KHR::default()
+        .address_range(range(address, len))
+        .address_flags(ADDRESS_FLAGS)
         .ty(vk::AccelerationStructureTypeKHR::GENERIC);
-    let made = unsafe {
-        rays.structures
-            .create_acceleration_structure(&information, None)?
-    };
+    let made = unsafe { rays.create_acceleration_structure2(&information)? };
     let information =
         vk::AccelerationStructureDeviceAddressInfoKHR::default().acceleration_structure(made);
-    let own = unsafe {
-        rays.structures
-            .get_acceleration_structure_device_address(&information)
-    };
+    let own = unsafe { rays.get_acceleration_structure_device_address(&information) };
     if own != address {
         tracing::error!(address, own, "structure is not where its memory is");
     }
@@ -107,7 +100,7 @@ fn at(rays: &RayCommands, address: u64) -> Result<vk::AccelerationStructureKHR, 
 }
 
 pub(in crate::driver::d3d12) fn forget(device: &Device, start: u64, len: u64) {
-    let Some(rays) = &device.rays else {
+    let Some(rays) = device.rays() else {
         return;
     };
     let mut known = KNOWN.lock();
@@ -118,8 +111,7 @@ pub(in crate::driver::d3d12) fn forget(device: &Device, start: u64, len: u64) {
     for address in gone {
         if let Some(structure) = known.remove(&address) {
             unsafe {
-                rays.structures
-                    .destroy_acceleration_structure(structure, None);
+                rays.destroy_acceleration_structure(structure);
             }
         }
     }
@@ -140,7 +132,7 @@ struct Described {
 unsafe impl Send for Described {}
 unsafe impl Sync for Described {}
 
-fn address_of(device_address: u64) -> vk::DeviceOrHostAddressConstKHR {
+fn address_of(device_address: u64) -> vk::DeviceOrHostAddressConstKHR<'static> {
     vk::DeviceOrHostAddressConstKHR { device_address }
 }
 
@@ -251,12 +243,12 @@ impl Described {
 pub(in crate::driver::d3d12) fn sizes(owner: Owner, inputs: User<Inputs>, to: User<Sizes>) {
     const ALIGNMENT: u64 = 256;
     let found = || {
-        let rays = owner.get()?.gpu.rays.as_ref()?;
+        let rays = owner.get()?.gpu.rays()?;
         let mut described = Described::read(&inputs.read().ok()?).ok()?;
         described.mode = vk::BuildAccelerationStructureModeKHR::BUILD;
         let mut sizes = vk::AccelerationStructureBuildSizesInfoKHR::default();
         unsafe {
-            rays.structures.get_acceleration_structure_build_sizes(
+            rays.get_acceleration_structure_build_sizes(
                 vk::AccelerationStructureBuildTypeKHR::DEVICE,
                 &described.information(),
                 &described.counts,
@@ -294,7 +286,7 @@ pub(in crate::driver::d3d12) fn build(slot: ListSlot, request: User<Build>) {
     let measures = read_all::<Measure>(asked.measures, asked.measure_count);
     record(slot, move |recording| {
         let device = recording.device;
-        let Some(rays) = &device.rays else {
+        let Some(rays) = device.rays() else {
             return Ok(());
         };
         recording.stop_drawing();
@@ -316,11 +308,7 @@ pub(in crate::driver::d3d12) fn build(slot: ListSlot, request: User<Build>) {
             })
             .collect();
         unsafe {
-            rays.structures.cmd_build_acceleration_structures(
-                recording.commands,
-                &[information],
-                &[&ranges],
-            );
+            rays.cmd_build_acceleration_structures(recording.commands, &[information], &[&ranges]);
         }
         if !measures.is_empty() {
             recording.barrier(EVERYTHING);
@@ -340,14 +328,14 @@ mod measured {
 
 fn write_measures(
     recording: &mut Recording,
-    rays: &RayCommands,
+    rays: &rikka_vulkan::Device,
     asked: &Measure,
     structures: &[vk::AccelerationStructureKHR],
 ) -> Result<(), Error> {
     const WORD_LEN: u64 = 8;
-    let Some((buffer, offset)) = addresses::find(asked.to) else {
+    if addresses::rest(asked.to).is_none() {
         return Ok(());
-    };
+    }
     let device = recording.device;
     let commands = recording.commands;
     let count = structures.len() as u32;
@@ -360,9 +348,7 @@ fn write_measures(
         measured::LEN => &[vk::QueryType::ACCELERATION_STRUCTURE_SIZE_KHR],
         _ => {
             let len = u64::from(count) * WORD_LEN;
-            unsafe {
-                device.raw.cmd_fill_buffer(commands, buffer, offset, len, 0);
-            }
+            device.fill(commands, asked.to, len, 0);
             recording.barrier(EVERYTHING);
             return Ok(());
         }
@@ -371,19 +357,17 @@ fn write_measures(
     for (place, kind) in (0u64..).zip(kinds) {
         let (pool, first) = recording.pool.measures(device, *kind, count)?;
         let flags = vk::QueryResultFlags::TYPE_64 | vk::QueryResultFlags::WAIT;
-        let at = offset + place * WORD_LEN;
+        let at = asked.to + place * WORD_LEN;
         unsafe {
             device
                 .raw
                 .cmd_reset_query_pool(commands, pool, first, count);
-            rays.structures
-                .cmd_write_acceleration_structures_properties(
-                    commands, structures, *kind, pool, first,
-                );
-            device.raw.cmd_copy_query_pool_results(
-                commands, pool, first, count, buffer, at, stride, flags,
+            rays.cmd_write_acceleration_structures_properties(
+                commands, structures, *kind, pool, first,
             );
         }
+        let queries = (pool, first..first + count);
+        device.copy_queries(commands, queries, (at, stride, WORD_LEN), flags);
     }
     recording.barrier(EVERYTHING);
     Ok(())
@@ -396,7 +380,7 @@ pub(in crate::driver::d3d12) fn measure(slot: ListSlot, request: User<MeasureAll
     let structures = read_all::<u64>(asked.structures, asked.count);
     record(slot, move |recording| {
         let device = recording.device;
-        let Some(rays) = &device.rays else {
+        let Some(rays) = device.rays() else {
             return Ok(());
         };
         recording.stop_drawing();
@@ -417,7 +401,7 @@ pub(in crate::driver::d3d12) fn copy(slot: ListSlot, request: User<Copy>) {
     };
     record(slot, move |recording| {
         let device = recording.device;
-        let Some(rays) = &device.rays else {
+        let Some(rays) = device.rays() else {
             return Ok(());
         };
         recording.stop_drawing();
@@ -431,8 +415,7 @@ pub(in crate::driver::d3d12) fn copy(slot: ListSlot, request: User<Copy>) {
                     })
                     .mode(vk::CopyAccelerationStructureModeKHR::SERIALIZE);
                 unsafe {
-                    rays.structures
-                        .cmd_copy_acceleration_structure_to_memory(commands, &information);
+                    rays.cmd_copy_acceleration_structure_to_memory(commands, &information);
                 }
             }
             RESTORES => {
@@ -441,8 +424,7 @@ pub(in crate::driver::d3d12) fn copy(slot: ListSlot, request: User<Copy>) {
                     .dst(at(rays, asked.to)?)
                     .mode(vk::CopyAccelerationStructureModeKHR::DESERIALIZE);
                 unsafe {
-                    rays.structures
-                        .cmd_copy_memory_to_acceleration_structure(commands, &information);
+                    rays.cmd_copy_memory_to_acceleration_structure(commands, &information);
                 }
             }
             mode => {
@@ -455,8 +437,7 @@ pub(in crate::driver::d3d12) fn copy(slot: ListSlot, request: User<Copy>) {
                         vk::CopyAccelerationStructureModeKHR::CLONE
                     });
                 unsafe {
-                    rays.structures
-                        .cmd_copy_acceleration_structure(commands, &information);
+                    rays.cmd_copy_acceleration_structure(commands, &information);
                 }
             }
         }
@@ -473,13 +454,10 @@ pub(in crate::driver::d3d12) fn check_origin(
     const UNRECOGNIZED: u32 = 2;
     const INCOMPATIBLE_VERSION: u32 = 3;
     let found = || {
-        let rays = owner.get()?.gpu.rays.as_ref()?;
+        let rays = owner.get()?.gpu.rays()?;
         let identifier = identifier.read().ok()?;
         let version = vk::AccelerationStructureVersionInfoKHR::default().version_data(&identifier);
-        Some(unsafe {
-            rays.structures
-                .get_device_acceleration_structure_compatibility(&version)
-        })
+        Some(unsafe { rays.get_device_acceleration_structure_compatibility(&version) })
     };
     match found() {
         Some(vk::AccelerationStructureCompatibilityKHR::COMPATIBLE) => COMPATIBLE,

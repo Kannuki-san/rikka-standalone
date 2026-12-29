@@ -1,7 +1,7 @@
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use ash::vk::{self, Format as F, ImageAspectFlags};
 use rikka_nt_abi::flags_of;
+use rikka_vulkan::vk::{self, Format as F, ImageAspectFlags};
 use smallvec::{SmallVec, smallvec};
 
 use super::Gpu;
@@ -122,7 +122,7 @@ impl Format {
             62 => plain(F::R8_UINT, 1),
             63 => plain(F::R8_SNORM, 1),
             64 => plain(F::R8_SINT, 1),
-            65 => plain(F::A8_UNORM_KHR, 1),
+            65 => plain(F::A8_UNORM, 1),
             67 => plain(F::E5B9G9R9_UFLOAT_PACK32, 4),
             70 | 71 => block(F::BC1_RGBA_UNORM_BLOCK, 8),
             72 => block(F::BC1_RGBA_SRGB_BLOCK, 8),
@@ -394,14 +394,14 @@ impl Gpu {
         if let Some(support) = video::format_support(number) {
             return support;
         }
-        use vk::FormatFeatureFlags as F;
+        use vk::FormatFeatureFlags2 as F;
         let depth = self
             .depth_format(number)
             .filter(|_| Format::is_depth_only(number));
         let known = depth.or_else(|| Format::color(number));
         let sparse = &self.properties.sparse_properties;
-        let has_tiles = self.features.sparse_residency_image2_d == vk::TRUE
-            && sparse.residency_standard2_d_block_shape == vk::TRUE;
+        let has_tiles = self.features.sparse_residency_image_2d == vk::TRUE
+            && sparse.residency_standard_2d_block_shape == vk::TRUE;
         let has_logic = self.features.logic_op == vk::TRUE;
         let support = known.map_or(0, |known| {
             let features = self.features_of(known);
@@ -435,11 +435,8 @@ impl Gpu {
         }
     }
 
-    pub(crate) fn features_of(&self, format: Format) -> vk::FormatProperties {
-        unsafe {
-            self.instance
-                .get_physical_device_format_properties(self.physical, format.raw)
-        }
+    pub(crate) fn features_of(&self, format: Format) -> vk::FormatProperties3<'static> {
+        unsafe { self.instance.device_format(self.physical, format.raw) }
     }
 
     pub(crate) fn takes_samples(&self, number: u32, samples: u32) -> bool {
@@ -450,12 +447,12 @@ impl Gpu {
         let (counts, needed) = if depth.is_some() {
             (
                 limits.framebuffer_depth_sample_counts,
-                vk::FormatFeatureFlags::DEPTH_STENCIL_ATTACHMENT,
+                vk::FormatFeatureFlags2::DEPTH_STENCIL_ATTACHMENT,
             )
         } else {
             (
                 limits.framebuffer_color_sample_counts,
-                vk::FormatFeatureFlags::COLOR_ATTACHMENT,
+                vk::FormatFeatureFlags2::COLOR_ATTACHMENT,
             )
         };
         let is_known = depth

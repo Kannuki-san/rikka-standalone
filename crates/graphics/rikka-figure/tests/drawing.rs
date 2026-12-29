@@ -43,7 +43,7 @@ fn caption(outlines: Vec<Pen>, shadow: Option<Shadow>) -> Form {
 
 #[test]
 fn figures_draw_within_measured_bounds() {
-    let imaging = Imaging::headless().expect("no Vulkan 1.3 compute device");
+    let imaging = Imaging::headless().expect("a Vulkan 1.4 device");
 
     let square = Form::Shape {
         shape: Shape::Rectangle { radius: 0.0 },

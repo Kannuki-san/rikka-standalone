@@ -1,5 +1,5 @@
-use ash::vk;
 use rikka_slang::{Field as Member, Scalar, Type, TypeLayout};
+use rikka_vulkan::vk;
 
 use crate::effect::desc::{
     Effect, EffectFormat, EffectInput, EffectOutput, EffectSize, EffectStage, EffectStep,
@@ -9,8 +9,8 @@ use crate::effect::label::intern;
 use crate::error::{Error, Result};
 use crate::readiness::next_generation;
 use crate::shader::MaterialShader;
-use crate::state::PUSH_SIZE;
 use crate::viewport::COLOR_FORMAT;
+use rikka_gpu::core::device::PUSH_SIZE;
 use rikka_slang::ParameterSchema;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -213,7 +213,7 @@ impl<'a> Compiler<'a> {
         let Some(members) = push_members(&code.push) else {
             return Err(self.fail(format_args!("step {at}: push constants are not a struct")));
         };
-        if code.push.size > PUSH_SIZE as usize {
+        if code.push.size > PUSH_SIZE {
             return Err(self.fail(format_args!(
                 "step {at}: push constants use {} bytes, limit is {PUSH_SIZE}",
                 code.push.size

@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use ash::vk;
+use rikka_vulkan::vk;
 
 use crate::core::device::RenderDevice;
 use crate::core::image::{GpuImage, ImageDesc, blits_linearly, mip_levels_for};

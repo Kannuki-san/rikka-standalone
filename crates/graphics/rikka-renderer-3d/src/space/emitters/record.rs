@@ -1,5 +1,5 @@
-use ash::vk;
 use bytemuck::{Pod, Zeroable};
+use rikka_vulkan::vk;
 
 use super::{EmitterFrame, MOTION_FORMAT};
 use crate::error::Result;
@@ -100,8 +100,7 @@ impl Record<'_> {
             return;
         };
         if stage.temporal.is_some() {
-            let motion =
-                graph.create(ImageSpec::new(MOTION, MOTION_FORMAT, Size::Viewport).nearest());
+            let motion = graph.create(ImageSpec::new(MOTION, MOTION_FORMAT, Size::Viewport));
             graph
                 .render(MOTION)
                 .color(Attachment::clear_color(
@@ -176,10 +175,9 @@ impl Record<'_> {
     ) -> Result<()> {
         let pipeline = self.pipeline(recipe)?;
         self.bind(ctx, pipeline, draw);
-        let layout = self.mesh.pipelines.layout();
         for drawn in emitters.drawn() {
             let push = EmitterPush::new(addresses.refs, addresses.emitters, drawn.index);
-            push_constants(ctx, layout, bytemuck::bytes_of(&push));
+            push_constants(ctx, bytemuck::bytes_of(&push));
             unsafe {
                 ctx.device
                     .handle()

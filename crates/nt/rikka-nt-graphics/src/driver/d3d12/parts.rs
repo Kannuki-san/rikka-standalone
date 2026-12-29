@@ -1,17 +1,17 @@
 use std::ops::Range;
 
-use ash::vk;
+use rikka_vulkan::vk;
 use smallvec::SmallVec;
 
 use super::addresses;
 use super::list::{CommandPool, Recording, VERTEX_BUFFERS, VertexView};
-use crate::gpu::{Device, Error};
+use crate::gpu::{Device, Error, vertex_binding};
 
 const WORKED_OUT: vk::MemoryBarrier2<'static> = vk::MemoryBarrier2 {
     s_type: vk::StructureType::MEMORY_BARRIER_2,
     p_next: std::ptr::null(),
-    src_stage_mask: vk::PipelineStageFlags2::COMMAND_PREPROCESS_NV,
-    src_access_mask: vk::AccessFlags2::COMMAND_PREPROCESS_WRITE_NV,
+    src_stage_mask: vk::PipelineStageFlags2::COMMAND_PREPROCESS_EXT,
+    src_access_mask: vk::AccessFlags2::COMMAND_PREPROCESS_WRITE_EXT,
     dst_stage_mask: vk::PipelineStageFlags2::DRAW_INDIRECT,
     dst_access_mask: vk::AccessFlags2::INDIRECT_COMMAND_READ,
     _marker: std::marker::PhantomData,
@@ -30,35 +30,27 @@ pub(super) struct Parts {
 
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Indices {
-    pub(super) buffer: vk::Buffer,
-    pub(super) offset: u64,
+    pub(super) address: u64,
     pub(super) len: u64,
     pub(super) kind: vk::IndexType,
 }
 
 #[derive(Debug)]
 pub(super) struct Vertices {
-    buffers: [vk::Buffer; VERTEX_BUFFERS],
-    offsets: [u64; VERTEX_BUFFERS],
-    lens: [u64; VERTEX_BUFFERS],
-    strides: [u64; VERTEX_BUFFERS],
+    bindings: [vk::BindVertexBuffer3InfoKHR<'static>; VERTEX_BUFFERS],
     count: usize,
 }
 
 impl Vertices {
     pub(super) fn set(&mut self, index: usize, view: Option<&VertexView>) {
-        let found = view.and_then(|view| Some((view, addresses::find(view.address)?)));
-        if let Some((view, (buffer, offset))) = found {
-            self.buffers[index] = buffer;
-            self.offsets[index] = offset;
-            self.lens[index] = view.len.into();
-            self.strides[index] = view.stride.into();
-        } else {
-            self.buffers[index] = vk::Buffer::null();
-            self.offsets[index] = 0;
-            self.lens[index] = vk::WHOLE_SIZE;
-            self.strides[index] = 0;
-        }
+        let found = view.and_then(|view| Some((view, addresses::rest(view.address)?)));
+        self.bindings[index] = match found {
+            Some((view, rest)) => {
+                let len = u64::from(view.len).min(rest);
+                vertex_binding(view.address, len, Some(view.stride.into()))
+            }
+            None => vertex_binding(0, 0, Some(0)),
+        };
         self.count = self.count.max(index + 1);
     }
 }
@@ -97,10 +89,7 @@ impl Default for Told {
             positions: None,
             indices: None,
             vertices: Vertices {
-                buffers: [vk::Buffer::null(); VERTEX_BUFFERS],
-                offsets: [0; VERTEX_BUFFERS],
-                lens: [vk::WHOLE_SIZE; VERTEX_BUFFERS],
-                strides: [0; VERTEX_BUFFERS],
+                bindings: [vertex_binding(0, 0, Some(0)); VERTEX_BUFFERS],
                 count: 0,
             },
         }
@@ -170,12 +159,8 @@ impl Recording {
         self.stop_drawing();
         let raw = &self.device.raw;
         if let Some(ahead) = self.parts.ahead.take() {
-            let barriers = [WORKED_OUT];
-            let dependency = vk::DependencyInfo::default().memory_barriers(&barriers);
-            unsafe {
-                raw.cmd_pipeline_barrier2(ahead, &dependency);
-                raw.end_command_buffer(ahead)?;
-            }
+            self.device.put_barrier(ahead, WORKED_OUT);
+            unsafe { raw.end_command_buffer(ahead)? };
             self.parts.closed.push(ahead);
         }
         unsafe { raw.end_command_buffer(self.commands)? };
@@ -210,13 +195,13 @@ impl Recording {
     }
 
     pub(super) fn tell_positions(&self) {
-        let Some(positions) = &self.device.positions else {
+        if self.device.abilities.sample_grid == 0 {
             return;
-        };
+        }
         let told = self.told.positions.as_ref();
         unsafe {
             self.device
-                .dynamic
+                .raw
                 .cmd_set_sample_locations_enable(self.commands, told.is_some());
             if let Some(told) = told {
                 let information = vk::SampleLocationsInfoEXT::default()
@@ -226,15 +211,17 @@ impl Recording {
                         height: told.grid,
                     })
                     .sample_locations(&told.places);
-                positions.cmd_set_sample_locations(self.commands, &information);
+                self.device
+                    .raw
+                    .cmd_set_sample_locations(self.commands, &information);
             }
         }
     }
 
     pub(super) fn tell_rate(&self) {
-        let Some(rates) = &self.device.rates else {
+        if !self.device.abilities.has_shading_rates {
             return;
-        };
+        }
         let (rate, combiners) = self.told.rate;
         let extent = vk::Extent2D {
             width: 1 << (rate >> 2 & 3),
@@ -243,11 +230,9 @@ impl Recording {
         let combiners = combiners
             .map(|combiner| vk::FragmentShadingRateCombinerOpKHR::from_raw(combiner as i32));
         unsafe {
-            (rates.fp().cmd_set_fragment_shading_rate_khr)(
-                self.commands,
-                &raw const extent,
-                &raw const combiners,
-            );
+            self.device
+                .raw
+                .cmd_set_fragment_shading_rate(self.commands, &extent, &combiners);
         }
     }
 
@@ -275,31 +260,16 @@ impl Recording {
     }
 
     pub(super) fn tell_indices(&self, indices: &Indices) {
-        unsafe {
-            self.device.maintenance5.cmd_bind_index_buffer2(
-                self.commands,
-                indices.buffer,
-                indices.offset,
-                indices.len,
-                indices.kind,
-            );
-        }
+        self.device
+            .bind_indices(self.commands, indices.address, indices.len, indices.kind);
     }
 
     pub(super) fn tell_vertices(&self, range: Range<usize>) {
         if range.is_empty() {
             return;
         }
-        let vertices = &self.told.vertices;
-        unsafe {
-            self.device.raw.cmd_bind_vertex_buffers2(
-                self.commands,
-                range.start as u32,
-                &vertices.buffers[range.clone()],
-                &vertices.offsets[range.clone()],
-                Some(&vertices.lens[range.clone()]),
-                Some(&vertices.strides[range]),
-            );
-        }
+        let first = range.start as u32;
+        let bindings = &self.told.vertices.bindings[range];
+        self.device.bind_vertices(self.commands, first, bindings);
     }
 }

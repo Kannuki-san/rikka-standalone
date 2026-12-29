@@ -23,8 +23,8 @@ const LOCAL: [Vec3; 4] = [
 ];
 
 fn renderer() -> TestRenderer {
-    rikka_test_renderer::fluid_renderer("rikka-drape-test")
-        .expect("a Vulkan 1.3 device with mesh and compute support is required for these tests")
+    rikka_test_renderer::renderer("rikka-drape-test")
+        .expect("a Vulkan 1.4 device with mesh and compute support is required for these tests")
 }
 
 fn compute(renderer: &TestRenderer) -> Compute {

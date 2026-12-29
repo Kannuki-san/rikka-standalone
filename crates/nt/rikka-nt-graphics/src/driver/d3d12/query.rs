@@ -1,7 +1,7 @@
 use std::ops::Range;
 
-use ash::vk;
 use rikka_nt_kernel::subsystem::User;
+use rikka_vulkan::vk;
 
 use super::device::Owner;
 use super::heap::Bytes;
@@ -56,7 +56,7 @@ impl QueryHeap {
             information = information
                 .pipeline_statistics(vk::QueryPipelineStatisticFlags::from_raw(ALL_STATISTICS));
         }
-        let pool = unsafe { device.raw.create_query_pool(&information, None)? };
+        let pool = unsafe { device.raw.create_query_pool(&information)? };
         unsafe { device.raw.reset_query_pool(pool, 0, asked.count) };
         Ok(Self { pool })
     }
@@ -76,8 +76,7 @@ impl QueryHeap {
                 .raw
                 .cmd_reset_query_pool(commands, self.pool, index, 1);
             if let kind::FIRST_STREAM..=kind::LAST_STREAM = kind {
-                let begin = device.streams.fp().cmd_begin_query_indexed_ext;
-                begin(
+                device.raw.cmd_begin_query_indexed(
                     commands,
                     self.pool,
                     index,
@@ -107,8 +106,10 @@ impl QueryHeap {
                         .cmd_write_timestamp2(commands, stage, self.pool, index);
                 }
                 kind::FIRST_STREAM..=kind::LAST_STREAM => {
-                    let end = device.streams.fp().cmd_end_query_indexed_ext;
-                    end(commands, self.pool, index, kind - kind::FIRST_STREAM);
+                    let stream = kind - kind::FIRST_STREAM;
+                    device
+                        .raw
+                        .cmd_end_query_indexed(commands, self.pool, index, stream);
                 }
                 _ => device.raw.cmd_end_query(commands, self.pool, index),
             }
@@ -127,10 +128,8 @@ impl QueryHeap {
         if kind == kind::DECODING {
             const DECODING_LEN: u64 = 32;
             let len = range.len() as u64 * DECODING_LEN;
-            unsafe {
-                let raw = &recording.device.raw;
-                raw.cmd_fill_buffer(recording.commands, to.buffer, to.offset + offset, len, 0);
-            }
+            let device = recording.device;
+            device.fill(recording.commands, to.address + offset, len, 0);
             return Ok(());
         }
         let step = match kind {
@@ -139,27 +138,23 @@ impl QueryHeap {
             _ => WORD_LEN,
         };
         let count = range.len() as u32;
-        let copy = |recording: &Recording, buffer: vk::Buffer, at: u64| unsafe {
-            recording.device.raw.cmd_copy_query_pool_results(
+        let copy = |recording: &Recording, at: u64| {
+            recording.device.copy_queries(
                 recording.commands,
-                self.pool,
-                range.start,
-                count,
-                buffer,
-                at,
-                step,
+                (self.pool, range.clone()),
+                (at, step, step),
                 vk::QueryResultFlags::TYPE_64 | vk::QueryResultFlags::WAIT,
             );
         };
         if kind != kind::ANY {
-            copy(recording, to.buffer, to.offset + offset);
+            copy(recording, to.address + offset);
             return Ok(());
         }
         let (device, commands) = (recording.device, recording.commands);
         let counts = recording
             .pool
             .own_scratch(device, u64::from(count) * WORD_LEN)?;
-        copy(recording, counts.buffer, counts.offset);
+        copy(recording, counts.address);
         recording.barrier(EVERYTHING);
         device.tell_any_samples(commands, counts.address, to.address + offset, count);
         recording.restore_compute();
@@ -179,6 +174,6 @@ pub(super) fn create(owner: Owner, request: User<CreateHeap>, slot: Slot<QueryHe
 
 pub(super) fn destroy(owner: Owner, slot: Slot<QueryHeap>) {
     if let (Some(state), Some(heap)) = (owner.get(), slot.take()) {
-        unsafe { state.gpu.raw.destroy_query_pool(heap.pool, None) };
+        unsafe { state.gpu.raw.destroy_query_pool(heap.pool) };
     }
 }

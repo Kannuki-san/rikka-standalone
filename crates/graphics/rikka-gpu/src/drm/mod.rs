@@ -7,6 +7,7 @@ mod node;
 mod planar;
 mod readiness;
 mod rows;
+mod shared_memory;
 mod target;
 mod ycbcr;
 
@@ -19,8 +20,8 @@ pub(crate) use format::{
     TextureLayout, query_export_formats, query_render_formats, query_texture_formats,
     texture_format,
 };
+pub(crate) use image::import_color;
 pub use image::import_render;
-pub(crate) use image::{buffer_len, import_color, import_memory};
 pub(crate) use planar::{PlanarDmabuf, import_planar};
 pub(crate) use readiness::Readiness;
 pub use rows::export_rows;
@@ -30,5 +31,6 @@ pub use format::{DRM_FORMAT_MOD_INVALID, DRM_FORMAT_MOD_LINEAR, DrmFormat};
 pub use image::{DmabufPlane, DmabufSpec};
 pub use node::device_node;
 pub use rows::SharedRows;
+pub use shared_memory::SharedMemory;
 pub use target::DmabufTarget;
 pub use ycbcr::{ChromaSiting, Ycbcr, YcbcrMatrix, YcbcrRange};

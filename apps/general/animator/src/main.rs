@@ -32,7 +32,6 @@ fn main() -> rikka_app::Result<()> {
     }
     unsafe { std::env::set_var(SPIRV_VALIDATION.0, SPIRV_VALIDATION.1) };
     App::new("rikka-animator")
-        .draws_3d()
         .computes_in_background()
         .i18n(
             rikka_i18n::embedded!()

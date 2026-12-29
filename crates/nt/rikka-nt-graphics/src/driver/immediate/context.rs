@@ -1,7 +1,7 @@
 use std::collections::VecDeque;
 use std::sync::Arc;
 
-use ash::vk;
+use rikka_vulkan::vk;
 use smallvec::SmallVec;
 
 use super::bound::{Bound, Dirty, GRAPHICS_STAGES, STAGES, STREAMS};
@@ -17,7 +17,9 @@ use super::storage::{Releases, Storage};
 use super::view::{ShaderView, TargetView};
 use crate::driver::cubin::Launches;
 use crate::fences::Fence;
-use crate::gpu::{Device, Draft, Error, Format, Ring, Timeline, blank_image, first_layout};
+use crate::gpu::{
+    Device, Draft, Error, Format, HeapRoom, Ring, Timeline, blank_image, first_layout,
+};
 use crate::video::Side;
 use rikka_nt_hazards::{Hazards, Phases};
 
@@ -75,7 +77,7 @@ pub(in crate::driver) struct Context {
     pub(super) uses: Vec<Use<'static>>,
     pub(in crate::driver) is_drawing: bool,
     pub(in crate::driver) is_capturing: bool,
-    pub(in crate::driver) captured: [vk::Buffer; STREAMS],
+    pub(in crate::driver) captured: [u64; STREAMS],
     pub(in crate::driver) captured_count: u32,
     pub(in crate::driver) clears: Vec<Clear>,
     pub(in crate::driver) bound: Bound,
@@ -87,34 +89,31 @@ pub(in crate::driver) struct Context {
     waits: Vec<vk::SemaphoreSubmitInfo<'static>>,
 }
 
-fn record_barrier(raw: &ash::Device, commands: vk::CommandBuffer, barrier: vk::MemoryBarrier2<'_>) {
-    let barriers = [barrier];
-    let dependency = vk::DependencyInfo::default().memory_barriers(&barriers);
-    unsafe { raw.cmd_pipeline_barrier2(commands, &dependency) };
-}
-
 impl Context {
+    pub(in crate::driver) fn heap_room(&mut self, images: usize) -> Result<HeapRoom, Error> {
+        self.descriptors.heap_room(self.device, images)
+    }
+
     pub(in crate::driver) fn new(device: &'static Device, releases: Arc<Releases>) -> Self {
-        let descriptors = vk::BufferUsageFlags::RESOURCE_DESCRIPTOR_BUFFER_EXT
-            | vk::BufferUsageFlags::SAMPLER_DESCRIPTOR_BUFFER_EXT;
+        let reserve = device.heaps.resource_reserve();
         let timeline = releases.timeline().clone();
         Self {
             device,
             recording: None,
             waiting: VecDeque::new(),
             garbage: VecDeque::new(),
-            descriptors: Ring::new(timeline.clone(), descriptors, DESCRIPTOR_BLOCK),
+            descriptors: Ring::of_heaps(timeline.clone(), DESCRIPTOR_BLOCK, reserve),
             constants: Ring::new(
                 timeline.clone(),
-                vk::BufferUsageFlags::UNIFORM_BUFFER,
+                vk::BufferUsageFlags2::UNIFORM_BUFFER,
                 CONSTANT_BLOCK,
             ),
             scratch: Ring::new(
                 timeline.clone(),
-                vk::BufferUsageFlags::STORAGE_BUFFER | vk::BufferUsageFlags::TRANSFER_SRC,
+                vk::BufferUsageFlags2::STORAGE_BUFFER | vk::BufferUsageFlags2::TRANSFER_SRC,
                 SCRATCH_BLOCK,
             ),
-            drafts: STAGES.map(|_| Draft::new(device.descriptors.set_len)),
+            drafts: STAGES.map(|_| Draft::new(device.heaps.slots.len)),
             made: [None; GRAPHICS_STAGES],
             writing: Dirty::NONE,
             draw_count: 0,
@@ -127,7 +126,7 @@ impl Context {
             uses: Vec::new(),
             is_drawing: false,
             is_capturing: false,
-            captured: [vk::Buffer::null(); STREAMS],
+            captured: [0; STREAMS],
             captured_count: 0,
             clears: Vec::new(),
             bound: Bound::default(),
@@ -160,7 +159,7 @@ impl Context {
             let information = vk::CommandPoolCreateInfo::default()
                 .flags(vk::CommandPoolCreateFlags::TRANSIENT)
                 .queue_family_index(self.device.family);
-            let pool = unsafe { raw.create_command_pool(&information, None)? };
+            let pool = unsafe { raw.create_command_pool(&information)? };
             let information = vk::CommandBufferAllocateInfo::default()
                 .command_pool(pool)
                 .command_buffer_count(1);
@@ -221,8 +220,7 @@ impl Context {
         let len = resource.len / WORD_LEN * WORD_LEN;
         if len > 0 {
             let commands = self.transfer(&[(resource, true)])?;
-            let raw = &self.device.raw;
-            unsafe { raw.cmd_fill_buffer(commands, place.raw, place.offset, len, 0) };
+            self.device.fill(commands, place.address, len, 0);
         }
         Ok(())
     }
@@ -253,7 +251,8 @@ impl Context {
             }
         }
         if fresh.iter().any(|(_, _, format)| format.is_some()) {
-            record_barrier(raw, commands, self.hazards.show_everything());
+            self.device
+                .put_barrier(commands, self.hazards.show_everything());
         }
     }
 
@@ -284,14 +283,15 @@ impl Context {
         }
         self.end_drawing();
         let commands = self.commands()?;
-        record_barrier(&self.device.raw, commands, self.hazards.show(to));
+        self.device.put_barrier(commands, self.hazards.show(to));
         Ok(())
     }
 
     pub(in crate::driver) fn show_everything(&mut self) -> Result<(), Error> {
         self.end_drawing();
         let commands = self.commands()?;
-        record_barrier(&self.device.raw, commands, self.hazards.show_everything());
+        self.device
+            .put_barrier(commands, self.hazards.show_everything());
         Ok(())
     }
 
@@ -419,8 +419,9 @@ impl Context {
     ) -> Result<(), Error> {
         let grows = fence.prepare(value)?;
         let commands = self.plain_commands()?;
-        record_barrier(&self.device.raw, commands, self.hazards.show_everything());
-        fence.record(&self.device.raw, commands, value);
+        self.device
+            .put_barrier(commands, self.hazards.show_everything());
+        fence.record(self.device, commands, value);
         let signals = [vk::SemaphoreSubmitInfo::default()
             .semaphore(fence.semaphore())
             .value(value)
@@ -479,9 +480,9 @@ impl Context {
                 Garbage::Launches(launches) => drop(launches),
                 Garbage::Query(query) => query.destroy(device, &mut self.counters),
                 Garbage::Pipeline(pipeline) => unsafe {
-                    device.raw.destroy_pipeline(pipeline, None);
+                    device.raw.destroy_pipeline(pipeline);
                 },
-                Garbage::View(view) => unsafe { device.raw.destroy_image_view(view, None) },
+                Garbage::View(view) => unsafe { device.raw.destroy_image_view(view) },
             }
         }
     }
@@ -499,7 +500,7 @@ impl Context {
         self.pipelines.destroy(self.device);
         self.counters.destroy(self.device);
         for (_, recording) in self.waiting.drain(..) {
-            unsafe { self.device.raw.destroy_command_pool(recording.pool, None) };
+            unsafe { self.device.raw.destroy_command_pool(recording.pool) };
         }
     }
 }

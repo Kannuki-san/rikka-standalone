@@ -1,6 +1,6 @@
 use std::error::Error as StdError;
 
-use ash::vk;
+use rikka_vulkan::vk;
 
 use crate::texture::TextureId;
 
@@ -36,8 +36,8 @@ pub enum Error {
     #[error("{0} does not exist")]
     Unknown(Resource),
 
-    #[error("renderer was built without {0}")]
-    NotEnabled(Capability),
+    #[error("renderer traces no rays: build it with GpuBuilder::ray_tracing() on a capable device")]
+    NoRayTracing,
 
     #[error("{0} is full")]
     Full(Store),
@@ -81,19 +81,15 @@ pub enum Store {
     Arena(&'static str),
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
-pub enum Capability {
-    #[error("3D: build it with GpuBuilder::with_3d()")]
-    ThreeD,
-    #[error("compute: build it with GpuBuilder::compute_support() on a capable device")]
-    Compute,
-    #[error("ray tracing: build it with GpuBuilder::ray_tracing() on a capable device")]
-    RayTracing,
+impl From<rikka_vulkan::LoadError> for Error {
+    fn from(source: rikka_vulkan::LoadError) -> Self {
+        Self::Loading(Box::new(source))
+    }
 }
 
-impl From<ash::LoadingError> for Error {
-    fn from(source: ash::LoadingError) -> Self {
-        Self::Loading(Box::new(source))
+impl From<rikka_vulkan_memory::Error> for Error {
+    fn from(source: rikka_vulkan_memory::Error) -> Self {
+        Self::Allocation(Box::new(source))
     }
 }
 

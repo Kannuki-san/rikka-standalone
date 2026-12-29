@@ -1,12 +1,10 @@
-use ash::vk;
+use rikka_vulkan::vk;
 
 use crate::core::device::RenderDevice;
 
-const SAMPLED_COPIES: vk::FormatFeatureFlags = vk::FormatFeatureFlags::from_raw(
-    vk::FormatFeatureFlags::SAMPLED_IMAGE.as_raw()
-        | vk::FormatFeatureFlags::SAMPLED_IMAGE_FILTER_LINEAR.as_raw()
-        | vk::FormatFeatureFlags::TRANSFER_DST.as_raw(),
-);
+const SAMPLED_COPIES: vk::FormatFeatureFlags2 = vk::FormatFeatureFlags2::SAMPLED_IMAGE
+    .union(vk::FormatFeatureFlags2::SAMPLED_IMAGE_FILTER_LINEAR)
+    .union(vk::FormatFeatureFlags2::TRANSFER_DST);
 
 pub(crate) const fn fourcc(code: &[u8; 4]) -> u32 {
     (code[0] as u32) | ((code[1] as u32) << 8) | ((code[2] as u32) << 16) | ((code[3] as u32) << 24)
@@ -88,12 +86,6 @@ impl Packed {
     }
 
     pub(crate) fn sampled_on(&self, device: &RenderDevice) -> bool {
-        let properties = unsafe {
-            device
-                .instance()
-                .handle()
-                .get_physical_device_format_properties(device.physical(), self.format)
-        };
-        properties.optimal_tiling_features.contains(SAMPLED_COPIES)
+        device.features_of(self.format).contains(SAMPLED_COPIES)
     }
 }

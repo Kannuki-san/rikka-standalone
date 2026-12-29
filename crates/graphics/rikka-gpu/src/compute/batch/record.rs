@@ -1,8 +1,9 @@
-use ash::vk;
+use rikka_vulkan::vk;
 use rustc_hash::FxHashSet;
 
 use crate::compute::context::Compute;
 use crate::compute::timing::Clock;
+use crate::core::device::RenderDevice;
 use crate::error::Result;
 
 use super::command::{Command, Key};
@@ -32,15 +33,10 @@ pub(super) fn record(
     };
     open_batch(device, cmd, &barriers);
 
-    let sets = [shared.table.set()];
-    let layout = shared.table.pipeline_layout();
-    unsafe {
-        device.cmd_bind_descriptor_sets(cmd, vk::PipelineBindPoint::COMPUTE, layout, 0, &sets, &[]);
-    }
+    shared.device.bind_heap(cmd);
     let mut recorder = CommandRecorder {
-        device,
+        device: &shared.device,
         cmd,
-        layout,
         bound: vk::Pipeline::null(),
         timestamps: stamps.map(|(pool, _)| pool),
     };
@@ -65,12 +61,8 @@ pub(super) fn record(
     Ok(())
 }
 
-fn open_batch(device: &ash::Device, cmd: vk::CommandBuffer, barriers: &BatchBarriers<'_>) {
-    let ahead = [vk::MemoryBarrier2::default()
-        .src_stage_mask(WORK_STAGES)
-        .src_access_mask(WRITES)
-        .dst_stage_mask(WORK_STAGES)
-        .dst_access_mask(WORK_ACCESS)];
+fn open_batch(device: &rikka_vulkan::Device, cmd: vk::CommandBuffer, barriers: &BatchBarriers<'_>) {
+    let ahead = [between_work()];
     let layouts: Vec<vk::ImageMemoryBarrier2<'_>> = barriers
         .fresh
         .iter()
@@ -95,7 +87,7 @@ fn open_batch(device: &ash::Device, cmd: vk::CommandBuffer, barriers: &BatchBarr
 }
 
 fn close_batch(
-    device: &ash::Device,
+    device: &rikka_vulkan::Device,
     cmd: vk::CommandBuffer,
     barriers: &BatchBarriers<'_>,
     reads_back: bool,
@@ -116,9 +108,8 @@ fn close_batch(
 }
 
 struct CommandRecorder<'a> {
-    device: &'a ash::Device,
+    device: &'a RenderDevice,
     cmd: vk::CommandBuffer,
-    layout: vk::PipelineLayout,
     bound: vk::Pipeline,
     timestamps: Option<vk::QueryPool>,
 }
@@ -126,96 +117,58 @@ struct CommandRecorder<'a> {
 impl CommandRecorder<'_> {
     fn record(&mut self, command: &Command) {
         let (device, cmd) = (self.device, self.cmd);
-        unsafe {
-            match command {
-                Command::Dispatch {
-                    pipeline,
-                    launch,
-                    push,
-                    ..
-                } => self.dispatch(*pipeline, *launch, push.bytes()),
-                Command::Upload {
-                    image,
-                    staging,
-                    region,
-                    ..
-                } => device.cmd_copy_buffer_to_image(
-                    cmd,
-                    *staging,
-                    *image,
-                    vk::ImageLayout::GENERAL,
-                    std::slice::from_ref(region),
-                ),
-                Command::Copy {
-                    from, to, region, ..
-                } => device.cmd_copy_image(
-                    cmd,
-                    *from,
-                    vk::ImageLayout::GENERAL,
-                    *to,
-                    vk::ImageLayout::GENERAL,
-                    std::slice::from_ref(region),
-                ),
-                Command::Clear {
-                    image,
-                    range,
-                    color,
-                    ..
-                } => device.cmd_clear_color_image(
+        match command {
+            Command::Dispatch {
+                pipeline,
+                launch,
+                push,
+                ..
+            } => self.dispatch(*pipeline, *launch, push.bytes()),
+            Command::Upload { image, rows, .. } => {
+                device.copy_rows_to_image(cmd, *image, std::slice::from_ref(rows));
+            }
+            Command::Copy {
+                from, to, region, ..
+            } => {
+                let info = vk::CopyImageInfo2::default()
+                    .src_image(*from)
+                    .src_image_layout(vk::ImageLayout::GENERAL)
+                    .dst_image(*to)
+                    .dst_image_layout(vk::ImageLayout::GENERAL)
+                    .regions(std::slice::from_ref(region));
+                unsafe { device.handle().cmd_copy_image2(cmd, &info) };
+            }
+            Command::Clear {
+                image,
+                range,
+                color,
+                ..
+            } => unsafe {
+                device.handle().cmd_clear_color_image(
                     cmd,
                     *image,
                     vk::ImageLayout::GENERAL,
                     &vk::ClearColorValue { float32: *color },
                     std::slice::from_ref(range),
-                ),
-                Command::Fill {
-                    buffer,
-                    at,
-                    size,
-                    value,
-                    ..
-                } => device.cmd_fill_buffer(cmd, *buffer, *at, *size, *value),
-                Command::WriteBuffer {
-                    staging,
-                    buffer,
-                    region,
-                    ..
-                } => device.cmd_copy_buffer(cmd, *staging, *buffer, std::slice::from_ref(region)),
-                Command::ImageOut {
-                    image,
-                    download_slot,
-                    region,
-                    ..
-                } => device.cmd_copy_image_to_buffer(
-                    cmd,
-                    *image,
-                    vk::ImageLayout::GENERAL,
-                    *download_slot,
-                    std::slice::from_ref(region),
-                ),
-                Command::BufferOut {
-                    buffer,
-                    download_slot,
-                    region,
-                    ..
-                } => device.cmd_copy_buffer(
-                    cmd,
-                    *buffer,
-                    *download_slot,
-                    std::slice::from_ref(region),
-                ),
-                Command::CopyBuffer {
-                    from, to, region, ..
-                } => device.cmd_copy_buffer(cmd, *from, *to, std::slice::from_ref(region)),
-                Command::Stamp { index } => {
-                    if let Some(pool) = self.timestamps {
-                        device.cmd_write_timestamp2(
-                            cmd,
-                            vk::PipelineStageFlags2::ALL_COMMANDS,
-                            pool,
-                            *index,
-                        );
-                    }
+                );
+            },
+            Command::Fill { memory, value, .. } => device.fill_memory(cmd, memory, *value),
+            Command::WriteBuffer { copy, .. }
+            | Command::BufferOut { copy, .. }
+            | Command::CopyBuffer { copy, .. } => {
+                device.copy_memory(cmd, std::slice::from_ref(copy));
+            }
+            Command::ImageOut { image, rows, .. } => {
+                device.copy_image_to_rows(cmd, *image, std::slice::from_ref(rows));
+            }
+            Command::Stamp { index } => {
+                if let Some(pool) = self.timestamps {
+                    let stage = vk::PipelineStageFlags2::ALL_COMMANDS;
+                    unsafe {
+                        device
+                            .handle()
+                            .cmd_write_timestamp2(cmd, stage, pool, *index)
+                    };
                 }
             }
         }
@@ -223,49 +176,44 @@ impl CommandRecorder<'_> {
 
     fn dispatch(&mut self, pipeline: vk::Pipeline, launch: Launch, push: &[u8]) {
         let (device, cmd) = (self.device, self.cmd);
-        unsafe {
-            if pipeline != self.bound {
-                device.cmd_bind_pipeline(cmd, vk::PipelineBindPoint::COMPUTE, pipeline);
-                self.bound = pipeline;
-            }
-            if !push.is_empty() {
-                device.cmd_push_constants(cmd, self.layout, vk::ShaderStageFlags::COMPUTE, 0, push);
-            }
-            match launch {
-                Launch::Direct(groups) => device.cmd_dispatch(cmd, groups[0], groups[1], groups[2]),
-                Launch::Indirect(counts, offset) => {
-                    device.cmd_dispatch_indirect(cmd, counts, offset);
-                }
-            }
+        if pipeline != self.bound {
+            let point = vk::PipelineBindPoint::COMPUTE;
+            unsafe { device.handle().cmd_bind_pipeline(cmd, point, pipeline) };
+            self.bound = pipeline;
+        }
+        if !push.is_empty() {
+            device.push(cmd, 0, push);
+        }
+        match launch {
+            Launch::Direct([x, y, z]) => unsafe { device.handle().cmd_dispatch(cmd, x, y, z) },
+            Launch::Indirect(counts) => device.dispatch_indirect(cmd, counts),
         }
     }
 }
 
-pub(super) const WORK_STAGES: vk::PipelineStageFlags2 = vk::PipelineStageFlags2::from_raw(
-    vk::PipelineStageFlags2::COMPUTE_SHADER.as_raw()
-        | vk::PipelineStageFlags2::ALL_TRANSFER.as_raw()
-        | vk::PipelineStageFlags2::DRAW_INDIRECT.as_raw(),
-);
+pub(super) const WORK_STAGES: vk::PipelineStageFlags2 = vk::PipelineStageFlags2::COMPUTE_SHADER
+    .union(vk::PipelineStageFlags2::ALL_TRANSFER)
+    .union(vk::PipelineStageFlags2::DRAW_INDIRECT);
 
-const WRITES: vk::AccessFlags2 = vk::AccessFlags2::from_raw(
-    vk::AccessFlags2::SHADER_STORAGE_WRITE.as_raw() | vk::AccessFlags2::TRANSFER_WRITE.as_raw(),
-);
+const WRITES: vk::AccessFlags2 =
+    vk::AccessFlags2::SHADER_STORAGE_WRITE.union(vk::AccessFlags2::TRANSFER_WRITE);
 
-const WORK_ACCESS: vk::AccessFlags2 = vk::AccessFlags2::from_raw(
-    vk::AccessFlags2::SHADER_SAMPLED_READ.as_raw()
-        | vk::AccessFlags2::SHADER_STORAGE_READ.as_raw()
-        | vk::AccessFlags2::SHADER_STORAGE_WRITE.as_raw()
-        | vk::AccessFlags2::TRANSFER_READ.as_raw()
-        | vk::AccessFlags2::TRANSFER_WRITE.as_raw()
-        | vk::AccessFlags2::INDIRECT_COMMAND_READ.as_raw(),
-);
+const WORK_ACCESS: vk::AccessFlags2 = WRITES
+    .union(vk::AccessFlags2::SHADER_SAMPLED_READ)
+    .union(vk::AccessFlags2::SHADER_STORAGE_READ)
+    .union(vk::AccessFlags2::TRANSFER_READ)
+    .union(vk::AccessFlags2::INDIRECT_COMMAND_READ);
 
-fn full_barrier(device: &ash::Device, cmd: vk::CommandBuffer) {
-    let barrier = [vk::MemoryBarrier2::default()
+fn between_work() -> vk::MemoryBarrier2<'static> {
+    vk::MemoryBarrier2::default()
         .src_stage_mask(WORK_STAGES)
         .src_access_mask(WRITES)
         .dst_stage_mask(WORK_STAGES)
-        .dst_access_mask(WORK_ACCESS)];
+        .dst_access_mask(WORK_ACCESS)
+}
+
+fn full_barrier(device: &rikka_vulkan::Device, cmd: vk::CommandBuffer) {
+    let barrier = [between_work()];
     let dependency = vk::DependencyInfo::default().memory_barriers(&barrier);
     unsafe { device.cmd_pipeline_barrier2(cmd, &dependency) };
 }

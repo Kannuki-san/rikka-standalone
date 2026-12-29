@@ -23,3 +23,4 @@ nixpkgs.config.allowUnfree = true;
 ```
 
 Turing 世代（GTX 16xx / RTX 20xx）以降の GPU に対応しています。
+ドライバーは 610 以降が必要です。

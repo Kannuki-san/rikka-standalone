@@ -5,8 +5,8 @@ use rikka_test_renderer::TestRenderer;
 use rikka_types::{Color, Rect};
 
 fn renderer() -> TestRenderer {
-    rikka_test_renderer::compute_renderer("rikka-renderer-compute")
-        .expect("a Vulkan 1.3 device is required for these tests")
+    rikka_test_renderer::renderer("rikka-renderer-compute")
+        .expect("a Vulkan 1.4 device is required for these tests")
 }
 
 fn compute(renderer: &TestRenderer) -> Compute {

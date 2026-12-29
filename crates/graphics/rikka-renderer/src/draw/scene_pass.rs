@@ -1,8 +1,8 @@
 use std::ops::Range;
 
-use ash::vk;
 use rikka_colorimetry::{Description, Intent, Mapping};
 use rikka_types::Rect;
+use rikka_vulkan::vk;
 use smallvec::SmallVec;
 
 use crate::draw::batcher::Batch;
@@ -28,8 +28,7 @@ pub(crate) struct ScenePass<'a> {
     pub scene: &'a Scene,
     pub viewer: Viewer,
     pub batch: &'a Batch<'a>,
-    pub instance_set: vk::DescriptorSet,
-    pub table_set: vk::DescriptorSet,
+    pub buffers: vk::DeviceAddress,
     pub frame_target: FrameTarget,
 }
 
@@ -133,7 +132,7 @@ impl<'a> ScenePass<'a> {
         ctx.begin_pass("rikka.scene.draw");
         let attachment = vk::RenderingAttachmentInfo::default()
             .image_view(self.frame_target.view)
-            .image_layout(vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL)
+            .image_layout(vk::ImageLayout::GENERAL)
             .store_op(vk::AttachmentStoreOp::STORE);
         let attachment = match cleared_to {
             Some(value) => attachment
@@ -204,8 +203,7 @@ impl<'a> ScenePass<'a> {
         self.primitive.bind(
             ctx.cmd,
             self.frame_target.format,
-            self.instance_set,
-            self.table_set,
+            self.buffers,
             [scene.width(), scene.height()],
             placement(self.frame_target.turn),
         )?;

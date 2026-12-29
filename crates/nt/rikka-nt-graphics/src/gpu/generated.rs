@@ -1,36 +1,8 @@
-use std::ffi::{CStr, c_void};
+use rikka_vulkan::vk;
 
-use ash::vk;
+use super::Error;
 
-use super::{Binding, Error};
-
-pub(crate) const EXTENSION: &CStr = c"VK_EXT_device_generated_commands";
-
-const FEATURES: i32 = 1_000_572_000;
-const MEMORY_REQUIREMENTS: i32 = 1_000_572_002;
-const GENERATED_COMMANDS: i32 = 1_000_572_004;
-const LAYOUT: i32 = 1_000_572_006;
-const TOKEN: i32 = 1_000_572_007;
-const PIPELINE: i32 = 1_000_572_013;
-
-#[repr(C)]
-pub(crate) struct Features {
-    kind: vk::StructureType,
-    pub(crate) next: *mut c_void,
-    is_on: vk::Bool32,
-    takes_dynamic_layouts: vk::Bool32,
-}
-
-impl Features {
-    pub(crate) fn new() -> Self {
-        Self {
-            kind: vk::StructureType::from_raw(FEATURES),
-            next: std::ptr::null_mut(),
-            is_on: vk::TRUE,
-            takes_dynamic_layouts: vk::FALSE,
-        }
-    }
-}
+pub(crate) const EXTENSION: vk::Extension = vk::Extension::ExtDeviceGeneratedCommands;
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Token {
@@ -44,85 +16,55 @@ pub(crate) enum Token {
     DrawMeshes,
 }
 
-#[repr(C)]
-struct RawToken {
-    kind: vk::StructureType,
-    next: *const c_void,
-    token: u32,
-    data: *const c_void,
-    offset: u32,
+#[derive(Clone, Copy)]
+enum TokenData {
+    Push(vk::IndirectCommandsPushConstantTokenEXT),
+    Vertices(vk::IndirectCommandsVertexBufferTokenEXT),
+    Indices(vk::IndirectCommandsIndexBufferTokenEXT),
+    Nothing,
 }
 
-#[repr(C)]
-struct CreateLayout {
-    kind: vk::StructureType,
-    next: *const c_void,
-    flags: u32,
-    stages: vk::ShaderStageFlags,
-    stride: u32,
-    pipeline_layout: vk::PipelineLayout,
-    token_count: u32,
-    tokens: *const RawToken,
-}
+impl Token {
+    fn data(self) -> TokenData {
+        match self {
+            Self::PushConstants(range) | Self::SequenceIndex(range) => TokenData::Push(
+                vk::IndirectCommandsPushConstantTokenEXT::default().update_range(range),
+            ),
+            Self::VertexBuffer(slot) => TokenData::Vertices(
+                vk::IndirectCommandsVertexBufferTokenEXT::default().vertex_binding_unit(slot),
+            ),
+            Self::IndexBuffer => TokenData::Indices(
+                vk::IndirectCommandsIndexBufferTokenEXT::default()
+                    .mode(vk::IndirectCommandsInputModeFlagsEXT::DXGI_INDEX_BUFFER),
+            ),
+            Self::DrawIndexed | Self::Draw | Self::Dispatch | Self::DrawMeshes => {
+                TokenData::Nothing
+            }
+        }
+    }
 
-#[repr(C)]
-struct WithPipeline {
-    kind: vk::StructureType,
-    next: *mut c_void,
-    pipeline: vk::Pipeline,
+    fn kind(self) -> vk::IndirectCommandsTokenTypeEXT {
+        use vk::IndirectCommandsTokenTypeEXT as Kind;
+        match self {
+            Self::PushConstants(_) => Kind::PUSH_DATA,
+            Self::SequenceIndex(_) => Kind::PUSH_DATA_SEQUENCE_INDEX,
+            Self::IndexBuffer => Kind::INDEX_BUFFER,
+            Self::VertexBuffer(_) => Kind::VERTEX_BUFFER,
+            Self::DrawIndexed => Kind::DRAW_INDEXED,
+            Self::Draw => Kind::DRAW,
+            Self::Dispatch => Kind::DISPATCH,
+            Self::DrawMeshes => Kind::DRAW_MESH_TASKS,
+        }
+    }
 }
-
-#[repr(C)]
-struct AskRequirements {
-    kind: vk::StructureType,
-    next: *const c_void,
-    execution_set: u64,
-    layout: u64,
-    most_sequences: u32,
-    most_draws: u32,
-}
-
-#[repr(C)]
-struct Commands {
-    kind: vk::StructureType,
-    next: *const c_void,
-    stages: vk::ShaderStageFlags,
-    execution_set: u64,
-    layout: u64,
-    address: u64,
-    len: u64,
-    preprocess_address: u64,
-    preprocess_len: u64,
-    most_sequences: u32,
-    count_address: u64,
-    most_draws: u32,
-}
-
-type CreateLayoutFunction = unsafe extern "system" fn(
-    vk::Device,
-    *const CreateLayout,
-    *const c_void,
-    *mut u64,
-) -> vk::Result;
-type DestroyLayoutFunction = unsafe extern "system" fn(vk::Device, u64, *const c_void);
-type RequirementsFunction =
-    unsafe extern "system" fn(vk::Device, *const AskRequirements, *mut vk::MemoryRequirements2<'_>);
-type ExecuteFunction = unsafe extern "system" fn(vk::CommandBuffer, vk::Bool32, *const Commands);
-type PreprocessFunction =
-    unsafe extern "system" fn(vk::CommandBuffer, *const Commands, vk::CommandBuffer);
 
 pub(crate) struct Generated {
-    device: vk::Device,
-    create_layout: CreateLayoutFunction,
-    destroy_layout: DestroyLayoutFunction,
-    requirements: RequirementsFunction,
-    preprocess: PreprocessFunction,
-    execute: ExecuteFunction,
+    device: rikka_vulkan::Device,
 }
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Sequence {
-    raw: [u64; 2],
+    raw: [vk::IndirectCommandsLayoutEXT; 2],
     stages: vk::ShaderStageFlags,
 }
 
@@ -143,34 +85,9 @@ pub(crate) struct Stored {
 }
 
 impl Generated {
-    pub(crate) fn load(instance: &ash::Instance, device: &ash::Device) -> Option<Self> {
-        let find = |name: &CStr| unsafe {
-            (instance.fp_v1_0().get_device_proc_addr)(device.handle(), name.as_ptr())
-        };
-        unsafe {
-            Some(Self {
-                device: device.handle(),
-                create_layout: std::mem::transmute::<
-                    unsafe extern "system" fn(),
-                    CreateLayoutFunction,
-                >(find(c"vkCreateIndirectCommandsLayoutEXT")?),
-                destroy_layout: std::mem::transmute::<
-                    unsafe extern "system" fn(),
-                    DestroyLayoutFunction,
-                >(find(c"vkDestroyIndirectCommandsLayoutEXT")?),
-                requirements: std::mem::transmute::<
-                    unsafe extern "system" fn(),
-                    RequirementsFunction,
-                >(find(
-                    c"vkGetGeneratedCommandsMemoryRequirementsEXT",
-                )?),
-                preprocess: std::mem::transmute::<unsafe extern "system" fn(), PreprocessFunction>(
-                    find(c"vkCmdPreprocessGeneratedCommandsEXT")?,
-                ),
-                execute: std::mem::transmute::<unsafe extern "system" fn(), ExecuteFunction>(find(
-                    c"vkCmdExecuteGeneratedCommandsEXT",
-                )?),
-            })
+    pub(crate) fn new(device: &rikka_vulkan::Device) -> Self {
+        Self {
+            device: device.clone(),
         }
     }
 
@@ -178,64 +95,48 @@ impl Generated {
         &self,
         stages: vk::ShaderStageFlags,
         stride: u32,
-        binding: Option<Binding<'_>>,
         tokens: &[(Token, u32)],
     ) -> Result<Sequence, Error> {
-        const DXGI_FORMATS: u32 = 2;
-        const DRAW_MESHES: u32 = 1_000_328_000;
-        const PUSH_DATA: u32 = 1_000_135_000;
-        const PUSH_DATA_INDEX: u32 = 1_000_135_001;
-        const USAGES: [u32; 2] = [0, 1];
-        let (push, push_index) = match binding {
-            Some(Binding::Heaps(_)) => (PUSH_DATA, PUSH_DATA_INDEX),
-            _ => (1, 2),
-        };
-        let layout = binding.map_or(vk::PipelineLayout::null(), Binding::layout);
-        let raw_tokens: Vec<RawToken> = tokens
+        use vk::IndirectCommandsLayoutUsageFlagsEXT as Usage;
+        const USAGES: [Usage; 2] = [Usage::empty(), Usage::EXPLICIT_PREPROCESS];
+        let data: Vec<TokenData> = tokens.iter().map(|(token, _)| token.data()).collect();
+        let described: Vec<_> = tokens
             .iter()
-            .map(|(token, offset)| {
-                let (number, data): (u32, *const c_void) = match token {
-                    Token::PushConstants(range) => (push, std::ptr::from_ref(range).cast()),
-                    Token::SequenceIndex(range) => (push_index, std::ptr::from_ref(range).cast()),
-                    Token::IndexBuffer => (3, std::ptr::from_ref(&DXGI_FORMATS).cast()),
-                    Token::VertexBuffer(slot) => (4, std::ptr::from_ref(slot).cast()),
-                    Token::DrawIndexed => (5, std::ptr::null()),
-                    Token::Draw => (6, std::ptr::null()),
-                    Token::Dispatch => (9, std::ptr::null()),
-                    Token::DrawMeshes => (DRAW_MESHES, std::ptr::null()),
+            .zip(&data)
+            .map(|((token, offset), data)| {
+                let data = match data {
+                    TokenData::Push(push) => vk::IndirectCommandsTokenDataEXT {
+                        p_push_constant: push,
+                    },
+                    TokenData::Vertices(vertices) => vk::IndirectCommandsTokenDataEXT {
+                        p_vertex_buffer: vertices,
+                    },
+                    TokenData::Indices(indices) => vk::IndirectCommandsTokenDataEXT {
+                        p_index_buffer: indices,
+                    },
+                    TokenData::Nothing => vk::IndirectCommandsTokenDataEXT::default(),
                 };
-                RawToken {
-                    kind: vk::StructureType::from_raw(TOKEN),
-                    next: std::ptr::null(),
-                    token: number,
-                    data,
-                    offset: *offset,
-                }
+                vk::IndirectCommandsLayoutTokenEXT::default()
+                    .ty(token.kind())
+                    .data(data)
+                    .offset(*offset)
             })
             .collect();
-        let request = |flags: u32| CreateLayout {
-            kind: vk::StructureType::from_raw(LAYOUT),
-            next: std::ptr::null(),
-            flags,
-            stages,
-            stride,
-            pipeline_layout: layout,
-            token_count: raw_tokens.len() as u32,
-            tokens: raw_tokens.as_ptr(),
-        };
-        let mut raw = [0; USAGES.len()];
-        for (flags, raw) in USAGES.into_iter().zip(&mut raw) {
-            let request = request(flags);
-            let made =
-                unsafe { (self.create_layout)(self.device, &request, std::ptr::null(), raw) };
-            made.result()?;
+        let mut raw = [vk::IndirectCommandsLayoutEXT::null(); USAGES.len()];
+        for (usage, raw) in USAGES.into_iter().zip(&mut raw) {
+            let information = vk::IndirectCommandsLayoutCreateInfoEXT::default()
+                .flags(usage)
+                .shader_stages(stages)
+                .indirect_stride(stride)
+                .tokens(&described);
+            *raw = unsafe { self.device.create_indirect_commands_layout(&information)? };
         }
         Ok(Sequence { raw, stages })
     }
 
     pub(crate) fn destroy(&self, sequence: Sequence) {
         for raw in sequence.raw {
-            unsafe { (self.destroy_layout)(self.device, raw, std::ptr::null()) };
+            unsafe { self.device.destroy_indirect_commands_layout(raw) };
         }
     }
 
@@ -246,21 +147,17 @@ impl Generated {
         most: u32,
         is_ahead: bool,
     ) -> u64 {
-        let with = WithPipeline {
-            kind: vk::StructureType::from_raw(PIPELINE),
-            next: std::ptr::null_mut(),
-            pipeline,
-        };
-        let request = AskRequirements {
-            kind: vk::StructureType::from_raw(MEMORY_REQUIREMENTS),
-            next: std::ptr::from_ref(&with).cast(),
-            execution_set: 0,
-            layout: sequence.raw[usize::from(is_ahead)],
-            most_sequences: most,
-            most_draws: 1,
-        };
+        let mut with = vk::GeneratedCommandsPipelineInfoEXT::default().pipeline(pipeline);
+        let request = vk::GeneratedCommandsMemoryRequirementsInfoEXT::default()
+            .indirect_commands_layout(sequence.raw[usize::from(is_ahead)])
+            .max_sequence_count(most)
+            .max_draw_count(1)
+            .push_next(&mut with);
         let mut answer = vk::MemoryRequirements2::default();
-        unsafe { (self.requirements)(self.device, &request, &mut answer) };
+        unsafe {
+            self.device
+                .get_generated_commands_memory_requirements(&request, &mut answer);
+        }
         answer.memory_requirements.size
     }
 
@@ -271,43 +168,37 @@ impl Generated {
         state: vk::CommandBuffer,
     ) {
         run.describe(true, |request| unsafe {
-            (self.preprocess)(commands, request, state);
+            self.device
+                .cmd_preprocess_generated_commands(commands, request, state);
         });
     }
 
     pub(crate) fn execute(&self, commands: vk::CommandBuffer, run: &Run, is_worked_out: bool) {
         run.describe(is_worked_out, |request| unsafe {
-            (self.execute)(commands, is_worked_out.into(), request);
+            self.device
+                .cmd_execute_generated_commands(commands, is_worked_out, request);
         });
     }
 }
 
 impl Run {
-    fn describe(&self, is_ahead: bool, serve: impl FnOnce(&Commands)) {
+    fn describe(&self, is_ahead: bool, serve: impl FnOnce(&vk::GeneratedCommandsInfoEXT<'_>)) {
         let Self {
             sequence, stored, ..
         } = self;
         let (scratch, scratch_len) = self.scratch;
-        let with = WithPipeline {
-            kind: vk::StructureType::from_raw(PIPELINE),
-            next: std::ptr::null_mut(),
-            pipeline: self.pipeline,
-        };
-        serve(&Commands {
-            kind: vk::StructureType::from_raw(GENERATED_COMMANDS),
-            next: std::ptr::from_ref(&with).cast(),
-            stages: sequence.stages,
-            execution_set: 0,
-            layout: sequence.raw[usize::from(is_ahead)],
-            address: stored.address,
-            len: stored.len,
-            preprocess_address: scratch,
-            preprocess_len: scratch_len,
-            most_sequences: stored.most,
-            count_address: stored.count_address,
-            most_draws: 1,
-        });
+        let mut with = vk::GeneratedCommandsPipelineInfoEXT::default().pipeline(self.pipeline);
+        let information = vk::GeneratedCommandsInfoEXT::default()
+            .shader_stages(sequence.stages)
+            .indirect_commands_layout(sequence.raw[usize::from(is_ahead)])
+            .indirect_address(stored.address)
+            .indirect_address_size(stored.len)
+            .preprocess_address(scratch)
+            .preprocess_size(scratch_len)
+            .max_sequence_count(stored.most)
+            .sequence_count_address(stored.count_address)
+            .max_draw_count(1)
+            .push_next(&mut with);
+        serve(&information);
     }
 }
-
-const _: () = assert!(size_of::<Commands>() == 96);

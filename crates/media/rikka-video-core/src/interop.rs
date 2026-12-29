@@ -1,7 +1,7 @@
-use ash::vk;
 use rikka_gpu::{
     ExternalVideoFrame, FrameClaim, LentFrame, VideoDeviceHandles, VideoFrameImage, VideoPlane,
 };
+use rikka_vulkan::vk;
 
 use crate::color;
 use crate::error::{Error, Result};
@@ -9,9 +9,8 @@ use crate::ffi::vulkan::{AVVkFrame, AVVulkanFramesContext};
 use rikka_ffmpeg::Frame;
 use rikka_ffmpeg::avutil::{self, AVHWFramesContext};
 
-pub(crate) const SURFACE_FLAGS: vk::ImageCreateFlags = vk::ImageCreateFlags::from_raw(
-    vk::ImageCreateFlags::MUTABLE_FORMAT.as_raw() | vk::ImageCreateFlags::EXTENDED_USAGE.as_raw(),
-);
+pub(crate) const SURFACE_FLAGS: vk::ImageCreateFlags =
+    vk::ImageCreateFlags::MUTABLE_FORMAT.union(vk::ImageCreateFlags::EXTENDED_USAGE);
 
 struct PlaneSpec {
     formats: &'static [vk::Format],
@@ -220,7 +219,7 @@ pub fn to_external(frame: Frame, handles: &VideoDeviceHandles) -> Result<Externa
         lease: handles.lease(DecodedFrame {
             frame,
             sampled: ImageState {
-                layout: vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
+                layout: vk::ImageLayout::GENERAL,
                 access: vk::AccessFlags2::SHADER_READ,
                 queue_family: handles.graphics_queue_family,
             },

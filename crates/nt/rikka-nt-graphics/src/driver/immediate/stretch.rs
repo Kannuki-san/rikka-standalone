@@ -1,4 +1,4 @@
-use ash::vk;
+use rikka_vulkan::vk;
 
 use super::context::{Context, Garbage};
 use super::copy::Area;

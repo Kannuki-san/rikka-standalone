@@ -1,10 +1,10 @@
-use ash::vk;
 use rikka_nt_kernel::subsystem::User;
+use rikka_vulkan::vk;
 
 use super::descriptor;
 use super::heap::{Bytes, Contained, Resource, Texture};
 use super::list::{ListSlot, Recording, layers_of, record};
-use crate::gpu::{EVERYTHING, Error, FeedbackWay, Format, Rows, Slice};
+use crate::gpu::{EVERYTHING, Error, FeedbackWay, Format, Rows, Slice, memory_copy, range};
 use crate::kmt::structures;
 
 structures! {
@@ -24,7 +24,6 @@ structures! {
 const FINEST: u32 = 189;
 const USED: u32 = 190;
 const DXGI_R32_UINT: u32 = 42;
-const GENERAL: vk::ImageLayout = vk::ImageLayout::GENERAL;
 
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Feedback {
@@ -96,9 +95,8 @@ struct Transfer {
 const WORD_LEN: u32 = 4;
 
 impl Transfer {
-    fn copy_map(&self, extent: vk::Extent3D, bits: &Slice) -> [vk::BufferImageCopy; 1] {
+    fn copy_map(&self, extent: vk::Extent3D) -> [vk::BufferImageCopy; 1] {
         [vk::BufferImageCopy::default()
-            .buffer_offset(bits.offset)
             .image_subresource(
                 vk::ImageSubresourceLayers::default()
                     .aspect_mask(vk::ImageAspectFlags::COLOR)
@@ -110,7 +108,7 @@ impl Transfer {
 
     fn run(&self, recording: &mut Recording) -> Result<(), Error> {
         let device = recording.device;
-        let (raw, commands) = (&device.raw, recording.commands);
+        let commands = recording.commands;
         let level = if self.feedback.is_of_finest {
             0
         } else {
@@ -141,11 +139,10 @@ impl Transfer {
         let bytes_len = u64::from(row_len) * u64::from(extent.height);
         let bits = recording.pool.own_scratch(device, bits_len)?;
         let bytes = recording.pool.own_scratch(device, bytes_len)?;
-        let map_copy = self.copy_map(whole, &bits);
+        let map_copy = self.copy_map(whole);
+        let map_memory = range(bits.address, bits_len);
         recording.barrier(EVERYTHING);
-        unsafe {
-            raw.cmd_copy_image_to_buffer(commands, self.map.image, GENERAL, bits.buffer, &map_copy);
-        }
+        device.copy_from_image(commands, self.map.image, map_memory, &map_copy);
         if !self.decodes {
             self.copy_plain(recording, &bytes, (extent, row_len, bytes_len));
         }
@@ -176,15 +173,7 @@ impl Transfer {
         if self.decodes {
             self.copy_plain(recording, &bytes, (extent, row_len, bytes_len));
         } else {
-            unsafe {
-                raw.cmd_copy_buffer_to_image(
-                    commands,
-                    bits.buffer,
-                    self.map.image,
-                    GENERAL,
-                    &map_copy,
-                );
-            }
+            device.copy_to_image(commands, map_memory, self.map.image, &map_copy);
         }
         recording.barrier(EVERYTHING);
         Ok(())
@@ -196,45 +185,27 @@ impl Transfer {
         bytes: &Slice,
         (extent, row_len, len): (vk::Extent3D, u32, u64),
     ) {
-        let (raw, commands) = (&recording.device.raw, recording.commands);
+        let (device, commands) = (recording.device, recording.commands);
         match self.plain {
             Plain::Picture(picture) => {
                 let copies = [vk::BufferImageCopy::default()
-                    .buffer_offset(bytes.offset)
                     .buffer_row_length(row_len)
                     .image_subresource(layers_of(picture, self.plain_part))
                     .image_extent(extent)];
-                unsafe {
-                    if self.decodes {
-                        raw.cmd_copy_buffer_to_image(
-                            commands,
-                            bytes.buffer,
-                            picture.image,
-                            GENERAL,
-                            &copies,
-                        );
-                    } else {
-                        raw.cmd_copy_image_to_buffer(
-                            commands,
-                            picture.image,
-                            GENERAL,
-                            bytes.buffer,
-                            &copies,
-                        );
-                    }
+                let memory = range(bytes.address, len);
+                if self.decodes {
+                    device.copy_to_image(commands, memory, picture.image, &copies);
+                } else {
+                    device.copy_from_image(commands, picture.image, memory, &copies);
                 }
             }
             Plain::Memory(memory) => {
-                let copy = vk::BufferCopy::default().size(len.min(memory.len));
-                unsafe {
-                    if self.decodes {
-                        let copies = [copy.src_offset(bytes.offset).dst_offset(memory.offset)];
-                        raw.cmd_copy_buffer(commands, bytes.buffer, memory.buffer, &copies);
-                    } else {
-                        let copies = [copy.src_offset(memory.offset).dst_offset(bytes.offset)];
-                        raw.cmd_copy_buffer(commands, memory.buffer, bytes.buffer, &copies);
-                    }
-                }
+                let (from, to) = if self.decodes {
+                    (bytes.address, memory.address)
+                } else {
+                    (memory.address, bytes.address)
+                };
+                device.copy(commands, &[memory_copy(from, to, len.min(memory.len))]);
             }
         }
     }

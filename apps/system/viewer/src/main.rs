@@ -21,7 +21,6 @@ rikka_app::global_allocator!();
 
 fn main() -> rikka_app::Result<()> {
     App::new("rikka-viewer")
-        .draws_3d()
         .plays_video(VideoStore::default())
         .i18n(rikka_i18n::embedded!().embedded(rikka_file_view::CATALOGS))
         .windows(windows)

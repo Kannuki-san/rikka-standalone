@@ -19,7 +19,7 @@ thread_local! {
         rikka_test_renderer::init_tracing();
         let gpu_lock = GPU_LOCK.lock();
         Engine {
-            imaging: Imaging::headless().expect("Vulkan 1.3 compute device required"),
+            imaging: Imaging::headless().expect("Vulkan 1.4 compute device required"),
             _gpu_lock: gpu_lock,
         }
     };
@@ -37,8 +37,8 @@ pub(crate) struct Screen {
 
 pub(crate) fn screen() -> Screen {
     let gpu_lock = GPU_LOCK.lock();
-    let renderer = rikka_test_renderer::compute_renderer("rikka-image-edit-screen")
-        .expect("Vulkan 1.3 compute device required");
+    let renderer = rikka_test_renderer::renderer("rikka-image-edit-screen")
+        .expect("Vulkan 1.4 compute device required");
     let compute = renderer.gpu().compute().expect("compute queue available");
     Screen {
         imaging: Imaging::new(compute),

@@ -1,4 +1,4 @@
-use ash::vk::{AccessFlags2 as A, MemoryBarrier2, PipelineStageFlags2 as S};
+use rikka_vulkan::vk::{AccessFlags2 as A, MemoryBarrier2, PipelineStageFlags2 as S};
 
 use crate::gpu::Abilities;
 use crate::kmt::structures;
@@ -17,26 +17,21 @@ structures! {
 
 const _: () = assert!(size_of::<Barrier>() == 72);
 
-const ALL: A = A::from_raw(A::MEMORY_READ.as_raw() | A::MEMORY_WRITE.as_raw());
+const ALL: A = A::MEMORY_READ.union(A::MEMORY_WRITE);
 const EVERYTHING: (S, A) = (S::ALL_COMMANDS, ALL);
-const WRITES: A = A::from_raw(
-    A::SHADER_WRITE.as_raw()
-        | A::COLOR_ATTACHMENT_WRITE.as_raw()
-        | A::DEPTH_STENCIL_ATTACHMENT_WRITE.as_raw()
-        | A::TRANSFER_WRITE.as_raw()
-        | A::ACCELERATION_STRUCTURE_WRITE_KHR.as_raw()
-        | A::MEMORY_WRITE.as_raw(),
-);
+const WRITES: A = A::SHADER_WRITE
+    .union(A::COLOR_ATTACHMENT_WRITE)
+    .union(A::DEPTH_STENCIL_ATTACHMENT_WRITE)
+    .union(A::TRANSFER_WRITE)
+    .union(A::ACCELERATION_STRUCTURE_WRITE_KHR)
+    .union(A::MEMORY_WRITE);
 const RATE_STAGE: S = S::FRAGMENT_SHADING_RATE_ATTACHMENT_KHR;
 const RATE_ACCESS: A = A::FRAGMENT_SHADING_RATE_ATTACHMENT_READ_KHR;
-const RAY_STAGES: S = S::from_raw(
-    S::RAY_TRACING_SHADER_KHR.as_raw()
-        | S::ACCELERATION_STRUCTURE_BUILD_KHR.as_raw()
-        | S::ACCELERATION_STRUCTURE_COPY_KHR.as_raw(),
-);
-const RAY_ACCESSES: A = A::from_raw(
-    A::ACCELERATION_STRUCTURE_READ_KHR.as_raw() | A::ACCELERATION_STRUCTURE_WRITE_KHR.as_raw(),
-);
+const RAY_STAGES: S = S::RAY_TRACING_SHADER_KHR
+    .union(S::ACCELERATION_STRUCTURE_BUILD_KHR)
+    .union(S::ACCELERATION_STRUCTURE_COPY_KHR);
+const RAY_ACCESSES: A =
+    A::ACCELERATION_STRUCTURE_READ_KHR.union(A::ACCELERATION_STRUCTURE_WRITE_KHR);
 
 struct Meanings {
     known: u32,
@@ -106,7 +101,7 @@ mod sync {
         (
             0x800,
             S::DRAW_INDIRECT.as_raw()
-                | S::COMMAND_PREPROCESS_NV.as_raw()
+                | S::COMMAND_PREPROCESS_EXT.as_raw()
                 | S::CONDITIONAL_RENDERING_EXT.as_raw(),
         ),
         (0x1000, VERTEX_SHADING | COMPUTE | PIXELS | RAYS),
@@ -147,7 +142,7 @@ mod access {
         (
             0x200,
             A::INDIRECT_COMMAND_READ.as_raw()
-                | A::COMMAND_PREPROCESS_READ_NV.as_raw()
+                | A::COMMAND_PREPROCESS_READ_EXT.as_raw()
                 | A::CONDITIONAL_RENDERING_READ_EXT.as_raw(),
         ),
         (0x400, A::TRANSFER_WRITE.as_raw()),

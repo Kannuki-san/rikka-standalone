@@ -5,8 +5,8 @@ mod reservoir;
 pub(crate) mod scene;
 mod structure;
 
-use ash::vk;
 use bytemuck::{Pod, Zeroable};
+use rikka_vulkan::vk;
 
 use crate::build::BuiltFrame;
 use crate::draw::Frame;
@@ -187,7 +187,7 @@ pub(crate) fn samples(requested: u32) -> u32 {
 }
 
 fn noisy(graph: &mut FrameGraph<'_>, name: &'static str, size: Size) -> ImageId {
-    graph.create(ImageSpec::new(name, FORMAT, size).nearest())
+    graph.create(ImageSpec::new(name, FORMAT, size))
 }
 
 fn denoised_illumination(
@@ -291,7 +291,6 @@ impl Record<'_> {
                 vk::AccessFlags2::SHADER_STORAGE_WRITE,
             ),
         );
-        let layout = mesh.pipelines.layout();
         let widest = widest_row(ctx.device);
         for (slot, job) in jobs.iter().enumerate() {
             let pipeline = mesh.pipelines.material_kernel(&job.shader)?;
@@ -302,7 +301,7 @@ impl Record<'_> {
                 slot: slot as u32,
                 flags: x * HOOK_GROUP,
             };
-            push_constants(ctx, layout, bytemuck::bytes_of(&push));
+            push_constants(ctx, bytemuck::bytes_of(&push));
             dispatch(ctx, x, y, 1);
         }
         ctx.memory_barrier(
@@ -326,7 +325,7 @@ impl Record<'_> {
         graph: &mut FrameGraph<'_>,
         scene: &mut SceneImages,
     ) {
-        let spec = |name, size| ImageSpec::new(name, FORMAT, size).nearest();
+        let spec = |name, size| ImageSpec::new(name, FORMAT, size);
         let full = graph.create(spec("rikka.ray.guide", Size::Viewport));
         let half = graph.create(spec("rikka.ray.guide.half", Size::Divided(2)));
         let full_history =

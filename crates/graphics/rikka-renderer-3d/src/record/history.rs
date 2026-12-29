@@ -1,4 +1,4 @@
-use ash::vk;
+use rikka_vulkan::vk;
 
 use crate::draw::Frame;
 use crate::error::Result;
@@ -7,12 +7,13 @@ use crate::look::Look;
 use crate::record::Record;
 use crate::vertex::GpuPosition;
 use crate::viewport::Viewport;
+use rikka_gpu::core::copies::memory_copy;
 use rikka_gpu::core::frame_ctx::GpuFrameCtx;
 
 #[derive(Clone, Copy)]
 pub(super) struct HistoryCopy {
-    source: vk::Buffer,
-    target: vk::Buffer,
+    source: vk::DeviceAddress,
+    target: vk::DeviceAddress,
     bytes: u64,
 }
 
@@ -54,27 +55,22 @@ impl Record<'_> {
             .buffer(
                 Buffer::Deform,
                 BufferUse::new(
-                    vk::PipelineStageFlags2::TRANSFER,
+                    vk::PipelineStageFlags2::ALL_TRANSFER,
                     vk::AccessFlags2::TRANSFER_READ,
                 ),
             )
             .buffer(
                 Buffer::History,
                 BufferUse::new(
-                    vk::PipelineStageFlags2::TRANSFER,
+                    vk::PipelineStageFlags2::ALL_TRANSFER,
                     vk::AccessFlags2::TRANSFER_WRITE,
                 ),
             )
             .record(move |_, ctx, _| {
-                let region = vk::BufferCopy::default().size(copy.bytes);
-                unsafe {
-                    ctx.device.handle().cmd_copy_buffer(
-                        ctx.cmd,
-                        copy.source,
-                        copy.target,
-                        &[region],
-                    );
-                }
+                ctx.device.copy_memory(
+                    ctx.cmd,
+                    &[memory_copy(copy.source, copy.target, copy.bytes)],
+                );
                 Ok(())
             });
     }

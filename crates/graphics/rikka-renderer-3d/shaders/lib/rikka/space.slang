@@ -6,7 +6,7 @@ float4 rikka_occlusion(RikkaFrameRef frame, float2 uv) {
         return float4(1.0, 0.0, 0.0, 0.0);
     }
     return rikka_images[NonUniformResourceIndex(image)]
-        .Sample(rikka_samplers[1], rikka_render_uv(frame.view, uv, 1u));
+        .Sample(rikka_samplers[RIKKA_SAMPLER_LINEAR_CLAMP], rikka_render_uv(frame.view, uv, 1u));
 }
 
 float rikka_screen_shadow(RikkaFrameRef frame, float2 frag_xy) {

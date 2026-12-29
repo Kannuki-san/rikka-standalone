@@ -2,11 +2,11 @@ use std::collections::HashMap;
 use std::ffi::{CStr, CString, c_char};
 use std::sync::OnceLock;
 
-use ash::vk;
 use rikka_nt_kernel::subsystem::{
     Answer, DriverFunction, HostFunction, Library, LibraryFunction, Width, driver_functions,
 };
 use rikka_nt_vulkan_registry::{COMMANDS, Command};
+use rikka_vulkan::vk;
 
 use crate::narrow::Converted;
 use crate::{
@@ -51,13 +51,13 @@ macro_rules! loaded {
 
 pub(crate) use loaded;
 
-const SWAPCHAIN: Needs = OfDevice(&[ash::khr::swapchain::NAME]);
-const SURFACE: Needs = OfInstance(ash::khr::surface::NAME);
-const MORE_OF_SURFACE: Needs = OfInstance(ash::khr::get_surface_capabilities2::NAME);
-const EXCLUSIVE: Needs = OfDevice(&[ash::ext::full_screen_exclusive::NAME]);
+const SWAPCHAIN: Needs = OfDevice(&[vk::Extension::KhrSwapchain.name()]);
+const SURFACE: Needs = OfInstance(vk::Extension::KhrSurface.name());
+const MORE_OF_SURFACE: Needs = OfInstance(vk::Extension::KhrGetSurfaceCapabilities2.name());
+const EXCLUSIVE: Needs = OfDevice(&[vk::Extension::ExtFullScreenExclusive.name()]);
 const RELEASING: Needs = OfDevice(&[
-    ash::ext::swapchain_maintenance1::NAME,
-    c"VK_KHR_swapchain_maintenance1",
+    c"VK_EXT_swapchain_maintenance1",
+    vk::Extension::KhrSwapchainMaintenance1.name(),
 ]);
 
 fn own_commands() -> HashMap<&'static str, Own> {
@@ -122,19 +122,19 @@ fn own_commands() -> HashMap<&'static str, Own> {
             vkUnmapMemory2 => memory::unmap_placed,
             vkUnmapMemory2KHR => memory::unmap_placed,
         }
-        OfDevice(&[ash::khr::external_memory_win32::NAME]), false {
+        OfDevice(const { &[vk::Extension::KhrExternalMemoryWin32.name()] }), false {
             vkGetMemoryWin32HandleKHR => memory::handle,
             vkGetMemoryWin32HandlePropertiesKHR => memory::handle_properties,
         }
-        OfDevice(&[ash::khr::external_semaphore_win32::NAME]), false {
+        OfDevice(const { &[vk::Extension::KhrExternalSemaphoreWin32.name()] }), false {
             vkGetSemaphoreWin32HandleKHR => signals::semaphore_handle,
             vkImportSemaphoreWin32HandleKHR => signals::import_semaphore,
         }
-        OfDevice(&[ash::khr::external_fence_win32::NAME]), false {
+        OfDevice(const { &[vk::Extension::KhrExternalFenceWin32.name()] }), false {
             vkGetFenceWin32HandleKHR => signals::fence_handle,
             vkImportFenceWin32HandleKHR => signals::import_fence,
         }
-        OfInstance(ash::khr::win32_surface::NAME), false {
+        OfInstance(vk::Extension::KhrWin32Surface.name()), false {
             vkCreateWin32SurfaceKHR => surface::create,
             vkGetPhysicalDeviceWin32PresentationSupportKHR => surface::is_shown,
         }
@@ -168,13 +168,13 @@ fn own_commands() -> HashMap<&'static str, Own> {
             vkAcquireNextImage2KHR => swapchain::acquire_next,
             vkQueuePresentKHR => swapchain::present,
         }
-        OfDevice(&[ash::khr::present_wait::NAME]), false {
+        OfDevice(const { &[vk::Extension::KhrPresentWait.name()] }), false {
             vkWaitForPresentKHR => swapchain::wait_for_present,
         }
-        OfDevice(&[c"VK_KHR_present_wait2"]), false {
+        OfDevice(const { &[vk::Extension::KhrPresentWait2.name()] }), false {
             vkWaitForPresent2KHR => swapchain::wait_for_present_2,
         }
-        OfDevice(&[ash::nv::low_latency2::NAME]), false {
+        OfDevice(const { &[vk::Extension::NvLowLatency2.name()] }), false {
             vkSetLatencySleepModeNV => latency::set_mode,
             vkLatencySleepNV => latency::sleep,
             vkSetLatencyMarkerNV => latency::mark,
@@ -185,7 +185,7 @@ fn own_commands() -> HashMap<&'static str, Own> {
             vkReleaseSwapchainImagesEXT => swapchain::release_images,
             vkReleaseSwapchainImagesKHR => swapchain::release_images,
         }
-        OfDevice(&[ash::ext::hdr_metadata::NAME]), false {
+        OfDevice(const { &[vk::Extension::ExtHdrMetadata.name()] }), false {
             vkSetHdrMetadataEXT => swapchain::describe_light,
         }
     })
@@ -209,11 +209,11 @@ const HIDDEN: [&CStr; 7] = [
     c"vkGetImageDrmFormatModifierPropertiesEXT",
 ];
 
-pub(crate) fn loader() -> Option<&'static ash::Entry> {
-    static LOADER: OnceLock<Option<ash::Entry>> = OnceLock::new();
+pub(crate) fn loader() -> Option<&'static rikka_vulkan::Entry> {
+    static LOADER: OnceLock<Option<rikka_vulkan::Entry>> = OnceLock::new();
     LOADER
         .get_or_init(|| {
-            unsafe { ash::Entry::load() }
+            unsafe { rikka_vulkan::Entry::load() }
                 .inspect_err(|error| tracing::error!("failed to load Vulkan: {error}"))
                 .ok()
         })
@@ -221,7 +221,7 @@ pub(crate) fn loader() -> Option<&'static ash::Entry> {
 }
 
 fn find_in(instance: vk::Instance, name: &CStr) -> Option<*const ()> {
-    let found = unsafe { loader()?.get_instance_proc_addr(instance, name.as_ptr()) };
+    let found = unsafe { loader()?.get_instance_proc_addr(instance, name) };
     found.map(|function| function as *const ())
 }
 
@@ -316,7 +316,7 @@ unsafe fn address_if(name: *const c_char, is_there: impl FnOnce(&CStr, Needs) ->
 
 unsafe extern "C" fn instance_command(instance: vk::Instance, name: *const c_char) -> u64 {
     let is_there = |name: &CStr, needs: Needs| {
-        if vk::Handle::is_null(instance) {
+        if instance.is_null() {
             return GLOBAL.contains(&name);
         }
         match needs {

@@ -1,5 +1,5 @@
-use ash::vk;
 use rikka_nt_video::Depth;
+use rikka_vulkan::vk;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u32)]

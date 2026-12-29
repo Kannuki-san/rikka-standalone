@@ -4,12 +4,12 @@ use std::sync::{Arc, Weak};
 
 use rustc_hash::{FxHashMap, FxHashSet};
 
-use ash::vk;
+use rikka_vulkan::vk;
 
 use crate::build::BuiltFrame;
 use crate::draw::Frame;
 use crate::effect::{Effect, EffectId, EffectPool};
-use crate::error::{Error, Result};
+use crate::error::Result;
 use crate::frame_data::FrameData;
 use crate::graph::GraphScratch;
 use crate::light::LightProfilePool;
@@ -47,8 +47,6 @@ const EFFECT_KERNELS: [PackedShader; 2] = [
     shaders_3d::EFFECT_SURFACE_COMP,
     shaders_3d::EFFECT_DEPTH_COMP,
 ];
-
-pub(crate) const PUSH_SIZE: u32 = 128;
 
 pub(crate) struct Builtin {
     pub mesh_vert: MaterialShader,
@@ -111,11 +109,8 @@ struct TrackedProgram {
 }
 
 impl Renderer3dState {
-    pub(crate) fn new(
-        device: Arc<RenderDevice>,
-        table_layout: vk::DescriptorSetLayout,
-    ) -> Result<Self> {
-        let pipelines = MeshPipelines::new(device.clone(), table_layout)?;
+    pub(crate) fn new(device: Arc<RenderDevice>) -> Result<Self> {
+        let pipelines = MeshPipelines::new(device.clone());
         let mut renderer = Self {
             pipelines,
             meshes: MeshPool::new(device.clone())?,
@@ -361,17 +356,6 @@ impl Renderer3dState {
         finished: u64,
         texture_slot: impl Fn(TextureId) -> Option<u32>,
     ) -> Result<MaterialId> {
-        if desc
-            .program
-            .shaders()
-            .iter()
-            .any(MaterialShader::uses_storage_images)
-            && self.device.storage_image_capacity() == 0
-        {
-            return Err(Error::unsupported(
-                "material writes storage images, but the device table has none".into(),
-            ));
-        }
         let id = self.materials.create(desc, finished, texture_slot)?;
         self.prepare_material(id);
         Ok(id)

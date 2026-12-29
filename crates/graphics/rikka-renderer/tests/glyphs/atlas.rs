@@ -5,7 +5,7 @@ use rikka_types::{Color, Rect};
 
 fn renderer() -> TestRenderer {
     rikka_test_renderer::renderer("rikka-renderer-glyph-atlas")
-        .expect("a Vulkan 1.3 device is required for these tests")
+        .expect("a Vulkan 1.4 device is required for these tests")
 }
 
 fn lit(pixels: &[u8]) -> usize {

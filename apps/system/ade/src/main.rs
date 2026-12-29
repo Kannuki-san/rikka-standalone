@@ -25,7 +25,6 @@ fn main() -> rikka_app::Result<()> {
     let doors = Doors::default();
     let workbench = Shared::new(Workbench::load(doors.clone()));
     let ran = App::new("rikka-ade")
-        .prefers_3d()
         .plays_video(VideoStore::default())
         .i18n(
             rikka_i18n::embedded!()

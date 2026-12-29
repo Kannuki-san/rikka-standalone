@@ -120,7 +120,7 @@ fn main() {
         started.elapsed().as_secs_f64()
     );
     drop(bytes);
-    let imaging = Imaging::headless().expect("a Vulkan 1.3 device that can compute");
+    let imaging = Imaging::headless().expect("a Vulkan 1.4 device that can compute");
     let middle = format!("Layer {}", fixture.layers / 2);
     if options.runs("edits") {
         let mut document = Document::open(&path, &imaging).expect("the fixture opens");

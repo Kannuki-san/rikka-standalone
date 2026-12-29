@@ -4,9 +4,9 @@ use std::ffi::c_void;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use ash::vk::{self, Handle as _};
 use rikka_android_textures::Copy;
 use rikka_sync::{Mutex, RwLock};
+use rikka_vulkan::vk;
 
 use crate::device::{Device, device};
 
@@ -71,8 +71,9 @@ pub(super) unsafe extern "system" fn allocate(
     let Some(device) = device(handle) else {
         return vk::Result::ERROR_DEVICE_LOST;
     };
-    let result =
-        unsafe { (device.fns.fp_v1_0().allocate_command_buffers)(handle, information.cast(), out) };
+    let result = unsafe {
+        (device.fns.commands().allocate_command_buffers)(handle, information.cast(), out)
+    };
     if result == vk::Result::SUCCESS {
         let given = unsafe { &*information };
         let made = unsafe { std::slice::from_raw_parts(out, given.command_buffer_count as usize) };
@@ -107,7 +108,7 @@ pub(super) unsafe extern "system" fn free(
             }
         });
     }
-    unsafe { (device.fns.fp_v1_0().free_command_buffers)(handle, pool, count, all) };
+    unsafe { (device.fns.commands().free_command_buffers)(handle, pool, count, all) };
 }
 
 pub(super) unsafe extern "system" fn destroy_pool(
@@ -119,7 +120,7 @@ pub(super) unsafe extern "system" fn destroy_pool(
         return;
     };
     change(|recordings| recordings.retain(|_, recording| recording.pool != pool.as_raw()));
-    unsafe { device.fns.destroy_command_pool(pool, None) };
+    unsafe { device.fns.destroy_command_pool(pool) };
 }
 
 pub(super) unsafe extern "system" fn begin(
@@ -130,7 +131,7 @@ pub(super) unsafe extern "system" fn begin(
         return vk::Result::ERROR_DEVICE_LOST;
     };
     *recording.bound.lock() = Bound::default();
-    unsafe { (recording.device.fns.fp_v1_0().begin_command_buffer)(commands, information.cast()) }
+    unsafe { (recording.device.fns.commands().begin_command_buffer)(commands, information.cast()) }
 }
 
 pub(super) unsafe extern "system" fn bind_pipeline(
@@ -180,7 +181,11 @@ pub(super) unsafe extern "system" fn bind_sets(
         known.push(new);
     }
     unsafe {
-        (recording.device.fns.fp_v1_0().cmd_bind_descriptor_sets)(
+        (recording
+            .device
+            .replaced
+            .commands()
+            .cmd_bind_descriptor_sets)(
             commands,
             point,
             layout,
@@ -208,7 +213,7 @@ impl Recording {
         let Some(known) = textures.image(image) else {
             return false;
         };
-        let (decoder, push) = textures.decoder();
+        let decoder = textures.decoder();
         let fns = &self.device.fns;
         for region in regions {
             let part = region.image_subresource;
@@ -232,7 +237,7 @@ impl Recording {
                     origin: (region.image_offset.x as u32, region.image_offset.y as u32),
                     extent,
                 };
-                unsafe { decoder.copy(fns, push, commands, &copy) }
+                unsafe { decoder.copy(fns, commands, &copy) }
             });
             if let Err(error) = copied {
                 tracing::error!(%error, format = ?known.format, "failed to decode texture");
@@ -248,7 +253,7 @@ impl Recording {
         let point = vk::PipelineBindPoint::COMPUTE;
         for known in &bound.sets {
             unsafe {
-                fns.cmd_bind_descriptor_sets(
+                self.device.replaced.cmd_bind_descriptor_sets(
                     commands,
                     point,
                     known.layout,
@@ -316,7 +321,11 @@ pub(super) unsafe extern "system" fn copy2(
     };
     if !is_done {
         unsafe {
-            (recording.device.fns.fp_v1_3().cmd_copy_buffer_to_image2)(commands, information.cast())
+            (recording
+                .device
+                .replaced
+                .commands()
+                .cmd_copy_buffer_to_image2)(commands, information.cast())
         };
     }
 }

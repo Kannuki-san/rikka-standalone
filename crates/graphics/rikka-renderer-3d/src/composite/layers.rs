@@ -1,5 +1,5 @@
-use ash::vk;
 use bytemuck::{Pod, Zeroable};
+use rikka_vulkan::vk;
 use smallvec::SmallVec;
 
 use crate::composite::RenderLayer;
@@ -141,12 +141,16 @@ impl LayerImages {
             return self.surface;
         }
         let surface = scene.surface?;
-        let normals = graph.create(
-            ImageSpec::new("rikka.three.effect.normals", COLOR_FORMAT, Size::Viewport).nearest(),
-        );
-        let velocity = graph.create(
-            ImageSpec::new("rikka.three.effect.velocity", COLOR_FORMAT, Size::Viewport).nearest(),
-        );
+        let normals = graph.create(ImageSpec::new(
+            "rikka.three.effect.normals",
+            COLOR_FORMAT,
+            Size::Viewport,
+        ));
+        let velocity = graph.create(ImageSpec::new(
+            "rikka.three.effect.velocity",
+            COLOR_FORMAT,
+            Size::Viewport,
+        ));
         let extent = graph.extent();
         let motion = scene.post.map(|post| post.motion);
         let ratio = ratio_of(scene);
@@ -187,9 +191,11 @@ impl LayerImages {
         if self.identity.is_some() {
             return self.identity;
         }
-        let upscaled = graph.create(
-            ImageSpec::new("rikka.three.effect.layers", LAYERS_FORMAT, Size::Viewport).nearest(),
-        );
+        let upscaled = graph.create(ImageSpec::new(
+            "rikka.three.effect.layers",
+            LAYERS_FORMAT,
+            Size::Viewport,
+        ));
         let ratio = ratio_of(scene);
         graph
             .render("rikka.three.effect.layers")
@@ -226,14 +232,11 @@ impl LayerImages {
         if self.depth.is_some() {
             return self.depth;
         }
-        let upscaled = graph.create(
-            ImageSpec::new(
-                "rikka.three.effect.depth",
-                vk::Format::R32_SFLOAT,
-                Size::Viewport,
-            )
-            .nearest(),
-        );
+        let upscaled = graph.create(ImageSpec::new(
+            "rikka.three.effect.depth",
+            vk::Format::R32_SFLOAT,
+            Size::Viewport,
+        ));
         let extent = graph.extent();
         let ratio = ratio_of(scene);
         graph

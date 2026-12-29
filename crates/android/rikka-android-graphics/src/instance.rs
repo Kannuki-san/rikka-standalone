@@ -1,9 +1,9 @@
 use std::ffi::{CStr, c_char, c_void};
 use std::sync::OnceLock;
 
-use ash::vk::{self, Handle as _};
 use rikka_android_cpu::{HostFunction, guest_pointer};
 use rikka_sync::RwLock;
+use rikka_vulkan::vk;
 
 use crate::commands::{find, global, loaded};
 use crate::driver::Driver;
@@ -108,11 +108,7 @@ pub(crate) unsafe extern "system" fn extensions(
         let mut all = vec![vk::ExtensionProperties::default(); known as usize];
         let _ = ask(layer, &mut known, all.as_mut_ptr());
         all.truncate(known as usize);
-        all.retain(|extension| {
-            extension
-                .extension_name_as_c_str()
-                .is_ok_and(|name| !is_hidden(name))
-        });
+        all.retain(|extension| !is_hidden(extension.extension_name()));
         list(&all, count, out)
     }
 }

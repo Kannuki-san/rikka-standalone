@@ -1,7 +1,7 @@
-use ash::vk::Format as F;
 use rikka_nt_abi::NtStatus;
 use rikka_nt_kernel::subsystem::User;
 use rikka_nt_shader::legacy::{STAGES, ScreenCoordinates, ScreenVertices, Semantic, inputs, usage};
+use rikka_vulkan::vk::Format as F;
 
 use super::program::next_number;
 use crate::driver::state::Attribute;

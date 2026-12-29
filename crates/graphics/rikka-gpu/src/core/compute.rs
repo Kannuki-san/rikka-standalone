@@ -1,27 +1,14 @@
-use ash::vk;
+use rikka_vulkan::vk;
 
 use crate::core::device::RenderDevice;
-use crate::core::shader::create_shader_module;
+use crate::core::shader::ShaderCode;
 use crate::error::Result;
 
-pub fn create_compute_pipeline(
-    device: &RenderDevice,
-    spirv: &[u8],
-    layout: vk::PipelineLayout,
-) -> Result<vk::Pipeline> {
-    let module = create_shader_module(device, spirv)?;
-
-    let stage = vk::PipelineShaderStageCreateInfo::default()
-        .stage(vk::ShaderStageFlags::COMPUTE)
-        .module(module)
-        .name(c"main");
-    let info = vk::ComputePipelineCreateInfo::default()
-        .stage(stage)
-        .layout(layout);
-
-    let pipeline = device.build_compute_pipeline(&info);
-    unsafe { device.handle().destroy_shader_module(module, None) };
-    pipeline
+pub fn create_compute_pipeline(device: &RenderDevice, spirv: &[u8]) -> Result<vk::Pipeline> {
+    let code = ShaderCode::new(spirv)?;
+    let mut linked = code.linked(device);
+    let stage = linked.stage(vk::ShaderStageFlags::COMPUTE);
+    device.build_compute_pipeline(&vk::ComputePipelineCreateInfo::default().stage(stage))
 }
 
 pub fn groups(total: u32, local: u32) -> u32 {

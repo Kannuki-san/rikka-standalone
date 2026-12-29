@@ -135,7 +135,7 @@ void compute_main(uint3 global_id: SV_DispatchThreadID) {
     float confidence = 1.0 - smoothstep(0.85, 1.0, max(edge.x, edge.y));
     confidence *= 1.0 - smoothstep(0.6, 1.0, high * extent);
     float3 color = rikka_images[push.source]
-        .SampleLevel(rikka_samplers[1], rikka_render_uv(frame.view, hit, 1u), 0.0).rgb;
+        .SampleLevel(rikka_samplers[RIKKA_SAMPLER_LINEAR_CLAMP], rikka_render_uv(frame.view, hit, 1u), 0.0).rgb;
     color = min(color, float3(BRIGHTEST));
     if (any(isnan(color))) {
         color = float3(0.0);

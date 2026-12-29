@@ -1,8 +1,7 @@
 use std::sync::Arc;
 
-use ash::prelude::VkResult;
-use ash::vk;
 use rikka_sync::{Condvar, Mutex};
+use rikka_vulkan::vk;
 
 pub(crate) struct QueueLockShared {
     held: Mutex<bool>,
@@ -76,10 +75,10 @@ impl LockedQueue {
 
     pub(crate) fn submit(
         &self,
-        device: &ash::Device,
+        device: &rikka_vulkan::Device,
         batches: &[vk::SubmitInfo2<'_>],
         fence: vk::Fence,
-    ) -> VkResult<()> {
+    ) -> rikka_vulkan::Result<()> {
         let _guard = self.lock.guard();
         unsafe { device.queue_submit2(self.queue, batches, fence) }
     }

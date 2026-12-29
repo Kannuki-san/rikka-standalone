@@ -1,7 +1,6 @@
 __exported import rikka.common;
 
 static const uint RIKKA_ENVIRONMENT_SIZE = 128u;
-static const uint RIKKA_ENVIRONMENT_SAMPLER = 1u;
 
 float2 rikka_sign_not_zero(float2 v) {
     return float2(v.x >= 0.0 ? 1.0 : -1.0, v.y >= 0.0 ? 1.0 : -1.0);
@@ -39,6 +38,6 @@ float3 rikka_environment_texel(uint image, float3 direction, uint level) {
     float2 texel = float2(rect.xy) + clamp(rikka_octahedral_uv(direction) * size,
                                            float2(0.5), float2(size - 0.5));
     float2 atlas = float2(rikka_image_size(rikka_images[image], 0));
-    return rikka_images[image].SampleLevel(rikka_samplers[RIKKA_ENVIRONMENT_SAMPLER],
+    return rikka_images[image].SampleLevel(rikka_samplers[RIKKA_SAMPLER_LINEAR_CLAMP],
                                            texel / atlas, 0.0).rgb;
 }

@@ -66,10 +66,7 @@ impl Imaging {
     }
 
     pub fn headless() -> Result<Imaging> {
-        let gpu = Gpu::builder()
-            .app_name("rikka-image-edit")
-            .compute_support()
-            .build()?;
+        let gpu = Gpu::builder().app_name("rikka-image-edit").build()?;
         Ok(Imaging::new(gpu.compute()?))
     }
 

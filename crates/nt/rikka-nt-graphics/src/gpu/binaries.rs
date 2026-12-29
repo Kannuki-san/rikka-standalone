@@ -1,214 +1,46 @@
 use std::arch::naked_asm;
-use std::ffi::{CStr, c_void};
+use std::ffi::c_void;
 
-use ash::vk;
 use rikka_file_format::{DecodeError, Reader, Writer};
 use rikka_nt_shader_cache::{BinaryPart, DictionaryError, without_dictionary};
+use rikka_vulkan::vk;
 
 use super::Gpu;
 
-pub(crate) const EXTENSION: &CStr = c"VK_KHR_pipeline_binary";
+pub(crate) const EXTENSION: vk::Extension = vk::Extension::KhrPipelineBinary;
 
-pub(super) const CAPTURES: u64 = 0x8000_0000;
-
-const FEATURES: i32 = 1_000_483_000;
-const CREATE: i32 = 1_000_483_001;
-const USE: i32 = 1_000_483_002;
-const KEY: i32 = 1_000_483_003;
-const PROPERTIES: i32 = 1_000_483_004;
-const RELEASE: i32 = 1_000_483_005;
-const DATA: i32 = 1_000_483_006;
-const DESCRIBED: i32 = 1_000_483_007;
-const OWN_CACHE: i32 = 1_000_483_008;
-const HANDLES: i32 = 1_000_483_009;
-const LONGEST_KEY: usize = 32;
-
-#[repr(C)]
-pub(super) struct Features {
-    kind: vk::StructureType,
-    pub(super) next: *mut c_void,
-    is_on: vk::Bool32,
-}
-
-impl Features {
-    pub(super) fn new() -> Self {
-        Self {
-            kind: vk::StructureType::from_raw(FEATURES),
-            next: std::ptr::null_mut(),
-            is_on: vk::TRUE,
-        }
+pub(super) fn own_cache_turned_off(
+    gpu: &Gpu,
+) -> vk::DevicePipelineBinaryInternalCacheControlKHR<'static> {
+    let mut told = vk::PhysicalDevicePipelineBinaryPropertiesKHR::default();
+    let mut properties = vk::PhysicalDeviceProperties2::default().push_next(&mut told);
+    unsafe {
+        gpu.instance
+            .get_physical_device_properties2(gpu.physical, &mut properties);
     }
+    vk::DevicePipelineBinaryInternalCacheControlKHR::default()
+        .disable_internal_cache(told.pipeline_binary_internal_cache_control.get())
 }
-
-#[derive(Default)]
-#[repr(C)]
-struct Properties {
-    kind: vk::StructureType,
-    next: *mut c_void,
-    has_own_cache: vk::Bool32,
-    can_turn_off_own_cache: vk::Bool32,
-    prefers_own_cache: vk::Bool32,
-    has_precompiled_cache: vk::Bool32,
-    compresses: vk::Bool32,
-}
-
-#[repr(C)]
-pub(super) struct OwnCache {
-    kind: vk::StructureType,
-    pub(super) next: *const c_void,
-    is_off: vk::Bool32,
-}
-
-impl OwnCache {
-    pub(super) fn turned_off(gpu: &Gpu) -> Self {
-        let mut told = Properties {
-            kind: vk::StructureType::from_raw(PROPERTIES),
-            next: std::ptr::null_mut(),
-            ..Properties::default()
-        };
-        let mut properties = vk::PhysicalDeviceProperties2 {
-            p_next: (&raw mut told).cast(),
-            ..vk::PhysicalDeviceProperties2::default()
-        };
-        unsafe {
-            gpu.instance
-                .get_physical_device_properties2(gpu.physical, &mut properties);
-        }
-        Self {
-            kind: vk::StructureType::from_raw(OWN_CACHE),
-            next: std::ptr::null(),
-            is_off: told.can_turn_off_own_cache,
-        }
-    }
-}
-
-#[repr(C)]
-struct Described {
-    kind: vk::StructureType,
-    next: *const c_void,
-}
-
-#[derive(Clone, Copy)]
-#[repr(C)]
-struct Key {
-    kind: vk::StructureType,
-    next: *mut c_void,
-    len: u32,
-    bytes: [u8; LONGEST_KEY],
-}
-
-impl Key {
-    fn new(told: &[u8]) -> Option<Self> {
-        let mut bytes = [0; LONGEST_KEY];
-        bytes.get_mut(..told.len())?.copy_from_slice(told);
-        Some(Self {
-            kind: vk::StructureType::from_raw(KEY),
-            next: std::ptr::null_mut(),
-            len: told.len() as u32,
-            bytes,
-        })
-    }
-
-    fn bytes(&self) -> &[u8] {
-        &self.bytes[..LONGEST_KEY.min(self.len as usize)]
-    }
-}
-
-#[repr(C)]
-struct Data {
-    len: usize,
-    bytes: *const c_void,
-}
-
-#[repr(C)]
-struct KeysAndData {
-    count: u32,
-    keys: *const Key,
-    data: *const Data,
-}
-
-#[repr(C)]
-struct Create {
-    kind: vk::StructureType,
-    next: *const c_void,
-    given: *const KeysAndData,
-    pipeline: vk::Pipeline,
-    information: *const c_void,
-}
-
-#[repr(C)]
-struct Handles {
-    kind: vk::StructureType,
-    next: *const c_void,
-    count: u32,
-    binaries: *mut u64,
-}
-
-#[repr(C)]
-struct AskData {
-    kind: vk::StructureType,
-    next: *mut c_void,
-    binary: u64,
-}
-
-#[repr(C)]
-struct Release {
-    kind: vk::StructureType,
-    next: *mut c_void,
-    pipeline: vk::Pipeline,
-}
-
-#[repr(C)]
-pub(super) struct Use {
-    kind: vk::StructureType,
-    pub(super) next: *const c_void,
-    count: u32,
-    binaries: *const u64,
-}
-
-type CreateFunction =
-    unsafe extern "system" fn(vk::Device, *const Create, *const c_void, *mut Handles) -> vk::Result;
-type DestroyFunction = unsafe extern "system" fn(vk::Device, u64, *const c_void);
-type KeyFunction = unsafe extern "system" fn(vk::Device, *const c_void, *mut Key) -> vk::Result;
-type DataFunction = unsafe extern "system" fn(
-    vk::Device,
-    *const AskData,
-    *mut Key,
-    *mut usize,
-    *mut c_void,
-) -> vk::Result;
-type ReleaseFunction =
-    unsafe extern "system" fn(vk::Device, *const Release, *const c_void) -> vk::Result;
 
 pub(crate) struct PipelineBinaries {
-    device: vk::Device,
-    create: CreateFunction,
-    destroy: DestroyFunction,
-    key: KeyFunction,
-    data: DataFunction,
-    release: ReleaseFunction,
+    device: rikka_vulkan::Device,
 }
 
 pub(crate) struct Opened<'a> {
     owner: &'a PipelineBinaries,
-    raw: Vec<u64>,
+    raw: Vec<vk::PipelineBinaryKHR>,
 }
 
 impl Opened<'_> {
-    pub(super) fn information(&self) -> Use {
-        Use {
-            kind: vk::StructureType::from_raw(USE),
-            next: std::ptr::null(),
-            count: self.raw.len() as u32,
-            binaries: self.raw.as_ptr(),
-        }
+    pub(super) fn information(&self) -> vk::PipelineBinaryInfoKHR<'_> {
+        vk::PipelineBinaryInfoKHR::default().pipeline_binaries(&self.raw)
     }
 }
 
 impl Drop for Opened<'_> {
     fn drop(&mut self) {
         for binary in &self.raw {
-            unsafe { (self.owner.destroy)(self.owner.device, *binary, std::ptr::null()) };
+            unsafe { self.owner.device.destroy_pipeline_binary(*binary) };
         }
     }
 }
@@ -216,9 +48,9 @@ impl Drop for Opened<'_> {
 #[unsafe(naked)]
 unsafe extern "sysv64" fn ask_keeping_registers(
     device: vk::Device,
-    described: *const c_void,
-    key: *mut Key,
-    ask: KeyFunction,
+    described: *const vk::PipelineCreateInfoKHR<'_>,
+    key: *mut vk::PipelineBinaryKeyKHR<'_>,
+    ask: vk::PFN_vkGetPipelineKeyKHR,
 ) -> vk::Result {
     naked_asm!(
         "push rbx",
@@ -254,34 +86,10 @@ impl From<vk::Result> for CaptureError {
     }
 }
 
-fn told(result: vk::Result) -> Result<(), vk::Result> {
-    if result == vk::Result::SUCCESS {
-        Ok(())
-    } else {
-        Err(result)
-    }
-}
-
 impl PipelineBinaries {
-    pub(super) fn load(instance: &ash::Instance, device: &ash::Device) -> Option<Self> {
-        type Found = unsafe extern "system" fn();
-        let find = |name: &CStr| unsafe {
-            (instance.fp_v1_0().get_device_proc_addr)(device.handle(), name.as_ptr())
-        };
-        let create = find(c"vkCreatePipelineBinariesKHR")?;
-        let destroy = find(c"vkDestroyPipelineBinaryKHR")?;
-        let key = find(c"vkGetPipelineKeyKHR")?;
-        let data = find(c"vkGetPipelineBinaryDataKHR")?;
-        let release = find(c"vkReleaseCapturedPipelineDataKHR")?;
-        unsafe {
-            Some(Self {
-                device: device.handle(),
-                create: std::mem::transmute::<Found, CreateFunction>(create),
-                destroy: std::mem::transmute::<Found, DestroyFunction>(destroy),
-                key: std::mem::transmute::<Found, KeyFunction>(key),
-                data: std::mem::transmute::<Found, DataFunction>(data),
-                release: std::mem::transmute::<Found, ReleaseFunction>(release),
-            })
+    pub(super) fn new(device: &rikka_vulkan::Device) -> Self {
+        Self {
+            device: device.clone(),
         }
     }
 
@@ -290,27 +98,28 @@ impl PipelineBinaries {
     }
 
     pub(super) fn key_of(&self, information: *const c_void) -> Result<Vec<u8>, vk::Result> {
-        let described = Described {
-            kind: vk::StructureType::from_raw(DESCRIBED),
-            next: information,
+        let described = vk::PipelineCreateInfoKHR {
+            p_next: information.cast_mut(),
+            ..Default::default()
         };
-        self.ask_key((&raw const described).cast())
+        self.ask_key(&raw const described)
     }
 
-    fn ask_key(&self, described: *const c_void) -> Result<Vec<u8>, vk::Result> {
-        let mut key = empty_key();
-        told(unsafe { ask_keeping_registers(self.device, described, &raw mut key, self.key) })?;
-        Ok(key.bytes().to_vec())
+    fn ask_key(
+        &self,
+        described: *const vk::PipelineCreateInfoKHR<'_>,
+    ) -> Result<Vec<u8>, vk::Result> {
+        let mut key = vk::PipelineBinaryKeyKHR::default();
+        let ask = self.device.commands().get_pipeline_key;
+        let device = self.device.handle();
+        unsafe { ask_keeping_registers(device, described, &raw mut key, ask) }.ok()?;
+        Ok(bytes_of(&key).to_vec())
     }
 
     pub(crate) fn capture(&self, pipeline: vk::Pipeline) -> Result<Vec<u8>, CaptureError> {
         let bytes = self.read(pipeline);
-        let release = Release {
-            kind: vk::StructureType::from_raw(RELEASE),
-            next: std::ptr::null_mut(),
-            pipeline,
-        };
-        told(unsafe { (self.release)(self.device, &raw const release, std::ptr::null()) })?;
+        let release = vk::ReleaseCapturedPipelineDataInfoKHR::default().pipeline(pipeline);
+        unsafe { self.device.release_captured_pipeline_data(&release)? };
         bytes
     }
 
@@ -332,35 +141,13 @@ impl PipelineBinaries {
         Ok(bytes)
     }
 
-    fn part(&self, binary: u64) -> Result<BinaryPart, vk::Result> {
-        let mut told = Part {
-            key: empty_key(),
-            len: 0,
-        };
-        self.ask_data(binary, &mut told, std::ptr::null_mut())?;
-        let mut data = vec![0u8; told.len];
-        self.ask_data(binary, &mut told, data.as_mut_ptr().cast())?;
-        data.truncate(told.len);
+    fn part(&self, binary: vk::PipelineBinaryKHR) -> Result<BinaryPart, vk::Result> {
+        let asked = vk::PipelineBinaryDataInfoKHR::default().pipeline_binary(binary);
+        let mut key = vk::PipelineBinaryKeyKHR::default();
+        let data = unsafe { self.device.get_pipeline_binary_data(&asked, &mut key)? };
         Ok(BinaryPart {
-            key: told.key.bytes().to_vec(),
+            key: bytes_of(&key).to_vec(),
             data,
-        })
-    }
-
-    fn ask_data(&self, binary: u64, part: &mut Part, to: *mut c_void) -> Result<(), vk::Result> {
-        let ask = AskData {
-            kind: vk::StructureType::from_raw(DATA),
-            next: std::ptr::null_mut(),
-            binary,
-        };
-        told(unsafe {
-            (self.data)(
-                self.device,
-                &raw const ask,
-                &raw mut part.key,
-                &raw mut part.len,
-                to,
-            )
         })
     }
 
@@ -368,11 +155,9 @@ impl PipelineBinaries {
         let (keys, data) = parse(bytes)
             .inspect_err(|error| tracing::debug!("failed to read kept shader: {error}"))
             .ok()?;
-        let given = KeysAndData {
-            count: keys.len() as u32,
-            keys: keys.as_ptr(),
-            data: data.as_ptr(),
-        };
+        let given = vk::PipelineBinaryKeysAndDataKHR::default()
+            .pipeline_binary_keys(&keys)
+            .pipeline_binary_data(&data);
         let raw = self
             .create(vk::Pipeline::null(), Some(&given))
             .inspect_err(|error| tracing::debug!("driver refuses kept shader: {error}"))
@@ -383,68 +168,64 @@ impl PipelineBinaries {
     fn create(
         &self,
         pipeline: vk::Pipeline,
-        given: Option<&KeysAndData>,
-    ) -> Result<Vec<u64>, vk::Result> {
-        let create = Create {
-            kind: vk::StructureType::from_raw(CREATE),
-            next: std::ptr::null(),
-            given: given.map_or(std::ptr::null(), std::ptr::from_ref),
-            pipeline,
-            information: std::ptr::null(),
-        };
-        let mut handles = Handles {
-            kind: vk::StructureType::from_raw(HANDLES),
-            next: std::ptr::null(),
-            count: given.map_or(0, |given| given.count),
-            binaries: std::ptr::null_mut(),
-        };
-        let run = |handles: &mut Handles| {
-            told(unsafe {
-                (self.create)(self.device, &raw const create, std::ptr::null(), handles)
-            })
-        };
-        if given.is_none() {
-            run(&mut handles)?;
+        given: Option<&vk::PipelineBinaryKeysAndDataKHR<'_>>,
+    ) -> Result<Vec<vk::PipelineBinaryKHR>, vk::Result> {
+        let mut create = vk::PipelineBinaryCreateInfoKHR::default().pipeline(pipeline);
+        if let Some(given) = given {
+            create = create.keys_and_data_info(given);
         }
-        let mut raw = vec![0; handles.count as usize];
-        handles.binaries = raw.as_mut_ptr();
-        let made = run(&mut handles);
-        raw.retain(|binary| *binary != 0);
+        let count = match given {
+            Some(given) => given.binary_count,
+            None => {
+                let mut handles = vk::PipelineBinaryHandlesInfoKHR::default();
+                unsafe {
+                    self.device
+                        .create_pipeline_binaries(&create, &mut handles)?
+                };
+                handles.pipeline_binary_count
+            }
+        };
+        let mut raw = vec![vk::PipelineBinaryKHR::null(); count as usize];
+        let mut handles = vk::PipelineBinaryHandlesInfoKHR::default().pipeline_binaries(&mut raw);
+        let made = unsafe { self.device.create_pipeline_binaries(&create, &mut handles) };
+        raw.retain(|binary| !binary.is_null());
         if made.is_err() {
             for binary in &raw {
-                unsafe { (self.destroy)(self.device, *binary, std::ptr::null()) };
+                unsafe { self.device.destroy_pipeline_binary(*binary) };
             }
         }
         made.map(|()| raw)
     }
 }
 
-struct Part {
-    key: Key,
-    len: usize,
+fn bytes_of<'a>(key: &'a vk::PipelineBinaryKeyKHR<'_>) -> &'a [u8] {
+    &key.key[..key.key.len().min(key.key_size as usize)]
 }
 
-fn empty_key() -> Key {
-    Key {
-        kind: vk::StructureType::from_raw(KEY),
-        next: std::ptr::null_mut(),
-        len: 0,
-        bytes: [0; LONGEST_KEY],
-    }
-}
+type Parts<'a> = (
+    Vec<vk::PipelineBinaryKeyKHR<'a>>,
+    Vec<vk::PipelineBinaryDataKHR<'a>>,
+);
 
-fn parse(bytes: &[u8]) -> Result<(Vec<Key>, Vec<Data>), DecodeError> {
+fn parse(bytes: &[u8]) -> Result<Parts<'_>, DecodeError> {
     const LEAST_PART: usize = 2 * size_of::<u32>();
     let mut input = Reader::new(bytes);
     let count = input.count32(LEAST_PART)?;
     let (mut keys, mut all_data) = (Vec::with_capacity(count), Vec::with_capacity(count));
     for _ in 0..count {
-        let key = Key::new(input.bytes()?);
-        keys.push(key.ok_or(DecodeError::Malformed("key of a binary"))?);
+        let told = input.bytes()?;
+        let mut key = vk::PipelineBinaryKeyKHR::default();
+        key.key
+            .get_mut(..told.len())
+            .ok_or(DecodeError::Malformed("key of a binary"))?
+            .copy_from_slice(told);
+        key.key_size = told.len() as u32;
+        keys.push(key);
         let data = input.bytes()?;
-        all_data.push(Data {
-            len: data.len(),
-            bytes: data.as_ptr().cast(),
+        all_data.push(vk::PipelineBinaryDataKHR {
+            data_size: data.len(),
+            p_data: data.as_ptr().cast_mut().cast(),
+            ..Default::default()
         });
     }
     input.finish()?;

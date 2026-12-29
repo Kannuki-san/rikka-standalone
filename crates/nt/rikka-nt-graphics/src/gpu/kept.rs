@@ -1,14 +1,14 @@
 use std::ffi::c_void;
 use std::sync::OnceLock;
 
-use ash::vk;
 use rikka_nt_kernel::subsystem;
 use rikka_nt_shader_cache::{ShaderCache, ShaderKey};
+use rikka_vulkan::vk;
 
 use super::binaries::{Opened, PipelineBinaries};
 use super::{Device, Error};
 
-type Made = Result<Vec<vk::Pipeline>, (Vec<vk::Pipeline>, vk::Result)>;
+type Made = Result<vk::Pipeline, vk::Result>;
 
 pub(crate) trait PipelineInformation: Copy {
     fn next(&mut self) -> &mut *const c_void;
@@ -19,7 +19,7 @@ pub(crate) trait PipelineInformation: Copy {
 
     fn create_from(mut self, device: &Device, binary: &Opened<'_>) -> Made {
         let mut used = binary.information();
-        used.next = *self.next();
+        used.p_next = *self.next();
         *self.next() = std::ptr::from_ref(&used).cast();
         self.create(device)
     }
@@ -36,7 +36,7 @@ impl PipelineInformation for vk::GraphicsPipelineCreateInfo<'_> {
 
     fn create(self, device: &Device) -> Made {
         let cache = vk::PipelineCache::null();
-        unsafe { device.raw.create_graphics_pipelines(cache, &[self], None) }
+        unsafe { device.raw.create_graphics_pipeline(cache, &self) }
     }
 }
 
@@ -51,7 +51,7 @@ impl PipelineInformation for vk::ComputePipelineCreateInfo<'_> {
 
     fn create(self, device: &Device) -> Made {
         let cache = vk::PipelineCache::null();
-        unsafe { device.raw.create_compute_pipelines(cache, &[self], None) }
+        unsafe { device.raw.create_compute_pipeline(cache, &self) }
     }
 }
 
@@ -65,14 +65,11 @@ impl PipelineInformation for vk::RayTracingPipelineCreateInfoKHR<'_> {
     }
 
     fn create(self, device: &Device) -> Made {
-        let Some(rays) = &device.rays else {
-            return Err((Vec::new(), vk::Result::ERROR_FEATURE_NOT_PRESENT));
-        };
-        let (at_once, cache) = (vk::DeferredOperationKHR::null(), vk::PipelineCache::null());
-        unsafe {
-            rays.pipelines
-                .create_ray_tracing_pipelines(at_once, cache, &[self], None)
+        if !device.abilities.has_rays {
+            return Err(vk::Result::ERROR_FEATURE_NOT_PRESENT);
         }
+        let cache = vk::PipelineCache::null();
+        unsafe { device.raw.create_ray_tracing_pipeline(cache, &self) }
     }
 }
 
@@ -98,8 +95,7 @@ impl Device {
 
     fn open_kept(&self) -> Option<ShaderCache> {
         const FOLDER: &str = "shaders";
-        let descriptors = &self.descriptors;
-        let layout = format!("{:?} {}", descriptors.offsets, descriptors.set_len);
+        let layout = self.heaps.slots.name();
         let driver = match &self.binaries {
             Some(binaries) => binaries
                 .driver_key()
@@ -118,24 +114,11 @@ impl Device {
         &self,
         information: impl PipelineInformation,
     ) -> Result<vk::Pipeline, Error> {
-        self.pipeline_flagged(information, 0)
-    }
-
-    pub(crate) fn pipeline_flagged(
-        &self,
-        information: impl PipelineInformation,
-        more_flags: u64,
-    ) -> Result<vk::Pipeline, Error> {
         let made = match (&self.binaries, self.kept_shaders()) {
-            (Some(binaries), Some(kept)) => {
-                self.pipeline_through(binaries, kept, information, more_flags)
-            }
-            _ if more_flags == 0 => information.create(self),
-            _ => flagged(information, more_flags, |information| {
-                information.create(self)
-            }),
+            (Some(binaries), Some(kept)) => self.pipeline_through(binaries, kept, information),
+            _ => flagged(information, HEAPS, |information| information.create(self)),
         };
-        Ok(made.map_err(|(_, error)| error)?[0])
+        Ok(made?)
     }
 
     fn pipeline_through(
@@ -143,33 +126,30 @@ impl Device {
         binaries: &PipelineBinaries,
         kept: &ShaderCache,
         information: impl PipelineInformation,
-        more_flags: u64,
     ) -> Made {
-        let key = flagged(information, more_flags, |information| {
+        let key = flagged(information, HEAPS, |information| {
             binaries.key_of((&raw const information).cast())
         });
         let Ok(key) = key else {
-            return flagged(information, more_flags, |information| {
-                information.create(self)
-            });
+            return flagged(information, HEAPS, |information| information.create(self));
         };
         let key = ShaderKey::of(&key);
         let restored = self.restored(key, |binary| {
             let binary = binaries.open(binary)?;
-            flagged(information, more_flags, |information| {
+            flagged(information, HEAPS, |information| {
                 information.create_from(self, &binary)
             })
-            .inspect_err(|(_, error)| tracing::debug!("driver refuses kept pipeline: {error}"))
+            .inspect_err(|error| tracing::debug!("driver refuses kept pipeline: {error}"))
             .ok()
         });
         if let Some(restored) = restored {
             return Ok(restored);
         }
-        let captures = more_flags | super::binaries::CAPTURES;
+        let captures = HEAPS | vk::PipelineCreateFlags2::CAPTURE_DATA_KHR;
         let made = flagged(information, captures, |information| {
             information.create(self)
         })?;
-        match binaries.capture(made[0]) {
+        match binaries.capture(made) {
             Ok(binary) => _ = kept.keep(key, &binary),
             Err(error) => tracing::warn!("failed to read made pipeline: {error}"),
         }
@@ -177,14 +157,15 @@ impl Device {
     }
 }
 
+const HEAPS: vk::PipelineCreateFlags2 = vk::PipelineCreateFlags2::DESCRIPTOR_HEAP_EXT;
+
 fn flagged<T: PipelineInformation, R>(
     mut information: T,
-    more_flags: u64,
+    more_flags: vk::PipelineCreateFlags2,
     make: impl FnOnce(T) -> R,
 ) -> R {
-    let all = u64::from(information.flags().as_raw()) | more_flags;
-    let mut flags = vk::PipelineCreateFlags2CreateInfoKHR::default()
-        .flags(vk::PipelineCreateFlags2KHR::from_raw(all));
+    let own = vk::PipelineCreateFlags2::from_raw(information.flags().as_raw().into());
+    let mut flags = vk::PipelineCreateFlags2CreateInfo::default().flags(own | more_flags);
     flags.p_next = *information.next();
     *information.next() = std::ptr::from_ref(&flags).cast();
     make(information)

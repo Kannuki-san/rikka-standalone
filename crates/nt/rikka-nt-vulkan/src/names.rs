@@ -1,6 +1,6 @@
-use ash::vk;
 use rikka_nt_kernel::subsystem::Width;
 use rikka_nt_vulkan_registry::Objects as _;
+use rikka_vulkan::vk;
 
 use crate::host::loaded;
 use crate::narrow::Handles;

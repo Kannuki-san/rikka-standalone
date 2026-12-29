@@ -1,14 +1,13 @@
 use std::ffi::CStr;
 use std::sync::Arc;
 
-use ash::vk;
+use rikka_vulkan::vk;
 
 use crate::core::barrier::{MemoryAccess, record_memory_barrier};
 use crate::core::device::RenderDevice;
 use crate::core::resource_table::ResourceTable;
 use crate::core::retire::RetireBin;
 use crate::core::runtime::Recycler;
-use crate::core::sampler::Samplers;
 use crate::core::staging::StagingBelt;
 use crate::core::ticks::{PASS_TARGET, Ticks};
 use crate::error::Result;
@@ -26,7 +25,6 @@ pub struct GpuFrameCtx<'a> {
     pub cmd: vk::CommandBuffer,
     pub staging: &'a mut StagingBelt,
     pub resources: &'a mut ResourceTable,
-    pub samplers: &'a Samplers,
     pub retire: &'a mut RetireBin,
     pub frame_slot: usize,
     pub frame_value: u64,
@@ -103,7 +101,7 @@ impl PassTimer {
                 let info = vk::QueryPoolCreateInfo::default()
                     .query_type(vk::QueryType::TIMESTAMP)
                     .query_count(TIMED_PASSES * 2);
-                let pool = unsafe { device.handle().create_query_pool(&info, None)? };
+                let pool = unsafe { device.handle().create_query_pool(&info)? };
                 device.set_object_name(pool, &format!("rikka.frame{slot}.passes"));
                 pool
             }
@@ -143,10 +141,10 @@ impl PassTimer {
     }
 
     fn begin(&mut self, cmd: vk::CommandBuffer, name: &'static str) {
-        if let Some(debug) = self.device.debug_utils() {
+        if self.device.names_objects() {
             let mut bytes = [0; LABEL_BYTES];
             let info = vk::DebugUtilsLabelEXT::default().label_name(label_of(&mut bytes, name));
-            unsafe { debug.cmd_begin_debug_utils_label(cmd, &info) };
+            unsafe { self.device.handle().cmd_begin_debug_utils_label(cmd, &info) };
         }
         let timed = (self.timing && (self.passes.len() as u32) < TIMED_PASSES).then(|| {
             let index = self.passes.len() as u32;
@@ -164,8 +162,8 @@ impl PassTimer {
         if let Some(index) = timed {
             self.stamp(cmd, index * 2 + 1);
         }
-        if let Some(debug) = self.device.debug_utils() {
-            unsafe { debug.cmd_end_debug_utils_label(cmd) };
+        if self.device.names_objects() {
+            unsafe { self.device.handle().cmd_end_debug_utils_label(cmd) };
         }
     }
 
@@ -223,7 +221,7 @@ impl PassTimer {
 impl Drop for PassTimer {
     fn drop(&mut self) {
         if self.pool != vk::QueryPool::null() {
-            unsafe { self.device.handle().destroy_query_pool(self.pool, None) };
+            unsafe { self.device.handle().destroy_query_pool(self.pool) };
         }
     }
 }

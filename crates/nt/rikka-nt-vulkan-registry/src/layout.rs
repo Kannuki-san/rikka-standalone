@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::sync::OnceLock;
 
 use crate::kind::{Choice, Kind, Structure};
-use crate::structures::{CHOICES, STRUCTURES};
+use crate::tables::{CHOICES, STRUCTURES};
 
 /// How wide the addresses of a program are.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

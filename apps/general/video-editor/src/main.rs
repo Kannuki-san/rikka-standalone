@@ -33,7 +33,6 @@ fn main() -> rikka_app::Result<()> {
     rikka_log::keep_beside_program();
     App::new("rikka-video-editor")
         .decodes_video()
-        .computes()
         .i18n(
             rikka_i18n::embedded!()
                 .embedded(rikka_effects::CATALOGS)

@@ -60,7 +60,7 @@ fn at(picture: &Picture, x: u32, y: u32) -> [u8; 3] {
 
 #[test]
 fn a_painted_board_looks_as_painted_from_the_front_and_mirrored_from_the_back() {
-    let renderer = rikka_test_renderer::fluid_renderer("ade-model-view").unwrap();
+    let renderer = rikka_test_renderer::renderer("ade-model-view").unwrap();
     let (_lock, renderer) = renderer.split();
     let mut studio = Studio::with_renderer(renderer).unwrap();
     let mut document = board();

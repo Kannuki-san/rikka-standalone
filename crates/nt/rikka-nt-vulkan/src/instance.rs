@@ -1,35 +1,35 @@
 use std::ffi::{CStr, CString, c_char, c_void};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use ash::vk::{self, Handle as _};
 use rikka_nt_vulkan_registry::EXTENSIONS;
 use rikka_sync::Mutex;
+use rikka_vulkan::vk;
 
 use crate::host::loader;
 
 const OWN: [(&CStr, u32); 2] = [
-    (ash::khr::win32_surface::NAME, 6),
-    (ash::khr::get_surface_capabilities2::NAME, 1),
+    (vk::Extension::KhrWin32Surface.name(), 6),
+    (vk::Extension::KhrGetSurfaceCapabilities2.name(), 1),
 ];
 
 const HIDDEN: [&CStr; 9] = [
-    ash::khr::display::NAME,
-    ash::khr::get_display_properties2::NAME,
+    c"VK_KHR_display",
+    c"VK_KHR_get_display_properties2",
     c"VK_EXT_acquire_drm_display",
-    ash::ext::direct_mode_display::NAME,
-    ash::ext::display_surface_counter::NAME,
-    ash::ext::headless_surface::NAME,
-    ash::khr::get_surface_capabilities2::NAME,
-    c"VK_EXT_layer_settings",
+    c"VK_EXT_direct_mode_display",
+    c"VK_EXT_display_surface_counter",
+    c"VK_EXT_headless_surface",
+    vk::Extension::KhrGetSurfaceCapabilities2.name(),
+    vk::Extension::ExtLayerSettings.name(),
     c"VK_LUNARG_direct_driver_loading",
 ];
 
 const NEEDED: [&CStr; 5] = [
-    ash::khr::surface::NAME,
-    ash::khr::get_physical_device_properties2::NAME,
-    ash::khr::external_memory_capabilities::NAME,
-    ash::khr::external_semaphore_capabilities::NAME,
-    ash::khr::external_fence_capabilities::NAME,
+    vk::Extension::KhrSurface.name(),
+    c"VK_KHR_get_physical_device_properties2",
+    c"VK_KHR_external_memory_capabilities",
+    c"VK_KHR_external_semaphore_capabilities",
+    c"VK_KHR_external_fence_capabilities",
 ];
 
 static INSTANCES: Mutex<Vec<(vk::Instance, Vec<CString>)>> = Mutex::new(Vec::new());
@@ -49,10 +49,10 @@ pub(crate) fn has(instance: vk::Instance, extension: &CStr) -> bool {
         .is_some_and(|(_, extensions)| extensions.iter().any(|known| known.as_c_str() == extension))
 }
 
-pub(crate) fn current() -> Option<ash::Instance> {
+pub(crate) fn current() -> Option<rikka_vulkan::Instance> {
     let handle = latest();
     let loader = loader()?;
-    (!handle.is_null()).then(|| unsafe { ash::Instance::load(loader.static_fn(), handle) })
+    (!handle.is_null()).then(|| unsafe { rikka_vulkan::Instance::from_raw(handle, loader.find()) })
 }
 
 pub(crate) fn result(result: Result<(), vk::Result>) -> vk::Result {
@@ -94,11 +94,10 @@ pub(crate) fn property(name: &CStr, version: u32) -> vk::ExtensionProperties {
 }
 
 pub(crate) fn is_known(property: &vk::ExtensionProperties) -> bool {
-    property.extension_name_as_c_str().is_ok_and(|name| {
-        EXTENSIONS
-            .iter()
-            .any(|known| known.as_bytes() == name.to_bytes())
-    })
+    let name = property.extension_name();
+    EXTENSIONS
+        .iter()
+        .any(|known| known.as_bytes() == name.to_bytes())
 }
 
 fn of_host() -> Vec<vk::ExtensionProperties> {
@@ -110,10 +109,7 @@ fn of_host() -> Vec<vk::ExtensionProperties> {
 
 fn offered() -> Vec<vk::ExtensionProperties> {
     let mut all = of_host();
-    all.retain(|property| {
-        let name = property.extension_name_as_c_str();
-        is_known(property) && name.is_ok_and(|name| !HIDDEN.contains(&name))
-    });
+    all.retain(|property| is_known(property) && !HIDDEN.contains(&property.extension_name()));
     all.extend(OWN.map(|(name, version)| property(name, version)));
     all
 }
@@ -121,7 +117,7 @@ fn offered() -> Vec<vk::ExtensionProperties> {
 pub(crate) fn lacks(offered: &[vk::ExtensionProperties], name: &CStr) -> bool {
     !offered
         .iter()
-        .any(|property| property.extension_name_as_c_str() == Ok(name))
+        .any(|property| property.extension_name() == name)
 }
 
 pub(crate) unsafe extern "C" fn extensions(
@@ -180,7 +176,7 @@ pub(crate) unsafe extern "C" fn create(
     information.enabled_extension_count = pointers.len() as u32;
     information.pp_enabled_extension_names = pointers.as_ptr();
     information.p_next = std::ptr::null();
-    match unsafe { loader.create_instance(&information, None) } {
+    match unsafe { loader.create_instance(&information) } {
         Ok(made) => {
             let made = made.handle();
             let asked = asked.into_iter().map(CStr::to_owned).collect();
@@ -203,8 +199,7 @@ pub(crate) unsafe extern "C" fn destroy(instance: vk::Instance, _allocator: *con
         return;
     }
     INSTANCES.lock().retain(|(known, _)| *known != instance);
-    let instance = unsafe { ash::Instance::load(loader.static_fn(), instance) };
-    unsafe { instance.destroy_instance(None) };
+    unsafe { rikka_vulkan::Instance::from_raw(instance, loader.find()).destroy_instance() };
 }
 
 pub(crate) unsafe extern "C" fn create_messenger(

@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
-use ash::vk;
 use rikka_sync::{Condvar, Mutex};
+use rikka_vulkan::vk;
 
 use crate::gpu::Timeline;
 
@@ -65,7 +65,7 @@ pub(crate) struct Decoded {
 impl Decoded {
     pub(crate) fn copy_to(
         &self,
-        raw: &ash::Device,
+        raw: &rikka_vulkan::Device,
         commands: vk::CommandBuffer,
         to: vk::Image,
         (level, layer): (u32, u32),
@@ -104,7 +104,7 @@ impl Decoded {
 
     fn turn(
         &self,
-        raw: &ash::Device,
+        raw: &rikka_vulkan::Device,
         commands: vk::CommandBuffer,
         from: vk::ImageLayout,
         to: vk::ImageLayout,

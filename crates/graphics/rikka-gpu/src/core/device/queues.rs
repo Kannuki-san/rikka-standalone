@@ -1,11 +1,11 @@
-use ash::vk;
+use rikka_vulkan::vk;
 
 use crate::core::instance::VulkanInstance;
 use crate::core::queue_lock::LockedQueue;
 use crate::core::video_support::VideoSupport;
 
 use super::request::DeviceRequest;
-use super::selection::{Candidate, global_priority};
+use super::selection::Candidate;
 
 const BACKGROUND_PRIORITY: f32 = 0.5;
 
@@ -36,13 +36,12 @@ impl QueuePlan {
         let taken: Vec<u32> = video
             .map(|support| support.families.iter().map(|family| family.index).collect())
             .unwrap_or_default();
-        let graphics_raised =
-            request.prioritized && global_priority(&candidate.extensions).is_some();
-        let background = (request.compute && request.background)
+        let background = request
+            .background
             .then(|| BackgroundPlacement::choose(instance, candidate, &taken))
             .flatten()
             .filter(|placement| {
-                !graphics_raised || matches!(placement, BackgroundPlacement::Own(_))
+                !request.prioritized || matches!(placement, BackgroundPlacement::Own(_))
             });
         let transfer = request
             .transfer
@@ -85,9 +84,16 @@ impl QueuePlan {
         infos
     }
 
-    pub(super) fn take_queues(&self, device: &ash::Device, graphics_family: u32) -> Queues {
+    pub(super) fn take_queues(
+        &self,
+        device: &rikka_vulkan::Device,
+        graphics_family: u32,
+    ) -> Queues {
         let queue = |family: u32, index: u32| {
-            LockedQueue::new(unsafe { device.get_device_queue(family, index) })
+            let info = vk::DeviceQueueInfo2::default()
+                .queue_family_index(family)
+                .queue_index(index);
+            LockedQueue::new(unsafe { device.get_device_queue2(&info) })
         };
         let background = self.background.map(|placement| {
             let (family, index) = match placement {
@@ -134,11 +140,7 @@ impl BackgroundPlacement {
         candidate: &Candidate,
         taken: &[u32],
     ) -> Option<BackgroundPlacement> {
-        let families = unsafe {
-            instance
-                .handle()
-                .get_physical_device_queue_family_properties(candidate.physical)
-        };
+        let families = unsafe { instance.handle().device_queue_families(candidate.physical) };
         let own = families.iter().zip(0u32..).find(|(family, index)| {
             family.queue_flags.contains(vk::QueueFlags::COMPUTE)
                 && !family.queue_flags.contains(vk::QueueFlags::GRAPHICS)
@@ -158,11 +160,7 @@ pub(super) fn transfer_family(
     physical: vk::PhysicalDevice,
     taken: &[u32],
 ) -> Option<u32> {
-    let families = unsafe {
-        instance
-            .handle()
-            .get_physical_device_queue_family_properties(physical)
-    };
+    let families = unsafe { instance.handle().device_queue_families(physical) };
     let single_texels = vk::Extent3D {
         width: 1,
         height: 1,

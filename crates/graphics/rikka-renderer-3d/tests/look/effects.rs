@@ -425,12 +425,7 @@ fn invalid_effects_are_refused() {
             "{instance:?}: {drawn:?}"
         );
     }
-    assert!(
-        renderer
-            .three()
-            .destroy_effect(tint)
-            .expect("meshes are enabled")
-    );
+    assert!(renderer.three().destroy_effect(tint));
     let gone = render(
         &mut renderer,
         1,

@@ -1,8 +1,7 @@
 use std::ptr;
 
-use ash::vk;
-use ash::vk::native;
 use rikka_gpu::{VideoChroma, VideoFormat};
+use rikka_vulkan::vk;
 
 use crate::Codec;
 use crate::capabilities::Capabilities;
@@ -24,8 +23,6 @@ struct Parts {
     info: vk::VideoProfileInfoKHR<'static>,
     list: vk::VideoProfileListInfoKHR<'static>,
 }
-
-unsafe impl Send for Profile {}
 
 impl Profile {
     pub(crate) fn negotiate(
@@ -61,7 +58,7 @@ impl Profile {
                 .video_content_hints(vk::VideoEncodeContentFlagsKHR::DESKTOP)
                 .tuning_mode(tuning),
             h264: vk::VideoEncodeH264ProfileInfoKHR::default()
-                .std_profile_idc(native::StdVideoH264ProfileIdc_STD_VIDEO_H264_PROFILE_IDC_HIGH),
+                .std_profile_idc(vk::H264ProfileIdc::HIGH),
             h265: vk::VideoEncodeH265ProfileInfoKHR::default()
                 .std_profile_idc(format.h265_profile()),
             info: vk::VideoProfileInfoKHR::default()

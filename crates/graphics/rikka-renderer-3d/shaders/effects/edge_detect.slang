@@ -36,7 +36,7 @@ float3 signal_at(uint signal, float2 position) {
         return float3(log2(max(away, 1e-4)));
     }
     if (signal == NORMALS) {
-        return rikka_effect_sample(push.normals, uv).xyz * 0.5;
+        return rikka_effect_sample_nearest(push.normals, uv).xyz * 0.5;
     }
     float3 color = max(rikka_effect_straight(rikka_effect_sample(push.source, uv)), float3(0.0));
     return signal == COLOUR ? color : float3(rikka_luma(color));

@@ -1,4 +1,4 @@
-use ash::vk;
+use rikka_vulkan::vk;
 
 use crate::core::device::RenderDevice;
 
@@ -9,18 +9,14 @@ pub struct ImageAccess {
     pub layout: vk::ImageLayout,
 }
 
-pub(super) const WRITE_ACCESS: vk::AccessFlags2 = vk::AccessFlags2::from_raw(
-    vk::AccessFlags2::COLOR_ATTACHMENT_WRITE.as_raw()
-        | vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_WRITE.as_raw()
-        | vk::AccessFlags2::SHADER_STORAGE_WRITE.as_raw()
-        | vk::AccessFlags2::TRANSFER_WRITE.as_raw(),
-);
+pub(super) const WRITE_ACCESS: vk::AccessFlags2 = vk::AccessFlags2::COLOR_ATTACHMENT_WRITE
+    .union(vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_WRITE)
+    .union(vk::AccessFlags2::SHADER_STORAGE_WRITE)
+    .union(vk::AccessFlags2::TRANSFER_WRITE);
 
-const TABLE_STAGES: vk::PipelineStageFlags2 = vk::PipelineStageFlags2::from_raw(
-    vk::PipelineStageFlags2::VERTEX_SHADER.as_raw()
-        | vk::PipelineStageFlags2::FRAGMENT_SHADER.as_raw()
-        | vk::PipelineStageFlags2::COMPUTE_SHADER.as_raw(),
-);
+const TABLE_STAGES: vk::PipelineStageFlags2 = vk::PipelineStageFlags2::VERTEX_SHADER
+    .union(vk::PipelineStageFlags2::FRAGMENT_SHADER)
+    .union(vk::PipelineStageFlags2::COMPUTE_SHADER);
 
 impl ImageAccess {
     pub const UNDEFINED: Self = Self {
@@ -30,31 +26,29 @@ impl ImageAccess {
     };
     pub const COLOR_ATTACHMENT: Self = Self {
         stage: vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT,
-        access: vk::AccessFlags2::from_raw(
-            vk::AccessFlags2::COLOR_ATTACHMENT_READ.as_raw()
-                | vk::AccessFlags2::COLOR_ATTACHMENT_WRITE.as_raw(),
-        ),
-        layout: vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL,
+        access: vk::AccessFlags2::COLOR_ATTACHMENT_READ
+            .union(vk::AccessFlags2::COLOR_ATTACHMENT_WRITE),
+        layout: vk::ImageLayout::GENERAL,
     };
     pub const FRAGMENT_SAMPLED: Self = Self {
         stage: vk::PipelineStageFlags2::FRAGMENT_SHADER,
         access: vk::AccessFlags2::SHADER_SAMPLED_READ,
-        layout: vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
+        layout: vk::ImageLayout::GENERAL,
     };
     pub(crate) const TABLE_SAMPLED: Self = Self {
         stage: TABLE_STAGES,
         access: vk::AccessFlags2::SHADER_SAMPLED_READ,
-        layout: vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
+        layout: vk::ImageLayout::GENERAL,
     };
     pub const TRANSFER_SRC: Self = Self {
-        stage: vk::PipelineStageFlags2::TRANSFER,
+        stage: vk::PipelineStageFlags2::ALL_TRANSFER,
         access: vk::AccessFlags2::TRANSFER_READ,
-        layout: vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
+        layout: vk::ImageLayout::GENERAL,
     };
     pub const TRANSFER_DST: Self = Self {
-        stage: vk::PipelineStageFlags2::TRANSFER,
+        stage: vk::PipelineStageFlags2::ALL_TRANSFER,
         access: vk::AccessFlags2::TRANSFER_WRITE,
-        layout: vk::ImageLayout::TRANSFER_DST_OPTIMAL,
+        layout: vk::ImageLayout::GENERAL,
     };
     pub const EXTERNAL: Self = Self {
         stage: vk::PipelineStageFlags2::NONE,
@@ -73,12 +67,14 @@ impl ImageAccess {
     };
     pub const COMPUTE_STORAGE: Self = Self {
         stage: vk::PipelineStageFlags2::COMPUTE_SHADER,
-        access: vk::AccessFlags2::from_raw(
-            vk::AccessFlags2::SHADER_STORAGE_READ.as_raw()
-                | vk::AccessFlags2::SHADER_STORAGE_WRITE.as_raw(),
-        ),
+        access: vk::AccessFlags2::SHADER_STORAGE_READ.union(vk::AccessFlags2::SHADER_STORAGE_WRITE),
         layout: vk::ImageLayout::GENERAL,
     };
+
+    /// Whether shaders may sample the image as it is.
+    pub fn is_sampled(&self) -> bool {
+        self.access.contains(vk::AccessFlags2::SHADER_SAMPLED_READ)
+    }
 
     pub fn after_waiting(mut self, stage: vk::PipelineStageFlags2) -> Self {
         self.stage |= stage;

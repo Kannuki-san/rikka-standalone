@@ -57,8 +57,9 @@ struct Push {
 };
 
 [[vk::push_constant]] ConstantBuffer<Push> pc;
-[[vk::binding(0, 0)]] SamplerState samplers[2];
+[[vk::binding(0, 0)]] SamplerState smooth;
 [[vk::binding(1, 0)]] Texture2D<float4> images[];
+[[vk::binding(2, 0)]] SamplerState nearest;
 
 struct Varyings {
     float4 position : SV_Position;
@@ -158,14 +159,17 @@ float2 follow(float4 way, float2 shift, float2 at) {
 }
 
 float4 texel(uint image, float2 place, float4 bounds, uint flags, bool is_alone) {
-    SamplerState how = samplers[(flags & IS_NEAREST) != 0 ? 1 : 0];
     float cover = 1;
     if (is_alone) {
         float2 step = max(fwidth(place), 1e-9);
         cover = covered(float4(place - bounds.xy, bounds.zw - place) / step.xyxy);
     }
     float2 inside = clamp(place, bounds.xy, bounds.zw);
-    return images[NonUniformResourceIndex(image)].SampleLevel(how, inside, 0) * cover;
+    Texture2D<float4> seen = images[NonUniformResourceIndex(image)];
+    if ((flags & IS_NEAREST) != 0) {
+        return seen.SampleLevel(nearest, inside, 0) * cover;
+    }
+    return seen.SampleLevel(smooth, inside, 0) * cover;
 }
 
 float along(Quad quad, float2 at) {

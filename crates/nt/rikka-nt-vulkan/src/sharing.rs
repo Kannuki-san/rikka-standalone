@@ -1,8 +1,8 @@
 use std::ffi::c_void;
 
-use ash::vk;
 use rikka_nt_abi::Handle;
 use rikka_nt_graphics::{ImageDescription, Shareable, Shared};
+use rikka_vulkan::vk;
 
 use crate::chain::{Chain, chained};
 use crate::device::known;
@@ -11,18 +11,12 @@ use crate::instance::{current, result};
 
 type MemoryKinds = vk::ExternalMemoryHandleTypeFlags;
 
-const OF_VULKAN: MemoryKinds = MemoryKinds::from_raw(
-    MemoryKinds::OPAQUE_WIN32.as_raw() | MemoryKinds::OPAQUE_WIN32_KMT.as_raw(),
-);
-const OF_DIRECT3D: MemoryKinds = MemoryKinds::from_raw(
-    MemoryKinds::D3D11_TEXTURE.as_raw() | MemoryKinds::D3D11_TEXTURE_KMT.as_raw(),
-);
-const OF_WINDOWS: MemoryKinds = MemoryKinds::from_raw(
-    OF_VULKAN.as_raw()
-        | OF_DIRECT3D.as_raw()
-        | MemoryKinds::D3D12_HEAP.as_raw()
-        | MemoryKinds::D3D12_RESOURCE.as_raw(),
-);
+const OF_VULKAN: MemoryKinds = MemoryKinds::OPAQUE_WIN32.union(MemoryKinds::OPAQUE_WIN32_KMT);
+const OF_DIRECT3D: MemoryKinds = MemoryKinds::D3D11_TEXTURE.union(MemoryKinds::D3D11_TEXTURE_KMT);
+const OF_WINDOWS: MemoryKinds = OF_VULKAN
+    .union(OF_DIRECT3D)
+    .union(MemoryKinds::D3D12_HEAP)
+    .union(MemoryKinds::D3D12_RESOURCE);
 
 pub(crate) fn is_numbered(kind: MemoryKinds) -> bool {
     kind.intersects(MemoryKinds::OPAQUE_WIN32_KMT | MemoryKinds::D3D11_TEXTURE_KMT)
@@ -117,7 +111,7 @@ pub(crate) unsafe extern "C" fn create_buffer(
     let Some(device) = known(device) else {
         return vk::Result::ERROR_DEVICE_LOST;
     };
-    let create = device.raw.fp_v1_0().create_buffer;
+    let create = device.raw.commands().create_buffer;
     let handle = device.raw.handle();
     let next = unsafe { (*asked).p_next };
     if unsafe { chained::<vk::ExternalMemoryBufferCreateInfo<'_>>(next) }.is_none() {
@@ -141,11 +135,11 @@ pub(crate) unsafe extern "C" fn create_image(
     let Some(device) = known(device) else {
         return vk::Result::ERROR_DEVICE_LOST;
     };
-    let create = device.raw.fp_v1_0().create_image;
+    let create = device.raw.commands().create_image;
     let handle = device.raw.handle();
     let next = unsafe { (*asked).p_next };
     let of_swapchain = unsafe { chained::<vk::ImageSwapchainCreateInfoKHR<'_>>(next) };
-    if let Some(given) = of_swapchain.filter(|given| !vk::Handle::is_null(given.swapchain)) {
+    if let Some(given) = of_swapchain.filter(|given| !given.swapchain.is_null()) {
         let made = guests::create(&device, unsafe { &*asked }, given.swapchain);
         return result(made.map(|made| unsafe { *image = made }));
     }
@@ -180,9 +174,9 @@ pub(crate) unsafe extern "C" fn destroy_image(
         device.images.lock().remove(&image);
         let memory = device.guests.lock().remove(&image);
         unsafe {
-            device.raw.destroy_image(image, None);
+            device.raw.destroy_image(image);
             if let Some(memory) = memory {
-                device.raw.free_memory(memory, None);
+                device.raw.free_memory(memory);
             }
         }
     }

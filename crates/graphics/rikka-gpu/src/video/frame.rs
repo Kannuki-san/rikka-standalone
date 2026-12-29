@@ -1,15 +1,28 @@
-use ash::vk;
+use rikka_vulkan::vk;
 
 use crate::core::image::{ImageAccess, QueueTransfer, color_subresource_range, image_barrier};
 use crate::video::lease::VideoLease;
 
 pub(crate) const WAIT_STAGE: vk::PipelineStageFlags2 = vk::PipelineStageFlags2::FRAGMENT_SHADER;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct VideoPlane {
     pub image: vk::Image,
     pub aspect: vk::ImageAspectFlags,
     pub view_format: vk::Format,
+}
+
+impl VideoPlane {
+    pub(crate) fn described(&self) -> vk::ImageViewCreateInfo<'static> {
+        vk::ImageViewCreateInfo::default()
+            .image(self.image)
+            .view_type(vk::ImageViewType::TYPE_2D)
+            .format(self.view_format)
+            .subresource_range(vk::ImageSubresourceRange {
+                aspect_mask: self.aspect,
+                ..color_subresource_range()
+            })
+    }
 }
 
 #[derive(Clone, Copy, Debug)]

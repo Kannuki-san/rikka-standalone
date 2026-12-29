@@ -3,10 +3,10 @@ use std::ptr;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use ash::vk;
 use rikka_annexb::NalSyntax;
 use rikka_dmabuf_convert::{Converter, Imported};
 use rikka_gpu::{DmabufSpec, Gpu, VideoFormat};
+use rikka_vulkan::vk;
 
 use crate::Codec;
 use crate::capabilities::Capabilities;
@@ -375,11 +375,11 @@ impl Encoder {
             .semaphore_type(vk::SemaphoreType::TIMELINE)
             .initial_value(0);
         let semaphore = vk::SemaphoreCreateInfo::default().push_next(&mut timeline_type);
-        self.timeline = unsafe { device.create_semaphore(&semaphore, None) }?;
+        self.timeline = unsafe { device.create_semaphore(&semaphore) }?;
         let pool = vk::CommandPoolCreateInfo::default()
             .flags(vk::CommandPoolCreateFlags::RESET_COMMAND_BUFFER)
             .queue_family_index(self.device.encode_family);
-        self.commands = unsafe { device.create_command_pool(&pool, None) }?;
+        self.commands = unsafe { device.create_command_pool(&pool) }?;
         let allocate = vk::CommandBufferAllocateInfo::default()
             .command_pool(self.commands)
             .level(vk::CommandBufferLevel::PRIMARY)
@@ -395,7 +395,7 @@ impl Encoder {
             .query_type(vk::QueryType::VIDEO_ENCODE_FEEDBACK_KHR)
             .query_count(in_flight);
         queries.p_next = ptr::from_ref(&feedback).cast();
-        self.queries = unsafe { device.create_query_pool(&queries, None) }?;
+        self.queries = unsafe { device.create_query_pool(&queries) }?;
         for (query, command) in (0..in_flight).zip(commands) {
             let slot = Slot::new(
                 &self.device,
@@ -659,20 +659,12 @@ impl Encoder {
     }
 
     fn rate_parts(&self, applied: Applied) -> RateParts {
-        if applied.mode == vk::VideoEncodeRateControlModeFlagsKHR::DISABLED {
-            let info = vk::VideoEncodeRateControlInfoKHR::default()
-                .rate_control_mode(vk::VideoEncodeRateControlModeFlagsKHR::DISABLED);
-            return RateParts {
-                info: Box::new(info),
-                _layer: Box::new(vk::VideoEncodeRateControlLayerInfoKHR::default()),
-                _codec: None,
-            };
-        }
-        if applied.mode == vk::VideoEncodeRateControlModeFlagsKHR::DEFAULT {
+        if applied.mode == vk::VideoEncodeRateControlModeFlagsKHR::DISABLED
+            || applied.mode == vk::VideoEncodeRateControlModeFlagsKHR::DEFAULT
+        {
             return RateParts {
                 info: Box::new(
-                    vk::VideoEncodeRateControlInfoKHR::default()
-                        .rate_control_mode(vk::VideoEncodeRateControlModeFlagsKHR::DEFAULT),
+                    vk::VideoEncodeRateControlInfoKHR::default().rate_control_mode(applied.mode),
                 ),
                 _layer: Box::new(vk::VideoEncodeRateControlLayerInfoKHR::default()),
                 _codec: None,
@@ -793,17 +785,17 @@ impl Encoder {
         let reference_resource = plan
             .reference
             .map(|reference| resource(self.dpb.slots[usize::from(reference.slot)].view));
-        let mut bound = vec![vk::VideoReferenceSlotInfoKHR {
-            slot_index: -1,
-            p_picture_resource: &setup_resource,
-            ..Default::default()
-        }];
+        let mut bound = vec![
+            vk::VideoReferenceSlotInfoKHR::default()
+                .slot_index(-1)
+                .picture_resource(&setup_resource),
+        ];
         if let (Some(reference), Some(resource)) = (plan.reference, &reference_resource) {
-            bound.push(vk::VideoReferenceSlotInfoKHR {
-                slot_index: i32::from(reference.slot),
-                p_picture_resource: resource,
-                ..Default::default()
-            });
+            bound.push(
+                vk::VideoReferenceSlotInfoKHR::default()
+                    .slot_index(i32::from(reference.slot))
+                    .picture_resource(resource),
+            );
         }
         let current = self.applied.map(|applied| self.rate_parts(applied));
         let mut begin = vk::VideoBeginCodingInfoKHR::default()
@@ -813,8 +805,7 @@ impl Encoder {
         if let Some(current) = &current {
             begin.p_next = ptr::from_ref(current.info.as_ref()).cast();
         }
-        let fns = &self.device.queue_fns;
-        unsafe { (fns.cmd_begin_video_coding_khr)(command, &begin) };
+        unsafe { device.cmd_begin_video_coding(command, &begin) };
         let first = self.applied.is_none();
         if first || self.applied != Some(wanted) {
             let next = self.rate_parts(wanted);
@@ -833,28 +824,24 @@ impl Encoder {
                     ptr::from_ref(next.info.as_ref()).cast(),
                 ),
             };
-            let control = vk::VideoCodingControlInfoKHR {
-                p_next: chain,
-                flags,
-                ..Default::default()
-            };
-            unsafe { (fns.cmd_control_video_coding_khr)(command, &control) };
+            let mut control = vk::VideoCodingControlInfoKHR::default().flags(flags);
+            control.p_next = chain;
+            unsafe { device.cmd_control_video_coding(command, &control) };
             drop(next);
         }
-        let setup = vk::VideoReferenceSlotInfoKHR {
-            p_next: picture.setup(),
-            slot_index: i32::from(plan.setup_slot),
-            p_picture_resource: &setup_resource,
-            ..Default::default()
-        };
+        let mut setup = vk::VideoReferenceSlotInfoKHR::default()
+            .slot_index(i32::from(plan.setup_slot))
+            .picture_resource(&setup_resource);
+        setup.p_next = picture.setup();
         let references: Vec<vk::VideoReferenceSlotInfoKHR<'_>> =
             match (plan.reference, &reference_resource) {
-                (Some(reference), Some(resource)) => vec![vk::VideoReferenceSlotInfoKHR {
-                    p_next: picture.reference(),
-                    slot_index: i32::from(reference.slot),
-                    p_picture_resource: resource,
-                    ..Default::default()
-                }],
+                (Some(reference), Some(resource)) => {
+                    let mut slot = vk::VideoReferenceSlotInfoKHR::default()
+                        .slot_index(i32::from(reference.slot))
+                        .picture_resource(resource);
+                    slot.p_next = picture.reference();
+                    vec![slot]
+                }
                 _ => Vec::new(),
             };
         let mut encode = vk::VideoEncodeInfoKHR::default()
@@ -872,9 +859,9 @@ impl Encoder {
                 slot.query,
                 vk::QueryControlFlags::empty(),
             );
-            (self.device.encode_fns.cmd_encode_video_khr)(command, &encode);
+            device.cmd_encode_video(command, &encode);
             device.cmd_end_query(command, self.queries, slot.query);
-            (fns.cmd_end_video_coding_khr)(command, &vk::VideoEndCodingInfoKHR::default());
+            device.cmd_end_video_coding(command, &vk::VideoEndCodingInfoKHR::default());
             device.end_command_buffer(command)?;
         }
         drop(current);
@@ -924,9 +911,9 @@ impl Drop for Encoder {
             if let Err(error) = device.queue_wait_idle(self.device.queue) {
                 tracing::warn!("the encode queue did not settle: {error}");
             }
-            device.destroy_query_pool(self.queries, None);
-            device.destroy_command_pool(self.commands, None);
-            device.destroy_semaphore(self.timeline, None);
+            device.destroy_query_pool(self.queries);
+            device.destroy_command_pool(self.commands);
+            device.destroy_semaphore(self.timeline);
         }
     }
 }

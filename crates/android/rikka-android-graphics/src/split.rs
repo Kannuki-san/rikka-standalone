@@ -1,9 +1,9 @@
 use std::collections::BTreeMap;
 use std::ffi::c_void;
 
-use ash::vk::{self, Handle as _};
 use rikka_android_gralloc::Description;
 use rikka_sync::RwLock;
+use rikka_vulkan::vk;
 
 use crate::device::device;
 use crate::images::in_chain;
@@ -87,7 +87,7 @@ pub(crate) unsafe extern "system" fn conversion(
         ..*given
     };
     unsafe {
-        (device.fns.fp_v1_1().create_sampler_ycbcr_conversion)(
+        (device.fns.commands().create_sampler_ycbcr_conversion)(
             handle,
             &plain,
             std::ptr::null(),

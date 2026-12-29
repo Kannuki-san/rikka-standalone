@@ -1,7 +1,7 @@
 use std::any::Any;
 use std::sync::Arc;
 
-use ash::vk;
+use rikka_vulkan::vk;
 use rustc_hash::FxHashMap;
 
 use crate::core::convert::{ConvertPlane, ConvertPush, YcbcrConverter};
@@ -177,13 +177,13 @@ impl VideoImports {
         target: &mut GpuImage,
         frame: &ExternalVideoFrame,
     ) -> Result<()> {
-        let views = PlaneViews::create(&self.device, frame)?;
         let last = frame.planes.len() - 1;
         let planes: [ConvertPlane; 3] = std::array::from_fn(|slot| {
             let index = slot.min(last);
+            let plane = frame.planes[index];
             ConvertPlane {
-                view: views.views[index],
-                linear: self.filters_linearly(frame.planes[index].view_format),
+                plane,
+                linear: self.filters_linearly(plane.view_format),
             }
         });
 
@@ -194,65 +194,16 @@ impl VideoImports {
             chroma_swapped: false,
             chroma_offset: [0.0; 2],
         };
-        let recorded = converter.record(ctx, handovers, target, planes, push);
-        ctx.retire.defer(ctx.frame_value, Box::new(views));
-        recorded
+        converter.record(ctx, handovers, target, planes, push)
     }
 
     fn filters_linearly(&mut self, format: vk::Format) -> bool {
         let device = &self.device;
         *self.filters.entry(format).or_insert_with(|| {
-            let properties = unsafe {
-                device
-                    .instance()
-                    .handle()
-                    .get_physical_device_format_properties(device.physical(), format)
-            };
-            properties
-                .optimal_tiling_features
-                .contains(vk::FormatFeatureFlags::SAMPLED_IMAGE_FILTER_LINEAR)
+            device
+                .features_of(format)
+                .contains(vk::FormatFeatureFlags2::SAMPLED_IMAGE_FILTER_LINEAR)
         })
-    }
-}
-
-struct PlaneViews {
-    device: Arc<RenderDevice>,
-    views: Vec<vk::ImageView>,
-}
-
-impl PlaneViews {
-    fn create(device: &Arc<RenderDevice>, frame: &ExternalVideoFrame) -> Result<Self> {
-        let mut created = Self {
-            device: device.clone(),
-            views: Vec::with_capacity(frame.planes.len()),
-        };
-        for plane in &frame.planes {
-            let mut usage =
-                vk::ImageViewUsageCreateInfo::default().usage(vk::ImageUsageFlags::SAMPLED);
-            let info = vk::ImageViewCreateInfo::default()
-                .image(plane.image)
-                .view_type(vk::ImageViewType::TYPE_2D)
-                .format(plane.view_format)
-                .subresource_range(
-                    vk::ImageSubresourceRange::default()
-                        .aspect_mask(plane.aspect)
-                        .level_count(1)
-                        .layer_count(1),
-                )
-                .push_next(&mut usage);
-            let view = unsafe { device.handle().create_image_view(&info, None)? };
-            device.set_object_name(view, "rikka.video.plane");
-            created.views.push(view);
-        }
-        Ok(created)
-    }
-}
-
-impl Drop for PlaneViews {
-    fn drop(&mut self) {
-        for view in self.views.drain(..) {
-            unsafe { self.device.handle().destroy_image_view(view, None) };
-        }
     }
 }
 

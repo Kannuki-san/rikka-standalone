@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use ash::vk;
+use rikka_vulkan::vk;
 use rustc_hash::FxHashMap;
 
 use crate::arena::{GpuArena, LaneSpec, Span};
@@ -37,8 +37,6 @@ pub(crate) struct MeshPool {
 
 impl MeshPool {
     pub(crate) fn new(device: Arc<RenderDevice>) -> Result<Self> {
-        let storage = vk::BufferUsageFlags::STORAGE_BUFFER;
-        let build_input = traced_input(&device);
         Ok(Self {
             vertices: GpuArena::new(
                 &device,
@@ -46,48 +44,25 @@ impl MeshPool {
                     LaneSpec {
                         name: "rikka.three.positions",
                         stride: size_of::<GpuPosition>() as u32,
-                        usage: storage | build_input,
                     },
                     LaneSpec {
                         name: "rikka.three.attributes",
                         stride: size_of::<GpuAttribute>() as u32,
-                        usage: storage,
                     },
                 ],
             )?,
-            skins: GpuArena::single(
-                &device,
-                "rikka.three.skins",
-                size_of::<GpuSkin>() as u32,
-                storage,
-            )?,
-            indices16: GpuArena::single(
-                &device,
-                "rikka.three.indices16",
-                2,
-                vk::BufferUsageFlags::INDEX_BUFFER | build_input,
-            )?,
-            indices32: GpuArena::single(
-                &device,
-                "rikka.three.indices32",
-                4,
-                vk::BufferUsageFlags::INDEX_BUFFER | build_input,
-            )?,
-            morph_starts: GpuArena::single(&device, "rikka.three.morph_starts", 4, storage)?,
+            skins: GpuArena::single(&device, "rikka.three.skins", size_of::<GpuSkin>() as u32)?,
+            indices16: GpuArena::single(&device, "rikka.three.indices16", 2)?,
+            indices32: GpuArena::single(&device, "rikka.three.indices32", 4)?,
+            morph_starts: GpuArena::single(&device, "rikka.three.morph_starts", 4)?,
             morph_deltas: GpuArena::single(
                 &device,
                 "rikka.three.morph_deltas",
                 size_of::<GpuMorphDelta>() as u32,
-                storage,
             )?,
-            outline_normals: GpuArena::single(&device, "rikka.three.outline_normals", 4, storage)?,
-            second_uvs: GpuArena::single(&device, "rikka.three.second_uvs", 4, storage)?,
-            edges: GpuArena::single(
-                &device,
-                "rikka.three.edges",
-                size_of::<[u32; 4]>() as u32,
-                storage,
-            )?,
+            outline_normals: GpuArena::single(&device, "rikka.three.outline_normals", 4)?,
+            second_uvs: GpuArena::single(&device, "rikka.three.second_uvs", 4)?,
+            edges: GpuArena::single(&device, "rikka.three.edges", size_of::<[u32; 4]>() as u32)?,
             attribute_writes: AttributeWrites::new(device),
             meshes: FxHashMap::default(),
             next_id: 1,
@@ -107,8 +82,8 @@ impl MeshPool {
         self.index_arena(width).address()
     }
 
-    pub(crate) fn index_buffer(&self, width: IndexWidth) -> vk::Buffer {
-        self.index_arena(width).handle()
+    pub(crate) fn index_memory(&self, width: IndexWidth) -> vk::DeviceAddressRangeKHR {
+        self.index_arena(width).memory()
     }
 
     pub(crate) fn revision(&self) -> u64 {
@@ -354,11 +329,4 @@ struct MeshSpans {
     morph_deltas: Span,
     outline_normals: Span,
     second_uvs: Span,
-}
-
-pub(crate) fn traced_input(device: &RenderDevice) -> vk::BufferUsageFlags {
-    match device.ray_tracing() {
-        Some(_) => vk::BufferUsageFlags::ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_KHR,
-        None => vk::BufferUsageFlags::empty(),
-    }
 }

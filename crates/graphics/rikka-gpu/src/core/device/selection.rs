@@ -1,11 +1,9 @@
-use std::collections::HashSet;
-use std::ffi::{CStr, CString};
-
-use ash::{ext, khr, vk};
 #[cfg(unix)]
 use rikka_gpu_drivers::{Adapter, AdapterKind, PciAddress, Selection};
+use rikka_vulkan::{Instance, vk};
+use vk::Extension;
 
-use crate::core::caps::{FeatureChain, FeatureRequest};
+use crate::core::caps::{Features, REQUIRED_EXTENSIONS, counts_ballots};
 #[cfg(unix)]
 use crate::core::dmabuf_support::{self, DmabufSupport, DrmNodeIds};
 use crate::core::fault;
@@ -25,25 +23,6 @@ const PREFERRED_SCORE: u32 = 1000;
 #[cfg(windows)]
 const PRESENTS_SCORE: u32 = 10_000;
 
-fn device_extensions(
-    instance: &VulkanInstance,
-    physical: vk::PhysicalDevice,
-) -> Option<HashSet<CString>> {
-    let properties = unsafe {
-        instance
-            .handle()
-            .enumerate_device_extension_properties(physical)
-    }
-    .ok()?;
-    Some(
-        properties
-            .iter()
-            .filter_map(|ext| ext.extension_name_as_c_str().ok())
-            .map(CStr::to_owned)
-            .collect(),
-    )
-}
-
 pub(super) struct Candidate {
     pub(super) physical: vk::PhysicalDevice,
     pub(super) queue_family: u32,
@@ -60,9 +39,9 @@ pub(super) struct Candidate {
     #[cfg(windows)]
     pub(super) presentation: Option<win32::Presentation>,
     #[cfg(windows)]
-    pub(super) luid: Option<[u8; 8]>,
-    pub(super) features: FeatureChain,
-    pub(super) extensions: HashSet<CString>,
+    luid: Option<[u8; 8]>,
+    pub(super) features: Features,
+    pub(super) extensions: vk::ExtensionSet,
     pub(super) faults: bool,
 }
 
@@ -79,27 +58,38 @@ impl Candidate {
     }
 }
 
-pub(super) fn global_priority(extensions: &HashSet<CString>) -> Option<&'static CStr> {
-    [khr::global_priority::NAME, ext::global_priority::NAME]
-        .into_iter()
-        .find(|name| extensions.contains(*name))
-}
-
 pub(super) fn supports_pageable_memory(
-    instance: &VulkanInstance,
+    instance: &Instance,
     physical: vk::PhysicalDevice,
+    offered: &vk::ExtensionSet,
 ) -> bool {
+    if !offered.contains_all(&[
+        Extension::ExtMemoryPriority,
+        Extension::ExtPageableDeviceLocalMemory,
+    ]) {
+        return false;
+    }
     let mut priority = vk::PhysicalDeviceMemoryPriorityFeaturesEXT::default();
     let mut pageable = vk::PhysicalDevicePageableDeviceLocalMemoryFeaturesEXT::default();
     let mut features = vk::PhysicalDeviceFeatures2::default()
         .push_next(&mut priority)
         .push_next(&mut pageable);
-    unsafe {
-        instance
-            .handle()
-            .get_physical_device_features2(physical, &mut features)
-    };
-    priority.memory_priority == vk::TRUE && pageable.pageable_device_local_memory == vk::TRUE
+    unsafe { instance.get_physical_device_features2(physical, &mut features) };
+    priority.memory_priority.get() && pageable.pageable_device_local_memory.get()
+}
+
+pub(super) fn unifies_image_layouts(
+    instance: &Instance,
+    physical: vk::PhysicalDevice,
+    offered: &vk::ExtensionSet,
+) -> bool {
+    if !offered.contains(Extension::KhrUnifiedImageLayouts) {
+        return false;
+    }
+    let mut unified = vk::PhysicalDeviceUnifiedImageLayoutsFeaturesKHR::default();
+    let mut features = vk::PhysicalDeviceFeatures2::default().push_next(&mut unified);
+    unsafe { instance.get_physical_device_features2(physical, &mut features) };
+    unified.unified_image_layouts.get()
 }
 
 impl RenderDevice {
@@ -111,45 +101,24 @@ impl RenderDevice {
 
         let mut usable = Vec::new();
         let mut rejections = Vec::new();
-        let mut lacking_mesh = Vec::new();
         #[cfg(windows)]
         let preferred = win32::preferred_adapter();
         for physical in physical_devices {
-            match Self::evaluate(instance, physical, request) {
+            match Self::evaluate(instance.handle(), physical, request) {
                 Ok(candidate) => {
                     #[cfg(windows)]
                     let candidate = candidate.ranked_by(preferred);
-                    let missing = match request.three_d {
-                        true => FeatureRequest::plain(true).missing_on(
-                            instance.handle(),
-                            physical,
-                            &candidate.features,
-                        ),
-                        false => Vec::new(),
-                    };
-                    if !missing.is_empty() {
-                        lacking_mesh.push(format!(
-                            "{}: missing {}",
-                            candidate.name,
-                            missing.join(", ")
-                        ));
-                    } else {
-                        usable.push(candidate);
-                    }
+                    usable.push(candidate);
                 }
                 Err(reason) => rejections.push(reason),
             }
         }
 
         if usable.is_empty() {
-            return Err(match (lacking_mesh.is_empty(), rejections.is_empty()) {
-                (false, _) => Error::Unsupported(format!(
-                    "no GPU supports 3D rendering ({})",
-                    lacking_mesh.join("; ")
-                )),
-                (true, true) => Error::NoSuitableDevice("no Vulkan devices found".to_owned()),
-                (true, false) => Error::NoSuitableDevice(rejections.join("; ")),
-            });
+            return Err(Error::NoSuitableDevice(match rejections.is_empty() {
+                true => "no Vulkan devices found".to_owned(),
+                false => rejections.join("; "),
+            }));
         }
         choose_among(usable, request)
     }
@@ -159,38 +128,42 @@ impl RenderDevice {
         expect(unused_variables, reason = "only DRM requests constrain the device")
     )]
     fn evaluate(
-        instance: &VulkanInstance,
+        instance: &Instance,
         physical: vk::PhysicalDevice,
         request: DeviceRequest,
     ) -> std::result::Result<Candidate, String> {
-        let properties = unsafe { instance.handle().get_physical_device_properties(physical) };
-        let name = properties
-            .device_name_as_c_str()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_else(|_| "<unknown>".to_owned());
+        let properties = unsafe { instance.device_properties(physical) };
+        let name = properties.device_name().to_string_lossy().into_owned();
 
-        if properties.api_version < vk::API_VERSION_1_3 {
-            return Err(format!("{name}: Vulkan 1.3 not supported"));
+        if properties.api_version < vk::API_VERSION_1_4 {
+            let (major, minor) = vk::version_parts(properties.api_version);
+            return Err(format!(
+                "{name}: its driver has Vulkan {major}.{minor}, not 1.4"
+            ));
+        }
+        let extensions = unsafe { instance.device_extensions(physical) }
+            .map_err(|error| format!("{name}: failed to list device extensions: {error}"))?;
+        let absent = REQUIRED_EXTENSIONS
+            .into_iter()
+            .filter(|extension| !extensions.contains(*extension))
+            .map(|extension| extension.name().to_string_lossy());
+        let absent: Vec<_> = absent.collect();
+        if !absent.is_empty() {
+            return Err(format!("{name}: its driver lacks {}", absent.join(", ")));
         }
 
-        let available = FeatureChain::query(instance.handle(), physical);
-        let missing =
-            FeatureRequest::plain(false).missing_on(instance.handle(), physical, &available);
+        let features = Features::offered(instance, physical);
+        let mut missing = Features::required().missing_from(&features);
+        if !counts_ballots(instance, physical) {
+            missing.push("subgroup ballots in compute shaders");
+        }
         if !missing.is_empty() {
             return Err(format!("{name}: missing {}", missing.join(", ")));
         }
 
-        let extensions = device_extensions(instance, physical)
-            .ok_or_else(|| format!("{name}: failed to enumerate device extensions"))?;
-
-        let queue_families = unsafe {
-            instance
-                .handle()
-                .get_physical_device_queue_family_properties(physical)
-        };
-        let (queue_family, family) = queue_families
-            .iter()
-            .enumerate()
+        let families = unsafe { instance.device_queue_families(physical) };
+        let (queue_family, family) = (0u32..)
+            .zip(families)
             .find(|(_, family)| family.queue_flags.contains(vk::QueueFlags::GRAPHICS))
             .ok_or_else(|| format!("{name}: no graphics queue"))?;
 
@@ -225,7 +198,7 @@ impl RenderDevice {
 
         Ok(Candidate {
             physical,
-            queue_family: queue_family as u32,
+            queue_family,
             queue_count: family.queue_count,
             #[cfg(windows)]
             score: match properties.device_type {
@@ -242,15 +215,10 @@ impl RenderDevice {
             #[cfg(unix)]
             drm_nodes,
             #[cfg(windows)]
-            presentation: win32::Presentation::probe(
-                instance,
-                physical,
-                queue_family as u32,
-                &extensions,
-            ),
+            presentation: win32::Presentation::probe(instance, physical, queue_family, &extensions),
             #[cfg(windows)]
             luid: win32::adapter_luid(instance, physical),
-            features: available,
+            features,
             faults: fault::supported(instance, physical, &extensions),
             extensions,
         })
@@ -297,20 +265,16 @@ fn adapter_kind(device_type: vk::PhysicalDeviceType) -> AdapterKind {
 
 #[cfg(unix)]
 fn pci_address(
-    instance: &VulkanInstance,
+    instance: &Instance,
     physical: vk::PhysicalDevice,
-    extensions: &HashSet<CString>,
+    extensions: &vk::ExtensionSet,
 ) -> Option<PciAddress> {
-    if !extensions.contains(vk::EXT_PCI_BUS_INFO_NAME) {
+    if !extensions.contains(Extension::ExtPciBusInfo) {
         return None;
     }
     let mut bus = vk::PhysicalDevicePCIBusInfoPropertiesEXT::default();
     let mut properties = vk::PhysicalDeviceProperties2::default().push_next(&mut bus);
-    unsafe {
-        instance
-            .handle()
-            .get_physical_device_properties2(physical, &mut properties);
-    }
+    unsafe { instance.get_physical_device_properties2(physical, &mut properties) };
     Some(PciAddress {
         domain: bus.pci_domain,
         bus: bus.pci_bus,

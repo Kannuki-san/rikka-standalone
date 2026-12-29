@@ -1,11 +1,11 @@
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
-use ash::vk;
-use gpu_allocator::MemoryLocation;
 use rikka_nt_abi::NtStatus;
 use rikka_nt_shader::legacy::Shape as Seen;
 use rikka_sync::Mutex;
+use rikka_vulkan::vk;
+use rikka_vulkan_memory::Placement;
 
 use super::formats::{LegacyFormat, number, samples};
 use crate::driver::fields::Fields;
@@ -13,7 +13,7 @@ use crate::driver::immediate::context::Garbage;
 use crate::driver::immediate::resource::{Contents, Memory, Resource, Texture, bind, dimension};
 use crate::driver::immediate::storage::{Kind, Storage};
 use crate::driver::immediate::view::{ShaderView, Shape, TargetView};
-use crate::gpu::{Device, Error, Format};
+use crate::gpu::{Device, Error, Format, level_of};
 use crate::swapchain::screen;
 use crate::video::Side;
 
@@ -134,7 +134,7 @@ type Views = [OnceLock<Option<Box<ShaderView>>>; 2];
 
 type Targets = Mutex<Vec<((u32, bool), Box<TargetView>)>>;
 
-type Pictures = Mutex<Vec<((u32, bool), Box<Side>)>>;
+type Pictures = Mutex<Vec<(u32, Box<Side>)>>;
 
 #[derive(Debug)]
 pub(super) struct Surface {
@@ -290,11 +290,7 @@ impl Surface {
     }
 
     pub(super) fn level_extent(&self, level: u32) -> vk::Extent3D {
-        vk::Extent3D {
-            width: (self.extent.width >> level).max(1),
-            height: (self.extent.height >> level).max(1),
-            depth: (self.extent.depth >> level).max(1),
-        }
+        level_of(self.extent, level)
     }
 
     pub(super) fn plain_format(&self) -> Option<Format> {
@@ -304,7 +300,7 @@ impl Surface {
     pub(super) fn linear(&'static self, device: &'static Device) -> Option<&'static Storage> {
         let make = || {
             let texture = self.texture()?;
-            let kind = Kind::of_texture(MemoryLocation::GpuToCpu);
+            let kind = Kind::of_texture(Placement::Readback);
             Storage::new(device, texture.linear_len(), kind)
                 .inspect_err(|error| tracing::error!("failed to make linear memory: {error}"))
                 .ok()
@@ -424,15 +420,15 @@ impl Surface {
 
     pub(super) fn picture(
         &self,
-        key: (u32, bool),
+        part: u32,
         make: impl FnOnce() -> Option<Side>,
     ) -> Option<&'static Side> {
         let mut pictures = self.pictures.lock();
-        let known = pictures.iter().position(|(known, _)| *known == key);
+        let known = pictures.iter().position(|(known, _)| *known == part);
         let index = if let Some(index) = known {
             index
         } else {
-            pictures.push((key, Box::new(make()?)));
+            pictures.push((part, Box::new(make()?)));
             pictures.len() - 1
         };
         Some(unsafe { &*std::ptr::from_ref(&*pictures[index].1) })

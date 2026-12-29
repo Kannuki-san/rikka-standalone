@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use ash::vk;
+use rikka_vulkan::vk;
 
 use crate::error::Result;
 use crate::shadow::plan::Planned;
@@ -74,9 +74,7 @@ fn depth_image(
             vk::ImageUsageFlags::DEPTH_STENCIL_ATTACHMENT | vk::ImageUsageFlags::SAMPLED,
         ),
     )?;
-    let slot = ctx
-        .resources
-        .allocate(image.view(), ctx.samplers.shadow())?;
+    let slot = ctx.resources.allocate(&image.described())?;
     Ok(Sampled { image, slot })
 }
 
@@ -95,9 +93,7 @@ fn tint(device: &Arc<RenderDevice>, ctx: &mut GpuFrameCtx<'_>, side: u32) -> Res
             vk::ImageUsageFlags::COLOR_ATTACHMENT | vk::ImageUsageFlags::SAMPLED,
         ),
     )?;
-    let slot = ctx
-        .resources
-        .allocate(image.view(), ctx.samplers.linear_clamp())?;
+    let slot = ctx.resources.allocate(&image.described())?;
     Ok(Tint {
         color: Sampled { image, slot },
         depth: depth_image(device, ctx, "rikka.three.shadow_tint_depth", side)?,

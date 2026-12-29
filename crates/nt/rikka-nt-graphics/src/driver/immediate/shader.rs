@@ -4,7 +4,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
-use ash::vk;
 use rikka_nt_abi::NtStatus;
 use rikka_nt_kernel::subsystem::User;
 use rikka_nt_shader::legacy::{LegacyShader, Shape};
@@ -13,13 +12,14 @@ use rikka_nt_shader::{
 };
 use rikka_nt_shared::Private;
 use rikka_sync::{Jobs, Mutex, WorkQueue};
+use rikka_vulkan::vk;
 use rustix::process::setpriority_process;
 
 use super::program::{Made, Packed, Prepared, Turn};
 use crate::driver::dump_shader;
 use crate::driver::fields::{Address, requests};
 use crate::driver::state::TARGETS;
-use crate::gpu::{Descriptors, Device, Error, lines_of};
+use crate::gpu::{Device, Error, Mappings, kind_of, lines_of};
 use crate::kmt::structures;
 
 const NOTICED_WAIT: Duration = Duration::from_millis(1);
@@ -46,6 +46,7 @@ structures! {
 
 #[derive(Clone, Copy, Debug)]
 pub(in crate::driver) struct Used {
+    slot: Slot,
     pub(in crate::driver) register: u32,
     pub(in crate::driver) kind: vk::DescriptorType,
     pub(in crate::driver) at: usize,
@@ -65,20 +66,36 @@ pub(in crate::driver) struct Uses {
 }
 
 impl Uses {
+    pub(super) fn mappings(&self, device: &Device, stage: Stage) -> Mappings {
+        let all = [
+            &self.constants,
+            &self.samplers,
+            &self.resources,
+            &self.unordered,
+            &self.counters,
+        ];
+        let slots = all.into_iter().flatten().map(|used| used.slot);
+        device.heaps.stage_mappings(stage, slots)
+    }
+
     pub(super) fn has_changes(&self) -> bool {
         self.unordered.iter().any(|used| used.changes)
     }
 
     pub(super) fn new(device: &Device, compiled: &Compiled) -> Self {
-        let descriptors = &device.descriptors;
         let mut uses = Self::default();
         let mut parts = Vec::new();
         let mut used = |slot: fn(u32) -> Slot, register: u32| {
             let slot = slot(register);
-            let kind = Descriptors::kind_of(slot);
-            let at = descriptors.offsets[slot.binding() as usize];
-            parts.push(at..at + descriptors.len_of(kind));
+            let kind = kind_of(slot);
+            let at = device.heaps.slots.at(slot);
+            let len = match slot {
+                Slot::Sampler(_) => size_of::<u32>(),
+                _ => device.heaps.len_of(kind),
+            };
+            parts.push(at..at + len);
             Used {
+                slot,
                 register,
                 kind,
                 at,

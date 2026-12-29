@@ -14,8 +14,8 @@ const GLOW: f32 = 4.0;
 const BRIGHT: f32 = 40.0;
 
 fn renderer() -> rikka_test_renderer::TestRenderer {
-    rikka_test_renderer::renderer_3d("rikka-emitter-test")
-        .expect("a Vulkan 1.3 device with the mesh feature set is required for these tests")
+    rikka_test_renderer::renderer("rikka-emitter-test")
+        .expect("a Vulkan 1.4 device with the mesh feature set is required for these tests")
 }
 
 fn camera() -> Camera {

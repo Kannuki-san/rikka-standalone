@@ -1,7 +1,7 @@
 use std::any::Any;
 use std::sync::Arc;
 
-use ash::vk;
+use rikka_vulkan::vk;
 
 use crate::video::frame::VideoFrameImage;
 use crate::video::releaser::VideoReleaser;

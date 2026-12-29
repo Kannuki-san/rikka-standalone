@@ -1,8 +1,8 @@
 use std::time::Instant;
 
-use ash::vk;
 use rikka_colorimetry::BlendSpace;
 use rikka_types::{Rect, Transform};
+use rikka_vulkan::vk;
 use rustc_hash::FxHashMap;
 
 use crate::fx::{FX_FORMAT, HDR_FX_FORMAT};
@@ -35,9 +35,8 @@ impl SceneImage {
             format,
             vk::ImageUsageFlags::COLOR_ATTACHMENT | vk::ImageUsageFlags::SAMPLED,
         )?;
-        let bind = gpu.bind_point();
         Ok(Self {
-            table: TableImage::register(image, bind.resources, bind.samplers.linear_clamp())?,
+            table: TableImage::register(image, gpu.bind_point().resources)?,
             resting: None,
         })
     }

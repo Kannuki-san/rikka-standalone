@@ -1,4 +1,4 @@
-use ash::vk;
+use rikka_vulkan::vk;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ImageFormat {

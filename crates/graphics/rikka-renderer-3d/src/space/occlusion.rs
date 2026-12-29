@@ -1,5 +1,5 @@
-use ash::vk;
 use bytemuck::{Pod, Zeroable};
+use rikka_vulkan::vk;
 
 use crate::graph::{FrameGraph, ImageSpec, Size, groups, scaled};
 use crate::record::SceneImages;
@@ -29,8 +29,11 @@ struct DenoisePush {
 pub(super) fn declare(graph: &mut FrameGraph<'_>, scene: &mut SceneImages) {
     let extent = graph.extent();
     let half = scaled(extent, 2);
-    let horizons =
-        graph.create(ImageSpec::new("rikka.space.horizons", FORMAT, Size::Divided(2)).nearest());
+    let horizons = graph.create(ImageSpec::new(
+        "rikka.space.horizons",
+        FORMAT,
+        Size::Divided(2),
+    ));
     let occlusion = graph.create(ImageSpec::new(
         "rikka.space.occlusion",
         FORMAT,

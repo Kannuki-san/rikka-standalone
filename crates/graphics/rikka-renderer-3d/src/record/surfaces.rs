@@ -1,7 +1,7 @@
 use std::hash::{Hash, Hasher};
 
-use ash::vk;
 use glam::Mat4;
+use rikka_vulkan::vk;
 use rustc_hash::FxHasher;
 
 use crate::build::BuiltFrame;
@@ -90,8 +90,7 @@ impl Record<'_> {
         stage: Stage<'f>,
         scene: &mut SceneImages,
     ) {
-        let depth_spec =
-            ImageSpec::new("rikka.three.scene_depth", DEPTH_FORMAT, Size::Viewport).nearest();
+        let depth_spec = ImageSpec::new("rikka.three.scene_depth", DEPTH_FORMAT, Size::Viewport);
         let depth = match stage.temporal {
             Some(_) => {
                 scene.previous_depth = Some(graph.create(depth_spec.previous(0)));
@@ -99,15 +98,19 @@ impl Record<'_> {
             }
             None => graph.create(depth_spec),
         };
-        let surface = graph.create(
-            ImageSpec::new("rikka.three.surface", SURFACE_FORMAT, Size::Viewport).nearest(),
-        );
+        let surface = graph.create(ImageSpec::new(
+            "rikka.three.surface",
+            SURFACE_FORMAT,
+            Size::Viewport,
+        ));
         graph.publish(depth);
         graph.publish(surface);
         let layers = stage.composite.reads().layers.then(|| {
-            graph.create(
-                ImageSpec::new("rikka.three.layers", LAYERS_FORMAT, Size::Viewport).nearest(),
-            )
+            graph.create(ImageSpec::new(
+                "rikka.three.layers",
+                LAYERS_FORMAT,
+                Size::Viewport,
+            ))
         });
         let mut pass = graph
             .render("rikka.three.surfaces")

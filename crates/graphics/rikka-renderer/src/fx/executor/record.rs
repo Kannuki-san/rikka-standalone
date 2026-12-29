@@ -1,5 +1,5 @@
-use ash::vk;
 use rikka_types::{Rect, Transform};
+use rikka_vulkan::vk;
 
 use crate::fx::effect::{BackdropShader, PARAMS};
 use crate::transform::unit_map;
@@ -13,7 +13,7 @@ use super::pass_input::{PassInput, PassOutput};
 
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
-pub(super) struct FxPushConstants {
+pub(super) struct FxPush {
     src_rect: [f32; 4],
     src_texel: [f32; 2],
     src_per_dst: [f32; 2],
@@ -22,8 +22,6 @@ pub(super) struct FxPushConstants {
     src_scale: f32,
     src: u32,
 }
-
-const _: () = assert!(size_of::<FxPushConstants>() <= 128);
 
 #[derive(Clone, Copy)]
 pub(super) enum Composite {
@@ -98,7 +96,7 @@ impl FxExecutor {
             Composite::Over(Blend::Opaque) if overwritten => vk::AttachmentLoadOp::DONT_CARE,
             _ => load_op,
         };
-        let handles = self
+        let pipeline = self
             .pipelines
             .get(shader, output.format, composite.blend())?;
         ctx.begin_pass(label);
@@ -110,7 +108,7 @@ impl FxExecutor {
             Some(scene) => input.texels_of(scene),
             None => input.texels(),
         };
-        let push = FxPushConstants {
+        let push = FxPush {
             src_rect: [
                 texels.min_x() * inv_w,
                 texels.min_y() * inv_h,
@@ -129,7 +127,7 @@ impl FxExecutor {
         };
         let color_attachment = vk::RenderingAttachmentInfo::default()
             .image_view(output.view)
-            .image_layout(vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL)
+            .image_layout(vk::ImageLayout::GENERAL)
             .load_op(load_op)
             .store_op(vk::AttachmentStoreOp::STORE);
         let color_attachments = [color_attachment];
@@ -142,22 +140,8 @@ impl FxExecutor {
         let device = self.device.handle();
         unsafe {
             device.cmd_begin_rendering(ctx.cmd, &rendering_info);
-            device.cmd_bind_pipeline(ctx.cmd, vk::PipelineBindPoint::GRAPHICS, handles.pipeline);
-            device.cmd_bind_descriptor_sets(
-                ctx.cmd,
-                vk::PipelineBindPoint::GRAPHICS,
-                handles.layout,
-                0,
-                &[ctx.resources.set()],
-                &[],
-            );
-            device.cmd_push_constants(
-                ctx.cmd,
-                handles.layout,
-                vk::ShaderStageFlags::FRAGMENT,
-                0,
-                bytemuck::bytes_of(&push),
-            );
+            device.cmd_bind_pipeline(ctx.cmd, vk::PipelineBindPoint::GRAPHICS, pipeline);
+            self.device.push(ctx.cmd, 0, bytemuck::bytes_of(&push));
             if let Some(constants) = composite.constants() {
                 device.cmd_set_blend_constants(ctx.cmd, &constants);
             }

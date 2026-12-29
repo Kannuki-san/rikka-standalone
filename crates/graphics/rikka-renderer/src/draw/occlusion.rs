@@ -1,5 +1,5 @@
-use ash::vk;
 use rikka_types::{CornerRadii, Rect, RoundedRect};
+use rikka_vulkan::vk;
 
 use crate::scene::{Audience, Node, Scene, Shape};
 

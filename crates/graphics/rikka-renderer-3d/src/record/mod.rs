@@ -17,8 +17,8 @@ mod workbench;
 
 use std::hash::Hasher;
 
-use ash::vk;
 use glam::Mat4;
+use rikka_vulkan::vk;
 use rustc_hash::FxHasher;
 
 use crate::build::{self, BuiltFrame};
@@ -49,7 +49,6 @@ use rikka_gpu::core::barrier::MemoryAccess;
 use rikka_gpu::core::convert::YcbcrConverter;
 use rikka_gpu::core::frame_ctx::GpuFrameCtx;
 use rikka_gpu::core::image::{GpuImage, record_barriers};
-use rikka_gpu::core::sampler::Samplers;
 use rikka_gpu::error::Store;
 use rikka_gpu::texture::TexturePool;
 
@@ -59,7 +58,7 @@ pub(crate) use cull::draws_read;
 pub(crate) use stage::{AtlasImports, Guides, PostSurface, SceneImages, Stage, ViewFacts};
 pub(crate) use surfaces::{LAYERS_FORMAT, SURFACE_FORMAT, surface_formats};
 
-use command::{BindState, bind_table};
+use command::BindState;
 use history::HistoryCopy;
 use surfaces::deform_signature;
 
@@ -366,7 +365,7 @@ impl<'a> Record<'a> {
         };
         let mut graph = FrameGraph::new(extents, self.mesh.rays.is_some(), scratch);
         let scene = self.declare(&mut graph, stage, history, outputs)?;
-        let imports = imports(viewport, self.mesh, self.textures, ctx.samplers);
+        let imports = imports(viewport, self.mesh, self.textures);
         viewport
             .graph
             .realize(&graph, ctx, &mut self.mesh.look_state.images, &imports)?;
@@ -391,7 +390,7 @@ impl<'a> Record<'a> {
                 cluster_stride: stride,
                 look: &gpu_look,
                 figures,
-                environment: self.mesh.look_state.environment.device_address(),
+                environment: self.mesh.look_state.environment.address(),
                 previous_positions,
                 fluid: fluid.as_ref().map_or(0, |fluid| fluid.address),
                 previous_transforms: viewport
@@ -408,10 +407,9 @@ impl<'a> Record<'a> {
             overlay_batches,
             ..addresses
         };
-        bind_table(ctx, self.mesh.pipelines.layout());
         ctx.memory_barrier(
             MemoryAccess::new(
-                vk::PipelineStageFlags2::TRANSFER,
+                vk::PipelineStageFlags2::ALL_TRANSFER,
                 vk::AccessFlags2::TRANSFER_WRITE,
             ),
             self.uploads_read(),
@@ -754,80 +752,53 @@ fn sampled_contents(
     hasher.finish()
 }
 
-fn imports(
-    viewport: &Viewport,
-    mesh: &Renderer3dState,
-    textures: &TexturePool,
-    samplers: &Samplers,
-) -> Imports {
+fn imports(viewport: &Viewport, mesh: &Renderer3dState, textures: &TexturePool) -> Imports {
     let mut imports = Imports::default();
     let targets = viewport.targets();
     let images = &targets.images;
     let render = targets.extent;
     let mut set = |import: Import, bound: BoundImage| imports.bound[import.index()] = Some(bound);
-    let target = |image: &GpuImage, slot: u32, sampler: vk::Sampler| {
-        BoundImage::imported(image, slot)
-            .with_sampler(sampler)
-            .with_extent(render)
-    };
+    let target =
+        |image: &GpuImage, slot: u32| BoundImage::imported(image, slot).with_extent(render);
     set(
         Import::ColorTarget,
         target(
             images.color.as_ref().unwrap_or(&images.resolved),
             NONE_INDEX,
-            vk::Sampler::null(),
         ),
     );
     set(
         Import::Resolved,
-        target(
-            &images.resolved,
-            targets.resolved_slot,
-            samplers.linear_clamp(),
-        ),
+        target(&images.resolved, targets.resolved_slot),
     );
     set(
         Import::DepthTarget,
         target(
             images.depth.as_ref().unwrap_or(&images.depth_resolved),
             NONE_INDEX,
-            vk::Sampler::null(),
         ),
     );
     set(
         Import::DepthResolved,
-        target(
-            &images.depth_resolved,
-            targets.depth_resolved_slot,
-            samplers.depth_reduce(),
-        ),
+        target(&images.depth_resolved, targets.depth_resolved_slot),
     );
     if let Some(identity) = images
         .identity
         .as_ref()
         .or(images.identity_resolved.as_ref())
     {
-        set(
-            Import::IdentityTarget,
-            target(identity, NONE_INDEX, vk::Sampler::null()),
-        );
+        set(Import::IdentityTarget, target(identity, NONE_INDEX));
     }
     if let Some(identity) = &images.identity_resolved {
-        set(
-            Import::Identity,
-            target(identity, targets.identity_slot, samplers.nearest_clamp()),
-        );
+        set(Import::Identity, target(identity, targets.identity_slot));
     }
     if let Some(outline) = &images.outline {
-        set(
-            Import::Outline,
-            target(outline, targets.outline_slot, samplers.nearest_clamp()),
-        );
+        set(Import::Outline, target(outline, targets.outline_slot));
     }
     if let Some(hzb) = &images.hzb {
         set(
             Import::Hzb,
-            BoundImage::imported(&hzb.image, hzb.sampled_slot).storing(),
+            BoundImage::imported(&hzb.image, hzb.sampled_slot),
         );
     }
     if let Some(output) = textures.image(viewport.output) {

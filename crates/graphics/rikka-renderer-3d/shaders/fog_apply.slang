@@ -22,7 +22,7 @@ float3 shafts(RikkaViewRef view, RikkaSky sky, float2 uv, float3 ray) {
     }
     RikkaShaftSource source = rikka_shaft_source(sky);
     float rays = rikka_images[push.shafts].SampleLevel(
-        rikka_samplers[RIKKA_ATMO_SAMPLER_CLAMP], rikka_render_uv(view, uv, push.shafts_divisor), 0.0).r;
+        rikka_samplers[RIKKA_SAMPLER_LINEAR_CLAMP], rikka_render_uv(view, uv, push.shafts_divisor), 0.0).r;
     float phase = rikka_henyey_greenstein(SHAFT_ANISOTROPY, dot(ray, source.direction));
     return source.color * (rays * phase * medium * sky.fog_shafts * SHAFT_GAIN);
 }

@@ -2,8 +2,8 @@
 use std::os::fd::OwnedFd;
 use std::sync::Arc;
 
-use ash::vk;
 use rikka_types::Rect;
+use rikka_vulkan::vk;
 
 use crate::renderer::canvas::{Canvas, Onto, Painted};
 #[cfg(unix)]
@@ -12,8 +12,9 @@ use crate::renderer::draw::RenderOutput;
 use crate::renderer::readback::Readback;
 use crate::target::OffscreenTarget;
 use rikka_gpu::core::barrier::{MemoryAccess, record_memory_barrier};
+use rikka_gpu::core::copies::image_rows;
 use rikka_gpu::core::device::RenderDevice;
-use rikka_gpu::core::image::{ImageAccess, color_subresource_layers};
+use rikka_gpu::core::image::ImageAccess;
 #[cfg(unix)]
 use rikka_gpu::drm::SharedRows;
 #[cfg(unix)]
@@ -73,7 +74,7 @@ pub struct CopyOut<'a> {
 enum CopyInto<'a> {
     #[cfg(unix)]
     Buffer {
-        buffer: vk::Buffer,
+        rows: vk::DeviceAddressRangeKHR,
         row_texels: u32,
     },
     Readback(&'a mut Readback),
@@ -86,15 +87,15 @@ impl<'a> CopyOut<'a> {
         completed: u64,
         extent: vk::Extent2D,
     ) -> Result<CopyTarget<'a>> {
-        let (buffer, row_texels) = match self.into {
+        let (rows, row_texels) = match self.into {
             #[cfg(unix)]
-            CopyInto::Buffer { buffer, row_texels } => (buffer, row_texels),
+            CopyInto::Buffer { rows, row_texels } => (rows, row_texels),
             CopyInto::Readback(readback) => {
                 (readback.reserve(device, completed, extent)?, extent.width)
             }
         };
         Ok(CopyTarget {
-            buffer,
+            rows,
             row_texels,
             missed: self.missed,
         })
@@ -103,7 +104,7 @@ impl<'a> CopyOut<'a> {
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct CopyTarget<'a> {
-    pub(crate) buffer: vk::Buffer,
+    rows: vk::DeviceAddressRangeKHR,
     row_texels: u32,
     missed: &'a [TexelRect],
 }
@@ -113,7 +114,7 @@ impl CopyTarget<'_> {
         &self,
         drawn: impl IntoIterator<Item = Rect>,
         extent: vk::Extent2D,
-        regions: &mut Vec<vk::BufferImageCopy>,
+        regions: &mut Vec<vk::DeviceMemoryImageCopyKHR<'static>>,
     ) {
         regions.clear();
         let areas = drawn
@@ -121,7 +122,7 @@ impl CopyTarget<'_> {
             .filter_map(TexelRect::covering)
             .chain(self.missed.iter().copied());
         for area in areas {
-            if let Some(copy) = region(area, extent, self.row_texels)
+            if let Some(copy) = region(self.rows, area, extent, self.row_texels)
                 && !regions.iter().any(|kept| same_region(kept, &copy))
             {
                 regions.push(copy);
@@ -220,7 +221,7 @@ impl Onto for CopiedDraw<'_> {
                     )));
                 }
                 CopyInto::Buffer {
-                    buffer: rows.memory.buffer,
+                    rows: rows.memory.whole(),
                     row_texels: rows.stride / 4,
                 }
             }
@@ -258,21 +259,12 @@ pub(crate) fn record_copy(
     device: &RenderDevice,
     cmd: vk::CommandBuffer,
     image: vk::Image,
-    buffer: vk::Buffer,
-    regions: &[vk::BufferImageCopy],
+    regions: &[vk::DeviceMemoryImageCopyKHR<'_>],
 ) {
     if regions.is_empty() {
         return;
     }
-    unsafe {
-        device.handle().cmd_copy_image_to_buffer(
-            cmd,
-            image,
-            vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
-            buffer,
-            regions,
-        );
-    }
+    device.copy_image_to_rows(cmd, image, regions);
     record_memory_barrier(
         device,
         cmd,
@@ -284,36 +276,29 @@ pub(crate) fn record_copy(
     );
 }
 
+/// The part of `area` within an image, as rows of a picture of its own size.
 pub(crate) fn region(
+    rows: vk::DeviceAddressRangeKHR,
     area: TexelRect,
     extent: vk::Extent2D,
     row_texels: u32,
-) -> Option<vk::BufferImageCopy> {
+) -> Option<vk::DeviceMemoryImageCopyKHR<'static>> {
     let [x, y] = area.offset;
     let width = area.extent[0].min(extent.width.saturating_sub(x));
     let height = area.extent[1].min(extent.height.saturating_sub(y));
     if width == 0 || height == 0 {
         return None;
     }
-    Some(
-        vk::BufferImageCopy::default()
-            .buffer_offset((u64::from(y) * u64::from(row_texels) + u64::from(x)) * 4)
-            .buffer_row_length(row_texels)
-            .image_subresource(color_subresource_layers())
-            .image_offset(vk::Offset3D {
-                x: x as i32,
-                y: y as i32,
-                z: 0,
-            })
-            .image_extent(vk::Extent3D {
-                width,
-                height,
-                depth: 1,
-            }),
-    )
+    let texel = |x: u32, y: u32| (u64::from(y) * u64::from(row_texels) + u64::from(x)) * 4;
+    let start = texel(x, y);
+    let memory = vk::DeviceAddressRangeKHR {
+        address: rows.address + start,
+        size: texel(x + width, y + height - 1) - start,
+    };
+    let copy = image_rows(memory, area.offset, [width, height]);
+    Some(copy.address_row_length(row_texels))
 }
 
-fn same_region(a: &vk::BufferImageCopy, b: &vk::BufferImageCopy) -> bool {
-    (a.buffer_offset, a.image_extent.width, a.image_extent.height)
-        == (b.buffer_offset, b.image_extent.width, b.image_extent.height)
+fn same_region(a: &vk::DeviceMemoryImageCopyKHR<'_>, b: &vk::DeviceMemoryImageCopyKHR<'_>) -> bool {
+    (a.address_range, a.image_extent) == (b.address_range, b.image_extent)
 }

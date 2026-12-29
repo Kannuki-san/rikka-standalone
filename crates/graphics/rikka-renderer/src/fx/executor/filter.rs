@@ -1,5 +1,5 @@
-use ash::vk;
 use rikka_types::{Point, Rect, Transform};
+use rikka_vulkan::vk;
 
 use crate::fx::cache::BackdropCache;
 use crate::fx::frame_target::FrameTarget;
@@ -246,9 +246,7 @@ impl FxExecutor {
                 if let Some(stale) = self.sampled.take() {
                     ctx.resources.release(stale.tex, ctx.frame_value);
                 }
-                let tex = ctx
-                    .resources
-                    .allocate(frame_target.view, ctx.samplers.linear_clamp())?;
+                let tex = ctx.resources.allocate(&frame_target.described())?;
                 self.sampled = Some(SampledSlot {
                     frame: ctx.frame_value,
                     view: frame_target.view,

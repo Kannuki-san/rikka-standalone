@@ -1,10 +1,9 @@
-use ash::vk;
+use rikka_vulkan::vk;
 
 use super::kernels::{DepthWay, Rows};
-use super::{Device, EVERYTHING, Slice};
+use super::{Device, EVERYTHING, Slice, range};
 
 const TEXEL_LEN: u64 = 4;
-const GENERAL: vk::ImageLayout = vk::ImageLayout::GENERAL;
 
 fn row_len(copy: &vk::BufferImageCopy) -> u32 {
     match copy.buffer_row_length {
@@ -23,34 +22,19 @@ pub(crate) fn scratch_len(copies: &[vk::BufferImageCopy]) -> u64 {
 }
 
 impl Device {
-    fn put_barrier(&self, commands: vk::CommandBuffer, barrier: vk::MemoryBarrier2<'_>) {
-        let barriers = [barrier];
-        let dependency = vk::DependencyInfo::default().memory_barriers(&barriers);
-        unsafe { self.raw.cmd_pipeline_barrier2(commands, &dependency) };
-    }
-
-    fn start_of(&self, buffer: vk::Buffer) -> u64 {
-        let at = vk::BufferDeviceAddressInfo::default().buffer(buffer);
-        unsafe { self.raw.get_buffer_device_address(&at) }
-    }
-
     pub(crate) fn copy_depth_out(
         &'static self,
         commands: vk::CommandBuffer,
         image: vk::Image,
-        buffer: vk::Buffer,
+        memory: vk::DeviceAddressRangeKHR,
         copies: &[vk::BufferImageCopy],
     ) {
-        unsafe {
-            self.raw
-                .cmd_copy_image_to_buffer(commands, image, GENERAL, buffer, copies);
-        }
+        self.copy_from_image(commands, image, memory, copies);
         self.put_barrier(commands, EVERYTHING);
-        let start = self.start_of(buffer);
         for copy in copies {
             let vk::Extent3D { width, height, .. } = copy.image_extent;
             let rows = Rows {
-                address: start + copy.buffer_offset,
+                address: memory.address + copy.buffer_offset,
                 row_len: row_len(copy),
             };
             self.turn_depth(commands, [rows; 2], [width, height], DepthWay::FromReal);
@@ -66,19 +50,18 @@ impl Device {
     pub(crate) fn copy_depth_in(
         &'static self,
         commands: vk::CommandBuffer,
-        buffer: vk::Buffer,
+        memory: vk::DeviceAddressRangeKHR,
         image: vk::Image,
         copies: &[vk::BufferImageCopy],
         scratch: &Slice,
     ) {
         self.put_barrier(commands, EVERYTHING);
-        let start = self.start_of(buffer);
         let mut at = 0;
         let mut turned = Vec::with_capacity(copies.len());
         for copy in copies {
             let vk::Extent3D { width, height, .. } = copy.image_extent;
             let from = Rows {
-                address: start + copy.buffer_offset,
+                address: memory.address + copy.buffer_offset,
                 row_len: row_len(copy),
             };
             let to = Rows {
@@ -87,7 +70,7 @@ impl Device {
             };
             self.turn_depth(commands, [from, to], [width, height], DepthWay::ToReal);
             turned.push(vk::BufferImageCopy {
-                buffer_offset: scratch.offset + at,
+                buffer_offset: at,
                 buffer_row_length: width,
                 buffer_image_height: height,
                 ..*copy
@@ -95,9 +78,6 @@ impl Device {
             at += len_of(copy);
         }
         self.put_barrier(commands, EVERYTHING);
-        unsafe {
-            self.raw
-                .cmd_copy_buffer_to_image(commands, scratch.buffer, image, GENERAL, &turned);
-        }
+        self.copy_to_image(commands, range(scratch.address, at), image, &turned);
     }
 }

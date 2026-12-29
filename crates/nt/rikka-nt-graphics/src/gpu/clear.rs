@@ -1,6 +1,6 @@
-use ash::vk::{self, Format as F};
+use rikka_vulkan::vk::{self, Format as F};
 
-use super::{Device, Error, Slice};
+use super::{Device, Error, Slice, memory_copy, range, volume_of};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Coding {
@@ -69,7 +69,7 @@ fn layout(format: F) -> Option<Layout> {
         F::R8_UINT => (Uint, &[(0, 8)]),
         F::R8_SNORM => (Snorm, &[(0, 8)]),
         F::R8_SINT => (Sint, &[(0, 8)]),
-        F::A8_UNORM_KHR => (Unorm, &[(3, 8)]),
+        F::A8_UNORM => (Unorm, &[(3, 8)]),
         F::R5G6B5_UNORM_PACK16 => (Unorm, &[(2, 5), (1, 6), (0, 5)]),
         F::A1R5G5B5_UNORM_PACK16 => (Unorm, &[(2, 5), (1, 5), (0, 5), (3, 1)]),
         F::A4R4G4B4_UNORM_PACK16 => (Unorm, &[(2, 4), (1, 4), (0, 4), (3, 4)]),
@@ -232,13 +232,16 @@ impl Texel {
         self,
         device: &Device,
         commands: vk::CommandBuffer,
-        (buffer, offset, len): (vk::Buffer, u64, u64),
+        (address, len): (u64, u64),
         mut scratch: impl FnMut(u64) -> Result<Slice, Error>,
     ) -> Result<(), Error> {
         const WORD_LEN: usize = size_of::<u32>();
         const CHUNK_LEN: u64 = 0xc000;
-        let raw = &device.raw;
-        let is_even = offset.is_multiple_of(WORD_LEN as u64) && len.is_multiple_of(WORD_LEN as u64);
+        if len == 0 {
+            return Ok(());
+        }
+        let is_even =
+            address.is_multiple_of(WORD_LEN as u64) && len.is_multiple_of(WORD_LEN as u64);
         if self.len <= WORD_LEN && is_even {
             let mut word = self.bits as u32;
             for have in [1, 2] {
@@ -246,23 +249,19 @@ impl Texel {
                     word |= word << (have * 8);
                 }
             }
-            unsafe { raw.cmd_fill_buffer(commands, buffer, offset, len, word) };
-            return Ok(());
-        }
-        if len == 0 {
+            device.fill(commands, address, len, word);
             return Ok(());
         }
         let chunk = len.min(CHUNK_LEN);
         let slice = scratch(chunk)?;
         self.fill(&slice, chunk as usize);
         let copies: Vec<_> = (0..len.div_ceil(chunk))
-            .map(|index| vk::BufferCopy {
-                src_offset: slice.offset,
-                dst_offset: offset + index * chunk,
-                size: chunk.min(len - index * chunk),
+            .map(|index| {
+                let to = address + index * chunk;
+                memory_copy(slice.address, to, chunk.min(len - index * chunk))
             })
             .collect();
-        unsafe { raw.cmd_copy_buffer(commands, slice.buffer, buffer, &copies) };
+        device.copy(commands, &copies);
         Ok(())
     }
 
@@ -292,7 +291,7 @@ impl Texel {
             self.fill(&slice, len as usize);
             let copies: Vec<_> = (0..target.range.layer_count)
                 .map(|layer| vk::BufferImageCopy {
-                    buffer_offset: slice.offset,
+                    buffer_offset: 0,
                     buffer_row_length: 0,
                     buffer_image_height: 0,
                     image_subresource: vk::ImageSubresourceLayers {
@@ -308,13 +307,12 @@ impl Texel {
                     },
                     image_extent: vk::Extent3D {
                         depth: target.extent.depth,
-                        ..area.extent.into()
+                        ..volume_of(area.extent)
                     },
                 })
                 .collect();
-            unsafe {
-                raw.cmd_copy_buffer_to_image(commands, slice.buffer, target.image, layout, &copies);
-            }
+            let memory = range(slice.address, len);
+            device.copy_to_image(commands, memory, target.image, &copies);
         }
         Ok(())
     }

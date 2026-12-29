@@ -1,4 +1,4 @@
-use ash::vk;
+use rikka_vulkan::vk;
 
 use crate::renderer::Renderer;
 use crate::renderer::canvas::{Canvas, Onto, Painted, Plan};

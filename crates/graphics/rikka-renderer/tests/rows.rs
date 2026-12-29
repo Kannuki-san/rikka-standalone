@@ -7,7 +7,7 @@ const SIDE: u32 = 8;
 
 fn renderer() -> TestRenderer {
     rikka_test_renderer::streaming_renderer("rikka-renderer-rows")
-        .expect("a Vulkan 1.3 device is required for these tests")
+        .expect("a Vulkan 1.4 device is required for these tests")
 }
 
 const fn fourcc(code: &[u8; 4]) -> u32 {

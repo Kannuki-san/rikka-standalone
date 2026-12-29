@@ -9,9 +9,9 @@ mod record;
 use std::sync::{Arc, LazyLock};
 use std::time::Instant;
 
-use ash::vk;
 use rikka_colorimetry::Encoding;
 use rikka_types::{Point, Rect, Transform};
+use rikka_vulkan::vk;
 
 use crate::fx::anchor::Anchor;
 use crate::fx::cache::{BackdropCache, BackdropStore};
@@ -30,7 +30,7 @@ use rikka_gpu::core::runtime::Recycler;
 use rikka_gpu::error::Result;
 
 use filter::SampledSlot;
-use record::{FxPushConstants, mapped};
+use record::mapped;
 
 pub(crate) use effect_output::{Capture, EffectOutput};
 pub(crate) use pass_input::{PassInput, PassOutput};
@@ -89,10 +89,9 @@ pub(crate) struct FxExecutor {
 }
 
 impl FxExecutor {
-    pub(crate) fn new(device: Arc<RenderDevice>, table_layout: vk::DescriptorSetLayout) -> Self {
-        let push_size = size_of::<FxPushConstants>() as u32;
+    pub(crate) fn new(device: Arc<RenderDevice>) -> Self {
         Self {
-            pipelines: FxPipelines::start(device.clone(), table_layout, push_size, family()),
+            pipelines: FxPipelines::start(device.clone(), family()),
             device,
             pool: FxTargetPool::new(),
             cache: BackdropStore::default(),

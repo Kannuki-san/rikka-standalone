@@ -5,18 +5,17 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
-use ash::vk::{self, Handle as _};
 use rikka_nt_graphics::{
     ColorSpace, Coloring, ExportedImage, Frame, Maker, Mastering, Pace, Picture, Wanted, screen,
 };
 use rikka_sync::{Condvar, Mutex};
 use rikka_syncobj::Handle;
+use rikka_vulkan::vk;
 
 use crate::chain::chained;
 use crate::device::{Device, Showing, known, of_queue};
 use crate::instance::{give, result};
 use crate::latency::Latency;
-use crate::modern::{PresentId2, PresentWait2Info};
 use crate::surface::{
     LEAST_IMAGES, color_space, extent_of, features_for, modifiers_for, shown_format, window_of,
 };
@@ -96,15 +95,13 @@ impl Slot {
         static NEXT_KEY: AtomicU64 = AtomicU64::new(1 << 40);
         let maker = Maker {
             raw: &device.raw,
-            memory_fd: &device.files.memory,
-            modifiers: &showing.modifiers,
             memory_types: &device.memory_types,
         };
         let (exported, shared) = maker.image(wanted)?;
         let mut export = vk::ExportSemaphoreCreateInfo::default()
             .handle_types(vk::ExternalSemaphoreHandleTypeFlags::SYNC_FD);
         let information = vk::SemaphoreCreateInfo::default().push_next(&mut export);
-        let finished = unsafe { device.raw.create_semaphore(&information, None)? };
+        let finished = unsafe { device.raw.create_semaphore(&information)? };
         let (timeline, timeline_file) = showing.node.timeline().map_err(|error| failed(&error))?;
         Ok(Self {
             picture: Arc::new(Picture {
@@ -129,11 +126,12 @@ impl Slot {
 }
 
 fn record_handover(
-    raw: &ash::Device,
+    device: &Device,
     pool: vk::CommandPool,
     family: u32,
     image: vk::Image,
 ) -> Result<vk::CommandBuffer, vk::Result> {
+    let raw = &device.raw;
     let information = vk::CommandBufferAllocateInfo::default()
         .command_pool(pool)
         .command_buffer_count(1);
@@ -154,7 +152,7 @@ fn record_handover(
         });
     unsafe {
         raw.begin_command_buffer(commands, &vk::CommandBufferBeginInfo::default())?;
-        raw.cmd_pipeline_barrier(
+        device.replaced.cmd_pipeline_barrier(
             commands,
             vk::PipelineStageFlags::ALL_COMMANDS,
             vk::PipelineStageFlags::BOTTOM_OF_PIPE,
@@ -171,7 +169,7 @@ fn record_handover(
 impl State {
     fn handover(
         &mut self,
-        raw: &ash::Device,
+        device: &Device,
         index: usize,
         family: u32,
     ) -> Result<vk::CommandBuffer, vk::Result> {
@@ -182,13 +180,13 @@ impl State {
             Some(pool) => *pool,
             None => {
                 let information = vk::CommandPoolCreateInfo::default().queue_family_index(family);
-                let pool = unsafe { raw.create_command_pool(&information, None)? };
+                let pool = unsafe { device.raw.create_command_pool(&information)? };
                 self.pools.insert(family, pool);
                 pool
             }
         };
         let slot = &mut self.slots[index];
-        let commands = record_handover(raw, pool, family, slot.exported.image)?;
+        let commands = record_handover(device, pool, family, slot.exported.image)?;
         slot.handovers.insert(family, commands);
         Ok(commands)
     }
@@ -378,12 +376,7 @@ impl Swapchain {
                 .flags(vk::SemaphoreImportFlags::TEMPORARY)
                 .handle_type(vk::ExternalSemaphoreHandleTypeFlags::SYNC_FD)
                 .fd(SIGNALED);
-            unsafe {
-                self.device
-                    .files
-                    .semaphore
-                    .import_semaphore_fd(&information)?
-            };
+            unsafe { self.device.raw.import_semaphore_fd(&information)? };
         }
         if !fence.is_null() {
             let information = vk::ImportFenceFdInfoKHR::default()
@@ -391,7 +384,7 @@ impl Swapchain {
                 .flags(vk::FenceImportFlags::TEMPORARY)
                 .handle_type(vk::ExternalFenceHandleTypeFlags::SYNC_FD)
                 .fd(SIGNALED);
-            unsafe { self.device.files.fence.import_fence_fd(&information)? };
+            unsafe { self.device.raw.import_fence_fd(&information)? };
         }
         Ok(())
     }
@@ -424,9 +417,8 @@ impl Swapchain {
         given: &Given,
     ) -> Result<(), vk::Result> {
         let showing = self.showing()?;
-        let raw = &self.device.raw;
         let mut state = self.state.lock();
-        let commands = [state.handover(raw, index, family)?];
+        let commands = [state.handover(&self.device, index, family)?];
         let stages = vec![vk::PipelineStageFlags::ALL_COMMANDS; waits.len()];
         let finished = [state.slots[index].finished];
         let submit = vk::SubmitInfo::default()
@@ -434,11 +426,15 @@ impl Swapchain {
             .wait_dst_stage_mask(&stages)
             .command_buffers(&commands)
             .signal_semaphores(&finished);
-        unsafe { raw.queue_submit(queue, &[submit], given.fence)? };
+        unsafe {
+            self.device
+                .replaced
+                .queue_submit(queue, &[submit], given.fence)?
+        };
         let request = vk::SemaphoreGetFdInfoKHR::default()
             .semaphore(finished[0])
             .handle_type(vk::ExternalSemaphoreHandleTypeFlags::SYNC_FD);
-        let fence = unsafe { self.device.files.semaphore.get_semaphore_fd(&request)? };
+        let fence = unsafe { self.device.raw.get_semaphore_fd(&request)? };
         let fence = (fence >= 0).then(|| unsafe { OwnedFd::from_raw_fd(fence) });
         state.number += 1;
         let number = state.number;
@@ -506,14 +502,14 @@ impl Drop for Swapchain {
         let state = self.state.lock();
         let raw = &self.device.raw;
         for slot in &state.slots {
-            unsafe { raw.destroy_semaphore(slot.finished, None) };
+            unsafe { raw.destroy_semaphore(slot.finished) };
             slot.exported.destroy(raw);
             if let Some(showing) = self.device.showing() {
                 showing.node.forget(slot.timeline);
             }
         }
         for pool in state.pools.values() {
-            unsafe { raw.destroy_command_pool(*pool, None) };
+            unsafe { raw.destroy_command_pool(*pool) };
         }
     }
 }
@@ -612,9 +608,9 @@ unsafe fn given(asked: &vk::PresentInfoKHR<'_>, index: usize) -> Given {
     unsafe {
         let names = chained::<vk::PresentIdKHR<'_>>(next)
             .map(|names| names.p_present_ids)
-            .or_else(|| chained::<PresentId2>(next).map(|names| names.names));
-        let fences = chained::<vk::SwapchainPresentFenceInfoEXT<'_>>(next);
-        let modes = chained::<vk::SwapchainPresentModeInfoEXT<'_>>(next);
+            .or_else(|| chained::<vk::PresentId2KHR<'_>>(next).map(|names| names.p_present_ids));
+        let fences = chained::<vk::SwapchainPresentFenceInfoKHR<'_>>(next);
+        let modes = chained::<vk::SwapchainPresentModeInfoKHR<'_>>(next);
         Given {
             fence: fences.map_or(vk::Fence::null(), |fences| {
                 fences.p_fences.add(index).read()
@@ -688,15 +684,15 @@ pub(crate) unsafe extern "C" fn wait_for_present(
 pub(crate) unsafe extern "C" fn wait_for_present_2(
     device: vk::Device,
     swapchain: vk::SwapchainKHR,
-    asked: *const PresentWait2Info,
+    asked: *const vk::PresentWait2InfoKHR<'_>,
 ) -> vk::Result {
     let asked = unsafe { &*asked };
-    unsafe { wait_for_present(device, swapchain, asked.name, asked.timeout) }
+    unsafe { wait_for_present(device, swapchain, asked.present_id, asked.timeout) }
 }
 
 pub(crate) unsafe extern "C" fn release_images(
     _device: vk::Device,
-    asked: *const vk::ReleaseSwapchainImagesInfoEXT<'_>,
+    asked: *const vk::ReleaseSwapchainImagesInfoKHR<'_>,
 ) -> vk::Result {
     let asked = unsafe { &*asked };
     let Some(swapchain) = find(asked.swapchain) else {

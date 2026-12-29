@@ -22,4 +22,5 @@ hardware.nvidia = {
 nixpkgs.config.allowUnfree = true;
 ```
 
-支持 Turing 架构（GTX 16 系列 / RTX 20 系列）及更新的 NVIDIA 显卡。
+支持 Turing 架构（GTX 16 系列 / RTX 20 系列）及更新的 NVIDIA 显卡，
+驱动版本需为 610 或更新。

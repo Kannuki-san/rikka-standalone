@@ -5,16 +5,16 @@ use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
-use ash::vk;
 use rikka_nt_kernel::subsystem::{ObjectRef, performance_counter, preferences};
 use rikka_nt_shared::{Condvar, Descriptor, Mutex};
 use rikka_sync::{RwLock, RwLockReadGuard};
 use rikka_syncobj::{Handle, RenderNode};
+use rikka_vulkan::vk;
 
 use crate::color::{ColorSpace, Coloring, Light};
 use crate::composition::Shown;
 use crate::exported::{ExportedImage, Maker, Wanted, modifiers_of, render_node_of};
-use crate::gpu::{Device, Error, Gpu};
+use crate::gpu::{Device, Error, Gpu, volume_of};
 
 /// What the display shows.
 #[derive(Clone, Copy, Debug)]
@@ -334,7 +334,8 @@ pub(crate) struct Pending {
 
 #[derive(Debug)]
 pub(crate) struct Borrowed {
-    pub(crate) view: vk::ImageView,
+    pub(crate) image: vk::Image,
+    pub(crate) format: vk::Format,
     pub(crate) space: ColorSpace,
     timeline: Handle,
     free: u64,
@@ -446,8 +447,6 @@ impl Slot {
         let raw = &device.raw;
         let maker = Maker {
             raw,
-            memory_fd: &device.memory_fd,
-            modifiers: &device.modifiers,
             memory_types: &device.gpu.memory,
         };
         let (exported, shared) = maker.image(&Wanted {
@@ -468,11 +467,11 @@ impl Slot {
             .view_type(vk::ImageViewType::TYPE_2D)
             .format(format)
             .subresource_range(COLOR);
-        let view = unsafe { raw.create_image_view(&information, None)? };
+        let view = unsafe { raw.create_image_view(&information)? };
         let mut export = vk::ExportSemaphoreCreateInfo::default()
             .handle_types(vk::ExternalSemaphoreHandleTypeFlags::SYNC_FD);
         let information = vk::SemaphoreCreateInfo::default().push_next(&mut export);
-        let finished = unsafe { raw.create_semaphore(&information, None)? };
+        let finished = unsafe { raw.create_semaphore(&information)? };
         let (timeline, timeline_file) = node.timeline()?;
         Ok(Self {
             picture: Arc::new(Picture {
@@ -495,8 +494,8 @@ impl Slot {
 
     fn destroy(self, device: &Device, node: &RenderNode) {
         unsafe {
-            device.raw.destroy_semaphore(self.finished, None);
-            device.raw.destroy_image_view(self.view, None);
+            device.raw.destroy_semaphore(self.finished);
+            device.raw.destroy_image_view(self.view);
         }
         self.exported.destroy(&device.raw);
         node.forget(self.timeline);
@@ -679,7 +678,7 @@ pub(crate) fn finish(
     let request = vk::SemaphoreGetFdInfoKHR::default()
         .semaphore(pending.finished)
         .handle_type(vk::ExternalSemaphoreHandleTypeFlags::SYNC_FD);
-    let fence = unsafe { device.semaphore_fd.get_semaphore_fd(&request)? };
+    let fence = unsafe { device.raw.get_semaphore_fd(&request)? };
     let fence = (fence >= 0).then(|| unsafe { OwnedFd::from_raw_fd(fence) });
     finish_after(to, pending.index, fence.as_ref(), borrowed)
 }
@@ -826,13 +825,13 @@ pub(crate) fn borrow(to: Destination) -> Option<Borrowed> {
     const PATIENCE: Duration = Duration::from_secs(1);
     let shared = shared()?;
     let frame = latest(to)?;
-    let (view, timeline) = {
+    let (image, timeline) = {
         let all = shared.all.lock();
         let slots = &all.get(&to)?.slots;
         let slot = slots
             .iter()
             .find(|slot| Arc::ptr_eq(&slot.picture, &frame.picture))?;
-        (slot.view, slot.timeline)
+        (slot.exported.image, slot.timeline)
     };
     shared
         .node
@@ -840,7 +839,8 @@ pub(crate) fn borrow(to: Destination) -> Option<Borrowed> {
         .inspect_err(|error| tracing::warn!("failed to wait for picture: {error}"))
         .ok()??;
     Some(Borrowed {
-        view,
+        image,
+        format: frame.coloring.space.format().0,
         space: frame.coloring.space,
         timeline,
         free: frame.free,
@@ -982,7 +982,7 @@ fn within(place: Place, extent: vk::Extent2D) -> Option<Place> {
 }
 
 fn blit(
-    raw: &ash::Device,
+    raw: &rikka_vulkan::Device,
     commands: vk::CommandBuffer,
     (from, layer): (vk::Image, u32),
     to: vk::Image,
@@ -1009,7 +1009,7 @@ fn blit(
 }
 
 pub(crate) fn copy_into(
-    raw: &ash::Device,
+    raw: &rikka_vulkan::Device,
     commands: vk::CommandBuffer,
     (source, layer): (vk::Image, u32),
     place: Place,
@@ -1044,7 +1044,7 @@ pub(crate) const DRAWING: Painting = (
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn paint_into(
-    raw: &ash::Device,
+    raw: &rikka_vulkan::Device,
     commands: vk::CommandBuffer,
     place: Place,
     changes: &Changes,
@@ -1100,7 +1100,7 @@ pub(crate) fn paint_into(
                 let copies = [vk::ImageCopy {
                     src_subresource: layers,
                     dst_subresource: layers,
-                    extent: pending.extent.into(),
+                    extent: volume_of(pending.extent),
                     ..vk::ImageCopy::default()
                 }];
                 unsafe {

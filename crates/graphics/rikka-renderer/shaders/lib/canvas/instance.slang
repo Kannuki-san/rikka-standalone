@@ -18,7 +18,7 @@ struct Instance {
 }
 
 struct Push {
-    float2 target;
+    uint2 buffers;
     uint placement;
     uint glass_tex;
     float4 glass_uv;
@@ -37,9 +37,10 @@ struct Push {
     float limb_end;
     float limb_height;
     uint form;
+    float2 target;
 }
 
-[[vk::binding(0, 0)]] StructuredBuffer<Instance> instances;
+[[vk::binding(0, 1)]] StructuredBuffer<Instance> instances;
 
 [[vk::push_constant]] ConstantBuffer<Push> pc;
 

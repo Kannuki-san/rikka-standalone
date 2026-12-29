@@ -1,238 +1,19 @@
-use std::ffi::{CStr, c_void};
+use std::ffi::c_void;
 use std::sync::OnceLock;
 
-use ash::vk;
-use gpu_allocator::MemoryLocation;
-use rikka_nt_shader::{RangeKind, Roots, sets};
+use rikka_nt_shader::{RangeKind, Roots, Slot, Stage, sets};
 use rikka_sync::Mutex;
+use rikka_vulkan::vk;
+use rikka_vulkan_memory::Placement;
 use rustc_hash::FxHashMap;
 
-use super::{Buffer, Descriptor, Device, Error, Gpu, SamplerKey};
+use super::copies::range;
+use super::descriptors::kind_of;
+use super::ring::LINE;
+use super::{Buffer, Descriptor, Device, Error, Gpu, SamplerKey, Slice, put_descriptor};
 
-pub(crate) const EXTENSION: &CStr = c"VK_EXT_descriptor_heap";
-pub(super) const IN_HEAPS: u64 = 1 << 36;
-
-const BUFFER_USAGE: vk::BufferUsageFlags = vk::BufferUsageFlags::from_raw(0x1000_0000);
-
-mod kind {
-    pub(super) const TEXELS: i32 = 1_000_135_000;
-    pub(super) const IMAGE: i32 = 1_000_135_001;
-    pub(super) const RESOURCE: i32 = 1_000_135_002;
-    pub(super) const BIND: i32 = 1_000_135_003;
-    pub(super) const PUSH: i32 = 1_000_135_004;
-    pub(super) const MAPPING: i32 = 1_000_135_005;
-    pub(super) const MAPPINGS: i32 = 1_000_135_006;
-    pub(super) const PROPERTIES: i32 = 1_000_135_008;
-    pub(super) const FEATURES: i32 = 1_000_135_009;
-    pub(super) const BORDER: i32 = 1_000_135_011;
-}
-
-const fn named(kind: i32) -> vk::StructureType {
-    vk::StructureType::from_raw(kind)
-}
-
-#[repr(C)]
-pub(super) struct Features {
-    kind: vk::StructureType,
-    pub(super) next: *mut c_void,
-    is_on: vk::Bool32,
-    replays: vk::Bool32,
-}
-
-impl Features {
-    pub(super) fn new() -> Self {
-        Self {
-            kind: named(kind::FEATURES),
-            next: std::ptr::null_mut(),
-            is_on: vk::TRUE,
-            replays: vk::FALSE,
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, Default)]
-#[repr(C)]
-struct Properties {
-    kind: vk::StructureType,
-    next: usize,
-    sampler_heap_alignment: u64,
-    resource_heap_alignment: u64,
-    longest_sampler_heap: u64,
-    longest_resource_heap: u64,
-    sampler_reserve: u64,
-    sampler_reserve_with_embedded: u64,
-    resource_reserve: u64,
-    sampler_len: u64,
-    image_len: u64,
-    buffer_len: u64,
-    sampler_alignment: u64,
-    image_alignment: u64,
-    buffer_alignment: u64,
-    longest_push: u64,
-    replay_len: usize,
-    most_embedded: u32,
-    conversion_count: u32,
-    is_sparse: vk::Bool32,
-    is_protected: vk::Bool32,
-}
-
-#[repr(C)]
-struct HostRange {
-    address: *mut c_void,
-    len: usize,
-}
-
-#[derive(Clone, Copy, Debug, Default)]
-#[repr(C)]
-struct DeviceRange {
-    address: u64,
-    len: u64,
-}
-
-#[repr(C)]
-struct Texels {
-    kind: vk::StructureType,
-    next: *const c_void,
-    format: vk::Format,
-    range: DeviceRange,
-}
-
-#[repr(C)]
-struct SeenImage {
-    kind: vk::StructureType,
-    next: *const c_void,
-    view: *const c_void,
-    layout: vk::ImageLayout,
-}
-
-#[repr(C)]
-struct Resource {
-    kind: vk::StructureType,
-    next: *const c_void,
-    descriptor: vk::DescriptorType,
-    data: *const c_void,
-}
-
-#[repr(C)]
-struct Bind {
-    kind: vk::StructureType,
-    next: *const c_void,
-    range: DeviceRange,
-    reserve_offset: u64,
-    reserve_len: u64,
-}
-
-#[repr(C)]
-struct Push {
-    kind: vk::StructureType,
-    next: *const c_void,
-    offset: u32,
-    data: *const c_void,
-    len: usize,
-}
-
-#[repr(C)]
-struct BorderIndex {
-    kind: vk::StructureType,
-    next: *const c_void,
-    index: u32,
-}
-
-const LONGEST_SOURCE: usize = 56;
-
-#[derive(Clone, Copy)]
-#[repr(C, align(8))]
-struct Source([u8; LONGEST_SOURCE]);
-
-#[derive(Clone, Copy)]
-#[repr(C)]
-struct ConstantOffset {
-    offset: u32,
-    step: u32,
-    embedded: *const c_void,
-    sampler_offset: u32,
-    sampler_step: u32,
-}
-
-impl Source {
-    fn of<T: Copy>(value: T) -> Self {
-        const { assert!(size_of::<T>() <= LONGEST_SOURCE && align_of::<T>() <= 8) };
-        let mut source = Self([0; LONGEST_SOURCE]);
-        unsafe { source.0.as_mut_ptr().cast::<T>().write(value) };
-        source
-    }
-}
-
-#[derive(Clone, Copy)]
-#[repr(C)]
-struct Mapping {
-    kind: vk::StructureType,
-    next: *const c_void,
-    set: u32,
-    first: u32,
-    count: u32,
-    resources: u32,
-    source: u32,
-    data: Source,
-}
-
-#[repr(C)]
-struct MappingList {
-    kind: vk::StructureType,
-    next: *const c_void,
-    count: u32,
-    mappings: *const Mapping,
-}
-
-const _: () = assert!(size_of::<Mapping>() == 96);
-const _: () = assert!(size_of::<Properties>() == 152);
-
-type WriteSamplers = unsafe extern "system" fn(
-    vk::Device,
-    u32,
-    *const vk::SamplerCreateInfo<'_>,
-    *const HostRange,
-) -> vk::Result;
-type WriteResources =
-    unsafe extern "system" fn(vk::Device, u32, *const Resource, *const HostRange) -> vk::Result;
-type BindHeap = unsafe extern "system" fn(vk::CommandBuffer, *const Bind);
-type PushData = unsafe extern "system" fn(vk::CommandBuffer, *const Push);
-type RegisterBorder = unsafe extern "system" fn(
-    vk::Device,
-    *const vk::SamplerCustomBorderColorCreateInfoEXT<'_>,
-    vk::Bool32,
-    *mut u32,
-) -> vk::Result;
-
-struct Functions {
-    write_samplers: WriteSamplers,
-    write_resources: WriteResources,
-    bind_samplers: BindHeap,
-    bind_resources: BindHeap,
-    push: PushData,
-    register_border: RegisterBorder,
-}
-
-impl Functions {
-    fn load(instance: &ash::Instance, device: vk::Device) -> Option<Self> {
-        let find = |name: &CStr| unsafe {
-            (instance.fp_v1_0().get_device_proc_addr)(device, name.as_ptr())
-        };
-        macro_rules! function {
-            ($name:literal as $kind:ty) => {
-                unsafe { std::mem::transmute::<unsafe extern "system" fn(), $kind>(find($name)?) }
-            };
-        }
-        Some(Self {
-            write_samplers: function!(c"vkWriteSamplerDescriptorsEXT" as WriteSamplers),
-            write_resources: function!(c"vkWriteResourceDescriptorsEXT" as WriteResources),
-            bind_samplers: function!(c"vkCmdBindSamplerHeapEXT" as BindHeap),
-            bind_resources: function!(c"vkCmdBindResourceHeapEXT" as BindHeap),
-            push: function!(c"vkCmdPushDataEXT" as PushData),
-            register_border: function!(c"vkRegisterCustomBorderColorEXT" as RegisterBorder),
-        })
-    }
-}
+type Properties = vk::PhysicalDeviceDescriptorHeapPropertiesEXT<'static>;
+type Mapping = vk::DescriptorSetAndBindingMappingEXT<'static>;
 
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct HeapPlace {
@@ -242,6 +23,17 @@ pub(crate) struct HeapPlace {
     pub(crate) len: u64,
 }
 
+impl HeapPlace {
+    pub(crate) fn of(block: &Buffer, reserve: u64) -> Self {
+        Self {
+            address: block.address,
+            reserve_offset: 0,
+            reserve_len: reserve,
+            len: block.len,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Heap {
     Resources,
@@ -249,12 +41,42 @@ pub(crate) enum Heap {
 }
 
 pub(crate) struct Heaps {
-    device: vk::Device,
+    device: rikka_vulkan::Device,
     most_anisotropy: u32,
-    functions: Functions,
     properties: Properties,
     empty: [OnceLock<Option<Buffer>>; 2],
+    nothing: OnceLock<[Descriptor; RESOURCE_KINDS.len()]>,
     borders: Mutex<FxHashMap<[u32; 4], u32>>,
+    pub(crate) slots: SlotLayout,
+    samplers: OnceLock<Option<SamplerHeap>>,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct SlotLayout {
+    places: Vec<usize>,
+    pub(crate) len: usize,
+}
+
+struct SamplerHeap {
+    buffer: Buffer,
+    known: Mutex<FxHashMap<SamplerKey, u32>>,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+#[repr(C)]
+pub(crate) struct StagePush {
+    pub(crate) address: u64,
+    pub(crate) block: u32,
+}
+
+const PUSH_LEN: usize = 256;
+const STAGE_COUNT: usize = 6;
+const STAGE_PUSH_AT: usize = PUSH_LEN - STAGE_COUNT * size_of::<StagePush>();
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct HeapRoom {
+    pub(crate) place: HeapPlace,
+    pub(crate) slice: Slice,
 }
 
 pub(crate) const LONG_TEXELS: usize = 4096;
@@ -270,36 +92,122 @@ const RESOURCE_KINDS: [vk::DescriptorType; 6] = [
     vk::DescriptorType::STORAGE_BUFFER,
 ];
 
-impl Heaps {
-    pub(super) fn can_serve(gpu: &Gpu) -> bool {
-        const MOST_RESOURCES: u64 = 1_000_000;
-        const PUSH_LEN: u64 = rikka_nt_shader::ROOT_WORDS as u64 * 4;
-        if !gpu.finds_descriptors_in_heaps() {
-            return false;
+fn shape_of(properties: &Properties, kind: vk::DescriptorType) -> (u64, u64) {
+    match kind {
+        vk::DescriptorType::SAMPLER => (
+            properties.sampler_descriptor_size,
+            properties.sampler_descriptor_alignment,
+        ),
+        vk::DescriptorType::SAMPLED_IMAGE
+        | vk::DescriptorType::STORAGE_IMAGE
+        | vk::DescriptorType::UNIFORM_TEXEL_BUFFER
+        | vk::DescriptorType::STORAGE_TEXEL_BUFFER => (
+            properties.image_descriptor_size,
+            properties.image_descriptor_alignment,
+        ),
+        _ => (
+            properties.buffer_descriptor_size,
+            properties.buffer_descriptor_alignment,
+        ),
+    }
+}
+
+impl SlotLayout {
+    fn of(properties: &Properties) -> Self {
+        let mut len = 0;
+        let places = Slot::all().map(|slot| {
+            let (room, alignment) = match slot {
+                Slot::Sampler(_) => (size_of::<u32>(), align_of::<u32>()),
+                _ => {
+                    let (room, alignment) = shape_of(properties, kind_of(slot));
+                    (room as usize, alignment as usize)
+                }
+            };
+            let at = len_after(len, alignment);
+            len = at + room;
+            at
+        });
+        Self {
+            places: places.collect(),
+            len,
         }
-        let properties = Properties::of(gpu);
-        let layout = Layout::of(&properties);
-        layout.resources + layout.step * MOST_RESOURCES <= properties.longest_resource_heap
-            && [MOST_WITH_EMBEDDED, MOST_SAMPLERS].iter().all(|count| {
-                properties.sampler_len * count + properties.sampler_reserve_beside(*count)
-                    <= properties.longest_sampler_heap
-            })
-            && properties.longest_push >= PUSH_LEN
-            && layout.step as usize <= Descriptor::LONGEST
     }
 
-    pub(super) fn load(gpu: &Gpu, device: &ash::Device) -> Option<Self> {
-        let functions = Functions::load(&gpu.instance, device.handle())?;
-        let properties = Properties::of(gpu);
+    pub(crate) fn at(&self, slot: Slot) -> usize {
+        self.places[slot.binding() as usize]
+    }
+
+    pub(crate) fn name(&self) -> String {
+        format!("heaps {:?} {}", self.places, self.len)
+    }
+}
+
+pub(crate) fn bytes_of<T: Copy>(values: &[T]) -> &[u8] {
+    unsafe { std::slice::from_raw_parts(values.as_ptr().cast(), size_of_val(values)) }
+}
+
+pub(crate) const fn halves(number: u64) -> [u32; 2] {
+    [number as u32, (number >> 32) as u32]
+}
+
+fn len_after(len: usize, alignment: usize) -> usize {
+    len.next_multiple_of(alignment.max(1))
+}
+
+fn properties_of(instance: &rikka_vulkan::Instance, physical: vk::PhysicalDevice) -> Properties {
+    let mut told = Properties::default();
+    let mut properties = vk::PhysicalDeviceProperties2::default().push_next(&mut told);
+    unsafe {
+        instance.get_physical_device_properties2(physical, &mut properties);
+    }
+    told.p_next = std::ptr::null_mut();
+    told
+}
+
+fn sampler_reserve(properties: &Properties, count: u64) -> u64 {
+    if count > MOST_WITH_EMBEDDED {
+        properties.min_sampler_heap_reserved_range
+    } else {
+        properties.min_sampler_heap_reserved_range_with_embedded
+    }
+}
+
+impl Heaps {
+    pub(super) fn missing_from(
+        instance: &rikka_vulkan::Instance,
+        physical: vk::PhysicalDevice,
+    ) -> Option<&'static str> {
+        const PUSHED: u64 = rikka_nt_shader::ROOT_WORDS as u64 * 4;
+        let properties = properties_of(instance, physical);
+        let has_room_for = |count: u64| {
+            properties.sampler_descriptor_size * count + sampler_reserve(&properties, count)
+                <= properties.max_sampler_heap_size
+        };
+        let has_room = has_room_for(MOST_WITH_EMBEDDED) && has_room_for(MOST_SAMPLERS);
+        let is_short = Layout::of(&properties).step as usize <= Descriptor::LONGEST;
+        let has_push = properties.max_push_data_size >= PUSHED.max(PUSH_LEN as u64);
+        [
+            (has_room, "room for 4000 samplers in a heap"),
+            (is_short, "descriptors of 64 bytes"),
+            (has_push, "256 bytes of push data"),
+        ]
+        .into_iter()
+        .find_map(|(is_there, name)| (!is_there).then_some(name))
+    }
+
+    pub(super) fn new(gpu: &Gpu, device: &rikka_vulkan::Device) -> Self {
+        let properties = properties_of(&gpu.instance, gpu.physical);
         tracing::debug!(?properties, "descriptor heaps");
-        Some(Self {
-            device: device.handle(),
-            functions,
+        Self {
+            device: device.clone(),
             most_anisotropy: gpu.most_anisotropy(),
             properties,
+            slots: SlotLayout::of(&properties),
             empty: [const { OnceLock::new() }; 2],
+            nothing: OnceLock::new(),
             borders: Mutex::default(),
-        })
+            samplers: OnceLock::new(),
+        }
     }
 
     pub(crate) fn layout(&self) -> Layout {
@@ -307,25 +215,22 @@ impl Heaps {
     }
 
     pub(crate) fn resource_reserve(&self) -> u64 {
-        self.properties.resource_reserve
+        self.properties.min_resource_heap_reserved_range
     }
 
     pub(crate) fn sampler_reserve_beside(&self, count: usize) -> u64 {
-        self.properties.sampler_reserve_beside(count as u64)
+        sampler_reserve(&self.properties, count as u64)
     }
 
     pub(crate) fn len_of(&self, kind: vk::DescriptorType) -> usize {
-        let len = match kind {
-            vk::DescriptorType::SAMPLER => self.properties.sampler_len,
-            vk::DescriptorType::SAMPLED_IMAGE | vk::DescriptorType::STORAGE_IMAGE => {
-                self.properties.image_len
-            }
-            _ => self.properties.buffer_len,
-        };
-        len as usize
+        shape_of(&self.properties, kind).0 as usize
     }
 
-    fn describe(&self, kind: vk::DescriptorType, data: *const c_void) -> Descriptor {
+    fn describe(
+        &self,
+        kind: vk::DescriptorType,
+        data: vk::ResourceDescriptorDataEXT<'_>,
+    ) -> Descriptor {
         Descriptor::written(self.len_of(kind), |to| self.describe_in(kind, data, to))
     }
 
@@ -336,31 +241,30 @@ impl Heaps {
         len: u64,
         to: &mut [u8],
     ) {
-        let range = DeviceRange { address, len };
-        self.describe_in(kind, (&raw const range).cast(), to);
+        let range = range(address, len);
+        let data = vk::ResourceDescriptorDataEXT {
+            p_address_range: &raw const range,
+        };
+        self.describe_in(kind, data, to);
     }
 
-    fn describe_in(&self, kind: vk::DescriptorType, data: *const c_void, to: &mut [u8]) {
-        let resource = Resource {
-            kind: named(kind::RESOURCE),
-            next: std::ptr::null(),
-            descriptor: kind,
-            data,
-        };
-        let to = HostRange {
-            address: to.as_mut_ptr().cast(),
-            len: to.len(),
-        };
-        let written = unsafe { (self.functions.write_resources)(self.device, 1, &resource, &to) };
-        if let Err(error) = written.result() {
+    fn describe_in(
+        &self,
+        kind: vk::DescriptorType,
+        data: vk::ResourceDescriptorDataEXT<'_>,
+        to: &mut [u8],
+    ) {
+        let resources = [vk::ResourceDescriptorInfoEXT::default().ty(kind).data(data)];
+        let to = [vk::HostAddressRangeEXT::default().address(to)];
+        if let Err(error) = unsafe { self.device.write_resource_descriptors(&resources, &to) } {
             tracing::error!(?kind, "failed to write descriptor: {error}");
         }
     }
 
     pub(crate) fn nothing(&self, kind: vk::DescriptorType) -> &Descriptor {
-        static NOTHING: OnceLock<[Descriptor; RESOURCE_KINDS.len()]> = OnceLock::new();
-        let all = NOTHING
-            .get_or_init(|| RESOURCE_KINDS.map(|kind| self.describe(kind, std::ptr::null())));
+        let all = self.nothing.get_or_init(|| {
+            RESOURCE_KINDS.map(|kind| self.describe(kind, vk::ResourceDescriptorDataEXT::default()))
+        });
         let index = RESOURCE_KINDS.iter().position(|known| *known == kind);
         &all[index.unwrap_or(RESOURCE_KINDS.len() - 1)]
     }
@@ -375,22 +279,24 @@ impl Heaps {
         if address == 0 || len == 0 {
             return *self.nothing(kind);
         }
-        let range = DeviceRange { address, len };
-        let texels = Texels {
-            kind: named(kind::TEXELS),
-            next: std::ptr::null(),
-            format,
-            range,
-        };
+        let range = range(address, len);
+        let texels = vk::TexelBufferDescriptorInfoEXT::default()
+            .format(format)
+            .address_range(range);
         let is_typed = matches!(
             kind,
             vk::DescriptorType::UNIFORM_TEXEL_BUFFER | vk::DescriptorType::STORAGE_TEXEL_BUFFER
         );
-        if is_typed {
-            self.describe(kind, (&raw const texels).cast())
+        let data = if is_typed {
+            vk::ResourceDescriptorDataEXT {
+                p_texel_buffer: &raw const texels,
+            }
         } else {
-            self.describe(kind, (&raw const range).cast())
-        }
+            vk::ResourceDescriptorDataEXT {
+                p_address_range: &raw const range,
+            }
+        };
+        self.describe(kind, data)
     }
 
     pub(crate) fn image(
@@ -398,13 +304,13 @@ impl Heaps {
         kind: vk::DescriptorType,
         view: &vk::ImageViewCreateInfo<'_>,
     ) -> Descriptor {
-        let seen = SeenImage {
-            kind: named(kind::IMAGE),
-            next: std::ptr::null(),
-            view: std::ptr::from_ref(view).cast(),
-            layout: vk::ImageLayout::GENERAL,
+        let seen = vk::ImageDescriptorInfoEXT::default()
+            .view(view)
+            .layout(vk::ImageLayout::GENERAL);
+        let data = vk::ResourceDescriptorDataEXT {
+            p_image: &raw const seen,
         };
-        self.describe(kind, (&raw const seen).cast())
+        self.describe(kind, data)
     }
 
     pub(crate) fn bind(
@@ -414,85 +320,151 @@ impl Heaps {
         heap: Heap,
         place: Option<HeapPlace>,
     ) {
-        let bind = match heap {
-            Heap::Resources => self.functions.bind_resources,
-            Heap::Samplers => self.functions.bind_samplers,
-        };
         let Some(place) = place.or_else(|| self.empty(device, heap)) else {
             return;
         };
-        let request = Bind {
-            kind: named(kind::BIND),
-            next: std::ptr::null(),
-            range: DeviceRange {
-                address: place.address,
-                len: place.len,
-            },
-            reserve_offset: place.reserve_offset,
-            reserve_len: place.reserve_len,
-        };
-        unsafe { bind(commands, &request) };
+        let range = range(place.address, place.len);
+        let request = vk::BindHeapInfoEXT::default()
+            .heap_range(range)
+            .reserved_range_offset(place.reserve_offset)
+            .reserved_range_size(place.reserve_len);
+        match heap {
+            Heap::Resources => unsafe { self.device.cmd_bind_resource_heap(commands, &request) },
+            Heap::Samplers => unsafe { self.device.cmd_bind_sampler_heap(commands, &request) },
+        }
     }
 
     fn empty(&self, device: &Device, heap: Heap) -> Option<HeapPlace> {
         let len = match heap {
-            Heap::Resources => self.properties.resource_reserve,
-            Heap::Samplers => self.properties.sampler_reserve_beside(0),
+            Heap::Resources => self.properties.min_resource_heap_reserved_range,
+            Heap::Samplers => sampler_reserve(&self.properties, 0),
         };
         let made = self.empty[heap as usize].get_or_init(|| {
-            Buffer::new(device, len, Self::usage(), MemoryLocation::GpuOnly)
+            Buffer::new(device, len, Self::usage(), Placement::Device)
                 .inspect_err(|error| tracing::error!("failed to make empty heap: {error}"))
                 .ok()
         });
         let buffer = made.as_ref()?;
-        Some(HeapPlace {
-            address: buffer.address,
-            reserve_offset: 0,
-            reserve_len: len,
-            len,
-        })
+        Some(HeapPlace::of(buffer, len))
     }
 
-    pub(crate) fn usage() -> vk::BufferUsageFlags {
-        BUFFER_USAGE | vk::BufferUsageFlags::STORAGE_BUFFER
+    pub(crate) fn bind_slots(
+        &self,
+        device: &Device,
+        commands: vk::CommandBuffer,
+        block: HeapPlace,
+    ) {
+        self.bind(device, commands, Heap::Resources, Some(block));
+        let samplers = self.sampler_heap(device).map(|heap| HeapPlace {
+            address: heap.buffer.address,
+            reserve_offset: self.samplers_len(),
+            reserve_len: sampler_reserve(&self.properties, MOST_SAMPLERS),
+            len: heap.buffer.len,
+        });
+        self.bind(device, commands, Heap::Samplers, samplers);
+    }
+
+    pub(crate) fn push_stage(&self, commands: vk::CommandBuffer, stage: Stage, push: StagePush) {
+        let first = (STAGE_PUSH_AT + stage as usize * size_of::<StagePush>()) / size_of::<u32>();
+        let [low, high] = halves(push.address);
+        self.push(commands, first, &[low, high, push.block]);
+    }
+
+    fn samplers_len(&self) -> u64 {
+        (self.properties.sampler_descriptor_size * MOST_SAMPLERS).next_multiple_of(HEAD_LEN)
+    }
+
+    fn sampler_heap(&self, device: &Device) -> Option<&SamplerHeap> {
+        let make = || -> Result<SamplerHeap, Error> {
+            let reserve = sampler_reserve(&self.properties, MOST_SAMPLERS);
+            let len = self.samplers_len() + reserve;
+            let buffer = Buffer::new(device, len, Self::usage(), Placement::Upload)?;
+            let heap = SamplerHeap {
+                buffer,
+                known: Mutex::default(),
+            };
+            self.sampler_index_in(&heap, &SamplerKey::default())?;
+            Ok(heap)
+        };
+        let made = self.samplers.get_or_init(|| {
+            make()
+                .inspect_err(|error| tracing::error!("failed to make sampler heap: {error}"))
+                .ok()
+        });
+        made.as_ref()
+    }
+
+    pub(crate) fn sampler_index(
+        &self,
+        device: &Device,
+        sampler: &SamplerKey,
+    ) -> Result<u32, Error> {
+        let heap = self.sampler_heap(device).ok_or(Error::NoGpu)?;
+        self.sampler_index_in(heap, sampler)
+    }
+
+    fn sampler_index_in(&self, heap: &SamplerHeap, sampler: &SamplerKey) -> Result<u32, Error> {
+        const FULL: Error = Error::Call(vk::Result::ERROR_TOO_MANY_OBJECTS);
+        let mapped = heap.buffer.mapped.ok_or(Error::NoGpu)?;
+        let mut known = heap.known.lock();
+        if let Some(index) = known.get(sampler) {
+            return Ok(*index);
+        }
+        let index = known.len() as u64;
+        if index == MOST_SAMPLERS {
+            return Err(FULL);
+        }
+        let descriptor = self.sampler(sampler)?;
+        let at = mapped + index * self.properties.sampler_descriptor_size;
+        unsafe { put_descriptor(descriptor.bytes(), at as *mut u8) };
+        known.insert(*sampler, index as u32);
+        Ok(index as u32)
+    }
+
+    pub(crate) fn len_of_images(&self, count: usize) -> u64 {
+        self.layout().step * count as u64
+    }
+
+    pub(crate) fn show(
+        &self,
+        device: &Device,
+        commands: vk::CommandBuffer,
+        room: &HeapRoom,
+        images: &[vk::ImageViewCreateInfo<'_>],
+    ) -> u32 {
+        let step = self.layout().step;
+        for (index, image) in images.iter().enumerate() {
+            let mut only =
+                vk::ImageViewUsageCreateInfo::default().usage(vk::ImageUsageFlags::SAMPLED);
+            let view = image.push_next(&mut only);
+            let descriptor = self.image(vk::DescriptorType::SAMPLED_IMAGE, &view);
+            let at = room.slice.mapped as usize + index * step as usize;
+            unsafe { put_descriptor(descriptor.bytes(), at as *mut u8) };
+        }
+        self.bind(device, commands, Heap::Resources, Some(room.place));
+        self.bind(device, commands, Heap::Samplers, None);
+        (room.slice.offset / step) as u32
+    }
+
+    pub(crate) fn usage() -> vk::BufferUsageFlags2 {
+        vk::BufferUsageFlags2::DESCRIPTOR_HEAP_EXT | vk::BufferUsageFlags2::STORAGE_BUFFER
+    }
+
+    pub(crate) fn push_all<T: Copy>(&self, commands: vk::CommandBuffer, value: &T) {
+        const { assert!(size_of::<T>().is_multiple_of(size_of::<u32>())) };
+        self.push_bytes(commands, 0, bytes_of(std::slice::from_ref(value)));
     }
 
     pub(crate) fn push(&self, commands: vk::CommandBuffer, first: usize, words: &[u32]) {
-        let request = Push {
-            kind: named(kind::PUSH),
-            next: std::ptr::null(),
-            offset: size_of::<u32>() as u32 * first as u32,
-            data: words.as_ptr().cast(),
-            len: size_of_val(words),
-        };
-        unsafe { (self.functions.push)(commands, &request) };
-    }
-}
-
-impl Properties {
-    fn sampler_reserve_beside(&self, count: u64) -> u64 {
-        if count > MOST_WITH_EMBEDDED {
-            self.sampler_reserve
-        } else {
-            self.sampler_reserve_with_embedded
-        }
+        self.push_bytes(commands, first, bytes_of(words));
     }
 
-    fn of(gpu: &Gpu) -> Self {
-        let mut told = Self {
-            kind: named(kind::PROPERTIES),
-            ..Self::default()
-        };
-        let mut properties = vk::PhysicalDeviceProperties2 {
-            p_next: (&raw mut told).cast(),
-            ..vk::PhysicalDeviceProperties2::default()
-        };
-        unsafe {
-            gpu.instance
-                .get_physical_device_properties2(gpu.physical, &mut properties);
-        }
-        told.next = 0;
-        told
+    fn push_bytes(&self, commands: vk::CommandBuffer, first: usize, bytes: &[u8]) {
+        let data = vk::HostAddressRangeConstEXT::default().address(bytes);
+        let request = vk::PushDataInfoEXT::default()
+            .offset(size_of::<u32>() as u32 * first as u32)
+            .data(data);
+        unsafe { self.device.cmd_push_data(commands, &request) };
     }
 }
 
@@ -507,15 +479,17 @@ pub(crate) struct Layout {
 impl Layout {
     fn of(properties: &Properties) -> Self {
         let step = properties
-            .image_len
-            .max(properties.buffer_len)
+            .image_descriptor_size
+            .max(properties.buffer_descriptor_size)
             .next_multiple_of(
                 properties
-                    .image_alignment
-                    .max(properties.buffer_alignment)
+                    .image_descriptor_alignment
+                    .max(properties.buffer_descriptor_alignment)
                     .max(1),
             );
-        let notes = properties.resource_reserve.next_multiple_of(HEAD_LEN);
+        let notes = properties
+            .min_resource_heap_reserved_range
+            .next_multiple_of(HEAD_LEN);
         let long_texels = (notes + HEAD_LEN).next_multiple_of(step.max(1));
         Self {
             notes,
@@ -528,7 +502,7 @@ impl Layout {
 
 struct Border {
     color: vk::SamplerCustomBorderColorCreateInfoEXT<'static>,
-    index: BorderIndex,
+    index: vk::SamplerCustomBorderColorIndexCreateInfoEXT<'static>,
 }
 
 struct Embedded {
@@ -544,14 +518,24 @@ impl Embedded {
             first = std::ptr::from_ref(reduction).cast();
         }
         if let Some(Border { color, index }) = &mut self.border {
-            index.next = first;
+            index.p_next = first;
             color.p_next = std::ptr::from_ref(index).cast();
             first = std::ptr::from_ref(color).cast();
         }
         self.information.p_next = first;
     }
+
+    fn mapping(&mut self, set: u32, binding: u32) -> Mapping {
+        self.link();
+        let source = vk::DescriptorMappingSourceConstantOffsetEXT {
+            p_embedded_sampler: &raw const self.information,
+            ..Default::default()
+        };
+        at_constant_offset(set, binding, source)
+    }
 }
 
+#[derive(Default)]
 pub(crate) struct Mappings {
     all: Vec<Mapping>,
     _embedded: Box<[Embedded]>,
@@ -569,84 +553,123 @@ impl std::fmt::Debug for Mappings {
     }
 }
 
-pub(crate) struct Mapped<'a> {
-    list: MappingList,
-    mappings: std::marker::PhantomData<&'a Mappings>,
+fn mapping(
+    set: u32,
+    first: u32,
+    source: vk::DescriptorMappingSourceEXT,
+    data: vk::DescriptorMappingSourceDataEXT<'static>,
+) -> Mapping {
+    vk::DescriptorSetAndBindingMappingEXT::default()
+        .descriptor_set(set)
+        .first_binding(first)
+        .binding_count(1)
+        .resource_mask(vk::SpirvResourceTypeFlagsEXT::ALL)
+        .source(source)
+        .source_data(data)
 }
 
-fn mapping(set: u32, first: u32, count: u32, source: u32, data: Source) -> Mapping {
-    const ALL: u32 = 0x7fff_ffff;
-    Mapping {
-        kind: named(kind::MAPPING),
-        next: std::ptr::null(),
-        set,
-        first,
-        count,
-        resources: ALL,
-        source,
-        data,
-    }
+fn at_constant_offset(
+    set: u32,
+    first: u32,
+    constant_offset: vk::DescriptorMappingSourceConstantOffsetEXT<'static>,
+) -> Mapping {
+    let data = vk::DescriptorMappingSourceDataEXT { constant_offset };
+    let source = vk::DescriptorMappingSourceEXT::HEAP_WITH_CONSTANT_OFFSET;
+    mapping(set, first, source, data)
 }
 
 impl Mappings {
-    pub(crate) fn list(&self) -> Mapped<'_> {
-        Mapped {
-            list: MappingList {
-                kind: named(kind::MAPPINGS),
-                next: std::ptr::null(),
-                count: self.all.len() as u32,
-                mappings: self.all.as_ptr(),
-            },
-            mappings: std::marker::PhantomData,
-        }
+    pub(crate) fn list(&self) -> vk::ShaderDescriptorSetAndBindingMappingInfoEXT<'_> {
+        vk::ShaderDescriptorSetAndBindingMappingInfoEXT::default().mappings(&self.all)
     }
 }
 
 impl Heaps {
+    pub(crate) fn stage_mappings(
+        &self,
+        stage: Stage,
+        slots: impl IntoIterator<Item = Slot>,
+    ) -> Mappings {
+        let push_at = STAGE_PUSH_AT + stage as usize * size_of::<StagePush>();
+        let address_at = (push_at + std::mem::offset_of!(StagePush, address)) as u32;
+        let block_at = (push_at + std::mem::offset_of!(StagePush, block)) as u32;
+        let all = slots.into_iter().map(|slot| {
+            let at = self.slots.at(slot) as u32;
+            let (source, data) = if let Slot::Sampler(_) = slot {
+                let indirect_index = vk::DescriptorMappingSourceIndirectIndexEXT::default()
+                    .push_offset(address_at)
+                    .address_offset(at)
+                    .heap_index_stride(self.properties.sampler_descriptor_size as u32);
+                (
+                    vk::DescriptorMappingSourceEXT::HEAP_WITH_INDIRECT_INDEX,
+                    vk::DescriptorMappingSourceDataEXT { indirect_index },
+                )
+            } else {
+                let push_index = vk::DescriptorMappingSourcePushIndexEXT::default()
+                    .heap_offset(at)
+                    .push_offset(block_at)
+                    .heap_index_stride(LINE as u32);
+                (
+                    vk::DescriptorMappingSourceEXT::HEAP_WITH_PUSH_INDEX,
+                    vk::DescriptorMappingSourceDataEXT { push_index },
+                )
+            };
+            mapping(stage.set(), slot.binding(), source, data)
+        });
+        Mappings {
+            all: all.collect(),
+            _embedded: Box::default(),
+        }
+    }
+
+    pub(crate) fn image_mappings(
+        &self,
+        samplers: &[(u32, SamplerKey)],
+        images: u32,
+        push_at: usize,
+    ) -> Result<Mappings, Error> {
+        let step = self.layout().step as u32;
+        let push_index = vk::DescriptorMappingSourcePushIndexEXT::default()
+            .push_offset(push_at as u32)
+            .heap_index_stride(step)
+            .heap_array_stride(step);
+        let data = vk::DescriptorMappingSourceDataEXT { push_index };
+        let source = vk::DescriptorMappingSourceEXT::HEAP_WITH_PUSH_INDEX;
+        let mut all = vec![mapping(0, images, source, data)];
+        let embedded = { samplers.iter() }.map(|(_, sampler)| self.embedded(sampler));
+        let mut embedded = embedded.collect::<Result<Box<[_]>, _>>()?;
+        for ((binding, _), made) in samplers.iter().zip(&mut embedded) {
+            all.push(made.mapping(0, *binding));
+        }
+        Ok(Mappings {
+            all,
+            _embedded: embedded,
+        })
+    }
+
     pub(crate) fn mappings<'r>(
         &self,
         samplers: &[SamplerKey],
         roots: impl IntoIterator<Item = &'r Roots>,
     ) -> Result<Mappings, Error> {
-        const AT_CONSTANT_OFFSET: u32 = 0;
-        const AT_PUSHED_ADDRESS: u32 = 6;
         const WORD_LEN: u32 = 4;
         let layout = self.layout();
         let array = |set: u32, offset: u64, step: u64| {
-            let source = ConstantOffset {
-                offset: offset as u32,
-                step: step as u32,
-                embedded: std::ptr::null(),
-                sampler_offset: 0,
-                sampler_step: 0,
-            };
-            mapping(set, 0, 1, AT_CONSTANT_OFFSET, Source::of(source))
+            let source = vk::DescriptorMappingSourceConstantOffsetEXT::default()
+                .heap_offset(offset as u32)
+                .heap_array_stride(step as u32);
+            at_constant_offset(set, 0, source)
         };
         let mut all = vec![
             array(sets::RESOURCES, layout.resources, layout.step),
-            array(sets::SAMPLERS, 0, self.properties.sampler_len),
+            array(sets::SAMPLERS, 0, self.properties.sampler_descriptor_size),
             array(sets::NOTES, layout.notes, 0),
             array(sets::LONG_TEXELS, layout.long_texels, layout.step),
         ];
         let embedded = { samplers.iter() }.map(|sampler| self.embedded(sampler));
         let mut embedded = embedded.collect::<Result<Box<[_]>, _>>()?;
         for (binding, made) in (0..).zip(&mut embedded) {
-            made.link();
-            let source = ConstantOffset {
-                offset: 0,
-                step: 0,
-                embedded: (&raw const made.information).cast(),
-                sampler_offset: 0,
-                sampler_step: 0,
-            };
-            let source = Source::of(source);
-            all.push(mapping(
-                sets::FIXED_SAMPLERS,
-                binding,
-                1,
-                AT_CONSTANT_OFFSET,
-                source,
-            ));
+            all.push(made.mapping(sets::FIXED_SAMPLERS, binding));
         }
         let mut words: Vec<u32> = { roots.into_iter() }
             .flat_map(|roots| &roots.views)
@@ -656,8 +679,11 @@ impl Heaps {
         words.sort_unstable();
         words.dedup();
         all.extend(words.into_iter().map(|at| {
-            let source = Source::of(at * WORD_LEN);
-            mapping(sets::ROOT_CONSTANTS, at, 1, AT_PUSHED_ADDRESS, source)
+            let data = vk::DescriptorMappingSourceDataEXT {
+                push_address_offset: at * WORD_LEN,
+            };
+            let source = vk::DescriptorMappingSourceEXT::PUSH_ADDRESS;
+            mapping(sets::ROOT_CONSTANTS, at, source, data)
         }));
         Ok(Mappings {
             all,
@@ -684,48 +710,28 @@ impl Heaps {
         let index = if let Some(known) = borders.get(&bits) {
             *known
         } else {
-            let mut index = 0;
-            unsafe { (self.functions.register_border)(self.device, &color, vk::FALSE, &mut index) }
-                .result()?;
+            let index = unsafe { self.device.register_custom_border_color(&color, false)? };
             borders.insert(bits, index);
             index
         };
         Ok(Border {
             color,
-            index: BorderIndex {
-                kind: named(kind::BORDER),
-                next: std::ptr::null(),
-                index,
-            },
+            index: vk::SamplerCustomBorderColorIndexCreateInfoEXT::default().index(index),
         })
     }
 
     pub(crate) fn sampler(&self, sampler: &SamplerKey) -> Result<Descriptor, Error> {
         let mut made = self.embedded(sampler)?;
         made.link();
-        let mut written = vk::Result::SUCCESS;
+        let mut written = Ok(());
         let descriptor = Descriptor::written(self.len_of(vk::DescriptorType::SAMPLER), |bytes| {
-            let to = HostRange {
-                address: bytes.as_mut_ptr().cast(),
-                len: bytes.len(),
+            let to = [vk::HostAddressRangeEXT::default().address(bytes)];
+            written = unsafe {
+                self.device
+                    .write_sampler_descriptors(&[made.information], &to)
             };
-            written =
-                unsafe { (self.functions.write_samplers)(self.device, 1, &made.information, &to) };
         });
-        written.result()?;
+        written?;
         Ok(descriptor)
-    }
-}
-
-impl Mapped<'_> {
-    pub(super) fn chained_to<'s>(
-        &'s mut self,
-        stage: vk::PipelineShaderStageCreateInfo<'s>,
-    ) -> vk::PipelineShaderStageCreateInfo<'s> {
-        self.list.next = stage.p_next;
-        vk::PipelineShaderStageCreateInfo {
-            p_next: (&raw const self.list).cast(),
-            ..stage
-        }
     }
 }

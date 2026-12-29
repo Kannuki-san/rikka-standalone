@@ -12,8 +12,8 @@ const SIZE: u32 = 64;
 const HIGH: (u32, u32) = (SIZE / 2, 4);
 
 fn renderer() -> TestRenderer {
-    rikka_test_renderer::renderer_3d("rikka-sky-test")
-        .expect("a Vulkan 1.3 device with the mesh feature set is required for these tests")
+    rikka_test_renderer::renderer("rikka-sky-test")
+        .expect("a Vulkan 1.4 device with the mesh feature set is required for these tests")
 }
 
 fn clear_look(hour: f32, adaptation: f32) -> Look {

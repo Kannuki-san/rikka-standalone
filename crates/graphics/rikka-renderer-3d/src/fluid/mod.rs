@@ -10,7 +10,7 @@ mod surface;
 mod targets;
 mod wet;
 
-use ash::vk;
+use rikka_vulkan::vk;
 
 use rikka_spirv::PackedShader;
 

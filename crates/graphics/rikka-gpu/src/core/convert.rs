@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use ash::vk;
+use rikka_vulkan::vk;
 
 use crate::core::device::RenderDevice;
 use crate::core::frame_ctx::GpuFrameCtx;
@@ -8,6 +8,7 @@ use crate::core::image::{GpuImage, ImageAccess, record_barriers};
 use crate::core::pipeline::{Blend, Compiling, GraphicsPipelineDesc, Pipeline};
 use crate::core::sampler::Filtering;
 use crate::error::Result;
+use crate::video::VideoPlane;
 
 pub const FX_FORMAT: vk::Format = vk::Format::R8G8B8A8_UNORM;
 pub(crate) const DEEP_FORMAT: vk::Format = vk::Format::R16G16B16A16_SFLOAT;
@@ -23,7 +24,7 @@ pub(crate) struct ConvertPush {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct ConvertPlane {
-    pub view: vk::ImageView,
+    pub plane: VideoPlane,
     pub linear: bool,
 }
 
@@ -34,7 +35,8 @@ struct ShaderPush {
     uv_scale: [f32; 2],
     chroma_packed: u32,
     chroma_swapped: u32,
-    planes: [u32; 4],
+    planes: [u32; 3],
+    sampler: u32,
     chroma_offset: [f32; 2],
 }
 
@@ -94,20 +96,16 @@ pub fn ycbcr_matrix(
 
 pub struct YcbcrConverter {
     device: Arc<RenderDevice>,
-    table_layout: vk::DescriptorSetLayout,
     pipeline: Compiling<Pipeline>,
     deep: Option<Compiling<Pipeline>>,
 }
 
 impl YcbcrConverter {
-    pub fn new(device: Arc<RenderDevice>, table_layout: vk::DescriptorSetLayout) -> Self {
+    pub fn new(device: Arc<RenderDevice>) -> Self {
         Self {
-            pipeline: Compiling::start(&device, move |device| {
-                build_pipeline(device, table_layout, FX_FORMAT)
-            }),
+            pipeline: Compiling::start(&device, |device| build_pipeline(device, FX_FORMAT)),
             deep: None,
             device,
-            table_layout,
         }
     }
 
@@ -123,19 +121,19 @@ impl YcbcrConverter {
         planes: [ConvertPlane; 3],
         push: ConvertPush,
     ) -> Result<()> {
-        let handles = match target.format() {
-            DEEP_FORMAT => {
-                let table_layout = self.table_layout;
-                self.deep
-                    .get_or_insert_with(|| {
-                        Compiling::start(&self.device, move |device| {
-                            build_pipeline(device, table_layout, DEEP_FORMAT)
-                        })
-                    })
-                    .get()?
-                    .handles()
-            }
-            _ => self.pipeline.get()?.handles(),
+        let pipeline = match target.format() {
+            DEEP_FORMAT => self
+                .deep
+                .get_or_insert_with(|| {
+                    Compiling::start(&self.device, |device| build_pipeline(device, DEEP_FORMAT))
+                })
+                .get()?
+                .handle(),
+            _ => self.pipeline.get()?.handle(),
+        };
+        let filtering = match planes.iter().all(|plane| plane.linear) {
+            true => Filtering::LinearClamp,
+            false => Filtering::NearestClamp,
         };
         let push = ShaderPush {
             rows: push.rows,
@@ -144,6 +142,7 @@ impl YcbcrConverter {
             chroma_swapped: push.chroma_swapped.into(),
             chroma_offset: push.chroma_offset,
             planes: bind_planes(ctx, planes)?,
+            sampler: filtering.slot(),
         };
 
         ctx.begin_pass("rikka.convert");
@@ -157,7 +156,7 @@ impl YcbcrConverter {
         let extent = target.extent();
         let attachments = [vk::RenderingAttachmentInfo::default()
             .image_view(target.view())
-            .image_layout(vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL)
+            .image_layout(vk::ImageLayout::GENERAL)
             .load_op(vk::AttachmentLoadOp::DONT_CARE)
             .store_op(vk::AttachmentStoreOp::STORE)];
         let area = vk::Rect2D {
@@ -171,22 +170,8 @@ impl YcbcrConverter {
 
         unsafe {
             device.cmd_begin_rendering(cmd, &rendering);
-            device.cmd_bind_pipeline(cmd, vk::PipelineBindPoint::GRAPHICS, handles.pipeline);
-            device.cmd_bind_descriptor_sets(
-                cmd,
-                vk::PipelineBindPoint::GRAPHICS,
-                handles.layout,
-                0,
-                &[ctx.resources.set()],
-                &[],
-            );
-            device.cmd_push_constants(
-                cmd,
-                handles.layout,
-                vk::ShaderStageFlags::FRAGMENT,
-                0,
-                bytemuck::bytes_of(&push),
-            );
+            device.cmd_bind_pipeline(cmd, vk::PipelineBindPoint::GRAPHICS, pipeline);
+            ctx.device.push(cmd, 0, bytemuck::bytes_of(&push));
             device.cmd_set_viewport(
                 cmd,
                 0,
@@ -218,44 +203,29 @@ impl std::fmt::Debug for YcbcrConverter {
     }
 }
 
-fn bind_planes(ctx: &mut GpuFrameCtx<'_>, planes: [ConvertPlane; 3]) -> Result<[u32; 4]> {
-    let mut slots = [0u32; 4];
-    let mut bound: Vec<(ConvertPlane, u32)> = Vec::with_capacity(planes.len());
-    for (index, plane) in planes.into_iter().enumerate() {
-        let slot = match bound.iter().find(|(bound_plane, _)| *bound_plane == plane) {
-            Some(&(_, slot)) => slot,
+fn bind_planes(ctx: &mut GpuFrameCtx<'_>, planes: [ConvertPlane; 3]) -> Result<[u32; 3]> {
+    let mut slots = [0u32; 3];
+    for index in 0..planes.len() {
+        let plane = planes[index];
+        slots[index] = match planes[..index].iter().position(|bound| *bound == plane) {
+            Some(same) => slots[same],
             None => {
-                let filtering = match plane.linear {
-                    true => Filtering::LinearClamp,
-                    false => Filtering::NearestClamp,
-                };
-                let sampler = ctx.samplers.table()[filtering.slot() as usize];
-                let slot = ctx.resources.allocate(plane.view, sampler)?;
+                let slot = ctx.resources.allocate(&plane.plane.described())?;
                 ctx.resources.release(slot, ctx.frame_value);
-                bound.push((plane, slot));
                 slot
             }
         };
-        slots[index] = slot;
     }
     Ok(slots)
 }
 
-fn build_pipeline(
-    device: &Arc<RenderDevice>,
-    table_layout: vk::DescriptorSetLayout,
-    color_format: vk::Format,
-) -> Result<Pipeline> {
-    let set_layouts = [table_layout];
+fn build_pipeline(device: &Arc<RenderDevice>, color_format: vk::Format) -> Result<Pipeline> {
     Pipeline::build(
         device,
         "rikka.convert.ycbcr",
         &GraphicsPipelineDesc {
             vertex_spv: shaders_gpu::FULLSCREEN_VERT.spirv,
             fragment_spv: shaders_gpu::YCBCR_CONVERT_FRAG.spirv,
-            set_layouts: &set_layouts,
-            push_constant_size: std::mem::size_of::<ShaderPush>() as u32,
-            push_constant_stages: vk::ShaderStageFlags::FRAGMENT,
             color_format,
             blend: Blend::Opaque,
         },

@@ -320,12 +320,7 @@ fn invalid_composites_are_refused() {
         let drawn = attempt(&mut renderer, &scene, with(composite));
         assert!(matches!(drawn, Err(Error::Invalid(_))), "{case}: {drawn:?}");
     }
-    assert!(
-        renderer
-            .three()
-            .destroy_effect(split)
-            .expect("meshes are enabled")
-    );
+    assert!(renderer.three().destroy_effect(split));
     let mut gone = Composite::new();
     graded(&mut gone);
     gone.push(EffectInstance::new(split));

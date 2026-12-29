@@ -13,8 +13,7 @@ pub(crate) const SIZE: u32 = 64;
 pub(crate) const SCREEN_HALF: f32 = 2.185_204;
 
 pub(crate) fn renderer() -> TestRenderer {
-    rikka_test_renderer::renderer_3d("rikka-shader-presets-gpu-test")
-        .expect("a Vulkan 1.3 device with the mesh feature set is required for these tests")
+    rikka_test_renderer::renderer("rikka-shader-presets-gpu-test").expect("a Vulkan 1.4 device")
 }
 
 pub(crate) fn preset(key: &str) -> MaterialTemplate {

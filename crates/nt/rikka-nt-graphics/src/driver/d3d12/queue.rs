@@ -4,10 +4,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, Sender};
 use std::thread::JoinHandle;
 
-use ash::vk;
-use gpu_allocator::MemoryLocation;
 use rikka_nt_kernel::subsystem::User;
 use rikka_sync::{Condvar, Mutex};
+use rikka_vulkan::vk;
+use rikka_vulkan_memory::Placement;
 
 use super::decoder::Order;
 use super::device::{DeviceState, Owner};
@@ -150,12 +150,6 @@ fn watch(device: &'static Device, timeline: vk::Semaphore, reached: &Receiver<(u
     }
 }
 
-fn order(raw: &ash::Device, commands: vk::CommandBuffer) {
-    let everything = [EVERYTHING];
-    let dependency = vk::DependencyInfo::default().memory_barriers(&everything);
-    unsafe { raw.cmd_pipeline_barrier2(commands, &dependency) };
-}
-
 fn record_order(device: &Device, pool: vk::CommandPool) -> Result<vk::CommandBuffer, Error> {
     let raw = &device.raw;
     let information = vk::CommandBufferAllocateInfo::default()
@@ -166,7 +160,7 @@ fn record_order(device: &Device, pool: vk::CommandPool) -> Result<vk::CommandBuf
         vk::CommandBufferBeginInfo::default().flags(vk::CommandBufferUsageFlags::SIMULTANEOUS_USE);
     unsafe {
         raw.begin_command_buffer(commands, &information)?;
-        order(raw, commands);
+        device.put_barrier(commands, EVERYTHING);
         raw.end_command_buffer(commands)?;
     }
     Ok(commands)
@@ -180,7 +174,7 @@ impl Commands {
                     | vk::CommandPoolCreateFlags::TRANSIENT,
             )
             .queue_family_index(queue.family);
-        let pool = unsafe { device.raw.create_command_pool(&information, None)? };
+        let pool = unsafe { device.raw.create_command_pool(&information)? };
         let order = record_order(device, pool)?;
         const WATCHER: &str = "rikka-nt-fences";
         let timeline = Arc::new(Timeline::new(device)?);
@@ -213,7 +207,7 @@ impl Commands {
 
     fn record(
         &mut self,
-        record: impl FnOnce(&ash::Device, vk::CommandBuffer),
+        record: impl FnOnce(&rikka_vulkan::Device, vk::CommandBuffer),
     ) -> Result<vk::CommandBuffer, Error> {
         let raw = &self.device.raw;
         let is_free = self
@@ -330,7 +324,7 @@ impl Commands {
             tracing::error!("fence thread panicked");
         }
         unsafe {
-            self.device.raw.destroy_command_pool(self.pool, None);
+            self.device.raw.destroy_command_pool(self.pool);
         }
     }
 
@@ -384,11 +378,12 @@ impl Commands {
             }
             order.decode(coded)
         } else {
-            let usage = vk::BufferUsageFlags::TRANSFER_DST;
+            let usage = vk::BufferUsageFlags2::TRANSFER_DST;
             let len = order.coded_len();
-            let buffer = Buffer::new(self.device, len, usage, MemoryLocation::GpuToCpu)?;
+            let buffer = Buffer::new(self.device, len, usage, Placement::Readback)?;
+            let device = self.device;
             let commands =
-                self.record(|raw, commands| order.read_back(raw, commands, buffer.raw))?;
+                self.record(|_, commands| order.read_back(device, commands, buffer.address))?;
             self.add([commands]);
             self.finish()?;
             let coded = buffer.mapped.map(|mapped| unsafe {
@@ -468,11 +463,12 @@ impl Commands {
         }
         let grows = fence.prepare(value)?;
         let is_ordered = self.is_ordered;
-        let commands = self.record(|raw, commands| {
+        let device = self.device;
+        let commands = self.record(|_, commands| {
             if !is_ordered {
-                order(raw, commands);
+                device.put_barrier(commands, EVERYTHING);
             }
-            fence.record(raw, commands, value);
+            fence.record(device, commands, value);
         })?;
         self.add([commands]);
         self.end(grows.then(|| all_commands(fence.semaphore(), value)));

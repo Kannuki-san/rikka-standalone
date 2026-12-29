@@ -1,5 +1,5 @@
-use ash::vk;
 use rikka_nt_kernel::subsystem::{Argument as _, User};
+use rikka_vulkan::vk;
 
 use super::device::Owner;
 use super::list::Recording;
@@ -7,7 +7,7 @@ use super::root::{RootSignature, push_range};
 use crate::driver::result;
 use crate::driver::slot::Slot;
 use crate::gpu::generated::{Sequence, Stored, Token};
-use crate::gpu::{Device, EVERYTHING, Error};
+use crate::gpu::{Device, Drawing, EVERYTHING, Error};
 use crate::kmt::structures;
 
 structures! {
@@ -78,13 +78,6 @@ pub(super) struct CommandSignature {
     work_at: u32,
     changes_state: bool,
     sequence: Option<Sequence>,
-}
-
-#[derive(Clone, Copy, Debug)]
-pub(super) struct Placed {
-    pub(super) buffer: vk::Buffer,
-    pub(super) offset: u64,
-    pub(super) address: u64,
 }
 
 const WORD_LEN: u32 = size_of::<u32>() as u32;
@@ -159,8 +152,7 @@ impl CommandSignature {
         let sequence = match &device.generated {
             Some(generated) if changes_state || work == Work::Dispatch => {
                 let stages = work.stages();
-                let layout = root.map(|root| root.binding.seen());
-                Some(generated.sequence(stages, asked.stride, layout, &tokens)?)
+                Some(generated.sequence(stages, asked.stride, &tokens)?)
             }
             _ => None,
         };
@@ -177,11 +169,11 @@ impl CommandSignature {
         &'static self,
         recording: &mut Recording,
         most: u32,
-        arguments: Placed,
-        count: Option<Placed>,
+        arguments: u64,
+        count: Option<u64>,
     ) -> Result<(), Error> {
-        let at = arguments.offset + u64::from(self.work_at);
-        let (buffer, stride) = (arguments.buffer, self.stride);
+        let at = arguments + u64::from(self.work_at);
+        let stride = self.stride;
         let needs_sequence = self.changes_state || self.work == Work::Dispatch && count.is_some();
         if needs_sequence {
             let Some(sequence) = &self.sequence else {
@@ -189,10 +181,10 @@ impl CommandSignature {
                 return Ok(());
             };
             let stored = Stored {
-                address: arguments.address,
+                address: arguments,
                 len: u64::from(stride) * u64::from(most),
                 most,
-                count_address: count.map_or(0, |count| count.address),
+                count_address: count.unwrap_or(0),
             };
             return recording.run_sequence(sequence, &stored, self.work.point());
         }
@@ -200,26 +192,19 @@ impl CommandSignature {
             (Work::Dispatch, _) => {
                 for index in 0..most {
                     let at = at + u64::from(index) * u64::from(stride);
-                    recording.dispatch(|raw, commands| unsafe {
-                        raw.cmd_dispatch_indirect(commands, buffer, at);
-                    });
+                    let device = recording.device;
+                    recording.dispatch(|_, commands| device.dispatch_indirect(commands, at));
                 }
             }
             (Work::TraceRays, count) => {
                 const RAYS_LEN: u32 = 104;
-                let mut from = (arguments.address, stride);
+                let mut from = (arguments, stride);
                 if let Some(count) = count {
                     let len = u64::from(most) * u64::from(RAYS_LEN);
                     let device = recording.device;
                     let counted = recording.pool.own_scratch(device, len)?;
                     recording.stop_drawing();
-                    device.count_rays(
-                        recording.commands,
-                        count.address,
-                        from,
-                        counted.address,
-                        most,
-                    );
+                    device.count_rays(recording.commands, count, from, counted.address, most);
                     recording.restore_compute();
                     recording.barrier(EVERYTHING);
                     from = (counted.address, RAYS_LEN);
@@ -227,47 +212,22 @@ impl CommandSignature {
                 for index in 0..most {
                     let address = from.0 + u64::from(index) * u64::from(from.1);
                     recording.trace(|rays, commands| unsafe {
-                        rays.indirect.cmd_trace_rays_indirect2(commands, address);
+                        rays.cmd_trace_rays_indirect2(commands, address);
                     });
                 }
             }
-            (Work::DrawMeshes, count) => {
-                let Some(meshes) = &recording.device.meshes else {
-                    return Ok(());
+            (Work::DrawMeshes, _) if !recording.device.abilities.has_meshes => {}
+            (work, count) => {
+                let drawing = match work {
+                    Work::DrawMeshes => Drawing::Meshes,
+                    Work::DrawIndexed => Drawing::Indices,
+                    _ => Drawing::Vertices,
                 };
-                recording.draw(|_, commands| unsafe {
-                    match count {
-                        None => {
-                            meshes.cmd_draw_mesh_tasks_indirect(commands, buffer, at, most, stride);
-                        }
-                        Some(count) => meshes.cmd_draw_mesh_tasks_indirect_count(
-                            commands,
-                            buffer,
-                            at,
-                            count.buffer,
-                            count.offset,
-                            most,
-                            stride,
-                        ),
-                    }
+                let device = recording.device;
+                recording.draw(|_, commands| {
+                    device.draw_indirect(commands, drawing, (at, stride), most, count);
                 });
             }
-            (Work::Draw, None) => recording.draw(|raw, commands| unsafe {
-                raw.cmd_draw_indirect(commands, buffer, at, most, stride);
-            }),
-            (Work::DrawIndexed, None) => recording.draw(|raw, commands| unsafe {
-                raw.cmd_draw_indexed_indirect(commands, buffer, at, most, stride);
-            }),
-            (Work::Draw, Some(count)) => recording.draw(|raw, commands| unsafe {
-                let (from, offset) = (count.buffer, count.offset);
-                raw.cmd_draw_indirect_count(commands, buffer, at, from, offset, most, stride);
-            }),
-            (Work::DrawIndexed, Some(count)) => recording.draw(|raw, commands| unsafe {
-                let (from, offset) = (count.buffer, count.offset);
-                raw.cmd_draw_indexed_indirect_count(
-                    commands, buffer, at, from, offset, most, stride,
-                );
-            }),
         }
         Ok(())
     }

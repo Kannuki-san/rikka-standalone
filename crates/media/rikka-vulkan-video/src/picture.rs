@@ -1,7 +1,6 @@
-use std::ptr;
 use std::sync::Arc;
 
-use ash::vk;
+use rikka_vulkan::vk;
 
 use crate::capabilities::Capabilities;
 use crate::device::VideoDevice;
@@ -50,8 +49,9 @@ impl Image {
                 .queue_family_indices(&families),
             false => info.sharing_mode(vk::SharingMode::EXCLUSIVE),
         };
-        info.p_next = ptr::from_ref(request.profile.list()).cast();
-        let image = unsafe { device.device.create_image(&info, None) }?;
+        let mut list = *request.profile.list();
+        info = info.push_next(&mut list);
+        let image = unsafe { device.device.create_image(&info) }?;
         let requirements = unsafe { device.device.get_image_memory_requirements(image) };
         let memory = match device.allocate(
             requirements,
@@ -60,7 +60,7 @@ impl Image {
         ) {
             Ok(memory) => memory,
             Err(error) => {
-                unsafe { device.device.destroy_image(image, None) };
+                unsafe { device.device.destroy_image(image) };
                 return Err(error);
             }
         };
@@ -86,7 +86,7 @@ impl Image {
                 })
                 .push_next(&mut usage);
             made.views
-                .push(unsafe { device.device.create_image_view(&view, None) }?);
+                .push(unsafe { device.device.create_image_view(&view) }?);
         }
         Ok(made)
     }
@@ -96,10 +96,10 @@ impl Drop for Image {
     fn drop(&mut self) {
         unsafe {
             for view in self.views.drain(..) {
-                self.device.device.destroy_image_view(view, None);
+                self.device.device.destroy_image_view(view);
             }
-            self.device.device.destroy_image(self.image, None);
-            self.device.device.free_memory(self.memory, None);
+            self.device.device.destroy_image(self.image);
+            self.device.device.free_memory(self.memory);
         }
     }
 }

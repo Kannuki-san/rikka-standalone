@@ -2,8 +2,8 @@ use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Weak};
 
-use ash::vk;
 use rikka_sync::{Condvar, Mutex};
+use rikka_vulkan::vk;
 
 use super::Fence;
 use super::common::Reach;
@@ -53,7 +53,7 @@ impl Watched {
                 fence.settle();
             }
         }
-        unsafe { device.raw.destroy_semaphore(semaphore, None) };
+        unsafe { device.raw.destroy_semaphore(semaphore) };
     }
 }
 

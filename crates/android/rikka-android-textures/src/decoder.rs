@@ -1,5 +1,5 @@
-use ash::{khr, vk};
 use rikka_sync::Mutex;
+use rikka_vulkan::{Replaced, vk};
 
 use crate::Compressed;
 use crate::kernels::Kernels;
@@ -37,9 +37,13 @@ pub struct Copy {
     pub extent: (u32, u32),
 }
 
+const SHARED: vk::MemoryPropertyFlags =
+    vk::MemoryPropertyFlags::HOST_VISIBLE.union(vk::MemoryPropertyFlags::HOST_COHERENT);
+
 /// Decodes textures on one device.
 #[derive(Debug)]
 pub struct Decoder {
+    replaced: Replaced,
     kernels: Mutex<Kernels>,
     regions: Mutex<Regions>,
     memory_kind: u32,
@@ -47,26 +51,20 @@ pub struct Decoder {
     uniform_alignment: u64,
 }
 
-fn shared_memory(memory: &vk::PhysicalDeviceMemoryProperties) -> Option<u32> {
-    let wanted = vk::MemoryPropertyFlags::HOST_VISIBLE | vk::MemoryPropertyFlags::HOST_COHERENT;
-    let kinds = memory.memory_types_as_slice().iter();
-    let found = kinds
-        .enumerate()
-        .find(|(_, kind)| kind.property_flags.contains(wanted));
-    found.map(|(index, _)| index as u32)
-}
-
 impl Decoder {
     /// Prepares a device, which has push descriptors enabled.
     ///
     /// # Safety
     ///
-    /// The device is alive.
-    pub unsafe fn new(device: &ash::Device, support: &Support) -> Result<Self, vk::Result> {
-        let memory_kind =
-            shared_memory(&support.memory).ok_or(vk::Result::ERROR_FEATURE_NOT_PRESENT)?;
+    /// The device `replaced` is of is alive.
+    pub unsafe fn new(replaced: Replaced, support: &Support) -> Result<Self, vk::Result> {
+        let memory_kind = support
+            .memory
+            .find_type(u32::MAX, SHARED)
+            .ok_or(vk::Result::ERROR_FEATURE_NOT_PRESENT)?;
         Ok(Self {
-            kernels: Mutex::new(unsafe { Kernels::new(device) }?),
+            kernels: Mutex::new(unsafe { Kernels::new(&replaced) }?),
+            replaced,
             regions: Mutex::default(),
             memory_kind,
             storage_alignment: support.storage_alignment.max(size_of::<u32>() as u64),
@@ -84,8 +82,7 @@ impl Decoder {
     /// shaders, and the commands are being recorded for a queue that computes.
     pub unsafe fn copy(
         &self,
-        device: &ash::Device,
-        push: &khr::push_descriptor::DeviceFn,
+        device: &rikka_vulkan::Device,
         commands: vk::CommandBuffer,
         copy: &Copy,
     ) -> Result<(), vk::Result> {
@@ -167,7 +164,7 @@ impl Decoder {
             .src_access_mask(vk::AccessFlags::TRANSFER_READ | vk::AccessFlags::TRANSFER_WRITE)
             .dst_access_mask(vk::AccessFlags::SHADER_READ);
         unsafe {
-            device.cmd_pipeline_barrier(
+            self.replaced.cmd_pipeline_barrier(
                 commands,
                 vk::PipelineStageFlags::TRANSFER,
                 vk::PipelineStageFlags::COMPUTE_SHADER,
@@ -177,13 +174,12 @@ impl Decoder {
                 &[before],
             );
             device.cmd_bind_pipeline(commands, vk::PipelineBindPoint::COMPUTE, pipeline);
-            (push.cmd_push_descriptor_set_khr)(
+            device.cmd_push_descriptor_set(
                 commands,
                 vk::PipelineBindPoint::COMPUTE,
                 layout,
                 0,
-                writes.len() as u32,
-                writes.as_ptr(),
+                &writes,
             );
             device.cmd_dispatch(
                 commands,
@@ -191,7 +187,7 @@ impl Decoder {
                 blocks.1.div_ceil(GROUP),
                 copy.layer_count,
             );
-            device.cmd_pipeline_barrier(
+            self.replaced.cmd_pipeline_barrier(
                 commands,
                 vk::PipelineStageFlags::COMPUTE_SHADER,
                 vk::PipelineStageFlags::TRANSFER,
@@ -211,7 +207,7 @@ impl Decoder {
     /// The device and the image are alive, and the image can be written by
     /// shaders in other formats than its own.
     pub unsafe fn view(
-        device: &ash::Device,
+        device: &rikka_vulkan::Device,
         image: vk::Image,
         format: Compressed,
         level: u32,
@@ -229,7 +225,7 @@ impl Decoder {
                 base_array_layer: 0,
                 layer_count: vk::REMAINING_ARRAY_LAYERS,
             });
-        unsafe { device.create_image_view(&information, None) }
+        unsafe { device.create_image_view(&information) }
     }
 
     /// Frees what was made on the device.
@@ -237,9 +233,9 @@ impl Decoder {
     /// # Safety
     ///
     /// The device is alive, and no commands of this are run any more.
-    pub unsafe fn destroy(&self, device: &ash::Device) {
+    pub unsafe fn destroy(&self, device: &rikka_vulkan::Device) {
         unsafe {
-            self.kernels.lock().destroy(device);
+            self.kernels.lock().destroy(device, &self.replaced);
             self.regions.lock().destroy(device);
         }
     }

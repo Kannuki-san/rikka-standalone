@@ -10,7 +10,7 @@ const FAR: CornerRadii = CornerRadii::new(0.0, 0.0, 16.0, 16.0);
 
 fn renderer() -> TestRenderer {
     rikka_test_renderer::renderer("rikka-renderer-test")
-        .expect("a Vulkan 1.3 device is required for these tests")
+        .expect("a Vulkan 1.4 device is required for these tests")
 }
 
 fn ramp(scene: &mut Scene) {

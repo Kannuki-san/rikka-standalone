@@ -1,5 +1,5 @@
-use ash::vk;
 use rikka_types::{Point, Rect};
+use rikka_vulkan::vk;
 
 use rikka_gpu::core::table_image::TableImage;
 

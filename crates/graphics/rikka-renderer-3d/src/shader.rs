@@ -4,7 +4,7 @@ use std::sync::Arc;
 use rikka_spirv::{Descriptor, ENTRY_POINT, Model, PackedShader, Reflection, Shader};
 
 use crate::error::{Error, Result};
-use crate::state::PUSH_SIZE;
+use rikka_gpu::core::device::PUSH_SIZE;
 
 #[derive(Clone, Debug)]
 pub(crate) struct MaterialShader {
@@ -15,7 +15,6 @@ pub(crate) struct MaterialShader {
 struct ShaderInner {
     code: Code,
     hash: u64,
-    storage_images: bool,
 }
 
 #[derive(Debug)]
@@ -56,34 +55,21 @@ impl MaterialShader {
         check_stage(&reflection)?;
         check_table_bindings(&reflection, tracing)?;
         let hash = rikka_spirv::content_hash(&spirv);
-        let storage_images = reflection.uses_storage_images();
-        let shader = Self::build(Code::Spirv(Cow::Owned(spirv)), hash, storage_images);
+        let shader = Self::build(Code::Spirv(Cow::Owned(spirv)), hash);
         Ok((shader, reflection))
     }
 
     pub(crate) fn from_packed(shader: PackedShader) -> Self {
-        Self::build(
-            Code::Packed(shader),
-            shader.hash,
-            shader.uses_storage_images,
-        )
+        Self::build(Code::Packed(shader), shader.hash)
     }
 
     pub(crate) fn from_shader(shader: Shader) -> Self {
-        Self::build(
-            Code::Spirv(Cow::Borrowed(shader.spirv)),
-            shader.hash,
-            shader.uses_storage_images,
-        )
+        Self::build(Code::Spirv(Cow::Borrowed(shader.spirv)), shader.hash)
     }
 
-    fn build(code: Code, hash: u64, storage_images: bool) -> Self {
+    fn build(code: Code, hash: u64) -> Self {
         Self {
-            inner: Arc::new(ShaderInner {
-                code,
-                hash,
-                storage_images,
-            }),
+            inner: Arc::new(ShaderInner { code, hash }),
         }
     }
 
@@ -96,10 +82,6 @@ impl MaterialShader {
 
     pub(crate) fn hash(&self) -> u64 {
         self.inner.hash
-    }
-
-    pub(crate) fn uses_storage_images(&self) -> bool {
-        self.inner.storage_images
     }
 }
 
@@ -136,7 +118,7 @@ fn check_table_bindings(reflection: &Reflection, tracing: Tracing) -> Result<()>
             "shader declares more than one push constant block".into(),
         ));
     }
-    if reflection.push_size > PUSH_SIZE {
+    if reflection.push_size as usize > PUSH_SIZE {
         return Err(Error::InvalidShader(format!(
             "shader push constants use {} bytes, limit is {PUSH_SIZE}",
             reflection.push_size
@@ -144,11 +126,10 @@ fn check_table_bindings(reflection: &Reflection, tracing: Tracing) -> Result<()>
     }
     for binding in &reflection.bindings {
         let expected = match (binding.set, binding.binding) {
-            (TABLE_SET, 0) => Descriptor::SampledImage2d,
-            (TABLE_SET, 1) => Descriptor::Image2d,
-            (TABLE_SET, 2) => Descriptor::Sampler,
-            (TABLE_SET, 3) => Descriptor::StorageImage2d,
-            (TABLE_SET, 4) => Descriptor::Buffer,
+            (TABLE_SET, 0) => Descriptor::Image2d,
+            (TABLE_SET, 1) => Descriptor::Sampler,
+            (TABLE_SET, 2) => Descriptor::StorageImage2d,
+            (TABLE_SET, 3) => Descriptor::Buffer,
             (set, binding) => {
                 return Err(Error::InvalidShader(format!(
                     "shader uses set {set} binding {binding}, which is not in the rikka \

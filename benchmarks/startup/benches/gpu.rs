@@ -18,7 +18,6 @@ fn main() {
             Gpu::builder()
                 .app_name(NAME)
                 .video_decode()
-                .compute_support()
                 .build()
                 .expect("a device")
         });

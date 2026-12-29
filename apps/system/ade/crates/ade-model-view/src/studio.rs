@@ -43,12 +43,7 @@ impl std::fmt::Debug for Studio {
 
 impl Studio {
     pub fn open(name: &str) -> Told<Studio> {
-        let gpu = Gpu::builder()
-            .app_name(name)
-            .with_3d()
-            .compute_support()
-            .build()
-            .map_err(words)?;
+        let gpu = Gpu::builder().app_name(name).build().map_err(words)?;
         Studio::with_renderer(Renderer::new(&gpu).map_err(words)?)
     }
 

@@ -38,5 +38,5 @@ journalctl -b -u rikka-autologin   # 使用 rikka.autologin.user 时
 journalctl -b --user               # 使用显示管理器时
 ```
 
-常见原因是缺少 Vulkan 1.3 驱动，或显卡不支持 KMS，请参阅[系统要求](/zh-cn/requirements/)和
+常见原因是缺少 Vulkan 1.4 驱动，或显卡不支持 KMS，请参阅[系统要求](/zh-cn/requirements/)和
 [显卡驱动](/zh-cn/hardware/graphics/)。

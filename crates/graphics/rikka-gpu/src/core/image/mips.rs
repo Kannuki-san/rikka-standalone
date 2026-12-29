@@ -1,4 +1,4 @@
-use ash::vk;
+use rikka_vulkan::vk;
 
 use crate::core::device::RenderDevice;
 use crate::core::image::access::{ImageAccess, record_barriers};
@@ -9,17 +9,10 @@ pub fn mip_levels_for(extent: vk::Extent2D) -> u32 {
 }
 
 pub(crate) fn blits_linearly(device: &RenderDevice, format: vk::Format) -> bool {
-    let properties = unsafe {
-        device
-            .instance()
-            .handle()
-            .get_physical_device_format_properties(device.physical(), format)
-    };
-    properties.optimal_tiling_features.contains(
-        vk::FormatFeatureFlags::BLIT_SRC
-            | vk::FormatFeatureFlags::BLIT_DST
-            | vk::FormatFeatureFlags::SAMPLED_IMAGE_FILTER_LINEAR,
-    )
+    use vk::FormatFeatureFlags2 as Feature;
+    device
+        .features_of(format)
+        .contains(Feature::BLIT_SRC | Feature::BLIT_DST | Feature::SAMPLED_IMAGE_FILTER_LINEAR)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

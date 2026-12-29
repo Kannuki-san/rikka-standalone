@@ -1,5 +1,5 @@
-use ash::vk::{AccessFlags2 as A, MemoryBarrier2, PipelineStageFlags2 as S};
 use rikka_nt_hazards::{Access, Hazards, Marks, Phase};
+use rikka_vulkan::vk::{AccessFlags2 as A, MemoryBarrier2, PipelineStageFlags2 as S};
 
 fn run(hazards: &mut Hazards, uses: &[(&Marks, Access)]) -> Option<MemoryBarrier2<'static>> {
     let mut needed = rikka_nt_hazards::Phases::default();

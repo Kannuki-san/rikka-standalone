@@ -3,6 +3,7 @@ name = "rikka-nt-vulkan-registry"
 version.workspace = true
 edition.workspace = true
 autotests = false
+build = "build/main.rs"
 
 [package.metadata.rikka]
 visibility = [
@@ -26,5 +27,8 @@ path = "tests/main.rs"
 tracing.workspace = true
 
 [dev-dependencies]
-ash.workspace = true
+rikka-vulkan.workspace = true
 rustix.workspace = true
+
+[build-dependencies]
+rikka-vulkan-scanner.workspace = true

@@ -24,7 +24,7 @@ thread_local! {
     static ENGINE: Engine = {
         let turn = TURN.lock();
         Engine {
-            imaging: Imaging::headless().expect("a Vulkan 1.3 device that can compute"),
+            imaging: Imaging::headless().expect("a Vulkan 1.4 device that can compute"),
             _turn: turn,
         }
     };
