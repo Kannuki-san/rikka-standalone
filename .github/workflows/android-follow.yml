@@ -1,0 +1,61 @@
+name: android-follow
+
+on:
+  schedule:
+    - cron: "37 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: android-follow
+  cancel-in-progress: false
+
+jobs:
+  follow:
+    name: Pin the newest release of rikka-android
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      ANDROID: project-rikka/rikka-android
+      PIN: crates/android/rikka-android-home/data/release.json
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Pin the release
+        id: follow
+        run: |
+          gh release download --repo "$ANDROID" --pattern release.json --output "$PIN" --clobber
+          if git diff --quiet -- "$PIN"; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+          echo "release=$(jq --raw-output .release "$PIN")" >> "$GITHUB_OUTPUT"
+
+      - name: Propose the update
+        if: steps.follow.outputs.changed == 'true'
+        env:
+          RELEASE: ${{ steps.follow.outputs.release }}
+        run: |
+          branch="android/$RELEASE"
+          if git ls-remote --exit-code --heads origin "$branch" > /dev/null; then
+            echo "$branch already proposes $RELEASE"
+            exit 0
+          fi
+          git switch --create "$branch"
+          git add "$PIN"
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit --quiet --message "Follow Android $RELEASE"
+          git push --quiet origin "$branch"
+          gh pr create --head "$branch" --title "Follow Android $RELEASE" \
+            --body "Moves Android apps onto [\`$RELEASE\`](https://github.com/$ANDROID/releases/tag/$RELEASE)."
+          superseded=$(gh pr list --state open --json number,headRefName --jq '
+            .[] | select((.headRefName | startswith("android/")) and .headRefName != "android/\(env.RELEASE)") | .number
+          ')
+          for number in $superseded; do
+            gh pr close "$number" --delete-branch --comment "Superseded by $RELEASE."
+          done

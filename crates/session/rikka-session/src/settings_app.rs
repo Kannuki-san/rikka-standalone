@@ -28,6 +28,7 @@ pub enum Section {
     DateTime,
     Defaults,
     WindowsApps,
+    AndroidApps,
     System,
     Backup,
 }
@@ -47,7 +48,7 @@ pub enum Link {
 }
 
 impl Section {
-    pub const ALL: [Section; 25] = [
+    pub const ALL: [Section; 26] = [
         Section::Users,
         Section::Appearance,
         Section::Windows,
@@ -71,6 +72,7 @@ impl Section {
         Section::DateTime,
         Section::Defaults,
         Section::WindowsApps,
+        Section::AndroidApps,
         Section::System,
         Section::Backup,
     ];
@@ -101,6 +103,7 @@ impl Section {
             Section::DateTime => "date-time",
             Section::Defaults => "default-apps",
             Section::WindowsApps => "windows-apps",
+            Section::AndroidApps => "android-apps",
             Section::System => "system",
             Section::Backup => "backup",
         }

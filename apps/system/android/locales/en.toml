@@ -1,0 +1,63 @@
+[i18n]
+locale = "en"
+name = "English"
+
+[android]
+title = "Android apps"
+reading = "Loading…"
+installing = "Installing {name}…"
+
+[android.action]
+again = "Try again"
+cancel = "Cancel"
+close = "Close"
+deny = "Don't allow"
+allow = "Allow"
+install = "Install"
+open = "Open"
+stop = "Stop"
+uninstall = "Uninstall"
+update = "Update"
+
+[android.offer]
+title = "Set up Android apps"
+body = "What Android apps run on has to be downloaded once. This takes about {download} of data and {disk} of disk space."
+accept = "Download"
+
+[android.download]
+running = "Downloading…"
+unpacking = "Unpacking…"
+
+[android.app]
+install = "Install {name}?"
+update = "Update {name}?"
+version = "Version {version}"
+versions = "Version {before} → {version}"
+asks = "It may ask you for this later:"
+
+[android.done]
+title = "{name} is installed"
+body = "You find it in the launcher, like all other apps."
+
+[android.ask]
+title = "{name} asks for permission"
+body = "You can change this later in Settings."
+by = "Requested by {name}"
+uninstall = "Uninstall {name}?"
+uninstall-body = "Everything the app has stored is deleted."
+choose = "Open with"
+share = "Share with"
+choose-account = "Choose an account"
+account = "Let {name} use this account?"
+
+[android.choice]
+desktop = "Open in another program"
+copy = "Copy text"
+save = "Save as a file"
+new-account = "Add an account for {name}"
+
+[android.failed]
+title = "That did not work"
+download = "Android could not be downloaded. Check your network connection. What was downloaded so far is kept."
+space = "There is not enough room: {needed} are needed, {free} are free."
+other = "Error: {reason}"

@@ -21,6 +21,7 @@ members = [
     "crates/*/*/shaders",
     "crates/ai/providers/*",
     "crates/ai/rikka-*",
+    "crates/android/*",
     "crates/compositor/*",
     "crates/daemons/*",
     "crates/desktop/*",
@@ -99,6 +100,7 @@ ade-video-workshop = { path = "apps/system/ade/crates/ade-video-workshop" }
 ade-watch = { path = "apps/system/ade/crates/ade-watch" }
 ade-web = { path = "apps/system/ade/crates/ade-web" }
 ade-works = { path = "apps/system/ade/crates/ade-works" }
+android_kernels = { path = "crates/android/rikka-android-textures/shaders" }
 animator-assistant = { path = "apps/general/animator/crates/animator-assistant" }
 animator-body = { path = "apps/general/animator/crates/animator-body" }
 animator-booth = { path = "apps/general/animator/crates/animator-booth" }
@@ -237,6 +239,32 @@ rikka-accounts = { path = "crates/daemons/rikka-accounts" }
 rikka-activation = { path = "crates/session/rikka-activation" }
 rikka-age = { path = "crates/foundation/rikka-age" }
 rikka-agent = { path = "crates/ai/rikka-agent" }
+rikka-android-aidl = { path = "crates/android/rikka-android-aidl" }
+rikka-android-audio = { path = "crates/android/rikka-android-audio" }
+rikka-android-binder = { path = "crates/android/rikka-android-binder" }
+rikka-android-bridge = { path = "crates/android/rikka-android-bridge" }
+rikka-android-cpu = { path = "crates/android/rikka-android-cpu" }
+rikka-android-codec-params = { path = "crates/android/rikka-android-codec-params" }
+rikka-android-codecs = { path = "crates/android/rikka-android-codecs" }
+rikka-android-content = { path = "crates/android/rikka-android-content" }
+rikka-android-desktop = { path = "crates/android/rikka-android-desktop" }
+rikka-android-elf = { path = "crates/android/rikka-android-elf" }
+rikka-android-files = { path = "crates/android/rikka-android-files" }
+rikka-android-fmq = { path = "crates/android/rikka-android-fmq" }
+rikka-android-gralloc = { path = "crates/android/rikka-android-gralloc" }
+rikka-android-keyboard = { path = "crates/android/rikka-android-keyboard" }
+rikka-android-keystore = { path = "crates/android/rikka-android-keystore" }
+rikka-android-graphics = { path = "crates/android/rikka-android-graphics" }
+rikka-android-home = { path = "crates/android/rikka-android-home" }
+rikka-android-interfaces = { path = "crates/android/rikka-android-interfaces" }
+rikka-android-package = { path = "crates/android/rikka-android-package" }
+rikka-android-properties = { path = "crates/android/rikka-android-properties" }
+rikka-android-root = { path = "crates/android/rikka-android-root" }
+rikka-android-server = { path = "crates/android/rikka-android-server" }
+rikka-android-session = { path = "crates/android/rikka-android-session" }
+rikka-android-resolver = { path = "crates/android/rikka-android-resolver" }
+rikka-android-textures = { path = "crates/android/rikka-android-textures" }
+rikka-android-types = { path = "crates/android/rikka-android-types" }
 rikka-animation = { path = "crates/ui/rikka-animation" }
 rikka-annexb = { path = "crates/media/rikka-annexb" }
 rikka-apm = { path = "crates/media/rikka-apm" }
@@ -246,6 +274,7 @@ rikka-apm-audio = { path = "crates/media/rikka-apm-audio" }
 rikka-apm-ns = { path = "crates/media/rikka-apm-ns" }
 rikka-app = { path = "crates/ui/rikka-app" }
 rikka-appearance = { path = "crates/session/rikka-appearance" }
+rikka-arm64 = { path = "crates/android/rikka-arm64" }
 rikka-archive = { path = "crates/foundation/rikka-archive" }
 rikka-assist = { path = "crates/ai/rikka-assist" }
 rikka-assist-connect = { path = "crates/ai/rikka-assist-connect" }
@@ -332,6 +361,7 @@ rikka-file-view = { path = "crates/ui/rikka-file-view" }
 rikka-format = { path = "crates/foundation/rikka-format" }
 rikka-fs = { path = "crates/foundation/rikka-fs" }
 rikka-fuzzy = { path = "crates/foundation/rikka-fuzzy" }
+rikka-gamepad = { path = "crates/desktop/rikka-gamepad" }
 rikka-gltf = { path = "crates/model/rikka-gltf" }
 rikka-gpu = { path = "crates/graphics/rikka-gpu" }
 rikka-gpu-drivers = { path = "crates/graphics/rikka-gpu-drivers" }
@@ -782,7 +812,9 @@ mime_guess = "2"
 moxcms = "0.9"
 nvml-wrapper = "0.13"
 opusic-sys = { version = "0.7.5", default-features = false }
-p256 = { version = "0.14", default-features = false, features = ["ecdh", "ecdsa", "std"] }
+p256 = { version = "0.14", default-features = false, features = ["ecdh", "ecdsa", "pkcs8", "std"] }
+p384 = { version = "0.14", default-features = false, features = ["ecdh", "ecdsa", "pkcs8", "std"] }
+p521 = { version = "0.14", default-features = false, features = ["ecdh", "ecdsa", "pkcs8", "std"] }
 percent-encoding = "2"
 pipewire = { version = "0.10", features = ["v1_0_0"] }
 png = "0.18"
@@ -886,6 +918,13 @@ codegen-backend = "llvm"
 [profile.dev.package.music-qobuz-keys]
 codegen-backend = "llvm"
 
+[profile.dev.package.rikka-arm64]
+opt-level = 2
+codegen-backend = "llvm"
+
+[profile.dev.package.rikka-android-keystore]
+codegen-backend = "llvm"
+
 [profile.dev.package.rikka-archive]
 codegen-backend = "llvm"
 
@@ -911,6 +950,9 @@ codegen-backend = "llvm"
 codegen-backend = "llvm"
 
 [profile.dev.package.rikka-material-color]
+codegen-backend = "llvm"
+
+[profile.dev.package.rikka-android-cpu]
 codegen-backend = "llvm"
 
 [profile.dev.package.rikka-nt-kernel]

@@ -23,6 +23,7 @@ base64.workspace = true
 libc.workspace = true
 rikka-encoding.workspace = true
 rikka-fs.workspace = true
+rikka-gamepad.workspace = true
 rikka-mounts.workspace = true
 rikka-nt-abi.workspace = true
 rikka-nt-assembly.workspace = true

@@ -1,0 +1,169 @@
+use std::arch::naked_asm;
+use std::mem::offset_of;
+use std::sync::atomic::{AtomicU32, Ordering};
+
+use crate::cpu::{Cpu, Exclusive, Flags};
+use crate::decode::decode;
+use crate::translate::HostState;
+
+pub(crate) const BIAS: i32 = 128;
+const CACHE_BITS: u32 = 12;
+pub(crate) const CACHE_LEN: usize = 1 << CACHE_BITS;
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Entry {
+    pub(crate) address: u64,
+    pub(crate) code: u64,
+}
+
+/// What a thread runs translated code with.
+#[repr(C, align(64))]
+#[derive(Debug)]
+pub struct Context {
+    pub cpu: Cpu,
+    pub(crate) leave: u64,
+    pub(crate) assist: u64,
+    pub(crate) cache: [Entry; CACHE_LEN],
+    pub(crate) is_interrupted: AtomicU32,
+    host_stack: u64,
+    pub(crate) fault: Option<HostState>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u32)]
+pub(crate) enum Reason {
+    Look,
+    Link,
+    Stop,
+    Fault,
+}
+
+#[repr(C)]
+pub(crate) struct Left {
+    pub(crate) reason: u64,
+    pub(crate) place: u64,
+}
+
+impl Context {
+    #[must_use]
+    pub fn new() -> Box<Self> {
+        let mut context = unsafe { Box::<Self>::new_zeroed().assume_init() };
+        context.cpu = Cpu::new();
+        context.leave = leave as *const () as u64;
+        context.assist = assist as *const () as u64;
+        context.cache.fill(Entry {
+            address: u64::MAX,
+            code: 0,
+        });
+        context
+    }
+
+    /// Has the program stop soon, at a place where all of its state is known.
+    /// This is all a signal handler may do to a running context.
+    pub fn interrupt(&self) {
+        self.is_interrupted.store(1, Ordering::Release);
+    }
+
+    pub(crate) fn take_interrupt(&self) -> bool {
+        self.is_interrupted.load(Ordering::Relaxed) != 0
+            && self.is_interrupted.swap(0, Ordering::Acquire) != 0
+    }
+
+    pub(crate) fn way_out_of_fault(&self) -> Option<(u64, u64)> {
+        let way_out = abandon as *const () as u64;
+        (self.host_stack != 0).then_some((way_out, self.host_stack))
+    }
+
+    pub(crate) fn remember(&mut self, address: u64, code: u64) {
+        self.cache[(address >> 2) as usize % CACHE_LEN] = Entry { address, code };
+    }
+
+    pub(crate) unsafe fn enter(&mut self, code: u64) -> Left {
+        let before = self.host_stack;
+        let left = unsafe { enter((&raw mut self.cpu).cast(), code) };
+        self.host_stack = before;
+        left
+    }
+}
+
+pub(crate) mod place {
+    use super::{BIAS, Context, Cpu, Exclusive, Flags, offset_of};
+
+    const fn from(offset: usize) -> i32 {
+        offset as i32 - BIAS
+    }
+
+    pub(crate) const fn x(register: u8) -> i32 {
+        from(offset_of!(Cpu, x)) + register as i32 * 8
+    }
+
+    pub(crate) const fn v(register: u8) -> i32 {
+        from(offset_of!(Cpu, v)) + register as i32 * 16
+    }
+
+    pub(crate) const PC: i32 = from(offset_of!(Cpu, pc));
+    pub(crate) const FLAGS: i32 = from(offset_of!(Cpu, flags));
+    pub(crate) const NEGATIVE: i32 = FLAGS + offset_of!(Flags, negative) as i32;
+    pub(crate) const ZERO: i32 = FLAGS + offset_of!(Flags, zero) as i32;
+    pub(crate) const CARRY: i32 = FLAGS + offset_of!(Flags, carry) as i32;
+    pub(crate) const OVERFLOW: i32 = FLAGS + offset_of!(Flags, overflow) as i32;
+    pub(crate) const THREAD: i32 = from(offset_of!(Cpu, thread));
+    const EXCLUSIVE: i32 = from(offset_of!(Cpu, exclusive));
+    pub(crate) const SEEN_ADDRESS: i32 = EXCLUSIVE + offset_of!(Exclusive, address) as i32;
+    pub(crate) const SEEN: i32 = EXCLUSIVE + offset_of!(Exclusive, low) as i32;
+    pub(crate) const LEAVE: i32 = from(offset_of!(Context, leave));
+    pub(crate) const ASSIST: i32 = from(offset_of!(Context, assist));
+    pub(crate) const CACHE: i32 = from(offset_of!(Context, cache));
+    pub(crate) const IS_INTERRUPTED: i32 = from(offset_of!(Context, is_interrupted));
+}
+
+unsafe extern "sysv64" fn assist(cpu: *mut Cpu, word: u32, address: u64) {
+    unsafe {
+        let cpu = &mut *cpu;
+        cpu.pc = address;
+        cpu.execute(&decode(word));
+    }
+}
+
+#[unsafe(naked)]
+unsafe extern "sysv64" fn enter(cpu: *mut u8, code: u64) -> Left {
+    naked_asm!(
+        "push rbp",
+        "push rbx",
+        "push r12",
+        "push r13",
+        "push r14",
+        "push r15",
+        "sub rsp, 8",
+        "mov [rdi + {host_stack}], rsp",
+        "lea rbp, [rdi + {bias}]",
+        "jmp rsi",
+        bias = const BIAS,
+        host_stack = const offset_of!(Context, host_stack),
+    )
+}
+
+#[unsafe(naked)]
+unsafe extern "sysv64" fn abandon() {
+    naked_asm!(
+        "mov eax, {fault}",
+        "jmp {leave}",
+        fault = const Reason::Fault as u32,
+        leave = sym leave,
+    )
+}
+
+#[unsafe(naked)]
+unsafe extern "sysv64" fn leave() {
+    naked_asm!(
+        "add rsp, 8",
+        "pop r15",
+        "pop r14",
+        "pop r13",
+        "pop r12",
+        "pop rbx",
+        "pop rbp",
+        "ret",
+    )
+}

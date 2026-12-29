@@ -30,11 +30,14 @@ pub(crate) struct Kernel {
     pub(crate) egl: &'static [EglVendor],
 }
 
+pub(crate) const NVIDIA: &str = "nvidia";
+pub(crate) const NVIDIA_VULKAN: &str = "nvidia_icd";
+
 const KERNELS: &[Kernel] = &[
     Kernel {
-        name: "nvidia",
+        name: NVIDIA,
         mesa_vulkan: &[],
-        vendor_vulkan: &["nvidia_icd"],
+        vendor_vulkan: &[NVIDIA_VULKAN],
         egl: &[EglVendor::Nvidia, EglVendor::Mesa],
     },
     Kernel {

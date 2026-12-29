@@ -35,6 +35,10 @@ pub(crate) fn run(
     let mut targets = Vec::with_capacity(indices.len());
     for &index in indices {
         let entry = archive.entry(index)?;
+        let is_root = entry.kind == EntryKind::Directory && entry.name().is_empty();
+        if is_root {
+            continue;
+        }
 
         let accepted = filter.as_mut().is_none_or(|filter| filter(entry));
         let stripped = strip(entry.name(), options.strip_components);

@@ -1,0 +1,26 @@
+[package]
+name = "rikka-android-interfaces"
+version.workspace = true
+edition.workspace = true
+
+[package.metadata.rikka]
+visibility = [
+    "crates/**",
+    "system/rikka-android/**",
+]
+platforms = ["linux"]
+
+[lints]
+workspace = true
+
+[lib]
+test = false
+doctest = false
+
+[dependencies]
+rikka-android-binder.workspace = true
+rikka-android-fmq.workspace = true
+rikka-android-types.workspace = true
+
+[build-dependencies]
+rikka-android-aidl.workspace = true

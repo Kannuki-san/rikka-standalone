@@ -1,3 +1,4 @@
+mod android;
 mod cli;
 mod completions;
 mod desktop;
@@ -11,6 +12,7 @@ mod workspace;
 
 pub use clap_complete::Shell;
 
+pub use crate::android::AndroidCommand;
 pub use crate::cli::{Cli, Command};
 pub use crate::completions::write_completions;
 pub use crate::desktop::DesktopCommand;

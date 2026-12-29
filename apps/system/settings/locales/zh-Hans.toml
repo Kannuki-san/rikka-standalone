@@ -33,6 +33,7 @@ remote = "远程桌面"
 language = "语言与地区"
 date-time = "日期和时间"
 default-apps = "默认应用"
+android-apps = "Android 应用"
 windows-apps = "Windows 应用"
 power = "电源和电池"
 system = "系统"
@@ -1546,3 +1547,34 @@ powershell = "PowerShell"
 registry-editor = "注册表编辑器"
 system-information = "系统信息"
 task-manager = "任务管理器"
+
+[settings.android-apps]
+absent = "Android 应用尚未准备好，需要下载所需的文件。"
+failed = "无法完成操作：{reason}"
+prepare = "准备…"
+reading = "正在载入…"
+
+[settings.android-apps.apps]
+title = "应用"
+add = "安装应用…"
+choose = "选择要安装的应用文件"
+empty = "没有应用"
+no-permissions = "此应用不请求任何权限"
+open = "打开"
+settings = "权限等"
+uninstall = "卸载"
+
+[settings.android-apps.google]
+title = "Google 服务"
+about = "有些应用依靠 Google Play 服务来登录或接收消息。添加开源替代品 microG 后，其中许多应用便可使用。"
+add = "添加 microG"
+update = "更新"
+remove = "移除"
+open = "设置"
+cancel = "取消"
+version = "microG {version}"
+
+[settings.android-apps.options]
+title = "行为"
+start = "登录后即允许应用运行"
+stop = "结束所有应用"

@@ -32,7 +32,10 @@ pub use encode::{
 pub use error::{Error, Result};
 pub use export::{Container, RateMode, SoundFormat};
 pub use keyframes::Keyframes;
-pub use live::{GpuFrame, GpuLiveDecoder, LiveCodec, LiveDecoder, LivePicture};
+pub use live::{
+    GpuFrame, GpuLiveDecoder, GpuStreamDecoder, LiveCodec, LiveDecoder, LivePicture, StreamFrame,
+    VideoColor,
+};
 pub use merge::merge;
 pub use poster::{Poster, poster};
 #[cfg(unix)]

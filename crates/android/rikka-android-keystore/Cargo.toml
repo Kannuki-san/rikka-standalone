@@ -1,0 +1,48 @@
+[package]
+name = "rikka-android-keystore"
+version.workspace = true
+edition.workspace = true
+autotests = false
+
+[package.metadata.rikka]
+visibility = [
+    "crates/**",
+    "system/rikka-android/**",
+]
+platforms = ["linux"]
+
+[lints]
+workspace = true
+
+[lib]
+test = false
+doctest = false
+
+[[test]]
+name = "main"
+path = "tests/main.rs"
+
+[dependencies]
+aes.workspace = true
+aes-gcm.workspace = true
+base64.workspace = true
+cbc.workspace = true
+ctr.workspace = true
+hmac.workspace = true
+p256.workspace = true
+p384.workspace = true
+p521.workspace = true
+rand.workspace = true
+rikka-android-binder.workspace = true
+rikka-android-interfaces.workspace = true
+rikka-fs.workspace = true
+rikka-sync.workspace = true
+rsa.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha1.workspace = true
+sha2.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+x509-cert.workspace = true

@@ -1,0 +1,27 @@
+[package]
+name = "rikka-android-desk"
+version.workspace = true
+edition.workspace = true
+
+[package.metadata.rikka]
+platforms = ["linux"]
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "rikka-android-desk"
+path = "src/main.rs"
+test = false
+
+[dependencies]
+rikka-app.workspace = true
+rikka-format.workspace = true
+rikka-i18n.workspace = true
+rikka-android-home.workspace = true
+rikka-android-session.workspace = true
+rikka-dirs.workspace = true
+rikka-ui.workspace = true
+rikka-widgets.workspace = true
+serde_json.workspace = true
+tracing.workspace = true

@@ -1,8 +1,9 @@
 use std::collections::VecDeque;
 use std::sync::{Arc, Weak};
 
+use rikka_gamepad::Pad;
 use rikka_nt_abi::NtStatus;
-use rikka_nt_hid::{Pad, REPORT_LEN};
+use rikka_nt_hid::{REPORT_LEN, report};
 use rikka_nt_shared::Mutex;
 
 use crate::devices::{Control, Device};
@@ -90,7 +91,7 @@ impl Reports {
 
 impl Follower for Reports {
     fn moved(&self, _gamepad: &Gamepad, pad: &Pad) {
-        let report = pad.report();
+        let report = report(pad);
         let reader = {
             let mut queue = self.queue.lock();
             let waiting = std::iter::from_fn(|| queue.readers.pop_front());
@@ -139,7 +140,7 @@ impl Device for Reports {
                 bytes
             }
             code::DESCRIPTOR => preparsed().to_vec(),
-            code::INPUT => self.gamepad.state()?.0.report().to_vec(),
+            code::INPUT => report(&self.gamepad.state()?.0).to_vec(),
             code::BUFFER_COUNT => (self.queue.lock().limit as u32).to_le_bytes().to_vec(),
             code::SET_BUFFER_COUNT => return self.set_limit(&call.input),
             code::POLL_FREQUENCY => POLLED_EACH.to_le_bytes().to_vec(),

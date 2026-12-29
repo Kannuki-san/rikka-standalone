@@ -1,0 +1,63 @@
+[i18n]
+locale = "zh-Hans"
+name = "简体中文"
+
+[android]
+title = "Android 应用"
+reading = "正在载入…"
+installing = "正在安装 {name}…"
+
+[android.action]
+again = "重试"
+cancel = "取消"
+close = "关闭"
+deny = "不允许"
+allow = "允许"
+install = "安装"
+open = "打开"
+stop = "停止"
+uninstall = "卸载"
+update = "更新"
+
+[android.offer]
+title = "准备 Android 应用"
+body = "需要下载 Android 应用运行所需的文件，约用 {download} 流量和 {disk} 磁盘空间。只需下载一次。"
+accept = "下载"
+
+[android.download]
+running = "正在下载…"
+unpacking = "正在解压…"
+
+[android.app]
+install = "要安装 {name} 吗？"
+update = "要更新 {name} 吗？"
+version = "版本 {version}"
+versions = "版本 {before} → {version}"
+asks = "它之后可能会请求以下权限："
+
+[android.done]
+title = "已安装 {name}"
+body = "可以像其他应用一样从启动器打开。"
+
+[android.ask]
+title = "{name} 请求权限"
+body = "之后可以在“设置”中更改。"
+by = "由 {name} 请求"
+uninstall = "要卸载 {name} 吗？"
+uninstall-body = "应用保存的所有数据也会被删除。"
+choose = "打开方式"
+share = "分享到"
+choose-account = "选择账户"
+account = "允许 {name} 使用此账户吗？"
+
+[android.choice]
+desktop = "用其他程序打开"
+copy = "复制文本"
+save = "保存为文件"
+new-account = "添加 {name} 账户"
+
+[android.failed]
+title = "无法继续"
+download = "无法下载 Android。请检查网络连接，已下载的部分会保留。"
+space = "空间不足：需要 {needed}，只剩 {free}。"
+other = "错误：{reason}"

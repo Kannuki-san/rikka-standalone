@@ -1,6 +1,7 @@
 use clap::{Parser, Subcommand};
 use clap_complete::Shell;
 
+use crate::android::AndroidCommand;
 use crate::desktop::DesktopCommand;
 use crate::remote::RemoteCommand;
 use crate::seam::SeamCommand;
@@ -46,6 +47,9 @@ pub enum Command {
 
     #[command(subcommand, about = "Manage the remote desktop")]
     Remote(RemoteCommand),
+
+    #[command(subcommand, about = "Run Android apps")]
+    Android(AndroidCommand),
 
     #[command(subcommand, about = "Run Windows programs")]
     Windows(WindowsCommand),

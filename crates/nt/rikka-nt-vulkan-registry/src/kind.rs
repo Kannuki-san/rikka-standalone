@@ -59,6 +59,14 @@ pub struct Command {
 }
 
 impl Command {
+    /// Where the callbacks for memory of the caller are among the parameters.
+    #[must_use]
+    pub fn allocator(&self) -> Option<usize> {
+        self.parameters
+            .iter()
+            .position(|kind| matches!(kind, Kind::Ignored))
+    }
+
     /// How many parameters it has.
     #[must_use]
     pub const fn count(&self) -> u8 {

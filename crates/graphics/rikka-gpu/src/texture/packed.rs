@@ -45,10 +45,12 @@ pub(crate) fn texel_bytes(format: vk::Format) -> Option<u32> {
     match format {
         vk::Format::R8_UNORM => Some(1),
         vk::Format::R5G6B5_UNORM_PACK16
+        | vk::Format::R8G8_UNORM
         | vk::Format::R10X6_UNORM_PACK16
         | vk::Format::R16_UNORM => Some(2),
         vk::Format::B8G8R8A8_UNORM
         | vk::Format::R8G8B8A8_UNORM
+        | vk::Format::R16G16_UNORM
         | vk::Format::A2R10G10B10_UNORM_PACK32
         | vk::Format::A2B10G10R10_UNORM_PACK32 => Some(4),
         vk::Format::R16G16B16A16_SFLOAT => Some(8),

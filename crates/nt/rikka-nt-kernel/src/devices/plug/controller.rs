@@ -1,7 +1,7 @@
 use std::sync::{Arc, Weak};
 
+use rikka_gamepad::{Button, Pad};
 use rikka_nt_abi::NtStatus;
-use rikka_nt_hid::{Button, Pad};
 use rikka_nt_shared::Mutex;
 
 use super::input::Input;

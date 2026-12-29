@@ -1,4 +1,5 @@
 mod amount;
+mod android_apps;
 mod appearance;
 mod audio;
 mod backup;

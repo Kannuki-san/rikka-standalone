@@ -4,6 +4,7 @@ use rikka_session::settings_app::{Link, Spot};
 use rikka_sound::NodeKind;
 use rikka_widgets::column;
 
+use crate::android_apps::{self, AndroidApps};
 use crate::appearance::{self, Appearance};
 use crate::audio::{self, Audio};
 use crate::backup::{self, Backup, Fetched, Restored};
@@ -71,6 +72,7 @@ pub(crate) struct Settings {
     date_time: DateTimePage,
     defaults: Defaults,
     windows_apps: WindowsApps,
+    android_apps: AndroidApps,
     system: System,
     backup: Backup,
     pending: Pending,
@@ -109,6 +111,7 @@ impl Settings {
             date_time: DateTimePage::new(),
             defaults: Defaults::new(),
             windows_apps: WindowsApps::new(),
+            android_apps: AndroidApps::new(),
             system: System::new(),
             backup: Backup::new(),
             pending: Pending::new(move |progress| {
@@ -256,6 +259,7 @@ impl Settings {
             Section::DateTime => &mut self.date_time,
             Section::Defaults => &mut self.defaults,
             Section::WindowsApps => &mut self.windows_apps,
+            Section::AndroidApps => &mut self.android_apps,
             Section::System => &mut self.system,
             Section::Backup => &mut self.backup,
         };
@@ -358,6 +362,7 @@ fn body(settings: &Settings) -> impl View {
                 Section::DateTime => date_time::view(&settings.date_time, pending),
                 Section::Defaults => defaults::view(&settings.defaults),
                 Section::WindowsApps => windows_apps::view(&settings.windows_apps),
+                Section::AndroidApps => android_apps::view(&settings.android_apps),
                 Section::System => system::view(&settings.system, pending),
                 Section::Backup => backup::view(&settings.backup),
             }

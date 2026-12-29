@@ -6,7 +6,7 @@ use crate::core::convert::{ConvertPlane, ConvertPush, DEEP_FORMAT, FX_FORMAT};
 use crate::core::device::RenderDevice;
 use crate::core::image::{ImageAccess, QueueTransfer, color_subresource_range, image_barrier};
 use crate::drm::format::{PlanarLayout, SAMPLE_USE, TextureFormat, TextureLayout};
-use crate::drm::image::{DmabufSpec, bind_whole_memory, create_image, import_memory};
+use crate::drm::image::{DmabufSpec, bind_shared, create_image, create_placed, import_memory};
 use crate::drm::ycbcr::Ycbcr;
 use crate::error::{Error, Result};
 
@@ -122,14 +122,31 @@ pub(crate) fn import_planar(
     }
     let disjoint = spec.is_disjoint(&modifier);
 
-    let image = create_image(
-        &device,
-        spec,
-        format.image,
-        SAMPLE_USE.usage,
-        layout.views,
-        disjoint,
-    )?;
+    let aspects: Vec<_> = PLANE_ASPECTS[..spec.planes.len()]
+        .iter()
+        .map(|aspect| Some(*aspect))
+        .collect();
+    let (image, places) = match disjoint {
+        true => create_placed(
+            &device,
+            spec,
+            format.image,
+            SAMPLE_USE.usage,
+            layout.views,
+            &aspects,
+        )?,
+        false => {
+            let image = create_image(
+                &device,
+                spec,
+                format.image,
+                SAMPLE_USE.usage,
+                layout.views,
+                false,
+            )?;
+            (image, Vec::new())
+        }
+    };
     device.set_object_name(image, "rikka.dmabuf.planar");
     let mut import = PlanarDmabuf {
         device: device.clone(),
@@ -142,19 +159,8 @@ pub(crate) fn import_planar(
     };
 
     if disjoint {
-        for (index, plane) in spec.planes.iter().enumerate() {
-            let mut plane_info =
-                vk::ImagePlaneMemoryRequirementsInfo::default().plane_aspect(PLANE_ASPECTS[index]);
-            let info = vk::ImageMemoryRequirementsInfo2::default()
-                .image(image)
-                .push_next(&mut plane_info);
-            let mut requirements = vk::MemoryRequirements2::default();
-            unsafe {
-                device
-                    .handle()
-                    .get_image_memory_requirements2(&info, &mut requirements);
-            }
-            let memory = import_memory(&device, plane.fd, requirements.memory_requirements, None)?;
+        for (plane, place) in spec.planes.iter().zip(&places) {
+            let memory = import_memory(&device, plane.fd, place.needs, None)?;
             import.memory.push(memory);
         }
 
@@ -163,11 +169,12 @@ pub(crate) fn import_planar(
             .collect();
         let binds: Vec<vk::BindImageMemoryInfo<'_>> = plane_infos
             .iter_mut()
-            .zip(&import.memory)
-            .map(|(plane, memory)| {
+            .zip(import.memory.iter().zip(&places))
+            .map(|(plane, (memory, place))| {
                 vk::BindImageMemoryInfo::default()
                     .image(image)
                     .memory(*memory)
+                    .memory_offset(place.offset)
                     .push_next(plane)
             })
             .collect();
@@ -175,7 +182,7 @@ pub(crate) fn import_planar(
     } else {
         import
             .memory
-            .push(bind_whole_memory(&device, image, spec.planes[0].fd)?);
+            .push(bind_shared(&device, image, spec.planes)?);
     }
 
     for (index, view_format) in layout.views.iter().enumerate() {

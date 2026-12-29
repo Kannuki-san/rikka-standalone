@@ -52,6 +52,15 @@ pub(crate) enum Error {
     #[error(transparent)]
     Open(#[from] rikka_open::Error),
 
+    #[error(transparent)]
+    Android(#[from] rikka_android_session::Error),
+
+    #[error(transparent)]
+    AndroidHome(#[from] rikka_android_home::Error),
+
+    #[error(transparent)]
+    Folders(#[from] rikka_dirs::Error),
+
     #[error("cannot install Windows: {0}")]
     Provision(rikka_nt_provision::Failure),
 
