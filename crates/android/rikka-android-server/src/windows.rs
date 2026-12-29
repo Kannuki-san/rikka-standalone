@@ -58,6 +58,8 @@ pub(crate) struct Window {
     identity: Binder,
 }
 
+const DIMS_BEHIND: i32 = 1 << 1;
+
 impl Window {
     fn is_inside_another(&self) -> bool {
         (FIRST_SUB_WINDOW..=LAST_SUB_WINDOW).contains(&self.attributes.kind)
@@ -185,6 +187,12 @@ impl System {
         state
             .surfaces
             .place(layer, corner.0 as f32, corner.1 as f32);
+        let attributes = &state.windows[at].attributes;
+        let dim = match attributes.flags & DIMS_BEHIND {
+            0 => 0.0,
+            _ => attributes.dim.clamp(0.0, 1.0),
+        };
+        state.surfaces.dim_behind(layer, dim);
         state.windows[at].frame = frame;
     }
 

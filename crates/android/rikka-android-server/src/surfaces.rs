@@ -44,6 +44,7 @@ pub(crate) struct Layer {
     pub(crate) destination: Option<[i32; 4]>,
     pub(crate) buffer: Option<Arc<Shown>>,
     pub(crate) is_effect: bool,
+    pub(crate) dim_behind: f32,
     release_channel: Option<Arc<OwnedFd>>,
     held: HeldFrames,
     frame: u64,
@@ -85,6 +86,7 @@ impl Surfaces {
             destination: None,
             buffer: None,
             is_effect: false,
+            dim_behind: 0.0,
             release_channel: None,
             held: HeldFrames::default(),
             frame: 0,
@@ -111,6 +113,12 @@ impl Surfaces {
     pub(crate) fn place(&mut self, number: i32, x: f32, y: f32) {
         if let Some(layer) = self.layers.get_mut(&number) {
             (layer.x, layer.y) = (x, y);
+        }
+    }
+
+    pub(crate) fn dim_behind(&mut self, number: i32, amount: f32) {
+        if let Some(layer) = self.layers.get_mut(&number) {
+            layer.dim_behind = amount;
         }
     }
 

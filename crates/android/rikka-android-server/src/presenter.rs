@@ -206,6 +206,14 @@ struct Placement {
 }
 
 impl Placement {
+    const WHOLE: Self = Self {
+        x: 0.0,
+        y: 0.0,
+        scale: [1.0; 2],
+        clip: [f32::MIN, f32::MIN, f32::MAX, f32::MAX],
+        alpha: 1.0,
+    };
+
     fn within(self, layer: &Layer) -> Self {
         let x = self.x + layer.x * self.scale[0];
         let y = self.y + layer.y * self.scale[1];
@@ -265,53 +273,61 @@ impl Surfaces {
         for layers in inside.values_mut() {
             layers.sort_by_key(|number| (self.layers[number].z, *number));
         }
-        let whole = Placement {
-            x: 0.0,
-            y: 0.0,
-            scale: [1.0; 2],
-            clip: [f32::MIN, f32::MIN, f32::MAX, f32::MAX],
-            alpha: 1.0,
-        };
         let mut pieces = Vec::new();
-        self.collect(None, whole, size, &inside, &mut pieces);
+        self.collect(None, size, &inside, &mut pieces);
         pieces
+    }
+
+    fn placement(&self, number: i32) -> Option<Placement> {
+        let layer = self.layers.get(&number)?;
+        let around = match layer.parent {
+            Some(parent) => self.placement(parent)?,
+            None => Placement::WHOLE,
+        };
+        (layer.flags & IS_HIDDEN == 0).then(|| around.within(layer))
     }
 
     fn collect(
         &self,
         around: Option<i32>,
-        placement: Placement,
         size: (i32, i32),
         inside: &BTreeMap<Option<i32>, Vec<i32>>,
         pieces: &mut Vec<Piece>,
     ) {
         let Some(layers) = inside.get(&around) else {
-            pieces.extend(self.own_piece(around, placement, size));
+            pieces.extend(self.own_piece(around, size));
             return;
         };
         let above = layers.partition_point(|number| self.layers[number].z < 0);
         let visit = |layers: &[i32], pieces: &mut Vec<Piece>| {
             for number in layers {
                 let layer = &self.layers[number];
-                if layer.flags & IS_HIDDEN == 0 {
-                    let placement = placement.within(layer);
-                    self.collect(Some(*number), placement, size, inside, pieces);
+                if layer.flags & IS_HIDDEN != 0 {
+                    continue;
                 }
+                if layer.dim_behind > 0.0 {
+                    pieces.push(Piece {
+                        layer: -number,
+                        contents: Contents::Color([0.0, 0.0, 0.0, 1.0]),
+                        source: None,
+                        target: [0, 0, size.0, size.1],
+                        alpha: layer.dim_behind,
+                        transform: Transform::Normal,
+                        is_opaque: false,
+                    });
+                }
+                self.collect(Some(*number), size, inside, pieces);
             }
         };
         visit(&layers[..above], pieces);
-        pieces.extend(self.own_piece(around, placement, size));
+        pieces.extend(self.own_piece(around, size));
         visit(&layers[above..], pieces);
     }
 
-    fn own_piece(
-        &self,
-        number: Option<i32>,
-        placement: Placement,
-        size: (i32, i32),
-    ) -> Option<Piece> {
+    fn own_piece(&self, number: Option<i32>, size: (i32, i32)) -> Option<Piece> {
         let number = number?;
         let layer = self.layers.get(&number)?;
+        let placement = self.placement(number)?;
         let Placement {
             x, y, scale, clip, ..
         } = placement;

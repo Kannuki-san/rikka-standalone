@@ -61,6 +61,8 @@ struct Unpacked {
     contents: Contents,
 }
 
+const ANYTHING: &str = "application/octet-stream";
+
 fn has(texts: Option<&[Option<String>]>, wanted: &str) -> bool {
     let mut texts = texts.unwrap_or_default().iter().flatten();
     texts.any(|text| text == wanted)
@@ -102,7 +104,9 @@ impl Installed {
                         .filter(|usual| usual.split('/').next() == Some(name)),
                 ),
             })
-            .filter(|name| !name.contains('*') && !name.starts_with("vnd.android"))
+            .filter(|name| {
+                !name.contains('*') && !name.starts_with("vnd.android") && *name != ANYTHING
+            })
             .map(str::to_owned)
             .collect();
         types.sort_unstable();
@@ -119,7 +123,7 @@ impl Installed {
             })
             .flat_map(|filter| filter.schemes.iter().flatten().flatten())
             .map(String::as_str)
-            .filter(|scheme| !COMMON_SCHEMES.contains(scheme))
+            .filter(|scheme| !scheme.is_empty() && !COMMON_SCHEMES.contains(scheme))
     }
 }
 
