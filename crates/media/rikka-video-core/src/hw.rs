@@ -1,9 +1,9 @@
 use core::ffi::{c_char, c_void};
-use std::ffi::CString;
 
-use ash::vk;
 use rikka_gpu::QueueLock;
 use rikka_gpu::VideoDeviceHandles;
+use rikka_gpu::core::caps::Features;
+use rikka_vulkan::vk;
 
 use crate::error::{Error, Result, check};
 use crate::ffi::vulkan::{AVVulkanDeviceContext, AVVulkanDeviceQueueFamily};
@@ -11,20 +11,22 @@ use rikka_ffmpeg::BufferRef;
 use rikka_ffmpeg::avutil::{self, AVHWDeviceContext};
 
 struct FeatureChain {
-    features11: vk::PhysicalDeviceVulkan11Features<'static>,
-    features12: vk::PhysicalDeviceVulkan12Features<'static>,
-    features13: vk::PhysicalDeviceVulkan13Features<'static>,
+    core: Features,
     video_maintenance1: vk::PhysicalDeviceVideoMaintenance1FeaturesKHR<'static>,
 }
 
 struct HwOpaque {
     lock: QueueLock,
-    _instance_extensions: Vec<CString>,
     instance_extension_ptrs: Vec<*const c_char>,
-    _device_extensions: Vec<CString>,
     device_extension_ptrs: Vec<*const c_char>,
-    _features: Box<FeatureChain>,
+    features: *mut FeatureChain,
     _device: std::sync::Arc<dyn std::any::Any + Send + Sync>,
+}
+
+impl Drop for HwOpaque {
+    fn drop(&mut self) {
+        drop(unsafe { Box::from_raw(self.features) });
+    }
 }
 
 pub struct HwDevice {
@@ -44,45 +46,22 @@ impl HwDevice {
             )
         })?;
 
-        let mut features = Box::new(FeatureChain {
-            features11: vk::PhysicalDeviceVulkan11Features::default()
-                .sampler_ycbcr_conversion(handles.features.sampler_ycbcr_conversion),
-            features12: vk::PhysicalDeviceVulkan12Features::default()
-                .timeline_semaphore(true)
-                .runtime_descriptor_array(true)
-                .shader_sampled_image_array_non_uniform_indexing(true)
-                .descriptor_binding_sampled_image_update_after_bind(true)
-                .descriptor_binding_partially_bound(true)
-                .descriptor_binding_update_unused_while_pending(true),
-            features13: vk::PhysicalDeviceVulkan13Features::default()
-                .dynamic_rendering(true)
-                .synchronization2(true),
+        let features = Box::into_raw(Box::new(FeatureChain {
+            core: Features::clone(&handles.features.core),
             video_maintenance1: vk::PhysicalDeviceVideoMaintenance1FeaturesKHR::default()
-                .video_maintenance1(handles.features.video_maintenance1),
-        });
-        features.features11.p_next = (&raw mut features.features12).cast::<c_void>();
-        features.features12.p_next = (&raw mut features.features13).cast::<c_void>();
-        features.features13.p_next = if handles.features.video_maintenance1 {
-            (&raw mut features.video_maintenance1).cast::<c_void>()
-        } else {
-            std::ptr::null_mut()
-        };
-        let features11_ptr = (&raw mut features.features11).cast::<c_void>();
-
-        let instance_extensions: Vec<CString> = handles.instance_extensions.clone();
-        let instance_extension_ptrs: Vec<*const c_char> =
-            instance_extensions.iter().map(|ext| ext.as_ptr()).collect();
-        let device_extensions: Vec<CString> = handles.device_extensions.clone();
-        let device_extension_ptrs: Vec<*const c_char> =
-            device_extensions.iter().map(|ext| ext.as_ptr()).collect();
+                .video_maintenance1(true),
+        }));
+        let kept = unsafe { &mut *features };
+        let mut enabled = kept.core.chained();
+        if handles.features.video_maintenance1 {
+            enabled = enabled.push_next(&mut kept.video_maintenance1);
+        }
 
         let opaque = Box::new(HwOpaque {
             lock: handles.queue_lock.clone(),
-            _instance_extensions: instance_extensions,
-            instance_extension_ptrs,
-            _device_extensions: device_extensions,
-            device_extension_ptrs,
-            _features: features,
+            instance_extension_ptrs: handles.instance_extensions.names(),
+            device_extension_ptrs: handles.device_extensions.names(),
+            features,
             _device: handles.keepalive(),
         });
 
@@ -90,12 +69,11 @@ impl HwDevice {
             let device_ctx = (*buffer.as_ptr()).data.cast::<AVHWDeviceContext>();
             let vk_ctx = (*device_ctx).hwctx.cast::<AVVulkanDeviceContext>();
 
-            (*vk_ctx).get_proc_addr = handles.entry.static_fn().get_instance_proc_addr;
-            (*vk_ctx).inst = handles.instance;
+            (*vk_ctx).get_proc_addr = handles.entry.find();
+            (*vk_ctx).inst = handles.instance.handle();
             (*vk_ctx).phys_dev = handles.physical_device;
-            (*vk_ctx).act_dev = handles.device;
-            (*vk_ctx).device_features = vk::PhysicalDeviceFeatures2::default();
-            (*vk_ctx).device_features.p_next = features11_ptr;
+            (*vk_ctx).act_dev = handles.device.handle();
+            (*vk_ctx).device_features = enabled;
             (*vk_ctx).enabled_inst_extensions = opaque.instance_extension_ptrs.as_ptr();
             (*vk_ctx).nb_enabled_inst_extensions = opaque.instance_extension_ptrs.len() as i32;
             (*vk_ctx).enabled_dev_extensions = opaque.device_extension_ptrs.as_ptr();

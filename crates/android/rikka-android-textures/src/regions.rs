@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use ash::vk;
+use rikka_vulkan::vk;
 
 const CHUNK: u64 = 1 << 16;
 
@@ -34,7 +34,7 @@ pub(crate) struct Regions {
 impl Regions {
     pub(crate) fn place(
         &mut self,
-        device: &ash::Device,
+        device: &rikka_vulkan::Device,
         memory_kind: u32,
         alignment: u64,
         region: Region,
@@ -60,42 +60,40 @@ impl Regions {
         Ok((chunk.buffer, at))
     }
 
-    pub(crate) unsafe fn destroy(&mut self, device: &ash::Device) {
+    pub(crate) unsafe fn destroy(&mut self, device: &rikka_vulkan::Device) {
         for chunk in self.chunks.drain(..) {
             unsafe {
-                device.destroy_buffer(chunk.buffer, None);
-                device.free_memory(chunk.memory, None);
+                device.destroy_buffer(chunk.buffer);
+                device.free_memory(chunk.memory);
             }
         }
         self.known.clear();
     }
 }
 
-unsafe fn chunk(device: &ash::Device, memory_kind: u32) -> Result<Chunk, vk::Result> {
+unsafe fn chunk(device: &rikka_vulkan::Device, memory_kind: u32) -> Result<Chunk, vk::Result> {
     let information = vk::BufferCreateInfo::default()
         .size(CHUNK)
         .usage(vk::BufferUsageFlags::UNIFORM_BUFFER);
     unsafe {
-        let buffer = device.create_buffer(&information, None)?;
+        let buffer = device.create_buffer(&information)?;
         let needs = device.get_buffer_memory_requirements(buffer);
         let information = vk::MemoryAllocateInfo::default()
             .allocation_size(needs.size)
             .memory_type_index(memory_kind);
-        let made = device
-            .allocate_memory(&information, None)
-            .and_then(|memory| {
-                device
-                    .bind_buffer_memory(buffer, memory, 0)
-                    .and_then(|()| {
-                        device.map_memory(memory, 0, vk::WHOLE_SIZE, vk::MemoryMapFlags::empty())
-                    })
-                    .inspect_err(|_| device.free_memory(memory, None))
-                    .map(|address| Chunk {
-                        buffer,
-                        memory,
-                        address: address.cast(),
-                    })
-            });
-        made.inspect_err(|_| device.destroy_buffer(buffer, None))
+        let made = device.allocate_memory(&information).and_then(|memory| {
+            device
+                .bind_buffer_memory(buffer, memory, 0)
+                .and_then(|()| {
+                    device.map_memory(memory, 0, vk::WHOLE_SIZE, vk::MemoryMapFlags::empty())
+                })
+                .inspect_err(|_| device.free_memory(memory))
+                .map(|address| Chunk {
+                    buffer,
+                    memory,
+                    address: address.cast(),
+                })
+        });
+        made.inspect_err(|_| device.destroy_buffer(buffer))
     }
 }

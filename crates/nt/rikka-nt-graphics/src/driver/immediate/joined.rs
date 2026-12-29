@@ -1,12 +1,12 @@
-use ash::vk;
 use rikka_nt_shader::Stage;
+use rikka_vulkan::vk;
 use rustc_hash::FxHashMap;
 
 use super::bound::GRAPHICS_STAGES;
 use super::program::{Program, joined_library};
 use super::shader::Shader;
 use crate::driver::stage_flags;
-use crate::gpu::{Attachments, Code, Device, Error, Part};
+use crate::gpu::{Attachments, Code, Device, Error, Part, StageCode};
 
 type Numbers = [u64; GRAPHICS_STAGES];
 type Key = (Numbers, usize);
@@ -73,7 +73,7 @@ impl Pipelines {
         if let Some(known) = self.known.get(&key) {
             return Ok(*known);
         }
-        let empty = Code::Spirv(&[]);
+        let empty = Code::NONE;
         let vertices = found_or_made(&mut self.vertices, || device.library(Part::Vertices, empty))?;
         let shapes = self.shapes(device, stages, numbers)?;
         let pixels = match stages[Stage::Pixel as usize] {
@@ -110,9 +110,20 @@ impl Pipelines {
         if let Some(known) = self.shapes.get(&key) {
             return Ok(*known);
         }
-        let stages = { before_pixels.iter() }
-            .map(|shader| Ok((stage_flags(shader.stage), shader.spirv()?)))
+        let shaders = { before_pixels.iter() }
+            .map(|shader| {
+                let made = shader.made().ok_or(Error::NoGpu)?;
+                let mappings = made.uses.mappings(device, shader.stage);
+                Ok((stage_flags(shader.stage), shader.spirv()?, mappings))
+            })
             .collect::<Result<Vec<_>, Error>>()?;
+        let stages: Vec<_> = { shaders.iter() }
+            .map(|(stage, words, mappings)| StageCode {
+                stage: *stage,
+                words,
+                mappings,
+            })
+            .collect();
         let library = joined_library(device, &stages)?;
         self.shapes.insert(key, library);
         Ok(library)
@@ -134,7 +145,7 @@ impl Pipelines {
         let alone = [self.vertices.take(), self.no_pixels.take()];
         let all = linked.chain(shapes).chain(targets);
         for pipeline in all.chain(alone.into_iter().flatten()) {
-            unsafe { device.raw.destroy_pipeline(pipeline, None) };
+            unsafe { device.raw.destroy_pipeline(pipeline) };
         }
     }
 }

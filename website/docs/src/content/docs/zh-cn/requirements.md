@@ -9,13 +9,13 @@ x86_64 架构的计算机。
 
 ## 显卡
 
-支持 Vulkan 1.3 和内核模式设置（KMS）驱动的显卡：
+支持 Vulkan 1.4 和内核模式设置（KMS）驱动的显卡：
 
 - Intel
 - AMD
 - NVIDIA Turing 架构（GTX 16 系列 / RTX 20 系列）及更新的型号
 
-NVIDIA 显卡需要使用开源内核模块，请参阅[显卡驱动](/zh-cn/hardware/graphics/)。
+NVIDIA 显卡需要 610 或更新版本的驱动，并使用开源内核模块，请参阅[显卡驱动](/zh-cn/hardware/graphics/)。
 
 :::caution[虚拟机]
 大多数虚拟机的虚拟显卡缺少所需的功能，因此无法运行 Rikka。

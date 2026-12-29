@@ -1,9 +1,9 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
-use ash::vk;
-use gpu_allocator::MemoryLocation;
 use rikka_sync::Mutex;
+use rikka_vulkan::vk;
+use rikka_vulkan_memory::Placement;
 
 use super::context::Context;
 use super::counting::{Counted, Counter, Counters};
@@ -77,9 +77,9 @@ impl Query {
     pub(in crate::driver) fn new(device: &Device, number: u32) -> Result<Self, Error> {
         let question = Question::from_number(number);
         let predicate = if question == (Question::Samples { is_count: false }) {
-            let usage = vk::BufferUsageFlags::CONDITIONAL_RENDERING_EXT
-                | vk::BufferUsageFlags::TRANSFER_DST;
-            Some(Buffer::new(device, 4, usage, MemoryLocation::GpuOnly)?)
+            let usage = vk::BufferUsageFlags2::CONDITIONAL_RENDERING_EXT
+                | vk::BufferUsageFlags2::TRANSFER_DST;
+            Some(Buffer::new(device, 4, usage, Placement::Device)?)
         } else {
             None
         };
@@ -111,9 +111,9 @@ impl Query {
         self.counters.lock().push(counter);
     }
 
-    pub(in crate::driver) fn predicate(&self) -> Option<vk::Buffer> {
+    pub(in crate::driver) fn predicate(&self) -> Option<u64> {
         let is_simple = self.counters.lock().len() == 1;
-        Some(self.predicate.as_ref().filter(|_| is_simple)?.raw)
+        Some(self.predicate.as_ref().filter(|_| is_simple)?.address)
     }
 
     fn restart(&self, context: &mut Context) {
@@ -152,18 +152,8 @@ impl Query {
             let counter = self.counters.lock()[0].clone();
             let commands = context.plain_commands()?;
             let waits = vk::QueryResultFlags::WAIT;
-            unsafe {
-                raw.cmd_copy_query_pool_results(
-                    commands,
-                    counter.pool,
-                    counter.index,
-                    1,
-                    to,
-                    0,
-                    4,
-                    waits,
-                );
-            }
+            let queries = (counter.pool, counter.index..counter.index + 1);
+            device.copy_queries(commands, queries, (to, 4, 4), waits);
             context.show_everything()?;
         }
         self.ended.store(context.submission(), Ordering::Relaxed);

@@ -14,13 +14,13 @@ use crate::support::quad;
 const SIZE: u32 = 128;
 
 fn renderer() -> TestRenderer {
-    rikka_test_renderer::renderer_3d("rikka-look-shadows-test")
-        .expect("a Vulkan 1.3 device with the mesh feature set is required for these tests")
+    rikka_test_renderer::renderer("rikka-look-shadows-test")
+        .expect("a Vulkan 1.4 device with the mesh feature set is required for these tests")
 }
 
 fn traced_renderer() -> TestRenderer {
     let renderer = rikka_test_renderer::ray_renderer("rikka-look-shadows-ray-test")
-        .expect("a Vulkan 1.3 device with the mesh feature set is required for these tests");
+        .expect("a Vulkan 1.4 device with the mesh feature set is required for these tests");
     assert!(
         renderer.gpu().traces_rays(),
         "these tests need a GPU with acceleration structures and ray queries"

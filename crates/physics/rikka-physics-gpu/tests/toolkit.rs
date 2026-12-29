@@ -4,9 +4,8 @@ use rikka_physics_gpu::{NamedKernel, Pass, Ring, Scan};
 fn compute() -> Compute {
     Gpu::builder()
         .app_name("rikka-physics-gpu")
-        .compute_support()
         .build()
-        .expect("a Vulkan 1.3 device that can compute is required")
+        .expect("a Vulkan 1.4 device")
         .compute()
         .expect("compute")
 }

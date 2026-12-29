@@ -71,6 +71,6 @@ float3 rikka_traced_indirect(RikkaFrameRef frame, float2 uv, out bool present) {
         return float3(0.0);
     }
     float3 irradiance = rikka_images[NonUniformResourceIndex(trace.indirect_image)]
-        .SampleLevel(rikka_samplers[1], rikka_render_uv(frame.view, uv, 1u), 0.0).rgb;
+        .SampleLevel(rikka_samplers[RIKKA_SAMPLER_LINEAR_CLAMP], rikka_render_uv(frame.view, uv, 1u), 0.0).rgb;
     return irradiance * trace.indirect_strength;
 }

@@ -9,7 +9,7 @@ pub(crate) const HDR: &str = "rikka.three.hdr";
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Chain {
     current: ImageId,
-    format: ash::vk::Format,
+    format: rikka_vulkan::vk::Format,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -112,5 +112,5 @@ impl Chain {
 pub(crate) struct Written {
     pub input: u32,
     pub storage: u32,
-    pub extent: ash::vk::Extent2D,
+    pub extent: rikka_vulkan::vk::Extent2D,
 }

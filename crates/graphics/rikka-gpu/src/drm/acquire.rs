@@ -2,14 +2,13 @@ use std::collections::VecDeque;
 use std::os::fd::{AsRawFd, IntoRawFd, OwnedFd};
 use std::sync::Arc;
 
-use ash::{khr, vk};
+use rikka_vulkan::vk;
 
 use crate::core::device::RenderDevice;
 use crate::error::Result;
 
 pub(crate) struct AcquireFences {
     device: Arc<RenderDevice>,
-    loader: khr::external_semaphore_fd::Device,
     free: Vec<vk::Semaphore>,
     lent: Vec<vk::Semaphore>,
     spent: VecDeque<(u64, Vec<vk::Semaphore>)>,
@@ -17,13 +16,11 @@ pub(crate) struct AcquireFences {
 
 impl AcquireFences {
     pub(crate) fn new(device: Arc<RenderDevice>) -> Option<Self> {
-        let loader = device
-            .dmabuf()
-            .filter(|dmabuf| dmabuf.support.sync_file_import)
-            .and_then(|dmabuf| dmabuf.semaphore_fd.clone())?;
+        if !device.dmabuf()?.sync_file_import {
+            return None;
+        }
         Some(Self {
             device,
-            loader,
             free: Vec::new(),
             lent: Vec::new(),
             spent: VecDeque::new(),
@@ -41,7 +38,7 @@ impl AcquireFences {
             Some(semaphore) => semaphore,
             None => {
                 let info = vk::SemaphoreCreateInfo::default();
-                let semaphore = unsafe { self.device.handle().create_semaphore(&info, None)? };
+                let semaphore = unsafe { self.device.handle().create_semaphore(&info)? };
                 self.device
                     .set_object_name(semaphore, "rikka.dmabuf.acquire_fence");
                 semaphore
@@ -53,7 +50,7 @@ impl AcquireFences {
             .flags(vk::SemaphoreImportFlags::TEMPORARY)
             .handle_type(vk::ExternalSemaphoreHandleTypeFlags::SYNC_FD)
             .fd(fence.as_raw_fd());
-        match unsafe { self.loader.import_semaphore_fd(&info) } {
+        match unsafe { self.device.handle().import_semaphore_fd(&info) } {
             Ok(()) => {
                 let _ = fence.into_raw_fd();
                 Ok(semaphore)
@@ -102,7 +99,7 @@ impl Drop for AcquireFences {
                 .chain(self.lent.drain(..))
                 .chain(self.spent.drain(..).flat_map(|(_, semaphores)| semaphores))
             {
-                self.device.handle().destroy_semaphore(semaphore, None);
+                self.device.handle().destroy_semaphore(semaphore);
             }
         }
     }

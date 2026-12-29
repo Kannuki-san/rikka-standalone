@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use ash::vk;
+use rikka_vulkan::vk;
 
 use crate::compute::buffer::ComputeBuffer;
 use crate::compute::context::Shared;

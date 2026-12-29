@@ -1,9 +1,9 @@
 use std::hash::Hash;
 
-use ash::vk;
 use rikka_nt_shader::legacy::{
     CLIP_PLANES, Fog, LegacyShader, PixelState, SAMPLERS, STAGES, Shape, VertexProgram, VertexState,
 };
+use rikka_vulkan::vk;
 use rustc_hash::FxHashMap;
 
 use super::constants::{Place, Row, Switches, environment};

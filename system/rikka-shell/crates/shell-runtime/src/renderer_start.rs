@@ -28,9 +28,6 @@ impl RendererStart {
 }
 
 fn build(name: &str) -> Result<Renderer, Error> {
-    let builder = Gpu::builder()
-        .app_name(name)
-        .video_decode()
-        .compute_support();
+    let builder = Gpu::builder().app_name(name).video_decode();
     Renderer::new(&rikka_present::follow_compositor(builder).build()?)
 }

@@ -12,7 +12,7 @@ mod kernel;
 mod launch;
 mod object;
 
-use ash::vk;
+use rikka_vulkan::vk;
 
 pub use super::d3d12::cores::{
     Kind, ShownSurface, capture_surface, independent_number, surface_number, texture_number,

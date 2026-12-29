@@ -93,15 +93,6 @@ pub struct Reflection {
     pub outputs: Slots,
 }
 
-impl Reflection {
-    #[must_use]
-    pub fn uses_storage_images(&self) -> bool {
-        self.bindings
-            .iter()
-            .any(|binding| binding.descriptor == Descriptor::StorageImage2d)
-    }
-}
-
 #[derive(Clone, Debug)]
 enum Type {
     Scalar(Scalar),

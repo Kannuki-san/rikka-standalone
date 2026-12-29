@@ -35,8 +35,6 @@ static const uint SETTLED = 2u;
 static const uint UPSCALED = 4u;
 static const uint STILL = 8u;
 
-static const uint LINEAR_CLAMP = 1u;
-static const uint NEAREST_CLAMP = 3u;
 
 static const float KERNEL_SHARPNESS = 2.29;
 static const float MOVING_GAMMA = 1.0;
@@ -97,7 +95,7 @@ float load_depth(uint image, int2 pixel) {
 }
 
 float4 sample_linear(uint image, float2 uv) {
-    return rikka_images[NonUniformResourceIndex(image)].SampleLevel(rikka_samplers[LINEAR_CLAMP], uv, 0.0);
+    return rikka_images[NonUniformResourceIndex(image)].SampleLevel(rikka_samplers[RIKKA_SAMPLER_LINEAR_CLAMP], uv, 0.0);
 }
 
 float4 catmull_rom(uint image, float2 uv, float2 size) {
@@ -138,7 +136,7 @@ struct Closest {
 
 float4 gather_depth(uint image, int2 corner, float2 capacity) {
     return rikka_images[NonUniformResourceIndex(image)].GatherRed(
-        rikka_samplers[NEAREST_CLAMP], (float2(corner) + 1.0) / capacity);
+        rikka_samplers[RIKKA_SAMPLER_NEAREST_CLAMP], (float2(corner) + 1.0) / capacity);
 }
 
 float4 clamped_depths(uint image, int2 corner, int2 last) {

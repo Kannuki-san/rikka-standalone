@@ -1,7 +1,7 @@
 use std::sync::LazyLock;
 
-use ash::vk::{self, Format as F, FormatFeatureFlags as Feature};
 use rikka_nt_abi::flags_of;
+use rikka_vulkan::vk::{self, Format as F, FormatFeatureFlags2 as Feature};
 
 use crate::gpu::{Format, Gpu, Layout};
 
@@ -177,7 +177,7 @@ const FORMATS: [LegacyFormat; 49] = [
     color(24, F::A1R5G5B5_UNORM_PACK16, None, 2, RGB1, Family::Argb),
     color(25, F::A1R5G5B5_UNORM_PACK16, None, 2, RGBA, Family::Argb),
     color(26, F::A4R4G4B4_UNORM_PACK16, None, 2, RGBA, Family::Color),
-    color(28, F::A8_UNORM_KHR, None, 1, RGBA, Family::Color),
+    color(28, F::A8_UNORM, None, 1, RGBA, Family::Color),
     color(30, F::A4R4G4B4_UNORM_PACK16, None, 2, RGB1, Family::Color),
     color(
         31,

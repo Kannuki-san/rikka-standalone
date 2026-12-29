@@ -1,4 +1,4 @@
-use ash::vk;
+use rikka_vulkan::vk;
 
 use crate::material::features::{ALL_FEATURES, Routing};
 use crate::material::{MaterialPass, MaterialState, Program};

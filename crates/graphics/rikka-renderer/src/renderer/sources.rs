@@ -1,7 +1,5 @@
 use std::sync::Arc;
 
-use ash::vk;
-
 use rikka_gpu::core::convert::YcbcrConverter;
 use rikka_gpu::core::device::RenderDevice;
 use rikka_gpu::core::frame_ctx::GpuFrameCtx;
@@ -21,14 +19,13 @@ pub(crate) struct Sources {
 impl Sources {
     pub(crate) fn new(
         device: Arc<RenderDevice>,
-        table_layout: vk::DescriptorSetLayout,
         book: Arc<TextureBook>,
         transfer: Option<TransferLane>,
     ) -> Self {
         Self {
             textures: TexturePool::new(book, transfer.as_ref().map(TransferLane::deferred)),
             video: VideoImports::new(device.clone()),
-            convert: YcbcrConverter::new(device, table_layout),
+            convert: YcbcrConverter::new(device),
             transfer,
         }
     }

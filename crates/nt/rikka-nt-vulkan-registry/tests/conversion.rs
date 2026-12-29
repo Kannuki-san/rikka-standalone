@@ -1,7 +1,7 @@
 use std::ffi::c_void;
 
-use ash::vk::{self, Handle as _};
 use rikka_nt_vulkan_registry::{Objects, command};
+use rikka_vulkan::vk;
 use rustix::mm::{MapFlags, ProtFlags, mmap_anonymous};
 
 struct Low {
@@ -230,31 +230,36 @@ fn answers_come_back_through_chains_with_sizes_made_shorter() {
 #[test]
 fn unions_are_what_their_selector_says() {
     let mut low = Low::new();
-    let range = low.put(&[
-        sort(vk::StructureType::DESCRIPTOR_ADDRESS_INFO_EXT),
-        0,
-        LARGE_WORDS[0],
-        LARGE_WORDS[1],
-        256,
+    let kind = sort(vk::StructureType::RESOURCE_DESCRIPTOR_INFO_EXT);
+    let uniform = vk::DescriptorType::UNIFORM_BUFFER.as_raw() as u32;
+    let texel = vk::DescriptorType::UNIFORM_TEXEL_BUFFER.as_raw() as u32;
+    let range = low.put(&[LARGE_WORDS[0], LARGE_WORDS[1], 256, 0]);
+    let texels = low.put(&[
+        sort(vk::StructureType::TEXEL_BUFFER_DESCRIPTOR_INFO_EXT),
         0,
         37,
         0,
+        LARGE_WORDS[0],
+        LARGE_WORDS[1],
+        512,
+        0,
     ]);
-    let kind = sort(vk::StructureType::DESCRIPTOR_GET_INFO_EXT);
-    let uniform = vk::DescriptorType::UNIFORM_BUFFER.as_raw() as u32;
-    let structure = vk::DescriptorType::ACCELERATION_STRUCTURE_KHR.as_raw() as u32;
-    let buffer = low.put(&[kind, 0, uniform, 0, range, 0]);
-    let address = low.put(&[kind, 0, structure, 0, LARGE_WORDS[0], LARGE_WORDS[1]]);
-    call("vkGetDescriptorEXT", &[1, buffer.into(), 16, 0], |wide| {
-        let asked = unsafe { at::<vk::DescriptorGetInfoEXT<'_>>(wide[1]) };
-        let range = unsafe { &*asked.data.p_uniform_buffer };
-        assert_eq!((range.address, range.range), (LARGE, 256));
-        assert_eq!(range.format.as_raw(), 37);
+    let to = low.put(&[range, 16]);
+    let buffer = low.put(&[kind, 0, uniform, range]);
+    let texel_buffer = low.put(&[kind, 0, texel, texels]);
+    let write = "vkWriteResourceDescriptorsEXT";
+    call(write, &[1, 1, buffer.into(), to.into()], |wide| {
+        let asked = unsafe { at::<vk::ResourceDescriptorInfoEXT<'_>>(wide[2]) };
+        let range = unsafe { &*asked.data.p_address_range };
+        assert_eq!((range.address, range.size), (LARGE, 256));
         0
     });
-    call("vkGetDescriptorEXT", &[1, address.into(), 16, 0], |wide| {
-        let asked = unsafe { at::<vk::DescriptorGetInfoEXT<'_>>(wide[1]) };
-        assert_eq!(unsafe { asked.data.acceleration_structure }, LARGE);
+    call(write, &[1, 1, texel_buffer.into(), to.into()], |wide| {
+        let asked = unsafe { at::<vk::ResourceDescriptorInfoEXT<'_>>(wide[2]) };
+        let texels = unsafe { &*asked.data.p_texel_buffer };
+        assert_eq!(texels.format.as_raw(), 37);
+        let range = texels.address_range;
+        assert_eq!((range.address, range.size), (LARGE, 512));
         0
     });
 }
@@ -303,4 +308,16 @@ fn numbers_of_64_bits_are_known_among_the_parameters() {
     }
     assert_eq!(command("vkCmdSetDepthBias").unwrap().floats, 0b1110);
     assert_eq!(command("vkCreateFence").unwrap().ignored(), 0b100);
+}
+
+#[test]
+fn a_pointer_of_the_driver_comes_back_in_the_room_of_one_of_the_program() {
+    const UNTOUCHED: u32 = 0xeeee_eeee;
+    let mut low = Low::new();
+    let handle = low.put(&[0, UNTOUCHED]);
+    call("vkGetDeviceInternalHandleNV", &[1, handle.into()], |wide| {
+        *unsafe { at_mut::<u64>(wide[1]) } = 0x1234_5678;
+        0
+    });
+    assert_eq!(words(handle, 2), [0x1234_5678, UNTOUCHED]);
 }

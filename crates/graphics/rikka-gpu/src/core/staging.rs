@@ -1,9 +1,9 @@
-use std::ops::Range;
 use std::sync::Arc;
 
-use ash::vk;
+use rikka_vulkan::vk;
 
 use crate::core::buffer::GpuBuffer;
+use crate::core::copies::memory_copy;
 use crate::core::device::RenderDevice;
 use crate::core::provision::Provision;
 use crate::error::Result;
@@ -20,14 +20,26 @@ const ALIGN: vk::DeviceSize = 16;
 
 #[derive(Clone, Copy, Debug)]
 pub struct StagingSlice {
-    pub buffer: vk::Buffer,
-    pub offset: vk::DeviceSize,
+    pub address: vk::DeviceAddress,
+    pub size: vk::DeviceSize,
 }
 
-#[derive(Clone, Debug)]
-pub struct StagedCopies {
-    pub buffer: vk::Buffer,
-    pub copies: Range<usize>,
+impl StagingSlice {
+    pub fn memory(self) -> vk::DeviceAddressRangeKHR {
+        vk::DeviceAddressRangeKHR {
+            address: self.address,
+            size: self.size,
+        }
+    }
+}
+
+/// Bytes to copy, first from where they are gathered and then from where they
+/// were staged.
+#[derive(Clone, Copy, Debug)]
+pub struct GatheredCopy {
+    pub from: u64,
+    pub to: vk::DeviceAddress,
+    pub size: vk::DeviceSize,
 }
 
 struct Chunk {
@@ -129,36 +141,22 @@ impl StagingBelt {
         Ok(slice)
     }
 
+    /// Stages the pieces of `data` that `copies` name and adds what copies
+    /// them on to `staged`.
     pub fn stage_gathered(
         &mut self,
         data: &[u8],
-        copies: &mut Vec<vk::BufferCopy>,
-        staged: &mut Vec<StagedCopies>,
+        copies: &[GatheredCopy],
+        staged: &mut Vec<vk::DeviceMemoryCopyKHR<'static>>,
     ) -> Result<()> {
-        staged.clear();
-        split_longer_than(copies, MAX_CHUNK_SIZE);
-        let mut first = 0;
-        while first < copies.len() {
-            let mut total = copies[first].size;
-            let mut end = first + 1;
-            while end < copies.len() && total + copies[end].size <= MAX_CHUNK_SIZE {
-                total += copies[end].size;
-                end += 1;
+        for copy in copies {
+            let from = &data[copy.from as usize..(copy.from + copy.size) as usize];
+            let mut to = copy.to;
+            for piece in from.chunks(MAX_CHUNK_SIZE as usize) {
+                let slice = self.stage(piece)?;
+                staged.push(memory_copy(slice.address, to, slice.size));
+                to += slice.size;
             }
-            let (slice, target) = self.reserve(total)?;
-            let mut written = 0;
-            for copy in &mut copies[first..end] {
-                let from = copy.src_offset as usize;
-                let size = copy.size as usize;
-                target[written..written + size].copy_from_slice(&data[from..from + size]);
-                copy.src_offset = slice.offset + written as vk::DeviceSize;
-                written += size;
-            }
-            staged.push(StagedCopies {
-                buffer: slice.buffer,
-                copies: first..end,
-            });
-            first = end;
         }
         Ok(())
     }
@@ -173,8 +171,8 @@ impl StagingBelt {
         chunk.cursor = offset + size;
         chunk.used_by = self.frame;
         let slice = StagingSlice {
-            buffer: chunk.buffer.handle(),
-            offset,
+            address: chunk.buffer.address() + offset,
+            size,
         };
         let target = &mut chunk
             .buffer
@@ -212,8 +210,8 @@ impl StagingBelt {
         self.provide_spare(index);
         let dedicated = &mut self.dedicated[index];
         let slice = StagingSlice {
-            buffer: dedicated.buffer.handle(),
-            offset: 0,
+            address: dedicated.buffer.address(),
+            size,
         };
         let target = &mut dedicated
             .buffer
@@ -272,25 +270,6 @@ impl StagingBelt {
             .retain(|dedicated| dedicated.used_by > completed);
         self.unneeded.clear();
         self.coming.clear();
-    }
-}
-
-fn split_longer_than(copies: &mut Vec<vk::BufferCopy>, most: vk::DeviceSize) {
-    if copies.iter().all(|copy| copy.size <= most) {
-        return;
-    }
-    let whole = std::mem::take(copies);
-    for copy in whole {
-        let mut done = 0;
-        while done < copy.size {
-            let size = (copy.size - done).min(most);
-            copies.push(vk::BufferCopy {
-                src_offset: copy.src_offset + done,
-                dst_offset: copy.dst_offset + done,
-                size,
-            });
-            done += size;
-        }
     }
 }
 

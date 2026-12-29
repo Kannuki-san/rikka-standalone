@@ -1,5 +1,5 @@
-use ash::vk;
-use rikka_gpu::error::{Capability, Store};
+use rikka_gpu::error::Store;
+use rikka_vulkan::vk;
 
 use crate::effect::EffectId;
 use crate::light::LightProfileId;
@@ -34,16 +34,8 @@ pub enum Error {
 }
 
 impl Error {
-    pub(crate) fn unsupported(message: String) -> Self {
-        Self::Gpu(rikka_gpu::Error::Unsupported(message))
-    }
-
     pub(crate) fn full(store: Store) -> Self {
         Self::Gpu(rikka_gpu::Error::Full(store))
-    }
-
-    pub(crate) fn not_enabled(capability: Capability) -> Self {
-        Self::Gpu(rikka_gpu::Error::NotEnabled(capability))
     }
 }
 

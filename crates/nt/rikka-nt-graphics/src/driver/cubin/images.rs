@@ -1,9 +1,9 @@
 use std::collections::HashMap;
 use std::sync::LazyLock;
 
-use ash::vk;
 use rikka_nt_kernel::subsystem::User;
 use rikka_sync::Mutex;
+use rikka_vulkan::vk;
 
 use super::caught::{resource_behind, view_made_by};
 use super::object::Object;
@@ -41,11 +41,12 @@ struct Numbered {
 
 static NUMBERED: LazyLock<Mutex<Numbered>> = LazyLock::new(Mutex::default);
 
-fn image_of(view: &ShaderView) -> Option<vk::ImageView> {
-    match view.seen {
-        Seen::Image { view, .. } => Some(view),
-        Seen::Buffer(_) => None,
-    }
+fn image_of(view: &ShaderView) -> Result<Option<vk::ImageView>, Failure> {
+    let Seen::Image { view, .. } = &view.seen else {
+        return Ok(None);
+    };
+    let device = Device::current().ok_or(Failure::Unsupported)?;
+    Ok(Some(view.get(device)?))
 }
 
 fn create_view(
@@ -65,7 +66,7 @@ fn create_view(
 pub fn create_reading_view(device: u64, resource: u64, description: u64) -> Result<Made, Failure> {
     let cuda = cuda()?;
     let (object, view) = create_view(device, CREATE_READING_VIEW, resource, description)?;
-    let number = image_of(view).map_or(0, |view| {
+    let number = image_of(view)?.map_or(0, |view| {
         let number = cuda.number(Known::Image(view));
         NUMBERED.lock().images.insert(number, view);
         number
@@ -77,7 +78,7 @@ pub fn create_reading_view(device: u64, resource: u64, description: u64) -> Resu
 pub fn create_changing_view(device: u64, resource: u64, description: u64) -> Result<Made, Failure> {
     let cuda = cuda()?;
     let (object, view) = create_view(device, CREATE_CHANGING_VIEW, resource, description)?;
-    let number = image_of(view).map_or(0, |view| cuda.number(Known::Surface(view)));
+    let number = image_of(view)?.map_or(0, |view| cuda.number(Known::Surface(view)));
     Ok(Made { object, number })
 }
 
@@ -126,7 +127,7 @@ fn create_long(
 ) -> Result<LongMade, Failure> {
     let cuda = cuda()?;
     let (object, view) = create_view(device, method, resource, description)?;
-    let number = image_of(view).map_or(0, |view| cuda.long_number(known(view)));
+    let number = image_of(view)?.map_or(0, |view| cuda.long_number(known(view)));
     Ok(LongMade { object, number })
 }
 
@@ -179,7 +180,7 @@ pub fn place_of(resource: u64) -> Result<(u64, u64), Failure> {
     };
     let device = Device::current().ok_or(Failure::Unsupported)?;
     let view = ShaderView::reading(device, resource, &first, 0)?;
-    let place = image_of(&view).map(|image| cuda.place(image));
+    let place = image_of(&view).map(|image| image.map(|image| cuda.place(image)));
     view.destroy(device);
-    Ok(place.ok_or(Failure::Invalid)??)
+    Ok(place?.ok_or(Failure::Invalid)??)
 }

@@ -5,7 +5,6 @@ static const float RIKKA_FLUID_SPREAD = 1.6;
 static const float RIKKA_FLUID_OUTLINE = 0.6;
 static const float RIKKA_FLUID_PROBE = 1.5;
 static const float2 RIKKA_FLUID_BROAD = float2(0.6, 0.9);
-static const uint RIKKA_FLUID_LINEAR_CLAMP = 1u;
 static const float RIKKA_FLUID_SPARSEST = 0.05;
 static const float RIKKA_FLUID_DEPTH_BIAS = 1.5;
 static const uint RIKKA_FLUID_THICKNESS_DIVISOR = 2u;
@@ -238,7 +237,7 @@ float3 rikka_fluid_shading_normal(RikkaViewRef view, RikkaFluidRef fluid, int2 p
 
 float4 rikka_fluid_sample(RikkaViewRef view, uint image, float2 uv, uint divisor) {
     return rikka_images[NonUniformResourceIndex(image)].SampleLevel(
-        rikka_samplers[RIKKA_FLUID_LINEAR_CLAMP], rikka_render_uv(view, uv, divisor), 0.0);
+        rikka_samplers[RIKKA_SAMPLER_LINEAR_CLAMP], rikka_render_uv(view, uv, divisor), 0.0);
 }
 
 float4 rikka_fluid_thin_sample(RikkaViewRef view, uint image, float2 uv) {

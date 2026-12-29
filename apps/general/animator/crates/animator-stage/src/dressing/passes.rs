@@ -163,10 +163,8 @@ impl Passes {
             let Some(pass) = self.pixels.remove(&key) else {
                 continue;
             };
-            if let State::Live { id, .. } = pass.state
-                && let Err(error) = renderer.three().destroy_effect(id)
-            {
-                tracing::warn!(%error, "failed to destroy a composite pass");
+            if let State::Live { id, .. } = pass.state {
+                renderer.three().destroy_effect(id);
             }
         }
     }

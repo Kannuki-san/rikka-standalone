@@ -1,9 +1,9 @@
 use std::any::Any;
-use std::ffi::CString;
 use std::sync::Arc;
 
-use ash::vk;
+use rikka_vulkan::vk;
 
+use crate::core::caps::Features;
 use crate::core::device::RenderDevice;
 use crate::core::queue_lock::QueueLockShared;
 use crate::video::lease::{LentFrame, VideoLease};
@@ -45,9 +45,9 @@ pub struct VideoQueueFamily {
     pub video_ops: vk::VideoCodecOperationFlagsKHR,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct VideoDeviceFeatures {
-    pub sampler_ycbcr_conversion: bool,
+    pub core: Arc<Features>,
     pub video_maintenance1: bool,
     /// Whether images may hold 4:4:4 video in two planes.
     pub full_chroma: bool,
@@ -55,14 +55,14 @@ pub struct VideoDeviceFeatures {
 
 #[derive(Clone)]
 pub struct VideoDeviceHandles {
-    pub entry: ash::Entry,
-    pub instance: vk::Instance,
+    pub entry: rikka_vulkan::Entry,
+    pub instance: rikka_vulkan::Instance,
     pub physical_device: vk::PhysicalDevice,
-    pub device: vk::Device,
+    pub device: rikka_vulkan::Device,
     pub graphics_queue_family: u32,
     pub queue_families: Vec<VideoQueueFamily>,
-    pub instance_extensions: Vec<CString>,
-    pub device_extensions: Vec<CString>,
+    pub instance_extensions: vk::ExtensionSet,
+    pub device_extensions: vk::ExtensionSet,
     pub features: VideoDeviceFeatures,
     pub queue_lock: QueueLock,
     releaser: Arc<VideoReleaser>,
@@ -94,21 +94,16 @@ pub fn video_handles(device: &Arc<RenderDevice>) -> Option<VideoDeviceHandles> {
     let support = device.video()?;
     let instance = device.instance();
 
-    let family_properties = unsafe {
-        instance
-            .handle()
-            .get_physical_device_queue_family_properties(device.physical())
-    };
+    let families = unsafe { instance.handle().device_queue_families(device.physical()) };
     let graphics_family = device.queue_family();
-    let graphics_flags = family_properties
+    let graphics_flags = families
         .get(graphics_family as usize)
-        .map(|family| family.queue_flags)
-        .unwrap_or(vk::QueueFlags::GRAPHICS);
+        .map_or(vk::QueueFlags::GRAPHICS, |family| family.queue_flags);
 
     let mut queue_families = vec![VideoQueueFamily {
         index: graphics_family,
         flags: graphics_flags,
-        video_ops: vk::VideoCodecOperationFlagsKHR::NONE,
+        video_ops: vk::VideoCodecOperationFlagsKHR::empty(),
     }];
     queue_families.extend(support.families.iter().map(|family| VideoQueueFamily {
         index: family.index,
@@ -118,17 +113,17 @@ pub fn video_handles(device: &Arc<RenderDevice>) -> Option<VideoDeviceHandles> {
 
     Some(VideoDeviceHandles {
         entry: instance.entry().clone(),
-        instance: instance.handle().handle(),
+        instance: instance.handle().clone(),
         physical_device: device.physical(),
-        device: device.handle().handle(),
+        device: device.handle().clone(),
         graphics_queue_family: graphics_family,
         queue_families,
-        instance_extensions: instance.extensions().to_vec(),
-        device_extensions: device.extensions().to_vec(),
+        instance_extensions: instance.extensions(),
+        device_extensions: device.extensions(),
         features: VideoDeviceFeatures {
-            sampler_ycbcr_conversion: true,
-            video_maintenance1: support.video_maintenance1,
-            full_chroma: support.full_chroma,
+            core: Arc::clone(device.features()),
+            video_maintenance1: support.has_maintenance1(),
+            full_chroma: support.has_full_chroma(),
         },
         queue_lock: QueueLock::new(device.graphics_queue().lock().clone()),
         releaser: Arc::new(VideoReleaser::new(device.clone())),

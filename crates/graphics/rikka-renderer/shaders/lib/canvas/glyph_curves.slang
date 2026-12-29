@@ -1,4 +1,4 @@
-[[vk::binding(4, 0)]] StructuredBuffer<uint> curve_words;
+[[vk::binding(4, 1)]] StructuredBuffer<uint> curve_words;
 
 static const uint CURVE_BOUNDS_WORD = 1u;
 static const uint CURVE_BAND_HEADERS_WORD = 5u;

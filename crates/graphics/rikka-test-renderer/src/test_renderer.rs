@@ -60,17 +60,6 @@ pub fn video_renderer(app_name: &str) -> Result<TestRenderer> {
 pub fn streaming_renderer(app_name: &str) -> Result<TestRenderer> {
     build_renderer(app_name, GpuBuilder::upload_queue)
 }
-pub fn compute_renderer(app_name: &str) -> Result<TestRenderer> {
-    build_renderer(app_name, GpuBuilder::compute_support)
-}
-
-pub fn renderer_3d(app_name: &str) -> Result<TestRenderer> {
-    build_renderer(app_name, GpuBuilder::with_3d)
-}
-
-pub fn fluid_renderer(app_name: &str) -> Result<TestRenderer> {
-    build_renderer(app_name, |builder| builder.with_3d().compute_support())
-}
 
 pub fn ray_renderer(app_name: &str) -> Result<TestRenderer> {
     build_renderer(app_name, GpuBuilder::ray_tracing)

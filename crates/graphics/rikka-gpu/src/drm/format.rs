@@ -1,4 +1,4 @@
-use ash::vk;
+use rikka_vulkan::vk;
 use rustc_hash::FxHashMap;
 
 use crate::core::device::RenderDevice;
@@ -41,22 +41,16 @@ pub(crate) const RENDER_USE: ImportUse = ImportUse {
 };
 
 pub(crate) const READABLE_RENDER_USE: ImportUse = ImportUse {
-    usage: vk::ImageUsageFlags::from_raw(
-        vk::ImageUsageFlags::COLOR_ATTACHMENT.as_raw() | vk::ImageUsageFlags::SAMPLED.as_raw(),
-    ),
-    features: vk::FormatFeatureFlags::from_raw(
-        vk::FormatFeatureFlags::COLOR_ATTACHMENT.as_raw()
-            | vk::FormatFeatureFlags::SAMPLED_IMAGE.as_raw()
-            | vk::FormatFeatureFlags::SAMPLED_IMAGE_FILTER_LINEAR.as_raw(),
-    ),
+    usage: vk::ImageUsageFlags::COLOR_ATTACHMENT.union(vk::ImageUsageFlags::SAMPLED),
+    features: vk::FormatFeatureFlags::COLOR_ATTACHMENT
+        .union(vk::FormatFeatureFlags::SAMPLED_IMAGE)
+        .union(vk::FormatFeatureFlags::SAMPLED_IMAGE_FILTER_LINEAR),
 };
 
 pub(crate) const SAMPLE_USE: ImportUse = ImportUse {
     usage: vk::ImageUsageFlags::SAMPLED,
-    features: vk::FormatFeatureFlags::from_raw(
-        vk::FormatFeatureFlags::SAMPLED_IMAGE.as_raw()
-            | vk::FormatFeatureFlags::SAMPLED_IMAGE_FILTER_LINEAR.as_raw(),
-    ),
+    features: vk::FormatFeatureFlags::SAMPLED_IMAGE
+        .union(vk::FormatFeatureFlags::SAMPLED_IMAGE_FILTER_LINEAR),
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

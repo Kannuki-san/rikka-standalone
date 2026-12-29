@@ -13,7 +13,6 @@ use crate::model::watching::Watching;
 
 pub(crate) fn run() -> rikka_app::Result<()> {
     App::new("rikka-ade-studio")
-        .draws_3d()
         .computes_in_background()
         .i18n(rikka_i18n::embedded!())
         .windows(|_: LaunchRequest| {

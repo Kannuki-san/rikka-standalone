@@ -2,9 +2,9 @@ use std::collections::HashMap;
 use std::ffi::c_void;
 use std::sync::Arc;
 
-use ash::vk::{self, Handle as _};
 use rikka_android_textures::{Compressed, Decoder, Support};
 use rikka_sync::{Mutex, RwLock};
+use rikka_vulkan::{Replaced, vk};
 
 use super::physical::{Missing, made_with};
 use super::{Image, Textures};
@@ -17,8 +17,7 @@ impl Textures {
     pub(crate) fn new(
         physical: vk::PhysicalDevice,
         missing: Missing,
-        fns: &ash::Device,
-        push: ash::khr::push_descriptor::DeviceFn,
+        replaced: Replaced,
     ) -> Option<Self> {
         if missing == Missing::default() {
             return None;
@@ -43,11 +42,10 @@ impl Textures {
         }
         support.storage_alignment = properties.limits.min_storage_buffer_offset_alignment;
         support.uniform_alignment = properties.limits.min_uniform_buffer_offset_alignment;
-        let decoder = unsafe { Decoder::new(fns, &support) }
+        let decoder = unsafe { Decoder::new(replaced, &support) }
             .inspect_err(|error| tracing::error!(%error, "failed to prepare textures of phones"));
         Some(Self {
             decoder: decoder.ok()?,
-            push,
             missing,
             images: RwLock::new(HashMap::new()),
         })
@@ -61,17 +59,17 @@ impl Textures {
         self.images.read().get(&image.as_raw()).cloned()
     }
 
-    pub(super) fn decoder(&self) -> (&Decoder, &ash::khr::push_descriptor::DeviceFn) {
-        (&self.decoder, &self.push)
+    pub(super) fn decoder(&self) -> &Decoder {
+        &self.decoder
     }
 
     pub(crate) unsafe fn create(
         &self,
-        fns: &ash::Device,
+        fns: &rikka_vulkan::Device,
         given: &vk::ImageCreateInfo<'_>,
         format: Compressed,
     ) -> Result<vk::Image, vk::Result> {
-        let image = unsafe { with_stand_in(given, format, |given| fns.create_image(given, None)) }?;
+        let image = unsafe { with_stand_in(given, format, |given| fns.create_image(given)) }?;
         let known = Image {
             format,
             usage: given.usage,
@@ -81,16 +79,16 @@ impl Textures {
         Ok(image)
     }
 
-    pub(crate) unsafe fn forget(&self, fns: &ash::Device, image: vk::Image) {
+    pub(crate) unsafe fn forget(&self, fns: &rikka_vulkan::Device, image: vk::Image) {
         let Some(known) = self.images.write().remove(&image.as_raw()) else {
             return;
         };
         for (_, view) in known.views.lock().drain() {
-            unsafe { fns.destroy_image_view(view, None) };
+            unsafe { fns.destroy_image_view(view) };
         }
     }
 
-    pub(crate) unsafe fn destroy(&self, fns: &ash::Device) {
+    pub(crate) unsafe fn destroy(&self, fns: &rikka_vulkan::Device) {
         let images: Vec<_> = self.images.read().keys().copied().collect();
         for image in images {
             unsafe { self.forget(fns, vk::Image::from_raw(image)) };
@@ -102,7 +100,7 @@ impl Textures {
 impl Image {
     pub(super) fn view(
         &self,
-        fns: &ash::Device,
+        fns: &rikka_vulkan::Device,
         image: vk::Image,
         level: u32,
     ) -> Result<vk::ImageView, vk::Result> {
@@ -150,7 +148,7 @@ pub(crate) unsafe fn view(
     out: *mut vk::ImageView,
 ) -> vk::Result {
     let make = |information: &vk::ImageViewCreateInfo<'_>| unsafe {
-        (device.fns.fp_v1_0().create_image_view)(device.handle, information, std::ptr::null(), out)
+        (device.fns.commands().create_image_view)(device.handle, information, std::ptr::null(), out)
     };
     let textures = device.textures.as_ref();
     let known = textures.and_then(|textures| Some((textures, textures.image(given.image)?)));
@@ -191,7 +189,7 @@ pub(super) unsafe extern "system" fn image_needs(
     };
     let given = unsafe { &*information };
     let ask = |information: &vk::DeviceImageMemoryRequirements<'_>| unsafe {
-        (device.fns.fp_v1_3().get_device_image_memory_requirements)(
+        (device.fns.commands().get_device_image_memory_requirements)(
             handle,
             information,
             out.cast(),
@@ -257,7 +255,7 @@ pub(super) unsafe extern "system" fn buffer(
         return vk::Result::ERROR_DEVICE_LOST;
     };
     let make = |information: &vk::BufferCreateInfo<'_>| unsafe {
-        (device.fns.fp_v1_0().create_buffer)(handle, information, std::ptr::null(), out)
+        (device.fns.commands().create_buffer)(handle, information, std::ptr::null(), out)
     };
     let given = unsafe { &*information };
     match device.textures {
@@ -276,7 +274,7 @@ pub(super) unsafe extern "system" fn buffer_needs(
     };
     let given = unsafe { &*information };
     let ask = |information: &vk::DeviceBufferMemoryRequirements<'_>| unsafe {
-        (device.fns.fp_v1_3().get_device_buffer_memory_requirements)(
+        (device.fns.commands().get_device_buffer_memory_requirements)(
             handle,
             information,
             out.cast(),

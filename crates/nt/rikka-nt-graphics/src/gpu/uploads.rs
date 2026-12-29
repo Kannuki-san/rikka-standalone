@@ -2,8 +2,8 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use ash::vk;
-use gpu_allocator::MemoryLocation;
+use rikka_vulkan::vk;
+use rikka_vulkan_memory::Placement;
 
 use super::{Buffer, Device, Error, Slice, Timeline};
 
@@ -94,10 +94,10 @@ impl Uploads {
                     buffer: Buffer::new(
                         device,
                         len.max(BLOCK_LEN),
-                        vk::BufferUsageFlags::TRANSFER_SRC
-                            | vk::BufferUsageFlags::VERTEX_BUFFER
-                            | vk::BufferUsageFlags::INDEX_BUFFER,
-                        MemoryLocation::CpuToGpu,
+                        vk::BufferUsageFlags2::TRANSFER_SRC
+                            | vk::BufferUsageFlags2::VERTEX_BUFFER
+                            | vk::BufferUsageFlags2::INDEX_BUFFER,
+                        Placement::Upload,
                     )?,
                     used: AtomicU64::new(0),
                 }),
@@ -109,7 +109,6 @@ impl Uploads {
         let mapped = block.buffer.mapped.ok_or(Error::NoGpu)?;
         Ok(Upload {
             slice: Slice {
-                buffer: block.buffer.raw,
                 offset: at,
                 address: block.buffer.address + at,
                 mapped: (mapped + at) as *mut u8,

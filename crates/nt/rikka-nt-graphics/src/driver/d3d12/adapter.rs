@@ -320,12 +320,7 @@ fn heap_sizes(device: &Device) -> Vec<u32> {
     const MOST_SAMPLERS: u32 = 4000;
     const MOST_VIEWS: u32 = 1_000_000;
     let counts = device.abilities.counts_without_targets.as_raw() & COUNTS_OF_DIRECT3D;
-    let samplers = if device.heaps.is_some() {
-        MOST_SAMPLERS
-    } else {
-        LEAST_SAMPLERS
-    };
-    vec![counts, samplers, LEAST_SAMPLERS, MOST_VIEWS]
+    vec![counts, MOST_SAMPLERS, LEAST_SAMPLERS, MOST_VIEWS]
 }
 
 fn capabilities(_adapter: u64, request: User<GetCapabilities>) -> u32 {

@@ -65,7 +65,7 @@ let
       printf '\n\033[1m%s\033[0m\n' "RikkaOS can't start its desktop on this computer."
       printf '%s\n\n' "RikkaOS はこのコンピュータでデスクトップを起動できません。"
       printf '%s\n' "It needs an x86_64 computer that starts with UEFI and a graphics card with"
-      printf '%s\n' "Vulkan 1.3 and kernel modesetting: Intel, AMD, or NVIDIA Turing (GTX 16 / RTX 20)"
+      printf '%s\n' "Vulkan 1.4 and kernel modesetting: Intel, AMD, or NVIDIA Turing (GTX 16 / RTX 20)"
       printf '%s\n\n' "or newer. Virtual machines are not supported."
       printf '%s\n' "What the desktop reported:"
       journalctl --boot --identifier=${autologin} --output=cat --all --lines=8 --no-pager || true

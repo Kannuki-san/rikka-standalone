@@ -4,14 +4,14 @@ use std::os::fd::{FromRawFd as _, IntoRawFd as _, OwnedFd};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use ash::vk;
 use rikka_nt_abi::Handle;
 use rikka_nt_graphics::{Backing, Held, ImageDescription, Shared, SharedMemory};
 use rikka_nt_kernel::subsystem::{release, reserve};
 use rikka_sync::Mutex;
+use rikka_vulkan::vk;
 
 use crate::chain::Chain;
-use crate::device::{Device, Placing, known};
+use crate::device::{Device, known};
 use crate::instance::result;
 use crate::sharing::{Passed, Terms, is_numbered, is_of_direct3d, of_file};
 
@@ -83,7 +83,7 @@ fn allocate_in(
     let shared = given.map(|given| imported(&given)).transpose()?;
     let mut terms = Terms::default();
     if let Some(export) = chain.remove::<vk::ExportMemoryWin32HandleInfoKHR<'_>>() {
-        terms = unsafe { Terms::new(&raw const export.dw_access as *const u32, export.name) };
+        terms = unsafe { Terms::new(&raw const export.dw_access, export.name) };
     }
     if let Some(export) = chain.find::<vk::ExportMemoryAllocateInfo<'_>>() {
         export.handle_types = of_file(export.handle_types);
@@ -125,7 +125,7 @@ fn allocate_in(
         .filter(|_| shared.is_none())
         .and_then(|image| device.images.lock().get(&image).copied());
     asked.p_next = chain.link();
-    let memory = unsafe { device.raw.allocate_memory(&asked, None) }.inspect_err(|_| {
+    let memory = unsafe { device.raw.allocate_memory(&asked) }.inspect_err(|_| {
         drop(file.map(|file| unsafe { OwnedFd::from_raw_fd(file) }));
     })?;
     let known = Memory {
@@ -170,16 +170,16 @@ pub(crate) unsafe extern "C" fn free(
     take_back(&device, memory);
     let known = device.memories.memories.lock().remove(&memory);
     unsafe {
-        device.raw.free_memory(memory, None);
+        device.raw.free_memory(memory);
         if let Some(order) = known.and_then(|known| known.order) {
-            device.raw.destroy_semaphore(order, None);
+            device.raw.destroy_semaphore(order);
         }
     }
 }
 
 fn place(
     device: &Device,
-    placing: &Placing,
+    step: u64,
     memory: vk::DeviceMemory,
     offset: u64,
     len: u64,
@@ -190,11 +190,11 @@ fn place(
     if let Some(own) = known.own {
         return Ok(own + offset);
     }
-    let start = offset - offset % placing.step;
+    let start = offset - offset % step;
     let end = if len == vk::WHOLE_SIZE {
         known.len
     } else {
-        (offset + len).next_multiple_of(placing.step).min(known.len)
+        (offset + len).next_multiple_of(step).min(known.len)
     };
     let range = reserve((end - start) as usize).map_err(|status| {
         tracing::warn!(%status, len = end - start, "no addresses for graphics memory");
@@ -202,7 +202,7 @@ fn place(
     })?;
     let mut wanted =
         vk::MemoryMapPlacedInfoEXT::default().placed_address(range.start as *mut c_void);
-    let asked = vk::MemoryMapInfoKHR::default()
+    let asked = vk::MemoryMapInfo::default()
         .flags(vk::MemoryMapFlags::PLACED_EXT)
         .memory(memory)
         .offset(start)
@@ -212,13 +212,8 @@ fn place(
             end - start
         })
         .push_next(&mut wanted);
-    let commands = &placing.commands;
-    let mut mapped = std::ptr::null_mut();
-    let done = unsafe {
-        (commands.fp().map_memory2_khr)(commands.device(), &raw const asked, &raw mut mapped)
-    };
-    if done != vk::Result::SUCCESS {
-        tracing::warn!("failed to map graphics memory: {done}");
+    if let Err(error) = unsafe { device.raw.map_memory2(&asked) } {
+        tracing::warn!("failed to map graphics memory: {error}");
         give_back(range.start);
         return Err(FAILED);
     }
@@ -237,16 +232,14 @@ fn take_back(device: &Device, memory: vk::DeviceMemory) {
     let mapped = memories
         .get_mut(&memory)
         .and_then(|known| known.mapped.take());
-    let (Some(start), Some(placing)) = (mapped, &device.placing) else {
+    let Some(start) = mapped else {
         return;
     };
-    let asked = vk::MemoryUnmapInfoKHR::default()
-        .flags(vk::MemoryUnmapFlagsKHR::RESERVE_EXT)
+    let asked = vk::MemoryUnmapInfo::default()
+        .flags(vk::MemoryUnmapFlags::RESERVE_EXT)
         .memory(memory);
-    let commands = &placing.commands;
-    let done = unsafe { (commands.fp().unmap_memory2_khr)(commands.device(), &raw const asked) };
-    if done != vk::Result::SUCCESS {
-        tracing::warn!("failed to unmap graphics memory: {done}");
+    if let Err(error) = unsafe { device.raw.unmap_memory2(&asked) } {
+        tracing::warn!("failed to unmap graphics memory: {error}");
     }
     give_back(start);
 }
@@ -258,11 +251,11 @@ fn map_in(
     len: u64,
 ) -> Result<u64, vk::Result> {
     let device: Arc<Device> = known(device).ok_or(vk::Result::ERROR_DEVICE_LOST)?;
-    let Some(placing) = &device.placing else {
+    let Some(step) = device.placing_step else {
         tracing::error!("the driver cannot map memory where programs of 32 bits reach it");
         return Err(vk::Result::ERROR_MEMORY_MAP_FAILED);
     };
-    place(&device, placing, memory, offset, len)
+    place(&device, step, memory, offset, len)
 }
 
 pub(crate) unsafe extern "C" fn map(
@@ -279,7 +272,7 @@ pub(crate) unsafe extern "C" fn map(
 
 pub(crate) unsafe extern "C" fn map_placed(
     device: vk::Device,
-    asked: *const vk::MemoryMapInfoKHR<'_>,
+    asked: *const vk::MemoryMapInfo<'_>,
     to: *mut u64,
 ) -> vk::Result {
     let asked = unsafe { &*asked };
@@ -295,7 +288,7 @@ pub(crate) unsafe extern "C" fn unmap(device: vk::Device, memory: vk::DeviceMemo
 
 pub(crate) unsafe extern "C" fn unmap_placed(
     device: vk::Device,
-    asked: *const vk::MemoryUnmapInfoKHR<'_>,
+    asked: *const vk::MemoryUnmapInfo<'_>,
 ) -> vk::Result {
     unsafe { unmap(device, (*asked).memory) };
     vk::Result::SUCCESS
@@ -316,7 +309,7 @@ fn share(
     let request = vk::MemoryGetFdInfoKHR::default()
         .memory(memory)
         .handle_type(vk::ExternalMemoryHandleTypeFlags::OPAQUE_FD);
-    let file = unsafe { device.files.memory.get_memory_fd(&request)? };
+    let file = unsafe { device.raw.get_memory_fd(&request)? };
     let file = unsafe { OwnedFd::from_raw_fd(file) };
     let backing = Backing::new(file, known.len, known.kind, known.is_whole);
     let shared = match known.image {

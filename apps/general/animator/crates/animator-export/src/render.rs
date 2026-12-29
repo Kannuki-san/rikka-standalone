@@ -157,7 +157,6 @@ fn open_stage<F>(
     let renderer = Renderer::new(
         &rikka_gpu::Gpu::builder()
             .app_name("rikka-animator")
-            .with_3d()
             .background_compute()
             .build()
             .map_err(ExportError::Renderer)?,

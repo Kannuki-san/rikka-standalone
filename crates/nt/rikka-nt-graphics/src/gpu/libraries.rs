@@ -1,8 +1,8 @@
-use ash::vk;
+use rikka_vulkan::vk;
 
-use super::binaries::{CAPTURES, Opened};
+use super::binaries::Opened;
 use super::kept::PipelineInformation;
-use super::{Device, Error};
+use super::{Device, Error, LinkedShader, Mappings};
 
 const DYNAMIC: [vk::DynamicState; 37] = [
     vk::DynamicState::VIEWPORT_WITH_COUNT,
@@ -71,49 +71,45 @@ impl Part<'_> {
     }
 }
 
-#[derive(Clone, Copy)]
-pub(crate) enum Code<'a> {
-    Spirv(&'a [(vk::ShaderStageFlags, &'a [u32])]),
-    Kept(&'a [vk::ShaderStageFlags], &'a Opened<'a>),
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct StageCode<'a> {
+    pub(crate) stage: vk::ShaderStageFlags,
+    pub(crate) words: &'a [u32],
+    pub(crate) mappings: &'a Mappings,
 }
 
-fn modules<'a>(code: Code<'a>) -> Vec<(vk::ShaderStageFlags, vk::ShaderModuleCreateInfo<'a>)> {
-    match code {
-        Code::Spirv(stages) => { stages.iter() }
-            .map(|(stage, words)| (*stage, vk::ShaderModuleCreateInfo::default().code(words)))
-            .collect(),
-        Code::Kept(stages, _) => { stages.iter() }
-            .map(|stage| (*stage, vk::ShaderModuleCreateInfo::default()))
-            .collect(),
+#[derive(Clone, Copy)]
+pub(crate) struct Code<'a> {
+    pub(crate) stages: &'a [StageCode<'a>],
+    pub(crate) kept: Option<&'a Opened<'a>>,
+}
+
+impl<'a> Code<'a> {
+    pub(crate) const NONE: Self = Self {
+        stages: &[],
+        kept: None,
+    };
+
+    fn linked(self) -> Vec<LinkedShader<'a>> {
+        { self.stages.iter() }
+            .map(|code| match self.kept {
+                Some(_) => LinkedShader::kept(code.mappings),
+                None => LinkedShader::new(code.words, code.mappings),
+            })
+            .collect()
     }
 }
 
-fn stages<'a>(
-    modules: &'a mut [(vk::ShaderStageFlags, vk::ShaderModuleCreateInfo<'_>)],
-) -> Vec<vk::PipelineShaderStageCreateInfo<'a>> {
-    modules
-        .iter_mut()
-        .map(|(stage, module)| {
-            let information = vk::PipelineShaderStageCreateInfo::default()
-                .stage(*stage)
-                .name(c"main");
-            if module.code_size == 0 {
-                information
-            } else {
-                information.push_next(module)
-            }
-        })
-        .collect()
-}
-
 impl Device {
-    fn library_flags(&self, code: Code<'_>, more: vk::PipelineCreateFlags2KHR) -> u64 {
-        let captures = matches!(code, Code::Spirv(stages) if !stages.is_empty());
-        let mut flags = (vk::PipelineCreateFlags2KHR::DESCRIPTOR_BUFFER_EXT | more).as_raw();
-        if captures && self.binaries.is_some() {
-            flags |= CAPTURES;
-        }
-        flags
+    fn library_flags(
+        &self,
+        code: Code<'_>,
+        more: vk::PipelineCreateFlags2,
+    ) -> vk::PipelineCreateFlags2 {
+        let captures = code.kept.is_none() && !code.stages.is_empty();
+        let captured =
+            vk::PipelineCreateFlags2::CAPTURE_DATA_KHR.when(captures && self.binaries.is_some());
+        vk::PipelineCreateFlags2::DESCRIPTOR_HEAP_EXT | more | captured
     }
 
     pub(crate) fn library(&self, part: Part<'_>, code: Code<'_>) -> Result<vk::Pipeline, Error> {
@@ -124,8 +120,10 @@ impl Device {
                 vk::DynamicState::EXTRA_PRIMITIVE_OVERESTIMATION_SIZE_EXT,
             ]);
         }
-        let mut modules = modules(code);
-        let stages = stages(&mut modules);
+        let mut shaders = code.linked();
+        let stages: Vec<_> = { code.stages.iter().zip(&mut shaders) }
+            .map(|(code, shader)| shader.stage(code.stage))
+            .collect();
         let none = Attachments::default();
         let attachments = match part {
             Part::Targets(attachments) => attachments,
@@ -136,9 +134,8 @@ impl Device {
             .depth_attachment_format(attachments.depth)
             .stencil_attachment_format(attachments.stencil);
         let mut library = vk::GraphicsPipelineLibraryCreateInfoEXT::default().flags(part.flags());
-        let flags = self.library_flags(code, vk::PipelineCreateFlags2KHR::LIBRARY);
-        let mut flags = vk::PipelineCreateFlags2CreateInfoKHR::default()
-            .flags(vk::PipelineCreateFlags2KHR::from_raw(flags));
+        let flags = self.library_flags(code, vk::PipelineCreateFlags2::LIBRARY_KHR);
+        let mut flags = vk::PipelineCreateFlags2CreateInfo::default().flags(flags);
         let dynamic = vk::PipelineDynamicStateCreateInfo::default().dynamic_states(&dynamic);
         let vertices = vk::PipelineVertexInputStateCreateInfo::default();
         let assembly = vk::PipelineInputAssemblyStateCreateInfo::default()
@@ -156,7 +153,6 @@ impl Device {
         };
         let information = vk::GraphicsPipelineCreateInfo::default()
             .dynamic_state(&dynamic)
-            .layout(self.descriptors.graphics)
             .push_next(&mut library)
             .push_next(&mut rendering)
             .push_next(&mut flags);
@@ -185,33 +181,30 @@ impl Device {
         information: impl PipelineInformation,
         code: Code<'_>,
     ) -> Result<vk::Pipeline, Error> {
-        let made = match code {
-            Code::Kept(_, binary) => information.create_from(self, binary),
-            Code::Spirv(_) => information.create(self),
+        let made = match code.kept {
+            Some(binary) => information.create_from(self, binary),
+            None => information.create(self),
         };
-        Ok(made.map_err(|(_, error)| error)?[0])
+        Ok(made?)
     }
 
     pub(crate) fn link(&self, parts: &[vk::Pipeline]) -> Result<vk::Pipeline, Error> {
         let mut libraries = vk::PipelineLibraryCreateInfoKHR::default().libraries(parts);
-        let mut flags = vk::PipelineCreateFlags2CreateInfoKHR::default()
-            .flags(vk::PipelineCreateFlags2KHR::DESCRIPTOR_BUFFER_EXT);
+        let mut flags = vk::PipelineCreateFlags2CreateInfo::default()
+            .flags(vk::PipelineCreateFlags2::DESCRIPTOR_HEAP_EXT);
         let information = vk::GraphicsPipelineCreateInfo::default()
-            .layout(self.descriptors.graphics)
             .push_next(&mut libraries)
             .push_next(&mut flags);
-        self.create_with(information, Code::Spirv(&[]))
+        self.create_with(information, Code::NONE)
     }
 
     pub(crate) fn computation(&self, code: Code<'_>) -> Result<vk::Pipeline, Error> {
-        let mut modules = modules(code);
-        let stage = stages(&mut modules).remove(0);
-        let flags = self.library_flags(code, vk::PipelineCreateFlags2KHR::empty());
-        let mut flags = vk::PipelineCreateFlags2CreateInfoKHR::default()
-            .flags(vk::PipelineCreateFlags2KHR::from_raw(flags));
+        let mut shader = code.linked().into_iter().next().ok_or(Error::NoGpu)?;
+        let stage = shader.stage(vk::ShaderStageFlags::COMPUTE);
+        let flags = self.library_flags(code, vk::PipelineCreateFlags2::empty());
+        let mut flags = vk::PipelineCreateFlags2CreateInfo::default().flags(flags);
         let information = vk::ComputePipelineCreateInfo::default()
             .stage(stage)
-            .layout(self.descriptors.compute)
             .push_next(&mut flags);
         self.create_with(information, code)
     }

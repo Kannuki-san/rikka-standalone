@@ -1,12 +1,12 @@
 use std::time::Duration;
 
-use ash::vk;
 use rikka_renderer::{
     Acquire, Acquired, Buffering, FrameStart, Present, Recorded, RenderOutput, Renderer, Result,
     Scene, Shown, Surface, SurfaceConfig, SurfaceFit, Swapchain, SwapchainConfig, SwapchainFrame,
     SwapchainOutput,
 };
 use rikka_types::Rect;
+use rikka_vulkan::vk;
 
 use crate::timing::{Presented, Timing};
 

@@ -1,8 +1,8 @@
 __exported import rikka.bounce;
 
-[[vk::binding(3, 0)]] [[vk::image_format("rgba32f")]] RWTexture2D<float4> rikka_storage_rgba32f[];
+[[vk::binding(2, 0)]] [[vk::image_format("rgba32f")]] RWTexture2D<float4> rikka_storage_rgba32f[];
 
-[[vk::binding(3, 0)]] [[vk::image_format("rgba32ui")]] RWTexture2D<uint4> rikka_storage_rgba32ui[];
+[[vk::binding(2, 0)]] [[vk::image_format("rgba32ui")]] RWTexture2D<uint4> rikka_storage_rgba32ui[];
 
 static const uint RIKKA_RESERVOIR_AGE = 0xffffu;
 static const uint RIKKA_RESERVOIR_SKY = 1u << 16;

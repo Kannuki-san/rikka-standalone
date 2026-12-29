@@ -1,7 +1,7 @@
 use std::ffi::CStr;
 use std::sync::Arc;
 
-use ash::vk::{self, Handle as _};
+use rikka_vulkan::vk;
 
 use super::{Failure, cuda};
 use crate::gpu::cuda::{Cuda, first_kernel};

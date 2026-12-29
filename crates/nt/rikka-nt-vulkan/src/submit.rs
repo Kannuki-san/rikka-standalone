@@ -1,8 +1,8 @@
 use std::ffi::c_void;
 use std::time::Duration;
 
-use ash::vk;
 use rikka_nt_graphics::Place;
+use rikka_vulkan::vk;
 
 use crate::chain::{Chain, chained};
 use crate::device::{Device, of_queue};
@@ -147,7 +147,7 @@ impl Batch {
         for signal in &mut self.signals {
             if let Some(found) = device.fences.signal(signal.semaphore, signal.value) {
                 signal.semaphore = found.timeline;
-                let commands = device.fences.record(&device.raw, family, &found)?;
+                let commands = device.fences.record(device, family, &found)?;
                 self.commands.push(commands);
                 given.push(found);
             }
@@ -219,7 +219,7 @@ unsafe fn hand_on(
                     information
                 })
                 .collect();
-            let submit = device.raw.fp_v1_0().queue_submit;
+            let submit = device.replaced.commands().queue_submit;
             unsafe { submit(queue, all.len() as u32, all.as_ptr(), fence) }
         }
         Way::Second => {
@@ -245,7 +245,8 @@ unsafe fn hand_on(
                     information
                 })
                 .collect();
-            unsafe { device.submit_more(queue, all.len() as u32, all.as_ptr(), fence) }
+            let submit = device.raw.commands().queue_submit2;
+            unsafe { submit(queue, all.len() as u32, all.as_ptr(), fence) }
         }
     }
 }
@@ -372,7 +373,7 @@ pub(crate) unsafe extern "C" fn submit(
         return vk::Result::ERROR_DEVICE_LOST;
     };
     if count == 0 || is_alone(&device) {
-        return unsafe { (device.raw.fp_v1_0().queue_submit)(queue, count, all, fence) };
+        return unsafe { (device.replaced.commands().queue_submit)(queue, count, all, fence) };
     }
     let all = unsafe { list(count, all) };
     let chains: Vec<_> = all.iter().map(|asked| asked.p_next).collect();
@@ -393,7 +394,7 @@ pub(crate) unsafe extern "C" fn submit_more(
         return vk::Result::ERROR_DEVICE_LOST;
     };
     if count == 0 || is_alone(&device) {
-        return unsafe { device.submit_more(queue, count, all, fence) };
+        return unsafe { (device.raw.commands().queue_submit2)(queue, count, all, fence) };
     }
     let all = unsafe { list(count, all) };
     let chains: Vec<_> = all.iter().map(|asked| asked.p_next).collect();

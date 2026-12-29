@@ -11,7 +11,7 @@ fn pixel(pixels: &[u8], x: u32, y: u32) -> [u8; 4] {
 #[test]
 fn readback_areas_refresh_only_those_areas() {
     let mut renderer = rikka_test_renderer::renderer("rikka-renderer-readback")
-        .expect("a Vulkan 1.3 device is required for these tests");
+        .expect("a Vulkan 1.4 device is required for these tests");
     let mut target = renderer.create_target(SIDE, SIDE).unwrap();
     let mut scene = Scene::new();
     scene.set_background(Color::BLACK);
@@ -52,7 +52,7 @@ fn readback_areas_refresh_only_those_areas() {
 #[test]
 fn bgra_targets_hold_the_same_frame_with_red_and_blue_swapped() {
     let mut renderer = rikka_test_renderer::renderer("rikka-renderer-readback")
-        .expect("a Vulkan 1.3 device is required for these tests");
+        .expect("a Vulkan 1.4 device is required for these tests");
     let mut scene = Scene::new();
     scene.set_background(Color::rgb(0.1, 0.2, 0.3));
     let side = SIDE as f32;

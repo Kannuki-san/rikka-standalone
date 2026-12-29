@@ -1,41 +1,21 @@
 use std::ffi::{CStr, CString, c_void};
 use std::sync::OnceLock;
 
-use ash::vk;
+use rikka_vulkan::vk;
 
 use super::{Device, Error, Gpu};
 
-pub(super) const EXTENSIONS: [&CStr; 2] =
-    [vk::NVX_BINARY_IMPORT_NAME, vk::NVX_IMAGE_VIEW_HANDLE_NAME];
+pub(super) const EXTENSIONS: [vk::Extension; 2] = [
+    vk::Extension::NvxBinaryImport,
+    vk::Extension::NvxImageViewHandle,
+];
 
 pub(super) fn is_known(gpu: &Gpu) -> bool {
     EXTENSIONS.into_iter().all(|name| gpu.has_extension(name))
 }
 
-#[repr(C)]
-struct TextureNumbers {
-    kind: vk::StructureType,
-    next: *const c_void,
-    are_long: vk::Bool32,
-}
-
-type GetLongHandle =
-    unsafe extern "system" fn(vk::Device, *const vk::ImageViewHandleInfoNVX<'_>) -> u64;
-
-struct Functions {
-    create_module: vk::PFN_vkCreateCuModuleNVX,
-    destroy_module: vk::PFN_vkDestroyCuModuleNVX,
-    create_function: vk::PFN_vkCreateCuFunctionNVX,
-    destroy_function: vk::PFN_vkDestroyCuFunctionNVX,
-    launch: vk::PFN_vkCmdCuLaunchKernelNVX,
-    handle: vk::PFN_vkGetImageViewHandleNVX,
-    long_handle: GetLongHandle,
-    address: vk::PFN_vkGetImageViewAddressNVX,
-}
-
 pub(crate) struct Cuda {
     device: &'static Device,
-    functions: Functions,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -72,45 +52,14 @@ impl Known {
     }
 }
 
-impl Functions {
-    fn load(gpu: &Gpu, device: vk::Device) -> Option<Self> {
-        let get = gpu.instance.fp_v1_0().get_device_proc_addr;
-        let find = |name: &CStr| unsafe { get(device, name.as_ptr()) };
-        macro_rules! function {
-            ($name:literal as $kind:ty) => {
-                unsafe { std::mem::transmute::<unsafe extern "system" fn(), $kind>(find($name)?) }
-            };
-        }
-        Some(Self {
-            create_module: function!(c"vkCreateCuModuleNVX" as vk::PFN_vkCreateCuModuleNVX),
-            destroy_module: function!(c"vkDestroyCuModuleNVX" as vk::PFN_vkDestroyCuModuleNVX),
-            create_function: function!(c"vkCreateCuFunctionNVX" as vk::PFN_vkCreateCuFunctionNVX),
-            destroy_function: function!(
-                c"vkDestroyCuFunctionNVX" as vk::PFN_vkDestroyCuFunctionNVX
-            ),
-            launch: function!(c"vkCmdCuLaunchKernelNVX" as vk::PFN_vkCmdCuLaunchKernelNVX),
-            handle: function!(c"vkGetImageViewHandleNVX" as vk::PFN_vkGetImageViewHandleNVX),
-            long_handle: function!(c"vkGetImageViewHandle64NVX" as GetLongHandle),
-            address: function!(c"vkGetImageViewAddressNVX" as vk::PFN_vkGetImageViewAddressNVX),
-        })
-    }
-}
-
 impl Cuda {
     pub(crate) fn current() -> Option<&'static Self> {
         static CURRENT: OnceLock<Option<Cuda>> = OnceLock::new();
         let open = || {
             let device = Device::current()?;
-            let functions = is_known(device.gpu)
-                .then(|| Functions::load(device.gpu, device.raw.handle()))
-                .flatten()?;
-            Some(Self { device, functions })
+            is_known(device.gpu).then_some(Self { device })
         };
         CURRENT.get_or_init(open).as_ref()
-    }
-
-    fn raw(&self) -> vk::Device {
-        self.device.raw.handle()
     }
 
     pub(crate) fn create_module(
@@ -118,24 +67,16 @@ impl Cuda {
         code: &[u8],
         has_long_numbers: bool,
     ) -> Result<vk::CuModuleNVX, Error> {
-        const TEXTURE_NUMBERS: i32 = 1_000_029_004;
-        let numbers = TextureNumbers {
-            kind: vk::StructureType::from_raw(TEXTURE_NUMBERS),
-            next: std::ptr::null(),
-            are_long: vk::TRUE,
-        };
+        let mut mode = vk::CuModuleTexturingModeCreateInfoNVX::default().use64bit_texturing(true);
         let mut information = vk::CuModuleCreateInfoNVX::default().data(code);
         if has_long_numbers {
-            information.p_next = (&raw const numbers).cast();
+            information = information.push_next(&mut mode);
         }
-        let mut module = vk::CuModuleNVX::null();
-        let create = self.functions.create_module;
-        unsafe { create(self.raw(), &information, std::ptr::null(), &mut module) }.result()?;
-        Ok(module)
+        Ok(unsafe { self.device.raw.create_cu_module(&information)? })
     }
 
     pub(crate) fn destroy_module(&self, module: vk::CuModuleNVX) {
-        unsafe { (self.functions.destroy_module)(self.raw(), module, std::ptr::null()) };
+        unsafe { self.device.raw.destroy_cu_module(module) };
     }
 
     pub(crate) fn create_function(
@@ -146,14 +87,11 @@ impl Cuda {
         let information = vk::CuFunctionCreateInfoNVX::default()
             .module(module)
             .name(name);
-        let mut function = vk::CuFunctionNVX::null();
-        let create = self.functions.create_function;
-        unsafe { create(self.raw(), &information, std::ptr::null(), &mut function) }.result()?;
-        Ok(function)
+        Ok(unsafe { self.device.raw.create_cu_function(&information)? })
     }
 
     pub(crate) fn destroy_function(&self, function: vk::CuFunctionNVX) {
-        unsafe { (self.functions.destroy_function)(self.raw(), function, std::ptr::null()) };
+        unsafe { self.device.raw.destroy_cu_function(function) };
     }
 
     pub(crate) fn start(&self, commands: vk::CommandBuffer, start: &Start<'_>) {
@@ -183,27 +121,27 @@ impl Cuda {
             p_extras: extras.as_ptr(),
             ..Default::default()
         };
-        unsafe { (self.functions.launch)(commands, &information) };
+        unsafe { self.device.raw.cmd_cu_launch_kernel(commands, &information) };
     }
 
     pub(crate) fn number(&self, known: Known) -> u32 {
-        unsafe { (self.functions.handle)(self.raw(), &known.describe()) }
+        unsafe { self.device.raw.get_image_view_handle(&known.describe()) }
     }
 
     pub(crate) fn long_number(&self, known: Known) -> u64 {
-        unsafe { (self.functions.long_handle)(self.raw(), &known.describe()) }
+        unsafe { self.device.raw.get_image_view_handle64(&known.describe()) }
     }
 
     pub(crate) fn place(&self, view: vk::ImageView) -> Result<(u64, u64), Error> {
         let mut place = vk::ImageViewAddressPropertiesNVX::default();
-        unsafe { (self.functions.address)(self.raw(), view, &mut place) }.result()?;
+        unsafe { self.device.raw.get_image_view_address(view, &mut place)? };
         Ok((place.device_address, place.size))
     }
 
     pub(crate) fn version(&self) -> [u32; 2] {
         let gpu = self.device.gpu;
         let mut version = vk::PhysicalDeviceCudaKernelLaunchPropertiesNV::default();
-        if gpu.has_extension(ash::nv::cuda_kernel_launch::NAME) {
+        if gpu.has_extension(vk::Extension::NvCudaKernelLaunch) {
             let mut properties = vk::PhysicalDeviceProperties2::default().push_next(&mut version);
             unsafe {
                 gpu.instance

@@ -2,9 +2,9 @@ use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::sync::Arc;
 
-use ash::vk;
 use rikka_nt_video::{Conversion, Light, Placement, Space, Tuning, Turn};
 use rikka_sync::{Condvar, Mutex};
+use rikka_vulkan::vk;
 
 use super::bound::Dirty;
 use super::context::Context;
@@ -13,9 +13,9 @@ use super::recorder::{Recorder, Recording};
 use super::resource::Resource;
 use crate::composition::{Original, Shown, Update};
 use crate::driver::area_of;
-use crate::gpu::{Device, Error, Timeline};
+use crate::gpu::{Device, Error, HeapRoom, LateView, Timeline};
 use crate::swapchain::{self, Pending, Place};
-use crate::video::{Blend, Format, Layer, Processor, Side};
+use crate::video::{Blend, Format, IMAGES_OF_SIDE, Layer, Processor, Side};
 
 const MOST_AHEAD: usize = 2;
 
@@ -162,6 +162,7 @@ fn copy_updates(context: &mut Context, picture: Picture, updates: &[Update]) -> 
 fn draw_film(
     device: &Device,
     commands: vk::CommandBuffer,
+    room: &HeapRoom,
     (from, space): (&Side, Space),
     place: Place,
     shown: &Shown,
@@ -172,7 +173,7 @@ fn draw_film(
     let processor = Processor::of(device)?;
     let vk::Extent2D { width, height } = pending.extent;
     let format = Format::from_number(BGRA).ok_or(NOT_KNOWN)?;
-    let to = Side::over(format, [width, height], |_| Ok(pending.view))?;
+    let to = Side::of(format, [width, height], vec![LateView::of(pending.view)]);
     let conversion = Conversion::new(
         (space, from.format.depth),
         (Space::from_flags(0, false), format.depth),
@@ -208,7 +209,7 @@ fn draw_film(
         swapchain::DRAWING,
         |places| {
             let layers: Vec<_> = places.iter().map(layer).collect();
-            drawn = processor.record(device, commands, &to, None, &layers);
+            drawn = processor.record(device, commands, &to, None, &layers, room);
         },
     );
     drawn
@@ -244,7 +245,8 @@ fn copy_to_window(
         };
         let commands = context.use_alone(&[Use::reading(resource, phase)])?;
         if let Some(film) = film {
-            draw_film(device, commands, film, place, shown, &pending)?;
+            let room = context.heap_room(IMAGES_OF_SIDE)?;
+            draw_film(device, commands, &room, film, place, shown, &pending)?;
             context.dirty = Dirty::ALL;
         } else {
             swapchain::copy_into(

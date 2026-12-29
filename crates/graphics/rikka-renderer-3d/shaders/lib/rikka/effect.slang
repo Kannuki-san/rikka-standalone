@@ -2,12 +2,10 @@ __exported import rikka.common;
 __exported import rikka.parameters;
 
 static const float RIKKA_EFFECT_REFERENCE_HEIGHT = 1080.0;
-static const uint RIKKA_EFFECT_REPEAT = 0u;
-static const uint RIKKA_EFFECT_CLAMP = 1u;
 static const float RIKKA_EFFECT_MID_GREY = 0.18;
 static const uint RIKKA_EFFECT_PLACED_SLOTS = 192u;
 
-[[vk::binding(4, 0)]] StructuredBuffer<uint2> rikka_effect_placed_extents;
+[[vk::binding(3, 0)]] StructuredBuffer<uint2> rikka_effect_placed_extents;
 
 uint2 rikka_effect_physical_size(uint image) {
     uint width;
@@ -59,12 +57,18 @@ uint2 rikka_effect_layers_size(uint image) {
 }
 
 float4 rikka_effect_sample(uint image, float2 uv) {
-    return rikka_textures[NonUniformResourceIndex(image)].SampleLevel(rikka_effect_placed_uv(image, uv), 0.0);
+    return rikka_images[NonUniformResourceIndex(image)].SampleLevel(
+        rikka_samplers[RIKKA_SAMPLER_LINEAR_CLAMP], rikka_effect_placed_uv(image, uv), 0.0);
+}
+
+float4 rikka_effect_sample_nearest(uint image, float2 uv) {
+    return rikka_images[NonUniformResourceIndex(image)].SampleLevel(
+        rikka_samplers[RIKKA_SAMPLER_NEAREST_CLAMP], rikka_effect_placed_uv(image, uv), 0.0);
 }
 
 float4 rikka_effect_sample_repeat(uint image, float2 uv) {
     return rikka_images[NonUniformResourceIndex(image)]
-        .SampleLevel(rikka_samplers[RIKKA_EFFECT_REPEAT], uv, 0.0);
+        .SampleLevel(rikka_samplers[RIKKA_SAMPLER_LINEAR_REPEAT], uv, 0.0);
 }
 
 uint2 rikka_effect_image_size(uint image) {

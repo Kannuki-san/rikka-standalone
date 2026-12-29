@@ -1,8 +1,8 @@
 use std::ops::Deref;
 
-#[cfg(unix)]
-use ash::vk;
 use rikka_types::Rect;
+#[cfg(unix)]
+use rikka_vulkan::vk;
 use smallvec::SmallVec;
 
 use crate::renderer::Renderer;

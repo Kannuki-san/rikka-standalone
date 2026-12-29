@@ -1,6 +1,6 @@
-use ash::vk;
 use rikka_colorimetry::HdrSpace;
 use rikka_types::{Rect, Transform};
+use rikka_vulkan::vk;
 
 use crate::fx::frame_target::FrameTarget;
 use rikka_gpu::core::frame_ctx::GpuFrameCtx;

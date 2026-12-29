@@ -29,7 +29,7 @@ pub(crate) struct Engine {
 pub(crate) fn engine() -> Engine {
     let gpu_lock = GPU_LOCK.lock();
     Engine {
-        imaging: Imaging::headless().expect("a Vulkan 1.3 device that can compute is required"),
+        imaging: Imaging::headless().expect("a Vulkan 1.4 device that can compute is required"),
         _gpu_lock: gpu_lock,
     }
 }

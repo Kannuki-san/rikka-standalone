@@ -1,15 +1,14 @@
 use std::collections::HashMap;
-use std::mem::ManuallyDrop;
 use std::time::{Duration, Instant};
 
-use ash::{ext, vk};
-use gpu_allocator::vulkan::{
-    AllocationCreateDesc, AllocationScheme, Allocator, AllocatorCreateDesc,
-};
-use gpu_allocator::{AllocationError, AllocationSizes, MemoryLocation};
 use rikka_sync::Mutex;
+use rikka_vulkan::{Device, Instance, vk};
+use rikka_vulkan_memory as store;
+use store::{Allocator, BlockSizes, Owner, Request, Tiling};
 
-use crate::error::{Error, Result};
+use crate::error::Result;
+
+pub use rikka_vulkan_memory::Allocation;
 
 pub const MEMORY_TARGET: &str = "rikka_renderer::memory";
 
@@ -23,11 +22,12 @@ const BUDGET_EVERY: Duration = Duration::from_secs(5);
 
 const PRESSURE_THRESHOLD: f64 = 0.9;
 
-fn allocation_sizes() -> AllocationSizes {
-    AllocationSizes::new(4 * MB, 4 * MB)
-        .with_max_device_memblock_size(32 * MB)
-        .with_max_host_memblock_size(16 * MB)
-}
+const BLOCK_SIZES: BlockSizes = BlockSizes {
+    first: 4 * MB,
+    largest_device: 32 * MB,
+    largest_host: 16 * MB,
+};
+
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct MemoryFeatures {
     pub budget: bool,
@@ -70,48 +70,28 @@ pub enum Placement {
 }
 
 impl Placement {
-    fn location(self) -> MemoryLocation {
+    fn within(self) -> store::Placement {
         match self {
-            Self::Device => MemoryLocation::GpuOnly,
-            Self::Upload | Self::Staging => MemoryLocation::CpuToGpu,
-            Self::Readback => MemoryLocation::GpuToCpu,
+            Self::Device => store::Placement::Device,
+            Self::Upload | Self::Staging => store::Placement::Upload,
+            Self::Readback => store::Placement::Readback,
         }
     }
 }
 
-pub struct Allocation(gpu_allocator::vulkan::Allocation);
-
-impl Allocation {
-    pub fn memory(&self) -> vk::DeviceMemory {
-        unsafe { self.0.memory() }
-    }
-
-    pub fn offset(&self) -> vk::DeviceSize {
-        self.0.offset()
-    }
-
-    pub(crate) fn mapped_slice(&self) -> Option<&[u8]> {
-        self.0.mapped_slice()
-    }
-
-    pub(crate) fn mapped_slice_mut(&mut self) -> Option<&mut [u8]> {
-        self.0.mapped_slice_mut()
-    }
-}
-
-impl From<AllocationError> for Error {
-    fn from(source: AllocationError) -> Self {
-        Self::Allocation(Box::new(source))
-    }
+/// A buffer with the memory it lies in.
+pub(crate) struct BoundBuffer {
+    pub handle: vk::Buffer,
+    pub allocation: Allocation,
+    pub address: vk::DeviceAddress,
 }
 
 pub(crate) struct DeviceMemory {
-    instance: ash::Instance,
+    instance: Instance,
     physical: vk::PhysicalDevice,
-    device: ash::Device,
-    allocator: Mutex<ManuallyDrop<Allocator>>,
-    pageable: Option<ext::pageable_device_local_memory::Device>,
-    reports_budget: bool,
+    device: Device,
+    allocator: Allocator,
+    features: MemoryFeatures,
     host_types: u32,
     staging_types: u32,
     lazy_types: u32,
@@ -120,49 +100,32 @@ pub(crate) struct DeviceMemory {
 
 impl DeviceMemory {
     pub(crate) fn new(
-        instance: &ash::Instance,
+        instance: &Instance,
         physical: vk::PhysicalDevice,
-        device: &ash::Device,
+        device: &Device,
         features: MemoryFeatures,
-        buffer_device_address: bool,
-    ) -> Result<Self> {
-        let allocator = Allocator::new(&AllocatorCreateDesc {
-            instance: instance.clone(),
-            device: device.clone(),
-            physical_device: physical,
-            debug_settings: Default::default(),
-            buffer_device_address,
-            allocation_sizes: allocation_sizes(),
-        })?;
-
-        let properties = unsafe { instance.get_physical_device_memory_properties(physical) };
-
-        Ok(Self {
+    ) -> Self {
+        use vk::MemoryPropertyFlags as Properties;
+        let types = unsafe { instance.device_memory(physical) };
+        Self {
             instance: instance.clone(),
             physical,
             device: device.clone(),
-            allocator: Mutex::new(ManuallyDrop::new(allocator)),
-            pageable: features
-                .pageable
-                .then(|| ext::pageable_device_local_memory::Device::new(instance, device)),
-            reports_budget: features.budget,
-            host_types: memory_types_with(
-                &properties,
-                vk::MemoryPropertyFlags::empty(),
-                vk::MemoryPropertyFlags::DEVICE_LOCAL,
-            ),
+            allocator: Allocator::new(instance, physical, device, BLOCK_SIZES),
+            features,
+            host_types: memory_types_with(&types, Properties::empty(), Properties::DEVICE_LOCAL),
             staging_types: memory_types_with(
-                &properties,
-                vk::MemoryPropertyFlags::HOST_VISIBLE | vk::MemoryPropertyFlags::HOST_COHERENT,
-                vk::MemoryPropertyFlags::DEVICE_LOCAL,
+                &types,
+                Properties::HOST_VISIBLE | Properties::HOST_COHERENT,
+                Properties::DEVICE_LOCAL,
             ),
             lazy_types: memory_types_with(
-                &properties,
-                vk::MemoryPropertyFlags::LAZILY_ALLOCATED,
-                vk::MemoryPropertyFlags::empty(),
+                &types,
+                Properties::LAZILY_ALLOCATED,
+                Properties::empty(),
             ),
             watch: Mutex::new(BudgetWatch::default()),
-        })
+        }
     }
 
     pub(crate) fn allocate_image(
@@ -173,30 +136,30 @@ impl DeviceMemory {
     ) -> Result<Allocation> {
         let info = vk::ImageMemoryRequirementsInfo2::default().image(image);
         let mut dedicated = vk::MemoryDedicatedRequirements::default();
-        let requirements = {
-            let mut requirements = vk::MemoryRequirements2::default().push_next(&mut dedicated);
-            unsafe {
-                self.device
-                    .get_image_memory_requirements2(&info, &mut requirements)
-            };
-            requirements.memory_requirements
+        let mut requirements = vk::MemoryRequirements2::default().push_next(&mut dedicated);
+        unsafe {
+            self.device
+                .get_image_memory_requirements2(&info, &mut requirements)
+        };
+        let requirements = requirements.memory_requirements;
+        let is_attachment = usage.intersects(
+            vk::ImageUsageFlags::COLOR_ATTACHMENT | vk::ImageUsageFlags::DEPTH_STENCIL_ATTACHMENT,
+        );
+        let is_large = is_attachment && requirements.size >= LARGE_TARGET;
+        let request = Request {
+            name,
+            requirements,
+            placement: store::Placement::Device,
+            tiling: Tiling::Optimal,
+            owner: (is_large || prefers_own(&dedicated)).then_some(Owner::Image(image)),
         };
         if usage.contains(vk::ImageUsageFlags::TRANSIENT_ATTACHMENT)
-            && let Some(allocation) = self.allocate_lazily(name, image, requirements)
+            && let Some(allocation) = self.allocate_lazily(&request, image)
         {
             return Ok(allocation);
         }
-        let attachment = usage.intersects(
-            vk::ImageUsageFlags::COLOR_ATTACHMENT | vk::ImageUsageFlags::DEPTH_STENCIL_ATTACHMENT,
-        );
-        let large_target = attachment && requirements.size >= LARGE_TARGET;
-        let scheme = match large_target || prefers_dedicated(&dedicated) {
-            true => AllocationScheme::DedicatedImage(image),
-            false => AllocationScheme::GpuAllocatorManaged,
-        };
-        let allocation =
-            self.allocate(name, requirements, MemoryLocation::GpuOnly, false, scheme)?;
-        if attachment {
+        let allocation = self.allocate(request)?;
+        if is_attachment {
             self.raise_priority(&allocation);
         }
         Ok(allocation)
@@ -207,46 +170,76 @@ impl DeviceMemory {
         name: &str,
         requirements: vk::MemoryRequirements,
     ) -> Result<Allocation> {
-        self.allocate(
+        self.allocate(Request {
             name,
             requirements,
-            MemoryLocation::GpuOnly,
-            false,
-            AllocationScheme::GpuAllocatorManaged,
-        )
+            placement: store::Placement::Device,
+            tiling: Tiling::Optimal,
+            owner: None,
+        })
     }
 
-    fn allocate_lazily(
-        &self,
-        name: &str,
-        image: vk::Image,
-        requirements: vk::MemoryRequirements,
-    ) -> Option<Allocation> {
-        let lazy_types = requirements.memory_type_bits & self.lazy_types;
-        if lazy_types == 0 {
+    fn allocate_lazily(&self, request: &Request<'_>, image: vk::Image) -> Option<Allocation> {
+        let mut requirements = request.requirements;
+        requirements.memory_type_bits &= self.lazy_types;
+        if requirements.memory_type_bits == 0 {
             return None;
         }
-        let desc = AllocationCreateDesc {
-            name,
-            requirements: vk::MemoryRequirements {
-                memory_type_bits: lazy_types,
-                ..requirements
-            },
-            location: MemoryLocation::GpuOnly,
-            linear: false,
-            allocation_scheme: AllocationScheme::DedicatedImage(image),
+        let request = Request {
+            requirements,
+            owner: Some(Owner::Image(image)),
+            ..*request
         };
-        self.allocator
-            .lock()
-            .allocate(&desc)
+        let allocated = self.allocator.allocate(&request);
+        allocated
             .inspect_err(|error| {
-                tracing::debug!(name, "lazily allocated memory unavailable: {error}")
+                tracing::debug!(
+                    name = request.name,
+                    "lazily allocated memory unavailable: {error}"
+                )
             })
             .ok()
-            .map(Allocation)
     }
 
-    pub(crate) fn allocate_buffer(
+    /// Makes a buffer, which must be for use by its address, in memory of its
+    /// own or a part of a block.
+    pub(crate) fn create_buffer(
+        &self,
+        name: &str,
+        info: &vk::BufferCreateInfo<'_>,
+        placement: Placement,
+    ) -> Result<BoundBuffer> {
+        let handle = unsafe { self.device.create_buffer(info)? };
+        let allocation = self
+            .allocate_buffer(name, handle, placement)
+            .inspect_err(|_| unsafe { self.device.destroy_buffer(handle) })?;
+        let at = vk::BufferDeviceAddressInfo::default().buffer(handle);
+        let (memory, offset) = (allocation.memory(), allocation.offset());
+        let bound = unsafe {
+            self.device
+                .bind_buffer_memory(handle, memory, offset)
+                .map(|()| self.device.get_buffer_device_address(&at))
+        };
+        match bound {
+            Ok(address) => Ok(BoundBuffer {
+                handle,
+                allocation,
+                address,
+            }),
+            Err(error) => {
+                unsafe { self.device.destroy_buffer(handle) };
+                self.free(allocation);
+                Err(error.into())
+            }
+        }
+    }
+
+    pub(crate) unsafe fn destroy_buffer(&self, buffer: BoundBuffer) {
+        unsafe { self.device.destroy_buffer(buffer.handle) };
+        self.free(buffer.allocation);
+    }
+
+    fn allocate_buffer(
         &self,
         name: &str,
         buffer: vk::Buffer,
@@ -254,108 +247,83 @@ impl DeviceMemory {
     ) -> Result<Allocation> {
         let info = vk::BufferMemoryRequirementsInfo2::default().buffer(buffer);
         let mut dedicated = vk::MemoryDedicatedRequirements::default();
-        let mut requirements = {
-            let mut requirements = vk::MemoryRequirements2::default().push_next(&mut dedicated);
-            unsafe {
-                self.device
-                    .get_buffer_memory_requirements2(&info, &mut requirements)
-            };
-            requirements.memory_requirements
+        let mut requirements = vk::MemoryRequirements2::default().push_next(&mut dedicated);
+        unsafe {
+            self.device
+                .get_buffer_memory_requirements2(&info, &mut requirements)
         };
-        if placement == Placement::Staging
-            && requirements.memory_type_bits & self.staging_types != 0
-        {
+        let mut requirements = requirements.memory_requirements;
+        let is_staging = placement == Placement::Staging;
+        if is_staging && requirements.memory_type_bits & self.staging_types != 0 {
             requirements.memory_type_bits &= self.staging_types;
         }
-        let scheme = match placement == Placement::Staging || prefers_dedicated(&dedicated) {
-            true => AllocationScheme::DedicatedBuffer(buffer),
-            false => AllocationScheme::GpuAllocatorManaged,
-        };
-        self.allocate(name, requirements, placement.location(), true, scheme)
-    }
-
-    fn allocate(
-        &self,
-        name: &str,
-        requirements: vk::MemoryRequirements,
-        location: MemoryLocation,
-        linear: bool,
-        allocation_scheme: AllocationScheme,
-    ) -> Result<Allocation> {
-        self.check_budget();
-        let desc = AllocationCreateDesc {
+        self.allocate(Request {
             name,
             requirements,
-            location,
-            linear,
-            allocation_scheme,
+            placement: placement.within(),
+            tiling: Tiling::Linear,
+            owner: (is_staging || prefers_own(&dedicated)).then_some(Owner::Buffer(buffer)),
+        })
+    }
+
+    fn allocate(&self, request: Request<'_>) -> Result<Allocation> {
+        self.check_budget();
+        let refused = match self.allocator.allocate(&request) {
+            Ok(allocation) => return Ok(allocation),
+            Err(refused) => refused,
         };
-        let mut allocator = self.allocator.lock();
-        let allocated = match allocator.allocate(&desc) {
-            Err(AllocationError::OutOfMemory) if location == MemoryLocation::GpuOnly => {
-                self.report_exhaustion(name);
-                let host_types = requirements.memory_type_bits & self.host_types;
-                if host_types == 0 {
-                    return Err(AllocationError::OutOfMemory.into());
-                }
-                tracing::warn!(
-                    name,
-                    "video memory exhausted, falling back to system memory"
-                );
-                allocator.allocate(&AllocationCreateDesc {
-                    requirements: vk::MemoryRequirements {
-                        memory_type_bits: host_types,
-                        ..requirements
-                    },
-                    location: MemoryLocation::Unknown,
-                    ..desc
-                })
-            }
-            allocated => allocated,
-        };
-        Ok(Allocation(allocated?))
+        if refused != store::Error::Full || request.placement != store::Placement::Device {
+            return Err(refused.into());
+        }
+        self.report_exhaustion(request.name);
+        let mut requirements = request.requirements;
+        requirements.memory_type_bits &= self.host_types;
+        if requirements.memory_type_bits == 0 {
+            return Err(refused.into());
+        }
+        tracing::warn!(
+            name = request.name,
+            "video memory exhausted, falling back to system memory"
+        );
+        Ok(self.allocator.allocate(&Request {
+            requirements,
+            placement: store::Placement::Anywhere,
+            ..request
+        })?)
     }
 
     fn raise_priority(&self, allocation: &Allocation) {
-        let Some(pageable) = &self.pageable else {
-            return;
-        };
-        if !allocation.0.is_dedicated() {
-            return;
+        if self.features.pageable && allocation.is_own() {
+            unsafe {
+                self.device
+                    .set_device_memory_priority(allocation.memory(), ATTACHMENT_PRIORITY)
+            };
         }
-        unsafe {
-            (pageable.fp().set_device_memory_priority_ext)(
-                pageable.device(),
-                allocation.memory(),
-                ATTACHMENT_PRIORITY,
-            )
-        };
     }
 
     pub(crate) fn free(&self, allocation: Allocation) {
-        let mut allocator = self.allocator.lock();
-        if let Err(err) = allocator.free(allocation.0) {
-            tracing::error!("failed to free GPU allocation: {err}");
-        }
+        self.allocator.free(allocation);
+    }
+
+    /// Gives blocks nothing lies in back to the driver.
+    pub(crate) fn trim(&self) {
+        self.allocator.trim();
     }
 
     pub(crate) fn budget(&self) -> Option<Vec<HeapBudget>> {
-        if !self.reports_budget {
+        if !self.features.budget {
             return None;
         }
         let mut budget = vk::PhysicalDeviceMemoryBudgetPropertiesEXT::default();
-        let memory = {
-            let mut properties =
-                vk::PhysicalDeviceMemoryProperties2::default().push_next(&mut budget);
-            unsafe {
-                self.instance
-                    .get_physical_device_memory_properties2(self.physical, &mut properties)
-            };
-            properties.memory_properties
+        let mut properties = vk::PhysicalDeviceMemoryProperties2::default().push_next(&mut budget);
+        unsafe {
+            self.instance
+                .get_physical_device_memory_properties2(self.physical, &mut properties)
         };
+        let memory = properties.memory_properties;
         Some(
             memory
-                .memory_heaps_as_slice()
+                .memory_heaps()
                 .iter()
                 .enumerate()
                 .map(|(index, heap)| HeapBudget {
@@ -422,26 +390,22 @@ impl DeviceMemory {
         if !tracing::enabled!(target: MEMORY_TARGET, tracing::Level::DEBUG) {
             return;
         }
-        let report = self.allocator.lock().generate_report();
+        let usage = self.allocator.usage();
         let mut by_name: HashMap<String, Kind> = HashMap::new();
-        for allocation in &report.allocations {
-            let kind: String = allocation
-                .name
-                .chars()
-                .filter(|c| !c.is_ascii_digit())
-                .collect();
+        for (name, bytes) in &usage.allocations {
+            let kind: String = name.chars().filter(|c| !c.is_ascii_digit()).collect();
             let entry = by_name.entry(kind).or_default();
-            entry.bytes += allocation.size;
+            entry.bytes += bytes;
             entry.count += 1;
-            entry.largest = entry.largest.max(allocation.size);
+            entry.largest = entry.largest.max(*bytes);
         }
         let mut kinds: Vec<(String, Kind)> = by_name.into_iter().collect();
         kinds.sort_by_key(|(_, kind)| std::cmp::Reverse(kind.bytes));
         tracing::debug!(
             target: MEMORY_TARGET,
-            allocated_kb = report.total_allocated_bytes / 1024,
-            reserved_kb = report.total_capacity_bytes / 1024,
-            blocks = report.blocks.len(),
+            allocated_kb = usage.taken / 1024,
+            reserved_kb = usage.reserved / 1024,
+            blocks = usage.blocks,
             "gpu memory"
         );
         for (kind, usage) in kinds.into_iter().take(24) {
@@ -455,16 +419,10 @@ impl DeviceMemory {
             );
         }
     }
-
-    pub(crate) unsafe fn close(&self) {
-        let mut allocator = self.allocator.lock();
-        unsafe { ManuallyDrop::drop(&mut allocator) };
-    }
 }
 
-fn prefers_dedicated(dedicated: &vk::MemoryDedicatedRequirements<'_>) -> bool {
-    dedicated.prefers_dedicated_allocation == vk::TRUE
-        || dedicated.requires_dedicated_allocation == vk::TRUE
+fn prefers_own(dedicated: &vk::MemoryDedicatedRequirements<'_>) -> bool {
+    dedicated.prefers_dedicated_allocation.get() || dedicated.requires_dedicated_allocation.get()
 }
 
 fn memory_types_with(
@@ -473,17 +431,11 @@ fn memory_types_with(
     without: vk::MemoryPropertyFlags,
 ) -> u32 {
     properties
-        .memory_types_as_slice()
+        .memory_types()
         .iter()
         .enumerate()
         .filter(|(_, memory)| {
             memory.property_flags.contains(with) && !memory.property_flags.intersects(without)
         })
         .fold(0u32, |bits, (index, _)| bits | (1 << index))
-}
-
-impl std::fmt::Debug for Allocation {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Allocation").finish_non_exhaustive()
-    }
 }

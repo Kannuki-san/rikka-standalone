@@ -1,8 +1,8 @@
 use std::path::Path;
 
-use ash::vk;
 use libloading::Library;
 use rikka_gpu_drivers::Drivers;
+use rikka_vulkan::vk;
 
 use crate::error::{Error, Result};
 

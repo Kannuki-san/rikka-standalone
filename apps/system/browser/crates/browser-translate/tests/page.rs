@@ -28,7 +28,7 @@ const REACHED: &str = "rikkaTestReached";
 
 fn gpu() -> TestRenderer {
     let renderer =
-        rikka_test_renderer::renderer("browser-translate-test").expect("Vulkan 1.3 device");
+        rikka_test_renderer::renderer("browser-translate-test").expect("a Vulkan 1.4 device");
     SharedGpu::from_gpu(renderer.gpu()).publish();
     renderer
 }

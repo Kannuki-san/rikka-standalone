@@ -2,8 +2,8 @@ use std::collections::{BTreeMap, VecDeque};
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use ash::vk;
 use rikka_sync::Mutex;
+use rikka_vulkan::vk;
 
 use super::heap::{Bytes, Contained, Resource};
 use crate::gpu::{Device, EVERYTHING, Error, Format, Timeline, blank_image, first_layout};
@@ -127,14 +127,10 @@ impl Fresh {
         for bytes in bytes.values() {
             const WORD_LEN: u64 = 4;
             let len = bytes.len.next_multiple_of(WORD_LEN);
-            unsafe { raw.cmd_fill_buffer(commands, bytes.buffer, bytes.offset, len, 0) };
+            device.fill(commands, bytes.address, len, 0);
         }
-        let everything = [EVERYTHING];
-        let dependency = vk::DependencyInfo::default().memory_barriers(&everything);
-        unsafe {
-            raw.cmd_pipeline_barrier2(commands, &dependency);
-            raw.end_command_buffer(commands)?;
-        }
+        device.put_barrier(commands, EVERYTHING);
+        unsafe { raw.end_command_buffer(commands)? };
         let count = timeline.submit(commands, &[], &[])?;
         self.used.push_back((count, commands));
         Ok(())
@@ -155,7 +151,7 @@ impl Fresh {
             let information = vk::CommandPoolCreateInfo::default()
                 .flags(vk::CommandPoolCreateFlags::RESET_COMMAND_BUFFER)
                 .queue_family_index(device.family);
-            self.pool = unsafe { device.raw.create_command_pool(&information, None)? };
+            self.pool = unsafe { device.raw.create_command_pool(&information)? };
         }
         let information = vk::CommandBufferAllocateInfo::default()
             .command_pool(self.pool)

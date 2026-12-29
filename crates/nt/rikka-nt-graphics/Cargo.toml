@@ -19,8 +19,6 @@ test = false
 doctest = false
 
 [dependencies]
-ash.workspace = true
-gpu-allocator.workspace = true
 nt_kernels.workspace = true
 rikka-file-format.workspace = true
 rikka-nt-abi.workspace = true
@@ -29,15 +27,17 @@ rikka-nt-com.workspace = true
 rikka-nt-hazards.workspace = true
 rikka-nt-kernel.workspace = true
 rikka-nt-motion.workspace = true
-rikka-nt-shared.workspace = true
 rikka-nt-shader.workspace = true
 rikka-nt-shader-cache.workspace = true
+rikka-nt-shared.workspace = true
 rikka-nt-video.workspace = true
 rikka-spirv.workspace = true
 rikka-sync.workspace = true
 rikka-syncobj.workspace = true
 rikka-types.workspace = true
 rikka-vector.workspace = true
+rikka-vulkan.workspace = true
+rikka-vulkan-memory.workspace = true
 rustc-hash.workspace = true
 rustix.workspace = true
 smallvec.workspace = true

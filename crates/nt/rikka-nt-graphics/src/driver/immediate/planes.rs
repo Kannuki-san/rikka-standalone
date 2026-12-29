@@ -1,10 +1,10 @@
-use ash::vk;
+use rikka_vulkan::vk;
 use smallvec::SmallVec;
 
 use super::copy::Area;
 use super::resource::{Placement, Texture};
 use super::storage::Place;
-use crate::gpu::{Layout, Plane};
+use crate::gpu::{Layout, Plane, memory_copy, range};
 
 pub(in crate::driver) type Parts<T> = SmallVec<[T; 2]>;
 
@@ -72,7 +72,7 @@ impl Texture {
         &self,
         subresource: u32,
         area: Area,
-        (start, row_len): (u64, u32),
+        row_len: u32,
     ) -> Parts<vk::BufferImageCopy> {
         let extent = area.extent();
         let block = self.format.block;
@@ -83,7 +83,7 @@ impl Texture {
                 let below = self.plane_start(plane, extent.height, row_len.into());
                 let part = plane.extent(extent);
                 vk::BufferImageCopy {
-                    buffer_offset: start + below,
+                    buffer_offset: below,
                     buffer_row_length: (row_len >> plane.row_shift) / plane.len * block,
                     buffer_image_height: part.height.next_multiple_of(block),
                     image_subresource: plane.layers(self.first_aspect(subresource)),
@@ -95,8 +95,12 @@ impl Texture {
     }
 }
 
+pub(super) fn linear_memory(linear: &Place, texture: &Texture) -> vk::DeviceAddressRangeKHR {
+    range(linear.address, texture.linear_len())
+}
+
 pub(super) fn linear_copies(
-    (memory, texture, subresource): (&Place, &Texture, u32),
+    (texture, subresource): (&Texture, u32),
     layers: vk::ImageSubresourceLayers,
     place: vk::Offset3D,
     linear_place: vk::Offset3D,
@@ -111,7 +115,7 @@ pub(super) fn linear_copies(
         .planes()
         .iter()
         .map(|plane| vk::BufferImageCopy {
-            buffer_offset: memory.offset + texture.linear_offset(plane, (at, height), linear_place),
+            buffer_offset: texture.linear_offset(plane, (at, height), linear_place),
             buffer_row_length: (at.row_len >> plane.row_shift) / plane.len * block,
             buffer_image_height: rows * block,
             image_subresource: plane.layers(layers),
@@ -143,7 +147,7 @@ pub(super) fn row_copies(
     (source, from_subresource, corner, from): (&Texture, u32, vk::Offset3D, &Place),
     (target, to_subresource, place, to): (&Texture, u32, vk::Offset3D, &Place),
     extent: vk::Extent3D,
-) -> Vec<vk::BufferCopy> {
+) -> Vec<vk::DeviceMemoryCopyKHR<'static>> {
     let height =
         |texture: &Texture, subresource| texture.level_extent(texture.place(subresource).0).height;
     let from_at = (
@@ -166,11 +170,11 @@ pub(super) fn row_copies(
                     y: corner.y + ((row * block) << plane.shift) as i32,
                     z: corner.z + depth as i32,
                 };
-                copies.push(vk::BufferCopy {
-                    src_offset: from.offset + source.linear_offset(&plane, from_at, line(corner)),
-                    dst_offset: to.offset + target.linear_offset(&plane, to_at, line(place)),
-                    size: len,
-                });
+                copies.push(memory_copy(
+                    from.address + source.linear_offset(&plane, from_at, line(corner)),
+                    to.address + target.linear_offset(&plane, to_at, line(place)),
+                    len,
+                ));
             }
         }
     }

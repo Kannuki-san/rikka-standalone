@@ -8,7 +8,7 @@ use rikka_nt_kernel::subsystem::{DONE, Reply, User};
 use rikka_sync::RwLock;
 
 use crate::fences::{self, Fence};
-use crate::gpu::Device;
+use crate::gpu::{Device, halves};
 use crate::kmt::structures;
 
 pub(crate) trait Engine: Send + Sync {
@@ -205,7 +205,6 @@ pub(crate) fn calibrate(request: User<Calibration>) -> Reply {
         NtStatus::UNSUCCESSFUL
     })?;
     let (ticks, counter) = clocks.ok_or(NtStatus::NOT_SUPPORTED)?;
-    let halves = |number: u64| [number as u32, (number >> 32) as u32];
     asked.frequency = halves(device.clock_frequency());
     asked.ticks = halves(ticks);
     asked.counter = halves(counter);

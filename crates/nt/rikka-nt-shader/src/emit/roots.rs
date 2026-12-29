@@ -24,9 +24,7 @@ pub mod sets {
     /// [`Note`]: super::NOTE_WORDS
     pub const NOTES: u32 = 2;
     /// The constants whose address is part of the root arguments, by the word it
-    /// starts at, where [`Processor`] says that they are bound.
-    ///
-    /// [`Processor`]: crate::Processor
+    /// starts at.
     pub const ROOT_CONSTANTS: u32 = 5;
 }
 
@@ -220,11 +218,7 @@ impl Emitter<'_> {
                 at: word(at),
                 count,
             },
-            Found::Address { at }
-                if kind == RangeKind::Constants
-                    && home == Home::Root
-                    && self.processor.binds_root_constants =>
-            {
+            Found::Address { at } if kind == RangeKind::Constants && home == Home::Root => {
                 let variable = self.build.global(block, class);
                 self.decorate_binding(variable, sets::ROOT_CONSTANTS, at);
                 Place::Variable(variable)
@@ -440,28 +434,12 @@ impl Emitter<'_> {
         register: Option<RegisterIndex>,
         array: Id,
     ) -> Result<(Place, Option<RegisterIndex>)> {
-        if self.processor.notes_long_texels {
-            let index = self.place_in_heap(place, register)?;
-            let noted = RegisterIndex {
-                id: self.note(index, 0),
-                varies: register.is_some_and(|register| register.varies),
-            };
-            return Ok((Place::Direct { array }, Some(noted)));
-        }
-        Ok(match place {
-            Place::Heap {
-                at, offset, first, ..
-            } => {
-                let place = Place::Heap {
-                    array,
-                    at,
-                    offset,
-                    first,
-                };
-                (place, register)
-            }
-            _ => (Place::Direct { array }, register),
-        })
+        let index = self.place_in_heap(place, register)?;
+        let noted = RegisterIndex {
+            id: self.note(index, 0),
+            varies: register.is_some_and(|register| register.varies),
+        };
+        Ok((Place::Direct { array }, Some(noted)))
     }
 
     pub(super) fn note(&mut self, index: Id, word: u32) -> Id {

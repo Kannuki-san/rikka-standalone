@@ -1,7 +1,6 @@
-use ash::vk;
+use rikka_vulkan::vk;
 
 use crate::compute::buffer::ComputeBuffer;
-use crate::core::image::color_subresource_layers;
 use crate::error::Error;
 
 pub(super) fn fits(whole: [u32; 2], origin: [u32; 2], extent: [u32; 2]) -> bool {
@@ -51,11 +50,4 @@ pub(super) fn extent3(extent: [u32; 2]) -> vk::Extent3D {
         height: extent[1],
         depth: 1,
     }
-}
-
-pub(super) fn buffer_image_region(origin: [u32; 2], extent: [u32; 2]) -> vk::BufferImageCopy {
-    vk::BufferImageCopy::default()
-        .image_subresource(color_subresource_layers())
-        .image_offset(offset(origin))
-        .image_extent(extent3(extent))
 }

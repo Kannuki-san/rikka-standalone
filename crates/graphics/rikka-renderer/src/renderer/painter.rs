@@ -1,10 +1,10 @@
 use std::sync::Arc;
 use std::time::Instant;
 
-use ash::vk;
 use rikka_colorimetry::BlendSpace;
 use rikka_sync::Mutex;
 use rikka_types::{Rect, Size, Transform};
+use rikka_vulkan::vk;
 
 use crate::draw::batcher::{Batch, Batcher};
 use crate::draw::occlusion::Occlusion;
@@ -56,7 +56,7 @@ struct FrameRects {
     pass: Vec<Rect>,
     entry: Vec<Rect>,
     buffer: Vec<Rect>,
-    copies: Vec<vk::BufferImageCopy>,
+    copies: Vec<vk::DeviceMemoryImageCopyKHR<'static>>,
     tracker: DamageTracker,
 }
 
@@ -73,13 +73,7 @@ struct Framing<'a> {
     buffer: &'a [Rect],
     padding: f32,
     viewport: Rect,
-    copy_out: Option<CopyRegions<'a>>,
-}
-
-#[derive(Clone, Copy)]
-struct CopyRegions<'a> {
-    buffer: vk::Buffer,
-    regions: &'a [vk::BufferImageCopy],
+    copy_out: Option<&'a [vk::DeviceMemoryImageCopyKHR<'static>]>,
 }
 
 #[derive(Clone, Copy)]
@@ -87,8 +81,7 @@ struct SceneDraw<'a> {
     scene: &'a Scene,
     viewer: Viewer,
     batch: &'a Batch<'a>,
-    instance_set: vk::DescriptorSet,
-    table_set: vk::DescriptorSet,
+    buffers: vk::DeviceAddress,
 }
 
 struct FilterPass {
@@ -110,11 +103,7 @@ pub(crate) struct Sharing {
 }
 
 impl Painter {
-    pub(crate) fn new(
-        device: Arc<RenderDevice>,
-        table: vk::DescriptorSetLayout,
-        sharing: Sharing,
-    ) -> Result<Self> {
+    pub(crate) fn new(device: Arc<RenderDevice>, sharing: Sharing) -> Result<Self> {
         let atlas = Arc::new(Mutex::new(GlyphAtlas::new(device.clone(), sharing.slots)));
         let workers = Arc::new(GlyphWorkers::new(
             Arc::clone(&atlas),
@@ -129,9 +118,9 @@ impl Painter {
             routing: Default::default(),
         };
         Ok(Self {
-            fx: FxExecutor::new(device.clone(), table),
+            fx: FxExecutor::new(device.clone()),
             work: FrameWork::default(),
-            primitive: PrimitivePipeline::new(device, table)?,
+            primitive: PrimitivePipeline::new(device)?,
             atlas,
             preparer: Preparer::new(shared.clone()),
             shared,
@@ -275,10 +264,7 @@ impl Painter {
             buffer: &rects.buffer,
             padding,
             viewport,
-            copy_out: copy.map(|copy| CopyRegions {
-                buffer: copy.buffer,
-                regions: &rects.copies,
-            }),
+            copy_out: copy.is_some().then_some(rects.copies.as_slice()),
         };
 
         self.backdrops = backdrops;
@@ -396,8 +382,7 @@ impl Painter {
             scene,
             viewer: plan.viewer,
             batch: &batch,
-            instance_set: uploaded.set,
-            table_set: ctx.resources.set(),
+            buffers: uploaded.buffers,
         };
         let filtered = match damage.composes {
             false => None,
@@ -455,9 +440,9 @@ impl Painter {
         sources.textures.extend_release_barriers(exit);
         self.fx.settle(&ctx);
         record_barriers(ctx.device, ctx.cmd, exit);
-        if let Some(copy) = damage.copy_out {
+        if let Some(regions) = damage.copy_out {
             ctx.begin_pass("rikka.copy_out");
-            record_copy(ctx.device, ctx.cmd, canvas.image, copy.buffer, copy.regions);
+            record_copy(ctx.device, ctx.cmd, canvas.image, regions);
             ctx.end_pass();
         }
         self.fx.end_frame(&mut ctx);
@@ -532,8 +517,7 @@ impl Painter {
             scene: draw.scene,
             viewer: draw.viewer,
             batch: draw.batch,
-            instance_set: draw.instance_set,
-            table_set: draw.table_set,
+            buffers: draw.buffers,
             frame_target,
         }
         .record(ctx, damage)

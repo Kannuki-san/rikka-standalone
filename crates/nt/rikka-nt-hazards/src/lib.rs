@@ -10,7 +10,7 @@
 use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering::Relaxed;
 
-use ash::vk::{self, AccessFlags2 as A, PipelineStageFlags2 as S};
+use rikka_vulkan::vk::{self, AccessFlags2 as A, PipelineStageFlags2 as S};
 
 /// Where commands touch resources, of which each has caches of its own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

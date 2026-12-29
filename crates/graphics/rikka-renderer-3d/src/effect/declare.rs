@@ -1,4 +1,4 @@
-use ash::vk;
+use rikka_vulkan::vk;
 use smallvec::SmallVec;
 
 use crate::composite::LayerImages;
@@ -11,10 +11,10 @@ use crate::graph::{Attachment, FrameGraph, ImageId, ImageSpec, Load, PassScope, 
 use crate::record::Record;
 use crate::record::stage::{SceneImages, Stage};
 use crate::viewport::COLOR_FORMAT;
+use rikka_gpu::core::device::PUSH_SIZE;
 use rikka_gpu::core::frame_ctx::GpuFrameCtx;
 use rikka_gpu::core::resource_table::ResourceTable;
 
-const PUSH_BYTES: usize = 128;
 const IMAGE: &str = "rikka.three.effect.image";
 const HISTORY: &str = "rikka.three.effect.history";
 const KEPT: &str = "rikka.three.effect.kept";
@@ -205,8 +205,8 @@ fn assemble(
     values: &[(u32, Value)],
     scope: &PassScope<'_>,
     resources: &mut ResourceTable,
-) -> Result<[u8; PUSH_BYTES]> {
-    let mut push = [0u8; PUSH_BYTES];
+) -> Result<[u8; PUSH_SIZE]> {
+    let mut push = [0u8; PUSH_SIZE];
     let mut put = |offset: u32, words: &[u32]| {
         let at = offset as usize;
         let bytes: &[u8] = bytemuck::cast_slice(words);
@@ -260,7 +260,7 @@ fn sampled_slot(
     let slot = scope.sampled(image);
     let bound = scope.bound(image);
     match bound.is_placed() {
-        true => resources.place(bound.view, bound.sampler, bound.layout, bound.extent),
+        true => resources.place(&bound.described, bound.extent),
         false => Ok(slot),
     }
 }

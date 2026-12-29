@@ -1,5 +1,5 @@
-use ash::vk;
 use bytemuck::{Pod, Zeroable};
+use rikka_vulkan::vk;
 
 use crate::gpu::NONE_INDEX;
 use crate::graph::{FrameGraph, ImageId, ImageSpec, PassScope, Size, groups};
@@ -108,7 +108,7 @@ pub(super) fn denoise(
     };
     let size = signal.size();
     let extent = size.resolve(graph.extent());
-    let spec = |name| ImageSpec::new(name, FORMAT, size).nearest();
+    let spec = |name| ImageSpec::new(name, FORMAT, size);
     let accumulated = graph.create(spec(signal.accumulated));
     let moments = graph.create(spec(signal.moments));
     let history = graph.create(spec(signal.history).history(signal.key));

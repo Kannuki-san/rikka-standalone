@@ -142,7 +142,6 @@ impl Gpu {
     fn open(cast: &Cast) -> Option<Gpu> {
         let device = rikka_gpu::Gpu::builder()
             .app_name(APP)
-            .compute_support()
             .video_encode()
             .build()
             .inspect_err(|error| tracing::info!(%error, "streaming from memory: no GPU"))

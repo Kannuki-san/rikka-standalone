@@ -71,10 +71,7 @@ impl GpuModel {
             Some(desc) => match renderer.three().create_material(desc) {
                 Ok(id) => Some(id),
                 Err(error) => {
-                    renderer
-                        .three()
-                        .destroy_material(main)
-                        .map_err(Error::material)?;
+                    renderer.three().destroy_material(main);
                     return Err(Error::material(error));
                 }
             },

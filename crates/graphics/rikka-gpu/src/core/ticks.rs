@@ -10,14 +10,11 @@ pub struct Ticks {
 
 impl Ticks {
     pub fn new(device: &RenderDevice, family: u32) -> Option<Ticks> {
-        let valid_bits = unsafe {
-            device
-                .instance()
-                .handle()
-                .get_physical_device_queue_family_properties(device.physical())
-        }
-        .get(family as usize)
-        .map_or(0, |properties| properties.timestamp_valid_bits);
+        let instance = device.instance().handle();
+        let families = unsafe { instance.device_queue_families(device.physical()) };
+        let valid_bits = families
+            .get(family as usize)
+            .map_or(0, |family| family.timestamp_valid_bits);
         let period_ns = f64::from(device.limits().timestamp_period);
         (valid_bits > 0 && period_ns > 0.0).then_some(Ticks {
             mask: match valid_bits {

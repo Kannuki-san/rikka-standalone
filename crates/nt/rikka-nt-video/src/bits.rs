@@ -12,8 +12,8 @@ impl Flags {
         }
     }
 
-    pub(crate) fn next(&mut self) -> u32 {
-        self.take(1)
+    pub(crate) fn next(&mut self) -> bool {
+        self.take(1) != 0
     }
 
     pub(crate) fn take(&mut self, len: u32) -> u32 {

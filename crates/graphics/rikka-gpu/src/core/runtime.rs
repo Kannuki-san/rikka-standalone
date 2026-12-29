@@ -3,14 +3,13 @@ use std::os::fd::OwnedFd;
 use std::sync::Arc;
 use std::time::Duration;
 
-use ash::vk;
+use rikka_vulkan::vk;
 
 use crate::core::device::RenderDevice;
 use crate::core::frame::{FrameRing, FrameTimeline};
 use crate::core::frame_ctx::GpuFrameCtx;
 use crate::core::resource_table::{ResourceTable, TextureSlots};
 use crate::core::retire::RetireBin;
-use crate::core::sampler::Samplers;
 #[cfg(unix)]
 use crate::drm::{AcquireFences, Readiness, wait_signalled};
 use crate::error::Result;
@@ -20,7 +19,6 @@ pub const UNUSED_FOR: Duration = Duration::from_secs(3);
 pub struct BindPoint<'a> {
     pub device: &'a Arc<RenderDevice>,
     pub resources: &'a mut ResourceTable,
-    pub samplers: &'a Samplers,
 }
 
 pub struct Recycler<'a> {
@@ -35,7 +33,6 @@ pub struct GpuRuntime {
     frames: FrameRing,
     retire: RetireBin,
     resources: ResourceTable,
-    samplers: Samplers,
     #[cfg(unix)]
     acquire: Option<AcquireFences>,
     device: Arc<RenderDevice>,
@@ -43,14 +40,12 @@ pub struct GpuRuntime {
 
 impl GpuRuntime {
     pub fn new(device: Arc<RenderDevice>) -> Result<Self> {
-        let samplers = Samplers::new(device.clone())?;
         Ok(Self {
             #[cfg(unix)]
             readiness: None,
             frames: FrameRing::new(device.clone())?,
             retire: RetireBin::default(),
-            resources: ResourceTable::new(device.clone(), &samplers)?,
-            samplers,
+            resources: ResourceTable::new(device.clone())?,
             #[cfg(unix)]
             acquire: AcquireFences::new(device.clone()),
             device,
@@ -70,15 +65,10 @@ impl GpuRuntime {
         readiness.ready_fd(value)
     }
 
-    pub fn table_layout(&self) -> vk::DescriptorSetLayout {
-        self.resources.layout()
-    }
-
     pub fn bind_point(&mut self) -> BindPoint<'_> {
         BindPoint {
             device: &self.device,
             resources: &mut self.resources,
-            samplers: &self.samplers,
         }
     }
 
@@ -102,7 +92,7 @@ impl GpuRuntime {
         self.frames.trim();
         let completed = self.frames.completed_value();
         self.retire.collect(completed);
-        self.resources.collect(completed, &self.samplers);
+        self.resources.collect(completed);
     }
 
     pub fn defer(&mut self, resource: Box<dyn std::any::Any + Send>) {
@@ -130,7 +120,7 @@ impl GpuRuntime {
             self.retire.defer(completed_value, Box::new(unneeded));
         }
         self.retire.collect_within_frame(completed_value);
-        self.resources.collect(completed_value, &self.samplers);
+        self.resources.collect(completed_value);
         self.resources.prepare(cmd, frame_slot);
         #[cfg(unix)]
         if let Some(acquire) = &mut self.acquire {
@@ -143,7 +133,6 @@ impl GpuRuntime {
             cmd,
             staging,
             resources: &mut self.resources,
-            samplers: &self.samplers,
             retire: &mut self.retire,
             frame_slot,
             frame_value,

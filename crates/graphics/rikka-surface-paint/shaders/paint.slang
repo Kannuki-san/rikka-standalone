@@ -1,4 +1,4 @@
-[[vk::binding(0, 0)]] Texture2D<float4> pictures[];
+[[vk::binding(0, 2)]] Texture2D<float4> pictures[];
 
 static const uint MOST_NODES = 64u;
 

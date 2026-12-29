@@ -201,9 +201,8 @@ fn main() {
     describe(&asset);
     let compute = Gpu::builder()
         .app_name("rikka-cloth-lab")
-        .compute_support()
         .build()
-        .expect("a Vulkan 1.3 device that can compute")
+        .expect("a Vulkan 1.4 device that can compute")
         .compute()
         .expect("compute");
     let gravity = Vec3::new(0.0, -GRAVITY, 0.0);

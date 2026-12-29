@@ -1,4 +1,4 @@
-use ash::vk;
+use rikka_vulkan::vk;
 
 use crate::build::{BuiltFrame, ShadowClass};
 use crate::error::Result;

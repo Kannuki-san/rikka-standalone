@@ -42,7 +42,7 @@ float3 on_screen(RikkaFrameRef frame, RikkaRayHit hit, out bool found) {
         return float3(0.0);
     }
     found = true;
-    return rikka_images[push.source].SampleLevel(rikka_samplers[1], rikka_render_uv(view, uv, 1u), 0.0).rgb;
+    return rikka_images[push.source].SampleLevel(rikka_samplers[RIKKA_SAMPLER_LINEAR_CLAMP], rikka_render_uv(view, uv, 1u), 0.0).rgb;
 }
 
 [shader("compute")]

@@ -67,8 +67,8 @@ fn shown(viewport: &Viewport3d) -> Box<dyn OffscreenRender> {
 
 #[test]
 fn a_viewport_records_each_draft_once_after_building_it() {
-    let mut renderer = rikka_test_renderer::renderer_3d("rikka-viewport-test")
-        .expect("a Vulkan 1.3 device with the mesh feature set is required for these tests");
+    let mut renderer =
+        rikka_test_renderer::renderer("rikka-viewport-test").expect("a Vulkan 1.4 device");
     let log = Arc::new(Mutex::new(Vec::new()));
     let viewport = Viewport3d::new();
     viewport.set_scene(Logged {
@@ -107,8 +107,8 @@ fn a_viewport_records_each_draft_once_after_building_it() {
 
 #[test]
 fn a_build_without_a_draft_records_nothing() {
-    let mut renderer = rikka_test_renderer::renderer_3d("rikka-viewport-test")
-        .expect("a Vulkan 1.3 device with the mesh feature set is required for these tests");
+    let mut renderer =
+        rikka_test_renderer::renderer("rikka-viewport-test").expect("a Vulkan 1.4 device");
     let log = Arc::new(Mutex::new(Vec::new()));
     let viewport = Viewport3d::new();
     viewport.set_scene(Logged {

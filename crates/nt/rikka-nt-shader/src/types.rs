@@ -292,17 +292,6 @@ pub struct Processor {
     /// Whether it can be told to keep infinities, what is no number and the
     /// sign of zero in numbers of 32 bits, as Direct3D since 10 demands.
     pub keeps_special_numbers: bool,
-    /// Uniform buffers whose address is in the root arguments, bound in the set
-    /// [`sets::ROOT_CONSTANTS`] under the word it starts at.
-    ///
-    /// [`sets::ROOT_CONSTANTS`]: crate::sets::ROOT_CONSTANTS
-    pub binds_root_constants: bool,
-    /// Whether the first word of a note tells where in the set
-    /// [`sets::LONG_TEXELS`] the view is, which has the index of the resource
-    /// there otherwise.
-    ///
-    /// [`sets::LONG_TEXELS`]: crate::sets::LONG_TEXELS
-    pub notes_long_texels: bool,
     /// Whether it knows derivatives in compute shaders by the extension of
     /// Khronos, not by that of NVIDIA.
     pub derives_as_khronos: bool,

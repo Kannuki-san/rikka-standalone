@@ -1,19 +1,17 @@
 use std::collections::BTreeMap;
-use std::ffi::{CStr, c_void};
+use std::ffi::c_void;
 use std::sync::OnceLock;
 
-use ash::{ext, khr, vk};
 use rikka_nt_kernel::subsystem::{Width, release, reserve};
 use rikka_sync::Mutex;
-use vk::Handle as _;
+use rikka_vulkan::vk;
 
 use super::Gpu;
 
-pub(super) const EXTENSIONS: [&CStr; 2] = [khr::map_memory2::NAME, ext::map_memory_placed::NAME];
+pub(super) const EXTENSION: vk::Extension = vk::Extension::ExtMapMemoryPlaced;
 
 pub(super) fn is_needed(gpu: &Gpu) -> bool {
-    Width::of_process() == Width::Narrow
-        && EXTENSIONS.into_iter().all(|name| gpu.has_extension(name))
+    Width::of_process() == Width::Narrow && gpu.has_extension(EXTENSION)
 }
 
 pub(super) fn features() -> vk::PhysicalDeviceMapMemoryPlacedFeaturesEXT<'static> {
@@ -25,7 +23,8 @@ pub(super) fn features() -> vk::PhysicalDeviceMapMemoryPlacedFeaturesEXT<'static
 struct Driver {
     allocate: vk::PFN_vkAllocateMemory,
     free: vk::PFN_vkFreeMemory,
-    maps: khr::map_memory2::Device,
+    map: vk::PFN_vkMapMemory2,
+    unmap: vk::PFN_vkUnmapMemory2,
 }
 
 static DRIVER: OnceLock<Driver> = OnceLock::new();
@@ -54,6 +53,14 @@ unsafe extern "system" fn free(
     memory: vk::DeviceMemory,
     callbacks: *const vk::AllocationCallbacks<'_>,
 ) {
+    let is_mapped = matches!(MEMORY.lock().get(&memory.as_raw()), Some((_, Some(_))));
+    if is_mapped {
+        let information = vk::MemoryUnmapInfo::default().memory(memory);
+        let done = unsafe { unmap(device, &raw const information) };
+        if done != vk::Result::SUCCESS {
+            tracing::warn!("failed to unmap graphics memory: {done}");
+        }
+    }
     MEMORY.lock().remove(&memory.as_raw());
     if let Some(driver) = DRIVER.get() {
         unsafe { (driver.free)(device, memory, callbacks) };
@@ -61,13 +68,11 @@ unsafe extern "system" fn free(
 }
 
 unsafe extern "system" fn map(
-    _device: vk::Device,
-    memory: vk::DeviceMemory,
-    _offset: vk::DeviceSize,
-    _len: vk::DeviceSize,
-    _flags: vk::MemoryMapFlags,
+    device: vk::Device,
+    asked: *const vk::MemoryMapInfo<'_>,
     to: *mut *mut c_void,
 ) -> vk::Result {
+    let memory = unsafe { (*asked).memory };
     let mut known = MEMORY.lock();
     let (Some(driver), Some((len, place))) = (DRIVER.get(), known.get_mut(&memory.as_raw())) else {
         return vk::Result::ERROR_MEMORY_MAP_FAILED;
@@ -77,13 +82,12 @@ unsafe extern "system" fn map(
     };
     let address = range.start as *mut c_void;
     let mut wanted = vk::MemoryMapPlacedInfoEXT::default().placed_address(address);
-    let information = vk::MemoryMapInfoKHR::default()
+    let information = vk::MemoryMapInfo::default()
         .flags(vk::MemoryMapFlags::PLACED_EXT)
         .memory(memory)
         .size(vk::WHOLE_SIZE)
         .push_next(&mut wanted);
-    let maps = &driver.maps;
-    let done = unsafe { (maps.fp().map_memory2_khr)(maps.device(), &raw const information, to) };
+    let done = unsafe { (driver.map)(device, &raw const information, to) };
     if done == vk::Result::SUCCESS {
         *place = Some(range.start);
     } else if let Err(status) = release(range.start) {
@@ -92,16 +96,19 @@ unsafe extern "system" fn map(
     done
 }
 
-unsafe extern "system" fn unmap(_device: vk::Device, memory: vk::DeviceMemory) {
+unsafe extern "system" fn unmap(
+    device: vk::Device,
+    asked: *const vk::MemoryUnmapInfo<'_>,
+) -> vk::Result {
+    let memory = unsafe { (*asked).memory };
     let mut known = MEMORY.lock();
     let (Some(driver), Some((_, place))) = (DRIVER.get(), known.get_mut(&memory.as_raw())) else {
-        return;
+        return vk::Result::ERROR_MEMORY_MAP_FAILED;
     };
-    let information = vk::MemoryUnmapInfoKHR::default()
-        .flags(vk::MemoryUnmapFlagsKHR::RESERVE_EXT)
+    let information = vk::MemoryUnmapInfo::default()
+        .flags(vk::MemoryUnmapFlags::RESERVE_EXT)
         .memory(memory);
-    let maps = &driver.maps;
-    let done = unsafe { (maps.fp().unmap_memory2_khr)(maps.device(), &raw const information) };
+    let done = unsafe { (driver.unmap)(device, &raw const information) };
     if done != vk::Result::SUCCESS {
         tracing::warn!("failed to unmap graphics memory: {done}");
     }
@@ -110,24 +117,20 @@ unsafe extern "system" fn unmap(_device: vk::Device, memory: vk::DeviceMemory) {
     {
         tracing::warn!(%status, "failed to release graphics memory");
     }
+    done
 }
 
-pub(super) fn device(instance: &ash::Instance, raw: &ash::Device) -> ash::Device {
-    let mut first = raw.fp_v1_0().clone();
+pub(super) fn device(raw: &rikka_vulkan::Device) -> rikka_vulkan::Device {
+    let mut commands = *raw.commands();
     DRIVER.get_or_init(|| Driver {
-        allocate: first.allocate_memory,
-        free: first.free_memory,
-        maps: khr::map_memory2::Device::new(instance, raw),
+        allocate: commands.allocate_memory,
+        free: commands.free_memory,
+        map: commands.map_memory2,
+        unmap: commands.unmap_memory2,
     });
-    first.allocate_memory = allocate;
-    first.free_memory = free;
-    first.map_memory = map;
-    first.unmap_memory = unmap;
-    ash::Device::from_parts_1_3(
-        raw.handle(),
-        first,
-        raw.fp_v1_1().clone(),
-        raw.fp_v1_2().clone(),
-        raw.fp_v1_3().clone(),
-    )
+    commands.allocate_memory = allocate;
+    commands.free_memory = free;
+    commands.map_memory2 = map;
+    commands.unmap_memory2 = unmap;
+    raw.with_commands(commands)
 }

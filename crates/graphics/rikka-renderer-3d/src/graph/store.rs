@@ -1,7 +1,7 @@
 use std::mem::ManuallyDrop;
 use std::sync::Arc;
 
-use ash::vk;
+use rikka_vulkan::vk;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::error::Result;
@@ -9,18 +9,17 @@ use crate::gpu::NONE_INDEX;
 use crate::graph::builder::{FrameGraph, Source};
 use crate::graph::compile::{self, Lifetime, Plan};
 use crate::graph::heap::{self, Demand};
-use crate::graph::resource::{Filter, ImageId, Import, Keep, is_depth};
+use crate::graph::resource::{ImageId, Import, Keep, is_depth};
 use rikka_gpu::core::barrier::MemoryAccess;
 use rikka_gpu::core::device::RenderDevice;
 use rikka_gpu::core::frame_ctx::GpuFrameCtx;
 use rikka_gpu::core::image::{GpuImage, ImageDesc};
 use rikka_gpu::core::memory::Allocation;
+use rikka_gpu::core::resource_table::NEVER_USED;
 use rikka_gpu::core::runtime::Recycler;
 
-const ATTACHMENTS: vk::ImageUsageFlags = vk::ImageUsageFlags::from_raw(
-    vk::ImageUsageFlags::COLOR_ATTACHMENT.as_raw()
-        | vk::ImageUsageFlags::DEPTH_STENCIL_ATTACHMENT.as_raw(),
-);
+const ATTACHMENTS: vk::ImageUsageFlags =
+    vk::ImageUsageFlags::COLOR_ATTACHMENT.union(vk::ImageUsageFlags::DEPTH_STENCIL_ATTACHMENT);
 
 const HEAP_NAME: &str = "rikka.three.graph_heap";
 
@@ -31,7 +30,6 @@ pub(super) struct PhysicalDesc {
     pub format: vk::Format,
     pub extent: vk::Extent2D,
     pub usage: vk::ImageUsageFlags,
-    pub filter: Filter,
     pub samples: vk::SampleCountFlags,
 }
 
@@ -44,17 +42,9 @@ impl PhysicalDesc {
         .samples(self.samples)
     }
 
-    fn sampled_layout(self) -> vk::ImageLayout {
-        match self.usage.contains(vk::ImageUsageFlags::STORAGE) {
-            true => vk::ImageLayout::GENERAL,
-            false => vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
-        }
-    }
-
     fn holds(self, wanted: Self) -> bool {
         self.format == wanted.format
             && self.extent == wanted.extent
-            && self.filter == wanted.filter
             && self.samples == wanted.samples
             && self.usage.contains(wanted.usage)
     }
@@ -64,11 +54,10 @@ impl PhysicalDesc {
 pub(crate) struct BoundImage {
     pub sampled: u32,
     pub storage: u32,
-    pub view: vk::ImageView,
-    pub sampler: vk::Sampler,
+    pub view: Option<vk::ImageView>,
+    pub described: vk::ImageViewCreateInfo<'static>,
     pub extent: vk::Extent2D,
     pub physical: vk::Extent2D,
-    pub layout: vk::ImageLayout,
     pub fresh: bool,
     pub alias: Option<MemoryAccess>,
 }
@@ -79,40 +68,30 @@ impl BoundImage {
         height: 1,
     };
 
-    const NONE: Self = Self {
-        sampled: NONE_INDEX,
-        storage: NONE_INDEX,
-        view: vk::ImageView::null(),
-        sampler: vk::Sampler::null(),
-        extent: Self::SINGLE,
-        physical: Self::SINGLE,
-        layout: vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
-        fresh: false,
-        alias: None,
-    };
-
-    pub(crate) fn imported(image: &GpuImage, sampled: u32) -> Self {
+    fn none() -> Self {
         Self {
-            sampled,
+            sampled: NONE_INDEX,
             storage: NONE_INDEX,
-            view: image.view(),
-            sampler: vk::Sampler::null(),
-            extent: image.extent(),
-            physical: image.extent(),
-            layout: vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
+            view: None,
+            described: vk::ImageViewCreateInfo::default(),
+            extent: Self::SINGLE,
+            physical: Self::SINGLE,
             fresh: false,
             alias: None,
         }
     }
 
-    pub(crate) fn storing(mut self) -> Self {
-        self.layout = vk::ImageLayout::GENERAL;
-        self
-    }
-
-    pub(crate) fn with_sampler(mut self, sampler: vk::Sampler) -> Self {
-        self.sampler = sampler;
-        self
+    pub(crate) fn imported(image: &GpuImage, sampled: u32) -> Self {
+        Self {
+            sampled,
+            storage: NONE_INDEX,
+            view: image.attached_view(),
+            described: image.described(),
+            extent: image.extent(),
+            physical: image.extent(),
+            fresh: false,
+            alias: None,
+        }
     }
 
     pub(crate) fn with_extent(mut self, extent: vk::Extent2D) -> Self {
@@ -128,7 +107,6 @@ impl BoundImage {
 pub(crate) struct PhysicalImage {
     pub(super) image: GpuImage,
     desc: PhysicalDesc,
-    sampler: vk::Sampler,
     sampled: u32,
     storage: u32,
     used: bool,
@@ -148,24 +126,22 @@ impl PhysicalImage {
             }
             None => GpuImage::create(ctx.device.clone(), name, &image_desc)?,
         };
-        let sampler = match (is_depth(desc.format), desc.filter) {
-            (true, _) | (false, Filter::Nearest) => ctx.samplers.nearest_clamp(),
-            (false, Filter::Linear) => ctx.samplers.linear_clamp(),
-        };
-        let sampled = match desc.usage.contains(vk::ImageUsageFlags::SAMPLED) {
-            true => ctx
-                .resources
-                .allocate_in(image.view(), sampler, desc.sampled_layout())?,
+        let resources = &mut *ctx.resources;
+        let storage = match desc.usage.contains(vk::ImageUsageFlags::STORAGE) {
+            true => resources.allocate_storage(&image.described())?,
             false => NONE_INDEX,
         };
-        let storage = match desc.usage.contains(vk::ImageUsageFlags::STORAGE) {
-            true => ctx.resources.allocate_storage(image.view())?,
+        let sampled = match desc.usage.contains(vk::ImageUsageFlags::SAMPLED) {
+            true => resources.allocate(&image.described()).inspect_err(|_| {
+                if storage != NONE_INDEX {
+                    resources.release_storage(storage, NEVER_USED);
+                }
+            })?,
             false => NONE_INDEX,
         };
         Ok(Self {
             image,
             desc,
-            sampler,
             sampled,
             storage,
             used: false,
@@ -178,11 +154,10 @@ impl PhysicalImage {
         BoundImage {
             sampled: self.sampled,
             storage: self.storage,
-            view: self.image.view(),
-            sampler: self.sampler,
+            view: self.image.attached_view(),
+            described: self.image.described(),
             extent,
             physical: self.desc.extent,
-            layout: self.desc.sampled_layout(),
             fresh,
             alias,
         }
@@ -372,7 +347,6 @@ impl ViewGraph {
                     format: spec.format,
                     extent: graph.physical_extent(spec),
                     usage: plan.usage[image],
-                    filter: spec.filter,
                     samples: spec.samples,
                 },
             )),
@@ -588,7 +562,7 @@ impl ViewGraph {
                 },
             };
             let bound = match binding {
-                Binding::Unused => BoundImage::NONE,
+                Binding::Unused => BoundImage::none(),
                 Binding::Pool(index) => self.pool[index].1.bind(extent, self.alias[image]),
                 Binding::History(key) | Binding::Shared(key) => {
                     let (_, desc) =

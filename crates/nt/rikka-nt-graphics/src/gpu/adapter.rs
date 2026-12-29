@@ -1,21 +1,20 @@
-use std::ffi::{CStr, CString};
 use std::sync::OnceLock;
 
-use ash::vk;
 use rikka_nt_kernel::subsystem::preferences;
+use rikka_vulkan::vk;
 
 use super::requirements;
 
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum Error {
     #[error("failed to load Vulkan: {0}")]
-    Load(#[from] ash::LoadingError),
+    Load(#[from] rikka_vulkan::LoadError),
     #[error("Vulkan failed: {0}")]
     Call(#[from] vk::Result),
-    #[error("no graphics processor supports Vulkan 1.3 and all that is needed of it")]
+    #[error("no graphics processor supports Vulkan 1.4 and all that is needed of it")]
     NoGpu,
     #[error("failed to allocate graphics memory: {0}")]
-    Memory(#[from] gpu_allocator::AllocationError),
+    Memory(#[from] rikka_vulkan_memory::Error),
     #[error("failed to share picture: {0}")]
     Share(#[from] std::io::Error),
     #[error("failed to translate shader: {0}")]
@@ -25,8 +24,7 @@ pub(crate) enum Error {
 }
 
 pub(crate) struct Gpu {
-    entry: ash::Entry,
-    pub(crate) instance: ash::Instance,
+    pub(crate) instance: rikka_vulkan::Instance,
     pub(crate) physical: vk::PhysicalDevice,
     pub(crate) properties: vk::PhysicalDeviceProperties,
     pub(crate) memory: vk::PhysicalDeviceMemoryProperties,
@@ -34,7 +32,7 @@ pub(crate) struct Gpu {
     pub(crate) features: vk::PhysicalDeviceFeatures,
     has_24_bit_depth: bool,
     is_nvidia: bool,
-    extensions: Vec<CString>,
+    extensions: vk::ExtensionSet,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -57,16 +55,16 @@ impl Gpu {
     }
 
     fn open() -> Result<Self, Error> {
-        let entry = unsafe { ash::Entry::load()? };
+        let entry = unsafe { rikka_vulkan::Entry::load()? };
         let application = vk::ApplicationInfo::default()
             .engine_name(c"rikka-nt")
-            .api_version(vk::API_VERSION_1_3);
+            .api_version(vk::API_VERSION_1_4);
         let information = vk::InstanceCreateInfo::default().application_info(&application);
-        let instance = unsafe { entry.create_instance(&information, None)? };
+        let instance = unsafe { entry.create_instance(&information)? };
         let physical = unsafe { instance.enumerate_physical_devices()? }
             .into_iter()
             .map(|device| {
-                let properties = unsafe { instance.get_physical_device_properties(device) };
+                let properties = unsafe { instance.device_properties(device) };
                 (device, properties)
             })
             .filter(|(device, properties)| is_fitting(&instance, *device, properties))
@@ -82,17 +80,16 @@ impl Gpu {
                 (preferences().card != Some(place), kind)
             });
         let Some((physical, properties)) = physical else {
-            unsafe { instance.destroy_instance(None) };
+            unsafe { instance.destroy_instance() };
             return Err(Error::NoGpu);
         };
         Ok(Self {
-            memory: unsafe { instance.get_physical_device_memory_properties(physical) },
+            memory: unsafe { instance.device_memory(physical) },
             bus: bus_of(&instance, physical),
             is_nvidia: driver_of(&instance, physical) == vk::DriverId::NVIDIA_PROPRIETARY,
-            features: unsafe { instance.get_physical_device_features(physical) },
+            features: unsafe { instance.device_features(physical) },
             has_24_bit_depth: has_24_bit_depth(&instance, physical),
             extensions: extensions_of(&instance, physical),
-            entry,
             instance,
             physical,
             properties,
@@ -117,47 +114,35 @@ impl Gpu {
         self.is_nvidia
     }
 
-    pub(crate) fn finds_descriptors_in_heaps(&self) -> bool {
-        self.is_nvidia && self.has_extension(super::heaps::EXTENSION)
-    }
-
     pub(crate) fn reads_constants_from_afar(&self) -> bool {
         self.is_nvidia
     }
 
-    pub(crate) fn entry(&self) -> &ash::Entry {
-        &self.entry
-    }
-
-    pub(crate) fn shader_binaries(&self) -> [u8; vk::UUID_SIZE + size_of::<u32>()] {
+    pub(crate) fn shader_binaries(&self) -> [u8; vk::UUID_SIZE as usize + size_of::<u32>()] {
         let mut told = vk::PhysicalDeviceShaderObjectPropertiesEXT::default();
         let mut properties = vk::PhysicalDeviceProperties2::default().push_next(&mut told);
         unsafe {
             self.instance
                 .get_physical_device_properties2(self.physical, &mut properties);
         }
-        let mut name = [0; vk::UUID_SIZE + size_of::<u32>()];
-        let (identifier, version) = name.split_at_mut(vk::UUID_SIZE);
+        let mut name = [0; vk::UUID_SIZE as usize + size_of::<u32>()];
+        let (identifier, version) = name.split_at_mut(vk::UUID_SIZE as usize);
         identifier.copy_from_slice(&told.shader_binary_uuid);
         version.copy_from_slice(&told.shader_binary_version.to_le_bytes());
         name
     }
 
-    pub(crate) fn has_extension(&self, name: &CStr) -> bool {
-        self.extensions.iter().any(|known| known.as_c_str() == name)
+    pub(crate) fn has_extension(&self, name: vk::Extension) -> bool {
+        self.extensions.contains(name)
     }
 
     pub(crate) fn name(&self) -> String {
-        self.properties
-            .device_name_as_c_str()
-            .map(CStr::to_string_lossy)
-            .unwrap_or_default()
-            .into_owned()
+        self.properties.device_name().to_string_lossy().into_owned()
     }
 
     pub(crate) fn memory_use(&self, is_own: bool) -> (u64, u64) {
         let mut budget = vk::PhysicalDeviceMemoryBudgetPropertiesEXT::default();
-        if self.has_extension(ash::ext::memory_budget::NAME) {
+        if self.has_extension(vk::Extension::ExtMemoryBudget) {
             let mut properties = vk::PhysicalDeviceMemoryProperties2::default();
             properties = properties.push_next(&mut budget);
             unsafe {
@@ -165,7 +150,7 @@ impl Gpu {
                     .get_physical_device_memory_properties2(self.physical, &mut properties);
             }
         }
-        let heaps = &self.memory.memory_heaps[..self.memory.memory_heap_count as usize];
+        let heaps = &self.memory.memory_heaps();
         let is_meant = |heap: &vk::MemoryHeap| {
             heap.flags.contains(vk::MemoryHeapFlags::DEVICE_LOCAL) == is_own
         };
@@ -182,7 +167,7 @@ impl Gpu {
     }
 
     pub(crate) fn memory_sizes(&self) -> (u64, u64) {
-        let heaps = &self.memory.memory_heaps[..self.memory.memory_heap_count as usize];
+        let heaps = &self.memory.memory_heaps();
         let sum = |is_local: bool| {
             heaps
                 .iter()
@@ -195,24 +180,23 @@ impl Gpu {
     }
 }
 
-fn extensions_of(instance: &ash::Instance, physical: vk::PhysicalDevice) -> Vec<CString> {
-    let extensions = unsafe { instance.enumerate_device_extension_properties(physical) };
-    extensions
+fn extensions_of(
+    instance: &rikka_vulkan::Instance,
+    physical: vk::PhysicalDevice,
+) -> vk::ExtensionSet {
+    unsafe { instance.device_extensions(physical) }
+        .inspect_err(|error| tracing::warn!("failed to list extensions: {error}"))
         .unwrap_or_default()
-        .iter()
-        .filter_map(|extension| extension.extension_name_as_c_str().ok())
-        .map(CStr::to_owned)
-        .collect()
 }
 
 fn is_fitting(
-    instance: &ash::Instance,
+    instance: &rikka_vulkan::Instance,
     physical: vk::PhysicalDevice,
     properties: &vk::PhysicalDeviceProperties,
 ) -> bool {
-    let name = properties.device_name_as_c_str().unwrap_or_default();
-    if properties.api_version < vk::API_VERSION_1_3 {
-        tracing::warn!(?name, "graphics processor is without Vulkan 1.3");
+    let name = properties.device_name();
+    if properties.api_version < vk::API_VERSION_1_4 {
+        tracing::warn!(?name, "graphics processor is without Vulkan 1.4");
         return false;
     }
     let missing = requirements::missing(instance, physical, &extensions_of(instance, physical));
@@ -222,30 +206,23 @@ fn is_fitting(
     missing.is_empty()
 }
 
-fn has_24_bit_depth(instance: &ash::Instance, physical: vk::PhysicalDevice) -> bool {
+fn has_24_bit_depth(instance: &rikka_vulkan::Instance, physical: vk::PhysicalDevice) -> bool {
     let format = vk::Format::D24_UNORM_S8_UINT;
-    let known = unsafe { instance.get_physical_device_format_properties(physical, format) };
+    let known = unsafe { instance.device_format(physical, format) };
     known
         .optimal_tiling_features
-        .contains(vk::FormatFeatureFlags::DEPTH_STENCIL_ATTACHMENT)
+        .contains(vk::FormatFeatureFlags2::DEPTH_STENCIL_ATTACHMENT)
 }
 
-fn driver_of(instance: &ash::Instance, physical: vk::PhysicalDevice) -> vk::DriverId {
+fn driver_of(instance: &rikka_vulkan::Instance, physical: vk::PhysicalDevice) -> vk::DriverId {
     let mut driver = vk::PhysicalDeviceDriverProperties::default();
     let mut properties = vk::PhysicalDeviceProperties2::default().push_next(&mut driver);
     unsafe { instance.get_physical_device_properties2(physical, &mut properties) };
     driver.driver_id
 }
 
-fn bus_of(instance: &ash::Instance, physical: vk::PhysicalDevice) -> Bus {
-    let has_bus = unsafe { instance.enumerate_device_extension_properties(physical) }.is_ok_and(
-        |extensions| {
-            extensions.iter().any(|extension| {
-                extension.extension_name_as_c_str() == Ok(ash::ext::pci_bus_info::NAME)
-            })
-        },
-    );
-    if !has_bus {
+fn bus_of(instance: &rikka_vulkan::Instance, physical: vk::PhysicalDevice) -> Bus {
+    if !extensions_of(instance, physical).contains(vk::Extension::ExtPciBusInfo) {
         return Bus::default();
     }
     let mut bus = vk::PhysicalDevicePCIBusInfoPropertiesEXT::default();

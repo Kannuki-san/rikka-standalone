@@ -1,5 +1,5 @@
-use ash::vk;
 use bytemuck::{Pod, Zeroable};
+use rikka_vulkan::vk;
 
 use crate::build::BuiltFrame;
 use crate::error::Result;
@@ -126,7 +126,7 @@ impl Record<'_> {
             slot: layout.shadow_base,
             flags: 0,
         };
-        push_constants(ctx, self.mesh.pipelines.layout(), bytemuck::bytes_of(&push));
+        push_constants(ctx, bytemuck::bytes_of(&push));
         let spread = groups(built.instances.len() as u32, CULL_GROUP).min(widest_row(ctx.device));
         dispatch(ctx, spread, 1, 1 + layout.shadow_views);
         Ok(())
@@ -147,14 +147,9 @@ impl Record<'_> {
             slot: late_base,
             flags: PASS_LATE,
         };
-        push_constants(ctx, self.mesh.pipelines.layout(), bytemuck::bytes_of(&push));
-        unsafe {
-            ctx.device.handle().cmd_dispatch_indirect(
-                ctx.cmd,
-                addresses.counters_buffer,
-                element_address::<u32>(0, COUNTER_LATE_DISPATCH),
-            );
-        }
+        push_constants(ctx, bytemuck::bytes_of(&push));
+        let groups = element_address::<u32>(addresses.counters, COUNTER_LATE_DISPATCH);
+        ctx.device.dispatch_indirect(ctx.cmd, groups);
         Ok(())
     }
 
@@ -181,7 +176,7 @@ impl Record<'_> {
         };
         let pipeline = self.mesh.pipelines.compute(Compute::Pyramid)?;
         bind_compute(ctx, pipeline);
-        push_constants(ctx, self.mesh.pipelines.layout(), bytemuck::bytes_of(&push));
+        push_constants(ctx, bytemuck::bytes_of(&push));
         dispatch(ctx, tiles[0], tiles[1], 1);
         Ok(())
     }
@@ -198,7 +193,7 @@ impl Record<'_> {
             slot: 0,
             flags: 0,
         };
-        push_constants(ctx, self.mesh.pipelines.layout(), bytemuck::bytes_of(&push));
+        push_constants(ctx, bytemuck::bytes_of(&push));
         dispatch(
             ctx,
             groups(counts[0], 4),

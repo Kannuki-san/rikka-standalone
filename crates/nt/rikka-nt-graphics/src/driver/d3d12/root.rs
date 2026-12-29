@@ -1,16 +1,14 @@
 use std::sync::Arc;
 
-use ash::vk;
 use rikka_nt_abi::NtStatus;
 use rikka_nt_kernel::subsystem::User;
-use rikka_nt_shader::{
-    RangeKind, RootConstants, RootRange, RootSampler, RootView, Roots, Stage, sets,
-};
+use rikka_nt_shader::{RangeKind, RootConstants, RootRange, RootSampler, RootView, Roots, Stage};
+use rikka_vulkan::vk;
 
 use super::device::Owner;
 use crate::driver::result;
 use crate::driver::slot::Slot;
-use crate::gpu::{Binding, Device, Error, HEAP_SETS, Mappings, SamplerKey};
+use crate::gpu::{Device, Error, Mappings, SamplerKey};
 use crate::kmt::structures;
 
 structures! {
@@ -62,6 +60,8 @@ structures! {
 }
 
 const VISIBILITIES: usize = 8;
+const CONSTANT_VIEW: u32 = 2;
+const ADDRESS_WORDS: u32 = 2;
 
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Argument {
@@ -69,51 +69,8 @@ pub(super) struct Argument {
 }
 
 #[derive(Debug)]
-pub(super) enum RootBinding {
-    Sets {
-        layout: vk::PipelineLayout,
-        fixed: vk::DescriptorSetLayout,
-    },
-    Heaps(Mappings),
-}
-
-impl RootBinding {
-    pub(super) fn new<'r>(
-        device: &Device,
-        samplers: &[SamplerKey],
-        roots: impl IntoIterator<Item = &'r Roots>,
-    ) -> Result<Self, Error> {
-        if let Some(heaps) = &device.heaps {
-            return Ok(Self::Heaps(heaps.mappings(samplers, roots)?));
-        }
-        let samplers = { samplers.iter() }
-            .map(|sampler| device.sampler(sampler))
-            .collect::<Result<Vec<_>, _>>()?;
-        let (layout, fixed) = layout_with(device, &samplers)?;
-        Ok(Self::Sets { layout, fixed })
-    }
-
-    pub(super) fn seen(&self) -> Binding<'_> {
-        match self {
-            Self::Sets { layout, .. } => Binding::Sets(*layout),
-            Self::Heaps(mappings) => Binding::Heaps(mappings),
-        }
-    }
-
-    pub(super) fn destroy(&self, device: &Device) {
-        if let Self::Sets { layout, fixed } = self {
-            unsafe {
-                device.raw.destroy_pipeline_layout(*layout, None);
-                device.raw.destroy_descriptor_set_layout(*fixed, None);
-            }
-        }
-    }
-}
-
-#[derive(Debug)]
 pub(super) struct RootSignature {
-    pub(super) binding: RootBinding,
-    pub(super) has_fixed_samplers: bool,
+    pub(super) mappings: Mappings,
     pub(super) arguments: Vec<Argument>,
     pub(super) len: u32,
     stages: [Arc<Roots>; VISIBILITIES],
@@ -137,6 +94,7 @@ struct Reader {
     stages: [Roots; VISIBILITIES],
     arguments: Vec<Argument>,
     len: u32,
+    leading: Option<u32>,
 }
 
 impl Reader {
@@ -155,12 +113,20 @@ impl Reader {
         at
     }
 
+    fn take_constant_view(&mut self) -> u32 {
+        let Some(next) = &mut self.leading else {
+            return self.take(ADDRESS_WORDS);
+        };
+        let at = *next;
+        *next += ADDRESS_WORDS;
+        self.arguments.push(Argument { at });
+        at
+    }
+
     fn parameter(&mut self, parameter: &Parameter) -> Result<(), NtStatus> {
         const TABLE: u32 = 0;
         const CONSTANTS: u32 = 1;
-        const CONSTANT_VIEW: u32 = 2;
         const READ_VIEW: u32 = 3;
-        const ADDRESS_WORDS: u32 = 2;
         let [first, second, low, high] = parameter.words;
         match parameter.kind {
             TABLE => {
@@ -190,7 +156,11 @@ impl Reader {
                     },
                     register: first,
                     space: second,
-                    at: self.take(ADDRESS_WORDS),
+                    at: if kind == CONSTANT_VIEW {
+                        self.take_constant_view()
+                    } else {
+                        self.take(ADDRESS_WORDS)
+                    },
                 };
                 self.for_seeing(parameter.visibility, |roots| roots.views.push(view));
                 Ok(())
@@ -257,15 +227,28 @@ fn sampler_key(sampler: &FixedSampler) -> SamplerKey {
 impl RootSignature {
     fn new(device: &Device, request: &CreateSignature) -> Result<Self, Error> {
         const VERSION_1_1: u32 = 2;
+        const LOCAL: u32 = 0x80;
         let signature = User::<Signature>::new(request.signature).read()?;
+        let parameters = User::<Parameter>::new(signature.parameters);
+        let parameters = (0..signature.parameter_count as usize)
+            .map(|index| parameters.at(index).read())
+            .collect::<Result<Vec<_>, _>>()?;
+        let is_local = signature.flags & LOCAL != 0;
+        let constant_views = { parameters.iter() }
+            .filter(|parameter| parameter.kind == CONSTANT_VIEW)
+            .count() as u32;
         let mut reader = Reader {
             stages: std::array::from_fn(|_| Roots::default()),
             arguments: Vec::new(),
-            len: 0,
+            len: if is_local {
+                0
+            } else {
+                constant_views * ADDRESS_WORDS
+            },
+            leading: (!is_local).then_some(0),
         };
-        let parameters = User::<Parameter>::new(signature.parameters);
-        for index in 0..signature.parameter_count as usize {
-            reader.parameter(&parameters.at(index).read()?)?;
+        for parameter in &parameters {
+            reader.parameter(parameter)?;
         }
         let step = if request.version == VERSION_1_1 {
             size_of::<FixedSampler>()
@@ -285,8 +268,7 @@ impl RootSignature {
             reader.for_seeing(sampler.visibility, |roots| roots.samplers.push(root));
         }
         Ok(Self {
-            binding: RootBinding::new(device, &samplers, &reader.stages)?,
-            has_fixed_samplers: !samplers.is_empty(),
+            mappings: device.heaps.mappings(&samplers, &reader.stages)?,
             arguments: reader.arguments,
             len: reader.len,
             stages: reader.stages.map(Arc::new),
@@ -305,52 +287,6 @@ pub(super) fn push_range() -> vk::PushConstantRange {
         .size(rikka_nt_shader::ROOT_WORDS * 4)
 }
 
-fn layout_with(
-    device: &Device,
-    samplers: &[vk::Sampler],
-) -> Result<(vk::PipelineLayout, vk::DescriptorSetLayout), Error> {
-    let fixed = fixed_layout(device, samplers)?;
-    let mut layouts = device.descriptors.heaps.to_vec();
-    layouts.push(fixed);
-    debug_assert_eq!(sets::FIXED_SAMPLERS as usize, HEAP_SETS);
-    let ranges = [push_range()];
-    let information = vk::PipelineLayoutCreateInfo::default()
-        .set_layouts(&layouts)
-        .push_constant_ranges(&ranges);
-    let layout = unsafe { device.raw.create_pipeline_layout(&information, None)? };
-    Ok((layout, fixed))
-}
-
-fn fixed_layout(
-    device: &Device,
-    samplers: &[vk::Sampler],
-) -> Result<vk::DescriptorSetLayout, Error> {
-    let bindings: Vec<_> = samplers
-        .iter()
-        .enumerate()
-        .map(|(binding, sampler)| {
-            vk::DescriptorSetLayoutBinding::default()
-                .binding(binding as u32)
-                .descriptor_type(vk::DescriptorType::SAMPLER)
-                .descriptor_count(1)
-                .stage_flags(vk::ShaderStageFlags::ALL)
-                .immutable_samplers(std::slice::from_ref(sampler))
-        })
-        .collect();
-    let mut flags = vk::DescriptorSetLayoutCreateFlags::DESCRIPTOR_BUFFER_EXT;
-    if !samplers.is_empty() {
-        flags |= vk::DescriptorSetLayoutCreateFlags::EMBEDDED_IMMUTABLE_SAMPLERS_EXT;
-    }
-    let information = vk::DescriptorSetLayoutCreateInfo::default()
-        .flags(flags)
-        .bindings(&bindings);
-    Ok(unsafe {
-        device
-            .raw
-            .create_descriptor_set_layout(&information, None)?
-    })
-}
-
 pub(super) fn create(
     owner: Owner,
     request: User<CreateSignature>,
@@ -366,9 +302,7 @@ pub(super) fn create(
 }
 
 pub(super) fn destroy(owner: Owner, slot: Slot<RootSignature>) {
-    if let (Some(state), Some(signature)) = (owner.get(), slot.take()) {
-        signature.binding.destroy(state.gpu);
-    }
+    drop((owner, slot.take()));
 }
 
 const _: () = assert!(size_of::<Parameter>() == 32);

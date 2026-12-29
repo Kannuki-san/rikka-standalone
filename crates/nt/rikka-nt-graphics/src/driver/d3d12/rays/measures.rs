@@ -1,4 +1,4 @@
-use ash::vk;
+use rikka_vulkan::vk;
 
 use crate::gpu::{Device, Error};
 
@@ -32,7 +32,7 @@ impl Measures {
                 let information = vk::QueryPoolCreateInfo::default()
                     .query_type(kind)
                     .query_count(len);
-                let raw = unsafe { device.raw.create_query_pool(&information, None)? };
+                let raw = unsafe { device.raw.create_query_pool(&information)? };
                 self.pools.push(Pool {
                     raw,
                     kind,
@@ -56,7 +56,7 @@ impl Measures {
 
     pub(in crate::driver::d3d12) fn destroy(self, device: &Device) {
         for pool in self.pools {
-            unsafe { device.raw.destroy_query_pool(pool.raw, None) };
+            unsafe { device.raw.destroy_query_pool(pool.raw) };
         }
     }
 }

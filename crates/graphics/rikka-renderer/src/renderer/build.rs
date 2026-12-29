@@ -19,7 +19,6 @@ impl Renderer {
         let reclaimer = Reclaimer::default();
         let painter = Painter::new(
             device.clone(),
-            runtime.table_layout(),
             Sharing {
                 book: Arc::clone(&book),
                 slots: runtime.texture_slots(),
@@ -43,7 +42,7 @@ impl Renderer {
 
         Ok(Renderer {
             painter,
-            sources: Sources::new(device, runtime.table_layout(), book, transfer),
+            sources: Sources::new(device, book, transfer),
             targets: Targets::default(),
             colors: Colors::default(),
             extension: ExtensionSlot::default(),

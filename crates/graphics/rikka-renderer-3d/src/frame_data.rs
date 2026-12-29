@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
-use ash::vk;
 use bytemuck::Pod;
+use rikka_vulkan::vk;
 
 use crate::build::DeformAddresses;
 use crate::editor::GpuEditor;
@@ -13,7 +13,6 @@ use crate::gpu::{
 };
 use crate::look::gpu::{GpuFigure, GpuLook};
 use crate::overlay::{ImmediateBases, OverlayFrame, Overlays};
-use crate::pool::traced_input;
 use crate::screen::GpuScreen;
 use crate::space::{EmitterFrame, PARTICLE_BYTES};
 use crate::vertex::{GpuAttribute, GpuPosition};
@@ -45,17 +44,6 @@ enum Writer {
 }
 
 impl Writer {
-    fn usage(self) -> vk::BufferUsageFlags {
-        match self {
-            Self::ByHost => vk::BufferUsageFlags::STORAGE_BUFFER,
-            Self::ByDevice => {
-                vk::BufferUsageFlags::STORAGE_BUFFER
-                    | vk::BufferUsageFlags::INDIRECT_BUFFER
-                    | vk::BufferUsageFlags::TRANSFER_DST
-            }
-        }
-    }
-
     fn location(self) -> Placement {
         match self {
             Self::ByHost => Placement::Upload,
@@ -69,7 +57,6 @@ struct FrameBuffer {
     capacity: u64,
     name: &'static str,
     written: Writer,
-    usage: vk::BufferUsageFlags,
 }
 
 const MIN_CAPACITY: u64 = 256;
@@ -81,36 +68,12 @@ impl FrameBuffer {
         written: Writer,
         capacity: u64,
     ) -> Result<Self> {
-        Self::with_usage(
-            device,
-            name,
-            written,
-            capacity,
-            vk::BufferUsageFlags::empty(),
-        )
-    }
-
-    fn with_usage(
-        device: &Arc<RenderDevice>,
-        name: &'static str,
-        written: Writer,
-        capacity: u64,
-        extra: vk::BufferUsageFlags,
-    ) -> Result<Self> {
         let capacity = capacity.max(MIN_CAPACITY);
-        let usage = written.usage() | extra;
         Ok(Self {
-            buffer: GpuBuffer::addressable(
-                device.clone(),
-                name,
-                capacity,
-                usage,
-                written.location(),
-            )?,
+            buffer: GpuBuffer::new(device.clone(), name, capacity, written.location())?,
             capacity,
             name,
             written,
-            usage,
         })
     }
 
@@ -119,11 +82,10 @@ impl FrameBuffer {
             return Ok(());
         }
         let capacity = needed.next_power_of_two();
-        let replacement = GpuBuffer::addressable(
+        let replacement = GpuBuffer::new(
             ctx.device.clone(),
             self.name,
             capacity,
-            self.usage,
             self.written.location(),
         )?;
         let previous = std::mem::replace(&mut self.buffer, replacement);
@@ -149,11 +111,7 @@ impl FrameBuffer {
     }
 
     fn address(&self) -> vk::DeviceAddress {
-        self.buffer.device_address()
-    }
-
-    fn handle(&self) -> vk::Buffer {
-        self.buffer.handle()
+        self.buffer.address()
     }
 }
 
@@ -259,12 +217,11 @@ struct Deform {
 impl Deform {
     fn new(device: &Arc<RenderDevice>) -> Result<Self> {
         Ok(Self {
-            positions: FrameBuffer::with_usage(
+            positions: FrameBuffer::new(
                 device,
                 "rikka.three.deform_positions",
                 Writer::ByDevice,
                 256 * 1024,
-                traced_input(device) | vk::BufferUsageFlags::TRANSFER_SRC,
             )?,
             attributes: FrameBuffer::new(
                 device,
@@ -316,8 +273,7 @@ pub(crate) struct FluidWrite<'a> {
 pub(crate) struct FrameAddresses {
     pub refs: vk::DeviceAddress,
     pub counters: vk::DeviceAddress,
-    pub counters_buffer: vk::Buffer,
-    pub commands_buffer: vk::Buffer,
+    pub commands: vk::DeviceAddress,
     pub deform_positions: vk::DeviceAddress,
     pub deform_attributes: vk::DeviceAddress,
     pub morph_weights: vk::DeviceAddress,
@@ -342,11 +298,10 @@ pub(crate) struct FrameData {
 
 fn ltc_table(device: &Arc<RenderDevice>) -> Result<GpuBuffer> {
     let table = rikka_ltc::GGX;
-    let mut buffer = GpuBuffer::addressable(
+    let mut buffer = GpuBuffer::new(
         device.clone(),
         "rikka.three.ltc",
         table.len() as u64,
-        vk::BufferUsageFlags::STORAGE_BUFFER,
         Placement::Upload,
     )?;
     buffer
@@ -373,8 +328,8 @@ impl FrameData {
         })
     }
 
-    pub(crate) fn deform_positions(&self) -> vk::Buffer {
-        self.deform.positions.handle()
+    pub(crate) fn deform_positions(&self) -> vk::DeviceAddress {
+        self.deform.positions.address()
     }
 
     pub(crate) fn ensure_deform(
@@ -534,7 +489,7 @@ impl FrameData {
             fluid: write.fluid,
             blocks: write.blocks,
             previous_transforms,
-            ltc: ltc.device_address(),
+            ltc: ltc.address(),
             profiles: write.profiles,
             editor,
             screens,
@@ -551,33 +506,25 @@ impl FrameData {
             None => 0,
         };
 
-        let counters_buffer = scratch.counters.handle();
         let dispatch_rows = u64::from(COUNTER_LATE_DISPATCH + 1) * 4;
         let dispatch_end = u64::from(COUNTER_PYRAMID) * 4;
-        unsafe {
-            let device = ctx.device.handle();
-            device.cmd_fill_buffer(ctx.cmd, counters_buffer, 0, dispatch_rows, 0);
-            device.cmd_fill_buffer(
-                ctx.cmd,
-                counters_buffer,
-                dispatch_rows,
-                dispatch_end - dispatch_rows,
-                1,
-            );
-            device.cmd_fill_buffer(
-                ctx.cmd,
-                counters_buffer,
-                dispatch_end,
-                counters * 4 - dispatch_end,
-                0,
-            );
+        let reset = [
+            (0..dispatch_rows, 0),
+            (dispatch_rows..dispatch_end, 1),
+            (dispatch_end..counters * 4, 0),
+        ];
+        for (bytes, value) in reset {
+            let memory = vk::DeviceAddressRangeKHR {
+                address: counters_address + bytes.start,
+                size: bytes.end - bytes.start,
+            };
+            ctx.device.fill_memory(ctx.cmd, &memory, value);
         }
 
         Ok(FrameAddresses {
             refs: refs_address,
             counters: counters_address,
-            counters_buffer,
-            commands_buffer: scratch.commands.handle(),
+            commands: scratch.commands.address(),
             deform_positions: deform.positions.address(),
             deform_attributes: deform.attributes.address(),
             morph_weights,

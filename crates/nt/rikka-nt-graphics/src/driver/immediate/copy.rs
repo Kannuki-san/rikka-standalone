@@ -1,17 +1,18 @@
-use ash::vk;
 use rikka_nt_abi::{NtStatus, Plain};
 use rikka_nt_kernel::subsystem::copy_in;
 use rikka_sync::Mutex;
+use rikka_vulkan::vk;
 
 use super::bound::Dirty;
 use super::context::{Context, Garbage};
 use super::hazards::{Phase, Use};
-use super::planes::{Parts, image_copies, linear_copies, row_copies};
+use super::planes::{Parts, image_copies, linear_copies, linear_memory, row_copies};
 use super::resource::{Contained, Contents, Resource, Texture};
 use super::storage::{Place, Storage};
 use super::view::{Seen, ShaderView, part};
 use crate::gpu::{
-    Buffer, ClearValue, Device, Error, Layout, Resolve, Upload, Uploads, Way, Written, scratch_len,
+    Buffer, ClearValue, Device, Error, Layout, Resolve, Upload, Uploads, Way, Written, full_area,
+    memory_copy, range, scratch_len,
 };
 
 #[derive(Clone, Copy, Debug)]
@@ -72,16 +73,25 @@ fn linear_part(
     subresource: u32,
     area: Option<Area>,
     linear: &Place,
-) -> Option<(vk::Image, Parts<vk::BufferImageCopy>)> {
+) -> Option<(
+    vk::Image,
+    vk::DeviceAddressRangeKHR,
+    Parts<vk::BufferImageCopy>,
+)> {
     let texture = resource.texture()?;
     let image = resource.image()?;
     let level = texture.place(subresource).0;
     let area = area.unwrap_or_else(|| Area::whole(texture.level_extent(level)));
     let layers = texture.first_aspect(subresource);
     let corner = area.offset();
-    let part = (linear, texture, subresource);
-    let copies = linear_copies(part, layers, corner, corner, area.extent());
-    (!area.is_empty()).then_some((image, copies))
+    let copies = linear_copies(
+        (texture, subresource),
+        layers,
+        corner,
+        corner,
+        area.extent(),
+    );
+    (!area.is_empty()).then(|| (image, linear_memory(linear, texture), copies))
 }
 
 #[derive(Clone, Debug)]
@@ -185,8 +195,7 @@ impl Staged {
             to_slice_len: slice_len,
         };
         rows.copy_to(upload.slice.mapped)?;
-        let start = (upload.slice.offset, stored_len);
-        let part = Part::Texels(texture.packed_copies(subresource, area, start));
+        let part = Part::Texels(texture.packed_copies(subresource, area, stored_len));
         Ok(Some(Self { to, upload, part }))
     }
 }
@@ -228,22 +237,18 @@ impl Context {
     fn fill_image(
         &mut self,
         commands: vk::CommandBuffer,
-        buffer: vk::Buffer,
+        memory: vk::DeviceAddressRangeKHR,
         (to, image): (&Resource, vk::Image),
         copies: &[vk::BufferImageCopy],
     ) -> Result<(), Error> {
         let device = self.device;
         if !to.turns_depth() {
-            unsafe {
-                device
-                    .raw
-                    .cmd_copy_buffer_to_image(commands, buffer, image, GENERAL, copies);
-            }
+            device.copy_to_image(commands, memory, image, copies);
             return Ok(());
         }
         const WORD_LEN: u64 = 4;
         let scratch = self.scratch.take(device, scratch_len(copies), WORD_LEN)?;
-        device.copy_depth_in(commands, buffer, image, copies, &scratch);
+        device.copy_depth_in(commands, memory, image, copies, &scratch);
         self.dirty = Dirty::ALL;
         Ok(())
     }
@@ -252,19 +257,15 @@ impl Context {
         &mut self,
         commands: vk::CommandBuffer,
         (from, image): (&Resource, vk::Image),
-        buffer: vk::Buffer,
+        memory: vk::DeviceAddressRangeKHR,
         copies: &[vk::BufferImageCopy],
     ) {
         let device = self.device;
         if from.turns_depth() {
-            device.copy_depth_out(commands, image, buffer, copies);
+            device.copy_depth_out(commands, image, memory, copies);
             self.dirty = Dirty::ALL;
         } else {
-            unsafe {
-                device
-                    .raw
-                    .cmd_copy_image_to_buffer(commands, image, GENERAL, buffer, copies);
-            }
+            device.copy_from_image(commands, image, memory, copies);
         }
     }
 
@@ -272,22 +273,17 @@ impl Context {
         let Staged { to, upload, part } = staged;
         upload.use_in(self.submission());
         let commands = self.transfer(&[(*to, true)])?;
-        let raw = &self.device.raw;
-        let buffer = upload.slice.buffer;
         match part {
             Part::Bytes { start, len } => {
                 if let Some(place) = to.buffer() {
-                    let copies = [vk::BufferCopy {
-                        src_offset: upload.slice.offset,
-                        dst_offset: place.offset + start,
-                        size: *len,
-                    }];
-                    unsafe { raw.cmd_copy_buffer(commands, buffer, place.raw, &copies) };
+                    let copy = memory_copy(upload.slice.address, place.address + start, *len);
+                    self.device.copy(commands, &[copy]);
                 }
             }
             Part::Texels(copies) => {
                 if let Some(image) = to.image() {
-                    self.fill_image(commands, buffer, (*to, image), copies)?;
+                    let memory = range(upload.slice.address, upload.slice_len());
+                    self.fill_image(commands, memory, (*to, image), copies)?;
                 }
             }
         }
@@ -333,12 +329,8 @@ impl Context {
                 .saturating_sub(start)
                 .min(to.len.saturating_sub(x.into()));
             if len > 0 {
-                let copies = [vk::BufferCopy {
-                    src_offset: source.offset + start,
-                    dst_offset: target.offset + u64::from(x),
-                    size: len,
-                }];
-                unsafe { raw.cmd_copy_buffer(commands, source.raw, target.raw, &copies) };
+                let (from, to) = (source.address + start, target.address + u64::from(x));
+                self.device.copy(commands, &[memory_copy(from, to, len)]);
             }
             return Ok(());
         };
@@ -375,18 +367,20 @@ impl Context {
                 let layers = source.first_aspect(from_subresource);
                 if let Some(linear) = target.linear.as_ref().map(Storage::place) {
                     let corner = area.offset();
-                    let part = (linear, target, to_subresource);
+                    let part = (target, to_subresource);
                     let copies = linear_copies(part, layers, corner, place, extent);
-                    self.read_image(commands, (from, image.raw), linear.raw, &copies);
+                    let memory = linear_memory(linear, target);
+                    self.read_image(commands, (from, image.raw), memory, &copies);
                 }
             }
             (None, Some(image)) => {
                 let layers = target.first_aspect(to_subresource);
                 if let Some(linear) = source.linear.as_ref().map(Storage::place) {
                     let corner = area.offset();
-                    let part = (linear, source, from_subresource);
+                    let part = (source, from_subresource);
                     let copies = linear_copies(part, layers, place, corner, extent);
-                    self.fill_image(commands, linear.raw, (to, image.raw), &copies)?;
+                    let memory = linear_memory(linear, source);
+                    self.fill_image(commands, memory, (to, image.raw), &copies)?;
                 }
             }
             (None, None) => {
@@ -400,9 +394,7 @@ impl Context {
                     (target, to_subresource, place, target_memory),
                     extent,
                 );
-                unsafe {
-                    raw.cmd_copy_buffer(commands, source_memory.raw, target_memory.raw, &copies);
-                }
+                self.device.copy(commands, &copies);
             }
         }
         Ok(())
@@ -415,11 +407,11 @@ impl Context {
         area: Option<Area>,
         linear: &'static Place,
     ) -> Result<(), Error> {
-        let Some((image, copies)) = linear_part(to, subresource, area, linear) else {
+        let Some((image, memory, copies)) = linear_part(to, subresource, area, linear) else {
             return Ok(());
         };
         let commands = self.transfer(&[(to, true)])?;
-        self.fill_image(commands, linear.raw, (to, image), &copies)
+        self.fill_image(commands, memory, (to, image), &copies)
     }
 
     pub(in crate::driver) fn download_linear(
@@ -429,11 +421,11 @@ impl Context {
         area: Option<Area>,
         linear: &'static Place,
     ) -> Result<(), Error> {
-        let Some((image, copies)) = linear_part(from, subresource, area, linear) else {
+        let Some((image, memory, copies)) = linear_part(from, subresource, area, linear) else {
             return Ok(());
         };
         let commands = self.transfer(&[(from, false)])?;
-        self.read_image(commands, (from, image), linear.raw, &copies);
+        self.read_image(commands, (from, image), memory, &copies);
         Ok(())
     }
 
@@ -524,28 +516,28 @@ impl Context {
         };
         let extent = target.level_extent(target.place(to_subresource).0);
         let sampled = vk::ImageUsageFlags::SAMPLED;
-        let source_view = part(self.device, from, from_subresource, format, sampled)?;
-        self.discard(Garbage::View(source_view));
+        let source_view = part(from, from_subresource, format, sampled)?.described(from)?;
         let drawn = vk::ImageUsageFlags::COLOR_ATTACHMENT;
-        let target_view = part(self.device, to, to_subresource, format, drawn)?;
+        let target_view = part(to, to_subresource, format, drawn)?.view(self.device, to)?;
         self.discard(Garbage::View(target_view));
         let commands = self.use_alone(&[
             Use::reading(from, Phase::Pixels),
             Use::writing(to, Phase::Colors),
         ])?;
+        let room = self.heap_room(1)?;
         self.dirty = Dirty::ALL;
         self.device.resolve(
             commands,
+            &room,
             &Resolve {
                 from: source_view,
                 samples: source.samples,
                 corner: vk::Offset2D::default(),
                 to: target_view,
-                area: vk::Extent2D {
+                area: full_area(vk::Extent2D {
                     width: extent.width,
                     height: extent.height,
-                }
-                .into(),
+                }),
                 written: Written::Color(format),
                 way: Way::Average,
             },
@@ -616,7 +608,7 @@ impl Context {
                 let Some(place) = view.resource.buffer() else {
                     return Ok(());
                 };
-                let part = (place.raw, place.offset + range.offset, range.len);
+                let part = (place.address + range.offset, range.len);
                 let texel = value.texel(range.format);
                 texel.fill_buffer(self.device, commands, part, scratch)
             }
@@ -640,13 +632,8 @@ impl Context {
         self.show_everything()?;
         let commands = self.transfer(&[(to, true)])?;
         if let Some(place) = to.buffer() {
-            let copies = [vk::BufferCopy {
-                src_offset: 0,
-                dst_offset: place.offset + offset,
-                size: 4,
-            }];
-            let raw = &self.device.raw;
-            unsafe { raw.cmd_copy_buffer(commands, counter.raw, place.raw, &copies) };
+            let copy = memory_copy(counter.address, place.address + offset, 4);
+            self.device.copy(commands, &[copy]);
         }
         Ok(())
     }

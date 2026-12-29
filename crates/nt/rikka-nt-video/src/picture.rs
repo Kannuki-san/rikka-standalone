@@ -1,7 +1,4 @@
-use ash::vk::native::{
-    StdVideoDecodeAV1ReferenceInfo, StdVideoDecodeH264ReferenceInfo,
-    StdVideoDecodeH265ReferenceInfo,
-};
+use rikka_vulkan::vk;
 
 use crate::bitstream::{Bitstream, Slicing};
 use crate::{av1, h264, hevc, vp9};
@@ -110,10 +107,10 @@ const fn identifier(first: u32, second: u16, third: u16, rest: [u8; 8]) -> [u8; 
 /// What a decoder has to know of a picture others refer to.
 #[derive(Clone, Copy, Debug)]
 pub enum Info {
-    H264(StdVideoDecodeH264ReferenceInfo),
-    Hevc(StdVideoDecodeH265ReferenceInfo),
+    H264(vk::DecodeH264ReferenceInfo),
+    Hevc(vk::DecodeH265ReferenceInfo),
     Vp9,
-    Av1(StdVideoDecodeAV1ReferenceInfo),
+    Av1(vk::DecodeAV1ReferenceInfo),
 }
 
 /// A picture decoded before, by the surface it is on.
@@ -176,21 +173,3 @@ impl Picture {
         matches!(&self.parameters, Parameters::Av1(parameters) if parameters.grain.is_some())
     }
 }
-
-pub(crate) trait Blank: Sized {
-    fn blank() -> Self;
-}
-
-macro_rules! blank {
-    ($($name:ident),* $(,)?) => {
-        $(
-            impl crate::picture::Blank for ash::vk::native::$name {
-                fn blank() -> Self {
-                    unsafe { std::mem::zeroed() }
-                }
-            }
-        )*
-    };
-}
-
-pub(crate) use blank;

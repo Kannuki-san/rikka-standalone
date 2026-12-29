@@ -1,5 +1,5 @@
-use ash::vk;
 use rikka_nt_video::{Conversion, Light, Placement, Space, Tuning, Turn};
+use rikka_vulkan::vk;
 
 use super::device::DeviceState;
 use super::surface::Surface;
@@ -8,7 +8,7 @@ use crate::driver::immediate::bound::Dirty;
 use crate::driver::immediate::hazards::{Phase, Use};
 use crate::driver::immediate::resource::Resource;
 use crate::gpu::Error;
-use crate::video::{Background, Blend, Format, Layer, Processor, Side, intersection};
+use crate::video::{Background, Blend, Format, Layer, Processor, Side, image_count, intersection};
 
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Place {
@@ -48,11 +48,7 @@ fn unknown() -> Error {
 }
 
 impl DeviceState {
-    pub(super) fn side(
-        &self,
-        place: &Place,
-        is_target: bool,
-    ) -> Result<(&'static Side, &'static Resource), Error> {
+    pub(super) fn side(&self, place: &Place) -> Result<(&'static Side, &'static Resource), Error> {
         let surface = place.surface;
         let resource = surface.resource.ok_or_else(unknown)?;
         let make = || {
@@ -60,18 +56,11 @@ impl DeviceState {
             let format = Format::from_letters(format.number)?;
             let subresource = surface.subresource(place.part);
             let (level, layer) = texture.place(subresource);
-            let usage = if is_target {
-                vk::ImageUsageFlags::COLOR_ATTACHMENT
-            } else {
-                vk::ImageUsageFlags::SAMPLED
-            };
             let size = texture.size(level);
             let image = resource.image()?;
-            Side::new(self.device, image, format, size, (level, layer), usage)
-                .inspect_err(|error| tracing::error!("failed to view picture: {error}"))
-                .ok()
+            Some(Side::new(image, format, size, (level, layer)))
         };
-        let side = surface.picture((place.part, is_target), make);
+        let side = surface.picture(place.part, make);
         Ok((side.ok_or_else(unknown)?, resource))
     }
 
@@ -82,11 +71,11 @@ impl DeviceState {
         fill: Option<[f32; 4]>,
         shown: &[Shown],
     ) -> Result<(), Error> {
-        let (side, target) = self.side(&to, true)?;
+        let (side, target) = self.side(&to)?;
         let mut uses = vec![Use::writing(target, Phase::Colors)];
         let mut layers = Vec::new();
         for one in shown {
-            let (from, resource) = self.side(&one.from, false)?;
+            let (from, resource) = self.side(&one.from)?;
             uses.push(Use::reading(resource, Phase::Pixels));
             let conversion = Conversion::new(
                 (one.from.space, from.format.depth),
@@ -126,8 +115,9 @@ impl DeviceState {
         self.post(move |pipeline| {
             let context = &mut pipeline.context;
             let commands = context.use_alone(&uses)?;
+            let room = context.heap_room(image_count(&layers))?;
             let device = context.device;
-            Processor::of(device)?.record(device, commands, side, background, &layers)?;
+            Processor::of(device)?.record(device, commands, side, background, &layers, &room)?;
             context.dirty = Dirty::ALL;
             Ok(())
         });

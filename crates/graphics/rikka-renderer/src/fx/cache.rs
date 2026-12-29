@@ -1,7 +1,7 @@
 use std::time::Instant;
 
-use ash::vk;
 use rikka_types::{Point, Rect};
+use rikka_vulkan::vk;
 use rustc_hash::FxHashMap;
 
 use crate::fx::anchor::Anchor;

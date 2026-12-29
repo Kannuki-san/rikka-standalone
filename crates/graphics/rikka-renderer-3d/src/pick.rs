@@ -1,5 +1,5 @@
-use ash::vk;
 use bytemuck::{Pod, Zeroable};
+use rikka_vulkan::vk;
 
 use crate::error::Result;
 use crate::pipeline::Compute;
@@ -176,22 +176,16 @@ pub(crate) fn start(
             .as_ref()
             .is_none_or(|buffer| buffer.size() < bytes)
     {
-        into.buffer = Some(into.reclaimer.defer(GpuBuffer::addressable(
+        into.buffer = Some(into.reclaimer.defer(GpuBuffer::new(
             mesh.device().clone(),
             "rikka.three.pick",
             bytes,
-            vk::BufferUsageFlags::STORAGE_BUFFER,
             Placement::Readback,
         )?));
     }
-    let out_ids = into
-        .buffer
-        .as_ref()
-        .expect("buffer exists")
-        .device_address();
+    let out_ids = into.buffer.as_ref().expect("buffer exists").address();
 
     let pipeline = mesh.pipelines.compute(Compute::Pick)?;
-    let layout = mesh.pipelines.layout();
     let push = PickPush {
         out_ids,
         origin: [area.x as i32, area.y as i32],
@@ -202,27 +196,10 @@ pub(crate) fn start(
 
     let mut ctx = gpu.begin_frame()?;
     ctx.begin_pass("rikka.three.pick");
-    let sets = [ctx.resources.set()];
+    ctx.device.push(ctx.cmd, 0, bytemuck::bytes_of(&push));
     unsafe {
         let device = ctx.device.handle();
         device.cmd_bind_pipeline(ctx.cmd, vk::PipelineBindPoint::COMPUTE, pipeline);
-        device.cmd_bind_descriptor_sets(
-            ctx.cmd,
-            vk::PipelineBindPoint::COMPUTE,
-            layout,
-            0,
-            &sets,
-            &[],
-        );
-        device.cmd_push_constants(
-            ctx.cmd,
-            layout,
-            vk::ShaderStageFlags::VERTEX
-                | vk::ShaderStageFlags::FRAGMENT
-                | vk::ShaderStageFlags::COMPUTE,
-            0,
-            bytemuck::bytes_of(&push),
-        );
         device.cmd_dispatch(
             ctx.cmd,
             groups(area.width, PICK_GROUP),

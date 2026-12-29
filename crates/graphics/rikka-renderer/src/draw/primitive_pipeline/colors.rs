@@ -1,10 +1,10 @@
 use std::sync::Arc;
 
-use ash::vk;
 use rikka_colorimetry::{BlendSpace, Encoding, Mapping, PQ_PEAK, TransferFunction};
+use rikka_vulkan::vk;
 
 use crate::renderer::{AlphaMode, Colors};
-use rikka_gpu::core::buffer::{BufferBinding, GpuBuffer};
+use rikka_gpu::core::buffer::GpuBuffer;
 use rikka_gpu::core::device::RenderDevice;
 use rikka_gpu::core::frame::MAX_FRAMES_IN_FLIGHT;
 use rikka_gpu::core::frame_ctx::GpuFrameCtx;
@@ -119,7 +119,7 @@ impl ColorTable {
         ctx: &mut GpuFrameCtx<'_>,
         colors: &Colors,
         space: &BlendSpace,
-    ) -> Result<BufferBinding> {
+    ) -> Result<vk::DeviceAddress> {
         let slot = ctx.frame_slot;
         let entries = colors.len().max(MIN_ENTRIES).next_power_of_two();
         let required = (entries * size_of::<GpuConversion>()) as vk::DeviceSize;
@@ -131,7 +131,6 @@ impl ColorTable {
                 device.clone(),
                 "rikka.conversions",
                 required,
-                vk::BufferUsageFlags::STORAGE_BUFFER,
                 Placement::Upload,
             )?;
             if let Some(old) = self.buffers[slot].replace(buffer) {
@@ -160,6 +159,6 @@ impl ColorTable {
                 .copy_from_slice(bytes);
             self.written[slot] = Some(wanted);
         }
-        Ok(buffer.binding())
+        Ok(buffer.address())
     }
 }

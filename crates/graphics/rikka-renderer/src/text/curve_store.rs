@@ -1,17 +1,19 @@
 use std::ops::Range;
 use std::sync::Arc;
 
-use ash::vk;
 use rikka_text::{CurveBlob, CurveKey, GlyphRaster};
+use rikka_vulkan::vk;
 
 use crate::text::pending_uploads::PendingUploads;
 use crate::text::residency::Residency;
 use crate::text::word_ranges::WordRanges;
-use rikka_gpu::core::buffer::{BufferBinding, GpuBuffer};
+use rikka_gpu::core::barrier::MemoryAccess;
+use rikka_gpu::core::buffer::GpuBuffer;
+use rikka_gpu::core::copies::memory_copy;
 use rikka_gpu::core::device::RenderDevice;
 use rikka_gpu::core::frame_ctx::GpuFrameCtx;
 use rikka_gpu::core::memory::Placement;
-use rikka_gpu::core::staging::StagedCopies;
+use rikka_gpu::core::staging::GatheredCopy;
 use rikka_gpu::error::{Error, Result, Store};
 
 const FIRST_WORDS: u32 = 1 << 15;
@@ -59,8 +61,8 @@ pub(crate) struct CurveStore {
     whole: bool,
     settled: bool,
     spans: PendingUploads<Range<u32>>,
-    copies: Vec<vk::BufferCopy>,
-    parts: Vec<StagedCopies>,
+    gathered: Vec<GatheredCopy>,
+    staged: Vec<vk::DeviceMemoryCopyKHR<'static>>,
 }
 
 impl CurveStore {
@@ -76,8 +78,8 @@ impl CurveStore {
             whole: false,
             settled: false,
             spans: PendingUploads::default(),
-            copies: Vec::new(),
-            parts: Vec::new(),
+            gathered: Vec::new(),
+            staged: Vec::new(),
         }
     }
 
@@ -129,7 +131,7 @@ impl CurveStore {
         Ok(())
     }
 
-    pub(crate) fn record(&mut self, ctx: &mut GpuFrameCtx<'_>) -> Result<BufferBinding> {
+    pub(crate) fn record(&mut self, ctx: &mut GpuFrameCtx<'_>) -> Result<vk::DeviceAddress> {
         let ranges = &mut self.ranges;
         self.curves
             .sweep(ctx.frame_value, ctx.completed_value, |placed| {
@@ -146,9 +148,6 @@ impl CurveStore {
                 self.device.clone(),
                 "rikka.glyph_curves",
                 needed,
-                vk::BufferUsageFlags::STORAGE_BUFFER
-                    | vk::BufferUsageFlags::TRANSFER_DST
-                    | vk::BufferUsageFlags::TRANSFER_SRC,
                 Placement::Device,
             )?;
             created = true;
@@ -165,7 +164,7 @@ impl CurveStore {
             self.settled = false;
         }
         self.upload(ctx, !created)?;
-        Ok(self.buffer.as_ref().expect("store buffer exists").binding())
+        Ok(self.buffer.as_ref().expect("store buffer exists").address())
     }
 
     pub(crate) fn commit(&mut self) {
@@ -227,20 +226,26 @@ impl CurveStore {
         if !self.whole && self.spans.pending().is_empty() {
             return Ok(());
         }
-        self.copies.clear();
-        let push_copy = |copies: &mut Vec<vk::BufferCopy>, span: Range<u32>| {
+        self.gathered.clear();
+        self.staged.clear();
+        let home = self
+            .buffer
+            .as_ref()
+            .expect("store buffer exists before upload")
+            .address();
+        let gather = |gathered: &mut Vec<GatheredCopy>, span: Range<u32>| {
             if span.is_empty() {
                 return;
             }
             let offset = vk::DeviceSize::from(span.start) * WORD;
-            copies.push(vk::BufferCopy {
-                src_offset: offset,
-                dst_offset: offset,
+            gathered.push(GatheredCopy {
+                from: offset,
+                to: home + offset,
                 size: vk::DeviceSize::from(span.end - span.start) * WORD,
             });
         };
         if self.whole {
-            push_copy(&mut self.copies, 0..self.ranges.used_end());
+            gather(&mut self.gathered, 0..self.ranges.used_end());
         } else {
             let pending = self.spans.pending_mut();
             pending.sort_unstable_by_key(|span| span.start);
@@ -251,116 +256,59 @@ impl CurveStore {
                         current.end = current.end.max(span.end);
                     }
                     Some(current) => {
-                        push_copy(&mut self.copies, current.clone());
+                        gather(&mut self.gathered, current.clone());
                         *current = span.clone();
                     }
                     None => open = Some(span.clone()),
                 }
             }
             if let Some(current) = open {
-                push_copy(&mut self.copies, current);
+                gather(&mut self.gathered, current);
             }
         }
         self.whole = false;
         self.spans.mark_sent();
-        if self.copies.is_empty() {
+        if self.gathered.is_empty() {
             return Ok(());
         }
         ctx.staging.stage_gathered(
             bytemuck::cast_slice(&self.words),
-            &mut self.copies,
-            &mut self.parts,
+            &self.gathered,
+            &mut self.staged,
         )?;
-        let buffer = self
-            .buffer
-            .as_ref()
-            .expect("store buffer exists before upload")
-            .handle();
-        let before = [barrier(buffer, (READ.0, vk::AccessFlags2::NONE), WRITTEN)];
-        let after = [barrier(buffer, WRITTEN, READ)];
         ctx.begin_pass("rikka.glyph_curves");
-        let device = ctx.device.handle();
-        unsafe {
-            if in_use {
-                device.cmd_pipeline_barrier2(
-                    ctx.cmd,
-                    &vk::DependencyInfo::default().buffer_memory_barriers(&before),
-                );
-            }
-            for part in &self.parts {
-                device.cmd_copy_buffer(
-                    ctx.cmd,
-                    part.buffer,
-                    buffer,
-                    &self.copies[part.copies.clone()],
-                );
-            }
-            device.cmd_pipeline_barrier2(
-                ctx.cmd,
-                &vk::DependencyInfo::default().buffer_memory_barriers(&after),
+        if in_use {
+            ctx.memory_barrier(
+                MemoryAccess::new(READ.stage, vk::AccessFlags2::NONE),
+                WRITTEN,
             );
         }
+        ctx.device.copy_memory(ctx.cmd, &self.staged);
+        ctx.memory_barrier(WRITTEN, READ);
         ctx.end_pass();
         Ok(())
     }
 }
 
-const READ: (vk::PipelineStageFlags2, vk::AccessFlags2) = (
+const READ: MemoryAccess = MemoryAccess::new(
     vk::PipelineStageFlags2::FRAGMENT_SHADER,
     vk::AccessFlags2::SHADER_STORAGE_READ,
 );
 
-const WRITTEN: (vk::PipelineStageFlags2, vk::AccessFlags2) = (
+const WRITTEN: MemoryAccess = MemoryAccess::new(
     vk::PipelineStageFlags2::COPY,
     vk::AccessFlags2::TRANSFER_WRITE,
 );
 
 fn copy_contents(ctx: &mut GpuFrameCtx<'_>, old: &GpuBuffer, new: &GpuBuffer) {
-    let source = [barrier(
-        old.handle(),
+    ctx.memory_barrier(
         WRITTEN,
-        (
-            vk::PipelineStageFlags2::COPY,
-            vk::AccessFlags2::TRANSFER_READ,
-        ),
-    )];
-    let carried = [barrier(
-        new.handle(),
+        MemoryAccess::new(WRITTEN.stage, vk::AccessFlags2::TRANSFER_READ),
+    );
+    let copy = memory_copy(old.address(), new.address(), old.size());
+    ctx.device.copy_memory(ctx.cmd, &[copy]);
+    ctx.memory_barrier(
         WRITTEN,
-        (WRITTEN.0 | READ.0, WRITTEN.1 | READ.1),
-    )];
-    let copy = vk::BufferCopy {
-        src_offset: 0,
-        dst_offset: 0,
-        size: old.size(),
-    };
-    let device = ctx.device.handle();
-    unsafe {
-        device.cmd_pipeline_barrier2(
-            ctx.cmd,
-            &vk::DependencyInfo::default().buffer_memory_barriers(&source),
-        );
-        device.cmd_copy_buffer(ctx.cmd, old.handle(), new.handle(), &[copy]);
-        device.cmd_pipeline_barrier2(
-            ctx.cmd,
-            &vk::DependencyInfo::default().buffer_memory_barriers(&carried),
-        );
-    }
-}
-
-fn barrier(
-    buffer: vk::Buffer,
-    (from_stage, from_access): (vk::PipelineStageFlags2, vk::AccessFlags2),
-    (to_stage, to_access): (vk::PipelineStageFlags2, vk::AccessFlags2),
-) -> vk::BufferMemoryBarrier2<'static> {
-    vk::BufferMemoryBarrier2::default()
-        .src_stage_mask(from_stage)
-        .src_access_mask(from_access)
-        .dst_stage_mask(to_stage)
-        .dst_access_mask(to_access)
-        .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
-        .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
-        .buffer(buffer)
-        .offset(0)
-        .size(vk::WHOLE_SIZE)
+        MemoryAccess::new(WRITTEN.stage | READ.stage, WRITTEN.access | READ.access),
+    );
 }

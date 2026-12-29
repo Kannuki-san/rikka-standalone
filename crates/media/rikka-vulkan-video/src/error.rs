@@ -1,4 +1,4 @@
-use ash::vk;
+use rikka_vulkan::vk;
 
 pub type Result<T> = std::result::Result<T, Error>;
 

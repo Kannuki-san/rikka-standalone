@@ -6,7 +6,7 @@ use rikka_types::{Color, Rect};
 
 fn renderer() -> TestRenderer {
     rikka_test_renderer::renderer("rikka-renderer-textures")
-        .expect("a Vulkan 1.3 device is required for these tests")
+        .expect("a Vulkan 1.4 device is required for these tests")
 }
 
 fn fill(width: u32, height: u32, texel: impl Fn(u32, u32) -> [u8; 4]) -> Vec<u8> {

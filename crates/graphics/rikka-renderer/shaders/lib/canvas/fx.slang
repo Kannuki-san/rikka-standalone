@@ -8,12 +8,15 @@ struct FxPush {
     uint src;
 }
 
-[[vk::binding(0, 0)]] Sampler2D fx_textures[];
+static const uint LINEAR_CLAMP = 1u;
+
+[[vk::binding(0, 0)]] Texture2D<float4> fx_textures[];
+[[vk::binding(1, 0)]] SamplerState fx_samplers[];
 
 [[vk::push_constant]] ConstantBuffer<FxPush> fx;
 
 float4 fx_sample_level(float2 uv, float level) {
-    return fx_textures[fx.src].SampleLevel(uv, level);
+    return fx_textures[fx.src].SampleLevel(fx_samplers[LINEAR_CLAMP], uv, level);
 }
 
 float2 fx_src_uv(float2 uv) {

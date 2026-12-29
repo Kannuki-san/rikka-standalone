@@ -19,7 +19,8 @@ struct Page {
 }
 
 fn gpu() -> TestRenderer {
-    let renderer = rikka_test_renderer::renderer("browser-reader-test").expect("Vulkan 1.3 device");
+    let renderer =
+        rikka_test_renderer::renderer("browser-reader-test").expect("a Vulkan 1.4 device");
     SharedGpu::from_gpu(renderer.gpu()).publish();
     renderer
 }

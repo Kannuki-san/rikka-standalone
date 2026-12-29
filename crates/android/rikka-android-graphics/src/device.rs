@@ -1,9 +1,9 @@
 use std::collections::HashMap;
-use std::ffi::{CStr, CString, c_char, c_void};
+use std::ffi::{CStr, c_char, c_void};
 use std::sync::Arc;
 
-use ash::vk::{self, Handle as _};
 use rikka_sync::RwLock;
+use rikka_vulkan::{Replaced, vk};
 
 use crate::commands::{find, loaded};
 use crate::instance::{current, device_extensions, list, names};
@@ -16,20 +16,19 @@ const HARDWARE_BUFFER: &CStr = c"VK_ANDROID_external_memory_android_hardware_buf
 const HARDWARE_BUFFER_VERSION: u32 = 5;
 
 const NEEDED: [&CStr; 6] = [
-    ash::khr::external_memory_fd::NAME,
-    ash::ext::external_memory_dma_buf::NAME,
-    ash::ext::image_drm_format_modifier::NAME,
-    ash::khr::external_semaphore_fd::NAME,
-    ash::khr::external_fence_fd::NAME,
-    ash::ext::queue_family_foreign::NAME,
+    vk::Extension::KhrExternalMemoryFd.name(),
+    vk::Extension::ExtExternalMemoryDmaBuf.name(),
+    vk::Extension::ExtImageDrmFormatModifier.name(),
+    vk::Extension::KhrExternalSemaphoreFd.name(),
+    vk::Extension::KhrExternalFenceFd.name(),
+    vk::Extension::ExtQueueFamilyForeign.name(),
 ];
+pub(crate) const PUSHES: &CStr = c"VK_KHR_push_descriptor";
 
 pub(crate) struct Device {
     pub(crate) handle: vk::Device,
-    pub(crate) fns: ash::Device,
-    pub(crate) memory_fd: ash::khr::external_memory_fd::DeviceFn,
-    pub(crate) semaphore_fd: ash::khr::external_semaphore_fd::DeviceFn,
-    pub(crate) fence_fd: ash::khr::external_fence_fd::DeviceFn,
+    pub(crate) fns: rikka_vulkan::Device,
+    pub(crate) replaced: Replaced,
     pub(crate) signals: Signals,
     pub(crate) textures: Option<Textures>,
 }
@@ -70,19 +69,9 @@ pub(crate) unsafe extern "system" fn extensions(
         return unsafe { list(&[], count, out) };
     }
     let mut all = device_extensions(physical);
-    let has = |name: &CStr| {
-        all.iter().any(|known| {
-            known
-                .extension_name_as_c_str()
-                .is_ok_and(|known| known == name)
-        })
-    };
+    let has = |name: &CStr| all.iter().any(|known| known.extension_name() == name);
     let can_share = NEEDED.iter().all(|name| has(name));
-    all.retain(|known| {
-        known
-            .extension_name_as_c_str()
-            .is_ok_and(|name| !is_hidden(name))
-    });
+    all.retain(|known| !is_hidden(known.extension_name()));
     if can_share {
         all.push(named(NATIVE_BUFFER, NATIVE_BUFFER_VERSION));
         all.push(named(HARDWARE_BUFFER, HARDWARE_BUFFER_VERSION));
@@ -97,8 +86,8 @@ pub(crate) unsafe extern "system" fn create(
     out: *mut vk::Device,
 ) -> vk::Result {
     let make = loaded!(current(), c"vkCreateDevice": vk::PFN_vkCreateDevice);
-    let find = loaded!(current(), c"vkGetDeviceProcAddr": vk::PFN_vkGetDeviceProcAddr);
-    let (Some(make), Some(find)) = (make, find) else {
+    let finds = loaded!(current(), c"vkGetDeviceProcAddr": vk::PFN_vkGetDeviceProcAddr);
+    let (Some(make), Some(finds)) = (make, finds) else {
         return vk::Result::ERROR_INITIALIZATION_FAILED;
     };
     let given = unsafe { &*information };
@@ -115,13 +104,9 @@ pub(crate) unsafe extern "system" fn create(
         .collect();
     let known = device_extensions(physical);
     let missing = missing(physical);
-    let pushes = (missing != Missing::default()).then_some(ash::khr::push_descriptor::NAME);
+    let pushes = (missing != Missing::default()).then_some(PUSHES);
     for name in NEEDED.into_iter().chain(pushes) {
-        let is_known = known.iter().any(|known| {
-            known
-                .extension_name_as_c_str()
-                .is_ok_and(|known| known == name)
-        });
+        let is_known = known.iter().any(|known| known.extension_name() == name);
         if is_known && !enabled.contains(&name) {
             enabled.push(name);
         }
@@ -140,22 +125,13 @@ pub(crate) unsafe extern "system" fn create(
         return result;
     }
     let handle = unsafe { *out };
-    let mut load = |name: &CStr| unsafe {
-        find(handle, name.as_ptr()).map_or(std::ptr::null(), |found| found as *const c_void)
-    };
-    let instance = ash::InstanceFnV1_0::load(|name| match name == c"vkGetDeviceProcAddr" {
-        true => find_by_any_name as *const c_void,
-        false => std::ptr::null(),
-    });
-    let push = ash::khr::push_descriptor::DeviceFn::load(&mut load);
-    let fns = unsafe { ash::Device::load(&instance, handle) };
+    let fns = unsafe { rikka_vulkan::Device::from_raw(handle, finds) };
+    let replaced = unsafe { Replaced::from_raw(handle, finds) };
     let device = Device {
-        textures: Textures::new(physical, missing, &fns, push),
+        textures: Textures::new(physical, missing, replaced.clone()),
         handle,
-        memory_fd: ash::khr::external_memory_fd::DeviceFn::load(&mut load),
-        semaphore_fd: ash::khr::external_semaphore_fd::DeviceFn::load(&mut load),
-        fence_fd: ash::khr::external_fence_fd::DeviceFn::load(&mut load),
         fns,
+        replaced,
         signals: Signals::default(),
     };
     let mut devices = DEVICES.write();
@@ -181,21 +157,8 @@ pub(crate) unsafe extern "system" fn destroy(handle: vk::Device, _: *const c_voi
     }
     unsafe {
         gone.signals.destroy(&gone.fns);
-        gone.fns.destroy_device(None);
+        gone.fns.destroy_device();
     }
-}
-
-unsafe extern "system" fn find_by_any_name(
-    handle: vk::Device,
-    name: *const c_char,
-) -> vk::PFN_vkVoidFunction {
-    let find = loaded!(current(), c"vkGetDeviceProcAddr": vk::PFN_vkGetDeviceProcAddr)?;
-    let found = unsafe { find(handle, name) };
-    found.or_else(|| {
-        let name = unsafe { CStr::from_ptr(name) }.to_str().ok()?;
-        let older = CString::new(format!("{name}KHR")).ok()?;
-        unsafe { find(handle, older.as_ptr()) }
-    })
 }
 
 fn remember(queue: *const vk::Queue, device: vk::Device, family: u32) {
@@ -213,7 +176,7 @@ pub(crate) unsafe extern "system" fn queue(
     out: *mut vk::Queue,
 ) {
     if let Some(device) = device(handle) {
-        unsafe { (device.fns.fp_v1_0().get_device_queue)(handle, family, index, out) };
+        unsafe { (device.fns.commands().get_device_queue)(handle, family, index, out) };
         remember(out, handle, family);
     }
 }
@@ -224,7 +187,7 @@ pub(crate) unsafe extern "system" fn queue2(
     out: *mut vk::Queue,
 ) {
     if let Some(device) = device(handle) {
-        unsafe { (device.fns.fp_v1_1().get_device_queue2)(handle, information, out) };
+        unsafe { (device.fns.commands().get_device_queue2)(handle, information, out) };
         remember(out, handle, unsafe { (*information).queue_family_index });
     }
 }

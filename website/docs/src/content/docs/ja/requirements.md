@@ -9,13 +9,13 @@ x86_64 マシン。
 
 ## グラフィックス
 
-Vulkan 1.3 とカーネルモードセッティング（KMS）に対応した GPU が必要です。
+Vulkan 1.4 とカーネルモードセッティング（KMS）に対応した GPU が必要です。
 
 - Intel
 - AMD
 - NVIDIA Turing（GTX 16xx / RTX 20xx）以降
 
-NVIDIA ではオープンカーネルモジュールが必要です。詳しくは、
+NVIDIA ではドライバー 610 以降とオープンカーネルモジュールが必要です。詳しくは、
 [グラフィックスドライバー](/ja/hardware/graphics/)を参照してください。
 
 :::caution[仮想マシン]

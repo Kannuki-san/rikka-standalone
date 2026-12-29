@@ -1,7 +1,5 @@
-use std::ptr;
-
-use ash::vk;
 use rikka_gpu::VideoFormat;
+use rikka_vulkan::vk;
 
 use crate::Codec;
 use crate::device::VideoDevice;
@@ -10,14 +8,14 @@ use crate::profile::Profile;
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct H264Limits {
-    pub(crate) max_level: ash::vk::native::StdVideoH264LevelIdc,
+    pub(crate) max_level: rikka_vulkan::vk::H264LevelIdc,
     pub(crate) min_qp: i32,
     pub(crate) max_qp: i32,
 }
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct H265Limits {
-    pub(crate) max_level: ash::vk::native::StdVideoH265LevelIdc,
+    pub(crate) max_level: rikka_vulkan::vk::H265LevelIdc,
     pub(crate) min_qp: i32,
     pub(crate) max_qp: i32,
     pub(crate) ctb_sizes: vk::VideoEncodeH265CtbSizeFlagsKHR,
@@ -60,22 +58,19 @@ impl Capabilities {
         let mut h264 = vk::VideoEncodeH264CapabilitiesKHR::default();
         let mut h265 = vk::VideoEncodeH265CapabilitiesKHR::default();
         let mut encode = vk::VideoEncodeCapabilitiesKHR::default();
-        let mut video = vk::VideoCapabilitiesKHR::default();
-        encode.p_next = match codec {
-            Codec::H264 => ptr::from_mut(&mut h264).cast(),
-            Codec::H265 => ptr::from_mut(&mut h265).cast(),
+        let video = vk::VideoCapabilitiesKHR::default();
+        let video = match codec {
+            Codec::H264 => video.push_next(&mut h264),
+            Codec::H265 => video.push_next(&mut h265),
         };
-        video.p_next = ptr::from_mut(&mut encode).cast();
+        let mut video = video.push_next(&mut encode);
         unsafe {
-            (device
-                .queue_instance
-                .get_physical_device_video_capabilities_khr)(
+            device.instance.get_physical_device_video_capabilities(
                 device.physical,
                 profile.info(),
                 &mut video,
             )
         }
-        .result()
         .map_err(|error| match error {
             vk::Result::ERROR_VIDEO_PROFILE_CODEC_NOT_SUPPORTED_KHR
             | vk::Result::ERROR_VIDEO_PROFILE_OPERATION_NOT_SUPPORTED_KHR
@@ -85,6 +80,17 @@ impl Capabilities {
             }
             other => Error::Vulkan(other),
         })?;
+        let vk::VideoCapabilitiesKHR {
+            flags,
+            min_bitstream_buffer_size_alignment,
+            picture_access_granularity,
+            min_coded_extent,
+            max_coded_extent,
+            max_dpb_slots,
+            max_active_reference_pictures,
+            std_header_version,
+            ..
+        } = video;
         let (codec_limits, predicted) = match codec {
             Codec::H264 => (
                 CodecLimits::H264(H264Limits {
@@ -106,21 +112,20 @@ impl Capabilities {
                 h265.max_p_picture_l0_reference_count,
             ),
         };
-        if predicted == 0 || video.max_active_reference_pictures == 0 || video.max_dpb_slots < 2 {
+        if predicted == 0 || max_active_reference_pictures == 0 || max_dpb_slots < 2 {
             return Err(Error::Unsupported(format!("{codec} predicted pictures")));
         }
         let image = |usage| offered(device, profile, format.image(), usage);
         let picture_format = image(vk::ImageUsageFlags::VIDEO_ENCODE_SRC_KHR)?;
         let reference_format = image(vk::ImageUsageFlags::VIDEO_ENCODE_DPB_KHR)?;
         Ok(Capabilities {
-            size_alignment: video.min_bitstream_buffer_size_alignment.max(1),
-            granularity: video.picture_access_granularity,
-            min_extent: video.min_coded_extent,
-            max_extent: video.max_coded_extent,
-            dpb_slots: video.max_dpb_slots,
-            header_version: video.std_header_version,
-            separate_references: video
-                .flags
+            size_alignment: min_bitstream_buffer_size_alignment.max(1),
+            granularity: picture_access_granularity,
+            min_extent: min_coded_extent,
+            max_extent: max_coded_extent,
+            dpb_slots: max_dpb_slots,
+            header_version: std_header_version,
+            separate_references: flags
                 .contains(vk::VideoCapabilityFlagsKHR::SEPARATE_REFERENCE_IMAGES),
             rate_modes: encode.rate_control_modes,
             quality_levels: encode.max_quality_levels.max(1),
@@ -144,16 +149,15 @@ fn offered(
     wanted: vk::Format,
     usage: vk::ImageUsageFlags,
 ) -> Result<vk::Format> {
-    let mut info = vk::PhysicalDeviceVideoFormatInfoKHR::default().image_usage(usage);
-    info.p_next = ptr::from_ref(profile.list()).cast();
-    let mut count = 0;
-    let query = device
-        .queue_instance
-        .get_physical_device_video_format_properties_khr;
-    unsafe { (query)(device.physical, &info, &mut count, ptr::null_mut()) }.result()?;
-    let mut formats = vec![vk::VideoFormatPropertiesKHR::default(); count as usize];
-    unsafe { (query)(device.physical, &info, &mut count, formats.as_mut_ptr()) }.result()?;
-    formats.truncate(count as usize);
+    let mut list = *profile.list();
+    let info = vk::PhysicalDeviceVideoFormatInfoKHR::default()
+        .image_usage(usage)
+        .push_next(&mut list);
+    let formats = unsafe {
+        device
+            .instance
+            .get_physical_device_video_format_properties(device.physical, &info)
+    }?;
     match formats.iter().any(|offered| offered.format == wanted) {
         true => Ok(wanted),
         false => Err(Error::Unsupported(format!(

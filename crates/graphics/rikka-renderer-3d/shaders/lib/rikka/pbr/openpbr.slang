@@ -568,8 +568,8 @@ struct RikkaOpenPbrModel : IShadingModel, IScattering {
             float radius = sqrt((tap + 0.5) / RIKKA_OPENPBR_REFRACTION_TAPS) * spread;
             float angle = spin + tap * 2.3999632;
             float2 at = clamp(uv + float2(cos(angle), sin(angle)) * radius * aspect, float2(0.0), float2(1.0));
-            sum += rikka_textures[NonUniformResourceIndex(image)]
-                .SampleLevel(rikka_render_uv(view, at, 1u), 0.0).rgb;
+            sum += rikka_images[NonUniformResourceIndex(image)]
+                .SampleLevel(rikka_samplers[RIKKA_SAMPLER_LINEAR_CLAMP], rikka_render_uv(view, at, 1u), 0.0).rgb;
         }
         return sum / RIKKA_OPENPBR_REFRACTION_TAPS;
     }

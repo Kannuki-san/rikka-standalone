@@ -1,9 +1,10 @@
 use std::os::fd::{AsFd as _, AsRawFd as _, IntoRawFd as _};
 
-use ash::vk::{self, Handle as _};
+use rikka_vulkan::vk;
 
 use crate::chain::chained;
 use crate::device::{Device, known};
+use crate::instance::result;
 use crate::swapchain::{Place, find};
 
 const OF_DISPLAY: vk::ExternalMemoryHandleTypeFlags =
@@ -46,7 +47,7 @@ pub(crate) fn create(
     if !wanted.view_formats.is_empty() {
         information = information.push_next(&mut formats);
     }
-    unsafe { device.raw.create_image(&information, None) }
+    unsafe { device.raw.create_image(&information) }
 }
 
 fn bind_to(device: &Device, image: vk::Image, place: &Place) -> Result<(), vk::Result> {
@@ -59,8 +60,7 @@ fn bind_to(device: &Device, image: vk::Image, place: &Place) -> Result<(), vk::R
     let mut found = vk::MemoryFdPropertiesKHR::default();
     let raw = &device.raw;
     unsafe {
-        let files = &device.files.memory;
-        files.get_memory_fd_properties(OF_DISPLAY, file.as_raw_fd(), &mut found)?;
+        raw.get_memory_fd_properties(OF_DISPLAY, file.as_raw_fd(), &mut found)?;
     }
     let requirements = unsafe { raw.get_image_memory_requirements(image) };
     let kinds = requirements.memory_type_bits & found.memory_type_bits;
@@ -69,16 +69,17 @@ fn bind_to(device: &Device, image: vk::Image, place: &Place) -> Result<(), vk::R
     }
     let mut import = vk::ImportMemoryFdInfoKHR::default()
         .handle_type(OF_DISPLAY)
-        .fd(file.into_raw_fd());
+        .fd(file.as_raw_fd());
     let mut dedicated = vk::MemoryDedicatedAllocateInfo::default().image(image);
     let allocation = vk::MemoryAllocateInfo::default()
         .allocation_size(requirements.size)
         .memory_type_index(kinds.trailing_zeros())
         .push_next(&mut import)
         .push_next(&mut dedicated);
-    let memory = unsafe { raw.allocate_memory(&allocation, None)? };
+    let memory = unsafe { raw.allocate_memory(&allocation)? };
+    let _ = file.into_raw_fd();
     unsafe { raw.bind_image_memory(image, memory, 0) }
-        .inspect_err(|_| unsafe { raw.free_memory(memory, None) })?;
+        .inspect_err(|_| unsafe { raw.free_memory(memory) })?;
     device.guests.lock().insert(image, memory);
     Ok(())
 }
@@ -114,5 +115,5 @@ pub(crate) unsafe extern "C" fn bind(
     if others.is_empty() {
         return vk::Result::SUCCESS;
     }
-    device.bind_images(&others)
+    result(unsafe { device.raw.bind_image_memory2(&others) })
 }

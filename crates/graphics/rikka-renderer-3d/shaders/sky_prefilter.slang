@@ -20,7 +20,7 @@ float3 base_radiance(float3 direction) {
     float size = float(RIKKA_ENVIRONMENT_SIZE);
     uv = clamp(uv, float2(0.5 / size), float2(1.0 - 0.5 / size));
     return rikka_images[push.source].SampleLevel(
-        rikka_samplers[RIKKA_ENVIRONMENT_SAMPLER], uv, 0.0).rgb;
+        rikka_samplers[RIKKA_SAMPLER_LINEAR_CLAMP], uv, 0.0).rgb;
 }
 
 [shader("compute")]

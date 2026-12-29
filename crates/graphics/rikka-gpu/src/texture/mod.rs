@@ -16,7 +16,7 @@ mod uploads;
 mod usage;
 mod writes;
 
-use ash::vk;
+use rikka_vulkan::vk;
 
 pub(crate) use book::Kind;
 pub use book::TextureBook;
@@ -36,14 +36,10 @@ pub struct TextureId(u64);
 
 pub const OUTPUT_FORMAT: vk::Format = vk::Format::R8G8B8A8_UNORM;
 
-const PICTURE_USAGE: vk::ImageUsageFlags = vk::ImageUsageFlags::from_raw(
-    vk::ImageUsageFlags::SAMPLED.as_raw()
-        | vk::ImageUsageFlags::TRANSFER_DST.as_raw()
-        | vk::ImageUsageFlags::TRANSFER_SRC.as_raw(),
-);
+const PICTURE_USAGE: vk::ImageUsageFlags = vk::ImageUsageFlags::SAMPLED
+    .union(vk::ImageUsageFlags::TRANSFER_DST)
+    .union(vk::ImageUsageFlags::TRANSFER_SRC);
 
-const CANVAS_USAGE: vk::ImageUsageFlags = vk::ImageUsageFlags::from_raw(
-    vk::ImageUsageFlags::SAMPLED.as_raw()
-        | vk::ImageUsageFlags::TRANSFER_DST.as_raw()
-        | vk::ImageUsageFlags::COLOR_ATTACHMENT.as_raw(),
-);
+const CANVAS_USAGE: vk::ImageUsageFlags = vk::ImageUsageFlags::SAMPLED
+    .union(vk::ImageUsageFlags::TRANSFER_DST)
+    .union(vk::ImageUsageFlags::COLOR_ATTACHMENT);

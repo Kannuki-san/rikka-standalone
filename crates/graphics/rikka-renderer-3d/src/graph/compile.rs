@@ -1,7 +1,7 @@
 use std::hash::{Hash, Hasher};
 use std::ops::Range;
 
-use ash::vk;
+use rikka_vulkan::vk;
 use rustc_hash::FxHasher;
 
 use crate::graph::builder::{FrameGraph, Source};
@@ -197,7 +197,7 @@ pub(super) fn compile(graph: &FrameGraph<'_>, signature: u64) -> Plan {
                 last: at,
             });
             span.last = at;
-            let touched = access.usage.access(access.stage, vk::ImageLayout::GENERAL);
+            let touched = access.usage.access(access.stage);
             touches[image] = union(
                 touches[image],
                 MemoryAccess::new(touched.stage, touched.access),

@@ -1,5 +1,5 @@
-use ash::vk;
 use bytemuck::{Pod, Zeroable};
+use rikka_vulkan::vk;
 
 use crate::build::BuiltFrame;
 use crate::editor::{GRID_ITERATIONS, GridDraws, OUTLINE_COLORS};
@@ -312,10 +312,10 @@ fn declare_outline<'f>(
     };
     let detected = grown(area, 2, display);
     let size = Size::Fixed(display.width, display.height);
-    let ids = graph.create(ImageSpec::new(OUTLINE_IDS, OUTLINE_ID_FORMAT, size).nearest());
-    let outline_depth = graph.create(ImageSpec::new(OUTLINE_DEPTH, DEPTH_FORMAT, size).nearest());
-    let color = graph.create(ImageSpec::new(OUTLINE_COLOR, OUTLINE_COLOR_FORMAT, size).nearest());
-    let lines = graph.create(ImageSpec::new(OUTLINE_LINES, OUTLINE_LINE_FORMAT, size).nearest());
+    let ids = graph.create(ImageSpec::new(OUTLINE_IDS, OUTLINE_ID_FORMAT, size));
+    let outline_depth = graph.create(ImageSpec::new(OUTLINE_DEPTH, DEPTH_FORMAT, size));
+    let color = graph.create(ImageSpec::new(OUTLINE_COLOR, OUTLINE_COLOR_FORMAT, size));
+    let lines = graph.create(ImageSpec::new(OUTLINE_LINES, OUTLINE_LINE_FORMAT, size));
     let cleared = vk::ClearValue {
         color: vk::ClearColorValue { uint32: [0; 4] },
     };

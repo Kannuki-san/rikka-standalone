@@ -23,7 +23,7 @@ impl PostEffect for Softened {
 
 fn renderer() -> TestRenderer {
     rikka_test_renderer::renderer("rikka-renderer-custom-effects")
-        .expect("a Vulkan 1.3 device is required for these tests")
+        .expect("a Vulkan 1.4 device is required for these tests")
 }
 
 fn softened_scene(shader: BackdropShader) -> Scene {

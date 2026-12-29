@@ -2,7 +2,7 @@ import canvas.oklab;
 import noise;
 import srgb;
 
-[[vk::binding(1, 0)]] [format("unknown")] WTexture2D<float4> images[];
+[[vk::binding(1, 2)]] [format("unknown")] WTexture2D<float4> images[];
 
 struct Push {
     uint2 extent;

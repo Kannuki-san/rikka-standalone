@@ -2,12 +2,12 @@ use std::cell::Cell;
 use std::collections::HashMap;
 use std::sync::LazyLock;
 
-use ash::vk;
 use rikka_nt_kernel::subsystem::User;
 use rikka_sync::Mutex;
+use rikka_vulkan::vk;
 use smallvec::SmallVec;
 
-use super::descriptor::{self, Place};
+use super::descriptor::Place;
 use super::heap::Resource;
 use crate::driver::cubin::Failure;
 use crate::gpu::cuda::{Cuda, Known};
@@ -43,7 +43,7 @@ pub(super) fn forget(views: &[vk::ImageView]) {
 fn bytes_at(handle: u64, kind: vk::DescriptorType) -> Result<&'static [u8], Failure> {
     let device = Device::current().ok_or(Failure::Unsupported)?;
     let place = Place::of(handle).ok_or(Failure::Invalid)?;
-    Ok(place.bytes(descriptor::len_of(device, kind)))
+    Ok(place.bytes(device.heaps.len_of(kind)))
 }
 
 fn view_at(handle: u64, kind: vk::DescriptorType) -> Result<vk::ImageView, Failure> {

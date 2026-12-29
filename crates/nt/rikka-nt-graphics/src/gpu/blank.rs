@@ -1,11 +1,11 @@
-use ash::vk;
+use rikka_vulkan::vk;
 
 use super::Format;
 
 const GENERAL: vk::ImageLayout = vk::ImageLayout::GENERAL;
 
 pub(crate) fn blank_image(
-    raw: &ash::Device,
+    raw: &rikka_vulkan::Device,
     commands: vk::CommandBuffer,
     image: vk::Image,
     range: vk::ImageSubresourceRange,

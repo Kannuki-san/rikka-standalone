@@ -1,5 +1,5 @@
-[[vk::binding(0, 0)]] Texture2D<float4> plane_reads[];
-[[vk::binding(1, 0)]] [format("unknown")] WTexture2D<float4> plane_writes[];
+[[vk::binding(0, 2)]] Texture2D<float4> plane_reads[];
+[[vk::binding(1, 2)]] [format("unknown")] WTexture2D<float4> plane_writes[];
 
 static const uint SIDE_SHIFT = 16u;
 static const uint ACROSS_MASK = 65535u;

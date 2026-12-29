@@ -1,7 +1,7 @@
 use std::os::fd::{FromRawFd, OwnedFd};
 use std::sync::Arc;
 
-use ash::vk;
+use rikka_vulkan::vk;
 
 use crate::core::device::RenderDevice;
 use crate::core::image::{GpuImage, ImageMemory, PartialImage};
@@ -45,9 +45,11 @@ pub fn export_render(
     modifiers: &[u64],
     placement: Placement,
 ) -> Result<ExportedImage> {
-    let dmabuf = device
-        .dmabuf()
-        .ok_or_else(|| Error::Unsupported("device does not support dmabuf sharing".into()))?;
+    if device.dmabuf().is_none() {
+        return Err(Error::Unsupported(
+            "device does not support dmabuf sharing".into(),
+        ));
+    }
     let format = vk_format(fourcc)
         .ok_or_else(|| Error::Unsupported(format!("unsupported DRM format {fourcc:#010x}")))?;
     let (usage, layouts, readable) = layouts_for(&device, format, modifiers).ok_or_else(|| {
@@ -78,7 +80,7 @@ pub fn export_render(
         .initial_layout(vk::ImageLayout::UNDEFINED)
         .push_next(&mut external)
         .push_next(&mut listed);
-    let image = unsafe { device.handle().create_image(&info, None)? };
+    let image = unsafe { device.handle().create_image(&info)? };
     device.set_object_name(image, "rikka.dmabuf.exported");
     let mut partial = PartialImage::new(&device, image);
     let memory = allocate_exportable(&device, image, placement)?;
@@ -87,8 +89,8 @@ pub fn export_render(
 
     let mut chosen = vk::ImageDrmFormatModifierPropertiesEXT::default();
     unsafe {
-        dmabuf
-            .modifiers
+        device
+            .handle()
             .get_image_drm_format_modifier_properties(image, &mut chosen)?;
     }
     let modifier = chosen.drm_format_modifier;
@@ -96,7 +98,7 @@ pub fn export_render(
     let fd_info = vk::MemoryGetFdInfoKHR::default()
         .memory(memory)
         .handle_type(vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT);
-    let fd = unsafe { dmabuf.memory_fd.get_memory_fd(&fd_info)? };
+    let fd = unsafe { device.handle().get_memory_fd(&fd_info)? };
     let fd = unsafe { OwnedFd::from_raw_fd(fd) };
     let planes = planes
         .into_iter()
@@ -117,6 +119,7 @@ pub fn export_render(
         format,
         extent,
         vk::ComponentMapping::default(),
+        usage,
     )?;
     Ok(ExportedImage {
         image,
@@ -165,12 +168,7 @@ fn allocate_exportable(
             .get_image_memory_requirements2(&info, &mut requirements);
     }
     let requirements = requirements.memory_requirements;
-    let properties = unsafe {
-        device
-            .instance()
-            .handle()
-            .get_physical_device_memory_properties(device.physical())
-    };
+    let properties = device.memory_types();
     let memory_type = memory_type(&properties, requirements.memory_type_bits, placement)
         .ok_or_else(|| Error::Unsupported("no memory type supports dmabuf export".into()))?;
 
@@ -182,7 +180,7 @@ fn allocate_exportable(
         .memory_type_index(memory_type)
         .push_next(&mut export)
         .push_next(&mut dedicated);
-    Ok(unsafe { device.handle().allocate_memory(&allocate, None)? })
+    Ok(unsafe { device.handle().allocate_memory(&allocate)? })
 }
 
 pub(crate) fn memory_type(
@@ -190,31 +188,22 @@ pub(crate) fn memory_type(
     allowed: u32,
     placement: Placement,
 ) -> Option<u32> {
-    let types = &properties.memory_types[..properties.memory_type_count as usize];
-    let allowed_types = || {
-        types
-            .iter()
-            .enumerate()
-            .filter(move |(index, _)| allowed & (1 << index) != 0)
-    };
+    let types = properties.memory_types();
+    let any = || properties.find_type(allowed, vk::MemoryPropertyFlags::empty());
     let in_system_memory = |kind: &vk::MemoryType| {
         !properties.memory_heaps[kind.heap_index as usize]
             .flags
             .contains(vk::MemoryHeapFlags::DEVICE_LOCAL)
     };
-    let chosen = |preferred: &dyn Fn(&vk::MemoryType) -> bool| {
-        allowed_types()
-            .find(|(_, kind)| preferred(kind))
-            .map(|(index, _)| index as u32)
-    };
     match placement {
-        Placement::Device => chosen(&|kind| {
-            kind.property_flags
-                .contains(vk::MemoryPropertyFlags::DEVICE_LOCAL)
-        })
-        .or_else(|| allowed_types().next().map(|(index, _)| index as u32)),
-        Placement::System if types.iter().any(in_system_memory) => chosen(&in_system_memory),
-        Placement::System => allowed_types().next().map(|(index, _)| index as u32),
+        Placement::Device => properties
+            .find_type(allowed, vk::MemoryPropertyFlags::DEVICE_LOCAL)
+            .or_else(any),
+        Placement::System if types.iter().any(in_system_memory) => (0..)
+            .zip(types)
+            .find(|(at, kind)| allowed & (1 << at) != 0 && in_system_memory(kind))
+            .map(|(at, _)| at),
+        Placement::System => any(),
     }
 }
 
@@ -233,15 +222,19 @@ fn plane_layouts(
     ];
     ASPECTS[..count.clamp(1, ASPECTS.len())]
         .iter()
-        .map(|&aspect| unsafe {
-            device.handle().get_image_subresource_layout(
-                image,
-                vk::ImageSubresource {
-                    aspect_mask: aspect,
-                    mip_level: 0,
-                    array_layer: 0,
-                },
-            )
+        .map(|&aspect| {
+            let of = vk::ImageSubresource2::default().image_subresource(vk::ImageSubresource {
+                aspect_mask: aspect,
+                mip_level: 0,
+                array_layer: 0,
+            });
+            let mut layout = vk::SubresourceLayout2::default();
+            unsafe {
+                device
+                    .handle()
+                    .get_image_subresource_layout2(image, &of, &mut layout)
+            };
+            layout.subresource_layout
         })
         .collect()
 }

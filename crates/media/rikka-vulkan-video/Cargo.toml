@@ -14,9 +14,9 @@ test = false
 doctest = false
 
 [dependencies]
-ash.workspace = true
 rikka-annexb.workspace = true
 rikka-dmabuf-convert.workspace = true
 rikka-gpu.workspace = true
+rikka-vulkan.workspace = true
 thiserror.workspace = true
 tracing.workspace = true

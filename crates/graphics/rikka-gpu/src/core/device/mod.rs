@@ -4,25 +4,25 @@ mod request;
 mod selection;
 
 use std::ffi::CString;
+use std::mem::ManuallyDrop;
 use std::sync::Arc;
 
-#[cfg(unix)]
-use ash::khr;
-use ash::{ext, vk};
+use rikka_vulkan::{Device, vk};
 
-use crate::core::caps::DeviceProperties;
+use crate::core::caps::{DeviceProperties, Features};
 #[cfg(unix)]
 use crate::core::dmabuf_support::{DmabufSupport, DrmNodeIds};
 use crate::core::fault::FaultReport;
+use crate::core::heap::DescriptorHeap;
 use crate::core::instance::VulkanInstance;
-use crate::core::memory::{Allocation, DeviceMemory, HeapBudget, Placement};
+use crate::core::memory::{Allocation, DeviceMemory, HeapBudget};
 use crate::core::pipeline_cache::{PersistentCache, PipelineCache};
 use crate::core::queue_lock::LockedQueue;
 use crate::core::ray_support::RayTracing;
 use crate::core::video_support::VideoSupport;
-use crate::error::Result;
+use crate::error::{Error, Result};
 #[cfg(windows)]
-use crate::win32::Win32Device;
+use crate::win32::Presentation;
 
 use queues::FamilyQueue;
 
@@ -30,25 +30,26 @@ pub use request::DeviceRequest;
 #[cfg(unix)]
 pub use request::DrmNode;
 
+/// How many bytes shaders can be pushed.
+pub const PUSH_SIZE: usize = 256;
+
 pub struct RenderDevice {
     instance: VulkanInstance,
     physical: vk::PhysicalDevice,
     queue_family: u32,
-    device: ash::Device,
+    device: Device,
     graphics: LockedQueue,
     background: Option<FamilyQueue>,
     transfer: Option<FamilyQueue>,
-    memory: DeviceMemory,
+    heap: ManuallyDrop<DescriptorHeap>,
+    memory: ManuallyDrop<DeviceMemory>,
     pipeline_cache: PipelineCache,
     properties: DeviceProperties,
-    extensions: Vec<CString>,
+    features: Arc<Features>,
+    extensions: vk::ExtensionSet,
     video: Option<VideoSupport>,
     interop: Interop,
-    three_d: bool,
-    compute: bool,
-    anisotropy: bool,
-    resets_queries_on_host: bool,
-    debug: Option<ext::debug_utils::Device>,
+    names_objects: bool,
     ray_tracing: Option<RayTracing>,
     fault: FaultReport,
 }
@@ -62,22 +63,42 @@ pub enum QueueRole {
 
 #[cfg(unix)]
 pub(crate) struct Interop {
-    pub(crate) dmabuf: Option<DmabufDevice>,
+    pub(crate) dmabuf: Option<DmabufSupport>,
     pub(crate) drm_nodes: Option<DrmNodeIds>,
     pub(crate) implicit: std::sync::OnceLock<Option<rikka_implicit_modifier::Resolver>>,
 }
 
 #[cfg(windows)]
 pub(crate) struct Interop {
-    pub(crate) win32: Option<Win32Device>,
+    pub(crate) presentation: Option<Presentation>,
 }
 
-#[cfg(unix)]
-pub struct DmabufDevice {
-    pub support: DmabufSupport,
-    pub memory_fd: khr::external_memory_fd::Device,
-    pub modifiers: ext::image_drm_format_modifier::Device,
-    pub semaphore_fd: Option<khr::external_semaphore_fd::Device>,
+impl Interop {
+    #[cfg(unix)]
+    fn open(candidate: &selection::Candidate) -> Self {
+        if let Some(support) = &candidate.dmabuf {
+            tracing::info!(
+                export = support.sync_file_export,
+                import = support.sync_file_import,
+                "dmabuf import enabled"
+            );
+        }
+        Self {
+            dmabuf: candidate.dmabuf.clone(),
+            drm_nodes: candidate.drm_nodes,
+            implicit: std::sync::OnceLock::new(),
+        }
+    }
+
+    #[cfg(windows)]
+    fn open(candidate: &selection::Candidate) -> Self {
+        if candidate.presentation.is_none() {
+            tracing::warn!("{} cannot present to windows", candidate.name);
+        }
+        Self {
+            presentation: candidate.presentation,
+        }
+    }
 }
 
 impl RenderDevice {
@@ -89,7 +110,7 @@ impl RenderDevice {
         self.physical
     }
 
-    pub fn handle(&self) -> &ash::Device {
+    pub fn handle(&self) -> &Device {
         &self.device
     }
 
@@ -136,7 +157,7 @@ impl RenderDevice {
     }
 
     pub(crate) fn observe_loss(&self, result: vk::Result) {
-        self.fault.observe(result);
+        self.fault.observe(&self.device, result);
     }
 
     pub fn build_graphics_pipeline(
@@ -147,14 +168,11 @@ impl RenderDevice {
             .build(|cache, feedback| {
                 let mut asked = vk::PipelineCreationFeedbackCreateInfo::default()
                     .pipeline_creation_feedback(feedback);
-                let info = info.push_next(&mut asked);
-                unsafe {
-                    self.device
-                        .create_graphics_pipelines(cache, std::slice::from_ref(&info), None)
-                }
+                let mut flags = heap_flags();
+                let info = info.push_next(&mut asked).push_next(&mut flags);
+                unsafe { self.device.create_graphics_pipeline(cache, &info) }
             })
-            .map(|pipelines| pipelines[0])
-            .map_err(|(_, error)| error.into())
+            .map_err(Error::from)
     }
 
     pub(crate) fn build_compute_pipeline(
@@ -165,14 +183,22 @@ impl RenderDevice {
             .build(|cache, feedback| {
                 let mut asked = vk::PipelineCreationFeedbackCreateInfo::default()
                     .pipeline_creation_feedback(feedback);
-                let info = info.push_next(&mut asked);
-                unsafe {
-                    self.device
-                        .create_compute_pipelines(cache, std::slice::from_ref(&info), None)
-                }
+                let mut flags = heap_flags();
+                let info = info.push_next(&mut asked).push_next(&mut flags);
+                unsafe { self.device.create_compute_pipeline(cache, &info) }
             })
-            .map(|pipelines| pipelines[0])
-            .map_err(|(_, error)| error.into())
+            .map_err(Error::from)
+    }
+
+    #[cfg(unix)]
+    pub(crate) fn memory_types(&self) -> vk::PhysicalDeviceMemoryProperties {
+        unsafe { self.instance.handle().device_memory(self.physical) }
+    }
+
+    /// What images of a format can be used for.
+    pub fn features_of(&self, format: vk::Format) -> vk::FormatFeatureFlags2 {
+        let instance = self.instance.handle();
+        unsafe { instance.device_format(self.physical, format) }.optimal_tiling_features
     }
 
     pub fn save_pipeline_cache_in_background(&self) {
@@ -191,8 +217,26 @@ impl RenderDevice {
         &self.properties.limits
     }
 
-    pub(crate) fn table_capacity(&self) -> u32 {
-        self.properties.table_capacity
+    pub(crate) fn heap(&self) -> &DescriptorHeap {
+        &self.heap
+    }
+
+    /// Makes the descriptors of the device those of what `cmd` records next.
+    pub fn bind_heap(&self, cmd: vk::CommandBuffer) {
+        self.heap.bind(cmd);
+    }
+
+    /// Where the shaders of every pipeline find their descriptors.
+    pub fn mappings(&self) -> &[vk::DescriptorSetAndBindingMappingEXT<'static>] {
+        self.heap.mappings()
+    }
+
+    /// Hands bytes to the shaders of the draws and dispatches that follow.
+    pub fn push(&self, cmd: vk::CommandBuffer, offset: u32, bytes: &[u8]) {
+        let info = vk::PushDataInfoEXT::default()
+            .offset(offset)
+            .data(vk::HostAddressRangeConstEXT::default().address(bytes));
+        unsafe { self.device.cmd_push_data(cmd, &info) };
     }
 
     pub(crate) fn resolves_msaa_depth(&self) -> bool {
@@ -205,29 +249,10 @@ impl RenderDevice {
         vk::ResolveModeFlags::MIN
     }
 
-    pub fn storage_image_capacity(&self) -> u32 {
-        self.properties.storage_image_capacity
-    }
-
-    pub fn three_d(&self) -> bool {
-        self.three_d
-    }
-
-    pub(crate) fn computes(&self) -> bool {
-        self.compute
-    }
-
     pub fn ray_tracing(&self) -> Option<&RayTracing> {
         self.ray_tracing.as_ref()
     }
 
-    pub(crate) fn filters_anisotropically(&self) -> bool {
-        self.anisotropy
-    }
-
-    pub fn resets_queries_on_host(&self) -> bool {
-        self.resets_queries_on_host
-    }
     pub fn sample_count(&self, requested: u32) -> vk::SampleCountFlags {
         if !self.resolves_msaa_depth() {
             return vk::SampleCountFlags::TYPE_1;
@@ -244,8 +269,13 @@ impl RenderDevice {
         .map_or(vk::SampleCountFlags::TYPE_1, |(_, flag)| flag)
     }
 
-    pub(crate) fn extensions(&self) -> &[CString] {
-        &self.extensions
+    pub(crate) fn extensions(&self) -> vk::ExtensionSet {
+        self.extensions
+    }
+
+    /// What the device was made to do beyond Vulkan 1.0.
+    pub(crate) fn features(&self) -> &Arc<Features> {
+        &self.features
     }
 
     pub fn vendor_id(&self) -> u32 {
@@ -257,7 +287,7 @@ impl RenderDevice {
     }
 
     #[cfg(unix)]
-    pub fn dmabuf(&self) -> Option<&DmabufDevice> {
+    pub fn dmabuf(&self) -> Option<&DmabufSupport> {
         self.interop.dmabuf.as_ref()
     }
 
@@ -285,17 +315,20 @@ impl RenderDevice {
     }
 
     #[cfg(windows)]
-    pub(crate) fn win32(&self) -> Option<&Win32Device> {
-        self.interop.win32.as_ref()
+    pub(crate) fn presentation(&self) -> Option<Presentation> {
+        self.interop.presentation
     }
 
     pub fn set_object_name<H: vk::Handle>(&self, handle: H, name: &str) {
-        let Some(debug) = &self.debug else { return };
+        if !self.names_objects {
+            return;
+        }
         let Ok(name) = CString::new(name) else { return };
         let info = vk::DebugUtilsObjectNameInfoEXT::default()
-            .object_handle(handle)
+            .object_type(H::TYPE)
+            .object_handle(handle.as_raw())
             .object_name(&name);
-        let _ = unsafe { debug.set_debug_utils_object_name(&info) };
+        let _ = unsafe { self.device.set_debug_utils_object_name(&info) };
     }
 
     pub(crate) fn allocate_image(
@@ -315,17 +348,16 @@ impl RenderDevice {
         self.memory.allocate_heap(name, requirements)
     }
 
-    pub(crate) fn allocate_buffer(
-        &self,
-        name: &str,
-        buffer: vk::Buffer,
-        placement: Placement,
-    ) -> Result<Allocation> {
-        self.memory.allocate_buffer(name, buffer, placement)
+    pub(crate) fn memory(&self) -> &DeviceMemory {
+        &self.memory
     }
 
     pub fn free(&self, allocation: Allocation) {
         self.memory.free(allocation);
+    }
+
+    pub(crate) fn trim_memory(&self) {
+        self.memory.trim();
     }
 
     pub fn report_memory(&self) {
@@ -352,9 +384,15 @@ impl RenderDevice {
         }
     }
 
-    pub(crate) fn debug_utils(&self) -> Option<&ext::debug_utils::Device> {
-        self.debug.as_ref()
+    pub(crate) fn names_objects(&self) -> bool {
+        self.names_objects
     }
+}
+
+/// What makes a pipeline read its descriptors from the heap.
+fn heap_flags() -> vk::PipelineCreateFlags2CreateInfo<'static> {
+    vk::PipelineCreateFlags2CreateInfo::default()
+        .flags(vk::PipelineCreateFlags2::DESCRIPTOR_HEAP_EXT)
 }
 
 impl Drop for RenderDevice {
@@ -362,8 +400,9 @@ impl Drop for RenderDevice {
         self.wait_idle();
         unsafe {
             self.pipeline_cache.close();
-            self.memory.close();
-            self.device.destroy_device(None);
+            ManuallyDrop::take(&mut self.heap).destroy(&self.memory);
+            ManuallyDrop::drop(&mut self.memory);
+            self.device.destroy_device();
         }
     }
 }
@@ -371,12 +410,5 @@ impl Drop for RenderDevice {
 impl std::fmt::Debug for RenderDevice {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("RenderDevice").finish_non_exhaustive()
-    }
-}
-
-#[cfg(unix)]
-impl std::fmt::Debug for DmabufDevice {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("DmabufDevice").finish_non_exhaustive()
     }
 }

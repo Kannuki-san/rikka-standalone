@@ -12,8 +12,8 @@ use rikka_types::{Color, Rect};
 const SIZE: u32 = 96;
 
 fn renderer() -> TestRenderer {
-    rikka_test_renderer::renderer_3d("rikka-space-test")
-        .expect("a Vulkan 1.3 device with the mesh feature set is required for these tests")
+    rikka_test_renderer::renderer("rikka-space-test")
+        .expect("a Vulkan 1.4 device with the mesh feature set is required for these tests")
 }
 
 fn quad(renderer: &mut Renderer, corners: [Vec3; 4], normal: Vec3) -> MeshId {

@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use ash::vk;
+use rikka_vulkan::vk;
 
 use crate::compute::context::Shared;
 use crate::compute::lane::{Lane, at};
@@ -76,8 +76,8 @@ impl DownloadSlot {
         })
     }
 
-    pub(crate) fn handle(&self) -> Option<vk::Buffer> {
-        self.buffer.as_ref().map(GpuBuffer::handle)
+    pub(crate) fn memory(&self) -> Option<vk::DeviceAddressRangeKHR> {
+        self.buffer.as_ref().map(GpuBuffer::whole)
     }
 
     pub(crate) fn complete_at(&self, value: u64) {

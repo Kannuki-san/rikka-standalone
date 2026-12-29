@@ -1,4 +1,4 @@
-use ash::vk;
+use rikka_vulkan::vk;
 
 use crate::core::image::Texels;
 
@@ -12,15 +12,6 @@ pub(super) struct Writes {
 }
 
 pub(super) enum CopySource {
-    Staged(vk::Buffer, vk::BufferImageCopy),
-    Image(vk::Image, vk::ImageLayout, vk::ImageCopy),
-}
-
-impl CopySource {
-    pub(super) fn same_buffer(&self, other: &CopySource) -> bool {
-        matches!(
-            (self, other),
-            (CopySource::Staged(a, _), CopySource::Staged(b, _)) if a == b
-        )
-    }
+    Staged(vk::DeviceMemoryImageCopyKHR<'static>),
+    Image(vk::Image, vk::ImageCopy2<'static>),
 }

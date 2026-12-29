@@ -1,4 +1,4 @@
-use ash::vk;
+use rikka_vulkan::vk;
 
 use crate::graph::{Buffer, BufferUse, FrameGraph};
 use crate::record::stage::SkyImages;

@@ -21,7 +21,7 @@ impl Bench {
             folder.path().join("history"),
             move |activity| told.send(activity).unwrap(),
             || {
-                let renderer = rikka_test_renderer::fluid_renderer("ade-model-workshop")
+                let renderer = rikka_test_renderer::renderer("ade-model-workshop")
                     .map_err(|error| error.to_string())?;
                 let (lock, renderer) = renderer.split();
                 std::mem::forget(lock);

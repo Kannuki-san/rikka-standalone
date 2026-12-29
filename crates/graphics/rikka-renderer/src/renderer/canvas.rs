@@ -1,9 +1,9 @@
 #[cfg(unix)]
 use std::os::fd::OwnedFd;
 
-use ash::vk;
 use rikka_colorimetry::BlendSpace;
 use rikka_types::{Rect, Transform};
+use rikka_vulkan::vk;
 
 use crate::renderer::copy_out::CopyOut;
 use crate::renderer::draw::RenderOutput;

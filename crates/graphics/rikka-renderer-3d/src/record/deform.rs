@@ -1,5 +1,5 @@
-use ash::vk;
 use bytemuck::{Pod, Zeroable};
+use rikka_vulkan::vk;
 
 use crate::build::{BuiltFrame, DrapeJob, SkinJob};
 use crate::error::Result;
@@ -70,12 +70,11 @@ impl Record<'_> {
         addresses: &FrameAddresses,
     ) -> Result<()> {
         let pipeline = self.mesh.pipelines.compute(Compute::Skin)?;
-        let layout = self.mesh.pipelines.layout();
         let widest = widest_row(ctx.device);
         bind_compute(ctx, pipeline);
         for job in &built.skin_jobs {
             let push = skin_push(job, addresses);
-            push_constants(ctx, layout, bytemuck::bytes_of(&push));
+            push_constants(ctx, bytemuck::bytes_of(&push));
             let (x, y) = rows(groups(job.vertex_count, SKIN_GROUP), widest);
             dispatch(ctx, x, y, 1);
         }
@@ -96,7 +95,7 @@ impl Record<'_> {
                     continue;
                 };
                 let push = drape_push(job, drape, addresses);
-                push_constants(ctx, layout, bytemuck::bytes_of(&push));
+                push_constants(ctx, bytemuck::bytes_of(&push));
                 let (x, y) = rows(groups(job.vertex_count, DRAPE_GROUP), widest);
                 dispatch(ctx, x, y, 1);
             }

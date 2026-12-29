@@ -11,7 +11,7 @@ const WHITE: (u8, u8, u8, u8) = (255, 255, 255, 255);
 
 fn renderer() -> TestRenderer {
     rikka_test_renderer::renderer("rikka-renderer-test")
-        .expect("a Vulkan 1.3 device is required for these tests")
+        .expect("a Vulkan 1.4 device is required for these tests")
 }
 
 fn seen_by(renderer: &mut TestRenderer, viewer: Viewer) -> OffscreenTarget {

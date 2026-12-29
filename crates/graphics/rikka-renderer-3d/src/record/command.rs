@@ -1,5 +1,5 @@
-use ash::vk;
 use bytemuck::Pod;
+use rikka_vulkan::vk;
 
 use crate::error::Result;
 use crate::frame_data::{COUNTER_BUCKETS, FrameAddresses};
@@ -10,6 +10,7 @@ use crate::recipes;
 use crate::record::Record;
 use crate::shader::MaterialShader;
 use crate::shadow::{self, ShadowView};
+use rikka_gpu::core::copies::BUFFER_MEMORY;
 use rikka_gpu::core::frame_ctx::GpuFrameCtx;
 use rikka_gpu::core::pipeline::Blend;
 use rikka_spirv::PackedShader;
@@ -48,12 +49,12 @@ impl Record<'_> {
         if self.bound.push == Some(bytes) {
             return;
         }
-        push_constants(ctx, self.mesh.pipelines.layout(), &bytes);
+        push_constants(ctx, &bytes);
         self.bound.push = Some(bytes);
     }
 
     pub(crate) fn push_bytes(&mut self, ctx: &GpuFrameCtx<'_>, bytes: &[u8]) {
-        push_constants(ctx, self.mesh.pipelines.layout(), bytes);
+        push_constants(ctx, bytes);
         self.bound.push = None;
     }
 
@@ -61,14 +62,11 @@ impl Record<'_> {
         if self.bound.indices == Some(width) {
             return;
         }
-        unsafe {
-            ctx.device.handle().cmd_bind_index_buffer(
-                ctx.cmd,
-                self.mesh.meshes.index_buffer(width),
-                0,
-                width.index_type(),
-            );
-        }
+        let info = vk::BindIndexBuffer3InfoKHR::default()
+            .address_range(self.mesh.meshes.index_memory(width))
+            .address_flags(BUFFER_MEMORY)
+            .index_type(width.index_type());
+        unsafe { ctx.device.handle().cmd_bind_index_buffer3(ctx.cmd, &info) };
         self.bound.indices = Some(width);
     }
 
@@ -88,18 +86,24 @@ impl Record<'_> {
             return;
         }
         self.bind_indices(ctx, indices);
-        let commands_offset = element_address::<GpuDrawCommand>(0, at.first);
-        let count_offset = element_address::<u32>(0, COUNTER_BUCKETS + bucket);
+        let stride = size_of::<GpuDrawCommand>() as u64;
+        let info = vk::DrawIndirectCount2InfoKHR::default()
+            .address_range(vk::StridedDeviceAddressRangeKHR {
+                address: element_address::<GpuDrawCommand>(addresses.commands, at.first),
+                size: u64::from(at.capacity) * stride,
+                stride,
+            })
+            .address_flags(BUFFER_MEMORY)
+            .count_address_range(vk::DeviceAddressRangeKHR {
+                address: element_address::<u32>(addresses.counters, COUNTER_BUCKETS + bucket),
+                size: size_of::<u32>() as u64,
+            })
+            .count_address_flags(BUFFER_MEMORY)
+            .max_draw_count(at.capacity);
         unsafe {
-            ctx.device.handle().cmd_draw_indexed_indirect_count(
-                ctx.cmd,
-                addresses.commands_buffer,
-                commands_offset,
-                addresses.counters_buffer,
-                count_offset,
-                at.capacity,
-                size_of::<GpuDrawCommand>() as u32,
-            );
+            ctx.device
+                .handle()
+                .cmd_draw_indexed_indirect_count2(ctx.cmd, &info);
         }
     }
 
@@ -157,7 +161,7 @@ impl Record<'_> {
     ) -> Result<()> {
         let pipeline = self.mesh.pipelines.kernel(kernel)?;
         bind_compute(ctx, pipeline);
-        push_constants(ctx, self.mesh.pipelines.layout(), bytemuck::bytes_of(push));
+        push_constants(ctx, bytemuck::bytes_of(push));
         dispatch(ctx, x, y, 1);
         self.forget_bindings();
         Ok(())
@@ -171,7 +175,7 @@ impl Record<'_> {
         (x, y): (u32, u32),
     ) {
         bind_compute(ctx, pipeline);
-        push_constants(ctx, self.mesh.pipelines.layout(), push);
+        push_constants(ctx, push);
         dispatch(ctx, x, y, 1);
         self.forget_bindings();
     }
@@ -196,48 +200,15 @@ impl Record<'_> {
     ) -> Result<()> {
         let pipeline = self.pipeline(recipe)?;
         self.bind(ctx, pipeline, draw);
-        push_constants(ctx, self.mesh.pipelines.layout(), push);
+        push_constants(ctx, push);
         self.bound.push = None;
         unsafe { ctx.device.handle().cmd_draw(ctx.cmd, 3, 1, 0, 0) };
         Ok(())
     }
 }
 
-pub(crate) fn bind_table(ctx: &GpuFrameCtx<'_>, layout: vk::PipelineLayout) {
-    let sets = [ctx.resources.set()];
-    unsafe {
-        let device = ctx.device.handle();
-        device.cmd_bind_descriptor_sets(
-            ctx.cmd,
-            vk::PipelineBindPoint::GRAPHICS,
-            layout,
-            0,
-            &sets,
-            &[],
-        );
-        device.cmd_bind_descriptor_sets(
-            ctx.cmd,
-            vk::PipelineBindPoint::COMPUTE,
-            layout,
-            0,
-            &sets,
-            &[],
-        );
-    }
-}
-
-pub(crate) fn push_constants(ctx: &GpuFrameCtx<'_>, layout: vk::PipelineLayout, bytes: &[u8]) {
-    unsafe {
-        ctx.device.handle().cmd_push_constants(
-            ctx.cmd,
-            layout,
-            vk::ShaderStageFlags::VERTEX
-                | vk::ShaderStageFlags::FRAGMENT
-                | vk::ShaderStageFlags::COMPUTE,
-            0,
-            bytes,
-        );
-    }
+pub(crate) fn push_constants(ctx: &GpuFrameCtx<'_>, bytes: &[u8]) {
+    ctx.device.push(ctx.cmd, 0, bytes);
 }
 
 pub(crate) fn bind_compute(ctx: &GpuFrameCtx<'_>, pipeline: vk::Pipeline) {

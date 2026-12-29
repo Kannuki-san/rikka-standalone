@@ -152,8 +152,8 @@ const WORDS: usize = 76;
 
 fn abilities(gpu: &Gpu) -> [u32; WORDS] {
     let limits = &gpu.properties.limits;
-    let largest = limits.max_image_dimension2_d.min(16384);
-    let largest_space = limits.max_image_dimension3_d.min(2048);
+    let largest = limits.max_image_dimension_2d.min(16384);
+    let largest_space = limits.max_image_dimension_3d.min(2048);
     let largest_point = limits.point_size_range[1].min(256.0);
     const FILTERS: u32 = 0x0703_0700;
     const ADDRESSES: u32 = 0x3f;

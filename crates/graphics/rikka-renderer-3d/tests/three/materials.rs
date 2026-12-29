@@ -86,8 +86,8 @@ typealias Model = RikkaUnlitModel;
 "#;
 
 fn renderer() -> TestRenderer {
-    rikka_test_renderer::renderer_3d("rikka-material-test")
-        .expect("a Vulkan 1.3 device with the mesh feature set is required for these tests")
+    rikka_test_renderer::renderer("rikka-material-test")
+        .expect("a Vulkan 1.4 device with the mesh feature set is required for these tests")
 }
 
 fn quad(renderer: &mut Renderer) -> MeshId {

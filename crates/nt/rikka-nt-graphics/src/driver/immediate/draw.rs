@@ -1,8 +1,8 @@
 use std::sync::atomic::Ordering::Relaxed;
 use std::time::{Duration, Instant};
 
-use ash::vk;
 use rikka_nt_shader::Stage;
+use rikka_vulkan::vk;
 use smallvec::SmallVec;
 
 use super::bound::{Constants, Dirty, GRAPHICS_STAGES, STAGES, STREAMS, VERTEX_BUFFERS};
@@ -17,7 +17,10 @@ use crate::driver::stage_flags;
 use crate::driver::state::{
     Blend, DepthRequest, RasterRequest, StencilSide, TARGETS, compare, stencil, topology,
 };
-use crate::gpu::{Attachments, Draft, Error, Format};
+use crate::gpu::{
+    Attachments, Draft, Drawing, Error, Format, LINE, StagePush, capture_counter, capture_range,
+    full_area, vertex_binding,
+};
 use rikka_nt_hazards::Phases;
 
 const LONG_LINK: Duration = Duration::from_millis(1);
@@ -81,7 +84,7 @@ impl Context {
 
     pub(in crate::driver) fn clear_target(&mut self, clear: Clear) -> Result<(), Error> {
         if self.bound.predicate.is_some() {
-            return self.clear_parts(clear, &[clear.target.extent.into()]);
+            return self.clear_parts(clear, &[full_area(clear.target.extent)]);
         }
         let index = self
             .bound
@@ -107,7 +110,7 @@ impl Context {
                 clear_value: clear.value,
             }];
             let areas = [vk::ClearRect {
-                rect: clear.target.extent.into(),
+                rect: full_area(clear.target.extent),
                 base_array_layer: 0,
                 layer_count: clear.target.layer_count,
             }];
@@ -185,7 +188,7 @@ impl Context {
             });
         }
         let mut rendering = vk::RenderingInfo::default()
-            .render_area(area.into())
+            .render_area(full_area(area))
             .layer_count(layers)
             .color_attachments(&colors);
         let mut depths = [vk::RenderingAttachmentInfo::default(); 2];
@@ -353,7 +356,7 @@ impl Context {
         view: Option<&ShaderView>,
         kind: vk::DescriptorType,
     ) {
-        let descriptors = &self.device.descriptors;
+        let descriptors = &self.device.heaps;
         let is_image = matches!(
             kind,
             vk::DescriptorType::SAMPLED_IMAGE | vk::DescriptorType::STORAGE_IMAGE
@@ -381,7 +384,7 @@ impl Context {
         }
     }
 
-    fn write_set(&mut self, stage: Stage) -> Result<Option<u64>, Error> {
+    fn write_set(&mut self, stage: Stage) -> Result<Option<StagePush>, Error> {
         const CONSTANTS: vk::DescriptorType = vk::DescriptorType::UNIFORM_BUFFER;
         let Some(shader) = self.made(stage) else {
             return Ok(None);
@@ -391,10 +394,10 @@ impl Context {
             return Ok(None);
         }
         let device = self.device;
-        let descriptors = &device.descriptors;
+        let descriptors = &device.heaps;
         let slice = self
             .descriptors
-            .take(device, uses.len as u64, descriptors.alignment)?;
+            .take(device, uses.len as u64, LINE as u64)?;
         let mut set = std::mem::take(&mut self.drafts[stage as usize]);
         let bindings = self.bound.stage(stage);
         let nothing = vk::Format::UNDEFINED;
@@ -430,16 +433,19 @@ impl Context {
         }
         set.copy_to(&slice, &uses.lines);
         self.drafts[stage as usize] = set;
-        Ok(Some(slice.offset))
+        Ok(Some(StagePush {
+            address: slice.address,
+            block: (slice.offset / LINE as u64) as u32,
+        }))
     }
 
     fn write_views(&self, set: &mut Draft, stage: Stage, uses: &Uses) {
         const MEMORY: vk::DescriptorType = vk::DescriptorType::STORAGE_BUFFER;
-        let descriptors = &self.device.descriptors;
+        let descriptors = &self.device.heaps;
         let bindings = self.bound.stage(stage);
         for used in &uses.samplers {
             if let Some(sampler) = bindings.samplers[used.register as usize] {
-                set.write(used.at, sampler.descriptor.bytes());
+                set.write(used.at, &sampler.index.to_ne_bytes());
             }
         }
         for used in &uses.resources {
@@ -466,65 +472,37 @@ impl Context {
         }
     }
 
-    fn bind_sets(
-        &mut self,
-        commands: vk::CommandBuffer,
-        point: vk::PipelineBindPoint,
-        stages: &[Stage],
-    ) -> Result<(), Error> {
-        let mut needs_buffer = self.dirty.take(Dirty::DESCRIPTOR_BUFFER);
-        if needs_buffer {
+    fn bind_sets(&mut self, commands: vk::CommandBuffer, stages: &[Stage]) -> Result<(), Error> {
+        let mut needs_heap = self.dirty.take(Dirty::HEAPS);
+        if needs_heap {
             self.dirty |= Dirty::ALL_SETS;
         }
-        let mut offsets = [None; GRAPHICS_STAGES];
+        let mut pushes = [None; STAGES.len()];
         loop {
             let block = self.descriptors.base();
             for stage in stages {
                 if self.dirty.has(Dirty::set(*stage)) {
-                    offsets[stage.set() as usize] = self.write_set(*stage)?;
+                    pushes[*stage as usize] = self.write_set(*stage)?;
                 }
             }
             if block == self.descriptors.base() {
                 break;
             }
-            offsets = [None; GRAPHICS_STAGES];
-            needs_buffer = true;
+            pushes = [None; STAGES.len()];
+            needs_heap = true;
             self.dirty |= Dirty::ALL_SETS;
         }
-        let base = self.descriptors.base();
-        if needs_buffer && base != 0 {
-            self.device.bind_descriptor_buffer(commands, base);
-        } else if needs_buffer {
-            self.dirty |= Dirty::DESCRIPTOR_BUFFER;
+        let heaps = &self.device.heaps;
+        if needs_heap {
+            match self.descriptors.place() {
+                Some(block) => heaps.bind_slots(self.device, commands, block),
+                None => self.dirty |= Dirty::HEAPS,
+            }
         }
-        let descriptors = &self.device.descriptors;
-        let layout = if point == vk::PipelineBindPoint::COMPUTE {
-            descriptors.compute
-        } else {
-            descriptors.graphics
-        };
-        let loader = &self.device.descriptor_buffers;
-        let mut first = 0;
-        while first < offsets.len() {
-            let mut run = [0; GRAPHICS_STAGES];
-            let mut len = 0;
-            while let Some(Some(offset)) = offsets.get(first + len) {
-                run[len] = *offset;
-                len += 1;
+        for (stage, push) in STAGES.into_iter().zip(pushes) {
+            if let Some(push) = push {
+                heaps.push_stage(commands, stage, push);
             }
-            if len > 0 {
-                unsafe {
-                    loader.cmd_set_descriptor_buffer_offsets(
-                        commands,
-                        point,
-                        layout,
-                        first as u32,
-                        &[0; GRAPHICS_STAGES][..len],
-                        &run[..len],
-                    );
-                }
-            }
-            first += len + 1;
         }
         for stage in stages {
             self.dirty.clear(Dirty::set(*stage));
@@ -553,10 +531,8 @@ impl Context {
             raw.cmd_set_depth_bounds_test_enable(commands, false);
             raw.cmd_set_depth_bounds(commands, 0.0, 1.0);
             raw.cmd_set_line_width(commands, 1.0);
-            self.device
-                .dynamic
-                .cmd_set_alpha_to_one_enable(commands, false);
-            self.device.dynamic.cmd_set_tessellation_domain_origin(
+            self.device.raw.cmd_set_alpha_to_one_enable(commands, false);
+            self.device.raw.cmd_set_tessellation_domain_origin(
                 commands,
                 vk::TessellationDomainOrigin::UPPER_LEFT,
             );
@@ -586,7 +562,7 @@ impl Context {
                 width: WHOLE,
                 height: WHOLE,
             };
-            vec![whole.into(); count]
+            vec![full_area(whole); count]
         };
         unsafe {
             self.device
@@ -610,11 +586,10 @@ impl Context {
         let default = RasterRequest::default();
         let raster = self.bound.raster.unwrap_or(&default);
         let raw = &self.device.raw;
-        let dynamic = &self.device.dynamic;
         let samples = self.samples();
         let has_bias = raster.bias != 0 || raster.bias_slope != 0.0;
         unsafe {
-            dynamic.cmd_set_polygon_mode(
+            raw.cmd_set_polygon_mode(
                 commands,
                 if raster.fill == WIREFRAME {
                     vk::PolygonMode::LINE
@@ -644,12 +619,12 @@ impl Context {
                 self.depth_format(),
                 [raster.bias as f32, raster.bias_clamp, raster.bias_slope],
             );
-            dynamic.cmd_set_depth_clamp_enable(commands, raster.clips_depth == 0);
-            dynamic.cmd_set_depth_clip_enable(commands, raster.clips_depth != 0);
-            dynamic.cmd_set_rasterization_samples(commands, samples);
-            dynamic.cmd_set_sample_mask(commands, samples, &[self.bound.sample_mask]);
+            raw.cmd_set_depth_clamp_enable(commands, raster.clips_depth == 0);
+            raw.cmd_set_depth_clip_enable(commands, raster.clips_depth != 0);
+            raw.cmd_set_rasterization_samples(commands, samples);
+            raw.cmd_set_sample_mask(commands, samples, &[self.bound.sample_mask]);
             if self.device.abilities.has_conservative_raster {
-                dynamic.cmd_set_conservative_rasterization_mode(
+                raw.cmd_set_conservative_rasterization_mode(
                     commands,
                     if raster.is_conservative != 0 {
                         vk::ConservativeRasterizationModeEXT::OVERESTIMATE
@@ -657,7 +632,7 @@ impl Context {
                         vk::ConservativeRasterizationModeEXT::DISABLED
                     },
                 );
-                dynamic.cmd_set_extra_primitive_overestimation_size(commands, 0.0);
+                raw.cmd_set_extra_primitive_overestimation_size(commands, 0.0);
             }
         }
     }
@@ -711,19 +686,15 @@ impl Context {
     fn set_blend(&self, commands: vk::CommandBuffer) {
         let default = Blend::default();
         let blend = self.bound.blend.unwrap_or(&default);
-        let dynamic = &self.device.dynamic;
+        let raw = &self.device.raw;
         unsafe {
-            dynamic.cmd_set_alpha_to_coverage_enable(commands, blend.covers_by_alpha);
-            dynamic.cmd_set_logic_op_enable(commands, blend.logic.is_some());
-            self.device
-                .dynamic2
-                .cmd_set_logic_op(commands, blend.logic.unwrap_or(vk::LogicOp::COPY));
-            dynamic.cmd_set_color_blend_enable(commands, 0, &blend.enabled[..TARGETS]);
-            dynamic.cmd_set_color_blend_equation(commands, 0, &blend.equations);
-            dynamic.cmd_set_color_write_mask(commands, 0, &blend.masks);
-            self.device
-                .raw
-                .cmd_set_blend_constants(commands, &self.bound.blend_constants);
+            raw.cmd_set_alpha_to_coverage_enable(commands, blend.covers_by_alpha);
+            raw.cmd_set_logic_op_enable(commands, blend.logic.is_some());
+            raw.cmd_set_logic_op(commands, blend.logic.unwrap_or(vk::LogicOp::COPY));
+            raw.cmd_set_color_blend_enable(commands, 0, &blend.enabled[..TARGETS]);
+            raw.cmd_set_color_blend_equation(commands, 0, &blend.equations);
+            raw.cmd_set_color_write_mask(commands, 0, &blend.masks);
+            raw.cmd_set_blend_constants(commands, &self.bound.blend_constants);
         }
     }
 
@@ -767,7 +738,7 @@ impl Context {
         });
         unsafe {
             self.device
-                .shaders
+                .raw
                 .cmd_bind_shaders(commands, &stages, &shaders);
         }
         Ok(())
@@ -811,24 +782,19 @@ impl Context {
         if count == 0 {
             return;
         }
-        let mut buffers = [vk::Buffer::null(); VERTEX_BUFFERS];
-        let mut offsets = [0; VERTEX_BUFFERS];
-        let places = buffers.iter_mut().zip(&mut offsets);
-        for (vertices, (to, at)) in self.bound.vertices[..count].iter().zip(places) {
-            let bound = vertices.and_then(|vertices| {
-                let (buffer, offset, _) = vertices.origin.place()?;
-                Some((buffer, offset + vertices.offset))
-            });
-            (*to, *at) = bound.unwrap_or_default();
-        }
-        unsafe {
-            self.device.raw.cmd_bind_vertex_buffers(
-                commands,
-                0,
-                &buffers[..count],
-                &offsets[..count],
-            );
-        }
+        let bindings: SmallVec<[_; VERTEX_BUFFERS]> = self.bound.vertices[..count]
+            .iter()
+            .map(|vertices| {
+                let bound = vertices.and_then(|vertices| {
+                    let (address, len) = vertices.origin.place()?;
+                    let len = len.saturating_add_signed(-vertices.offset.cast_signed());
+                    Some((address.wrapping_add(vertices.offset), len))
+                });
+                let (address, len) = bound.unwrap_or_default();
+                vertex_binding(address, len, None)
+            })
+            .collect();
+        self.device.bind_vertices(commands, 0, &bindings);
     }
 
     fn prepare(&mut self, drawn: Drawn) -> Result<Option<vk::CommandBuffer>, Error> {
@@ -864,7 +830,7 @@ impl Context {
                     .raw
                     .cmd_set_rasterizer_discard_enable(commands, drawn.is_none());
                 self.device
-                    .dynamic
+                    .raw
                     .cmd_set_rasterization_stream(commands, drawn.unwrap_or_default());
             }
         }
@@ -890,7 +856,7 @@ impl Context {
                 .unwrap_or_default();
             unsafe {
                 self.device
-                    .vertex_input
+                    .raw
                     .cmd_set_vertex_input(commands, &bindings, &attributes);
             }
         }
@@ -915,7 +881,7 @@ impl Context {
                     .raw
                     .cmd_set_primitive_restart_enable(commands, is_strip && restarts);
                 self.device
-                    .dynamic2
+                    .raw
                     .cmd_set_patch_control_points(commands, points.max(1));
             }
         }
@@ -923,31 +889,21 @@ impl Context {
             let Some(indices) = self.bound.indices else {
                 return Ok(None);
             };
-            if let Some((buffer, offset, len)) = indices.origin.place() {
+            if let Some((address, len)) = indices.origin.place() {
                 let len = len.saturating_sub(indices.offset);
-                unsafe {
-                    self.device.maintenance5.cmd_bind_index_buffer2(
-                        commands,
-                        buffer,
-                        offset + indices.offset,
-                        len,
-                        indices.kind,
-                    );
-                }
+                let address = address + indices.offset;
+                self.device
+                    .bind_indices(commands, address, len, indices.kind);
             }
         }
-        self.bind_sets(
-            commands,
-            vk::PipelineBindPoint::GRAPHICS,
-            &STAGES[..GRAPHICS_STAGES],
-        )?;
+        self.bind_sets(commands, &STAGES[..GRAPHICS_STAGES])?;
         Ok(Some(commands))
     }
 
     pub(in crate::driver) fn draw(
         &mut self,
         drawn: Drawn,
-        draw: impl FnOnce(&ash::Device, vk::CommandBuffer),
+        draw: impl FnOnce(&rikka_vulkan::Device, vk::CommandBuffer),
     ) -> Result<(), Error> {
         let Some(commands) = self.prepare(drawn)? else {
             return Ok(());
@@ -966,7 +922,7 @@ impl Context {
     pub(in crate::driver) fn if_wanted(
         &self,
         commands: vk::CommandBuffer,
-        record: impl FnOnce(&ash::Device),
+        record: impl FnOnce(&rikka_vulkan::Device),
     ) {
         let Some(predicate) = self.bound.predicate else {
             return record(&self.device.raw);
@@ -979,18 +935,14 @@ impl Context {
         } else {
             vk::ConditionalRenderingFlagsEXT::empty()
         };
-        let condition = vk::ConditionalRenderingBeginInfoEXT::default()
-            .buffer(answer)
-            .flags(flags);
-        let conditions = self.device.conditions.fp();
-        unsafe { (conditions.cmd_begin_conditional_rendering_ext)(commands, &raw const condition) };
+        self.device.begin_condition(commands, answer, flags);
         record(&self.device.raw);
-        unsafe { (conditions.cmd_end_conditional_rendering_ext)(commands) };
+        unsafe { self.device.raw.cmd_end_conditional_rendering(commands) };
     }
 
     fn begin_capture(&mut self, commands: vk::CommandBuffer) {
-        let streams = self.device.streams.fp();
-        let mut counters = [vk::Buffer::null(); STREAMS];
+        let streams = &self.device.raw;
+        let mut counters = [0; STREAMS];
         let mut count = 0;
         for (slot, stream) in self.bound.streams.iter_mut().enumerate() {
             let Some(stream) = stream else {
@@ -999,17 +951,10 @@ impl Context {
             let Some(place) = stream.resource.buffer() else {
                 continue;
             };
-            let (buffer, at) = (place.raw, place.offset + stream.offset);
             let len = stream.resource.len.saturating_sub(stream.offset);
+            let buffers = [capture_range(place.address + stream.offset, len)];
             unsafe {
-                (streams.cmd_bind_transform_feedback_buffers_ext)(
-                    commands,
-                    slot as u32,
-                    1,
-                    &raw const buffer,
-                    &raw const at,
-                    &raw const len,
-                );
+                streams.cmd_bind_transform_feedback_buffers2(commands, slot as u32, &buffers);
             }
             count = slot as u32 + 1;
             self.captured[slot] = stream.resource.written_len();
@@ -1017,15 +962,9 @@ impl Context {
                 counters[slot] = self.captured[slot];
             }
         }
-        let offsets = [0; STREAMS];
+        let counters = counters.map(capture_counter);
         unsafe {
-            (streams.cmd_begin_transform_feedback_ext)(
-                commands,
-                0,
-                count,
-                counters.as_ptr(),
-                offsets.as_ptr(),
-            );
+            streams.cmd_begin_transform_feedback2(commands, 0, &counters[..count as usize]);
         }
         self.captured_count = count;
         self.is_capturing = true;
@@ -1035,17 +974,12 @@ impl Context {
         if !std::mem::take(&mut self.is_capturing) {
             return;
         }
-        let counters = std::mem::take(&mut self.captured);
-        let offsets = [0; STREAMS];
+        let counters = std::mem::take(&mut self.captured).map(capture_counter);
         let count = self.captured_count;
         unsafe {
-            (self.device.streams.fp().cmd_end_transform_feedback_ext)(
-                commands,
-                0,
-                count,
-                counters.as_ptr(),
-                offsets.as_ptr(),
-            );
+            self.device
+                .raw
+                .cmd_end_transform_feedback2(commands, 0, &counters[..count as usize]);
         }
     }
 
@@ -1058,13 +992,13 @@ impl Context {
         };
         let counter = resource.written_len();
         let stride = self.bound.strides[0];
-        if counter == vk::Buffer::null() || stride == 0 {
+        if counter == 0 || stride == 0 {
             return Ok(());
         }
-        let draw = self.device.streams.fp().cmd_draw_indirect_byte_count_ext;
         let offset = source.offset as u32;
-        self.draw(Drawn::with(false, resource), |_, commands| unsafe {
-            draw(commands, 1, 0, counter, 0, offset, stride);
+        let device = self.device;
+        self.draw(Drawn::with(false, resource), |_, commands| {
+            device.draw_captured(commands, counter, (offset, stride));
         })
     }
 
@@ -1077,20 +1011,22 @@ impl Context {
         let Some(place) = arguments.buffer() else {
             return Ok(());
         };
-        let (buffer, offset) = (place.raw, place.offset + offset);
-        self.draw(Drawn::with(is_indexed, arguments), |raw, commands| unsafe {
-            if is_indexed {
-                raw.cmd_draw_indexed_indirect(commands, buffer, offset, 1, 0);
-            } else {
-                raw.cmd_draw_indirect(commands, buffer, offset, 1, 0);
-            }
+        let at = place.address + offset;
+        let drawing = if is_indexed {
+            Drawing::Indices
+        } else {
+            Drawing::Vertices
+        };
+        let device = self.device;
+        self.draw(Drawn::with(is_indexed, arguments), |_, commands| {
+            device.draw_indirect(commands, drawing, (at, 0), 1, None);
         })
     }
 
     pub(in crate::driver) fn dispatch(
         &mut self,
         arguments: Option<&'static Resource>,
-        run: impl FnOnce(&ash::Device, vk::CommandBuffer),
+        run: impl FnOnce(&rikka_vulkan::Device, vk::CommandBuffer),
     ) -> Result<(), Error> {
         let Some(shader) = self.bound.shader(Stage::Compute).and_then(Shader::made) else {
             return Ok(());
@@ -1107,7 +1043,7 @@ impl Context {
         if self.wants_counters {
             self.open_counters(commands)?;
         }
-        self.bind_sets(commands, point, &[Stage::Compute])?;
+        self.bind_sets(commands, &[Stage::Compute])?;
         self.if_wanted(commands, |raw| run(raw, commands));
         Ok(())
     }
@@ -1127,7 +1063,7 @@ fn attachment(target: &TargetView, clear: Option<&Clear>) -> vk::RenderingAttach
 }
 
 fn begin_alone(
-    raw: &ash::Device,
+    raw: &rikka_vulkan::Device,
     commands: vk::CommandBuffer,
     target: &TargetView,
     aspects: vk::ImageAspectFlags,
@@ -1135,7 +1071,7 @@ fn begin_alone(
 ) {
     let targets = [attachment(target, clear)];
     let mut rendering = vk::RenderingInfo::default()
-        .render_area(target.extent.into())
+        .render_area(full_area(target.extent))
         .layer_count(target.layer_count);
     if aspects.contains(vk::ImageAspectFlags::COLOR) {
         rendering = rendering.color_attachments(&targets);

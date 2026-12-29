@@ -1,8 +1,8 @@
 use std::borrow::Cow;
 use std::sync::Arc;
 
-use ash::vk;
 use rikka_spirv::Shader;
+use rikka_vulkan::vk;
 
 use crate::compute::context::Shared;
 use crate::compute::lane::{Lane, Uses};
@@ -44,8 +44,7 @@ impl Kernel {
         {
             return Ok(Kernel { inner });
         }
-        let pipeline =
-            create_compute_pipeline(&shared.device, &spirv, shared.table.pipeline_layout())?;
+        let pipeline = create_compute_pipeline(&shared.device, &spirv)?;
         shared
             .device
             .set_object_name(pipeline, "rikka.compute.kernel");
@@ -88,7 +87,7 @@ impl Drop for KernelInner {
 
 impl Drop for RetiredPipeline {
     fn drop(&mut self) {
-        unsafe { self.device.handle().destroy_pipeline(self.pipeline, None) };
+        unsafe { self.device.handle().destroy_pipeline(self.pipeline) };
     }
 }
 

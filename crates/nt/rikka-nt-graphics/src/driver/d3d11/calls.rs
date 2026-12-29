@@ -2,13 +2,13 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering::Relaxed;
 
-use ash::vk;
 use rikka_nt_abi::NtStatus;
 use rikka_nt_kernel::subsystem::{
     Argument as _, CONTROL_LEN, LONGEST_CONTENTS, Postponed, User, Width, call_function, copy_out,
 };
 use rikka_nt_shader::{Interface, Stage};
 use rikka_sync::Mutex;
+use rikka_vulkan::vk;
 use smallvec::SmallVec;
 
 use super::present::Presenter;
@@ -898,16 +898,13 @@ fn set_counter(
     let (Some(counter), Some(count)) = (counter, count) else {
         return Ok(());
     };
-    let buffer = counter.raw;
+    let address = counter.address;
     context.plain_commands()?;
     context.show_everything()?;
     let commands = context.commands()?;
-    unsafe {
-        context
-            .device
-            .raw
-            .cmd_update_buffer(commands, buffer, 0, &count.to_le_bytes());
-    }
+    context
+        .device
+        .update(commands, address, &count.to_le_bytes());
     context.show_everything()
 }
 
@@ -1205,8 +1202,9 @@ pub(super) fn dispatch_indirect(owner: Owner, arguments: Slot<Resource>, offset:
         let Some(place) = arguments.buffer() else {
             return Ok(());
         };
-        context.dispatch(Some(arguments), |raw, commands| unsafe {
-            raw.cmd_dispatch_indirect(commands, place.raw, place.offset + u64::from(offset));
+        let device = context.device;
+        context.dispatch(Some(arguments), |_, commands| {
+            device.dispatch_indirect(commands, place.address + u64::from(offset));
         })
     });
 }

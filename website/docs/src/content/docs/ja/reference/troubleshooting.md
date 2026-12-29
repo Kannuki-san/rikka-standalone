@@ -42,6 +42,6 @@ journalctl -b -u rikka-autologin   # rikka.autologin.user を使っている場�
 journalctl -b --user               # ディスプレイマネージャーを使っている場合
 ```
 
-主な原因は、Vulkan 1.3 ドライバーがないことや、GPU が KMS に対応していないことです。
+主な原因は、Vulkan 1.4 ドライバーがないことや、GPU が KMS に対応していないことです。
 [動作要件](/ja/requirements/)と[グラフィックスドライバー](/ja/hardware/graphics/)を
 参照してください。

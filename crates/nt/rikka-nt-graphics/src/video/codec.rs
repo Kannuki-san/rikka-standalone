@@ -1,51 +1,7 @@
-use std::ffi::{CStr, c_void};
+use std::ffi::c_void;
 
-use ash::vk::native as standard;
-use ash::{khr, vk};
 use rikka_nt_video::Profile;
-
-pub(crate) const VP9_DECODING: &CStr = c"VK_KHR_video_decode_vp9";
-const DECODES_VP9: vk::VideoCodecOperationFlagsKHR = vk::VideoCodecOperationFlagsKHR::from_raw(8);
-
-#[repr(C)]
-struct Vp9Structure {
-    kind: vk::StructureType,
-    next: *const c_void,
-    number: u32,
-}
-
-const VP9_CAPABILITIES: i32 = 1_000_514_001;
-const VP9_PROFILE: i32 = 1_000_514_003;
-
-#[repr(C)]
-pub(super) struct Vp9Picture {
-    kind: vk::StructureType,
-    next: *const c_void,
-    pub(super) information: *const rikka_nt_video::vp9::PictureInfo,
-    pub(super) names: [i32; 3],
-    pub(super) header_offset: u32,
-    pub(super) compressed_offset: u32,
-    pub(super) tiles_offset: u32,
-}
-
-impl Vp9Picture {
-    pub(super) fn new(
-        information: &rikka_nt_video::vp9::PictureInfo,
-        names: [i32; 3],
-        [header_offset, compressed_offset, tiles_offset]: [u32; 3],
-    ) -> Self {
-        const KIND: i32 = 1_000_514_002;
-        Self {
-            kind: vk::StructureType::from_raw(KIND),
-            next: std::ptr::null(),
-            information,
-            names,
-            header_offset,
-            compressed_offset,
-            tiles_offset,
-        }
-    }
-}
+use rikka_vulkan::vk;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Codec {
@@ -73,12 +29,12 @@ impl Codec {
         }
     }
 
-    pub(super) fn extension(self) -> &'static CStr {
+    pub(super) fn extension(self) -> vk::Extension {
         match self.profile {
-            Profile::H264 => khr::video_decode_h264::NAME,
-            Profile::HevcMain | Profile::HevcMain10 => khr::video_decode_h265::NAME,
-            Profile::Vp9 | Profile::Vp9Deep => VP9_DECODING,
-            Profile::Av1 => khr::video_decode_av1::NAME,
+            Profile::H264 => vk::Extension::KhrVideoDecodeH264,
+            Profile::HevcMain | Profile::HevcMain10 => vk::Extension::KhrVideoDecodeH265,
+            Profile::Vp9 | Profile::Vp9Deep => vk::Extension::KhrVideoDecodeVp9,
+            Profile::Av1 => vk::Extension::KhrVideoDecodeAv1,
         }
     }
 
@@ -98,36 +54,40 @@ impl Codec {
             vk::VideoComponentBitDepthFlagsKHR::TYPE_8
         };
         let mut h264 = vk::VideoDecodeH264ProfileInfoKHR::default()
-            .std_profile_idc(standard::StdVideoH264ProfileIdc_STD_VIDEO_H264_PROFILE_IDC_HIGH)
+            .std_profile_idc(vk::H264ProfileIdc::HIGH)
             .picture_layout(vk::VideoDecodeH264PictureLayoutFlagsKHR::INTERLACED_INTERLEAVED_LINES);
         let mut hevc =
             vk::VideoDecodeH265ProfileInfoKHR::default().std_profile_idc(if self.is_deep {
-                standard::StdVideoH265ProfileIdc_STD_VIDEO_H265_PROFILE_IDC_MAIN_10
+                vk::H265ProfileIdc::MAIN_10
             } else {
-                standard::StdVideoH265ProfileIdc_STD_VIDEO_H265_PROFILE_IDC_MAIN
+                vk::H265ProfileIdc::MAIN
             });
         let mut av1 = vk::VideoDecodeAV1ProfileInfoKHR::default()
-            .std_profile(standard::StdVideoAV1Profile_STD_VIDEO_AV1_PROFILE_MAIN)
+            .std_profile(vk::AV1Profile::MAIN)
             .film_grain_support(true);
-        let vp9 = Vp9Structure {
-            kind: vk::StructureType::from_raw(VP9_PROFILE),
-            next: std::ptr::null(),
-            number: if self.is_deep { 2 } else { 0 },
-        };
-        let (operation, next): (_, *const c_void) = match self.profile {
-            Profile::H264 => (Operation::DECODE_H264, (&raw mut h264).cast()),
-            Profile::HevcMain | Profile::HevcMain10 => {
-                (Operation::DECODE_H265, (&raw mut hevc).cast())
-            }
-            Profile::Vp9 | Profile::Vp9Deep => (DECODES_VP9, (&raw const vp9).cast()),
-            Profile::Av1 => (Operation::DECODE_AV1, (&raw mut av1).cast()),
-        };
-        let mut information = vk::VideoProfileInfoKHR::default()
-            .video_codec_operation(operation)
+        let mut vp9 = vk::VideoDecodeVP9ProfileInfoKHR::default().std_profile(if self.is_deep {
+            vk::VP9Profile::TYPE_2
+        } else {
+            vk::VP9Profile::TYPE_0
+        });
+        let information = vk::VideoProfileInfoKHR::default()
             .chroma_subsampling(vk::VideoChromaSubsamplingFlagsKHR::TYPE_420)
             .luma_bit_depth(depth)
             .chroma_bit_depth(depth);
-        information.p_next = next;
+        let information = match self.profile {
+            Profile::H264 => information
+                .video_codec_operation(Operation::DECODE_H264)
+                .push_next(&mut h264),
+            Profile::HevcMain | Profile::HevcMain10 => information
+                .video_codec_operation(Operation::DECODE_H265)
+                .push_next(&mut hevc),
+            Profile::Vp9 | Profile::Vp9Deep => information
+                .video_codec_operation(Operation::DECODE_VP9)
+                .push_next(&mut vp9),
+            Profile::Av1 => information
+                .video_codec_operation(Operation::DECODE_AV1)
+                .push_next(&mut av1),
+        };
         work(&information)
     }
 
@@ -135,11 +95,7 @@ impl Codec {
         let mut h264 = vk::VideoDecodeH264CapabilitiesKHR::default();
         let mut hevc = vk::VideoDecodeH265CapabilitiesKHR::default();
         let mut av1 = vk::VideoDecodeAV1CapabilitiesKHR::default();
-        let mut vp9 = Vp9Structure {
-            kind: vk::StructureType::from_raw(VP9_CAPABILITIES),
-            next: std::ptr::null(),
-            number: 0,
-        };
+        let mut vp9 = vk::VideoDecodeVP9CapabilitiesKHR::default();
         work(match self.profile {
             Profile::H264 => (&raw mut h264).cast(),
             Profile::HevcMain | Profile::HevcMain10 => (&raw mut hevc).cast(),

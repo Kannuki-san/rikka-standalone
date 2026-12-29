@@ -2,7 +2,7 @@
 
 use core::ffi::{c_char, c_int, c_void};
 
-use ash::vk;
+use rikka_vulkan::vk;
 
 use rikka_ffmpeg::avutil::{AVHWDeviceContext, AVHWFramesContext};
 

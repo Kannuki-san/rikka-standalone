@@ -1,4 +1,3 @@
-use rikka_gpu::Capability;
 use rikka_renderer::{Node, OffscreenTarget, Renderer, Scene};
 use rikka_renderer_3d::Error;
 use rikka_renderer_3d::Three;
@@ -18,8 +17,8 @@ const BACKGROUND: f32 = 2.0;
 const FIRST_BUILD_CELLS: u32 = 600;
 
 fn traced_renderer() -> TestRenderer {
-    let renderer = rikka_test_renderer::ray_renderer("rikka-ray-test")
-        .expect("a Vulkan 1.3 device with the mesh feature set is required for these tests");
+    let renderer =
+        rikka_test_renderer::ray_renderer("rikka-ray-test").expect("a Vulkan 1.4 device");
     assert!(
         renderer.gpu().traces_rays(),
         "these tests need a GPU with acceleration structures and ray queries"
@@ -28,8 +27,7 @@ fn traced_renderer() -> TestRenderer {
 }
 
 fn raster_renderer() -> TestRenderer {
-    rikka_test_renderer::renderer_3d("rikka-ray-fallback-test")
-        .expect("a Vulkan 1.3 device with the mesh feature set is required for these tests")
+    rikka_test_renderer::renderer("rikka-ray-fallback-test").expect("a Vulkan 1.4 device")
 }
 
 fn quad(renderer: &mut Renderer, corners: [Vec3; 4]) -> MeshId {
@@ -552,9 +550,7 @@ fn ray_traced_tiers_fail_without_ray_tracing() {
         assert!(
             matches!(
                 refused,
-                Err(Error::Gpu(rikka_renderer::Error::NotEnabled(
-                    Capability::RayTracing
-                )))
+                Err(Error::Gpu(rikka_renderer::Error::NoRayTracing))
             ),
             "ray traced {effect} on a raster device gave {refused:?}"
         );

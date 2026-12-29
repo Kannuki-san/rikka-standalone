@@ -37,9 +37,7 @@ impl Renderer {
         let sources = &mut self.sources;
         match upload {
             Upload::Insert { id, slot, created } => {
-                sources
-                    .textures
-                    .insert_created(&mut self.gpu.bind_point(), id, slot, *created);
+                sources.textures.insert_created(id, slot, *created);
             }
             Upload::Update {
                 id,

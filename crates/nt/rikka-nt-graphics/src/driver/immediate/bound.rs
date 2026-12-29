@@ -1,7 +1,7 @@
 use std::sync::atomic::Ordering;
 
-use ash::vk;
 use rikka_nt_shader::{Adaptation, Component, Stage};
+use rikka_vulkan::vk;
 
 use super::query::Query;
 use super::resource::Resource;
@@ -43,7 +43,7 @@ impl Dirty {
     pub(in crate::driver) const VERTICES: Self = Self(1 << 15);
     pub(in crate::driver) const INDICES: Self = Self(1 << 16);
     pub(in crate::driver) const TOPOLOGY: Self = Self(1 << 17);
-    pub(in crate::driver) const DESCRIPTOR_BUFFER: Self = Self(1 << 18);
+    pub(in crate::driver) const HEAPS: Self = Self(1 << 18);
     pub(in crate::driver) const STATIC: Self = Self(1 << 19);
     pub(in crate::driver) const STREAMS: Self = Self(1 << 20);
     pub(in crate::driver) const ALL_SETS: Self =
@@ -59,7 +59,7 @@ impl Dirty {
         .and(Self::VERTICES)
         .and(Self::INDICES)
         .and(Self::TOPOLOGY)
-        .and(Self::DESCRIPTOR_BUFFER)
+        .and(Self::HEAPS)
         .and(Self::STATIC)
         .and(Self::STREAMS);
     pub(in crate::driver) const NONE: Self = Self(0);
@@ -221,11 +221,7 @@ impl Default for StageBindings {
 #[derive(Clone, Copy, Debug)]
 pub(in crate::driver) enum Origin {
     Resource(&'static Resource),
-    Loose {
-        buffer: vk::Buffer,
-        offset: u64,
-        len: u64,
-    },
+    Loose { address: u64, len: u64 },
 }
 
 impl Slotted for Origin {
@@ -251,17 +247,10 @@ impl Origin {
         }
     }
 
-    pub(in crate::driver) fn place(self) -> Option<(vk::Buffer, u64, u64)> {
+    pub(in crate::driver) fn place(self) -> Option<(u64, u64)> {
         match self {
-            Self::Resource(resource) => {
-                let place = resource.buffer()?;
-                Some((place.raw, place.offset, resource.len))
-            }
-            Self::Loose {
-                buffer,
-                offset,
-                len,
-            } => Some((buffer, offset, len)),
+            Self::Resource(resource) => Some((resource.buffer()?.address, resource.len)),
+            Self::Loose { address, len } => Some((address, len)),
         }
     }
 }

@@ -1,6 +1,6 @@
 use std::ops::Range;
 
-use ash::vk;
+use rikka_vulkan::vk;
 
 use crate::error::Result;
 use crate::fluid::FluidFrame;

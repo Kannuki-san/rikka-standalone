@@ -1,9 +1,9 @@
 use std::mem::MaybeUninit;
 
-use ash::vk;
 use rikka_nt_abi::{NtStatus, Plain};
 use rikka_nt_kernel::subsystem::{User, copy_in, copy_out};
 use rikka_nt_shader::legacy::Code;
+use rikka_vulkan::vk;
 use smallvec::SmallVec;
 
 use super::constants::Row;
@@ -21,6 +21,7 @@ use crate::driver::immediate::bound::{IndexBuffer, Origin, VertexBuffer};
 use crate::driver::immediate::context::{Clear, Garbage};
 use crate::driver::immediate::query::Query;
 use crate::driver::immediate::view::TargetView;
+use crate::gpu::full_area;
 use crate::gpu::{Error, Upload};
 
 pub(super) fn two(_owner: u64, _request: u64) -> u32 {
@@ -544,8 +545,7 @@ impl Taken {
     fn origin(&self, pipeline: &Pipeline) -> Origin {
         self.upload.use_in(pipeline.context.submission());
         Origin::Loose {
-            buffer: self.upload.slice.buffer,
-            offset: self.upload.slice.offset,
+            address: self.upload.slice.address,
             len: self.len,
         }
     }
@@ -849,7 +849,7 @@ impl Pipeline {
         let areas = if areas.is_empty() { &one } else { areas };
         let (targets, depth) = (self.context.bound.targets, self.context.bound.depth);
         let mut fill = |target: &'static TargetView, value, aspects| {
-            let whole = vk::Rect2D::from(target.extent);
+            let whole = full_area(target.extent);
             let areas: Vec<_> = areas
                 .iter()
                 .filter_map(|area| common(common(*area, within)?, whole))

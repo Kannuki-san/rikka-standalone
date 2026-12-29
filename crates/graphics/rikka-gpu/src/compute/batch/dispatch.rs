@@ -1,38 +1,36 @@
-use ash::vk;
+use rikka_vulkan::vk;
 
 use crate::compute::buffer::ComputeBuffer;
 use crate::compute::foreign::ForeignImage;
 use crate::compute::image::ComputeImage;
-use crate::compute::table::PUSH_BYTES;
-
-const PUSH: usize = PUSH_BYTES as usize;
+use crate::core::device::PUSH_SIZE;
 
 #[derive(Clone, Copy)]
 pub(super) struct Push {
-    bytes: [u8; PUSH],
+    bytes: [u8; PUSH_SIZE],
     pub(super) len: usize,
 }
 
 impl Push {
     const EMPTY: Push = Push {
-        bytes: [0; PUSH],
+        bytes: [0; PUSH_SIZE],
         len: 0,
     };
 
     fn from_bytes(bytes: &[u8]) -> Push {
         let mut push = Push::EMPTY;
-        let len = bytes.len().min(PUSH);
+        let len = bytes.len().min(PUSH_SIZE);
         push.bytes[..len].copy_from_slice(&bytes[..len]);
         push.len = bytes.len();
         push
     }
 
     pub(super) fn fits(&self) -> bool {
-        self.len <= PUSH
+        self.len <= PUSH_SIZE
     }
 
     pub(super) fn bytes(&self) -> &[u8] {
-        &self.bytes[..self.len.min(PUSH)]
+        &self.bytes[..self.len.min(PUSH_SIZE)]
     }
 }
 
@@ -45,7 +43,7 @@ pub(super) enum Groups {
 #[derive(Clone, Copy)]
 pub(super) enum Launch {
     Direct([u32; 3]),
-    Indirect(vk::Buffer, u64),
+    Indirect(vk::DeviceAddress),
 }
 
 #[must_use]

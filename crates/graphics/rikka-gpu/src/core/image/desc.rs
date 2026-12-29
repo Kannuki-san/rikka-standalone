@@ -1,4 +1,4 @@
-use ash::vk;
+use rikka_vulkan::vk;
 
 use crate::core::device::RenderDevice;
 use crate::error::{Error, Result};
@@ -101,7 +101,7 @@ pub(super) fn validate_extent(device: &RenderDevice, extent: vk::Extent2D) -> Re
             extent.width, extent.height
         )));
     }
-    let largest = device.limits().max_image_dimension2_d;
+    let largest = device.limits().max_image_dimension_2d;
     if extent.width > largest || extent.height > largest {
         return Err(Error::Unsupported(format!(
             "image size {}x{} exceeds the device limit of {largest}x{largest}",

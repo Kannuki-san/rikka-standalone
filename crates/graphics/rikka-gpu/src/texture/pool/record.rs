@@ -1,14 +1,15 @@
-use ash::vk;
+use rikka_vulkan::vk;
 use rustc_hash::FxHashMap;
 
 use crate::compute::ComputedCopy;
 use crate::core::convert::YcbcrConverter;
+use crate::core::copies::image_rows;
 use crate::core::frame_ctx::GpuFrameCtx;
 use crate::core::image::{GpuImage, ImageAccess, Texels, record_barriers, record_mip_chains};
 use crate::error::Result;
 use crate::texture::TextureId;
 use crate::texture::copies::{
-    computed_region, copy_region, copy_wave, record_copies, rewrite_barrier, wait_on, whole_region,
+    computed_region, copy_wave, record_copies, rewrite_barrier, wait_on, whole_region,
 };
 use crate::texture::pending_upload::Fill;
 use crate::texture::ring::Retire;
@@ -129,11 +130,7 @@ impl TexturePool {
             batch.placed.push((texels, 0));
             batch.copies.push((
                 0,
-                CopySource::Image(
-                    grown.former.handle(),
-                    vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
-                    whole_region(whole),
-                ),
+                CopySource::Image(grown.former.handle(), whole_region(whole)),
             ));
         }
         reads
@@ -165,19 +162,15 @@ impl TexturePool {
                 }
                 Fill::Pixels(pixels) => {
                     let slice = ctx.staging.stage(pixels)?;
-                    CopySource::Staged(slice.buffer, copy_region(slice.offset, offset, extent))
+                    CopySource::Staged(image_rows(slice.memory(), offset, extent))
                 }
                 Fill::Staged(span) => {
                     span.retire_after(Retire::Frame(ctx.frame_value));
-                    CopySource::Staged(span.buffer(), copy_region(span.offset(), offset, extent))
+                    CopySource::Staged(image_rows(span.memory(), offset, extent))
                 }
                 Fill::Computed(copy) => {
                     wait_on(waits, copy.wait());
-                    CopySource::Image(
-                        copy.source(),
-                        vk::ImageLayout::GENERAL,
-                        computed_region(copy, offset, extent),
-                    )
+                    CopySource::Image(copy.source(), computed_region(copy, offset, extent))
                 }
             };
             let wave = copy_wave(&batch.placed, texels).max(usize::from(batch.clears));
@@ -202,7 +195,7 @@ impl TexturePool {
             };
             if let TextureSource::Planar(planes) = &entry.source {
                 let push = planes.convert_push();
-                let views = planes.plane_views();
+                let views = planes.planes();
                 converted =
                     converter.record(ctx, &[planes.acquire()], &mut entry.image, views, push);
                 if converted.is_err() {
@@ -240,7 +233,7 @@ fn clear_blank_destinations(ctx: &GpuFrameCtx<'_>, touched: &[(&mut GpuImage, &W
                 device.cmd_clear_color_image(
                     ctx.cmd,
                     image.handle(),
-                    vk::ImageLayout::TRANSFER_DST_OPTIMAL,
+                    vk::ImageLayout::GENERAL,
                     &vk::ClearColorValue::default(),
                     &[image.subresource_range()],
                 )
@@ -250,7 +243,6 @@ fn clear_blank_destinations(ctx: &GpuFrameCtx<'_>, touched: &[(&mut GpuImage, &W
 }
 
 fn record_copy_waves(ctx: &GpuFrameCtx<'_>, touched: &[(&mut GpuImage, &Writes)]) {
-    let device = ctx.device.handle();
     let waves = touched
         .iter()
         .flat_map(|(_, batch)| batch.copies.iter().map(|(wave, _)| wave + 1))
@@ -270,9 +262,7 @@ fn record_copy_waves(ctx: &GpuFrameCtx<'_>, touched: &[(&mut GpuImage, &Writes)]
                 .filter(|copy| copy.0 == wave)
                 .map(|copy| &copy.1)
                 .collect();
-            for group in copies.chunk_by(|a, b| a.same_buffer(b)) {
-                record_copies(device, ctx.cmd, image.handle(), group);
-            }
+            record_copies(ctx.device, ctx.cmd, image.handle(), &copies);
         }
     }
 }

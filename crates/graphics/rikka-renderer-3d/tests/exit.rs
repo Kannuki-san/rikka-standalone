@@ -140,8 +140,7 @@ fn exit_during(exit: Exit) {
 }
 
 fn renderer() -> TestRenderer {
-    rikka_test_renderer::renderer_3d("rikka-exit-test")
-        .expect("a Vulkan 1.3 device with the mesh feature set is required for these tests")
+    rikka_test_renderer::renderer("rikka-exit-test").expect("a Vulkan 1.4 device")
 }
 
 fn drafting(opened: Option<mpsc::Sender<()>>) {

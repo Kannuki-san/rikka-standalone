@@ -1,10 +1,10 @@
 use std::collections::HashMap;
 use std::ffi::CStr;
 
-use ash::vk;
 use rikka_android_cpu::{HostFunction, guest_pointer};
 use rikka_nt_vulkan_registry::command;
 use rikka_sync::Mutex;
+use rikka_vulkan::vk;
 
 use crate::driver::Driver;
 use crate::{device, images, instance, signals, split, textures};

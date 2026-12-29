@@ -29,6 +29,7 @@ rikka-resample.workspace = true
 rikka-sync.workspace = true
 rikka-types.workspace = true
 rikka-video-core.workspace = true
+rikka-vulkan.workspace = true
 rikka-worker.workspace = true
 thiserror.workspace = true
 tracing.workspace = true

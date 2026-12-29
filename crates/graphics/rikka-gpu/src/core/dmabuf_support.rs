@@ -1,9 +1,5 @@
-use std::collections::HashSet;
-use std::ffi::{CStr, CString};
-
-use ash::vk;
-
-use crate::core::instance::VulkanInstance;
+use rikka_vulkan::{Instance, vk};
+use vk::Extension;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DrmNodeIds {
@@ -17,48 +13,39 @@ impl DrmNodeIds {
     }
 }
 
-const MEMORY_EXTENSIONS: [&CStr; 4] = [
-    vk::KHR_EXTERNAL_MEMORY_FD_NAME,
-    vk::EXT_EXTERNAL_MEMORY_DMA_BUF_NAME,
-    vk::EXT_IMAGE_DRM_FORMAT_MODIFIER_NAME,
-    vk::EXT_QUEUE_FAMILY_FOREIGN_NAME,
+const MEMORY_EXTENSIONS: [Extension; 4] = [
+    Extension::KhrExternalMemoryFd,
+    Extension::ExtExternalMemoryDmaBuf,
+    Extension::ExtImageDrmFormatModifier,
+    Extension::ExtQueueFamilyForeign,
 ];
 
 #[derive(Clone, Debug)]
 pub struct DmabufSupport {
-    pub extensions: Vec<&'static CStr>,
+    pub(crate) extensions: vk::ExtensionSet,
     pub sync_file_export: bool,
     pub sync_file_import: bool,
 }
 
-impl DmabufSupport {
-    pub(crate) fn sync_file(&self) -> bool {
-        self.sync_file_export || self.sync_file_import
-    }
-}
-
 pub(crate) fn probe(
-    instance: &VulkanInstance,
+    instance: &Instance,
     physical: vk::PhysicalDevice,
-    available: &HashSet<CString>,
+    offered: &vk::ExtensionSet,
 ) -> Option<DmabufSupport> {
-    if !MEMORY_EXTENSIONS
-        .iter()
-        .all(|name| available.contains(*name))
-    {
+    if !offered.contains_all(&MEMORY_EXTENSIONS) {
         return None;
     }
 
-    let features = match available.contains(vk::KHR_EXTERNAL_SEMAPHORE_FD_NAME) {
+    let features = match offered.contains(Extension::KhrExternalSemaphoreFd) {
         true => sync_file_features(instance, physical),
         false => vk::ExternalSemaphoreFeatureFlags::empty(),
     };
     let sync_file_export = features.contains(vk::ExternalSemaphoreFeatureFlags::EXPORTABLE);
     let sync_file_import = features.contains(vk::ExternalSemaphoreFeatureFlags::IMPORTABLE);
 
-    let mut extensions = MEMORY_EXTENSIONS.to_vec();
+    let mut extensions = vk::ExtensionSet::from_iter(MEMORY_EXTENSIONS);
     if sync_file_export || sync_file_import {
-        extensions.push(vk::KHR_EXTERNAL_SEMAPHORE_FD_NAME);
+        extensions.insert(Extension::KhrExternalSemaphoreFd);
     }
 
     Some(DmabufSupport {
@@ -69,41 +56,45 @@ pub(crate) fn probe(
 }
 
 fn sync_file_features(
-    instance: &VulkanInstance,
+    instance: &Instance,
     physical: vk::PhysicalDevice,
 ) -> vk::ExternalSemaphoreFeatureFlags {
     let info = vk::PhysicalDeviceExternalSemaphoreInfo::default()
         .handle_type(vk::ExternalSemaphoreHandleTypeFlags::SYNC_FD);
     let mut properties = vk::ExternalSemaphoreProperties::default();
     unsafe {
-        instance
-            .handle()
-            .get_physical_device_external_semaphore_properties(physical, &info, &mut properties);
+        instance.get_physical_device_external_semaphore_properties(
+            physical,
+            &info,
+            &mut properties,
+        );
     }
     properties.external_semaphore_features
 }
 
 pub(crate) fn drm_nodes(
-    instance: &VulkanInstance,
+    instance: &Instance,
     physical: vk::PhysicalDevice,
-    available: &HashSet<CString>,
+    offered: &vk::ExtensionSet,
 ) -> Option<DrmNodeIds> {
-    if !available.contains(vk::EXT_PHYSICAL_DEVICE_DRM_NAME) {
+    if !offered.contains(Extension::ExtPhysicalDeviceDrm) {
         return None;
     }
 
     let mut drm = vk::PhysicalDeviceDrmPropertiesEXT::default();
     let mut properties = vk::PhysicalDeviceProperties2::default().push_next(&mut drm);
     unsafe {
-        instance
-            .handle()
-            .get_physical_device_properties2(physical, &mut properties);
+        instance.get_physical_device_properties2(physical, &mut properties);
     }
 
     Some(DrmNodeIds {
-        primary: (drm.has_primary == vk::TRUE)
+        primary: drm
+            .has_primary
+            .get()
             .then_some((drm.primary_major as u32, drm.primary_minor as u32)),
-        render: (drm.has_render == vk::TRUE)
+        render: drm
+            .has_render
+            .get()
             .then_some((drm.render_major as u32, drm.render_minor as u32)),
     })
 }

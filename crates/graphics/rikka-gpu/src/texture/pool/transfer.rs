@@ -1,14 +1,15 @@
 use std::sync::Arc;
 
-use ash::vk;
+use rikka_vulkan::vk;
 
+use crate::core::copies::image_rows;
 use crate::core::device::RenderDevice;
 use crate::core::frame::FrameTimeline;
 use crate::core::frame_ctx::GpuFrameCtx;
 use crate::core::image::{ImageAccess, Texels, record_barriers};
 use crate::core::transfer::TransferLane;
 use crate::error::Result;
-use crate::texture::copies::{copy_region, copy_wave, rewrite_barrier};
+use crate::texture::copies::{copy_wave, rewrite_barrier};
 use crate::texture::pending_upload::Fill;
 use crate::texture::ring::Retire;
 
@@ -160,18 +161,18 @@ impl TexturePool {
                 barrier
                     .src_stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)
                     .src_access_mask(vk::AccessFlags2::NONE)
-                    .dst_stage_mask(vk::PipelineStageFlags2::TRANSFER)
+                    .dst_stage_mask(vk::PipelineStageFlags2::ALL_TRANSFER)
                     .dst_access_mask(vk::AccessFlags2::TRANSFER_WRITE)
                     .old_layout(layout)
-                    .new_layout(vk::ImageLayout::TRANSFER_DST_OPTIMAL),
+                    .new_layout(vk::ImageLayout::GENERAL),
             );
             leaving.push(
                 barrier
-                    .src_stage_mask(vk::PipelineStageFlags2::TRANSFER)
+                    .src_stage_mask(vk::PipelineStageFlags2::ALL_TRANSFER)
                     .src_access_mask(vk::AccessFlags2::TRANSFER_WRITE)
                     .dst_stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)
                     .dst_access_mask(vk::AccessFlags2::NONE)
-                    .old_layout(vk::ImageLayout::TRANSFER_DST_OPTIMAL)
+                    .old_layout(vk::ImageLayout::GENERAL)
                     .new_layout(ImageAccess::TABLE_SAMPLED.layout),
             );
         }
@@ -179,7 +180,6 @@ impl TexturePool {
     }
 
     fn record_streamed_copies(&self, device: &RenderDevice, cmd: vk::CommandBuffer) {
-        let handle = device.handle();
         for id in &self.streaming {
             let image = self.textures[id].image.handle();
             let mut placed: Vec<(Texels, usize)> = Vec::new();
@@ -193,16 +193,8 @@ impl TexturePool {
                     record_barriers(device, cmd, &[rewrite_barrier(&self.textures[id].image)]);
                 }
                 placed.push((texels, wave));
-                let region = copy_region(span.offset(), upload.offset, upload.extent);
-                unsafe {
-                    handle.cmd_copy_buffer_to_image(
-                        cmd,
-                        span.buffer(),
-                        image,
-                        vk::ImageLayout::TRANSFER_DST_OPTIMAL,
-                        &[region],
-                    )
-                };
+                let rows = image_rows(span.memory(), upload.offset, upload.extent);
+                device.copy_rows_to_image(cmd, image, &[rows]);
             }
         }
     }

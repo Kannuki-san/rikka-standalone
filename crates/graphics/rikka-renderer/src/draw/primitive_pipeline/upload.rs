@@ -1,17 +1,21 @@
+use std::sync::Arc;
 use std::time::Instant;
 
-use ash::vk;
 use rikka_colorimetry::BlendSpace;
+use rikka_vulkan::vk;
 
 use crate::draw::batcher::Upload;
 use crate::draw::instance::GpuInstance;
 use crate::draw::shuffle::Shuffle;
 use crate::renderer::Colors;
 use crate::scene::Viewer;
-use rikka_gpu::core::buffer::{BufferBinding, GpuBuffer};
+use rikka_gpu::core::barrier::MemoryAccess;
+use rikka_gpu::core::buffer::GpuBuffer;
 use rikka_gpu::core::device::RenderDevice;
+use rikka_gpu::core::frame::MAX_FRAMES_IN_FLIGHT;
 use rikka_gpu::core::frame_ctx::GpuFrameCtx;
-use rikka_gpu::core::staging::StagedCopies;
+use rikka_gpu::core::memory::Placement;
+use rikka_gpu::core::staging::GatheredCopy;
 use rikka_gpu::error::Result;
 
 use super::PrimitivePipeline;
@@ -19,19 +23,47 @@ use super::store::{Store, refresh};
 
 const BINDINGS: usize = 9;
 
-pub(super) type SetBindings = [BufferBinding; BINDINGS];
+type Addresses = [vk::DeviceAddress; BINDINGS];
+
+/// Where the shaders of each frame find the buffers of set 1.
+pub(super) struct BoundBuffers {
+    table: GpuBuffer,
+    written: [Addresses; MAX_FRAMES_IN_FLIGHT],
+}
+
+impl BoundBuffers {
+    pub(super) fn new(device: Arc<RenderDevice>) -> Result<Self> {
+        let size = size_of::<[Addresses; MAX_FRAMES_IN_FLIGHT]>() as vk::DeviceSize;
+        Ok(Self {
+            table: GpuBuffer::new(device, "rikka.scene_buffers", size, Placement::Upload)?,
+            written: [[0; BINDINGS]; MAX_FRAMES_IN_FLIGHT],
+        })
+    }
+
+    fn bind(&mut self, frame_slot: usize, addresses: Addresses) -> vk::DeviceAddress {
+        let at = frame_slot * size_of::<Addresses>();
+        if self.written[frame_slot] != addresses {
+            self.table
+                .mapped_slice_mut()
+                .expect("the table of buffers is host-visible")[at..at + size_of::<Addresses>()]
+                .copy_from_slice(bytemuck::cast_slice(&addresses));
+            self.written[frame_slot] = addresses;
+        }
+        self.table.address() + at as vk::DeviceSize
+    }
+}
 
 pub(crate) struct UploadStats {
-    pub set: vk::DescriptorSet,
+    pub buffers: vk::DeviceAddress,
     pub bytes: usize,
     pub instances: usize,
 }
 
 #[derive(Default)]
 pub(super) struct InstanceUpload {
-    copies: Vec<vk::BufferCopy>,
+    gathered: Vec<GatheredCopy>,
     pub(super) spans: Vec<(u32, u32)>,
-    parts: Vec<StagedCopies>,
+    staged: Vec<vk::DeviceMemoryCopyKHR<'static>>,
     pub(super) shuffle: Shuffle,
 }
 
@@ -43,13 +75,14 @@ pub(super) fn send<T: bytemuck::Pod>(
     in_use: bool,
 ) -> Result<usize> {
     let InstanceUpload {
-        copies,
+        gathered,
         spans,
-        parts,
+        staged,
         ..
     } = sending;
     spans.sort_unstable();
-    copies.clear();
+    gathered.clear();
+    staged.clear();
     let stride = size_of::<T>() as vk::DeviceSize;
     let mut spans = spans.iter().copied().filter(|(from, to)| from < to);
     let Some(mut open) = spans.next() else {
@@ -58,9 +91,10 @@ pub(super) fn send<T: bytemuck::Pod>(
     let mut sent = 0;
     let mut take = |(from, to): (u32, u32)| {
         let size = vk::DeviceSize::from(to - from) * stride;
-        copies.push(vk::BufferCopy {
-            src_offset: vk::DeviceSize::from(from) * stride,
-            dst_offset: vk::DeviceSize::from(from) * stride,
+        let from = vk::DeviceSize::from(from) * stride;
+        gathered.push(GatheredCopy {
+            from,
+            to: buffer.address() + from,
             size,
         });
         sent += size as usize;
@@ -74,57 +108,21 @@ pub(super) fn send<T: bytemuck::Pod>(
     take(open);
 
     ctx.staging
-        .stage_gathered(bytemuck::cast_slice(data), copies, parts)?;
-    let whole = |from: vk::PipelineStageFlags2,
-                 from_access: vk::AccessFlags2,
-                 to: vk::PipelineStageFlags2,
-                 to_access: vk::AccessFlags2| {
-        [vk::BufferMemoryBarrier2::default()
-            .src_stage_mask(from)
-            .src_access_mask(from_access)
-            .dst_stage_mask(to)
-            .dst_access_mask(to_access)
-            .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
-            .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
-            .buffer(buffer.handle())
-            .offset(0)
-            .size(vk::WHOLE_SIZE)]
-    };
+        .stage_gathered(bytemuck::cast_slice(data), gathered, staged)?;
+    let copied = MemoryAccess::new(
+        vk::PipelineStageFlags2::COPY,
+        vk::AccessFlags2::TRANSFER_WRITE,
+    );
     let readers = vk::PipelineStageFlags2::VERTEX_SHADER;
     ctx.begin_pass("rikka.instances");
-    let device = ctx.device.handle();
-    unsafe {
-        if in_use {
-            let before = whole(
-                readers,
-                vk::AccessFlags2::NONE,
-                vk::PipelineStageFlags2::COPY,
-                vk::AccessFlags2::TRANSFER_WRITE,
-            );
-            device.cmd_pipeline_barrier2(
-                ctx.cmd,
-                &vk::DependencyInfo::default().buffer_memory_barriers(&before),
-            );
-        }
-        for part in parts.iter() {
-            device.cmd_copy_buffer(
-                ctx.cmd,
-                part.buffer,
-                buffer.handle(),
-                &copies[part.copies.clone()],
-            );
-        }
-        let after = whole(
-            vk::PipelineStageFlags2::COPY,
-            vk::AccessFlags2::TRANSFER_WRITE,
-            readers,
-            vk::AccessFlags2::SHADER_STORAGE_READ,
-        );
-        device.cmd_pipeline_barrier2(
-            ctx.cmd,
-            &vk::DependencyInfo::default().buffer_memory_barriers(&after),
-        );
+    if in_use {
+        ctx.memory_barrier(MemoryAccess::new(readers, vk::AccessFlags2::NONE), copied);
     }
+    ctx.device.copy_memory(ctx.cmd, staged);
+    ctx.memory_barrier(
+        copied,
+        MemoryAccess::new(readers, vk::AccessFlags2::SHADER_STORAGE_READ),
+    );
     ctx.end_pass();
     Ok(sent)
 }
@@ -134,7 +132,7 @@ impl PrimitivePipeline {
         &mut self,
         ctx: &mut GpuFrameCtx<'_>,
         upload: &Upload<'_>,
-        curves: BufferBinding,
+        curves: vk::DeviceAddress,
         viewer: Viewer,
         (colors, space): (&Colors, &BlendSpace),
         now: Instant,
@@ -189,8 +187,7 @@ impl PrimitivePipeline {
                 .refresh(&self.device, ctx, "rikka.node_paints", &upload.paints)?;
         let conversions = self.colors.bind(&self.device, ctx, colors, space)?;
 
-        let set = self.instance_sets[ctx.frame_slot];
-        let bindings = [
+        let addresses = [
             instance_buffer,
             group_buffer,
             shown_buffer,
@@ -201,13 +198,8 @@ impl PrimitivePipeline {
             extra_buffer,
             paint_buffer,
         ];
-        let written = &mut self.written[ctx.frame_slot];
-        if *written != Some(bindings) {
-            write_set(&self.device, set, &bindings);
-            *written = Some(bindings);
-        }
         Ok(UploadStats {
-            set,
+            buffers: self.bound.bind(ctx.frame_slot, addresses),
             bytes: instance_bytes
                 + group_bytes
                 + clip_bytes
@@ -235,22 +227,4 @@ impl PrimitivePipeline {
             store.paints.reset_epochs();
         }
     }
-}
-
-fn write_set(device: &RenderDevice, set: vk::DescriptorSet, bindings: &SetBindings) {
-    let infos = bindings.map(|binding| {
-        [vk::DescriptorBufferInfo {
-            buffer: binding.handle,
-            offset: 0,
-            range: vk::WHOLE_SIZE,
-        }]
-    });
-    let writes: [vk::WriteDescriptorSet<'_>; BINDINGS] = std::array::from_fn(|binding| {
-        vk::WriteDescriptorSet::default()
-            .dst_set(set)
-            .dst_binding(binding as u32)
-            .descriptor_type(vk::DescriptorType::STORAGE_BUFFER)
-            .buffer_info(&infos[binding])
-    });
-    unsafe { device.handle().update_descriptor_sets(&writes, &[]) };
 }

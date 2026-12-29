@@ -1,5 +1,5 @@
-use ash::vk;
 use bytemuck::{Pod, Zeroable};
+use rikka_vulkan::vk;
 
 use crate::composite::{Exposure, Metering};
 use crate::gpu::NONE_INDEX;
@@ -51,9 +51,7 @@ struct ExposePush {
 
 pub(crate) fn state(graph: &mut FrameGraph<'_>, key: u64) -> ImageId {
     graph.create(
-        ImageSpec::new("rikka.three.post.exposure", vk::Format::R32_SFLOAT, STATE)
-            .nearest()
-            .history(key),
+        ImageSpec::new("rikka.three.post.exposure", vk::Format::R32_SFLOAT, STATE).history(key),
     )
 }
 

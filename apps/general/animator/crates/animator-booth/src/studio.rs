@@ -93,7 +93,6 @@ pub(crate) struct Studio {
 fn open_renderer() -> Result<Renderer, Arc<str>> {
     let gpu = rikka_gpu::Gpu::builder()
         .app_name(APP_NAME)
-        .with_3d()
         .build()
         .map_err(|error| reason(&error))?;
     Renderer::new(&gpu).map_err(|error| reason(&error))

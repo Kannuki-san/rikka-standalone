@@ -1,4 +1,4 @@
-use ash::vk;
+use rikka_vulkan::vk;
 
 /// How the numbers of a picture stand for colours.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]

@@ -3,14 +3,15 @@ use std::ops::Range;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use ash::vk;
+use rikka_vulkan::vk;
 
 use crate::compute::context::Shared;
 use crate::compute::format::ImageFormat;
 use crate::compute::lane::{Lane, Marks, Uses};
 use crate::compute::pool::{PooledImage, extent_of};
+use crate::core::heap::Region;
 use crate::core::image::{GpuImage, ImageDesc};
-use crate::error::{Error, Result, Store};
+use crate::error::{Error, Result};
 
 #[derive(Clone)]
 pub struct ComputeImage {
@@ -70,20 +71,21 @@ impl ComputeImage {
                 ComputeTile::Reuse(image) => Ok(Arc::clone(&image.inner.body)),
             })
             .collect::<Result<Vec<_>>>()?;
-        let start = ComputeImage::slots(shared, count)?;
+        let slots = shared.take_slots(count, "compute image")?;
         let run = Arc::new(Run {
             shared: Arc::clone(shared),
-            range: start..start + count,
+            range: slots.clone(),
             uses: Uses::default(),
         });
-        let state_guard = shared.state.lock();
-        for (body, slot) in bodies.iter().zip(start..) {
-            shared.table.write(slot, body.image.view());
+        let heap = shared.device.heap();
+        for (body, slot) in bodies.iter().zip(slots.clone()) {
+            let view = body.image.described();
+            heap.write_image(Region::ComputeReads, slot, &view)?;
+            heap.write_image(Region::ComputeWrites, slot, &view)?;
         }
-        drop(state_guard);
         Ok(bodies
             .into_iter()
-            .zip(start..)
+            .zip(slots)
             .map(|(body, slot)| ComputeImage {
                 inner: Arc::new(ImageBinding {
                     body,
@@ -92,18 +94,6 @@ impl ComputeImage {
                 }),
             })
             .collect())
-    }
-
-    fn slots(shared: &Arc<Shared>, count: u32) -> Result<u32> {
-        let mut state = shared.state.lock();
-        if let Some(start) = state.slots.take(count) {
-            return Ok(start);
-        }
-        state.slots.collect(shared.finished());
-        state.slots.take(count).ok_or(Error::Full(Store::Table {
-            what: "compute image",
-            slots: shared.table.capacity(),
-        }))
     }
 
     #[must_use]

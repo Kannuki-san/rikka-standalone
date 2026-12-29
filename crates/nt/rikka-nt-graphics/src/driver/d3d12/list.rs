@@ -1,24 +1,22 @@
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
-use ash::vk;
-use gpu_allocator::MemoryLocation;
 use rikka_nt_abi::Plain;
 use rikka_nt_kernel::subsystem::{User, copy_in};
-use rikka_nt_shader::sets;
 use rikka_sync::Mutex;
+use rikka_vulkan::vk;
 use smallvec::SmallVec;
 
 use super::decoder::Order;
-use super::descriptor::{DescriptorHeap, HEAD_LEN, Kind, Place, index_of};
+use super::descriptor::{DescriptorHeap, Kind, Place, index_of};
 use super::device::Owner;
 use super::heap::{Bytes, Contained, Resource, Texture};
-use super::indirect::{CommandSignature, Placed};
+use super::indirect::CommandSignature;
 use super::parts::{CommandBuffers, Indices, Parts, Positions, Told};
 use super::pipeline::Pipeline;
 use super::query::QueryHeap;
 use super::rays::Measures;
-use super::root::{RootBinding, RootSignature};
+use super::root::RootSignature;
 use super::tiles::{Copies, Corner, RegionSize};
 use super::view::{Shown, TargetView};
 use super::{addresses, states};
@@ -30,7 +28,8 @@ use crate::driver::solo::Solo;
 use crate::driver::state::TARGETS;
 use crate::gpu::generated::{Run, Sequence, Stored};
 use crate::gpu::{
-    self, Buffer, ClearValue, Device, EVERYTHING, Error, Format, Heaps, Layout, RayCommands, Slice,
+    self, Buffer, ClearValue, Device, EVERYTHING, Error, Format, HeapPlace, HeapRoom, Heaps,
+    Layout, Slice, capture_counter, capture_range, full_area, halves, memory_copy, range,
     scratch_len,
 };
 use crate::kmt::structures;
@@ -39,17 +38,9 @@ pub(super) const VERTEX_BUFFERS: usize = 32;
 const VIEWPORTS: usize = 16;
 const SAMPLE_STEPS: i8 = 16;
 const STREAMS: usize = 4;
+const SCRATCH_ALIGNMENT: u64 = 256;
 const ROOT_WORDS: usize = rikka_nt_shader::ROOT_WORDS as usize;
 const _: () = assert!(ROOT_WORDS == u64::BITS as usize);
-const POINTS: usize = 3;
-
-fn place_of(point: vk::PipelineBindPoint) -> usize {
-    match point {
-        vk::PipelineBindPoint::GRAPHICS => 0,
-        vk::PipelineBindPoint::COMPUTE => 1,
-        _ => 2,
-    }
-}
 
 structures! {
     Placement {
@@ -120,63 +111,86 @@ struct PoolState {
     used: usize,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub(super) struct CommandPool {
     families: Mutex<Vec<(u32, PoolState)>>,
     scratch: Mutex<Scratch>,
     own_scratch: Mutex<Scratch>,
+    heaps: Mutex<Scratch>,
     measures: Mutex<Measures>,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 struct Scratch {
+    usage: vk::BufferUsageFlags2,
+    location: rikka_vulkan_memory::Placement,
+    head: u64,
     blocks: Vec<Buffer>,
     current: usize,
     at: u64,
 }
 
 impl Scratch {
-    fn take(
-        &mut self,
-        device: &Device,
-        len: u64,
-        usage: vk::BufferUsageFlags,
-        location: MemoryLocation,
-    ) -> Result<Slice, Error> {
+    fn new(usage: vk::BufferUsageFlags2, location: rikka_vulkan_memory::Placement) -> Self {
+        Self {
+            usage,
+            location,
+            head: 0,
+            blocks: Vec::new(),
+            current: 0,
+            at: 0,
+        }
+    }
+
+    fn of_heaps(reserve: u64) -> Self {
+        Self {
+            head: reserve.next_multiple_of(SCRATCH_ALIGNMENT),
+            ..Self::new(Heaps::usage(), rikka_vulkan_memory::Placement::Upload)
+        }
+    }
+
+    fn take(&mut self, device: &Device, len: u64) -> Result<Slice, Error> {
         const BLOCK_LEN: u64 = 1 << 20;
-        const ALIGNMENT: u64 = 256;
+        let head = self.head;
         while self
             .blocks
             .get(self.current)
-            .is_some_and(|block| self.at + len > block.len)
+            .is_some_and(|block| self.at.max(head) + len > block.len)
         {
             self.current += 1;
             self.at = 0;
         }
         if self.current == self.blocks.len() {
-            let block = Buffer::new(device, len.max(BLOCK_LEN), usage, location)?;
+            let block_len = (head + len).max(BLOCK_LEN);
+            let block = Buffer::new(device, block_len, self.usage, self.location)?;
             self.blocks.push(block);
         }
-        let at = self.at;
-        self.at = (at + len).next_multiple_of(ALIGNMENT);
-        let block = &self.blocks[self.current];
-        Ok(Slice {
-            buffer: block.raw,
-            offset: at,
-            address: block.address + at,
-            mapped: block
-                .mapped
-                .map_or(std::ptr::null_mut(), |mapped| (mapped + at) as *mut u8),
-        })
+        let at = self.at.max(head);
+        self.at = (at + len).next_multiple_of(SCRATCH_ALIGNMENT);
+        Ok(Slice::of(&self.blocks[self.current], at))
     }
 }
 
 impl CommandPool {
+    fn new(device: &Device) -> Self {
+        use rikka_vulkan_memory::Placement;
+        let own = vk::BufferUsageFlags2::STORAGE_BUFFER
+            | vk::BufferUsageFlags2::INDIRECT_BUFFER
+            | vk::BufferUsageFlags2::TRANSFER_SRC
+            | vk::BufferUsageFlags2::TRANSFER_DST
+            | vk::BufferUsageFlags2::PREPROCESS_BUFFER_EXT.when(device.generated.is_some());
+        let uploads = Scratch::new(vk::BufferUsageFlags2::TRANSFER_SRC, Placement::Upload);
+        Self {
+            families: Mutex::default(),
+            scratch: Mutex::new(uploads),
+            own_scratch: Mutex::new(Scratch::new(own, Placement::Device)),
+            heaps: Mutex::new(Scratch::of_heaps(device.heaps.resource_reserve())),
+            measures: Mutex::default(),
+        }
+    }
+
     fn scratch(&self, device: &Device, len: u64) -> Result<Slice, Error> {
-        let usage = vk::BufferUsageFlags::TRANSFER_SRC;
-        self.scratch
-            .lock()
-            .take(device, len, usage, MemoryLocation::CpuToGpu)
+        self.scratch.lock().take(device, len)
     }
 
     pub(super) fn measures(
@@ -189,17 +203,14 @@ impl CommandPool {
     }
 
     pub(super) fn own_scratch(&self, device: &Device, len: u64) -> Result<Slice, Error> {
-        const PREPROCESSES: vk::BufferUsageFlags = vk::BufferUsageFlags::from_raw(1 << 31);
-        let mut usage = vk::BufferUsageFlags::STORAGE_BUFFER
-            | vk::BufferUsageFlags::INDIRECT_BUFFER
-            | vk::BufferUsageFlags::TRANSFER_SRC
-            | vk::BufferUsageFlags::TRANSFER_DST;
-        if device.generated.is_some() {
-            usage |= PREPROCESSES;
-        }
-        self.own_scratch
-            .lock()
-            .take(device, len, usage, MemoryLocation::GpuOnly)
+        self.own_scratch.lock().take(device, len)
+    }
+
+    pub(super) fn heap_room(&self, device: &Device, images: usize) -> Result<HeapRoom, Error> {
+        let mut heaps = self.heaps.lock();
+        let slice = heaps.take(device, device.heaps.len_of_images(images))?;
+        let place = HeapPlace::of(&heaps.blocks[heaps.current], heaps.head);
+        Ok(HeapRoom { place, slice })
     }
 
     pub(super) fn take(&self, device: &Device, family: u32) -> Result<vk::CommandBuffer, Error> {
@@ -208,7 +219,7 @@ impl CommandPool {
             Some(index) => index,
             None => {
                 let information = vk::CommandPoolCreateInfo::default().queue_family_index(family);
-                let raw = unsafe { device.raw.create_command_pool(&information, None)? };
+                let raw = unsafe { device.raw.create_command_pool(&information)? };
                 let state = PoolState {
                     raw,
                     ..PoolState::default()
@@ -235,7 +246,7 @@ impl CommandPool {
             unsafe { device.raw.reset_command_pool(state.raw, flags)? };
             state.used = 0;
         }
-        for scratch in [&self.scratch, &self.own_scratch] {
+        for scratch in [&self.scratch, &self.own_scratch, &self.heaps] {
             let mut scratch = scratch.lock();
             (scratch.current, scratch.at) = (0, 0);
         }
@@ -314,11 +325,9 @@ struct Clear {
 
 #[derive(Clone, Copy, Debug, Default)]
 struct Stream {
-    buffer: vk::Buffer,
-    offset: u64,
+    address: u64,
     len: u64,
-    counter: vk::Buffer,
-    counter_offset: u64,
+    counter: u64,
 }
 
 pub(super) struct Recording {
@@ -332,8 +341,6 @@ pub(super) struct Recording {
     pipeline: PipelineState,
     resources: Option<&'static DescriptorHeap>,
     samplers: Option<&'static DescriptorHeap>,
-    has_heaps: [bool; POINTS],
-    has_samplers: [bool; POINTS],
     is_heap_dirty: bool,
     words_of_compute: Option<bool>,
     targets: [Option<TargetView>; TARGETS],
@@ -347,7 +354,7 @@ pub(super) struct Recording {
     stream_count: usize,
     topology: vk::PrimitiveTopology,
     is_strip: bool,
-    predicate: Option<vk::ConditionalRenderingBeginInfoEXT<'static>>,
+    predicate: Option<(u64, vk::ConditionalRenderingFlagsEXT)>,
     rates: Option<vk::ImageView>,
     pub(super) orders: Vec<Arc<Order>>,
 }
@@ -421,9 +428,7 @@ impl Recording {
             pipeline: PipelineState::default(),
             resources: None,
             samplers: None,
-            has_heaps: [false; POINTS],
-            has_samplers: [false; POINTS],
-            is_heap_dirty: device.heaps.is_some(),
+            is_heap_dirty: true,
             words_of_compute: None,
             targets: [None; TARGETS],
             target_count: 0,
@@ -499,13 +504,7 @@ impl Recording {
     }
 
     fn record_barrier(&self, barrier: vk::MemoryBarrier2<'static>) {
-        let barriers = [barrier];
-        let dependency = vk::DependencyInfo::default().memory_barriers(&barriers);
-        unsafe {
-            self.device
-                .raw
-                .cmd_pipeline_barrier2(self.commands, &dependency);
-        }
+        self.device.put_barrier(self.commands, barrier);
     }
 
     pub(super) fn stop_drawing(&mut self) {
@@ -528,7 +527,7 @@ impl Recording {
         let whole = if areas.is_none() { Some(clear) } else { None };
         let targets = [attachment(&clear.target, whole)];
         let mut rendering = vk::RenderingInfo::default()
-            .render_area(clear.target.extent.into())
+            .render_area(full_area(clear.target.extent))
             .layer_count(clear.target.layer_count);
         if clear.aspects.contains(vk::ImageAspectFlags::COLOR) {
             rendering = rendering.color_attachments(&targets);
@@ -571,7 +570,7 @@ impl Recording {
                 color_attachment: index.unwrap_or_default() as u32,
                 clear_value: clear.value,
             }];
-            let whole = [clear.target.extent.into()];
+            let whole = [full_area(clear.target.extent)];
             let areas = if areas.is_empty() { &whole } else { areas };
             let areas: Vec<_> = areas
                 .iter()
@@ -657,7 +656,7 @@ impl Recording {
             });
         }
         let mut rendering = vk::RenderingInfo::default()
-            .render_area(extent.into())
+            .render_area(full_area(extent))
             .layer_count(layers)
             .color_attachments(&colors);
         let mut depths = [vk::RenderingAttachmentInfo::default(); 2];
@@ -709,10 +708,9 @@ impl Recording {
         if std::mem::take(&mut self.pipeline.is_dirty) {
             unsafe {
                 raw.cmd_bind_pipeline(commands, point, pipeline.raw);
-                if let (Some(stack), Some(rays)) = (&pipeline.stack, &self.device.rays) {
+                if let (Some(stack), Some(rays)) = (&pipeline.stack, self.device.rays()) {
                     let len = stack.load(Ordering::Relaxed);
-                    rays.pipelines
-                        .cmd_set_ray_tracing_pipeline_stack_size(commands, len);
+                    rays.cmd_set_ray_tracing_pipeline_stack_size(commands, len);
                 }
                 if pipeline.has_vertices {
                     raw.cmd_set_primitive_restart_enable(
@@ -724,10 +722,7 @@ impl Recording {
             }
         }
         if std::mem::take(&mut self.is_heap_dirty) {
-            match &self.device.heaps {
-                Some(heaps) => self.use_heaps(heaps),
-                None => self.bind_heaps(),
-            }
+            self.use_heaps();
         }
         if self.words_of_compute.replace(is_compute) == Some(!is_compute) {
             self.arguments(is_compute).forget();
@@ -735,24 +730,23 @@ impl Recording {
         let Some(root) = self.arguments(is_compute).root else {
             return true;
         };
-        if let RootBinding::Sets { layout, .. } = root.binding {
-            self.bind_sets(point, pipeline, root, layout);
-        }
-        self.push_words(is_compute, pipeline, root);
+        self.push_words(is_compute, root);
         true
     }
 
-    fn use_heaps(&self, heaps: &Heaps) {
+    fn use_heaps(&self) {
         for (kind, heap) in [
             (gpu::Heap::Resources, self.resources),
             (gpu::Heap::Samplers, self.samplers),
         ] {
             let place = heap.map(DescriptorHeap::place);
-            heaps.bind(self.device, self.commands, kind, place);
+            self.device
+                .heaps
+                .bind(self.device, self.commands, kind, place);
         }
     }
 
-    fn push_words(&mut self, is_compute: bool, pipeline: &Pipeline, root: &RootSignature) {
+    fn push_words(&mut self, is_compute: bool, root: &RootSignature) {
         let (device, commands) = (self.device, self.commands);
         let arguments = self.arguments(is_compute);
         let changed = arguments.take_changed(root.len);
@@ -762,91 +756,7 @@ impl Recording {
         let first = changed.trailing_zeros() as usize;
         let end = (u64::BITS - changed.leading_zeros()) as usize;
         let words = &arguments.words[first..end];
-        let layout = match (&device.heaps, &root.binding) {
-            (Some(heaps), _) => return heaps.push(commands, first, words),
-            (None, RootBinding::Sets { layout, .. }) => pipeline.layout.unwrap_or(*layout),
-            (None, RootBinding::Heaps(_)) => return,
-        };
-        let at = size_of_val(&arguments.words[..first]) as u32;
-        let bytes =
-            unsafe { std::slice::from_raw_parts(words.as_ptr().cast::<u8>(), size_of_val(words)) };
-        let stages = vk::ShaderStageFlags::ALL;
-        unsafe {
-            device
-                .raw
-                .cmd_push_constants(commands, layout, stages, at, bytes);
-        }
-    }
-
-    fn bind_sets(
-        &mut self,
-        point: vk::PipelineBindPoint,
-        pipeline: &Pipeline,
-        root: &RootSignature,
-        layout: vk::PipelineLayout,
-    ) {
-        let (commands, place) = (self.commands, place_of(point));
-        let layout = pipeline.layout.unwrap_or(layout);
-        let loader = &self.device.descriptor_buffers;
-        if !std::mem::replace(&mut self.has_heaps[place], true) {
-            if let Some(resources) = self.resources {
-                for (set, offset) in [
-                    (sets::RESOURCES, HEAD_LEN),
-                    (sets::NOTES, 0),
-                    (sets::LONG_TEXELS, resources.notes_offset()),
-                ] {
-                    set_heap(self.device, commands, point, layout, set, offset);
-                }
-            }
-            if self.samplers.is_some() {
-                let buffer = u32::from(self.resources.is_some());
-                unsafe {
-                    loader.cmd_set_descriptor_buffer_offsets(
-                        commands,
-                        point,
-                        layout,
-                        sets::SAMPLERS,
-                        &[buffer],
-                        &[HEAD_LEN],
-                    );
-                }
-            }
-        }
-        let has_fixed_samplers = root.has_fixed_samplers || pipeline.layout.is_some();
-        if has_fixed_samplers && !std::mem::replace(&mut self.has_samplers[place], true) {
-            unsafe {
-                (loader.fp().cmd_bind_descriptor_buffer_embedded_samplers_ext)(
-                    commands,
-                    point,
-                    layout,
-                    sets::FIXED_SAMPLERS,
-                );
-            }
-        }
-    }
-
-    fn bind_heaps(&mut self) {
-        let binding = |heap: &DescriptorHeap, usage: vk::BufferUsageFlags| {
-            vk::DescriptorBufferBindingInfoEXT::default()
-                .address(heap.address())
-                .usage(usage | vk::BufferUsageFlags::STORAGE_BUFFER)
-        };
-        let resources = self
-            .resources
-            .map(|heap| binding(heap, vk::BufferUsageFlags::RESOURCE_DESCRIPTOR_BUFFER_EXT));
-        let samplers = self
-            .samplers
-            .map(|heap| binding(heap, vk::BufferUsageFlags::SAMPLER_DESCRIPTOR_BUFFER_EXT));
-        let bindings: Vec<_> = resources.into_iter().chain(samplers).collect();
-        if !bindings.is_empty() {
-            unsafe {
-                self.device
-                    .descriptor_buffers
-                    .cmd_bind_descriptor_buffers(self.commands, &bindings);
-            }
-        }
-        self.has_heaps = [false; POINTS];
-        self.has_samplers = [false; POINTS];
+        device.heaps.push(commands, first, words);
     }
 
     fn prepare_draw(&mut self) -> bool {
@@ -867,30 +777,19 @@ impl Recording {
     }
 
     fn begin_capture(&mut self) {
-        let streams = self.device.streams.fp();
         let bound = &self.streams[..self.stream_count];
-        let buffers: Vec<_> = bound.iter().map(|stream| stream.buffer).collect();
-        let offsets: Vec<_> = bound.iter().map(|stream| stream.offset).collect();
-        let lens: Vec<_> = bound.iter().map(|stream| stream.len).collect();
-        let counters: Vec<_> = bound.iter().map(|stream| stream.counter).collect();
-        let places: Vec<_> = bound.iter().map(|stream| stream.counter_offset).collect();
-        let count = bound.len() as u32;
+        let buffers: SmallVec<[_; STREAMS]> = bound
+            .iter()
+            .map(|stream| capture_range(stream.address, stream.len))
+            .collect();
+        let counters: SmallVec<[_; STREAMS]> = bound
+            .iter()
+            .map(|stream| capture_counter(stream.counter))
+            .collect();
+        let raw = &self.device.raw;
         unsafe {
-            (streams.cmd_bind_transform_feedback_buffers_ext)(
-                self.commands,
-                0,
-                count,
-                buffers.as_ptr(),
-                offsets.as_ptr(),
-                lens.as_ptr(),
-            );
-            (streams.cmd_begin_transform_feedback_ext)(
-                self.commands,
-                0,
-                count,
-                counters.as_ptr(),
-                places.as_ptr(),
-            );
+            raw.cmd_bind_transform_feedback_buffers2(self.commands, 0, &buffers);
+            raw.cmd_begin_transform_feedback2(self.commands, 0, &counters);
         }
         self.is_capturing = true;
     }
@@ -900,49 +799,47 @@ impl Recording {
             return;
         }
         let bound = &self.streams[..self.stream_count];
-        let counters: Vec<_> = bound.iter().map(|stream| stream.counter).collect();
-        let places: Vec<_> = bound.iter().map(|stream| stream.counter_offset).collect();
+        let counters: SmallVec<[_; STREAMS]> = bound
+            .iter()
+            .map(|stream| capture_counter(stream.counter))
+            .collect();
         unsafe {
-            (self.device.streams.fp().cmd_end_transform_feedback_ext)(
-                self.commands,
-                0,
-                bound.len() as u32,
-                counters.as_ptr(),
-                places.as_ptr(),
-            );
+            self.device
+                .raw
+                .cmd_end_transform_feedback2(self.commands, 0, &counters);
         }
     }
 
-    fn if_wanted(&self, record: impl FnOnce(&ash::Device, vk::CommandBuffer)) {
-        let conditions = self.device.conditions.fp();
-        if let Some(predicate) = &self.predicate {
-            unsafe {
-                (conditions.cmd_begin_conditional_rendering_ext)(self.commands, predicate);
-            }
+    fn if_wanted(&self, record: impl FnOnce(&rikka_vulkan::Device, vk::CommandBuffer)) {
+        if let Some((address, flags)) = self.predicate {
+            self.device.begin_condition(self.commands, address, flags);
         }
         record(&self.device.raw, self.commands);
         if self.predicate.is_some() {
-            unsafe { (conditions.cmd_end_conditional_rendering_ext)(self.commands) };
+            unsafe { self.device.raw.cmd_end_conditional_rendering(self.commands) };
         }
     }
 
-    pub(super) fn draw(&mut self, record: impl FnOnce(&ash::Device, vk::CommandBuffer)) {
+    pub(super) fn draw(&mut self, record: impl FnOnce(&rikka_vulkan::Device, vk::CommandBuffer)) {
         if self.prepare_draw() {
             self.if_wanted(record);
         }
     }
 
-    pub(super) fn dispatch(&mut self, record: impl FnOnce(&ash::Device, vk::CommandBuffer)) {
+    pub(super) fn dispatch(
+        &mut self,
+        record: impl FnOnce(&rikka_vulkan::Device, vk::CommandBuffer),
+    ) {
         self.stop_drawing();
         if self.settle(vk::PipelineBindPoint::COMPUTE) {
             self.if_wanted(record);
         }
     }
 
-    pub(super) fn trace(&mut self, record: impl FnOnce(&RayCommands, vk::CommandBuffer)) {
+    pub(super) fn trace(&mut self, record: impl FnOnce(&rikka_vulkan::Device, vk::CommandBuffer)) {
         self.stop_drawing();
         if self.settle(vk::PipelineBindPoint::RAY_TRACING_KHR)
-            && let Some(rays) = &self.device.rays
+            && let Some(rays) = self.device.rays()
         {
             record(rays, self.commands);
         }
@@ -954,9 +851,6 @@ impl Recording {
             bound: pipeline,
             is_dirty: true,
         };
-        if pipeline.is_some_and(|pipeline| pipeline.layout.is_some()) {
-            self.has_samplers[place_of(vk::PipelineBindPoint::RAY_TRACING_KHR)] = false;
-        }
         if let Some(pipeline) = pipeline
             && pipeline.point == vk::PipelineBindPoint::GRAPHICS
         {
@@ -1005,7 +899,6 @@ impl Recording {
     pub(super) fn restore_compute(&mut self) {
         self.compute.forget();
         self.graphics.forget();
-        self.is_heap_dirty |= self.device.heaps.is_some();
         if !self.is_graphics() {
             self.pipeline.is_dirty = true;
         }
@@ -1034,26 +927,6 @@ impl Recording {
     }
 }
 
-fn set_heap(
-    device: &Device,
-    commands: vk::CommandBuffer,
-    point: vk::PipelineBindPoint,
-    layout: vk::PipelineLayout,
-    set: u32,
-    offset: u64,
-) {
-    unsafe {
-        device.descriptor_buffers.cmd_set_descriptor_buffer_offsets(
-            commands,
-            point,
-            layout,
-            set,
-            &[0],
-            &[offset],
-        );
-    }
-}
-
 fn attachment(target: &TargetView, clear: Option<&Clear>) -> vk::RenderingAttachmentInfo<'static> {
     let attachment = vk::RenderingAttachmentInfo::default()
         .image_view(target.view)
@@ -1072,17 +945,19 @@ fn family_of(device: &Device, queue_flags: u32) -> u32 {
 }
 
 pub(super) fn create_pool(owner: Owner, _request: u64, slot: Slot<CommandPool>) -> u32 {
-    let _ = owner;
-    result::of(slot.put(Some(Box::default())))
+    let Some(state) = owner.get() else {
+        return result::FAILED;
+    };
+    result::of(slot.put(Some(Box::new(CommandPool::new(state.gpu)))))
 }
 
 pub(super) fn destroy_pool(owner: Owner, slot: Slot<CommandPool>) {
     if let (Some(state), Some(pool)) = (owner.get(), slot.take()) {
         for (_, family) in pool.families.into_inner() {
-            unsafe { state.gpu.raw.destroy_command_pool(family.raw, None) };
+            unsafe { state.gpu.raw.destroy_command_pool(family.raw) };
         }
         pool.measures.into_inner().destroy(state.gpu);
-        let scratches = [pool.scratch, pool.own_scratch].map(Mutex::into_inner);
+        let scratches = [pool.scratch, pool.own_scratch, pool.heaps].map(Mutex::into_inner);
         for block in scratches.into_iter().flat_map(|scratch| scratch.blocks) {
             block.destroy(state.gpu);
         }
@@ -1215,9 +1090,10 @@ pub(super) fn dispatch(slot: ListSlot, x: u32, y: u32, z: u32) {
 
 pub(super) fn dispatch_meshes(slot: ListSlot, x: u32, y: u32, z: u32) {
     record(slot, move |recording| {
-        let Some(meshes) = &recording.device.meshes else {
+        if !recording.device.abilities.has_meshes {
             return Ok(());
-        };
+        }
+        let meshes = &recording.device.raw;
         recording.draw(|_, commands| unsafe {
             meshes.cmd_draw_mesh_tasks(commands, x, y, z);
         });
@@ -1260,12 +1136,7 @@ pub(super) fn execute_indirect(
 ) {
     let placed = |placement: User<Placement>| {
         let (resource, offset) = resource_at(placement)?;
-        let bytes = resource.bytes()?;
-        Some(Placed {
-            buffer: bytes.buffer,
-            offset: bytes.offset + offset,
-            address: bytes.address + offset,
-        })
+        Some(resource.bytes()?.address + offset)
     };
     let (Some(signature), Some(arguments)) = (signature.get(), placed(arguments)) else {
         return;
@@ -1393,15 +1264,12 @@ pub(super) fn clear_unordered_view<const IN_BITS: bool>(
         let scratch = |len| recording.pool.scratch(device, len);
         match shown {
             Shown::Bytes {
-                buffer,
-                offset,
+                address,
                 len,
                 format,
-            } => {
-                value
-                    .texel(format)
-                    .fill_buffer(device, commands, (buffer, offset, len), scratch)?
-            }
+            } => value
+                .texel(format)
+                .fill_buffer(device, commands, (address, len), scratch)?,
             Shown::Feedback(part) => {
                 let nothing = ClearValue::Bits([0; 4]).texel(vk::Format::R32_UINT);
                 nothing.fill_image(device, commands, &part, &[], scratch)?;
@@ -1588,8 +1456,6 @@ pub(super) fn set_root<const IS_COMPUTE: bool>(slot: ListSlot, root: Slot<RootSi
         let arguments = recording.arguments(IS_COMPUTE);
         arguments.root = root;
         arguments.forget();
-        let points = if IS_COMPUTE { 1..POINTS } else { 0..1 };
-        recording.has_samplers[points].fill(false);
         Ok(())
     });
 }
@@ -1639,8 +1505,7 @@ pub(super) fn set_constants<const IS_COMPUTE: bool>(
 }
 
 pub(super) fn set_view<const IS_COMPUTE: bool>(slot: ListSlot, parameter: u32, address: u64) {
-    let words = [address as u32, (address >> 32) as u32];
-    set_argument(slot, IS_COMPUTE, parameter, 0, words);
+    set_argument(slot, IS_COMPUTE, parameter, 0, halves(address));
 }
 
 pub(super) fn set_indices(slot: ListSlot, view: User<IndexView>) {
@@ -1648,7 +1513,7 @@ pub(super) fn set_indices(slot: ListSlot, view: User<IndexView>) {
     let Some(view) = view.given().and_then(|view| view.read().ok()) else {
         return;
     };
-    let Some((buffer, offset)) = addresses::find(view.address) else {
+    let Some(rest) = addresses::rest(view.address) else {
         return;
     };
     let kind = if view.format == R16_UINT {
@@ -1657,9 +1522,8 @@ pub(super) fn set_indices(slot: ListSlot, view: User<IndexView>) {
         vk::IndexType::UINT32
     };
     let indices = Indices {
-        buffer,
-        offset,
-        len: view.len.into(),
+        address: view.address,
+        len: u64::from(view.len).min(rest),
         kind,
     };
     record(slot, move |recording| {
@@ -1691,15 +1555,12 @@ pub(super) fn set_streams(slot: ListSlot, first: u32, count: u32, views: User<St
         .map(|index| {
             let view = views.given().and_then(|views| views.at(index).read().ok());
             let found = view.and_then(|view| {
-                let (buffer, offset) = addresses::find(view.address)?;
-                let counter = addresses::find(view.filled);
-                let (counter, counter_offset) = counter.unwrap_or_default();
+                let rest = addresses::rest(view.address)?;
+                let counter = addresses::rest(view.filled).map(|_| view.filled);
                 Some(Stream {
-                    buffer,
-                    offset,
-                    len: view.len,
-                    counter,
-                    counter_offset,
+                    address: view.address,
+                    len: view.len.min(rest),
+                    counter: counter.unwrap_or_default(),
                 })
             });
             found.unwrap_or_default()
@@ -1713,7 +1574,7 @@ pub(super) fn set_streams(slot: ListSlot, first: u32, count: u32, views: User<St
         recording.stream_count = recording
             .streams
             .iter()
-            .rposition(|stream| stream.buffer != vk::Buffer::null())
+            .rposition(|stream| stream.address != 0)
             .map_or(0, |last| last + 1);
         Ok(())
     });
@@ -1797,25 +1658,17 @@ pub(super) fn copy_bytes(slot: ListSlot, to: User<Placement>, from: User<Placeme
     let (Some(to), Some(from)) = (to.bytes(), from.bytes()) else {
         return;
     };
-    let copy = vk::BufferCopy {
-        src_offset: from.offset + from_offset,
-        dst_offset: to.offset + to_offset,
-        size: len,
-    };
     if len > 0 {
-        copy_buffer(slot, from.buffer, to.buffer, copy);
+        let (from, to) = (from.address + from_offset, to.address + to_offset);
+        copy_memory(slot, from, to, len);
     }
 }
 
-fn copy_buffer(slot: ListSlot, from: vk::Buffer, to: vk::Buffer, copy: vk::BufferCopy) {
+fn copy_memory(slot: ListSlot, from: u64, to: u64, len: u64) {
     record(slot, move |recording| {
         recording.stop_drawing();
-        unsafe {
-            recording
-                .device
-                .raw
-                .cmd_copy_buffer(recording.commands, from, to, &[copy]);
-        }
+        let copy = memory_copy(from, to, len);
+        recording.device.copy(recording.commands, &[copy]);
         Ok(())
     });
 }
@@ -1837,53 +1690,36 @@ pub(super) fn copy_tiles(
     let (Ok(corner), Ok(size)) = (corner.read(), size.read()) else {
         return;
     };
-    let Some(copies) = Copies::new(resource, &corner, &size, bytes.offset + offset) else {
+    let Some(copies) = Copies::new(resource, &corner, &size, offset) else {
         return;
     };
     let is_to_buffer = flags & TO_BUFFER != 0;
     record(slot, move |recording| {
         recording.stop_drawing();
-        let (raw, commands) = (&recording.device.raw, recording.commands);
+        let (device, commands) = (recording.device, recording.commands);
+        let memory = range(bytes.address, bytes.len);
         match (&copies, &resource.contained) {
             (Copies::Texels(regions), Contained::Texture(texture)) if is_to_buffer => {
-                let copy = vk::CopyImageToBufferInfo2::default()
-                    .src_image(texture.image)
-                    .src_image_layout(GENERAL)
-                    .dst_buffer(bytes.buffer)
-                    .regions(regions);
-                unsafe { raw.cmd_copy_image_to_buffer2(commands, &copy) };
+                device.copy_from_image(commands, texture.image, memory, regions);
             }
             (Copies::Texels(regions), Contained::Texture(texture)) => {
-                let copy = vk::CopyBufferToImageInfo2::default()
-                    .src_buffer(bytes.buffer)
-                    .dst_image(texture.image)
-                    .dst_image_layout(GENERAL)
-                    .regions(regions);
-                unsafe { raw.cmd_copy_buffer_to_image2(commands, &copy) };
+                device.copy_to_image(commands, memory, texture.image, regions);
             }
             (Copies::Bytes(regions), Contained::Bytes(tiles)) => {
-                let (from, to) = if is_to_buffer {
-                    (tiles.buffer, bytes.buffer)
-                } else {
-                    (bytes.buffer, tiles.buffer)
-                };
                 let turned: Vec<_> = regions
                     .iter()
                     .map(|region| {
-                        let (tile, linear) = (region.src_offset, region.dst_offset);
+                        let tile = tiles.address + region.src_offset;
+                        let linear = bytes.address + region.dst_offset;
                         let (from, to) = if is_to_buffer {
                             (tile, linear)
                         } else {
                             (linear, tile)
                         };
-                        region.src_offset(from).dst_offset(to)
+                        memory_copy(from, to, region.size)
                     })
                     .collect();
-                let copy = vk::CopyBufferInfo2::default()
-                    .src_buffer(from)
-                    .dst_buffer(to)
-                    .regions(&turned);
-                unsafe { raw.cmd_copy_buffer2(commands, &copy) };
+                device.copy(commands, &turned);
             }
             _ => {}
         }
@@ -1898,12 +1734,7 @@ pub(super) fn copy_resource(slot: ListSlot, to: Slot<Resource>, from: Slot<Resou
         return;
     };
     if let (Some(to), Some(from)) = (to.bytes(), from.bytes()) {
-        let copy = vk::BufferCopy {
-            src_offset: from.offset,
-            dst_offset: to.offset,
-            size: from.len.min(to.len),
-        };
-        copy_buffer(slot, from.buffer, to.buffer, copy);
+        copy_memory(slot, from.address, to.address, from.len.min(to.len));
         return;
     }
     let (Some(to), Some(from)) = (to.texture(), from.texture()) else {
@@ -1992,7 +1823,6 @@ impl Texture {
 
 fn row_copy(
     texture: &Texture,
-    bytes: &Bytes,
     offset: u64,
     rows: &RowLayout,
     corner: vk::Offset3D,
@@ -2015,7 +1845,7 @@ fn row_copy(
         + u64::from(rows.row_len) * (corner.y as u64 / u64::from(block))
         + u64::from(format.len) * (corner.x as u64 / u64::from(block));
     vk::BufferImageCopy::default()
-        .buffer_offset(bytes.offset + offset + start)
+        .buffer_offset(offset + start)
         .buffer_row_length(rows.row_len / format.len.max(1) * block)
         .buffer_image_height(rows.height.next_multiple_of(block))
 }
@@ -2098,7 +1928,8 @@ pub(super) fn copy_texels(
                 }
             }
             (Texels::Rows(bytes, offset, rows), Texels::Part(to, part)) => {
-                let copies = [row_copy(to, bytes, offset, &rows, corner)
+                let memory = range(bytes.address, bytes.len);
+                let copies = [row_copy(to, offset, &rows, corner)
                     .image_subresource(layers_of(to, part))
                     .image_offset(place)
                     .image_extent(extent)];
@@ -2106,52 +1937,37 @@ pub(super) fn copy_texels(
                 if turns_depth && recording.can_draw() {
                     let len = scratch_len(&copies);
                     let scratch = recording.pool.own_scratch(recording.device, len)?;
-                    recording.device.copy_depth_in(
-                        commands,
-                        bytes.buffer,
-                        to.image,
-                        &copies,
-                        &scratch,
-                    );
+                    recording
+                        .device
+                        .copy_depth_in(commands, memory, to.image, &copies, &scratch);
                     recording.restore_compute();
                 } else {
                     if turns_depth {
                         tracing::warn!("depth of 24 bits copied as real numbers by this queue");
                     }
-                    unsafe {
-                        raw.cmd_copy_buffer_to_image(
-                            commands,
-                            bytes.buffer,
-                            to.image,
-                            GENERAL,
-                            &copies,
-                        );
-                    }
+                    recording
+                        .device
+                        .copy_to_image(commands, memory, to.image, &copies);
                 }
             }
             (Texels::Part(from, part), Texels::Rows(bytes, offset, rows)) => {
-                let copies = [row_copy(from, bytes, offset, &rows, place)
+                let memory = range(bytes.address, bytes.len);
+                let copies = [row_copy(from, offset, &rows, place)
                     .image_subresource(layers_of(from, part))
                     .image_offset(corner)
                     .image_extent(extent)];
                 let turns_depth = from.turns_depth(part);
                 if turns_depth && recording.can_dispatch() {
                     let device = recording.device;
-                    device.copy_depth_out(commands, from.image, bytes.buffer, &copies);
+                    device.copy_depth_out(commands, from.image, memory, &copies);
                     recording.restore_compute();
                 } else {
                     if turns_depth {
                         tracing::warn!("depth of 24 bits copied as real numbers by this queue");
                     }
-                    unsafe {
-                        raw.cmd_copy_image_to_buffer(
-                            commands,
-                            from.image,
-                            GENERAL,
-                            bytes.buffer,
-                            &copies,
-                        );
-                    }
+                    recording
+                        .device
+                        .copy_from_image(commands, from.image, memory, &copies);
                 }
             }
             (Texels::Rows(..), Texels::Rows(..)) => {
@@ -2205,47 +2021,32 @@ pub(super) fn resolve_queries(
 pub(super) fn set_predicate(slot: ListSlot, resource: Slot<Resource>, offset: u64, operation: u32) {
     const SKIPS_WHEN_SET: u32 = 1;
     let bytes = resource.get().and_then(Resource::bytes);
-    let predicate = bytes.map(|bytes| {
-        vk::ConditionalRenderingBeginInfoEXT::default()
-            .buffer(bytes.buffer)
-            .offset(bytes.offset + offset)
-            .flags(if operation == SKIPS_WHEN_SET {
-                vk::ConditionalRenderingFlagsEXT::INVERTED
-            } else {
-                vk::ConditionalRenderingFlagsEXT::empty()
-            })
-    });
-    let predicate = predicate.map(Sendable);
+    let flags = if operation == SKIPS_WHEN_SET {
+        vk::ConditionalRenderingFlagsEXT::INVERTED
+    } else {
+        vk::ConditionalRenderingFlagsEXT::empty()
+    };
+    let predicate = bytes.map(|bytes| (bytes.address + offset, flags));
     record(slot, move |recording| {
-        recording.predicate = predicate.as_ref().map(|predicate| predicate.0);
+        recording.predicate = predicate;
         Ok(())
     });
 }
-
-struct Sendable(vk::ConditionalRenderingBeginInfoEXT<'static>);
-
-unsafe impl Send for Sendable {}
-unsafe impl Sync for Sendable {}
 
 pub(super) fn write_immediates(slot: ListSlot, count: u32, values: User<Immediate>, _modes: u64) {
     let values: Vec<_> = (0..count as usize)
         .filter_map(|index| {
             let value = values.at(index).read().ok()?;
-            let (buffer, offset) = addresses::find(value.to)?;
-            Some((buffer, offset, value.value))
+            addresses::rest(value.to)?;
+            Some((value.to, value.value))
         })
         .collect();
     record(slot, move |recording| {
         recording.stop_drawing();
-        for (buffer, offset, value) in &values {
-            unsafe {
-                recording.device.raw.cmd_update_buffer(
-                    recording.commands,
-                    *buffer,
-                    *offset,
-                    &value.to_le_bytes(),
-                );
-            }
+        for (to, value) in &values {
+            recording
+                .device
+                .update(recording.commands, *to, &value.to_le_bytes());
         }
         Ok(())
     });

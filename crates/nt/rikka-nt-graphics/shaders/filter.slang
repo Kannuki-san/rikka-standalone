@@ -45,8 +45,9 @@ struct Push {
 };
 
 [[vk::push_constant]] ConstantBuffer<Push> pc;
-[[vk::binding(0, 0)]] SamplerState samplers[2];
+[[vk::binding(0, 0)]] SamplerState smooth;
 [[vk::binding(1, 0)]] Texture2D<float4> images[];
+[[vk::binding(2, 0)]] SamplerState nearest;
 
 struct Varyings {
     float4 position : SV_Position;
@@ -70,7 +71,10 @@ float4 seen(Filter filter, uint number, float2 at) {
     float2 place = clamp(at * share, texel / 2, max(share - texel / 2, texel / 2));
     bool is_nearest = (filter.what.z & IS_NEAREST) != 0;
     Texture2D<float4> image = images[NonUniformResourceIndex(filter.images[number])];
-    return image.SampleLevel(samplers[is_nearest ? 1 : 0], place, 0);
+    if (is_nearest) {
+        return image.SampleLevel(nearest, place, 0);
+    }
+    return image.SampleLevel(smooth, place, 0);
 }
 
 float3 straight(float4 color) {

@@ -3,10 +3,10 @@ use std::num::NonZeroU64;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicPtr, AtomicU64, Ordering};
 
-use ash::vk;
-use gpu_allocator::MemoryLocation;
 use rikka_nt_bias::Biased;
 use rikka_sync::Mutex;
+use rikka_vulkan::vk;
+use rikka_vulkan_memory::Placement;
 
 use super::resource::LONGEST_CONSTANTS;
 use crate::gpu::{Buffer, Device, Error, ShortDescriptor, Timeline};
@@ -14,8 +14,6 @@ use crate::gpu::{Buffer, Device, Error, ShortDescriptor, Timeline};
 #[derive(Debug)]
 #[repr(align(64))]
 pub(in crate::driver) struct Place {
-    pub(in crate::driver) raw: vk::Buffer,
-    pub(in crate::driver) offset: u64,
     pub(in crate::driver) address: u64,
     mapped: Option<NonZeroU64>,
     pub(in crate::driver) constants: Option<ShortDescriptor>,
@@ -38,8 +36,8 @@ fn prefetch(place: &Place) {
 
 #[derive(Clone, Copy, Debug)]
 pub(in crate::driver) struct Kind {
-    pub(in crate::driver) usage: vk::BufferUsageFlags,
-    pub(in crate::driver) location: MemoryLocation,
+    pub(in crate::driver) usage: vk::BufferUsageFlags2,
+    pub(in crate::driver) location: Placement,
     pub(in crate::driver) has_constants: bool,
 }
 
@@ -237,14 +235,12 @@ impl Releases {
 fn place_in(device: &Device, block: &Buffer, offset: u64, len: u64, kind: Kind) -> Place {
     let address = block.address + offset;
     Place {
-        raw: block.raw,
-        offset,
         address,
         mapped: block
             .mapped
             .and_then(|mapped| NonZeroU64::new(mapped + offset)),
         constants: kind.has_constants.then_some(()).and_then(|()| {
-            let descriptor = device.descriptors.buffer(
+            let descriptor = device.heaps.buffer(
                 vk::DescriptorType::UNIFORM_BUFFER,
                 address,
                 len.min(LONGEST_CONSTANTS),

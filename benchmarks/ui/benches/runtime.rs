@@ -450,9 +450,9 @@ fn main() {
         &rikka_gpu::Gpu::builder()
             .app_name("ui-runtime-bench")
             .build()
-            .expect("Vulkan 1.3 device"),
+            .expect("Vulkan 1.4 device"),
     )
-    .expect("Vulkan 1.3 device");
+    .expect("Vulkan 1.4 device");
     let textures = textures(&mut renderer);
     println!("| case | size | p50 µs | p90 µs |");
     println!("|---|---:|---:|---:|");

@@ -1,6 +1,6 @@
-use ash::vk;
 use rikka_colorimetry::BlendSpace;
 use rikka_types::Transform;
+use rikka_vulkan::vk;
 
 use crate::fx::FX_FORMAT;
 use crate::scene::Viewer;

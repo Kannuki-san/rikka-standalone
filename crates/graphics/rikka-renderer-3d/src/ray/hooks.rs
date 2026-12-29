@@ -1,11 +1,10 @@
 use std::sync::Arc;
 
-use ash::vk;
 use bytemuck::{Pod, Zeroable};
+use rikka_vulkan::vk;
 
 use crate::error::Result;
 use crate::look::gpu::split;
-use crate::pool::traced_input;
 use crate::shader::MaterialShader;
 use crate::vertex::{GpuAttribute, GpuPosition};
 use rikka_gpu::core::buffer::GpuBuffer;
@@ -97,18 +96,16 @@ impl Hooks {
         }
         let capacity = self.vertices.next_power_of_two().max(MIN_VERTICES);
         let replacement = Outputs {
-            positions: GpuBuffer::addressable(
+            positions: GpuBuffer::new(
                 self.device.clone(),
                 "rikka.ray.hooked",
                 u64::from(capacity) * size_of::<GpuPosition>() as u64,
-                vk::BufferUsageFlags::STORAGE_BUFFER | traced_input(&self.device),
                 Placement::Device,
             )?,
-            attributes: GpuBuffer::addressable(
+            attributes: GpuBuffer::new(
                 self.device.clone(),
                 "rikka.ray.hooked_attributes",
                 u64::from(capacity) * size_of::<GpuAttribute>() as u64,
-                vk::BufferUsageFlags::STORAGE_BUFFER,
                 Placement::Device,
             )?,
         };
@@ -143,7 +140,7 @@ impl Hooks {
         let base = self
             .outputs
             .as_ref()
-            .map_or(0, |outputs| buffer(outputs).device_address());
+            .map_or(0, |outputs| buffer(outputs).address());
         base + u64::from(self.jobs[job as usize].at) * stride as u64
     }
 
@@ -181,16 +178,15 @@ impl Hooks {
             .mapped_slice_mut()
             .expect("hook jobs are host-visible")[..bytes.len()]
             .copy_from_slice(bytes);
-        Ok(table.buffer.device_address())
+        Ok(table.buffer.address())
     }
 }
 
 fn table_buffer(device: &Arc<RenderDevice>, capacity: u32) -> rikka_gpu::Result<GpuBuffer> {
-    GpuBuffer::addressable(
+    GpuBuffer::new(
         device.clone(),
         "rikka.ray.hook_jobs",
         u64::from(capacity) * size_of::<GpuHookJob>() as u64,
-        vk::BufferUsageFlags::STORAGE_BUFFER,
         Placement::Upload,
     )
 }

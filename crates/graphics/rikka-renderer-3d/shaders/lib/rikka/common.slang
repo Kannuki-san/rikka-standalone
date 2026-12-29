@@ -55,18 +55,20 @@ static const uint RIKKA_PASS_SHADOW = 1u << 1;
 static const uint RIKKA_PASS_LATE = 1u << 2;
 static const uint RIKKA_PASS_SEE_THROUGH = 1u << 3;
 
-[[vk::binding(0, 0)]] Sampler2D rikka_textures[];
-[[vk::binding(1, 0)]] Texture2D rikka_images[];
+[[vk::binding(0, 0)]] Texture2D rikka_images[];
 
-[[vk::binding(1, 0)]] Texture2D<uint4> rikka_identity_images[];
-[[vk::binding(2, 0)]] SamplerState rikka_samplers[];
-[[vk::binding(3, 0)]] [[vk::image_format("rgba16f")]] RWTexture2D<float4> rikka_storage_rgba16f[];
+[[vk::binding(0, 0)]] Texture2D<uint4> rikka_identity_images[];
+[[vk::binding(1, 0)]] SamplerState rikka_samplers[];
+[[vk::binding(2, 0)]] [[vk::image_format("rgba16f")]] RWTexture2D<float4> rikka_storage_rgba16f[];
 
-[[vk::binding(3, 0)]] [[vk::image_format("r32f")]] RWTexture2D<float> rikka_storage_r32f[];
+[[vk::binding(2, 0)]] [[vk::image_format("r32f")]] RWTexture2D<float> rikka_storage_r32f[];
 
+static const uint RIKKA_SAMPLER_LINEAR_REPEAT = 0u;
+static const uint RIKKA_SAMPLER_LINEAR_CLAMP = 1u;
+static const uint RIKKA_SAMPLER_NEAREST_CLAMP = 3u;
 static const uint RIKKA_SAMPLER_SHADOW = 5u;
 static const uint RIKKA_SAMPLER_DEPTH_REDUCE = 6u;
-[[vk::binding(2, 0)]] SamplerComparisonState rikka_shadow_samplers[];
+[[vk::binding(1, 0)]] SamplerComparisonState rikka_shadow_samplers[];
 
 struct RikkaLight {
     float3 position;

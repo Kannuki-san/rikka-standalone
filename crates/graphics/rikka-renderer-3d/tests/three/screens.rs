@@ -51,8 +51,8 @@ typealias Model = RikkaUnlitModel;
 const SOURCE_LINEAR: f32 = 0.2;
 
 fn renderer() -> TestRenderer {
-    rikka_test_renderer::renderer_3d("rikka-screen-test")
-        .expect("a Vulkan 1.3 device with the mesh feature set is required for these tests")
+    rikka_test_renderer::renderer("rikka-screen-test")
+        .expect("a Vulkan 1.4 device with the mesh feature set is required for these tests")
 }
 
 fn compiler() -> ShaderCompiler {

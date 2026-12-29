@@ -17,8 +17,7 @@ use rikka_types::{Color, Rect};
 const SIZE: u32 = 128;
 
 fn renderer() -> TestRenderer {
-    rikka_test_renderer::renderer_3d("rikka-model-test")
-        .expect("a Vulkan 1.3 device with the mesh feature set is required for these tests")
+    rikka_test_renderer::renderer("rikka-model-test").expect("a Vulkan 1.4 device")
 }
 
 fn png(red: u8, green: u8, blue: u8) -> Vec<u8> {
@@ -354,10 +353,7 @@ fn dropped_model_is_freed_next_frame() {
 
     assert!(renderer.reclaimer().is_empty());
     assert!(
-        !renderer
-            .three()
-            .destroy_mesh(mesh)
-            .expect("a renderer with mesh support"),
+        !renderer.three().destroy_mesh(mesh),
         "the model's mesh was let go of without another one being drawn first"
     );
 }

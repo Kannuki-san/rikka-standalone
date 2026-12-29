@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use ash::vk;
+use rikka_vulkan::vk;
 
 use crate::core::device::{QueueRole, RenderDevice};
 use crate::core::frame_ctx::PassTimer;
@@ -44,7 +44,7 @@ impl FrameTimeline {
             .semaphore_type(vk::SemaphoreType::TIMELINE)
             .initial_value(0);
         let info = vk::SemaphoreCreateInfo::default().push_next(&mut type_info);
-        let handle = unsafe { device.handle().create_semaphore(&info, None)? };
+        let handle = unsafe { device.handle().create_semaphore(&info)? };
         device.set_object_name(handle, name);
         Ok(Arc::new(Self { device, handle }))
     }
@@ -100,7 +100,7 @@ impl std::fmt::Debug for FrameTimeline {
 
 impl Drop for FrameTimeline {
     fn drop(&mut self) {
-        unsafe { self.device.handle().destroy_semaphore(self.handle, None) };
+        unsafe { self.device.handle().destroy_semaphore(self.handle) };
     }
 }
 
@@ -153,7 +153,7 @@ impl FrameRing {
         let pool_info = vk::CommandPoolCreateInfo::default()
             .flags(vk::CommandPoolCreateFlags::TRANSIENT)
             .queue_family_index(device.queue_family());
-        let command_pool = unsafe { device.handle().create_command_pool(&pool_info, None)? };
+        let command_pool = unsafe { device.handle().create_command_pool(&pool_info)? };
         device.set_object_name(command_pool, &format!("rikka.frame{slot}"));
 
         let alloc_info = vk::CommandBufferAllocateInfo::default()
@@ -166,7 +166,7 @@ impl FrameRing {
         let (buffers, timer) = match parts {
             Ok(parts) => parts,
             Err(err) => {
-                unsafe { device.handle().destroy_command_pool(command_pool, None) };
+                unsafe { device.handle().destroy_command_pool(command_pool) };
                 return Err(err);
             }
         };
@@ -201,6 +201,7 @@ impl FrameRing {
                 self.device
                     .handle()
                     .begin_command_buffer(cmd, &begin_info)?;
+                self.device.bind_heap(cmd);
             }
         }
         frame.setup_waits.clear();
@@ -408,7 +409,7 @@ impl Drop for FrameRing {
             for frame in &self.frames {
                 self.device
                     .handle()
-                    .destroy_command_pool(frame.command_pool, None);
+                    .destroy_command_pool(frame.command_pool);
             }
         }
     }

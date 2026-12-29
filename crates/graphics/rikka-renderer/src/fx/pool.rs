@@ -1,6 +1,6 @@
 use std::time::Instant;
 
-use ash::vk;
+use rikka_vulkan::vk;
 
 use rikka_gpu::core::frame_ctx::GpuFrameCtx;
 use rikka_gpu::core::image::{GpuImage, ImageAccess};
@@ -46,7 +46,7 @@ pub(crate) fn fx_image(
         format,
         vk::ImageUsageFlags::COLOR_ATTACHMENT | vk::ImageUsageFlags::SAMPLED,
     )?;
-    TableImage::register(image, ctx.resources, ctx.samplers.linear_clamp())
+    TableImage::register(image, ctx.resources)
 }
 
 struct PoolTarget {

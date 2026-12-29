@@ -19,7 +19,6 @@ name = "main"
 path = "tests/main.rs"
 
 [dependencies]
-ash.workspace = true
 bytemuck.workspace = true
 etagere.workspace = true
 rikka-colorimetry.workspace = true
@@ -29,9 +28,10 @@ rikka-spirv.workspace = true
 rikka-sync.workspace = true
 rikka-text.workspace = true
 rikka-types.workspace = true
+rikka-vulkan.workspace = true
 rustc-hash.workspace = true
-shaders-gpu.workspace = true
 shaders.workspace = true
+shaders-gpu.workspace = true
 smallvec.workspace = true
 tracing.workspace = true
 

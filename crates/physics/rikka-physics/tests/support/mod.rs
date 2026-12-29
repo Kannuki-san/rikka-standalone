@@ -17,9 +17,8 @@ pub(crate) const PATIENCE: Duration = Duration::from_secs(600);
 pub(crate) fn compute() -> Compute {
     Gpu::builder()
         .app_name("rikka-physics")
-        .compute_support()
         .build()
-        .expect("a Vulkan 1.3 device that can compute is required")
+        .expect("a Vulkan 1.4 device that can compute is required")
         .compute()
         .expect("compute work")
 }

@@ -4,7 +4,7 @@ mod transfer;
 
 use std::sync::Arc;
 
-use ash::vk;
+use rikka_vulkan::vk;
 use rustc_hash::FxHashMap;
 
 use crate::compute::ComputedCopy;
@@ -61,13 +61,7 @@ impl TexturePool {
         }
     }
 
-    pub fn insert_created(
-        &mut self,
-        bind: &mut BindPoint<'_>,
-        id: TextureId,
-        slot: u32,
-        created: Created,
-    ) {
+    pub fn insert_created(&mut self, id: TextureId, slot: u32, created: Created) {
         let listing = created.listing(slot);
         let Created {
             image,
@@ -77,8 +71,6 @@ impl TexturePool {
             shared_by,
             ..
         } = created;
-        bind.resources
-            .bind_reserved(slot, image.view(), bind.samplers.linear_clamp());
         self.enter(id, image, source, listing);
         if let Some(entry) = self.textures.get_mut(&id) {
             entry.components = components;
@@ -260,9 +252,7 @@ impl TexturePool {
     ) -> Result<TextureId> {
         let image =
             Use::Canvas.image(bind.device, vk::Extent2D { width, height }, OUTPUT_FORMAT)?;
-        let slot = bind
-            .resources
-            .allocate(image.view(), bind.samplers.linear_clamp())?;
+        let slot = bind.resources.allocate(&image.described())?;
         let id = self.book.allocate_id();
         let listing = Listing {
             slot,

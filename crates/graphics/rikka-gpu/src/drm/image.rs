@@ -2,7 +2,7 @@ use std::os::fd::{AsRawFd, BorrowedFd, IntoRawFd};
 use std::os::unix::fs::MetadataExt;
 use std::sync::Arc;
 
-use ash::vk;
+use rikka_vulkan::vk;
 
 use crate::core::device::RenderDevice;
 use crate::core::image::{GpuImage, ImageMemory, PartialImage};
@@ -234,7 +234,14 @@ fn import_single(
     let mut partial = PartialImage::new(&device, image);
     let memory = bind_single(&device, image, &spec.planes[0], &places[0])?;
     partial.bound(ImageMemory::Imported(memory));
-    GpuImage::finish_with(&device, partial, format, spec.extent(), components)
+    GpuImage::finish_with(
+        &device,
+        partial,
+        format,
+        spec.extent(),
+        components,
+        purpose.usage,
+    )
 }
 
 fn bind_single(
@@ -268,7 +275,7 @@ fn bind(
     offset: u64,
 ) -> Result<vk::DeviceMemory> {
     if let Err(err) = unsafe { device.handle().bind_image_memory(image, memory, offset) } {
-        unsafe { device.handle().free_memory(memory, None) };
+        unsafe { device.handle().free_memory(memory) };
         return Err(err.into());
     }
     Ok(memory)
@@ -319,7 +326,7 @@ pub(crate) fn create_placed(
     {
         return Ok((image, bound_at));
     }
-    unsafe { device.handle().destroy_image(image, None) };
+    unsafe { device.handle().destroy_image(image) };
     let image = create(spec.planes)?;
     Ok((image, places(image, &|_| 0)))
 }
@@ -397,7 +404,7 @@ pub(crate) fn create_image(
         info = info.push_next(&mut list);
     }
 
-    Ok(unsafe { device.handle().create_image(&info, None)? })
+    Ok(unsafe { device.handle().create_image(&info)? })
 }
 
 pub(crate) fn import_memory(
@@ -406,13 +413,15 @@ pub(crate) fn import_memory(
     requirements: vk::MemoryRequirements,
     dedicated: Option<vk::Image>,
 ) -> Result<vk::DeviceMemory> {
-    let dmabuf = device
-        .dmabuf()
-        .ok_or_else(|| Error::Unsupported("device does not support dmabuf import".into()))?;
+    if device.dmabuf().is_none() {
+        return Err(Error::Unsupported(
+            "device does not support dmabuf import".into(),
+        ));
+    }
 
     let mut fd_properties = vk::MemoryFdPropertiesKHR::default();
     unsafe {
-        dmabuf.memory_fd.get_memory_fd_properties(
+        device.handle().get_memory_fd_properties(
             vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT,
             fd.as_raw_fd(),
             &mut fd_properties,
@@ -434,16 +443,21 @@ pub(crate) fn import_memory(
         .handle_type(vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT)
         .fd(duplicate.as_raw_fd());
     let mut dedicated_info = vk::MemoryDedicatedAllocateInfo::default();
+    let mut flags =
+        vk::MemoryAllocateFlagsInfo::default().flags(vk::MemoryAllocateFlags::DEVICE_ADDRESS);
     let mut allocate = vk::MemoryAllocateInfo::default()
         .allocation_size(size)
         .memory_type_index(memory_type)
         .push_next(&mut import);
-    if let Some(image) = dedicated {
-        dedicated_info = dedicated_info.image(image);
-        allocate = allocate.push_next(&mut dedicated_info);
+    match dedicated {
+        Some(image) => {
+            dedicated_info = dedicated_info.image(image);
+            allocate = allocate.push_next(&mut dedicated_info);
+        }
+        None => allocate = allocate.push_next(&mut flags),
     }
 
-    let memory = unsafe { device.handle().allocate_memory(&allocate, None)? };
+    let memory = unsafe { device.handle().allocate_memory(&allocate)? };
     let _ = duplicate.into_raw_fd();
     Ok(memory)
 }

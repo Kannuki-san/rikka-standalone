@@ -1,8 +1,8 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use ash::vk::{self, Handle as _};
 use rikka_sync::Mutex;
+use rikka_vulkan::vk;
 
 use super::kernel::{Loaded, loaded};
 use super::object::Object;
@@ -10,7 +10,7 @@ use super::{Failure, cuda};
 use crate::driver::immediate::bound::Dirty;
 use crate::driver::immediate::context::{Context, Garbage};
 use crate::gpu::cuda::{Cuda, Start};
-use crate::gpu::{Device, Error};
+use crate::gpu::{Device, EVERYTHING, Error};
 
 /// The runtime an object belongs to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -96,21 +96,11 @@ impl Launches {
         };
         for (index, launch) in self.0.iter().enumerate() {
             if index > 0 {
-                follow(device, commands);
+                device.put_barrier(commands, EVERYTHING);
             }
             cuda.start(commands, &launch.start());
         }
     }
-}
-
-fn follow(device: &Device, commands: vk::CommandBuffer) {
-    let barriers = [vk::MemoryBarrier2::default()
-        .src_stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)
-        .src_access_mask(vk::AccessFlags2::MEMORY_WRITE)
-        .dst_stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)
-        .dst_access_mask(vk::AccessFlags2::MEMORY_READ | vk::AccessFlags2::MEMORY_WRITE)];
-    let dependency = vk::DependencyInfo::default().memory_barriers(&barriers);
-    unsafe { device.raw.cmd_pipeline_barrier2(commands, &dependency) };
 }
 
 #[derive(Debug)]
@@ -168,9 +158,7 @@ pub(in crate::driver) fn launch_in(context: &mut Context, launches: Launches) ->
     let commands = context.commands()?;
     launches.record(context.device, commands);
     context.show_everything()?;
-    context.dirty |= Dirty::ALL_SETS
-        .and(Dirty::SHADERS)
-        .and(Dirty::DESCRIPTOR_BUFFER);
+    context.dirty |= Dirty::ALL_SETS.and(Dirty::SHADERS).and(Dirty::HEAPS);
     context.draw_count += launches.0.len() as u32;
     context.discard(Garbage::Launches(Box::new(launches)));
     Ok(())

@@ -1,7 +1,7 @@
 use std::hash::Hasher;
 use std::sync::Arc;
 
-use ash::vk;
+use rikka_vulkan::vk;
 use rustc_hash::{FxHashMap, FxHasher};
 
 use crate::arena::{GpuArena, Span};
@@ -152,7 +152,6 @@ impl MaterialPool {
             &device,
             "rikka.three.material_blocks",
             BLOCK_ALIGNMENT as u32,
-            vk::BufferUsageFlags::STORAGE_BUFFER,
         )?;
         Ok(Self {
             table,

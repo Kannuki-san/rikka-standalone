@@ -25,7 +25,7 @@ fn shader_that_stores_a_constant() -> Vec<u32> {
     code
 }
 
-fn places(binds_root_constants: bool) -> Vec<(u32, u32)> {
+fn places() -> Vec<(u32, u32)> {
     let view = |kind, at| RootView {
         kind,
         space: 0,
@@ -43,10 +43,7 @@ fn places(binds_root_constants: bool) -> Vec<(u32, u32)> {
         roots: Some(Arc::new(roots)),
         ..Adaptation::default()
     };
-    let processor = Processor {
-        binds_root_constants,
-        ..Processor::default()
-    };
+    let processor = Processor::default();
     let code = shader_that_stores_a_constant();
     let compiled = compile(&code, &Interface::default(), &adaptation, processor);
     let spirv = compiled.expect("shader should translate").spirv;
@@ -66,7 +63,6 @@ fn places(binds_root_constants: bool) -> Vec<(u32, u32)> {
 }
 
 #[test]
-fn constants_with_an_address_in_the_root_are_bound_where_the_processor_wants_it() {
-    assert_eq!(places(true), [(sets::ROOT_CONSTANTS, CONSTANTS_AT)]);
-    assert_eq!(places(false), []);
+fn constants_with_an_address_in_the_root_are_bound_by_it() {
+    assert_eq!(places(), [(sets::ROOT_CONSTANTS, CONSTANTS_AT)]);
 }

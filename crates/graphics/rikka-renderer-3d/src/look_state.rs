@@ -1,7 +1,5 @@
 use std::sync::Arc;
 
-use ash::vk;
-
 use crate::error::Result;
 use crate::fluid::FluidState;
 use crate::graph::ImageStore;
@@ -29,11 +27,10 @@ impl LookState {
     pub(crate) fn new(device: &Arc<RenderDevice>) -> Result<Self> {
         Ok(Self {
             images: ImageStore::default(),
-            environment: GpuBuffer::addressable(
+            environment: GpuBuffer::new(
                 device.clone(),
                 "rikka.three.environment",
                 size_of::<GpuEnvironment>() as u64,
-                vk::BufferUsageFlags::STORAGE_BUFFER | vk::BufferUsageFlags::TRANSFER_DST,
                 Placement::Device,
             )?,
             surface_vert: MaterialShader::from_packed(shaders_3d::SURFACE_VERT),

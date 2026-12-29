@@ -5,16 +5,15 @@ mod recording;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use ash::{khr, vk};
 use rikka_android_textures::{Compressed, Decoder};
 use rikka_sync::{Mutex, RwLock};
+use rikka_vulkan::vk;
 
 pub(crate) use self::images::view;
 pub(crate) use self::physical::{Missing, WithoutTextures, made_with, missing};
 
 pub(crate) struct Textures {
     decoder: Decoder,
-    push: khr::push_descriptor::DeviceFn,
     missing: Missing,
     images: RwLock<HashMap<u64, Arc<Image>>>,
 }

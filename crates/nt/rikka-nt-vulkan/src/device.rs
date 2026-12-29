@@ -3,34 +3,35 @@ use std::ffi::{CStr, CString, c_char, c_void};
 use std::os::fd::{AsRawFd as _, FromRawFd as _, IntoRawFd as _, OwnedFd};
 use std::sync::{Arc, OnceLock};
 
-use ash::vk::{self, Handle as _};
 use rikka_nt_graphics::{
     AdapterDescription, ImageDescription, Order, SharedSignal, render_node_of,
 };
 use rikka_nt_kernel::subsystem::Width;
 use rikka_sync::Mutex;
 use rikka_syncobj::RenderNode;
+use rikka_vulkan::vk;
 
 use crate::chain::{Chain, chained};
 use crate::fences::Fences;
 use crate::instance::{current, give, is_known, lacks, names, property};
 use crate::memory::Memories;
 
-const HIDDEN: [&CStr; 21] = [
-    ash::khr::external_memory_fd::NAME,
-    ash::khr::external_semaphore_fd::NAME,
-    ash::khr::external_fence_fd::NAME,
-    ash::ext::external_memory_dma_buf::NAME,
-    ash::ext::image_drm_format_modifier::NAME,
-    ash::ext::physical_device_drm::NAME,
-    ash::ext::display_control::NAME,
-    ash::khr::display_swapchain::NAME,
-    ash::khr::shared_presentable_image::NAME,
-    ash::google::display_timing::NAME,
-    ash::ext::device_memory_report::NAME,
+const HIDDEN: [&CStr; 22] = [
+    vk::Extension::KhrExternalMemoryFd.name(),
+    vk::Extension::KhrExternalSemaphoreFd.name(),
+    c"VK_EXT_external_semaphore_drm_syncobj",
+    vk::Extension::KhrExternalFenceFd.name(),
+    vk::Extension::ExtExternalMemoryDmaBuf.name(),
+    vk::Extension::ExtImageDrmFormatModifier.name(),
+    vk::Extension::ExtPhysicalDeviceDrm.name(),
+    c"VK_EXT_display_control",
+    c"VK_KHR_display_swapchain",
+    vk::Extension::KhrSharedPresentableImage.name(),
+    c"VK_GOOGLE_display_timing",
+    c"VK_EXT_device_memory_report",
     c"VK_AMD_display_native_hdr",
     c"VK_AMD_anti_lag",
-    c"VK_EXT_map_memory_placed",
+    vk::Extension::ExtMapMemoryPlaced.name(),
     c"VK_EXT_present_timing",
     c"VK_KHR_present_mode_fifo_latest_ready",
     c"VK_EXT_present_mode_fifo_latest_ready",
@@ -43,85 +44,70 @@ const HIDDEN: [&CStr; 21] = [
 const VIDEO: &str = "VK_KHR_video_";
 
 const OWN: [(&CStr, u32, Option<&CStr>); 6] = [
-    (ash::ext::full_screen_exclusive::NAME, 4, None),
-    (ash::ext::hdr_metadata::NAME, 3, None),
+    (vk::Extension::ExtFullScreenExclusive.name(), 4, None),
+    (vk::Extension::ExtHdrMetadata.name(), 3, None),
     (
-        ash::khr::external_memory_win32::NAME,
+        vk::Extension::KhrExternalMemoryWin32.name(),
         1,
-        Some(ash::khr::external_memory_fd::NAME),
+        Some(vk::Extension::KhrExternalMemoryFd.name()),
     ),
     (
-        ash::khr::external_semaphore_win32::NAME,
+        vk::Extension::KhrExternalSemaphoreWin32.name(),
         1,
-        Some(ash::khr::external_semaphore_fd::NAME),
+        Some(vk::Extension::KhrExternalSemaphoreFd.name()),
     ),
     (
-        ash::khr::external_fence_win32::NAME,
+        vk::Extension::KhrExternalFenceWin32.name(),
         1,
-        Some(ash::khr::external_fence_fd::NAME),
+        Some(vk::Extension::KhrExternalFenceFd.name()),
     ),
     (
-        ash::khr::win32_keyed_mutex::NAME,
+        vk::Extension::KhrWin32KeyedMutex.name(),
         1,
-        Some(ash::khr::external_memory_fd::NAME),
+        Some(vk::Extension::KhrExternalMemoryFd.name()),
     ),
 ];
 
 const NEEDED: [&CStr; 13] = [
-    ash::khr::bind_memory2::NAME,
-    ash::khr::get_memory_requirements2::NAME,
-    ash::khr::dedicated_allocation::NAME,
-    ash::khr::maintenance1::NAME,
-    ash::khr::sampler_ycbcr_conversion::NAME,
-    ash::khr::image_format_list::NAME,
-    ash::khr::external_memory::NAME,
-    ash::khr::external_memory_fd::NAME,
-    ash::ext::external_memory_dma_buf::NAME,
-    ash::ext::image_drm_format_modifier::NAME,
-    ash::khr::external_semaphore_fd::NAME,
-    ash::khr::external_fence_fd::NAME,
-    ash::ext::queue_family_foreign::NAME,
+    c"VK_KHR_bind_memory2",
+    c"VK_KHR_get_memory_requirements2",
+    c"VK_KHR_dedicated_allocation",
+    c"VK_KHR_maintenance1",
+    c"VK_KHR_sampler_ycbcr_conversion",
+    c"VK_KHR_image_format_list",
+    c"VK_KHR_external_memory",
+    vk::Extension::KhrExternalMemoryFd.name(),
+    vk::Extension::ExtExternalMemoryDmaBuf.name(),
+    vk::Extension::ExtImageDrmFormatModifier.name(),
+    vk::Extension::KhrExternalSemaphoreFd.name(),
+    vk::Extension::KhrExternalFenceFd.name(),
+    vk::Extension::ExtQueueFamilyForeign.name(),
 ];
 
 const SHARING: [&CStr; 3] = [
-    ash::khr::external_memory_fd::NAME,
-    ash::khr::external_semaphore_fd::NAME,
-    ash::khr::timeline_semaphore::NAME,
+    vk::Extension::KhrExternalMemoryFd.name(),
+    vk::Extension::KhrExternalSemaphoreFd.name(),
+    c"VK_KHR_timeline_semaphore",
 ];
 
 const PLACING: [&CStr; 2] = [
-    ash::khr::map_memory2::NAME,
-    ash::ext::map_memory_placed::NAME,
+    c"VK_KHR_map_memory2",
+    vk::Extension::ExtMapMemoryPlaced.name(),
 ];
 
-pub(crate) struct Files {
-    pub(crate) memory: ash::khr::external_memory_fd::Device,
-    pub(crate) semaphore: ash::khr::external_semaphore_fd::Device,
-    pub(crate) fence: ash::khr::external_fence_fd::Device,
-}
-
 pub(crate) struct Showing {
-    pub(crate) modifiers: ash::ext::image_drm_format_modifier::Device,
     pub(crate) node: RenderNode,
 }
 
-pub(crate) struct Placing {
-    pub(crate) commands: ash::khr::map_memory2::Device,
-    pub(crate) step: u64,
-}
-
 pub(crate) struct Device {
-    pub(crate) instance: ash::Instance,
+    pub(crate) instance: rikka_vulkan::Instance,
     pub(crate) physical: vk::PhysicalDevice,
-    pub(crate) raw: ash::Device,
+    pub(crate) raw: rikka_vulkan::Device,
+    pub(crate) replaced: rikka_vulkan::Replaced,
     pub(crate) memory_types: vk::PhysicalDeviceMemoryProperties,
-    pub(crate) files: Files,
-    pub(crate) placing: Option<Placing>,
+    pub(crate) placing_step: Option<u64>,
     pub(crate) memories: Memories,
     extensions: Vec<CString>,
-    submit_more: Option<vk::PFN_vkQueueSubmit2>,
-    signal_semaphore: Option<vk::PFN_vkSignalSemaphore>,
-    bind_images: Option<vk::PFN_vkBindImageMemory2>,
     pub(crate) fences: Fences,
     pub(crate) images: Mutex<HashMap<vk::Image, ImageDescription>>,
     pub(crate) guests: Mutex<HashMap<vk::Image, vk::DeviceMemory>>,
@@ -143,7 +129,7 @@ pub(crate) fn of_queue(queue: vk::Queue) -> Option<(Arc<Device>, u32)> {
 
 impl Device {
     pub(crate) fn finds(&self, name: &CStr) -> bool {
-        let find = self.instance.fp_v1_0().get_device_proc_addr;
+        let find = self.instance.commands().get_device_proc_addr;
         unsafe { find(self.raw.handle(), name.as_ptr()) }.is_some()
     }
 
@@ -151,36 +137,6 @@ impl Device {
         self.extensions
             .iter()
             .any(|known| known.as_c_str() == extension)
-    }
-
-    pub(crate) unsafe fn submit_more(
-        &self,
-        queue: vk::Queue,
-        count: u32,
-        all: *const vk::SubmitInfo2<'_>,
-        fence: vk::Fence,
-    ) -> vk::Result {
-        match self.submit_more {
-            Some(submit) => unsafe { submit(queue, count, all, fence) },
-            None => vk::Result::ERROR_FEATURE_NOT_PRESENT,
-        }
-    }
-
-    pub(crate) unsafe fn signal_semaphore(
-        &self,
-        asked: &vk::SemaphoreSignalInfo<'_>,
-    ) -> vk::Result {
-        match self.signal_semaphore {
-            Some(signal) => unsafe { signal(self.raw.handle(), asked) },
-            None => vk::Result::ERROR_FEATURE_NOT_PRESENT,
-        }
-    }
-
-    pub(crate) fn bind_images(&self, all: &[vk::BindImageMemoryInfo<'_>]) -> vk::Result {
-        match self.bind_images {
-            Some(bind) => unsafe { bind(self.raw.handle(), all.len() as u32, all.as_ptr()) },
-            None => vk::Result::ERROR_FEATURE_NOT_PRESENT,
-        }
     }
 
     pub(crate) fn bring_semaphore(
@@ -196,7 +152,7 @@ impl Device {
             .semaphore(semaphore)
             .handle_type(vk::ExternalSemaphoreHandleTypeFlags::OPAQUE_FD)
             .fd(file.as_raw_fd());
-        unsafe { self.files.semaphore.import_semaphore_fd(&information)? };
+        unsafe { self.raw.import_semaphore_fd(&information)? };
         let _ = file.into_raw_fd();
         Ok(())
     }
@@ -210,12 +166,12 @@ impl Device {
         let information = vk::SemaphoreCreateInfo::default()
             .push_next(&mut kind)
             .push_next(&mut export);
-        let semaphore = unsafe { self.raw.create_semaphore(&information, None)? };
+        let semaphore = unsafe { self.raw.create_semaphore(&information)? };
         let request = vk::SemaphoreGetFdInfoKHR::default()
             .semaphore(semaphore)
             .handle_type(OF_FILE);
-        let file = unsafe { self.files.semaphore.get_semaphore_fd(&request) }
-            .inspect_err(|_| unsafe { self.raw.destroy_semaphore(semaphore, None) })?;
+        let file = unsafe { self.raw.get_semaphore_fd(&request) }
+            .inspect_err(|_| unsafe { self.raw.destroy_semaphore(semaphore) })?;
         let file = unsafe { OwnedFd::from_raw_fd(file) };
         Ok((semaphore, Order::new(SharedSignal::new(file))))
     }
@@ -224,9 +180,9 @@ impl Device {
         let mut kind =
             vk::SemaphoreTypeCreateInfo::default().semaphore_type(vk::SemaphoreType::TIMELINE);
         let information = vk::SemaphoreCreateInfo::default().push_next(&mut kind);
-        let semaphore = unsafe { self.raw.create_semaphore(&information, None)? };
+        let semaphore = unsafe { self.raw.create_semaphore(&information)? };
         self.bring_semaphore(semaphore, shared)
-            .inspect_err(|_| unsafe { self.raw.destroy_semaphore(semaphore, None) })?;
+            .inspect_err(|_| unsafe { self.raw.destroy_semaphore(semaphore) })?;
         Ok(semaphore)
     }
 
@@ -237,28 +193,23 @@ impl Device {
                 let node = RenderNode::open(&node)
                     .inspect_err(|error| tracing::error!("failed to open render node: {error}"))
                     .ok()?;
-                Some(Showing {
-                    modifiers: ash::ext::image_drm_format_modifier::Device::new(
-                        &self.instance,
-                        &self.raw,
-                    ),
-                    node,
-                })
+                Some(Showing { node })
             })
             .as_ref()
     }
 }
 
-fn of_host(instance: &ash::Instance, physical: vk::PhysicalDevice) -> Vec<vk::ExtensionProperties> {
-    unsafe { instance.enumerate_device_extension_properties(physical) }.unwrap_or_default()
+fn of_host(
+    instance: &rikka_vulkan::Instance,
+    physical: vk::PhysicalDevice,
+) -> Vec<vk::ExtensionProperties> {
+    unsafe { instance.enumerate_device_extension_properties(physical, None) }.unwrap_or_default()
 }
 
 fn offered(host: &[vk::ExtensionProperties]) -> Vec<vk::ExtensionProperties> {
     let is_narrow = Width::of_process() == Width::Narrow;
     let is_offered = |property: &&vk::ExtensionProperties| {
-        let Ok(name) = property.extension_name_as_c_str() else {
-            return false;
-        };
+        let name = property.extension_name();
         let is_video = name.to_bytes().starts_with(VIDEO.as_bytes());
         is_known(property)
             && !HIDDEN.contains(&name)
@@ -305,9 +256,9 @@ pub(crate) unsafe extern "C" fn properties(
     };
     let to = unsafe { &mut *to };
     unsafe { instance.get_physical_device_properties2(physical, to) };
-    let identifier: [u8; vk::LUID_SIZE] = {
+    let identifier: [u8; vk::LUID_SIZE as usize] = {
         let [low, high] = AdapterDescription::IDENTIFIER.map(u32::to_le_bytes);
-        let mut bytes = [0; vk::LUID_SIZE];
+        let mut bytes = [0; vk::LUID_SIZE as usize];
         bytes[..4].copy_from_slice(&low);
         bytes[4..].copy_from_slice(&high);
         bytes
@@ -338,7 +289,7 @@ fn wanted_of<'a>(asked: &[&'a CStr], host: &[vk::ExtensionProperties]) -> Vec<&'
             None => add(name),
         }
     }
-    let needed: &[&CStr] = if asked.contains(&ash::khr::swapchain::NAME) {
+    let needed: &[&CStr] = if asked.contains(&vk::Extension::KhrSwapchain.name()) {
         &NEEDED
     } else {
         &[]
@@ -399,7 +350,7 @@ pub(crate) unsafe extern "C" fn create(
     information.enabled_extension_count = pointers.len() as u32;
     information.pp_enabled_extension_names = pointers.as_ptr();
     information.p_next = chain.link();
-    let raw = match unsafe { instance.create_device(physical, &information, None) } {
+    let raw = match unsafe { instance.create_device(physical, &information) } {
         Ok(raw) => raw,
         Err(error) => {
             tracing::warn!("failed to make device of Vulkan: {error}");
@@ -407,35 +358,16 @@ pub(crate) unsafe extern "C" fn create(
         }
     };
     let handle = raw.handle();
-    let find = |names: [&CStr; 2]| {
-        let find = instance.fp_v1_0().get_device_proc_addr;
-        names
-            .into_iter()
-            .find_map(|name| unsafe { find(handle, name.as_ptr()) })
-    };
     let made = Device {
-        memory_types: unsafe { instance.get_physical_device_memory_properties(physical) },
-        files: Files {
-            memory: ash::khr::external_memory_fd::Device::new(&instance, &raw),
-            semaphore: ash::khr::external_semaphore_fd::Device::new(&instance, &raw),
-            fence: ash::khr::external_fence_fd::Device::new(&instance, &raw),
-        },
-        placing: is_placed.then(|| Placing {
-            commands: ash::khr::map_memory2::Device::new(&instance, &raw),
-            step: step_of(&instance, physical),
-        }),
+        replaced: unsafe { instance.replaced(handle) },
+        memory_types: unsafe { instance.device_memory(physical) },
+        placing_step: is_placed.then(|| step_of(&instance, physical)),
         memories: Memories::default(),
         extensions: asked.iter().map(|name| (*name).to_owned()).collect(),
-        submit_more: find([c"vkQueueSubmit2", c"vkQueueSubmit2KHR"])
-            .map(|found| unsafe { std::mem::transmute(found) }),
-        signal_semaphore: find([c"vkSignalSemaphore", c"vkSignalSemaphoreKHR"])
-            .map(|found| unsafe { std::mem::transmute(found) }),
-        bind_images: find([c"vkBindImageMemory2", c"vkBindImageMemory2KHR"])
-            .map(|found| unsafe { std::mem::transmute(found) }),
         fences: Fences::default(),
         images: Mutex::default(),
         guests: Mutex::default(),
-        shares_signals: asked.contains(&ash::khr::external_semaphore_win32::NAME),
+        shares_signals: asked.contains(&vk::Extension::KhrExternalSemaphoreWin32.name()),
         instance,
         physical,
         raw,
@@ -459,7 +391,7 @@ fn turn_timelines_on(chain: &mut Chain) {
     }
 }
 
-fn step_of(instance: &ash::Instance, physical: vk::PhysicalDevice) -> u64 {
+fn step_of(instance: &rikka_vulkan::Instance, physical: vk::PhysicalDevice) -> u64 {
     let mut placed = vk::PhysicalDeviceMapMemoryPlacedPropertiesEXT::default();
     let mut properties = vk::PhysicalDeviceProperties2::default().push_next(&mut placed);
     unsafe { instance.get_physical_device_properties2(physical, &mut properties) };
@@ -476,7 +408,7 @@ pub(crate) unsafe extern "C" fn destroy(device: vk::Device, _allocator: *const c
         .and_then(|devices| devices.remove(&device));
     if let Some(device) = gone {
         device.fences.destroy(&device.raw);
-        unsafe { device.raw.destroy_device(None) };
+        unsafe { device.raw.destroy_device() };
     }
 }
 

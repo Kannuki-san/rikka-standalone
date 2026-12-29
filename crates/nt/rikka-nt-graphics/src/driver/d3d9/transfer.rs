@@ -1,9 +1,9 @@
 use std::sync::atomic::Ordering;
 
-use ash::vk;
 use rikka_nt_abi::NtStatus;
 use rikka_nt_kernel::subsystem::copy_out;
 use rikka_nt_video::Tuning;
+use rikka_vulkan::vk;
 
 use super::device::{DeviceState, Owner, answer, unreadable};
 use super::handle::find;

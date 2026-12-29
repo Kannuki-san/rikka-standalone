@@ -654,6 +654,9 @@ rikka-video-render = { path = "crates/media/rikka-video-render" }
 rikka-viewport = { path = "crates/ui/rikka-viewport" }
 rikka-virtual-input = { path = "crates/session/rikka-virtual-input" }
 rikka-vrm = { path = "crates/model/rikka-vrm" }
+rikka-vulkan = { path = "crates/graphics/rikka-vulkan" }
+rikka-vulkan-memory = { path = "crates/graphics/rikka-vulkan-memory" }
+rikka-vulkan-scanner = { path = "crates/graphics/rikka-vulkan-scanner" }
 rikka-vulkan-video = { path = "crates/media/rikka-vulkan-video" }
 rikka-watch = { path = "crates/foundation/rikka-watch" }
 rikka-waveform = { path = "crates/media/rikka-waveform" }
@@ -745,7 +748,6 @@ alsa = "0.12"
 anyhow = "1"
 arc-swap = "1"
 argon2 = { version = "0.6", default-features = false, features = ["alloc", "zeroize"] }
-ash = "0.38"
 async-io = "2"
 async-trait = "0.1"
 base64 = "0.23"
@@ -781,7 +783,6 @@ gbm = { version = "0.18", default-features = false, features = ["drm-support"] }
 getrandom = "0.4"
 gif = "0.14"
 glam = { version = "0.34", features = ["bytemuck", "serde"] }
-gpu-allocator = { version = "0.28", default-features = false, features = ["std", "vulkan"] }
 grep-matcher = "0.1"
 grep-regex = "0.1"
 grep-searcher = "0.1"

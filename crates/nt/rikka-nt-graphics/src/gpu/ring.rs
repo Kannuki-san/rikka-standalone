@@ -2,20 +2,30 @@ use std::collections::{BTreeSet, VecDeque};
 use std::ops::Range;
 use std::sync::Arc;
 
-use ash::vk;
-use gpu_allocator::MemoryLocation;
+use rikka_vulkan::vk;
+use rikka_vulkan_memory::Placement;
 
-use super::{Buffer, Device, Error, Timeline, put_descriptor};
+use super::{Buffer, Device, Error, HeapPlace, HeapRoom, Heaps, Timeline, put_descriptor};
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Slice {
-    pub(crate) buffer: vk::Buffer,
     pub(crate) offset: u64,
     pub(crate) address: u64,
     pub(crate) mapped: *mut u8,
 }
 
-const LINE: usize = 64;
+impl Slice {
+    pub(crate) fn of(block: &Buffer, offset: u64) -> Self {
+        let mapped = block.mapped.map(|mapped| (mapped + offset) as *mut u8);
+        Self {
+            offset,
+            address: block.address + offset,
+            mapped: mapped.unwrap_or(std::ptr::null_mut()),
+        }
+    }
+}
+
+pub(crate) const LINE: usize = 64;
 
 #[derive(Clone, Copy, Debug)]
 #[repr(C, align(64))]
@@ -71,8 +81,9 @@ unsafe impl Send for Slice {}
 #[derive(Debug)]
 pub(crate) struct Ring {
     timeline: Arc<Timeline>,
-    usage: vk::BufferUsageFlags,
+    usage: vk::BufferUsageFlags2,
     block_len: u64,
+    head: u64,
     current: Option<Buffer>,
     at: u64,
     full: Vec<Buffer>,
@@ -82,18 +93,37 @@ pub(crate) struct Ring {
 impl Ring {
     pub(crate) fn new(
         timeline: Arc<Timeline>,
-        usage: vk::BufferUsageFlags,
+        usage: vk::BufferUsageFlags2,
         block_len: u64,
     ) -> Self {
         Self {
             timeline,
             usage,
             block_len,
+            head: 0,
             current: None,
             at: 0,
             full: Vec::new(),
             waiting: VecDeque::new(),
         }
+    }
+
+    pub(crate) fn of_heaps(timeline: Arc<Timeline>, block_len: u64, reserve: u64) -> Self {
+        Self {
+            head: reserve.next_multiple_of(LINE as u64),
+            ..Self::new(timeline, Heaps::usage(), block_len)
+        }
+    }
+
+    pub(crate) fn place(&self) -> Option<HeapPlace> {
+        let block = self.current.as_ref()?;
+        Some(HeapPlace::of(block, self.head))
+    }
+
+    pub(crate) fn heap_room(&mut self, device: &Device, images: usize) -> Result<HeapRoom, Error> {
+        let slice = self.take(device, device.heaps.len_of_images(images), LINE as u64)?;
+        let place = self.place().ok_or(Error::NoGpu)?;
+        Ok(HeapRoom { place, slice })
     }
 
     pub(crate) fn base(&self) -> u64 {
@@ -114,18 +144,13 @@ impl Ring {
             .as_ref()
             .is_some_and(|buffer| at + len <= buffer.len);
         if !fits {
-            self.move_on(device, len)?;
-            at = 0;
+            self.move_on(device, self.head + len)?;
+            at = self.head;
         }
         self.at = at + len;
         let block = self.current.as_ref().ok_or(Error::NoGpu)?;
-        let mapped = block.mapped.ok_or(Error::NoGpu)?;
-        Ok(Slice {
-            buffer: block.raw,
-            offset: at,
-            address: block.address + at,
-            mapped: (mapped + at) as *mut u8,
-        })
+        block.mapped.ok_or(Error::NoGpu)?;
+        Ok(Slice::of(block, at))
     }
 
     #[cold]
@@ -142,7 +167,7 @@ impl Ring {
                 device,
                 self.block_len.max(len),
                 self.usage,
-                MemoryLocation::CpuToGpu,
+                Placement::Upload,
             )?,
         };
         self.current = Some(block);

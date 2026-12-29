@@ -2,9 +2,9 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::os::fd::{AsRawFd as _, FromRawFd as _, IntoRawFd as _, OwnedFd};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
-use ash::vk::{self, Handle as _};
 use rikka_nt_graphics::{Backing, Held, Progress, Shared, SharedFence, SharedSignal};
 use rikka_sync::Mutex;
+use rikka_vulkan::vk;
 
 use crate::device::Device;
 
@@ -21,91 +21,101 @@ struct Word {
 impl Word {
     fn exported(device: &Device) -> Result<(Self, Backing), vk::Result> {
         use vk::MemoryPropertyFlags as Properties;
-        const WANTED: Properties = Properties::from_raw(
-            Properties::HOST_VISIBLE.as_raw()
-                | Properties::HOST_COHERENT.as_raw()
-                | Properties::HOST_CACHED.as_raw(),
-        );
+        const WANTED: Properties = Properties::HOST_VISIBLE
+            .union(Properties::HOST_COHERENT)
+            .union(Properties::HOST_CACHED);
         let raw = &device.raw;
         let buffer = Self::buffer(raw)?;
         let needed = unsafe { raw.get_buffer_memory_requirements(buffer) };
-        let kind = (0..)
-            .zip(device.memory_types.memory_types_as_slice())
-            .find(|(index, kind)| {
-                needed.memory_type_bits & 1 << index != 0 && kind.property_flags.contains(WANTED)
-            })
-            .map(|(index, _)| index)
-            .ok_or(vk::Result::ERROR_OUT_OF_HOST_MEMORY)?;
+        let kind = device
+            .memory_types
+            .find_type(needed.memory_type_bits, WANTED)
+            .ok_or(vk::Result::ERROR_OUT_OF_HOST_MEMORY)
+            .inspect_err(|_| unsafe { raw.destroy_buffer(buffer) })?;
         let mut export = vk::ExportMemoryAllocateInfo::default().handle_types(OF_FILE);
-        let word = Self::filled(raw, buffer, needed.size, kind, &mut export)?;
+        let memory = Self::allocated(raw, buffer, needed.size, kind, &mut export)?;
+        let word = Self::mapped(raw, buffer, memory)?;
         let request = vk::MemoryGetFdInfoKHR::default()
             .memory(word.memory)
             .handle_type(OF_FILE);
-        let file = unsafe { device.files.memory.get_memory_fd(&request)? };
+        let file =
+            unsafe { device.raw.get_memory_fd(&request) }.inspect_err(|_| word.destroy(raw))?;
         let file = unsafe { OwnedFd::from_raw_fd(file) };
         Ok((word, Backing::new(file, needed.size, kind, false)))
     }
 
     fn imported(device: &Device, backing: &Backing) -> Result<Self, vk::Result> {
         let raw = &device.raw;
-        let buffer = Self::buffer(raw)?;
         let file = backing
             .file()
             .map_err(|_| vk::Result::ERROR_INVALID_EXTERNAL_HANDLE)?;
+        let buffer = Self::buffer(raw)?;
         let mut import = vk::ImportMemoryFdInfoKHR::default()
             .handle_type(OF_FILE)
             .fd(file.as_raw_fd());
-        let word = Self::filled(raw, buffer, backing.len, backing.kind, &mut import)?;
+        let memory = Self::allocated(raw, buffer, backing.len, backing.kind, &mut import)?;
         let _ = file.into_raw_fd();
-        Ok(word)
+        Self::mapped(raw, buffer, memory)
     }
 
-    fn buffer(raw: &ash::Device) -> Result<vk::Buffer, vk::Result> {
+    fn buffer(raw: &rikka_vulkan::Device) -> Result<vk::Buffer, vk::Result> {
         let mut external = vk::ExternalMemoryBufferCreateInfo::default().handle_types(OF_FILE);
         let information = vk::BufferCreateInfo::default()
             .size(WORD_LEN)
             .usage(vk::BufferUsageFlags::TRANSFER_DST)
             .push_next(&mut external);
-        unsafe { raw.create_buffer(&information, None) }
+        unsafe { raw.create_buffer(&information) }
     }
 
-    fn filled(
-        raw: &ash::Device,
+    fn allocated(
+        raw: &rikka_vulkan::Device,
         buffer: vk::Buffer,
         len: u64,
         kind: u32,
-        sharing: &mut impl vk::ExtendsMemoryAllocateInfo,
-    ) -> Result<Self, vk::Result> {
+        sharing: &mut impl for<'a> vk::Extends<vk::MemoryAllocateInfo<'a>>,
+    ) -> Result<vk::DeviceMemory, vk::Result> {
         let allocation = vk::MemoryAllocateInfo::default()
             .allocation_size(len)
             .memory_type_index(kind)
             .push_next(sharing);
-        let fill = || unsafe {
-            let memory = raw.allocate_memory(&allocation, None)?;
-            raw.bind_buffer_memory(buffer, memory, 0)
-                .and_then(|()| {
-                    raw.map_memory(memory, 0, vk::WHOLE_SIZE, vk::MemoryMapFlags::empty())
-                })
-                .inspect_err(|_| raw.free_memory(memory, None))
-                .map(|mapped| (memory, mapped as u64))
+        unsafe { raw.allocate_memory(&allocation) }
+            .inspect_err(|_| unsafe { raw.destroy_buffer(buffer) })
+    }
+
+    fn mapped(
+        raw: &rikka_vulkan::Device,
+        buffer: vk::Buffer,
+        memory: vk::DeviceMemory,
+    ) -> Result<Self, vk::Result> {
+        let mapped = unsafe {
+            raw.bind_buffer_memory(buffer, memory, 0).and_then(|()| {
+                raw.map_memory(memory, 0, vk::WHOLE_SIZE, vk::MemoryMapFlags::empty())
+            })
         };
-        let (memory, mapped) =
-            fill().inspect_err(|_| unsafe { raw.destroy_buffer(buffer, None) })?;
-        Ok(Self {
-            buffer,
-            memory,
-            mapped,
-        })
+        match mapped {
+            Ok(mapped) => Ok(Self {
+                buffer,
+                memory,
+                mapped: mapped as u64,
+            }),
+            Err(error) => {
+                unsafe {
+                    raw.destroy_buffer(buffer);
+                    raw.free_memory(memory);
+                }
+                Err(error)
+            }
+        }
     }
 
     fn write(&self, value: u64) {
         unsafe { &*(self.mapped as *const AtomicU64) }.store(value, Ordering::Release);
     }
 
-    fn destroy(&self, raw: &ash::Device) {
+    fn destroy(&self, raw: &rikka_vulkan::Device) {
         unsafe {
-            raw.destroy_buffer(self.buffer, None);
-            raw.free_memory(self.memory, None);
+            raw.destroy_buffer(self.buffer);
+            raw.free_memory(self.memory);
         }
     }
 }
@@ -171,7 +181,7 @@ impl Fences {
         let request = vk::SemaphoreGetFdInfoKHR::default()
             .semaphore(semaphore)
             .handle_type(vk::ExternalSemaphoreHandleTypeFlags::OPAQUE_FD);
-        let file = unsafe { device.files.semaphore.get_semaphore_fd(&request)? };
+        let file = unsafe { device.raw.get_semaphore_fd(&request)? };
         let file = unsafe { OwnedFd::from_raw_fd(file) };
         let value = unsafe { device.raw.get_semaphore_counter_value(semaphore)? };
         let (word, backing) = Word::exported(device)?;
@@ -203,13 +213,20 @@ impl Fences {
             let mut kind =
                 vk::SemaphoreTypeCreateInfo::default().semaphore_type(vk::SemaphoreType::TIMELINE);
             let information = vk::SemaphoreCreateInfo::default().push_next(&mut kind);
-            unsafe { raw.create_semaphore(&information, None)? }
+            unsafe { raw.create_semaphore(&information)? }
         };
-        device.bring_semaphore(timeline, &shared.timeline)?;
+        let word = device
+            .bring_semaphore(timeline, &shared.timeline)
+            .and_then(|()| Word::imported(device, &shared.word))
+            .inspect_err(|_| {
+                if timeline != semaphore {
+                    unsafe { raw.destroy_semaphore(timeline) };
+                }
+            })?;
         let fence = Fence {
             shared: shared.hold(),
             timeline,
-            word: Word::imported(device, &shared.word)?,
+            word,
         };
         self.add(semaphore, fence);
         Ok(())
@@ -219,12 +236,12 @@ impl Fences {
         self.known.lock().get(&semaphore)?.shared.get()
     }
 
-    pub(crate) fn forget(&self, raw: &ash::Device, semaphore: vk::Semaphore) {
+    pub(crate) fn forget(&self, raw: &rikka_vulkan::Device, semaphore: vk::Semaphore) {
         self.timelines.lock().remove(&semaphore);
         if let Some(fence) = self.known.lock().remove(&semaphore) {
             fence.word.destroy(raw);
             if fence.timeline != semaphore {
-                unsafe { raw.destroy_semaphore(fence.timeline, None) };
+                unsafe { raw.destroy_semaphore(fence.timeline) };
             }
         }
     }
@@ -258,17 +275,18 @@ impl Fences {
 
     pub(crate) fn record(
         &self,
-        raw: &ash::Device,
+        device: &Device,
         family: u32,
         signal: &Signal,
     ) -> Result<vk::CommandBuffer, vk::Result> {
+        let (raw, replaced) = (&device.raw, &device.replaced);
         let mut all = self.commands.lock();
         let of_family = all.entry(family).or_default();
         if of_family.pool.is_null() {
             let information = vk::CommandPoolCreateInfo::default()
                 .flags(vk::CommandPoolCreateFlags::RESET_COMMAND_BUFFER)
                 .queue_family_index(family);
-            of_family.pool = unsafe { raw.create_command_pool(&information, None)? };
+            of_family.pool = unsafe { raw.create_command_pool(&information)? };
         }
         let is_free = of_family.used.front().is_some_and(|(_, timeline, value)| {
             let reached = unsafe { raw.get_semaphore_counter_value(*timeline) };
@@ -293,7 +311,7 @@ impl Fences {
             .flags(vk::CommandBufferUsageFlags::ONE_TIME_SUBMIT);
         unsafe {
             raw.begin_command_buffer(commands, &begin)?;
-            raw.cmd_pipeline_barrier(
+            replaced.cmd_pipeline_barrier(
                 commands,
                 vk::PipelineStageFlags::ALL_COMMANDS,
                 vk::PipelineStageFlags::TRANSFER,
@@ -302,8 +320,8 @@ impl Fences {
                 &[],
                 &[],
             );
-            raw.cmd_update_buffer(commands, signal.buffer, 0, &signal.value.to_le_bytes());
-            raw.cmd_pipeline_barrier(
+            replaced.cmd_update_buffer(commands, signal.buffer, 0, &signal.value.to_le_bytes());
+            replaced.cmd_pipeline_barrier(
                 commands,
                 vk::PipelineStageFlags::TRANSFER,
                 vk::PipelineStageFlags::HOST,
@@ -320,9 +338,9 @@ impl Fences {
         Ok(commands)
     }
 
-    pub(crate) fn destroy(&self, raw: &ash::Device) {
+    pub(crate) fn destroy(&self, raw: &rikka_vulkan::Device) {
         for commands in self.commands.lock().values() {
-            unsafe { raw.destroy_command_pool(commands.pool, None) };
+            unsafe { raw.destroy_command_pool(commands.pool) };
         }
     }
 }

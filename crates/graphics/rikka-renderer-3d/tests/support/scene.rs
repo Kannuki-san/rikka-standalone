@@ -7,8 +7,8 @@ use rikka_renderer_3d::{
 use rikka_test_renderer::TestRenderer;
 
 pub(crate) fn renderer() -> TestRenderer {
-    rikka_test_renderer::renderer_3d("rikka-mesh-test")
-        .expect("a Vulkan 1.3 device with the mesh feature set is required for these tests")
+    rikka_test_renderer::renderer("rikka-mesh-test")
+        .expect("a Vulkan 1.4 device with the mesh feature set is required for these tests")
 }
 
 pub(crate) fn quad(renderer: &mut Renderer, z: f32, half: f32) -> MeshId {

@@ -1,8 +1,5 @@
 __exported import rikka.common;
 
-static const uint RIKKA_ATMO_SAMPLER_REPEAT = 0u;
-static const uint RIKKA_ATMO_SAMPLER_CLAMP = 1u;
-
 static const float RIKKA_PLANET_RADIUS = 6360.0;
 static const float RIKKA_ATMOSPHERE_RADIUS = 6460.0;
 static const float3 RIKKA_RAYLEIGH_SCATTERING = float3(5.802e-3, 13.558e-3, 33.1e-3);
@@ -136,7 +133,7 @@ float3 rikka_transmittance_to(RikkaSky sky, float3 position, float3 direction) {
     float mu = dot(position, direction) / length(position);
     float2 size = rikka_lut_size(sky.transmittance_lut);
     return rikka_atmo_fetch(sky.transmittance_lut, rikka_transmittance_uv(r, mu, size),
-                            RIKKA_ATMO_SAMPLER_CLAMP).rgb;
+                            RIKKA_SAMPLER_LINEAR_CLAMP).rgb;
 }
 
 float3 rikka_multiscatter(RikkaSky sky, float altitude, float sun_mu) {
@@ -145,7 +142,7 @@ float3 rikka_multiscatter(RikkaSky sky, float altitude, float sun_mu) {
                          altitude / (RIKKA_ATMOSPHERE_RADIUS - RIKKA_PLANET_RADIUS));
     float2 uv = float2(rikka_to_sub_uv(clamp(unit.x, 0.0, 1.0), size.x),
                        rikka_to_sub_uv(clamp(unit.y, 0.0, 1.0), size.y));
-    return rikka_atmo_fetch(sky.multiscatter_lut, uv, RIKKA_ATMO_SAMPLER_CLAMP).rgb;
+    return rikka_atmo_fetch(sky.multiscatter_lut, uv, RIKKA_SAMPLER_LINEAR_CLAMP).rgb;
 }
 
 float3 rikka_moonlight(RikkaSky sky) {
@@ -201,7 +198,7 @@ float4 rikka_sky_view(RikkaSky sky, float3 direction) {
     float2 size = rikka_lut_size(sky.sky_view_lut);
     float2 uv = rikka_sky_view_uv(direction);
     uv.y = clamp(uv.y, 0.5 / size.y, 1.0 - 0.5 / size.y);
-    return rikka_atmo_fetch(sky.sky_view_lut, uv, RIKKA_ATMO_SAMPLER_REPEAT);
+    return rikka_atmo_fetch(sky.sky_view_lut, uv, RIKKA_SAMPLER_LINEAR_REPEAT);
 }
 
 float rikka_ground_cover(float3 direction) {

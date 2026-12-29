@@ -1,5 +1,5 @@
-use ash::vk;
 use rikka_nt_shader::legacy::{Fog, SAMPLERS};
+use rikka_vulkan::vk;
 
 use super::formats::number;
 use crate::driver::state::{

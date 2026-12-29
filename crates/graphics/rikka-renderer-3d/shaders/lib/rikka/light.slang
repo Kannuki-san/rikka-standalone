@@ -10,12 +10,11 @@ struct RikkaLtc {
     float fresnel;
 };
 
-static const uint RIKKA_LTC_LINEAR_CLAMP = 1u;
 
 RikkaLtcEntry rikka_ltc_mix(RikkaFrameRef frame, float2 coordinate) {
     float2 uv = (clamp(coordinate, float2(0.0), float2(1.0)) * float(RIKKA_LTC_SIZE - 1u) + 0.5)
         * (1.0 / float(RIKKA_LTC_SIZE));
-    SamplerState linear = rikka_samplers[RIKKA_LTC_LINEAR_CLAMP];
+    SamplerState linear = rikka_samplers[RIKKA_SAMPLER_LINEAR_CLAMP];
     RikkaLtcEntry mixed;
     mixed.inverse = rikka_images[frame.look.scene.ltc_inverse].SampleLevel(linear, uv, 0.0);
     mixed.amplitude = rikka_images[frame.look.scene.ltc_amplitude].SampleLevel(linear, uv, 0.0);

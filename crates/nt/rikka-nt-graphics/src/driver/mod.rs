@@ -14,8 +14,8 @@ mod slot;
 mod solo;
 mod state;
 
-use ash::vk;
 use rikka_nt_shader::Stage;
+use rikka_vulkan::vk;
 
 pub(crate) use d3d12::show as show_known;
 pub(crate) use immediate::window::{show_presented, update_presented};
@@ -25,7 +25,7 @@ pub(crate) use shared_picture::SharedPicture;
 pub(crate) use sharing::Description;
 
 pub(crate) mod result {
-    use ash::vk;
+    use rikka_vulkan::vk;
 
     use crate::gpu::Error;
 

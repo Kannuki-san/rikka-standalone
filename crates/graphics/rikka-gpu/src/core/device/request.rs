@@ -4,8 +4,6 @@ use crate::core::video_support::VideoNeed;
 pub struct DeviceRequest {
     #[cfg(unix)]
     pub drm_node: DrmNode,
-    pub three_d: bool,
-    pub compute: bool,
     pub background: bool,
     pub video: VideoNeed,
     pub prioritized: bool,

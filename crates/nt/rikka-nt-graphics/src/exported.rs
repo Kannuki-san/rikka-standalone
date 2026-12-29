@@ -1,15 +1,15 @@
 use std::os::fd::{FromRawFd as _, OwnedFd};
 use std::path::PathBuf;
 
-use ash::vk;
 use rikka_nt_shared::Descriptor;
+use rikka_vulkan::vk;
+
+use crate::gpu::volume_of;
 
 /// The device images are made on.
 #[derive(Clone, Copy)]
 pub struct Maker<'a> {
-    pub raw: &'a ash::Device,
-    pub memory_fd: &'a ash::khr::external_memory_fd::Device,
-    pub modifiers: &'a ash::ext::image_drm_format_modifier::Device,
+    pub raw: &'a rikka_vulkan::Device,
     pub memory_types: &'a vk::PhysicalDeviceMemoryProperties,
 }
 
@@ -67,7 +67,7 @@ impl Maker<'_> {
             .flags(wanted.flags)
             .image_type(vk::ImageType::TYPE_2D)
             .format(wanted.format)
-            .extent(wanted.extent.into())
+            .extent(volume_of(wanted.extent))
             .mip_levels(1)
             .array_layers(wanted.layer_count)
             .samples(vk::SampleCountFlags::TYPE_1)
@@ -78,9 +78,9 @@ impl Maker<'_> {
         if !wanted.view_formats.is_empty() {
             information = information.push_next(&mut formats);
         }
-        let image = unsafe { raw.create_image(&information, None)? };
+        let image = unsafe { raw.create_image(&information)? };
         self.fill(image, handle)
-            .inspect_err(|_| unsafe { raw.destroy_image(image, None) })
+            .inspect_err(|_| unsafe { raw.destroy_image(image) })
     }
 
     fn fill(
@@ -92,26 +92,21 @@ impl Maker<'_> {
         let requirements = unsafe { raw.get_image_memory_requirements(image) };
         let kind = self
             .memory_types
-            .memory_types
-            .iter()
-            .enumerate()
-            .position(|(index, kind)| {
-                requirements.memory_type_bits & 1 << index != 0
-                    && kind
-                        .property_flags
-                        .contains(vk::MemoryPropertyFlags::DEVICE_LOCAL)
-            })
+            .find_type(
+                requirements.memory_type_bits,
+                vk::MemoryPropertyFlags::DEVICE_LOCAL,
+            )
             .ok_or(vk::Result::ERROR_OUT_OF_DEVICE_MEMORY)?;
         let mut export = vk::ExportMemoryAllocateInfo::default().handle_types(handle);
         let mut dedicated = vk::MemoryDedicatedAllocateInfo::default().image(image);
         let allocation = vk::MemoryAllocateInfo::default()
             .allocation_size(requirements.size)
-            .memory_type_index(kind as u32)
+            .memory_type_index(kind)
             .push_next(&mut export)
             .push_next(&mut dedicated);
-        let memory = unsafe { raw.allocate_memory(&allocation, None)? };
+        let memory = unsafe { raw.allocate_memory(&allocation)? };
         self.describe(image, memory, handle)
-            .inspect_err(|_| unsafe { raw.free_memory(memory, None) })
+            .inspect_err(|_| unsafe { raw.free_memory(memory) })
     }
 
     fn describe(
@@ -124,15 +119,15 @@ impl Maker<'_> {
         let request = vk::MemoryGetFdInfoKHR::default()
             .memory(memory)
             .handle_type(handle);
-        let file = unsafe { OwnedFd::from_raw_fd(self.memory_fd.get_memory_fd(&request)?) };
+        let file = unsafe { OwnedFd::from_raw_fd(self.raw.get_memory_fd(&request)?) };
         let mut chosen = vk::ImageDrmFormatModifierPropertiesEXT::default();
         unsafe {
-            self.modifiers
+            self.raw
                 .get_image_drm_format_modifier_properties(image, &mut chosen)?;
         }
         let plane =
             vk::ImageSubresource::default().aspect_mask(vk::ImageAspectFlags::MEMORY_PLANE_0_EXT);
-        let layout = unsafe { self.raw.get_image_subresource_layout(image, plane) };
+        let layout = unsafe { self.raw.get_image_subresource_layout(image, &plane) };
         let shared = ImageMemory {
             file: file.into(),
             modifier: chosen.drm_format_modifier,
@@ -145,10 +140,10 @@ impl Maker<'_> {
 impl ExportedImage {
     /// Frees the image on the device it was made on, which must be done with
     /// it.
-    pub fn destroy(&self, raw: &ash::Device) {
+    pub fn destroy(&self, raw: &rikka_vulkan::Device) {
         unsafe {
-            raw.destroy_image(self.image, None);
-            raw.free_memory(self.memory, None);
+            raw.destroy_image(self.image);
+            raw.free_memory(self.memory);
         }
     }
 }
@@ -157,7 +152,7 @@ impl ExportedImage {
 /// used as needed.
 #[must_use]
 pub fn modifiers_of(
-    instance: &ash::Instance,
+    instance: &rikka_vulkan::Instance,
     physical: vk::PhysicalDevice,
     format: vk::Format,
     needed: vk::FormatFeatureFlags,
@@ -187,12 +182,15 @@ pub fn modifiers_of(
 
 /// The file of a processor's render node.
 #[must_use]
-pub fn render_node_of(instance: &ash::Instance, physical: vk::PhysicalDevice) -> Option<PathBuf> {
+pub fn render_node_of(
+    instance: &rikka_vulkan::Instance,
+    physical: vk::PhysicalDevice,
+) -> Option<PathBuf> {
     const NODES: &str = "/sys/dev/char";
     let mut nodes = vk::PhysicalDeviceDrmPropertiesEXT::default();
     let mut properties = vk::PhysicalDeviceProperties2::default().push_next(&mut nodes);
     unsafe { instance.get_physical_device_properties2(physical, &mut properties) };
-    if nodes.has_render == vk::FALSE {
+    if !nodes.has_render.get() {
         return None;
     }
     let link = format!("{NODES}/{}:{}", nodes.render_major, nodes.render_minor);

@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use ash::vk;
+use rikka_vulkan::vk;
 
 use crate::core::convert::{ConvertPlane, ConvertPush, DEEP_FORMAT, FX_FORMAT};
 use crate::core::device::RenderDevice;
@@ -9,6 +9,7 @@ use crate::drm::format::{PlanarLayout, SAMPLE_USE, TextureFormat, TextureLayout}
 use crate::drm::image::{DmabufSpec, bind_shared, create_image, create_placed, import_memory};
 use crate::drm::ycbcr::Ycbcr;
 use crate::error::{Error, Result};
+use crate::video::VideoPlane;
 
 const PLANE_ASPECTS: [vk::ImageAspectFlags; 3] = [
     vk::ImageAspectFlags::PLANE_0,
@@ -20,18 +21,24 @@ pub(crate) struct PlanarDmabuf {
     device: Arc<RenderDevice>,
     image: vk::Image,
     memory: Vec<vk::DeviceMemory>,
-    views: Vec<vk::ImageView>,
     layout: PlanarLayout,
     extent: vk::Extent2D,
     ycbcr: Ycbcr,
 }
 
 impl PlanarDmabuf {
-    pub(crate) fn plane_views(&self) -> [ConvertPlane; 3] {
-        let last = *self.views.last().expect("import has planes");
-        std::array::from_fn(|index| ConvertPlane {
-            view: self.views.get(index).copied().unwrap_or(last),
-            linear: true,
+    pub(crate) fn planes(&self) -> [ConvertPlane; 3] {
+        let formats = self.layout.views;
+        std::array::from_fn(|index| {
+            let index = index.min(formats.len() - 1);
+            ConvertPlane {
+                plane: VideoPlane {
+                    image: self.image,
+                    aspect: PLANE_ASPECTS[index],
+                    view_format: formats[index],
+                },
+                linear: true,
+            }
         })
     }
 
@@ -82,7 +89,7 @@ impl std::fmt::Debug for PlanarDmabuf {
         f.debug_struct("PlanarDmabuf")
             .field("width", &self.extent.width)
             .field("height", &self.extent.height)
-            .field("planes", &self.views.len())
+            .field("planes", &self.layout.views.len())
             .finish_non_exhaustive()
     }
 }
@@ -90,12 +97,9 @@ impl std::fmt::Debug for PlanarDmabuf {
 impl Drop for PlanarDmabuf {
     fn drop(&mut self) {
         unsafe {
-            for view in self.views.drain(..) {
-                self.device.handle().destroy_image_view(view, None);
-            }
-            self.device.handle().destroy_image(self.image, None);
+            self.device.handle().destroy_image(self.image);
             for memory in self.memory.drain(..) {
-                self.device.handle().free_memory(memory, None);
+                self.device.handle().free_memory(memory);
             }
         }
     }
@@ -152,7 +156,6 @@ pub(crate) fn import_planar(
         device: device.clone(),
         image,
         memory: Vec::new(),
-        views: Vec::new(),
         layout,
         extent: spec.extent(),
         ycbcr,
@@ -183,20 +186,6 @@ pub(crate) fn import_planar(
         import
             .memory
             .push(bind_shared(&device, image, spec.planes)?);
-    }
-
-    for (index, view_format) in layout.views.iter().enumerate() {
-        let info = vk::ImageViewCreateInfo::default()
-            .image(image)
-            .view_type(vk::ImageViewType::TYPE_2D)
-            .format(*view_format)
-            .subresource_range(vk::ImageSubresourceRange {
-                aspect_mask: PLANE_ASPECTS[index],
-                ..color_subresource_range()
-            });
-        let view = unsafe { device.handle().create_image_view(&info, None)? };
-        device.set_object_name(view, "rikka.dmabuf.planar.plane");
-        import.views.push(view);
     }
 
     Ok(import)

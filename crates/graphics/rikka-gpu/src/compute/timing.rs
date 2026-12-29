@@ -1,8 +1,8 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use ash::vk;
 use rikka_sync::Mutex;
+use rikka_vulkan::vk;
 
 use crate::compute::context::Shared;
 use crate::compute::lane::Lane;
@@ -51,7 +51,7 @@ impl Clock {
         let info = vk::QueryPoolCreateInfo::default()
             .query_type(vk::QueryType::TIMESTAMP)
             .query_count(count);
-        let pool = unsafe { self.device.handle().create_query_pool(&info, None)? };
+        let pool = unsafe { self.device.handle().create_query_pool(&info)? };
         self.device.set_object_name(pool, "rikka.compute.timing");
         unsafe {
             self.device
@@ -97,7 +97,7 @@ impl Drop for Clock {
     fn drop(&mut self) {
         let pool = *self.pool.get_mut();
         if pool != vk::QueryPool::null() {
-            unsafe { self.device.handle().destroy_query_pool(pool, None) };
+            unsafe { self.device.handle().destroy_query_pool(pool) };
         }
     }
 }

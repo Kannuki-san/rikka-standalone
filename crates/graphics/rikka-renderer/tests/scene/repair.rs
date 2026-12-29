@@ -24,7 +24,7 @@ const WORDS: [&str; 4] = ["Rikka", "damage", "tracks\nevery\nrow", "tracks\nonly
 
 fn renderer() -> TestRenderer {
     rikka_test_renderer::renderer("rikka-renderer-repair")
-        .expect("a Vulkan 1.3 device is required for these tests")
+        .expect("a Vulkan 1.4 device is required for these tests")
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

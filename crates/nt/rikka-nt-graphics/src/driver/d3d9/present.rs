@@ -82,7 +82,7 @@ pub(super) fn present(owner: Owner, request: u64) -> u32 {
             part,
             space,
         };
-        { state.side(&place, false).ok() }.map(|(side, _)| (side, space))
+        { state.side(&place).ok() }.map(|(side, _)| (side, space))
     } else {
         None
     };

@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
-use ash::vk;
 use bytemuck::{Pod, Zeroable};
+use rikka_vulkan::vk;
 
 use crate::arena::drawn_before;
 use crate::error::Result;
@@ -11,6 +11,7 @@ use crate::record::command::{bind_compute, dispatch, push_constants};
 use crate::vertex::{GpuAttribute, encode_octahedral, encode_tangent, encode_uv};
 use rikka_gpu::core::barrier::MemoryAccess;
 use rikka_gpu::core::buffer::GpuBuffer;
+use rikka_gpu::core::copies::memory_copy;
 use rikka_gpu::core::device::RenderDevice;
 use rikka_gpu::core::frame_ctx::GpuFrameCtx;
 use rikka_gpu::core::memory::Placement;
@@ -126,7 +127,7 @@ impl AttributeWrites {
             return Ok(());
         }
         let scratch = self.scratch(ctx, self.words.len() as u64 * 4)?;
-        let (scratch_buffer, scratch_address) = (scratch.handle(), scratch.device_address());
+        let scratch = scratch.address();
         let bytes: &[u8] = bytemuck::cast_slice(&self.words);
         let writes_scratch = MemoryAccess::new(
             vk::PipelineStageFlags2::COPY | vk::PipelineStageFlags2::COMPUTE_SHADER,
@@ -134,16 +135,8 @@ impl AttributeWrites {
         );
         ctx.memory_barrier(drawn_before(), writes_scratch);
         let slice = ctx.staging.stage(bytes)?;
-        let region = vk::BufferCopy {
-            src_offset: slice.offset,
-            dst_offset: 0,
-            size: bytes.len() as vk::DeviceSize,
-        };
-        unsafe {
-            ctx.device
-                .handle()
-                .cmd_copy_buffer(ctx.cmd, slice.buffer, scratch_buffer, &[region]);
-        }
+        let copy = memory_copy(slice.address, scratch, slice.size);
+        ctx.device.copy_memory(ctx.cmd, &[copy]);
         ctx.memory_barrier(
             MemoryAccess::new(
                 vk::PipelineStageFlags2::COPY,
@@ -159,11 +152,11 @@ impl AttributeWrites {
         for write in self.writes.drain(..) {
             let push = WritePush {
                 target: attributes + u64::from(write.target) * size_of::<GpuAttribute>() as u64,
-                source: scratch_address + u64::from(write.source) * 4,
+                source: scratch + u64::from(write.source) * 4,
                 count: write.count,
                 fields: write.fields,
             };
-            push_constants(ctx, pipelines.layout(), bytemuck::bytes_of(&push));
+            push_constants(ctx, bytemuck::bytes_of(&push));
             dispatch(ctx, write.count.div_ceil(GROUP_SIZE), 1, 1);
         }
         self.words.clear();
@@ -186,11 +179,10 @@ impl AttributeWrites {
             .as_ref()
             .is_some_and(|scratch| scratch.size() >= needed);
         if !fits {
-            let replacement = GpuBuffer::addressable(
+            let replacement = GpuBuffer::new(
                 self.device.clone(),
                 "rikka.three.attribute_writes",
                 needed.next_power_of_two().max(MIN_SCRATCH),
-                vk::BufferUsageFlags::STORAGE_BUFFER | vk::BufferUsageFlags::TRANSFER_DST,
                 Placement::Device,
             )?;
             if let Some(previous) = self.scratch.replace(replacement) {

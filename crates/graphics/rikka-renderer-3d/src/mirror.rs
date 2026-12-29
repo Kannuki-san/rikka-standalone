@@ -1,11 +1,12 @@
 use std::sync::Arc;
 
-use ash::vk;
 use bytemuck::Pod;
+use rikka_vulkan::vk;
 
 use crate::error::Result;
 use rikka_gpu::core::barrier::MemoryAccess;
 use rikka_gpu::core::buffer::GpuBuffer;
+use rikka_gpu::core::copies::memory_copy;
 use rikka_gpu::core::device::RenderDevice;
 use rikka_gpu::core::frame_ctx::GpuFrameCtx;
 use rikka_gpu::core::memory::Placement;
@@ -61,17 +62,16 @@ impl<T: Pod, const WIDTH: usize> MirroredTable<T, WIDTH> {
     }
 
     fn allocate(&self, capacity: u32) -> rikka_gpu::Result<GpuBuffer> {
-        GpuBuffer::addressable(
+        GpuBuffer::new(
             self.device.clone(),
             self.label,
             u64::from(capacity) * Self::ROW_BYTES,
-            vk::BufferUsageFlags::STORAGE_BUFFER | vk::BufferUsageFlags::TRANSFER_DST,
             Placement::Device,
         )
     }
 
     pub(crate) fn address(&self) -> vk::DeviceAddress {
-        self.buffer.as_ref().map_or(0, GpuBuffer::device_address)
+        self.buffer.as_ref().map_or(0, GpuBuffer::address)
     }
 
     fn rows(&self) -> u32 {
@@ -140,11 +140,6 @@ impl<T: Pod, const WIDTH: usize> MirroredTable<T, WIDTH> {
         let changed = &self.values[first as usize * WIDTH..(last as usize + 1) * WIDTH];
         let bytes: &[u8] = bytemuck::cast_slice(changed);
         let slice = ctx.staging.stage(bytes)?;
-        let region = vk::BufferCopy {
-            src_offset: slice.offset,
-            dst_offset: u64::from(first) * Self::ROW_BYTES,
-            size: bytes.len() as vk::DeviceSize,
-        };
         ctx.memory_barrier(
             MemoryAccess::new(self.readers, vk::AccessFlags2::NONE),
             MemoryAccess::new(
@@ -152,11 +147,9 @@ impl<T: Pod, const WIDTH: usize> MirroredTable<T, WIDTH> {
                 vk::AccessFlags2::TRANSFER_WRITE,
             ),
         );
-        unsafe {
-            ctx.device
-                .handle()
-                .cmd_copy_buffer(ctx.cmd, slice.buffer, buffer.handle(), &[region]);
-        }
+        let at = buffer.address() + u64::from(first) * Self::ROW_BYTES;
+        ctx.device
+            .copy_memory(ctx.cmd, &[memory_copy(slice.address, at, slice.size)]);
         Ok(())
     }
 }

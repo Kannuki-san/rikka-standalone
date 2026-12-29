@@ -2,8 +2,8 @@ use std::ffi::{CStr, CString, c_char, c_void};
 use std::path::Path;
 use std::sync::OnceLock;
 
-use ash::vk;
 use rikka_gpu_drivers::vulkan_drivers;
+use rikka_vulkan::vk;
 
 const LOADER_VERSION: u32 = 5;
 

@@ -1,5 +1,5 @@
-use ash::vk;
 use bytemuck::{Pod, Zeroable};
+use rikka_vulkan::vk;
 
 use crate::composite::Tone;
 use crate::draw::ToneMapping;
@@ -167,13 +167,16 @@ impl Record<'_> {
         let post = temporal.upscaled.then(|| {
             let size = Size::Fixed(display.width, display.height);
             PostSurface {
-                depth: graph.create(
-                    ImageSpec::new("rikka.three.temporal.post_depth", DEPTH_FORMAT, size).nearest(),
-                ),
-                motion: graph.create(
-                    ImageSpec::new("rikka.three.temporal.post_motion", COLOR_FORMAT, size)
-                        .nearest(),
-                ),
+                depth: graph.create(ImageSpec::new(
+                    "rikka.three.temporal.post_depth",
+                    DEPTH_FORMAT,
+                    size,
+                )),
+                motion: graph.create(ImageSpec::new(
+                    "rikka.three.temporal.post_motion",
+                    COLOR_FORMAT,
+                    size,
+                )),
                 ratio: temporal.ratio().to_array(),
             }
         });

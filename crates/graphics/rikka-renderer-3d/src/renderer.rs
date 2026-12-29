@@ -1,7 +1,6 @@
 use std::any::Any;
 
 use rikka_gpu::core::runtime::GpuRuntime;
-use rikka_gpu::error::Capability;
 use rikka_gpu::texture::TexturePool;
 use rikka_ies::IesProfile;
 use rikka_renderer::{Extension, ExtensionSlot, Renderer, RendererParts};
@@ -73,25 +72,9 @@ fn ensured<'a>(
     gpu: &GpuRuntime,
 ) -> Result<&'a mut Renderer3dState> {
     if extension.get::<Renderer3dState>().is_none() {
-        if !gpu.device().three_d() {
-            return Err(no_mesh());
-        }
-        extension.insert(Renderer3dState::new(
-            gpu.device().clone(),
-            gpu.table_layout(),
-        )?);
+        extension.insert(Renderer3dState::new(gpu.device().clone())?);
     }
     Ok(extension.get().expect("the 3D state was just ensured"))
-}
-
-fn built<'a>(
-    extension: &'a mut ExtensionSlot,
-    gpu: &GpuRuntime,
-) -> Result<Option<&'a mut Renderer3dState>> {
-    match gpu.device().three_d() {
-        true => Ok(extension.get()),
-        false => Err(no_mesh()),
-    }
 }
 
 fn grow_textures(
@@ -113,8 +96,8 @@ impl Renderer3d<'_> {
     }
 
     pub fn update_mesh(&mut self, id: MeshId, update: &MeshUpdate<'_>) -> Result<()> {
-        let RendererParts { gpu, extension, .. } = self.renderer.parts();
-        match built(extension, gpu)? {
+        let RendererParts { extension, .. } = self.renderer.parts();
+        match extension.get::<Renderer3dState>() {
             Some(state) => state.update_mesh(id, update),
             None => Err(Error::Unknown(Resource::Mesh(id))),
         }
@@ -126,16 +109,18 @@ impl Renderer3d<'_> {
         indices: Indices<'_>,
         submeshes: &[Submesh],
     ) -> Result<()> {
-        let RendererParts { gpu, extension, .. } = self.renderer.parts();
-        match built(extension, gpu)? {
+        let RendererParts { extension, .. } = self.renderer.parts();
+        match extension.get::<Renderer3dState>() {
             Some(state) => state.replace_mesh_indices(id, indices, submeshes),
             None => Err(Error::Unknown(Resource::Mesh(id))),
         }
     }
 
-    pub fn destroy_mesh(&mut self, id: MeshId) -> Result<bool> {
-        let RendererParts { gpu, extension, .. } = self.renderer.parts();
-        Ok(built(extension, gpu)?.is_some_and(|mesh| mesh.destroy_mesh(id)))
+    pub fn destroy_mesh(&mut self, id: MeshId) -> bool {
+        let RendererParts { extension, .. } = self.renderer.parts();
+        extension
+            .get::<Renderer3dState>()
+            .is_some_and(|mesh| mesh.destroy_mesh(id))
     }
 
     pub fn create_material(&mut self, desc: MaterialDesc) -> Result<MaterialId> {
@@ -151,10 +136,12 @@ impl Renderer3d<'_> {
         mesh.create_material(desc, finished, |id| textures.slot(id))
     }
 
-    pub fn destroy_material(&mut self, id: MaterialId) -> Result<bool> {
+    pub fn destroy_material(&mut self, id: MaterialId) -> bool {
         let RendererParts { gpu, extension, .. } = self.renderer.parts();
         let after = gpu.next_value();
-        Ok(built(extension, gpu)?.is_some_and(|mesh| mesh.destroy_material(id, after)))
+        extension
+            .get::<Renderer3dState>()
+            .is_some_and(|mesh| mesh.destroy_material(id, after))
     }
 
     pub fn set_material(
@@ -177,7 +164,7 @@ impl Renderer3d<'_> {
             extension,
             ..
         } = self.renderer.parts();
-        let mesh = built(extension, gpu)?;
+        let mesh = extension.get::<Renderer3dState>();
         grow_textures(
             gpu,
             textures,
@@ -192,8 +179,8 @@ impl Renderer3d<'_> {
 
     /// Changes how a material is drawn, keeping its values; says whether anything changed.
     pub fn set_material_state(&mut self, id: MaterialId, state: MaterialState) -> Result<bool> {
-        let RendererParts { gpu, extension, .. } = self.renderer.parts();
-        match built(extension, gpu)? {
+        let RendererParts { extension, .. } = self.renderer.parts();
+        match extension.get::<Renderer3dState>() {
             Some(mesh) => mesh.set_material_state(id, state),
             None => Err(Error::Unknown(Resource::Material(id))),
         }
@@ -211,9 +198,11 @@ impl Renderer3d<'_> {
         ensured(extension, gpu)?.create_effect(effect)
     }
 
-    pub fn destroy_effect(&mut self, id: EffectId) -> Result<bool> {
-        let RendererParts { gpu, extension, .. } = self.renderer.parts();
-        Ok(built(extension, gpu)?.is_some_and(|mesh| mesh.effects.destroy(id)))
+    pub fn destroy_effect(&mut self, id: EffectId) -> bool {
+        let RendererParts { extension, .. } = self.renderer.parts();
+        extension
+            .get::<Renderer3dState>()
+            .is_some_and(|mesh| mesh.effects.destroy(id))
     }
 
     pub fn effect_schema(&mut self, id: EffectId) -> Result<ParameterSchema> {
@@ -357,8 +346,4 @@ impl Renderer3d<'_> {
         self.poll_pick(&mut pick);
         Ok(pick)
     }
-}
-
-fn no_mesh() -> Error {
-    Error::not_enabled(Capability::ThreeD)
 }

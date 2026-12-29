@@ -26,7 +26,7 @@ fn painted_over_reports_visible_nodes_above() {
 #[test]
 fn painted_over_answers_the_same_before_and_after_the_order_settles() {
     let mut renderer = rikka_test_renderer::renderer("rikka-renderer-covering")
-        .expect("a Vulkan 1.3 device is required for these tests");
+        .expect("a Vulkan 1.4 device is required for these tests");
     let mut target = renderer.create_target(64, 64).unwrap();
     let mut scene = Scene::new();
     let area = Rect::new(0.0, 0.0, 64.0, 64.0);

@@ -15,8 +15,8 @@ fn read(bytes: &[u8], name: &str) -> Arc<Model> {
 
 #[test]
 fn toon_materials_shade_with_the_preset_of_their_format() {
-    let mut renderer = rikka_test_renderer::renderer_3d("rikka-model-presets-test")
-        .expect("a Vulkan 1.3 device with the mesh feature set is required for these tests");
+    let mut renderer =
+        rikka_test_renderer::renderer("rikka-model-presets-test").expect("a Vulkan 1.4 device");
     for (bytes, name, key) in [(MIKU, "miku.pmx", "mmd"), (AVATAR, "avatar.vrm", "mtoon")] {
         let model = read(bytes, name);
         let gpu = GpuModel::upload(&mut renderer, Arc::clone(&model)).expect("an uploaded model");
@@ -48,8 +48,8 @@ fn toon_materials_shade_with_the_preset_of_their_format() {
 
 #[test]
 fn styled_outlines_follow_the_style_over_the_model_edge() {
-    let mut renderer = rikka_test_renderer::renderer_3d("rikka-model-presets-test")
-        .expect("a Vulkan 1.3 device with the mesh feature set is required for these tests");
+    let mut renderer =
+        rikka_test_renderer::renderer("rikka-model-presets-test").expect("a Vulkan 1.4 device");
     let model = read(MIKU, "miku.pmx");
     let mut gpu = GpuModel::upload(&mut renderer, Arc::clone(&model)).expect("an uploaded model");
     let mtoon = rikka_shader_presets_gpu::template("mtoon").expect("a prebuilt mtoon preset");

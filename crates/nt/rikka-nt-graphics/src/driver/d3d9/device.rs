@@ -88,7 +88,7 @@ pub(super) fn answer(done: Result<(), Error>) -> u32 {
 }
 
 pub(super) fn unreadable(_: NtStatus) -> Error {
-    Error::Call(ash::vk::Result::ERROR_INITIALIZATION_FAILED)
+    Error::Call(rikka_vulkan::vk::Result::ERROR_INITIALIZATION_FAILED)
 }
 
 pub(super) fn create(_adapter: u64, request: u64) -> u32 {

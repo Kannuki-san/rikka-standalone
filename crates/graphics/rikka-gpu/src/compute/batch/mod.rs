@@ -6,7 +6,7 @@ mod submit;
 
 use std::sync::Arc;
 
-use ash::vk;
+use rikka_vulkan::vk;
 use rustc_hash::FxHashSet;
 
 use crate::compute::buffer::ComputeBuffer;
@@ -15,19 +15,18 @@ use crate::compute::foreign::ForeignImage;
 use crate::compute::image::ComputeImage;
 use crate::compute::kernel::Kernel;
 use crate::compute::pool::{Use, fitting};
-use crate::compute::table::PUSH_BYTES;
 use crate::compute::ticket::{Download, DownloadSlot};
 use crate::compute::timing::{Clock, Timing};
 use crate::core::buffer::GpuBuffer;
+use crate::core::copies::{image_rows, memory_copy};
+use crate::core::device::PUSH_SIZE;
 use crate::core::image::color_subresource_layers;
 use crate::core::memory::Placement;
 use crate::error::{Error, Result};
 
 use command::{Command, Key, Touched};
 use dispatch::{Groups, Launch};
-use regions::{
-    buffer_image_region, extent3, fits, foreign, offset, outside, outside_buffer, within,
-};
+use regions::{extent3, fits, foreign, offset, outside, outside_buffer, within};
 
 pub use dispatch::Dispatch;
 
@@ -92,7 +91,7 @@ impl Batch {
     pub fn dispatch(&mut self, kernel: &Kernel, dispatch: Dispatch) {
         if !dispatch.push.fits() {
             self.fail(Error::Invalid(format!(
-                "push constants of {} bytes exceed the {PUSH_BYTES}-byte limit",
+                "push constants of {} bytes exceed the {PUSH_SIZE}-byte limit",
                 dispatch.push.len
             )));
             return;
@@ -136,7 +135,7 @@ impl Batch {
                     return;
                 };
                 self.keys.push(key);
-                Launch::Indirect(counts.handle(), *offset)
+                Launch::Indirect(counts.address() + offset)
             }
         };
         for (image, written) in &dispatch.images {
@@ -251,8 +250,7 @@ impl Batch {
         };
         self.commands.push(Command::Upload {
             image: image.handle(),
-            staging,
-            region: buffer_image_region(origin, extent),
+            rows: image_rows(staging, origin, extent),
             key,
         });
     }
@@ -284,7 +282,7 @@ impl Batch {
             )));
             return;
         }
-        let region = vk::ImageCopy::default()
+        let region = vk::ImageCopy2::default()
             .src_subresource(color_subresource_layers())
             .src_offset(offset(from_origin))
             .dst_subresource(color_subresource_layers())
@@ -312,7 +310,7 @@ impl Batch {
     }
 
     pub fn fill(&mut self, buffer: &ComputeBuffer, value: u32) {
-        self.push_fill(buffer, 0, vk::WHOLE_SIZE, value);
+        self.push_fill(buffer, 0, buffer.size(), value);
     }
 
     pub fn fill_range(&mut self, buffer: &ComputeBuffer, at: u64, size: u64, value: u32) {
@@ -331,9 +329,7 @@ impl Batch {
             return;
         };
         self.commands.push(Command::Fill {
-            buffer: buffer.handle(),
-            at,
-            size,
+            memory: buffer.part(at, size),
             value,
             key,
         });
@@ -359,11 +355,7 @@ impl Batch {
             return;
         };
         self.commands.push(Command::WriteBuffer {
-            staging,
-            buffer: buffer.handle(),
-            region: vk::BufferCopy::default()
-                .dst_offset(at)
-                .size(bytes.len() as u64),
+            copy: memory_copy(staging.address, buffer.address() + at, staging.size),
             key,
         });
     }
@@ -381,13 +373,12 @@ impl Batch {
         let key = self.image(image);
         match (
             key,
-            download_slot.handle(),
+            download_slot.memory(),
             fits(image.extent(), origin, extent),
         ) {
             (Some(key), Some(into), true) => self.commands.push(Command::ImageOut {
                 image: image.handle(),
-                download_slot: into,
-                region: buffer_image_region(origin, extent),
+                rows: image_rows(into, origin, extent),
                 key,
             }),
             (Some(_), Some(_), false) => self.fail(outside(image.extent(), origin, extent)),
@@ -406,11 +397,9 @@ impl Batch {
             self.fail(outside_buffer(buffer, at, size));
             return Download { download_slot };
         }
-        if let (Some(key), Some(into)) = (self.buffer(buffer), download_slot.handle()) {
+        if let (Some(key), Some(into)) = (self.buffer(buffer), download_slot.memory()) {
             self.commands.push(Command::BufferOut {
-                buffer: buffer.handle(),
-                download_slot: into,
-                region: vk::BufferCopy::default().src_offset(at).size(size),
+                copy: memory_copy(buffer.address() + at, into.address, size),
                 key,
             });
         }
@@ -444,12 +433,7 @@ impl Batch {
             return;
         }
         self.commands.push(Command::CopyBuffer {
-            from: from.handle(),
-            to: to.handle(),
-            region: vk::BufferCopy::default()
-                .src_offset(from_at)
-                .dst_offset(to_at)
-                .size(size),
+            copy: memory_copy(from.address() + from_at, to.address() + to_at, size),
             read,
             write,
         });
@@ -490,11 +474,15 @@ impl Batch {
         Some(key)
     }
 
-    fn stage(&mut self, bytes: &[u8]) -> Option<vk::Buffer> {
+    fn stage(&mut self, bytes: &[u8]) -> Option<vk::DeviceAddressRangeKHR> {
         self.stage_with(bytes.len(), |mapped| mapped.copy_from_slice(bytes))
     }
 
-    fn stage_with(&mut self, size: usize, fill: impl FnOnce(&mut [u8])) -> Option<vk::Buffer> {
+    fn stage_with(
+        &mut self,
+        size: usize,
+        fill: impl FnOnce(&mut [u8]),
+    ) -> Option<vk::DeviceAddressRangeKHR> {
         let reused = self.reuse_or_create(Use::Staging, size as u64);
         let mut buffer = match reused {
             Ok(buffer) => buffer,
@@ -510,9 +498,12 @@ impl Batch {
             return None;
         };
         fill(&mut mapped[..size]);
-        let handle = buffer.handle();
+        let memory = vk::DeviceAddressRangeKHR {
+            address: buffer.address(),
+            size: size as u64,
+        };
         self.staging.push(buffer);
-        Some(handle)
+        Some(memory)
     }
 
     fn download_slot(&mut self, size: u64) -> Arc<DownloadSlot> {
@@ -541,23 +532,14 @@ impl Batch {
         if let Some(buffer) = pooled {
             return Ok(buffer);
         }
-        let (name, usage, placement) = match used {
-            Use::Staging => (
-                "rikka.compute.staging",
-                vk::BufferUsageFlags::TRANSFER_SRC,
-                Placement::Staging,
-            ),
-            Use::DownloadSlot => (
-                "rikka.compute.download",
-                vk::BufferUsageFlags::TRANSFER_DST,
-                Placement::Readback,
-            ),
+        let (name, placement) = match used {
+            Use::Staging => ("rikka.compute.staging", Placement::Staging),
+            Use::DownloadSlot => ("rikka.compute.download", Placement::Readback),
         };
-        GpuBuffer::create(
+        GpuBuffer::shared(
             shared.device.clone(),
             name,
             fitting(size),
-            usage,
             placement,
             shared.shared_by,
         )

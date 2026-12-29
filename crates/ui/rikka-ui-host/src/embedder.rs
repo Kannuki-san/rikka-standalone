@@ -640,7 +640,6 @@ fn share_gpu(renderer: &Renderer) {
     }
     match renderer.gpu().compute() {
         Ok(compute) => SharedGpu::publish_compute(compute),
-        Err(rikka_gpu::Error::NotEnabled(rikka_gpu::Capability::Compute)) => {}
         Err(error) => tracing::warn!(%error, "GPU compute unavailable"),
     }
 }

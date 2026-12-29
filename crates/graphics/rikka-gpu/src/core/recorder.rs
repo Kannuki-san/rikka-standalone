@@ -1,4 +1,4 @@
-use ash::vk;
+use rikka_vulkan::vk;
 
 use crate::core::device::RenderDevice;
 use crate::error::Result;
@@ -14,7 +14,7 @@ impl Recorder {
         let info = vk::CommandPoolCreateInfo::default()
             .flags(vk::CommandPoolCreateFlags::RESET_COMMAND_BUFFER)
             .queue_family_index(family);
-        let pool = unsafe { device.handle().create_command_pool(&info, None)? };
+        let pool = unsafe { device.handle().create_command_pool(&info)? };
         Ok(Recorder {
             pool,
             idle: Vec::new(),
@@ -79,6 +79,6 @@ impl Recorder {
     }
 
     pub(crate) fn destroy(self, device: &RenderDevice) {
-        unsafe { device.handle().destroy_command_pool(self.pool, None) };
+        unsafe { device.handle().destroy_command_pool(self.pool) };
     }
 }

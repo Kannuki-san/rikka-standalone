@@ -71,7 +71,7 @@ float4 rikka_tiled_slice(uint image, uint2 grid, uint columns, float2 uv, int sl
     float2 tile = float2(float(uint(slice) % columns), float(uint(slice) / columns)) * cells;
     float2 inside = clamp(uv * cells, float2(0.5), cells - 0.5);
     float2 size = float2(rikka_image_size(rikka_images[image], 0));
-    return rikka_images[image].SampleLevel(rikka_samplers[RIKKA_ATMO_SAMPLER_CLAMP],
+    return rikka_images[image].SampleLevel(rikka_samplers[RIKKA_SAMPLER_LINEAR_CLAMP],
                                            (tile + inside) / size, 0.0);
 }
 

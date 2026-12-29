@@ -1,10 +1,11 @@
 use std::any::Any;
+use std::ops::Range;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Weak};
 
-use ash::vk;
 use rikka_spirv::Shader;
 use rikka_sync::Mutex;
+use rikka_vulkan::vk;
 use rustc_hash::FxHashMap;
 
 use crate::compute::batch::Batch;
@@ -17,12 +18,12 @@ use crate::compute::kernel::{Kernel, KernelInner};
 use crate::compute::lane::{Lane, Line, Marks, reached};
 use crate::compute::pool::{Eviction, Pool};
 use crate::compute::slots::Slots;
-use crate::compute::table::Table;
 use crate::core::device::RenderDevice;
+use crate::core::heap::COMPUTE_SLOTS;
 use crate::core::recorder::Recorder;
 #[cfg(unix)]
 use crate::drm::DmabufSpec;
-use crate::error::{Capability, Error, Result};
+use crate::error::{Error, Result, Store};
 
 #[derive(Clone)]
 pub struct Compute {
@@ -33,7 +34,6 @@ pub struct Compute {
 pub struct Shared {
     pub device: Arc<RenderDevice>,
     pub(crate) lines: [Line; 2],
-    pub(crate) table: Table,
     pub(crate) shared_by: Option<[u32; 2]>,
     supported: Vec<ImageFormat>,
     pub(crate) state: Mutex<State>,
@@ -52,10 +52,6 @@ pub(crate) struct State {
 
 impl Compute {
     pub fn new(device: Arc<RenderDevice>) -> Result<Compute> {
-        if !device.computes() {
-            return Err(Error::NotEnabled(Capability::Compute));
-        }
-        let table = Table::new(device.clone())?;
         let lines = [
             Line::new(&device, Lane::Front)?,
             Line::new(&device, Lane::Back)?,
@@ -69,7 +65,7 @@ impl Compute {
         )?;
         let shared_by =
             (lines[0].family != lines[1].family).then_some([lines[0].family, lines[1].family]);
-        let slots = Slots::new(table.capacity());
+        let slots = Slots::new(COMPUTE_SLOTS);
         let supported = ImageFormat::ALL
             .into_iter()
             .filter(|format| computable(&device, *format))
@@ -78,7 +74,6 @@ impl Compute {
             shared: Arc::new(Shared {
                 device,
                 lines,
-                table,
                 shared_by,
                 supported,
                 state: Mutex::new(State {
@@ -203,17 +198,13 @@ impl Compute {
 }
 
 fn computable(device: &RenderDevice, format: ImageFormat) -> bool {
-    let properties = unsafe {
-        device
-            .instance()
-            .handle()
-            .get_physical_device_format_properties(device.physical(), format.vk())
-    };
-    let required = vk::FormatFeatureFlags::STORAGE_IMAGE
-        | vk::FormatFeatureFlags::SAMPLED_IMAGE
-        | vk::FormatFeatureFlags::TRANSFER_SRC
-        | vk::FormatFeatureFlags::TRANSFER_DST;
-    properties.optimal_tiling_features.contains(required)
+    use vk::FormatFeatureFlags2 as Feature;
+    device.features_of(format.vk()).contains(
+        Feature::STORAGE_IMAGE
+            | Feature::SAMPLED_IMAGE
+            | Feature::TRANSFER_SRC
+            | Feature::TRANSFER_DST,
+    )
 }
 
 impl Shared {
@@ -230,6 +221,20 @@ impl Shared {
             self.lines[0].timeline.completed(),
             self.lines[1].timeline.completed(),
         ]
+    }
+
+    /// Neighbouring slots for `count` images.
+    pub(crate) fn take_slots(&self, count: u32, what: &'static str) -> Result<Range<u32>> {
+        let mut state = self.state.lock();
+        let start = state.slots.take(count).or_else(|| {
+            state.slots.collect(self.finished());
+            state.slots.take(count)
+        });
+        let start = start.ok_or(Error::Full(Store::Table {
+            what,
+            slots: COMPUTE_SLOTS,
+        }))?;
+        Ok(start..start + count)
     }
 
     pub(crate) fn retire(&self, after: Marks, resource: Box<dyn Any + Send>) {

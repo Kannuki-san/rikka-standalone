@@ -435,7 +435,6 @@ fn pick_gpu(
     let gpu = Gpu::builder()
         .app_name(THREAD)
         .drm_node(rustix::fs::major(device), rustix::fs::minor(device))
-        .compute_support()
         .video_encode()
         .build()
         .map_err(rikka_video::Error::Gpu)?;

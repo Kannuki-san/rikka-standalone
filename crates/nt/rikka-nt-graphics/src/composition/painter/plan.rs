@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::Arc;
 
-use ash::vk;
+use rikka_vulkan::vk;
 
 use super::super::picture::{Blend, Contents, Fill, Picture, Piece, Shape, Source};
 use super::super::surfaces::Surface;
@@ -12,7 +12,7 @@ use super::images::{Sheet, Sheets};
 use super::raw::{self, GRADIENT, NO_IMAGE, Quad, RawClip, RawFilter, RawStop, flag};
 use crate::color::ColorSpace;
 use crate::gpu::{Device, Error, Timeline};
-use crate::swapchain::{self, Borrowed};
+use crate::swapchain::{self, Borrowed, IMAGE_FORMAT};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Target {
@@ -70,11 +70,19 @@ pub(super) struct Plan<'painter> {
     pub(super) stops: Vec<RawStop>,
     pub(super) filters: Vec<RawFilter>,
     pub(super) bytes: Vec<u8>,
-    pub(super) views: Vec<vk::ImageView>,
+    pub(super) images: Vec<vk::ImageViewCreateInfo<'static>>,
     pub(super) sheets: Vec<Sheet>,
     pub(super) borrowed: Vec<Borrowed>,
     known: HashMap<u32, (u32, u32)>,
     drawn: HashMap<*const Picture, Drawn>,
+}
+
+fn seen(image: vk::Image, format: vk::Format) -> vk::ImageViewCreateInfo<'static> {
+    vk::ImageViewCreateInfo::default()
+        .image(image)
+        .view_type(vk::ImageViewType::TYPE_2D)
+        .format(format)
+        .subresource_range(swapchain::COLOR)
 }
 
 impl<'painter> Plan<'painter> {
@@ -93,7 +101,7 @@ impl<'painter> Plan<'painter> {
             stops: Vec::new(),
             filters: Vec::new(),
             bytes: Vec::new(),
-            views: Vec::new(),
+            images: Vec::new(),
             sheets: Vec::new(),
             borrowed: Vec::new(),
             known: HashMap::new(),
@@ -163,11 +171,11 @@ impl<'painter> Plan<'painter> {
         let sheet = self.pool.take(self.device, self.timeline, extent)?;
         let texel = sheet.extent.map(|len| 1.0 / len as f32);
         let drawn = Drawn {
-            image: self.views.len() as u32,
+            image: self.images.len() as u32,
             share: [extent[0] as f32 * texel[0], extent[1] as f32 * texel[1]],
             texel,
         };
-        self.views.push(sheet.view);
+        self.images.push(seen(sheet.image.raw, IMAGE_FORMAT));
         self.sheets.push(sheet);
         Ok((Target::Sheet(self.sheets.len() - 1), drawn))
     }
@@ -250,27 +258,27 @@ impl<'painter> Plan<'painter> {
         } else {
             0
         };
-        let view = match surface.canvas.contents() {
+        let image = match surface.canvas.contents() {
             Some(contents) => {
                 if contents.format == vk::Format::R16G16B16A16_SFLOAT {
                     flags |= flag::IS_LINEAR;
                 }
-                contents.view
+                seen(contents.image, contents.format)
             }
             None => {
                 let borrowed = swapchain::borrow(surface.destination())?;
-                let view = borrowed.view;
+                let image = seen(borrowed.image, borrowed.format);
                 flags |= match borrowed.space {
                     ColorSpace::Srgb => 0,
                     ColorSpace::ScRgb => flag::IS_LINEAR,
                     ColorSpace::Hdr10 => flag::IS_HDR10,
                 };
                 self.borrowed.push(borrowed);
-                view
+                image
             }
         };
-        let found = (self.views.len() as u32, flags);
-        self.views.push(view);
+        let found = (self.images.len() as u32, flags);
+        self.images.push(image);
         self.known.insert(surface.number(), found);
         Some(found)
     }

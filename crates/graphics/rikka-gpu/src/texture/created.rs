@@ -1,8 +1,9 @@
 use std::sync::Arc;
 
-use ash::vk;
+use rikka_vulkan::vk;
 
 use crate::core::device::RenderDevice;
+use crate::core::heap::Region;
 use crate::core::image::{GpuImage, ImageDesc};
 #[cfg(unix)]
 use crate::drm::{DmabufSpec, TextureLayout, Ycbcr, import_color, import_planar, texture_format};
@@ -28,6 +29,12 @@ pub struct Created {
 }
 
 impl Created {
+    /// Lets shaders find the image by a slot nothing else uses.
+    pub(super) fn bind(&self, slot: u32) -> Result<()> {
+        let heap = self.image.device().heap();
+        heap.write_image(Region::Textures, slot, &self.image.described())
+    }
+
     fn new(image: GpuImage, source: TextureSource, usage: Use, fill: Option<Fill>) -> Self {
         Self {
             image,

@@ -15,9 +15,8 @@ static DEVICE: LazyLock<Device> = LazyLock::new(|| {
     let _ = tracing_subscriber::fmt().with_test_writer().try_init();
     let compute = Gpu::builder()
         .app_name("rikka-physics-cloth")
-        .compute_support()
         .build()
-        .expect("a Vulkan 1.3 device that can compute is required")
+        .expect("a Vulkan 1.4 device that can compute is required")
         .compute()
         .expect("compute");
     let kernels = Cloth::builder().build(&compute).expect("a cloth");

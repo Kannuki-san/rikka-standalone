@@ -16,8 +16,8 @@ impl Drop for Published {
 }
 
 pub(crate) fn publish_gpu() -> Published {
-    let renderer = rikka_test_renderer::compute_renderer("rikka-theme-wallpaper")
-        .expect("a Vulkan 1.3 device with compute is required for these tests");
+    let renderer =
+        rikka_test_renderer::renderer("rikka-theme-wallpaper").expect("a Vulkan 1.4 device");
     let compute = renderer
         .gpu()
         .compute()

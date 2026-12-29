@@ -1,6 +1,6 @@
 use std::sync::OnceLock;
 
-use ash::vk;
+use rikka_vulkan::vk;
 
 use super::Gpu;
 
@@ -18,7 +18,7 @@ pub(super) const REACHABLE: usize = 1;
 
 impl Gpu {
     fn is_near(&self, kind: u32) -> bool {
-        self.memory.memory_types_as_slice()[kind as usize]
+        self.memory.memory_types()[kind as usize]
             .property_flags
             .contains(vk::MemoryPropertyFlags::DEVICE_LOCAL)
     }
@@ -57,21 +57,18 @@ unsafe extern "system" fn allocate<const WHICH: usize>(
     unsafe { allocate(device, information, callbacks, memory) }
 }
 
-pub(super) fn limited<const WHICH: usize>(gpu: &'static Gpu, raw: &ash::Device) -> ash::Device {
+pub(super) fn limited<const WHICH: usize>(
+    gpu: &'static Gpu,
+    raw: &rikka_vulkan::Device,
+) -> rikka_vulkan::Device {
     if gpu.far_kinds() == 0 {
         return raw.clone();
     }
-    let mut first = raw.fp_v1_0().clone();
+    let mut commands = *raw.commands();
     LIMITED[WHICH].get_or_init(|| Limited {
         gpu,
-        allocate: first.allocate_memory,
+        allocate: commands.allocate_memory,
     });
-    first.allocate_memory = allocate::<WHICH>;
-    ash::Device::from_parts_1_3(
-        raw.handle(),
-        first,
-        raw.fp_v1_1().clone(),
-        raw.fp_v1_2().clone(),
-        raw.fp_v1_3().clone(),
-    )
+    commands.allocate_memory = allocate::<WHICH>;
+    raw.with_commands(commands)
 }

@@ -3,8 +3,8 @@ mod device;
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use ash::vk;
 use rikka_android_textures::Compressed;
+use rikka_vulkan::vk;
 
 use crate::device::Device;
 

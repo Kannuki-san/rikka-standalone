@@ -11,14 +11,18 @@ struct GroupClip {
     float4 clip_radii;
 }
 
-[[vk::binding(1, 0)]] StructuredBuffer<float2> group_offsets;
-[[vk::binding(2, 0)]] StructuredBuffer<uint> shown_bits;
-[[vk::binding(3, 0)]] StructuredBuffer<GroupClip> group_clips;
-[[vk::binding(5, 0)]] StructuredBuffer<float2> node_moves;
-[[vk::binding(6, 0)]] StructuredBuffer<Conversion> conversions;
-[[vk::binding(7, 0)]] StructuredBuffer<GroupClip> node_clips;
+[[vk::binding(1, 1)]] StructuredBuffer<float2> group_offsets;
+[[vk::binding(2, 1)]] StructuredBuffer<uint> shown_bits;
+[[vk::binding(3, 1)]] StructuredBuffer<GroupClip> group_clips;
+[[vk::binding(5, 1)]] StructuredBuffer<float2> node_moves;
+[[vk::binding(6, 1)]] StructuredBuffer<Conversion> conversions;
+[[vk::binding(7, 1)]] StructuredBuffer<GroupClip> node_clips;
 
-[[vk::binding(0, 1)]] Sampler2D textures[];
+[[vk::binding(0, 0)]] Texture2D<float4> textures[];
+[[vk::binding(1, 0)]] SamplerState samplers[];
+
+static const uint LINEAR_CLAMP = 1u;
+static const uint NEAREST_CLAMP = 3u;
 
 static const float4 UNCLIPPED = float4(0.0, 0.0, -1.0, -1.0);
 static const float TURNED_EDGE = 1.0;
@@ -203,7 +207,7 @@ float4 painted(Gradient gradient, float t, float opacity, float2 pos, uint encod
 }
 
 float4 glass_tap(float2 uv) {
-    return textures[pc.glass_tex].SampleLevel(clamp(uv, pc.glass_bounds.xy, pc.glass_bounds.zw), 0.0);
+    return textures[pc.glass_tex].SampleLevel(samplers[LINEAR_CLAMP], clamp(uv, pc.glass_bounds.xy, pc.glass_bounds.zw), 0.0);
 }
 
 float4 glass_through(float2 uv, float2 bend) {
@@ -268,15 +272,17 @@ float4 fragment(Varyings in) : SV_Target {
     }
 
     if (kind == KIND_GLYPH_MASK) {
-        float mask = textures[NonUniformResourceIndex(tex)].SampleLevel(in.uv, 0.0).r;
+        float mask = textures[NonUniformResourceIndex(tex)]
+            .SampleLevel(samplers[NEAREST_CLAMP], in.uv, 0.0).r;
         return fill * mask * clip_cov;
     }
     if (kind == KIND_GLYPH_CURVES) {
         return fill * glyph_curve_coverage(tex, in.uv, in.radii.x) * clip_cov;
     }
     if (kind == KIND_GLYPH_COLOR) {
-        float4 s = converted(textures[NonUniformResourceIndex(tex)].SampleLevel(in.uv, 0.0),
-                             decode_mode, color_slot);
+        float4 s = textures[NonUniformResourceIndex(tex)]
+            .SampleLevel(samplers[LINEAR_CLAMP], in.uv, 0.0);
+        s = converted(s, decode_mode, color_slot);
         return s * in.fill * clip_cov;
     }
 
@@ -310,7 +316,7 @@ float4 fragment(Varyings in) : SV_Target {
             int2 texel = clamp(int2(floor(in.uv * float2(size))), int2(0), size - 1);
             s = textures[NonUniformResourceIndex(tex)].Load(int3(texel, 0));
         } else {
-            s = textures[NonUniformResourceIndex(tex)].Sample(in.uv);
+            s = textures[NonUniformResourceIndex(tex)].Sample(samplers[LINEAR_CLAMP], in.uv);
             if (clip_cov <= 0.0) {
                 discard;
             }

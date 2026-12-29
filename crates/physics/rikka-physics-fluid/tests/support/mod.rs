@@ -19,9 +19,8 @@ thread_local! {
         let turn = TURN.lock();
         let compute = Gpu::builder()
             .app_name("rikka-physics-fluid")
-            .compute_support()
             .build()
-            .expect("a Vulkan 1.3 device that can compute is required")
+            .expect("a Vulkan 1.4 device that can compute is required")
             .compute()
             .expect("compute");
         Device {

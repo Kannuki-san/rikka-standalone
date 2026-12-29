@@ -19,12 +19,12 @@ test = false
 doctest = false
 
 [dependencies]
-ash.workspace = true
 rikka-nt-abi.workspace = true
 rikka-nt-graphics.workspace = true
 rikka-nt-kernel.workspace = true
 rikka-nt-vulkan-registry.workspace = true
 rikka-sync.workspace = true
 rikka-syncobj.workspace = true
+rikka-vulkan.workspace = true
 rustix.workspace = true
 tracing.workspace = true

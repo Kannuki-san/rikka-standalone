@@ -1,36 +1,35 @@
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
-use ash::vk;
 use rikka_nt_video::{Conversion, Placement};
 use rikka_sync::Mutex;
+use rikka_vulkan::vk;
 
 use super::format::part::{BLUE, CHROMA, RED, UYVY, YUYV};
 use super::format::{Format, Part};
-use crate::gpu::{Device, Error};
+use crate::gpu::{
+    Device, Error, HeapRoom, LateView, Mappings, SamplerKey, ScreenPipeline, full_area,
+};
 
 const MOST_PARTS: usize = 3;
+pub(crate) const IMAGES_OF_SIDE: usize = MOST_PARTS;
 
 #[derive(Debug)]
 pub(crate) struct Side {
     pub(crate) format: Format,
     pub(crate) size: [u32; 2],
-    views: Vec<vk::ImageView>,
+    parts: Vec<LateView>,
 }
 
 impl Side {
     pub(crate) fn new(
-        device: &Device,
         image: vk::Image,
         format: Format,
         size: [u32; 2],
         (level, layer): (u32, u32),
-        usage: vk::ImageUsageFlags,
-    ) -> Result<Self, Error> {
-        let mut views = Vec::new();
-        for part in format.parts() {
-            let mut only = vk::ImageViewUsageCreateInfo::default().usage(usage);
-            let information = vk::ImageViewCreateInfo::default()
+    ) -> Self {
+        let see = |part: &Part| {
+            let described = vk::ImageViewCreateInfo::default()
                 .image(image)
                 .view_type(vk::ImageViewType::TYPE_2D)
                 .format(part.format)
@@ -41,44 +40,23 @@ impl Side {
                         .level_count(1)
                         .base_array_layer(layer)
                         .layer_count(1),
-                )
-                .push_next(&mut only);
-            match unsafe { device.raw.create_image_view(&information, None) } {
-                Ok(view) => views.push(view),
-                Err(error) => {
-                    let made = Self {
-                        format,
-                        size,
-                        views,
-                    };
-                    made.destroy(device);
-                    return Err(error.into());
-                }
-            }
-        }
-        Ok(Self {
-            format,
-            size,
-            views,
-        })
+                );
+            LateView::new(described, vk::ImageUsageFlags::COLOR_ATTACHMENT)
+        };
+        Self::of(format, size, format.parts().iter().map(see).collect())
     }
 
-    pub(crate) fn over(
-        format: Format,
-        size: [u32; 2],
-        view: impl FnMut(&Part) -> Result<vk::ImageView, Error>,
-    ) -> Result<Self, Error> {
-        let views = format.parts().iter().map(view).collect::<Result<_, _>>()?;
-        Ok(Self {
+    pub(crate) fn of(format: Format, size: [u32; 2], parts: Vec<LateView>) -> Self {
+        Self {
             format,
             size,
-            views,
-        })
+            parts,
+        }
     }
 
     pub(crate) fn destroy(&self, device: &Device) {
-        for view in &self.views {
-            unsafe { device.raw.destroy_image_view(*view, None) };
+        for part in &self.parts {
+            part.destroy(device);
         }
     }
 }
@@ -141,13 +119,25 @@ struct Push {
 const _: () = assert!(size_of::<Push>() == 224);
 
 pub(crate) struct Processor {
-    layout: vk::PipelineLayout,
-    descriptors: ash::khr::push_descriptor::Device,
+    mappings: Mappings,
     pipelines: Mutex<HashMap<(vk::Format, Mix), vk::Pipeline>>,
-    modules: [vk::ShaderModule; 2],
 }
 
-const STAGES: vk::ShaderStageFlags = vk::ShaderStageFlags::FRAGMENT;
+const PUSH_WORDS: usize = size_of::<Push>() / size_of::<u32>();
+
+pub(crate) fn sources<'a>(layers: &[Layer<'a>]) -> Vec<&'a Side> {
+    let mut sides: Vec<&Side> = Vec::new();
+    for layer in layers {
+        if !sides.iter().any(|side| std::ptr::eq(*side, layer.from)) {
+            sides.push(layer.from);
+        }
+    }
+    sides
+}
+
+pub(crate) fn image_count(layers: &[Layer<'_>]) -> usize {
+    sources(layers).len() * MOST_PARTS
+}
 
 fn extent_of([width, height]: [u32; 2], [across, down]: [u32; 2]) -> vk::Extent2D {
     vk::Extent2D {
@@ -184,45 +174,12 @@ impl Processor {
     }
 
     fn new(device: &Device) -> Result<Self, Error> {
-        let raw = &device.raw;
-        let edge = vk::SamplerAddressMode::CLAMP_TO_EDGE;
-        let information = vk::SamplerCreateInfo::default()
-            .mag_filter(vk::Filter::LINEAR)
-            .min_filter(vk::Filter::LINEAR)
-            .address_mode_u(edge)
-            .address_mode_v(edge)
-            .address_mode_w(edge);
-        let samplers = [unsafe { raw.create_sampler(&information, None)? }];
-        let bindings = [
-            vk::DescriptorSetLayoutBinding::default()
-                .binding(0)
-                .descriptor_type(vk::DescriptorType::SAMPLER)
-                .stage_flags(STAGES)
-                .immutable_samplers(&samplers),
-            vk::DescriptorSetLayoutBinding::default()
-                .binding(1)
-                .descriptor_type(vk::DescriptorType::SAMPLED_IMAGE)
-                .descriptor_count(MOST_PARTS as u32)
-                .stage_flags(STAGES),
-        ];
-        let information = vk::DescriptorSetLayoutCreateInfo::default()
-            .flags(vk::DescriptorSetLayoutCreateFlags::PUSH_DESCRIPTOR_KHR)
-            .bindings(&bindings);
-        let sets = [unsafe { raw.create_descriptor_set_layout(&information, None)? }];
-        let ranges = [vk::PushConstantRange::default()
-            .stage_flags(STAGES)
-            .size(size_of::<Push>() as u32)];
-        let information = vk::PipelineLayoutCreateInfo::default()
-            .set_layouts(&sets)
-            .push_constant_ranges(&ranges);
+        let samplers = [(0, SamplerKey::at_edge(true))];
         Ok(Self {
-            layout: unsafe { raw.create_pipeline_layout(&information, None)? },
-            descriptors: ash::khr::push_descriptor::Device::new(&device.gpu.instance, raw),
+            mappings: device
+                .heaps
+                .image_mappings(&samplers, 1, size_of::<Push>())?,
             pipelines: Mutex::default(),
-            modules: [
-                device.spirv_module(nt_kernels::VIDEO_VERT.spirv)?,
-                device.spirv_module(nt_kernels::VIDEO_FRAG.spirv)?,
-            ],
         })
     }
 
@@ -236,25 +193,6 @@ impl Processor {
         if let Some(pipeline) = pipelines.get(&(format, mix)) {
             return Ok(*pipeline);
         }
-        let stages = [
-            (vk::ShaderStageFlags::VERTEX, self.modules[0]),
-            (vk::ShaderStageFlags::FRAGMENT, self.modules[1]),
-        ]
-        .map(|(stage, module)| {
-            vk::PipelineShaderStageCreateInfo::default()
-                .stage(stage)
-                .module(module)
-                .name(c"main")
-        });
-        let vertices = vk::PipelineVertexInputStateCreateInfo::default();
-        let assembly = vk::PipelineInputAssemblyStateCreateInfo::default()
-            .topology(vk::PrimitiveTopology::TRIANGLE_LIST);
-        let viewports = vk::PipelineViewportStateCreateInfo::default()
-            .viewport_count(1)
-            .scissor_count(1);
-        let raster = vk::PipelineRasterizationStateCreateInfo::default().line_width(1.0);
-        let samples = vk::PipelineMultisampleStateCreateInfo::default()
-            .rasterization_samples(vk::SampleCountFlags::TYPE_1);
         let mask = if mix.keeps_alpha {
             vk::ColorComponentFlags::R | vk::ColorComponentFlags::G | vk::ColorComponentFlags::B
         } else {
@@ -267,25 +205,16 @@ impl Processor {
             .src_alpha_blend_factor(vk::BlendFactor::ONE)
             .dst_alpha_blend_factor(vk::BlendFactor::ONE_MINUS_SRC_ALPHA)
             .color_write_mask(mask)];
-        let blending = vk::PipelineColorBlendStateCreateInfo::default().attachments(&over);
-        let states = [vk::DynamicState::VIEWPORT, vk::DynamicState::SCISSOR];
-        let dynamic = vk::PipelineDynamicStateCreateInfo::default().dynamic_states(&states);
         let formats = [format];
-        let mut rendering =
-            vk::PipelineRenderingCreateInfo::default().color_attachment_formats(&formats);
-        let information = vk::GraphicsPipelineCreateInfo::default()
-            .stages(&stages)
-            .vertex_input_state(&vertices)
-            .input_assembly_state(&assembly)
-            .viewport_state(&viewports)
-            .rasterization_state(&raster)
-            .multisample_state(&samples)
-            .color_blend_state(&blending)
-            .dynamic_state(&dynamic)
-            .layout(self.layout)
-            .push_next(&mut rendering);
-        let made = device.pipeline(information);
-        let pipeline = made?;
+        let asked = ScreenPipeline {
+            shaders: [&nt_kernels::VIDEO_VERT, &nt_kernels::VIDEO_FRAG],
+            topology: vk::PrimitiveTopology::TRIANGLE_LIST,
+            blending: &over,
+            depth: vk::PipelineDepthStencilStateCreateInfo::default(),
+            rendering: vk::PipelineRenderingCreateInfo::default()
+                .color_attachment_formats(&formats),
+        };
+        let pipeline = device.screen_pipeline(&asked, &self.mappings)?;
         pipelines.insert((format, mix), pipeline);
         Ok(pipeline)
     }
@@ -297,19 +226,25 @@ impl Processor {
         to: &Side,
         background: Option<Background>,
         layers: &[Layer<'_>],
+        room: &HeapRoom,
     ) -> Result<(), Error> {
         let raw = &device.raw;
-        for (part, view) in to.format.parts().iter().zip(&to.views) {
+        let sides = sources(layers);
+        let images: Vec<_> = { sides.iter() }
+            .flat_map(|side| {
+                let part = |index| side.parts.get(index).unwrap_or(&side.parts[0]);
+                (0..MOST_PARTS).map(move |index| part(index).described())
+            })
+            .collect();
+        let first = device.heaps.show(device, commands, room, &images);
+        for (part, seen) in to.format.parts().iter().zip(&to.parts) {
             let extent = extent_of(to.size, part.steps);
             let attachments = [vk::RenderingAttachmentInfo::default()
-                .image_view(*view)
+                .image_view(seen.get(device)?)
                 .image_layout(vk::ImageLayout::GENERAL)
                 .load_op(vk::AttachmentLoadOp::LOAD)
                 .store_op(vk::AttachmentStoreOp::STORE)];
-            let area = vk::Rect2D {
-                offset: vk::Offset2D::default(),
-                extent,
-            };
+            let area = full_area(extent);
             let rendering = vk::RenderingInfo::default()
                 .render_area(area)
                 .layer_count(1)
@@ -353,46 +288,33 @@ impl Processor {
                 }
                 let steps = part.steps;
                 let push = layer.push(part.number, steps);
-                self.draw(raw, commands, (pipeline, clip), layer.from, &push);
+                let side = sides
+                    .iter()
+                    .position(|side| std::ptr::eq(*side, layer.from));
+                let from = first + (side.unwrap_or_default() * MOST_PARTS) as u32;
+                draw(device, commands, (pipeline, clip), from, &push);
             }
             unsafe { raw.cmd_end_rendering(commands) };
         }
         Ok(())
     }
+}
 
-    fn draw(
-        &self,
-        raw: &ash::Device,
-        commands: vk::CommandBuffer,
-        (pipeline, clip): (vk::Pipeline, vk::Rect2D),
-        from: &Side,
-        push: &Push,
-    ) {
-        const CORNERS: u32 = 3;
-        let graphics = vk::PipelineBindPoint::GRAPHICS;
-        let images: Vec<_> = (0..MOST_PARTS)
-            .map(|index| {
-                let view = from.views.get(index).unwrap_or(&from.views[0]);
-                vk::DescriptorImageInfo::default()
-                    .image_view(*view)
-                    .image_layout(vk::ImageLayout::GENERAL)
-            })
-            .collect();
-        let writes = [vk::WriteDescriptorSet::default()
-            .dst_binding(1)
-            .descriptor_type(vk::DescriptorType::SAMPLED_IMAGE)
-            .image_info(&images)];
-        let push = unsafe {
-            std::slice::from_raw_parts(std::ptr::from_ref(push).cast::<u8>(), size_of::<Push>())
-        };
-        unsafe {
-            raw.cmd_bind_pipeline(commands, graphics, pipeline);
-            raw.cmd_set_scissor(commands, 0, &[clip]);
-            self.descriptors
-                .cmd_push_descriptor_set(commands, graphics, self.layout, 0, &writes);
-            raw.cmd_push_constants(commands, self.layout, STAGES, 0, push);
-            raw.cmd_draw(commands, CORNERS, 1, 0, 0);
-        }
+fn draw(
+    device: &Device,
+    commands: vk::CommandBuffer,
+    (pipeline, clip): (vk::Pipeline, vk::Rect2D),
+    from: u32,
+    push: &Push,
+) {
+    const CORNERS: u32 = 3;
+    let raw = &device.raw;
+    device.heaps.push_all(commands, push);
+    device.heaps.push(commands, PUSH_WORDS, &[from]);
+    unsafe {
+        raw.cmd_bind_pipeline(commands, vk::PipelineBindPoint::GRAPHICS, pipeline);
+        raw.cmd_set_scissor(commands, 0, &[clip]);
+        raw.cmd_draw(commands, CORNERS, 1, 0, 0);
     }
 }
 

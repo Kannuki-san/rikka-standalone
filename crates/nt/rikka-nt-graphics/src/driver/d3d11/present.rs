@@ -1,7 +1,7 @@
 use crate::driver::result::{FAILED, OK};
-use ash::vk;
 use rikka_nt_abi::NtStatus;
 use rikka_nt_kernel::subsystem::Argument as _;
+use rikka_vulkan::vk;
 
 use super::calls::{DeviceState, Owner};
 use crate::composition::{Shown, Update};

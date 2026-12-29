@@ -1,8 +1,8 @@
 use std::hash::Hasher;
 
-use ash::vk;
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Vec2};
+use rikka_vulkan::vk;
 use rustc_hash::{FxHashMap, FxHasher};
 
 use crate::error::{Error, Result};
@@ -206,7 +206,7 @@ impl OutputRevisions {
 }
 
 pub(crate) fn is_sampleable(image: &GpuImage) -> bool {
-    image.holds_content() && image.access().layout == vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL
+    image.holds_content() && image.access().is_sampled()
 }
 
 pub(crate) fn encoding_of(format: vk::Format) -> u32 {

@@ -1,4 +1,5 @@
 use rikka_nt_video::{Bitstream, Info, Parameters, Picture, Profile, Request, Slicing};
+use rikka_vulkan::vk;
 
 struct Record(Vec<u8>);
 
@@ -69,19 +70,22 @@ fn a_picture_of_h264_keeps_its_size_and_references() {
     let (Info::H264(first), Info::H264(second)) = (short.info, long.info) else {
         panic!("wrong kind");
     };
-    assert_eq!((short.surface, first.FrameNum), (2, 7));
-    assert_eq!(first.PicOrderCnt, [100, 101]);
-    assert_eq!(first.flags.top_field_flag(), 0);
-    assert_eq!((long.surface, second.FrameNum), (5, 1));
-    assert_eq!(second.flags.used_for_long_term_reference(), 1);
-    assert_eq!(second.flags.bottom_field_flag(), 1);
+    assert_eq!((short.surface, first.frame_num), (2, 7));
+    assert_eq!(first.pic_order_cnt, [100, 101]);
+    assert_eq!(first.flags, vk::DecodeH264ReferenceInfoFlags::default());
+    assert_eq!((long.surface, second.frame_num), (5, 1));
+    let flags = vk::DecodeH264ReferenceInfoFlags::default()
+        .used_for_long_term_reference(true)
+        .bottom_field_flag(true);
+    assert_eq!(second.flags, flags);
     let Parameters::H264(parameters) = picture.parameters else {
         panic!("wrong kind");
     };
     assert_eq!(parameters.sequence.pic_height_in_map_units_minus1, 44);
     assert_eq!(parameters.info.frame_num, 9);
-    assert_eq!(parameters.info.flags.IdrPicFlag(), 0);
-    assert_eq!(parameters.matrices.ScalingList8x8[1], [16; 64]);
+    let flags = vk::DecodeH264PictureInfoFlags::default().is_reference(true);
+    assert_eq!(parameters.info.flags, flags);
+    assert_eq!(parameters.matrices.scaling_list8x8[1], [16; 64]);
 }
 
 #[test]
@@ -91,7 +95,10 @@ fn a_new_sequence_of_h264_is_found_in_the_slice() {
     let Parameters::H264(parameters) = picture.parameters else {
         panic!("wrong kind");
     };
-    assert_eq!(parameters.info.flags.IdrPicFlag(), 1);
+    let flags = vk::DecodeH264PictureInfoFlags::default()
+        .is_reference(true)
+        .idr_pic_flag(true);
+    assert_eq!(parameters.info.flags, flags);
     assert_eq!(parameters.info.idr_pic_id, 2);
 }
 
@@ -111,7 +118,11 @@ fn a_second_field_refers_to_its_own_picture() {
         panic!("wrong kind");
     };
     assert!(parameters.is_second_field);
-    assert_eq!(parameters.info.flags.bottom_field_flag(), 1);
+    let flags = vk::DecodeH264PictureInfoFlags::default()
+        .field_pic_flag(true)
+        .bottom_field_flag(true)
+        .complementary_field_pair(true);
+    assert_eq!(parameters.info.flags, flags);
     assert_eq!(parameters.sequence.pic_height_in_map_units_minus1, 33);
 }
 
@@ -140,12 +151,13 @@ fn a_picture_of_hevc_names_surfaces_in_its_lists() {
     assert_eq!(parameters.before[..2], [Some(6), None]);
     assert_eq!(parameters.long[..2], [Some(7), None]);
     assert_eq!(parameters.sequence.bit_depth_luma_minus8, 2);
-    assert_eq!(parameters.info.PicOrderCntVal, 32);
+    assert_eq!(parameters.info.pic_order_cnt_val, 32);
     let Info::Hevc(long) = picture.references[1].info else {
         panic!("wrong kind");
     };
-    assert_eq!(long.PicOrderCntVal, 16);
-    assert_eq!(long.flags.used_for_long_term_reference(), 1);
+    assert_eq!(long.pic_order_cnt_val, 16);
+    let flags = vk::DecodeH265ReferenceInfoFlags::default().used_for_long_term_reference(true);
+    assert_eq!(long.flags, flags);
 }
 
 fn vp9(is_inter: u16) -> Record {
@@ -174,8 +186,8 @@ fn a_picture_of_vp9_tells_what_it_replaces() {
     let Parameters::Vp9(parameters) = picture.parameters else {
         panic!("wrong kind");
     };
-    assert_eq!(parameters.info.refreshed, 0b0000_1001);
-    assert_eq!(parameters.info.sign_bias, 0b0100);
+    assert_eq!(parameters.info.refresh_frame_flags, 0b0000_1001);
+    assert_eq!(parameters.info.ref_frame_sign_bias_mask, 0b0100);
     assert_eq!(parameters.names, [Some(4), Some(2), Some(4)]);
     assert_eq!(parameters.offsets, [18, 118]);
 }
@@ -186,7 +198,7 @@ fn a_key_picture_of_vp9_replaces_everything() {
     let Parameters::Vp9(parameters) = picture.parameters else {
         panic!("wrong kind");
     };
-    assert_eq!(parameters.info.refreshed, 0xff);
+    assert_eq!(parameters.info.refresh_frame_flags, 0xff);
     assert_eq!(parameters.names, [None; 3]);
 }
 
@@ -228,7 +240,7 @@ fn a_picture_of_av1_knows_the_order_of_others() {
         let Info::Av1(mut info) = key.info else {
             panic!("wrong kind");
         };
-        info.OrderHint = order;
+        info.order_hint = order;
         Info::Av1(info)
     };
     let given = av1(1)
@@ -251,12 +263,12 @@ fn a_picture_of_av1_knows_the_order_of_others() {
     let Parameters::Av1(parameters) = &picture.parameters else {
         panic!("wrong kind");
     };
-    assert_eq!(parameters.info.OrderHints, [0, 8, 4, 8, 8, 16, 16, 16]);
-    assert_eq!(parameters.info.SkipModeFrame, [1, 5]);
+    assert_eq!(parameters.info.order_hints, [0, 8, 4, 8, 8, 16, 16, 16]);
+    assert_eq!(parameters.info.skip_mode_frame, [1, 5]);
     let Info::Av1(own) = picture.info else {
         panic!("wrong kind");
     };
-    assert_eq!(own.RefFrameSignBias, 0b1110_0000);
+    assert_eq!(own.ref_frame_sign_bias, 0b1110_0000);
 }
 
 #[test]

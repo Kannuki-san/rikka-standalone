@@ -3,19 +3,19 @@
 //!
 //! Structures of both widths have the same members, but addresses, sizes and
 //! the handles calls are dispatched by are as wide as the program is. The
-//! tables name what each member is; where it lies follows from that.
+//! tables name what each member is; where it lies follows from that. They are
+//! written from the registry when the crate is built.
 
 mod arena;
-mod commands;
 mod convert;
 mod kind;
 mod layout;
-mod structures;
+mod tables;
 
-pub use commands::{COMMANDS, EXTENSIONS};
 pub use convert::Objects;
 pub use kind::Command;
 pub use layout::{Layout, Width, layouts, length_of};
+pub use tables::{COMMANDS, EXTENSIONS};
 
 /// The command of a name.
 #[must_use]

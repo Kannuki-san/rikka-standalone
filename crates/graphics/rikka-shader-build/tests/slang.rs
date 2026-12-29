@@ -119,10 +119,7 @@ fn entry_points_become_constants_and_library_is_bundled() {
             "{expected} missing from {shaders}"
         );
     }
-    for (name, stage, storage, push) in [
-        ("PAINT_COMP", "comp", true, 4),
-        ("PAINT_FRAG", "frag", false, 0),
-    ] {
+    for (name, stage, push) in [("PAINT_COMP", "comp", 4), ("PAINT_FRAG", "frag", 0)] {
         let start = format!(
             "pub static {name}: rikka_spirv::Shader = rikka_spirv::Shader {{ spirv: \
              include_bytes!(\"spv/paint/paint.{stage}.spv\"), hash: 0x"
@@ -131,12 +128,7 @@ fn entry_points_become_constants_and_library_is_bundled() {
             .lines()
             .find(|line| line.starts_with(&start))
             .unwrap_or_else(|| panic!("{start} missing from {shaders}"));
-        assert!(
-            line.ends_with(&format!(
-                "uses_storage_images: {storage}, push_bytes: {push} }};"
-            )),
-            "{line}"
-        );
+        assert!(line.ends_with(&format!("push_bytes: {push} }};")), "{line}");
     }
 }
 

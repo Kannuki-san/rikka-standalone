@@ -29,7 +29,6 @@ name = "large"
 path = "tests/large.rs"
 
 [dependencies]
-ash.workspace = true
 bytemuck.workspace = true
 glam.workspace = true
 half.workspace = true
@@ -42,6 +41,7 @@ rikka-slang.workspace = true
 rikka-spirv.workspace = true
 rikka-sync.workspace = true
 rikka-types.workspace = true
+rikka-vulkan.workspace = true
 rustc-hash.workspace = true
 serde.workspace = true
 shaders-3d.workspace = true

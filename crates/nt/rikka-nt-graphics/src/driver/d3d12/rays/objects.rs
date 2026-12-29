@@ -2,8 +2,8 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use ash::vk;
 use rikka_nt_kernel::subsystem::{Argument as _, User};
+use rikka_vulkan::vk;
 
 use super::program::{Contents, Program, Shader};
 use super::subobjects::{Config, CreateObject, Described, HitGroup, Taken};
@@ -12,7 +12,7 @@ use crate::driver::d3d12::list::{ListSlot, record};
 use crate::driver::d3d12::pipeline::Pipeline;
 use crate::driver::result;
 use crate::driver::slot::Slot;
-use crate::gpu::{Device, Error, RayCommands, SamplerKey};
+use crate::gpu::{Device, Error, SamplerKey};
 use crate::kmt::structures;
 
 structures! {
@@ -55,7 +55,7 @@ impl StateObject {
         mut described: Described,
         grows_from: Option<&'static Self>,
     ) -> Result<Self, Error> {
-        let rays = device.rays.as_ref().ok_or(Error::NoGpu)?;
+        let rays = device.rays().ok_or(Error::NoGpu)?;
         described.taken.extend(grows_from.map(|object| Taken {
             object,
             names: Vec::new(),
@@ -113,7 +113,6 @@ impl StateObject {
                 has_vertices: false,
                 depth_bias: [0.0; 3],
                 depth_format: None,
-                layout: program.sampler_layout(),
                 stack: Some(AtomicU32::new(program.stack_len(depth))),
             });
             object.program = Some(Arc::new(program));
@@ -124,7 +123,7 @@ impl StateObject {
     fn program(
         &self,
         device: &'static Device,
-        rays: &RayCommands,
+        rays: &rikka_vulkan::Device,
         parts: &[Arc<Program>],
         is_part: bool,
     ) -> Result<Program, Error> {
@@ -305,7 +304,7 @@ pub(in crate::driver::d3d12) fn dispatch(list: ListSlot, request: User<DispatchR
         recording.trace(|rays, commands| {
             let [generation, misses, hits, callables] = &tables;
             unsafe {
-                rays.pipelines.cmd_trace_rays(
+                rays.cmd_trace_rays(
                     commands, generation, misses, hits, callables, width, height, depth,
                 );
             }

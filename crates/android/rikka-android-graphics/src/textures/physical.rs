@@ -1,13 +1,11 @@
 use std::collections::HashMap;
 
-use ash::{
-    khr,
-    vk::{self, Handle as _},
-};
 use rikka_android_textures::Compressed;
 use rikka_sync::Mutex;
+use rikka_vulkan::vk;
 
 use crate::commands::loaded;
+use crate::device::PUSHES;
 use crate::images::in_chain;
 use crate::instance::{current, device_extensions};
 
@@ -19,17 +17,14 @@ pub(crate) struct Missing {
 
 static KNOWN: Mutex<Option<HashMap<u64, Missing>>> = Mutex::new(None);
 
-const POSSIBLE: vk::FormatFeatureFlags = vk::FormatFeatureFlags::from_raw(
-    vk::FormatFeatureFlags::SAMPLED_IMAGE.as_raw()
-        | vk::FormatFeatureFlags::SAMPLED_IMAGE_FILTER_LINEAR.as_raw()
-        | vk::FormatFeatureFlags::BLIT_SRC.as_raw()
-        | vk::FormatFeatureFlags::TRANSFER_SRC.as_raw()
-        | vk::FormatFeatureFlags::TRANSFER_DST.as_raw(),
-);
+const POSSIBLE: vk::FormatFeatureFlags = vk::FormatFeatureFlags::SAMPLED_IMAGE
+    .union(vk::FormatFeatureFlags::SAMPLED_IMAGE_FILTER_LINEAR)
+    .union(vk::FormatFeatureFlags::BLIT_SRC)
+    .union(vk::FormatFeatureFlags::TRANSFER_SRC)
+    .union(vk::FormatFeatureFlags::TRANSFER_DST);
 const MADE_WITH: vk::ImageUsageFlags = vk::ImageUsageFlags::STORAGE;
-const MADE_AS: vk::ImageCreateFlags = vk::ImageCreateFlags::from_raw(
-    vk::ImageCreateFlags::MUTABLE_FORMAT.as_raw() | vk::ImageCreateFlags::EXTENDED_USAGE.as_raw(),
-);
+const MADE_AS: vk::ImageCreateFlags =
+    vk::ImageCreateFlags::MUTABLE_FORMAT.union(vk::ImageCreateFlags::EXTENDED_USAGE);
 
 impl Missing {
     fn any(self) -> bool {
@@ -59,11 +54,9 @@ pub(crate) fn missing(physical: vk::PhysicalDevice) -> Missing {
     let known = known.get_or_insert_with(HashMap::new);
     *known.entry(physical.as_raw()).or_insert_with(|| {
         let features = driver_features(physical);
-        let can_push = device_extensions(physical).iter().any(|known| {
-            known
-                .extension_name_as_c_str()
-                .is_ok_and(|name| name == khr::push_descriptor::NAME)
-        });
+        let can_push = device_extensions(physical)
+            .iter()
+            .any(|known| known.extension_name() == PUSHES);
         let can_stand_in =
             can_push && features.shader_storage_image_write_without_format == vk::TRUE;
         let missing = Missing {

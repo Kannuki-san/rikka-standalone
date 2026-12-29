@@ -5,11 +5,11 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Weak};
 
-use ash::vk;
-use gpu_allocator::MemoryLocation;
 use rikka_nt_abi::{Handle, NtStatus, ObjectAttributes};
 use rikka_nt_kernel::subsystem::{DONE, ObjectRef, Reply, User};
 use rikka_sync::{Condvar, Mutex, RwLock};
+use rikka_vulkan::vk;
+use rikka_vulkan_memory::Placement;
 
 use crate::allocation;
 use crate::gpu::{Buffer, Device, Error};
@@ -67,7 +67,7 @@ structures! {
 
 const WORDS_IN_PAGE: usize = 8192;
 const WORD_LEN: usize = size_of::<u64>();
-const WORD_USAGE: vk::BufferUsageFlags = vk::BufferUsageFlags::TRANSFER_DST;
+const WORD_USAGE: vk::BufferUsageFlags2 = vk::BufferUsageFlags2::TRANSFER_DST;
 
 struct Page {
     buffer: Buffer,
@@ -76,7 +76,7 @@ struct Page {
 
 #[derive(Debug)]
 enum Home {
-    Page(usize),
+    Page(usize, u32),
     Shared(Option<Buffer>),
 }
 
@@ -87,8 +87,6 @@ pub(crate) struct Fence {
     semaphore: Mutex<vk::Semaphore>,
     read_at: u64,
     address: u64,
-    buffer: vk::Buffer,
-    offset: u64,
     home: Home,
     reach: Reach,
     retired: Mutex<Vec<vk::Semaphore>>,
@@ -101,14 +99,14 @@ static BY_ADDRESS: RwLock<Option<HashMap<u64, Arc<Fence>>>> = RwLock::new(None);
 static BY_NAME: RwLock<Option<HashMap<u32, Arc<Fence>>>> = RwLock::new(None);
 static COMMON: Mutex<Option<HashMap<usize, Weak<Fence>>>> = Mutex::new(None);
 
-fn take_word(device: &Device) -> Result<(usize, u32, vk::Buffer, u64, u64), Error> {
+fn take_word(device: &Device) -> Result<(usize, u32, u64, u64), Error> {
     let mut pages = PAGES.lock();
     let index = match pages.iter().position(|page| !page.free.is_empty()) {
         Some(index) => index,
         None => {
             let len = (WORDS_IN_PAGE * WORD_LEN) as u64;
             pages.push(Page {
-                buffer: Buffer::new(device, len, WORD_USAGE, MemoryLocation::GpuToCpu)?,
+                buffer: Buffer::new(device, len, WORD_USAGE, Placement::Readback)?,
                 free: (0..WORDS_IN_PAGE as u32).rev().collect(),
             });
             pages.len() - 1
@@ -117,12 +115,12 @@ fn take_word(device: &Device) -> Result<(usize, u32, vk::Buffer, u64, u64), Erro
     let page = &mut pages[index];
     let word = page.free.pop().ok_or(Error::NoGpu)?;
     let mapped = page.buffer.mapped.ok_or(Error::NoGpu)?;
-    Ok((index, word, page.buffer.raw, mapped, page.buffer.address))
+    Ok((index, word, mapped, page.buffer.address))
 }
 
 impl Fence {
     fn new(device: &'static Device, initial: u64) -> Result<Arc<Self>, Error> {
-        let (page, word, buffer, mapped, address) = take_word(device)?;
+        let (page, word, mapped, address) = take_word(device)?;
         let offset = u64::from(word) * WORD_LEN as u64;
         let semaphore = device.timeline_from(initial)?;
         let fence = Arc::new_cyclic(|own| Self {
@@ -131,9 +129,7 @@ impl Fence {
             semaphore: Mutex::new(semaphore),
             read_at: mapped + offset,
             address: address + offset,
-            buffer,
-            offset,
-            home: Home::Page(page),
+            home: Home::Page(page, word),
             reach: Reach::Own(Arc::new(Progress::new(initial))),
             retired: Mutex::default(),
             watcher: Mutex::default(),
@@ -180,8 +176,6 @@ impl Fence {
             semaphore: Mutex::new(semaphore),
             read_at,
             address: word.address,
-            buffer: word.raw,
-            offset: 0,
             home: Home::Shared(Some(word)),
             reach: Reach::Shared(Arc::new(shared.hold())),
             retired: Mutex::default(),
@@ -232,17 +226,14 @@ impl Fence {
         *self.semaphore.lock()
     }
 
-    pub(crate) fn record(&self, raw: &ash::Device, commands: vk::CommandBuffer, value: u64) {
-        let seen = [vk::MemoryBarrier2::default()
+    pub(crate) fn record(&self, device: &Device, commands: vk::CommandBuffer, value: u64) {
+        let seen = vk::MemoryBarrier2::default()
             .src_stage_mask(vk::PipelineStageFlags2::ALL_TRANSFER)
             .src_access_mask(vk::AccessFlags2::TRANSFER_WRITE)
             .dst_stage_mask(vk::PipelineStageFlags2::HOST)
-            .dst_access_mask(vk::AccessFlags2::HOST_READ)];
-        unsafe {
-            raw.cmd_update_buffer(commands, self.buffer, self.offset, &value.to_le_bytes());
-            let after = vk::DependencyInfo::default().memory_barriers(&seen);
-            raw.cmd_pipeline_barrier2(commands, &after);
-        }
+            .dst_access_mask(vk::AccessFlags2::HOST_READ);
+        device.update(commands, self.address, &value.to_le_bytes());
+        device.put_barrier(commands, seen);
     }
 
     pub(crate) fn prepare(&self, value: u64) -> Result<bool, Error> {
@@ -327,12 +318,12 @@ impl Drop for Fence {
             left.push(*self.semaphore.get_mut());
         }
         for semaphore in left {
-            unsafe { self.device.raw.destroy_semaphore(semaphore, None) };
+            unsafe { self.device.raw.destroy_semaphore(semaphore) };
         }
         match &mut self.home {
-            Home::Page(page) => {
+            Home::Page(page, word) => {
                 if let Some(page) = PAGES.lock().get_mut(*page) {
-                    page.free.push((self.offset / WORD_LEN as u64) as u32);
+                    page.free.push(*word);
                 }
             }
             Home::Shared(word) => {

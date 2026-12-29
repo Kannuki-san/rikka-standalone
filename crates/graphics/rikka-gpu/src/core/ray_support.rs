@@ -1,51 +1,36 @@
-use std::collections::HashSet;
-use std::ffi::{CStr, CString};
+use rikka_vulkan::{Instance, vk};
+use vk::Extension;
 
-use ash::{khr, vk};
-
-use crate::core::instance::VulkanInstance;
-
-pub(crate) const EXTENSIONS: [&CStr; 3] = [
-    khr::acceleration_structure::NAME,
-    khr::ray_query::NAME,
-    khr::deferred_host_operations::NAME,
+pub(crate) const EXTENSIONS: [Extension; 3] = [
+    Extension::KhrAccelerationStructure,
+    Extension::KhrRayQuery,
+    Extension::KhrDeferredHostOperations,
 ];
 
+/// What tracing rays asks of its buffers.
+#[derive(Clone, Copy, Debug)]
 pub struct RayTracing {
-    pub structures: khr::acceleration_structure::Device,
     pub scratch_alignment: u64,
 }
 
 impl RayTracing {
-    pub(crate) fn new(
-        instance: &VulkanInstance,
-        physical: vk::PhysicalDevice,
-        device: &ash::Device,
-    ) -> Self {
+    pub(crate) fn new(instance: &Instance, physical: vk::PhysicalDevice) -> Self {
         let mut structures = vk::PhysicalDeviceAccelerationStructurePropertiesKHR::default();
         let mut properties = vk::PhysicalDeviceProperties2::default().push_next(&mut structures);
-        unsafe {
-            instance
-                .handle()
-                .get_physical_device_properties2(physical, &mut properties)
-        };
+        unsafe { instance.get_physical_device_properties2(physical, &mut properties) };
+        let alignment = structures.min_acceleration_structure_scratch_offset_alignment;
         Self {
-            structures: khr::acceleration_structure::Device::new(instance.handle(), device),
-            scratch_alignment: u64::from(
-                structures
-                    .min_acceleration_structure_scratch_offset_alignment
-                    .max(1),
-            ),
+            scratch_alignment: u64::from(alignment.max(1)),
         }
     }
 }
 
 pub(crate) fn supported(
-    instance: &VulkanInstance,
+    instance: &Instance,
     physical: vk::PhysicalDevice,
-    available: &HashSet<CString>,
+    offered: &vk::ExtensionSet,
 ) -> bool {
-    if !EXTENSIONS.iter().all(|name| available.contains(*name)) {
+    if !offered.contains_all(&EXTENSIONS) {
         return false;
     }
     let mut structures = vk::PhysicalDeviceAccelerationStructureFeaturesKHR::default();
@@ -53,16 +38,6 @@ pub(crate) fn supported(
     let mut features = vk::PhysicalDeviceFeatures2::default()
         .push_next(&mut structures)
         .push_next(&mut query);
-    unsafe {
-        instance
-            .handle()
-            .get_physical_device_features2(physical, &mut features)
-    };
-    structures.acceleration_structure == vk::TRUE && query.ray_query == vk::TRUE
-}
-
-impl std::fmt::Debug for RayTracing {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("RayTracing").finish_non_exhaustive()
-    }
+    unsafe { instance.get_physical_device_features2(physical, &mut features) };
+    structures.acceleration_structure.get() && query.ray_query.get()
 }

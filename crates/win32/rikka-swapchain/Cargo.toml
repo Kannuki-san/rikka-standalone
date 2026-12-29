@@ -14,8 +14,8 @@ test = false
 doctest = false
 
 [dependencies]
-ash.workspace = true
 rikka-renderer.workspace = true
 rikka-types.workspace = true
+rikka-vulkan.workspace = true
 tracing.workspace = true
 windows.workspace = true

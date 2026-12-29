@@ -2,10 +2,10 @@ use std::collections::HashMap;
 use std::ffi::c_void;
 use std::os::fd::{AsRawFd as _, FromRawFd as _, IntoRawFd as _, OwnedFd};
 
-use ash::vk::{self, Handle as _};
 use rikka_nt_abi::Handle;
 use rikka_nt_graphics::{Held, Shared, SharedFence, SharedSignal};
 use rikka_sync::Mutex;
+use rikka_vulkan::vk;
 
 use crate::chain::{Chain, chained};
 use crate::device::known;
@@ -15,12 +15,10 @@ use crate::sharing::{Passed, Terms};
 type SemaphoreKinds = vk::ExternalSemaphoreHandleTypeFlags;
 type FenceKinds = vk::ExternalFenceHandleTypeFlags;
 
-const SEMAPHORES: SemaphoreKinds = SemaphoreKinds::from_raw(
-    SemaphoreKinds::OPAQUE_WIN32.as_raw() | SemaphoreKinds::OPAQUE_WIN32_KMT.as_raw(),
-);
+const SEMAPHORES: SemaphoreKinds =
+    SemaphoreKinds::OPAQUE_WIN32.union(SemaphoreKinds::OPAQUE_WIN32_KMT);
 const FENCE: SemaphoreKinds = SemaphoreKinds::D3D12_FENCE;
-const FENCES: FenceKinds =
-    FenceKinds::from_raw(FenceKinds::OPAQUE_WIN32.as_raw() | FenceKinds::OPAQUE_WIN32_KMT.as_raw());
+const FENCES: FenceKinds = FenceKinds::OPAQUE_WIN32.union(FenceKinds::OPAQUE_WIN32_KMT);
 
 #[derive(Debug, Default)]
 struct Offer {
@@ -101,7 +99,7 @@ pub(crate) unsafe extern "C" fn create_semaphore(
     let Some(device) = known(device) else {
         return vk::Result::ERROR_DEVICE_LOST;
     };
-    let create = device.raw.fp_v1_0().create_semaphore;
+    let create = device.raw.commands().create_semaphore;
     let handle = device.raw.handle();
     let next = unsafe { (*asked).p_next };
     if unsafe { chained::<vk::ExportSemaphoreCreateInfo<'_>>(next) }.is_none() {
@@ -125,7 +123,7 @@ pub(crate) unsafe extern "C" fn create_semaphore(
         let semaphore = unsafe { *semaphore };
         device.fences.made(semaphore, &asked);
         if is_fence && let Err(error) = device.fences.offer(&device, semaphore) {
-            unsafe { device.raw.destroy_semaphore(semaphore, None) };
+            unsafe { device.raw.destroy_semaphore(semaphore) };
             made = error;
         }
     }
@@ -147,7 +145,7 @@ pub(crate) unsafe extern "C" fn destroy_semaphore(
         if device.shares_signals {
             device.fences.forget(&device.raw, semaphore);
         }
-        unsafe { device.raw.destroy_semaphore(semaphore, None) };
+        unsafe { device.raw.destroy_semaphore(semaphore) };
     }
 }
 
@@ -176,7 +174,7 @@ pub(crate) unsafe extern "C" fn semaphore_handle(
         let request = vk::SemaphoreGetFdInfoKHR::default()
             .semaphore(asked.semaphore)
             .handle_type(SemaphoreKinds::OPAQUE_FD);
-        unsafe { known.files.semaphore.get_semaphore_fd(&request) }
+        unsafe { known.raw.get_semaphore_fd(&request) }
     });
     result(handle.map(|handle| unsafe { *to = handle }))
 }
@@ -201,7 +199,7 @@ pub(crate) unsafe extern "C" fn import_semaphore(
             .flags(asked.flags)
             .handle_type(SemaphoreKinds::OPAQUE_FD)
             .fd(file.as_raw_fd());
-        unsafe { device.files.semaphore.import_semaphore_fd(&information)? };
+        unsafe { device.raw.import_semaphore_fd(&information)? };
         let _ = file.into_raw_fd();
         Ok(())
     };
@@ -224,7 +222,8 @@ pub(crate) unsafe extern "C" fn signal_semaphore(
     if signal.is_some() {
         device.fences.show(asked.semaphore, asked.value);
     }
-    let done = unsafe { device.signal_semaphore(asked) };
+    let signal_semaphore = device.raw.commands().signal_semaphore;
+    let done = unsafe { signal_semaphore(device.raw.handle(), asked) };
     if let Some(signal) = signal {
         device.fences.handed_over(&signal);
     }
@@ -272,7 +271,7 @@ pub(crate) unsafe extern "C" fn create_fence(
     let Some(device) = known(device) else {
         return vk::Result::ERROR_DEVICE_LOST;
     };
-    let create = device.raw.fp_v1_0().create_fence;
+    let create = device.raw.commands().create_fence;
     let handle = device.raw.handle();
     let next = unsafe { (*asked).p_next };
     if unsafe { chained::<vk::ExportFenceCreateInfo<'_>>(next) }.is_none() {
@@ -300,7 +299,7 @@ pub(crate) unsafe extern "C" fn destroy_fence(
 ) {
     forget(&OF_FENCES, (device, fence.as_raw()));
     if let Some(device) = known(device) {
-        unsafe { device.raw.destroy_fence(fence, None) };
+        unsafe { device.raw.destroy_fence(fence) };
     }
 }
 
@@ -319,7 +318,7 @@ pub(crate) unsafe extern "C" fn fence_handle(
         let request = vk::FenceGetFdInfoKHR::default()
             .fence(asked.fence)
             .handle_type(FenceKinds::OPAQUE_FD);
-        unsafe { known.files.fence.get_fence_fd(&request) }
+        unsafe { known.raw.get_fence_fd(&request) }
     });
     result(handle.map(|handle| unsafe { *to = handle }))
 }
@@ -339,7 +338,7 @@ pub(crate) unsafe extern "C" fn import_fence(
             .flags(asked.flags)
             .handle_type(FenceKinds::OPAQUE_FD)
             .fd(file.as_raw_fd());
-        unsafe { device.files.fence.import_fence_fd(&information)? };
+        unsafe { device.raw.import_fence_fd(&information)? };
         let _ = file.into_raw_fd();
         Ok(())
     };

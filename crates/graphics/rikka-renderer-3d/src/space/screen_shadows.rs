@@ -1,6 +1,6 @@
-use ash::vk;
 use bytemuck::{Pod, Zeroable};
 use glam::{Vec2, Vec3, Vec4};
+use rikka_vulkan::vk;
 
 use crate::camera::Camera;
 use crate::graph::{FrameGraph, ImageSpec, Size};

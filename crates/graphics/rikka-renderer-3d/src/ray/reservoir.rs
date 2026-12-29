@@ -1,5 +1,5 @@
-use ash::vk;
 use bytemuck::{Pod, Zeroable};
+use rikka_vulkan::vk;
 
 use crate::gpu::NONE_INDEX;
 use crate::graph::{Buffer, FrameGraph, ImageId, ImageSpec, Size, groups};
@@ -54,7 +54,7 @@ struct Reservoirs {
 impl Reservoirs {
     fn declare(graph: &mut FrameGraph<'_>, previous: bool) -> Self {
         let spec = |name, format| {
-            let spec = ImageSpec::new(name, format, Size::Divided(2)).nearest();
+            let spec = ImageSpec::new(name, format, Size::Divided(2));
             match previous {
                 true => spec.previous(KEY),
                 false => spec.current(KEY),

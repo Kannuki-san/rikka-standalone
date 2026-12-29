@@ -1,4 +1,4 @@
-use ash::vk;
+use rikka_vulkan::vk;
 use smallvec::SmallVec;
 
 use crate::error::Result;
@@ -72,7 +72,7 @@ fn transition(
     planned: Transition,
 ) -> Option<vk::ImageMemoryBarrier2<'static>> {
     let bound = state.bound(planned.image);
-    let access = planned.usage.access(planned.stage, bound.layout);
+    let access = planned.usage.access(planned.stage);
     let image = image_mut(state, holders, planned.image)?;
     if planned.discard {
         image.discard();
@@ -128,14 +128,17 @@ fn begin_rendering(
     state: &ViewGraph,
     rendering: &Rendering,
 ) {
+    let view = |image: ImageId| {
+        let view = state.bound(image).view;
+        view.expect("the graph renders into attachments")
+    };
     let attachment = |image: ImageId,
                       load: Load,
                       store: bool,
-                      resolve: Option<(ImageId, vk::ResolveModeFlags)>,
-                      layout: vk::ImageLayout| {
+                      resolve: Option<(ImageId, vk::ResolveModeFlags)>| {
         let mut info = vk::RenderingAttachmentInfo::default()
-            .image_view(state.bound(image).view)
-            .image_layout(layout)
+            .image_view(view(image))
+            .image_layout(vk::ImageLayout::GENERAL)
             .load_op(load.op())
             .store_op(match store {
                 true => vk::AttachmentStoreOp::STORE,
@@ -147,33 +150,19 @@ fn begin_rendering(
         if let Some((target, mode)) = resolve {
             info = info
                 .resolve_mode(mode)
-                .resolve_image_view(state.bound(target).view)
-                .resolve_image_layout(layout);
+                .resolve_image_view(view(target))
+                .resolve_image_layout(vk::ImageLayout::GENERAL);
         }
         info
     };
     let colors: SmallVec<[vk::RenderingAttachmentInfo<'static>; 2]> = rendering
         .colors
         .iter()
-        .map(|color| {
-            attachment(
-                color.image,
-                color.load,
-                color.store,
-                color.resolve,
-                vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL,
-            )
-        })
+        .map(|color| attachment(color.image, color.load, color.store, color.resolve))
         .collect();
-    let depth = rendering.depth.map(|depth| {
-        attachment(
-            depth.image,
-            depth.load,
-            depth.store,
-            depth.resolve,
-            vk::ImageLayout::DEPTH_ATTACHMENT_OPTIMAL,
-        )
-    });
+    let depth = rendering
+        .depth
+        .map(|depth| attachment(depth.image, depth.load, depth.store, depth.resolve));
     let first = rendering
         .colors
         .first()

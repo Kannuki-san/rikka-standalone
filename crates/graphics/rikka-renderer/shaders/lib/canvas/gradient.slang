@@ -11,7 +11,7 @@ struct Paint {
     Gradient stroke;
 }
 
-[[vk::binding(8, 0)]] StructuredBuffer<Paint> node_paints;
+[[vk::binding(8, 1)]] StructuredBuffer<Paint> node_paints;
 
 float gradient_along(float4 line, float2 p) {
     float2 direction = line.zw - line.xy;

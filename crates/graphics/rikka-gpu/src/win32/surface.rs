@@ -1,15 +1,14 @@
 use std::sync::Arc;
 
-use ash::vk;
+use rikka_vulkan::vk;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 
 use crate::core::device::RenderDevice;
 use crate::error::{Error, Result};
-use crate::win32::Win32Device;
+use crate::win32::Presentation;
 
-pub(crate) const READABLE_USAGE: vk::ImageUsageFlags = vk::ImageUsageFlags::from_raw(
-    vk::ImageUsageFlags::SAMPLED.as_raw() | vk::ImageUsageFlags::TRANSFER_SRC.as_raw(),
-);
+pub(crate) const READABLE_USAGE: vk::ImageUsageFlags =
+    vk::ImageUsageFlags::SAMPLED.union(vk::ImageUsageFlags::TRANSFER_SRC);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SurfaceFit {
@@ -24,19 +23,20 @@ pub struct Surface {
 
 impl Surface {
     pub fn new(device: Arc<RenderDevice>, window: isize) -> Result<Surface> {
-        let win32 = presenting(&device)?;
+        presenting(&device)?;
+        let instance = device.instance().handle().clone();
         let module = unsafe { GetModuleHandleW(None) }
             .map_err(|error| Error::Unsupported(format!("no module handle: {error}")))?;
         let info = vk::Win32SurfaceCreateInfoKHR::default()
-            .hinstance(module.0 as vk::HINSTANCE)
-            .hwnd(window as vk::HWND);
-        let handle = unsafe { win32.win32_surface.create_win32_surface(&info, None)? };
+            .hinstance(module.0 as isize)
+            .hwnd(window);
+        let handle = unsafe { instance.create_win32_surface(&info)? };
         let surface = Surface {
             device: device.clone(),
             handle,
         };
         let supported = unsafe {
-            win32.surface.get_physical_device_surface_support(
+            instance.get_physical_device_surface_support(
                 device.physical(),
                 device.queue_family(),
                 handle,
@@ -80,29 +80,32 @@ impl Surface {
     }
 
     pub(crate) fn capabilities(&self) -> Result<vk::SurfaceCapabilitiesKHR> {
-        let win32 = presenting(&self.device)?;
-        Ok(unsafe {
-            win32
-                .surface
-                .get_physical_device_surface_capabilities(self.device.physical(), self.handle)?
-        })
+        let asked = vk::PhysicalDeviceSurfaceInfo2KHR::default().surface(self.handle);
+        let mut told = vk::SurfaceCapabilities2KHR::default();
+        let instance = self.device.instance().handle();
+        unsafe {
+            instance.get_physical_device_surface_capabilities2(
+                self.device.physical(),
+                &asked,
+                &mut told,
+            )?;
+        }
+        Ok(told.surface_capabilities)
     }
 
     pub(crate) fn formats(&self) -> Result<Vec<vk::SurfaceFormatKHR>> {
-        let win32 = presenting(&self.device)?;
-        Ok(unsafe {
-            win32
-                .surface
-                .get_physical_device_surface_formats(self.device.physical(), self.handle)?
-        })
+        let asked = vk::PhysicalDeviceSurfaceInfo2KHR::default().surface(self.handle);
+        let instance = self.device.instance().handle();
+        let told = unsafe {
+            instance.get_physical_device_surface_formats2(self.device.physical(), &asked)?
+        };
+        Ok(told.iter().map(|told| told.surface_format).collect())
     }
 }
 
 impl Drop for Surface {
     fn drop(&mut self) {
-        if let Some(win32) = self.device.win32() {
-            unsafe { win32.surface.destroy_surface(self.handle, None) };
-        }
+        unsafe { self.device.instance().handle().destroy_surface(self.handle) };
     }
 }
 
@@ -112,8 +115,8 @@ impl std::fmt::Debug for Surface {
     }
 }
 
-pub(crate) fn presenting(device: &RenderDevice) -> Result<&Win32Device> {
+pub(crate) fn presenting(device: &RenderDevice) -> Result<Presentation> {
     device
-        .win32()
+        .presentation()
         .ok_or_else(|| Error::Unsupported("device cannot present to windows".into()))
 }

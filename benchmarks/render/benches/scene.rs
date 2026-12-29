@@ -361,9 +361,9 @@ fn main() {
         &rikka_gpu::Gpu::builder()
             .app_name("render-scene-bench")
             .build()
-            .expect("Vulkan 1.3 device"),
+            .expect("Vulkan 1.4 device"),
     )
-    .expect("Vulkan 1.3 device");
+    .expect("Vulkan 1.4 device");
     println!("| case | nodes | ui p50 µs | ui p90 µs | paint p50 µs | paint p90 µs |");
     println!("|---|---:|---:|---:|---:|---:|");
     for case in Case::ALL {

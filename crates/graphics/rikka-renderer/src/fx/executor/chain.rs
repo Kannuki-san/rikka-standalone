@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
-use ash::vk;
 use rikka_types::{Rect, Size};
+use rikka_vulkan::vk;
 
 use crate::fx::anchor::Anchor;
 use crate::fx::effect::{PassList, PostEffect, spread_of};

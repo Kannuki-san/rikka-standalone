@@ -1,9 +1,9 @@
 use std::ops::Range;
 use std::sync::Arc;
 
-use ash::vk;
 use etagere::{AllocId, AtlasAllocator, size2};
 use rikka_sync::Mutex;
+use rikka_vulkan::vk;
 use rustc_hash::FxHashSet;
 use smallvec::SmallVec;
 
@@ -11,10 +11,10 @@ use crate::text::curve_store::{CurveSlot, CurveStore, EncodedCurves};
 use crate::text::pending_uploads::PendingUploads;
 use crate::text::residency::Residency;
 use crate::text::routing::GlyphRoute;
-use rikka_gpu::core::buffer::BufferBinding;
+use rikka_gpu::core::copies::image_rows;
 use rikka_gpu::core::device::RenderDevice;
 use rikka_gpu::core::frame_ctx::GpuFrameCtx;
-use rikka_gpu::core::image::{GpuImage, ImageAccess, color_subresource_layers, record_barriers};
+use rikka_gpu::core::image::{GpuImage, ImageAccess, record_barriers};
 use rikka_gpu::core::resource_table::TextureSlots;
 use rikka_gpu::core::table_image::TableImage;
 use rikka_gpu::error::{Error, Result, Store};
@@ -173,7 +173,7 @@ pub(crate) struct GlyphAtlas {
     refused: FxHashSet<AtlasKey>,
     staged: Vec<u8>,
     barriers: Vec<vk::ImageMemoryBarrier2<'static>>,
-    regions: Vec<vk::BufferImageCopy>,
+    regions: Vec<vk::DeviceMemoryImageCopyKHR<'static>>,
 }
 
 pub(crate) enum RasterizedGlyph {
@@ -284,19 +284,10 @@ impl GlyphAtlas {
         }
     }
 
-    pub(crate) fn record(&mut self, ctx: &mut GpuFrameCtx<'_>) -> Result<BufferBinding> {
-        for (kind, pages) in [GlyphKind::Mask, GlyphKind::Color]
-            .into_iter()
-            .zip(&mut self.pages)
-        {
-            let sampler = match kind {
-                GlyphKind::Mask => ctx.samplers.nearest_clamp(),
-                GlyphKind::Color => ctx.samplers.linear_clamp(),
-            };
-            for page in pages.iter_mut().filter(|page| !page.bound) {
-                page.table.bind(ctx.resources, sampler);
-                page.bound = true;
-            }
+    pub(crate) fn record(&mut self, ctx: &mut GpuFrameCtx<'_>) -> Result<vk::DeviceAddress> {
+        for page in self.pages.iter_mut().flatten().filter(|page| !page.bound) {
+            page.table.bind(ctx.resources)?;
+            page.bound = true;
         }
         self.sweep_unused(ctx);
         self.upload(ctx)?;
@@ -506,33 +497,18 @@ impl GlyphAtlas {
             barriers.extend(page.table.image.transition(ImageAccess::TRANSFER_DST));
             let first = regions.len();
             regions.extend(run.iter().map(|copy| {
-                vk::BufferImageCopy::default()
-                    .buffer_offset(slice.offset + copy.bytes.start as vk::DeviceSize)
-                    .image_subresource(color_subresource_layers())
-                    .image_offset(vk::Offset3D {
-                        x: copy.origin[0] as i32,
-                        y: copy.origin[1] as i32,
-                        z: 0,
-                    })
-                    .image_extent(vk::Extent3D {
-                        width: copy.extent[0],
-                        height: copy.extent[1],
-                        depth: 1,
-                    })
+                let rows = vk::DeviceAddressRangeKHR {
+                    address: slice.address + copy.bytes.start as vk::DeviceSize,
+                    size: copy.bytes.len() as vk::DeviceSize,
+                };
+                image_rows(rows, copy.origin, copy.extent)
             }));
             targets.push((page.table.image.handle(), first..regions.len()));
         }
         record_barriers(ctx.device, ctx.cmd, barriers);
         for (image, copied) in targets {
-            unsafe {
-                ctx.device.handle().cmd_copy_buffer_to_image(
-                    ctx.cmd,
-                    slice.buffer,
-                    image,
-                    vk::ImageLayout::TRANSFER_DST_OPTIMAL,
-                    &regions[copied],
-                );
-            }
+            ctx.device
+                .copy_rows_to_image(ctx.cmd, image, &regions[copied]);
         }
         ctx.end_pass();
         copies.mark_sent();
@@ -580,7 +556,7 @@ impl GlyphAtlas {
     fn largest_page(&self, kind: GlyphKind) -> u32 {
         page_limits(kind)
             .0
-            .min(self.device.limits().max_image_dimension2_d)
+            .min(self.device.limits().max_image_dimension_2d)
     }
 
     fn add_page(&mut self, kind: GlyphKind, need: u32) -> Result<()> {

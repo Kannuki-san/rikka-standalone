@@ -1,14 +1,16 @@
 mod h264;
 mod h265;
-mod plain;
 
 use std::ffi::c_void;
 
-use ash::vk;
 use rikka_gpu::VideoFormat;
+use rikka_vulkan::vk;
 
 use crate::Codec;
 use crate::capabilities::{Capabilities, CodecLimits};
+
+const COLOUR_BT709: u8 = 1;
+const NO_SLOT: u8 = 0xFF;
 
 pub(crate) trait Chain: Send {
     fn next(&self) -> *const c_void;

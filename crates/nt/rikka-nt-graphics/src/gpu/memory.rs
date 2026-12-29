@@ -1,9 +1,7 @@
-use std::os::fd::{FromRawFd as _, IntoRawFd as _, OwnedFd};
+use std::os::fd::{AsRawFd as _, FromRawFd as _, IntoRawFd, OwnedFd};
 
-use ash::vk;
-use gpu_allocator::vulkan::{Allocation, AllocationCreateDesc, AllocationScheme, Allocator};
-use gpu_allocator::{AllocationError, MemoryLocation};
-use rikka_sync::Mutex;
+use rikka_vulkan::vk;
+use rikka_vulkan_memory::{Allocation, Allocator, Placement, Request, Tiling};
 
 use super::{Device, Error};
 use crate::shared::Backing;
@@ -38,8 +36,8 @@ impl Buffer {
     pub(crate) fn new(
         device: &Device,
         len: u64,
-        usage: vk::BufferUsageFlags,
-        location: MemoryLocation,
+        usage: vk::BufferUsageFlags2,
+        location: Placement,
     ) -> Result<Self, Error> {
         Self::aligned(device, len, usage, location, 1)
     }
@@ -47,18 +45,18 @@ impl Buffer {
     pub(crate) fn reachable(
         device: &Device,
         len: u64,
-        usage: vk::BufferUsageFlags,
-        location: MemoryLocation,
+        usage: vk::BufferUsageFlags2,
+        location: Placement,
     ) -> Result<Self, Error> {
-        let has_own = device.reachable.is_some() && location != MemoryLocation::GpuOnly;
+        let has_own = device.reachable.is_some() && location != Placement::Device;
         Self::with(device, len, usage, location, 1, has_own)
     }
 
     pub(crate) fn aligned(
         device: &Device,
         len: u64,
-        usage: vk::BufferUsageFlags,
-        location: MemoryLocation,
+        usage: vk::BufferUsageFlags2,
+        location: Placement,
         alignment: u64,
     ) -> Result<Self, Error> {
         Self::with(device, len, usage, location, alignment, false)
@@ -67,8 +65,8 @@ impl Buffer {
     fn with(
         device: &Device,
         len: u64,
-        usage: vk::BufferUsageFlags,
-        location: MemoryLocation,
+        usage: vk::BufferUsageFlags2,
+        location: Placement,
         alignment: u64,
         is_reachable: bool,
     ) -> Result<Self, Error> {
@@ -84,15 +82,15 @@ impl Buffer {
             name: "buffer",
             requirements,
             location,
-            is_linear: true,
+            tiling: Tiling::Linear,
             is_reachable,
         };
         let allocation = need
             .met(device)
             .or_else(|error| need.met_far(device, error))
-            .inspect_err(|_| unsafe { device.raw.destroy_buffer(raw, None) })?;
-        let (memory, offset) = (unsafe { allocation.memory() }, allocation.offset());
-        let mapped = allocation.mapped_ptr();
+            .inspect_err(|_| unsafe { device.raw.destroy_buffer(raw) })?;
+        let (memory, offset) = (allocation.memory(), allocation.offset());
+        let mapped = allocation.mapped();
         let mut buffer = Self {
             raw,
             address: 0,
@@ -122,7 +120,7 @@ impl Buffer {
             .size(len)
             .usage(vk::BufferUsageFlags::VIDEO_DECODE_SRC_KHR)
             .push_next(profiles);
-        let raw = unsafe { device.raw.create_buffer(&information, None)? };
+        let raw = unsafe { device.raw.create_buffer(&information)? };
         let requirements = unsafe { device.raw.get_buffer_memory_requirements(raw) };
         let wanted = Properties::HOST_VISIBLE | Properties::HOST_COHERENT;
         let fill = || -> Result<_, Error> {
@@ -130,19 +128,17 @@ impl Buffer {
             let information = vk::MemoryAllocateInfo::default()
                 .allocation_size(requirements.size)
                 .memory_type_index(kind);
-            let own = unsafe { device.mapping.allocate_memory(&information, None)? };
-            let flags = vk::MemoryMapFlags::empty();
+            let own = unsafe { device.mapping.allocate_memory(&information)? };
             let mapped = unsafe {
                 device
                     .mapping
                     .bind_buffer_memory(raw, own, 0)
-                    .and_then(|()| device.mapping.map_memory(own, 0, vk::WHOLE_SIZE, flags))
-                    .inspect_err(|_| device.mapping.free_memory(own, None))?
+                    .and_then(|()| device.mapping.map_memory2(&whole_of(own)))
+                    .inspect_err(|_| device.mapping.free_memory(own))?
             };
             Ok((own, mapped as u64))
         };
-        let (own, mapped) =
-            fill().inspect_err(|_| unsafe { device.raw.destroy_buffer(raw, None) })?;
+        let (own, mapped) = fill().inspect_err(|_| unsafe { device.raw.destroy_buffer(raw) })?;
         Ok(Self {
             raw,
             address: 0,
@@ -158,7 +154,7 @@ impl Buffer {
     pub(crate) fn exported(
         device: &Device,
         len: u64,
-        usage: vk::BufferUsageFlags,
+        usage: vk::BufferUsageFlags2,
         is_mapped: bool,
     ) -> Result<(Self, Backing), Error> {
         use vk::MemoryPropertyFlags as Properties;
@@ -170,9 +166,10 @@ impl Buffer {
             Properties::DEVICE_LOCAL
         };
         let kind = kind_of(device, requirements, wanted)
-            .inspect_err(|_| unsafe { device.raw.destroy_buffer(raw, None) })?;
+            .inspect_err(|_| unsafe { device.raw.destroy_buffer(raw) })?;
         let mut export = vk::ExportMemoryAllocateInfo::default().handle_types(OF_FILE);
-        let buffer = Self::bound(device, raw, requirements.size, kind, is_mapped, &mut export)?;
+        let len = requirements.size;
+        let buffer = Self::bound(device, raw, len, kind, is_mapped, &mut export, None)?;
         match file_of(device, buffer.own) {
             Ok(file) => Ok((buffer, Backing::new(file, requirements.size, kind, false))),
             Err(error) => {
@@ -185,18 +182,17 @@ impl Buffer {
     pub(crate) fn imported(
         device: &Device,
         len: u64,
-        usage: vk::BufferUsageFlags,
+        usage: vk::BufferUsageFlags2,
         backing: &Backing,
     ) -> Result<Self, Error> {
-        let is_mapped = device.gpu.memory.memory_types[backing.kind as usize]
+        let is_mapped = device.gpu.memory.memory_types()[backing.kind as usize]
             .property_flags
             .contains(vk::MemoryPropertyFlags::HOST_CACHED);
         let file = backing.file()?;
         let raw = device.create_buffer(len, usage, vk::BufferCreateFlags::empty(), OF_FILE)?;
-        let file = file.into_raw_fd();
         let mut import = vk::ImportMemoryFdInfoKHR::default()
             .handle_type(OF_FILE)
-            .fd(file);
+            .fd(file.as_raw_fd());
         Self::bound(
             device,
             raw,
@@ -204,27 +200,26 @@ impl Buffer {
             backing.kind,
             is_mapped,
             &mut import,
+            Some(file),
         )
-        .inspect_err(|_| drop(unsafe { OwnedFd::from_raw_fd(file) }))
     }
 
     pub(crate) fn over_program(
         device: &Device,
         address: u64,
         len: u64,
-        usage: vk::BufferUsageFlags,
+        usage: vk::BufferUsageFlags2,
     ) -> Result<Self, Error> {
-        let unsupported = Error::Call(vk::Result::ERROR_EXTENSION_NOT_PRESENT);
-        let commands = device.program_memory.as_ref().ok_or(unsupported)?;
+        if !device.takes_program_memory {
+            return Err(Error::Call(vk::Result::ERROR_EXTENSION_NOT_PRESENT));
+        }
         let mut fitting = vk::MemoryHostPointerPropertiesEXT::default();
         unsafe {
-            (commands.fp().get_memory_host_pointer_properties_ext)(
-                commands.device(),
+            device.raw.get_memory_host_pointer_properties(
                 OF_PROGRAM,
                 address as *const _,
                 &mut fitting,
-            )
-            .result()?;
+            )?;
         }
         let raw = device.create_buffer(len, usage, vk::BufferCreateFlags::empty(), OF_PROGRAM)?;
         let mut requirements = unsafe { device.raw.get_buffer_memory_requirements(raw) };
@@ -234,8 +229,8 @@ impl Buffer {
             .handle_type(OF_PROGRAM)
             .host_pointer(address as *mut _);
         let kind = kind_of(device, requirements, coherent)
-            .inspect_err(|_| unsafe { device.raw.destroy_buffer(raw, None) })?;
-        let buffer = Self::bound(device, raw, len, kind, false, &mut import)?;
+            .inspect_err(|_| unsafe { device.raw.destroy_buffer(raw) })?;
+        let buffer = Self::bound(device, raw, len, kind, false, &mut import, None)?;
         Ok(Self {
             mapped: Some(address),
             ..buffer
@@ -248,7 +243,8 @@ impl Buffer {
         len: u64,
         kind: u32,
         is_mapped: bool,
-        sharing: &mut impl vk::ExtendsMemoryAllocateInfo,
+        sharing: &mut impl for<'a> vk::Extends<vk::MemoryAllocateInfo<'a>>,
+        given: Option<OwnedFd>,
     ) -> Result<Self, Error> {
         let mut addressed =
             vk::MemoryAllocateFlagsInfo::default().flags(vk::MemoryAllocateFlags::DEVICE_ADDRESS);
@@ -259,19 +255,17 @@ impl Buffer {
             .push_next(sharing);
         let commands = &device.mapping;
         let fill = || unsafe {
-            let own = commands.allocate_memory(&allocation, None)?;
+            let own = allocate_taking(commands, &allocation, given)?;
             let bound = commands.bind_buffer_memory(raw, own, 0).and_then(|()| {
-                let flags = vk::MemoryMapFlags::empty();
                 is_mapped
-                    .then(|| commands.map_memory(own, 0, vk::WHOLE_SIZE, flags))
+                    .then(|| commands.map_memory2(&whole_of(own)))
                     .transpose()
             });
             bound
-                .inspect_err(|_| commands.free_memory(own, None))
+                .inspect_err(|_| commands.free_memory(own))
                 .map(|mapped| (own, mapped))
         };
-        let (own, mapped) =
-            fill().inspect_err(|_| unsafe { commands.destroy_buffer(raw, None) })?;
+        let (own, mapped) = fill().inspect_err(|_| unsafe { commands.destroy_buffer(raw) })?;
         let at = vk::BufferDeviceAddressInfo::default().buffer(raw);
         Ok(Self {
             raw,
@@ -290,17 +284,20 @@ impl Buffer {
             return Some((self.own, 0));
         }
         let allocation = self.allocation.as_ref()?;
-        Some((unsafe { allocation.memory() }, allocation.offset()))
+        Some((allocation.memory(), allocation.offset()))
     }
 
     pub(crate) fn destroy(mut self, device: &Device) {
         unsafe {
-            device.raw.destroy_buffer(self.raw, None);
+            device.raw.destroy_buffer(self.raw);
             if self.own != vk::DeviceMemory::null() {
                 if self.is_mapped {
-                    device.mapping.unmap_memory(self.own);
+                    let information = vk::MemoryUnmapInfo::default().memory(self.own);
+                    if let Err(error) = device.mapping.unmap_memory2(&information) {
+                        tracing::warn!("failed to unmap graphics memory: {error}");
+                    }
                 }
-                device.mapping.free_memory(self.own, None);
+                device.mapping.free_memory(self.own);
             }
         }
         free(device, self.allocation.take(), self.is_reachable);
@@ -312,7 +309,7 @@ impl Image {
         device: &Device,
         information: &vk::ImageCreateInfo<'_>,
     ) -> Result<Self, Error> {
-        Self::with(device, information, MemoryLocation::GpuOnly)
+        Self::with(device, information, Placement::Device)
     }
 
     pub(crate) fn shown(
@@ -320,10 +317,10 @@ impl Image {
         information: vk::ImageCreateInfo<'_>,
     ) -> Result<(Self, Shown), Error> {
         let information = information.tiling(vk::ImageTiling::LINEAR);
-        let image = Self::with(device, &information, MemoryLocation::GpuToCpu)?;
+        let image = Self::with(device, &information, Placement::Readback)?;
         let whole = vk::ImageSubresource::default().aspect_mask(vk::ImageAspectFlags::COLOR);
-        let layout = unsafe { device.raw.get_image_subresource_layout(image.raw, whole) };
-        let mapped = image.allocation.as_ref().and_then(Allocation::mapped_ptr);
+        let layout = unsafe { device.raw.get_image_subresource_layout(image.raw, &whole) };
+        let mapped = image.allocation.as_ref().and_then(Allocation::mapped);
         let Some(mapped) = mapped else {
             image.destroy(device);
             return Err(Error::Call(vk::Result::ERROR_MEMORY_MAP_FAILED));
@@ -338,16 +335,19 @@ impl Image {
     fn with(
         device: &Device,
         information: &vk::ImageCreateInfo<'_>,
-        location: MemoryLocation,
+        location: Placement,
     ) -> Result<Self, Error> {
-        let is_reachable = device.reachable.is_some() && location != MemoryLocation::GpuOnly;
-        let raw = unsafe { device.raw.create_image(information, None)? };
+        let is_reachable = device.reachable.is_some() && location != Placement::Device;
+        let raw = unsafe { device.raw.create_image(information)? };
         let requirements = unsafe { device.raw.get_image_memory_requirements(raw) };
         let need = Need {
             name: "image",
             requirements,
             location,
-            is_linear: information.tiling == vk::ImageTiling::LINEAR,
+            tiling: match information.tiling {
+                vk::ImageTiling::LINEAR => Tiling::Linear,
+                _ => Tiling::Optimal,
+            },
             is_reachable,
         };
         let allocation = match need.met(device) {
@@ -365,10 +365,10 @@ impl Image {
                     });
                 }
                 need.met_far(device, error)
-                    .inspect_err(|_| unsafe { device.raw.destroy_image(raw, None) })?
+                    .inspect_err(|_| unsafe { device.raw.destroy_image(raw) })?
             }
         };
-        let (memory, offset) = (unsafe { allocation.memory() }, allocation.offset());
+        let (memory, offset) = (allocation.memory(), allocation.offset());
         let image = Self {
             raw,
             allocation: Some(allocation),
@@ -395,7 +395,7 @@ impl Image {
             .allocation_size(requirements.size)
             .memory_type_index(kind)
             .push_next(&mut whole);
-        bind_own(device, raw, &information).ok()
+        bind_own(device, raw, &information, None).ok()
     }
 
     pub(crate) fn exported(
@@ -405,9 +405,10 @@ impl Image {
         let raw = create_shared(device, information)?;
         let requirements = unsafe { device.raw.get_image_memory_requirements(raw) };
         let kind = kind_of(device, requirements, vk::MemoryPropertyFlags::DEVICE_LOCAL)
-            .inspect_err(|_| unsafe { device.raw.destroy_image(raw, None) })?;
+            .inspect_err(|_| unsafe { device.raw.destroy_image(raw) })?;
         let mut export = vk::ExportMemoryAllocateInfo::default().handle_types(OF_FILE);
-        let image = Self::bound(device, raw, requirements.size, kind, true, &mut export)?;
+        let len = requirements.size;
+        let image = Self::bound(device, raw, len, kind, true, &mut export, None)?;
         match file_of(device, image.dedicated) {
             Ok(file) => Ok((image, Backing::new(file, requirements.size, kind, true))),
             Err(error) => {
@@ -424,10 +425,9 @@ impl Image {
     ) -> Result<Self, Error> {
         let file = backing.file()?;
         let raw = create_shared(device, information)?;
-        let file = file.into_raw_fd();
         let mut import = vk::ImportMemoryFdInfoKHR::default()
             .handle_type(OF_FILE)
-            .fd(file);
+            .fd(file.as_raw_fd());
         let is_whole = backing.is_whole;
         Self::bound(
             device,
@@ -436,8 +436,8 @@ impl Image {
             backing.kind,
             is_whole,
             &mut import,
+            Some(file),
         )
-        .inspect_err(|_| drop(unsafe { OwnedFd::from_raw_fd(file) }))
     }
 
     fn bound(
@@ -446,7 +446,8 @@ impl Image {
         len: u64,
         kind: u32,
         is_whole: bool,
-        sharing: &mut impl vk::ExtendsMemoryAllocateInfo,
+        sharing: &mut impl for<'a> vk::Extends<vk::MemoryAllocateInfo<'a>>,
+        given: Option<OwnedFd>,
     ) -> Result<Self, Error> {
         let mut whole = vk::MemoryDedicatedAllocateInfo::default().image(raw);
         let allocation = vk::MemoryAllocateInfo::default()
@@ -458,7 +459,7 @@ impl Image {
         } else {
             allocation
         };
-        match bind_own(device, raw, &allocation) {
+        match bind_own(device, raw, &allocation, given) {
             Ok(dedicated) => Ok(Self {
                 raw,
                 allocation: None,
@@ -466,7 +467,7 @@ impl Image {
                 is_reachable: false,
             }),
             Err(error) => {
-                unsafe { device.raw.destroy_image(raw, None) };
+                unsafe { device.raw.destroy_image(raw) };
                 Err(error.into())
             }
         }
@@ -474,8 +475,8 @@ impl Image {
 
     pub(crate) fn destroy(mut self, device: &Device) {
         unsafe {
-            device.raw.destroy_image(self.raw, None);
-            device.raw.free_memory(self.dedicated, None);
+            device.raw.destroy_image(self.raw);
+            device.raw.free_memory(self.dedicated);
         }
         free(device, self.allocation.take(), self.is_reachable);
     }
@@ -485,13 +486,21 @@ const OF_FILE: vk::ExternalMemoryHandleTypeFlags = vk::ExternalMemoryHandleTypeF
 const OF_PROGRAM: vk::ExternalMemoryHandleTypeFlags =
     vk::ExternalMemoryHandleTypeFlags::HOST_ALLOCATION_EXT;
 
+fn whole_of(memory: vk::DeviceMemory) -> vk::MemoryMapInfo<'static> {
+    vk::MemoryMapInfo::default()
+        .memory(memory)
+        .size(vk::WHOLE_SIZE)
+}
+
 fn kind_of(
     device: &Device,
     needed: vk::MemoryRequirements,
     wanted: vk::MemoryPropertyFlags,
 ) -> Result<u32, Error> {
     device
-        .memory_kind(needed.memory_type_bits, wanted)
+        .gpu
+        .memory
+        .find_type(needed.memory_type_bits, wanted)
         .ok_or(Error::Call(vk::Result::ERROR_OUT_OF_DEVICE_MEMORY))
 }
 
@@ -499,14 +508,25 @@ fn bind_own(
     device: &Device,
     image: vk::Image,
     information: &vk::MemoryAllocateInfo<'_>,
+    given: Option<OwnedFd>,
 ) -> Result<vk::DeviceMemory, vk::Result> {
-    let memory = unsafe { device.raw.allocate_memory(information, None)? };
+    let memory = unsafe { allocate_taking(&device.raw, information, given)? };
     unsafe {
         device
             .raw
             .bind_image_memory(image, memory, 0)
-            .inspect_err(|_| device.raw.free_memory(memory, None))?;
+            .inspect_err(|_| device.raw.free_memory(memory))?;
     }
+    Ok(memory)
+}
+
+unsafe fn allocate_taking(
+    commands: &rikka_vulkan::Device,
+    information: &vk::MemoryAllocateInfo<'_>,
+    given: Option<OwnedFd>,
+) -> Result<vk::DeviceMemory, vk::Result> {
+    let memory = unsafe { commands.allocate_memory(information)? };
+    let _ = given.map(IntoRawFd::into_raw_fd);
     Ok(memory)
 }
 
@@ -522,8 +542,8 @@ fn is_drawn_to(information: &vk::ImageCreateInfo<'_>) -> bool {
 struct Need {
     name: &'static str,
     requirements: vk::MemoryRequirements,
-    location: MemoryLocation,
-    is_linear: bool,
+    location: Placement,
+    tiling: Tiling,
     is_reachable: bool,
 }
 
@@ -532,39 +552,34 @@ impl Need {
         &self,
         device: &Device,
         requirements: vk::MemoryRequirements,
-        location: MemoryLocation,
-    ) -> Result<Allocation, AllocationError> {
-        allocator_of(device, self.is_reachable)
-            .lock()
-            .allocate(&AllocationCreateDesc {
-                name: self.name,
-                requirements,
-                location,
-                linear: self.is_linear,
-                allocation_scheme: AllocationScheme::GpuAllocatorManaged,
-            })
+        location: Placement,
+    ) -> Result<Allocation, rikka_vulkan_memory::Error> {
+        allocator_of(device, self.is_reachable).allocate(&Request {
+            name: self.name,
+            requirements,
+            placement: location,
+            tiling: self.tiling,
+            owner: None,
+        })
     }
 
-    fn met(&self, device: &Device) -> Result<Allocation, AllocationError> {
+    fn met(&self, device: &Device) -> Result<Allocation, rikka_vulkan_memory::Error> {
         self.meet(device, self.requirements, self.location)
     }
 
     fn met_far(
         &self,
         device: &Device,
-        error: AllocationError,
-    ) -> Result<Allocation, AllocationError> {
+        error: rikka_vulkan_memory::Error,
+    ) -> Result<Allocation, rikka_vulkan_memory::Error> {
         let mut requirements = self.requirements;
         requirements.memory_type_bits &= device.gpu.far_kinds();
-        let is_full = matches!(error, AllocationError::OutOfMemory);
-        if !is_full
-            || self.location != MemoryLocation::GpuOnly
-            || requirements.memory_type_bits == 0
-        {
+        let is_full = matches!(error, rikka_vulkan_memory::Error::Full);
+        if !is_full || self.location != Placement::Device || requirements.memory_type_bits == 0 {
             return Err(error);
         }
         tracing::debug!(requirements.size, "graphics memory is full");
-        self.meet(device, requirements, MemoryLocation::Unknown)
+        self.meet(device, requirements, Placement::Anywhere)
     }
 }
 
@@ -572,7 +587,7 @@ fn file_of(device: &Device, memory: vk::DeviceMemory) -> Result<OwnedFd, Error> 
     let request = vk::MemoryGetFdInfoKHR::default()
         .memory(memory)
         .handle_type(OF_FILE);
-    let file = unsafe { device.memory_fd.get_memory_fd(&request)? };
+    let file = unsafe { device.raw.get_memory_fd(&request)? };
     Ok(unsafe { OwnedFd::from_raw_fd(file) })
 }
 
@@ -582,18 +597,16 @@ fn create_shared(
 ) -> Result<vk::Image, Error> {
     let mut external = vk::ExternalMemoryImageCreateInfo::default().handle_types(OF_FILE);
     let information = information.push_next(&mut external);
-    Ok(unsafe { device.raw.create_image(&information, None)? })
+    Ok(unsafe { device.raw.create_image(&information)? })
 }
 
-fn allocator_of(device: &Device, is_reachable: bool) -> &Mutex<Allocator> {
+fn allocator_of(device: &Device, is_reachable: bool) -> &Allocator {
     let own = device.reachable.as_ref().filter(|_| is_reachable);
     own.unwrap_or(&device.allocator)
 }
 
 fn free(device: &Device, allocation: Option<Allocation>, is_reachable: bool) {
-    if let Some(allocation) = allocation
-        && let Err(error) = allocator_of(device, is_reachable).lock().free(allocation)
-    {
-        tracing::warn!("failed to free graphics memory: {error}");
+    if let Some(allocation) = allocation {
+        allocator_of(device, is_reachable).free(allocation);
     }
 }

@@ -13,7 +13,6 @@ use crate::video::watching::Watching;
 pub(crate) fn run() -> rikka_app::Result<()> {
     App::new("rikka-ade-studio")
         .decodes_video()
-        .computes()
         .i18n(rikka_i18n::embedded!())
         .windows(|_: LaunchRequest| {
             vec![

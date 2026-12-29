@@ -8346,9 +8346,7 @@ dependencies = [
 name = "rikka-gpu"
 version = "0.1.0"
 dependencies = [
- "ash",
  "bytemuck",
- "gpu-allocator 0.28.0",
  "half",
  "libc",
  "libloading 0.9.1",
@@ -8360,6 +8358,8 @@ dependencies = [
  "rikka-spirv",
  "rikka-sync",
  "rikka-types",
+ "rikka-vulkan",
+ "rikka-vulkan-memory",
  "rustc-hash 2.1.4",
  "serde",
  "shaders-gpu",
@@ -9044,7 +9044,6 @@ dependencies = [
 name = "rikka-renderer"
 version = "0.1.0"
 dependencies = [
- "ash",
  "bytemuck",
  "etagere 0.3.1",
  "rikka-colorimetry",
@@ -9054,6 +9053,7 @@ dependencies = [
  "rikka-sync",
  "rikka-text",
  "rikka-types",
+ "rikka-vulkan",
  "rustc-hash 2.1.4",
  "shaders",
  "shaders-gpu",
@@ -9065,7 +9065,6 @@ dependencies = [
 name = "rikka-renderer-3d"
 version = "0.1.0"
 dependencies = [
- "ash",
  "bytemuck",
  "glam 0.34.3",
  "half",
@@ -9078,6 +9077,7 @@ dependencies = [
  "rikka-spirv",
  "rikka-sync",
  "rikka-types",
+ "rikka-vulkan",
  "rustc-hash 2.1.4",
  "serde",
  "shaders-3d",
@@ -9370,9 +9370,9 @@ dependencies = [
 name = "rikka-swapchain"
 version = "0.1.0"
 dependencies = [
- "ash",
  "rikka-renderer",
  "rikka-types",
+ "rikka-vulkan",
  "tracing",
  "windows 0.101.0",
 ]
@@ -9739,6 +9739,32 @@ dependencies = [
  "rikka-model-core",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "rikka-vulkan"
+version = "0.1.0"
+dependencies = [
+ "libloading 0.9.1",
+ "rikka-vulkan-scanner",
+]
+
+[[package]]
+name = "rikka-vulkan-memory"
+version = "0.1.0"
+dependencies = [
+ "rikka-sync",
+ "rikka-vulkan",
+ "thiserror 2.0.21",
+ "tracing",
+]
+
+[[package]]
+name = "rikka-vulkan-scanner"
+version = "0.1.0"
+dependencies = [
+ "rikka-xml",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

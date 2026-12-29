@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
-use ash::vk;
 use rikka_ies::IesProfile;
+use rikka_vulkan::vk;
 
 use crate::error::{Error, Result};
 use crate::light::profile::{LightProfileId, PROFILE_TEXELS, bake};

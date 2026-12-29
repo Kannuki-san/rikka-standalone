@@ -13,8 +13,8 @@ pub(crate) const SIZE: u32 = 64;
 pub(crate) const LIGHT: Vec3 = Vec3::new(-1.0, -0.3, -1.0);
 
 pub(crate) fn renderer() -> TestRenderer {
-    rikka_test_renderer::renderer_3d("rikka-shader-compile-test")
-        .expect("a Vulkan 1.3 device with the mesh feature set is required for these tests")
+    rikka_test_renderer::renderer("rikka-shader-compile-test")
+        .expect("a Vulkan 1.4 device with the mesh feature set is required for these tests")
 }
 
 pub(crate) fn frame() -> Frame {

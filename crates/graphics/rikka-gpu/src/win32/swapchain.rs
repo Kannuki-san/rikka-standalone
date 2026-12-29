@@ -2,7 +2,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
-use ash::vk;
+use rikka_vulkan::vk;
 
 use crate::core::device::RenderDevice;
 use crate::core::image::{ImageAccess, color_subresource_range};
@@ -86,7 +86,7 @@ impl Swapchain {
         old: Option<Swapchain>,
     ) -> Result<Swapchain> {
         let device = surface.device().clone();
-        let win32 = presenting(&device)?;
+        presenting(&device)?;
         let capabilities = surface.capabilities()?;
         let format = surface
             .formats()?
@@ -133,16 +133,16 @@ impl Swapchain {
             images: Vec::new(),
             spare,
         };
-        swapchain.handle = unsafe { win32.swapchain.create_swapchain(&info, None)? };
+        swapchain.handle = unsafe { device.handle().create_swapchain(&info)? };
         drop(old);
         let handle = swapchain.handle;
-        for image in unsafe { win32.swapchain.get_swapchain_images(handle)? } {
+        for image in unsafe { device.handle().get_swapchain_images(handle)? } {
             let view_info = vk::ImageViewCreateInfo::default()
                 .image(image)
                 .view_type(vk::ImageViewType::TYPE_2D)
                 .format(format)
                 .subresource_range(color_subresource_range());
-            let view = unsafe { device.handle().create_image_view(&view_info, None)? };
+            let view = unsafe { device.handle().create_image_view(&view_info)? };
             device.set_object_name(view, "rikka.swapchain.image");
             swapchain.images.push(SwapchainImage {
                 image,
@@ -191,13 +191,13 @@ impl Swapchain {
     }
 
     pub fn acquire(&mut self, timeout: Duration) -> Result<Acquire> {
-        let win32 = presenting(&self.device)?;
         let nanos = u64::try_from(timeout.as_nanos()).unwrap_or(u64::MAX);
-        let acquired = unsafe {
-            win32
-                .swapchain
-                .acquire_next_image(self.handle, nanos, self.spare, vk::Fence::null())
-        };
+        let info = vk::AcquireNextImageInfoKHR::default()
+            .swapchain(self.handle)
+            .timeout(nanos)
+            .semaphore(self.spare)
+            .device_mask(1);
+        let acquired = unsafe { self.device.handle().acquire_next_image2(&info) };
         match acquired {
             Ok((index, suboptimal)) => {
                 let image = &mut self.images[index as usize];
@@ -214,7 +214,7 @@ impl Swapchain {
     }
 
     pub fn present(&mut self, index: u32, damage: &[vk::RectLayerKHR]) -> Result<Shown> {
-        let win32 = presenting(&self.device)?;
+        let presentation = presenting(&self.device)?;
         let waits = [self.images[index as usize].rendered];
         let swapchains = [self.handle];
         let indices = [index];
@@ -224,13 +224,13 @@ impl Swapchain {
             .wait_semaphores(&waits)
             .swapchains(&swapchains)
             .image_indices(&indices);
-        if win32.incremental_present && !damage.is_empty() {
+        if presentation.is_incremental && !damage.is_empty() {
             info = info.push_next(&mut incremental);
         }
         let queue = self.device.graphics_queue();
         let presented = {
             let _guard = queue.guard();
-            unsafe { win32.swapchain.queue_present(queue.handle(), &info) }
+            unsafe { self.device.handle().queue_present(queue.handle(), &info) }
         };
         match presented {
             Ok(false) => Ok(Shown::Current),
@@ -257,14 +257,12 @@ impl Drop for Swapchain {
         }
         unsafe {
             for image in &self.images {
-                device.destroy_image_view(image.view, None);
-                device.destroy_semaphore(image.acquired, None);
-                device.destroy_semaphore(image.rendered, None);
+                device.destroy_image_view(image.view);
+                device.destroy_semaphore(image.acquired);
+                device.destroy_semaphore(image.rendered);
             }
-            device.destroy_semaphore(self.spare, None);
-            if let Some(win32) = self.device.win32() {
-                win32.swapchain.destroy_swapchain(self.handle, None);
-            }
+            device.destroy_semaphore(self.spare);
+            device.destroy_swapchain(self.handle);
         }
     }
 }
@@ -283,7 +281,7 @@ fn semaphore(device: &RenderDevice) -> Result<vk::Semaphore> {
     let semaphore = unsafe {
         device
             .handle()
-            .create_semaphore(&vk::SemaphoreCreateInfo::default(), None)?
+            .create_semaphore(&vk::SemaphoreCreateInfo::default())?
     };
     device.set_object_name(semaphore, "rikka.swapchain.semaphore");
     Ok(semaphore)

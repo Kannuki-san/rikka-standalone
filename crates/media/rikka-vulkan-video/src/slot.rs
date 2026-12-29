@@ -2,8 +2,8 @@ use std::ptr;
 use std::sync::Arc;
 use std::time::Instant;
 
-use ash::vk;
 use rikka_gpu::VideoFormat;
+use rikka_vulkan::vk;
 
 use crate::capabilities::Capabilities;
 use crate::device::VideoDevice;
@@ -86,13 +86,14 @@ impl Slot {
 
     fn create(&mut self, profile: &Profile) -> Result<()> {
         let device = &self.device.device;
-        self.fence = unsafe { device.create_fence(&vk::FenceCreateInfo::default(), None) }?;
-        let mut buffer = vk::BufferCreateInfo::default()
+        self.fence = unsafe { device.create_fence(&vk::FenceCreateInfo::default()) }?;
+        let mut list = *profile.list();
+        let buffer = vk::BufferCreateInfo::default()
             .size(self.bitstream_size)
             .usage(vk::BufferUsageFlags::VIDEO_ENCODE_DST_KHR)
-            .sharing_mode(vk::SharingMode::EXCLUSIVE);
-        buffer.p_next = ptr::from_ref(profile.list()).cast();
-        self.bitstream = unsafe { device.create_buffer(&buffer, None) }?;
+            .sharing_mode(vk::SharingMode::EXCLUSIVE)
+            .push_next(&mut list);
+        self.bitstream = unsafe { device.create_buffer(&buffer) }?;
         let requirements = unsafe { device.get_buffer_memory_requirements(self.bitstream) };
         let cached = vk::MemoryPropertyFlags::HOST_VISIBLE | vk::MemoryPropertyFlags::HOST_CACHED;
         let coherent =
@@ -161,9 +162,9 @@ impl Drop for Slot {
             if !self.mapped.is_null() {
                 device.unmap_memory(self.memory);
             }
-            device.destroy_buffer(self.bitstream, None);
-            device.free_memory(self.memory, None);
-            device.destroy_fence(self.fence, None);
+            device.destroy_buffer(self.bitstream);
+            device.free_memory(self.memory);
+            device.destroy_fence(self.fence);
         }
     }
 }

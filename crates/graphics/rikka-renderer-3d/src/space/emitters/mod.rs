@@ -6,7 +6,7 @@ pub(crate) use frame::EmitterFrame;
 pub(crate) use gpu::PARTICLE_BYTES;
 pub(crate) use record::particles_read;
 
-use ash::vk;
+use rikka_vulkan::vk;
 
 use crate::pipeline::{PassFormats, Raster, Recipe};
 use crate::recipes::{self, EMISSION_FORMAT, ViewFormats};

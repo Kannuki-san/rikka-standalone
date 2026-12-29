@@ -1,8 +1,8 @@
 use rikka_ffmpeg::{Frame, avcodec, avutil};
-use rikka_gpu::ash::vk;
 use rikka_gpu::{ExternalVideoFrame, VideoDeviceHandles, VideoFormat};
 use rikka_video_core::hw::HwDevice;
 use rikka_video_core::interop;
+use rikka_vulkan::vk;
 
 use crate::error::Result;
 use crate::live::decoder::LiveCodec;

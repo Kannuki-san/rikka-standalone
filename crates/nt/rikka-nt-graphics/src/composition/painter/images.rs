@@ -1,4 +1,4 @@
-use ash::vk;
+use rikka_vulkan::vk;
 
 use crate::gpu::{Device, Error, Image, Timeline};
 use crate::swapchain::{COLOR, IMAGE_FORMAT};
@@ -39,7 +39,7 @@ impl Sheet {
             .view_type(vk::ImageViewType::TYPE_2D)
             .format(IMAGE_FORMAT)
             .subresource_range(COLOR);
-        let view = unsafe { device.raw.create_image_view(&information, None)? };
+        let view = unsafe { device.raw.create_image_view(&information)? };
         Ok(Self {
             image,
             view,
@@ -50,7 +50,7 @@ impl Sheet {
     }
 
     fn destroy(self, device: &Device) {
-        unsafe { device.raw.destroy_image_view(self.view, None) };
+        unsafe { device.raw.destroy_image_view(self.view) };
         self.image.destroy(device);
     }
 }

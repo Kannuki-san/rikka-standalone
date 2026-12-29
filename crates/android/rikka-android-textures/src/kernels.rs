@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use ash::vk;
+use rikka_vulkan::{Replaced, vk};
 
 use crate::format::Kernel;
 
@@ -12,7 +12,7 @@ pub(crate) struct Kernels {
 }
 
 impl Kernels {
-    pub(crate) unsafe fn new(device: &ash::Device) -> Result<Self, vk::Result> {
+    pub(crate) unsafe fn new(replaced: &Replaced) -> Result<Self, vk::Result> {
         let binding = |number, kind| {
             vk::DescriptorSetLayoutBinding::default()
                 .binding(number)
@@ -26,13 +26,13 @@ impl Kernels {
             binding(2, vk::DescriptorType::UNIFORM_BUFFER),
         ];
         let information = vk::DescriptorSetLayoutCreateInfo::default()
-            .flags(vk::DescriptorSetLayoutCreateFlags::PUSH_DESCRIPTOR_KHR)
+            .flags(vk::DescriptorSetLayoutCreateFlags::PUSH_DESCRIPTOR)
             .bindings(&bindings);
-        let set = unsafe { device.create_descriptor_set_layout(&information, None) }?;
+        let set = unsafe { replaced.create_descriptor_set_layout(&information) }?;
         let sets = [set];
         let information = vk::PipelineLayoutCreateInfo::default().set_layouts(&sets);
-        let layout = unsafe { device.create_pipeline_layout(&information, None) }
-            .inspect_err(|_| unsafe { device.destroy_descriptor_set_layout(set, None) })?;
+        let layout = unsafe { replaced.create_pipeline_layout(&information) }
+            .inspect_err(|_| unsafe { replaced.destroy_descriptor_set_layout(set) })?;
         Ok(Self {
             set,
             layout,
@@ -42,7 +42,7 @@ impl Kernels {
 
     pub(crate) fn get(
         &mut self,
-        device: &ash::Device,
+        device: &rikka_vulkan::Device,
         kernel: Kernel,
     ) -> Result<vk::Pipeline, vk::Result> {
         if let Some(pipeline) = self.made.get(&kernel) {
@@ -53,19 +53,19 @@ impl Kernels {
         Ok(pipeline)
     }
 
-    pub(crate) unsafe fn destroy(&mut self, device: &ash::Device) {
+    pub(crate) unsafe fn destroy(&mut self, device: &rikka_vulkan::Device, replaced: &Replaced) {
         unsafe {
             for (_, pipeline) in self.made.drain() {
-                device.destroy_pipeline(pipeline, None);
+                device.destroy_pipeline(pipeline);
             }
-            device.destroy_pipeline_layout(self.layout, None);
-            device.destroy_descriptor_set_layout(self.set, None);
+            replaced.destroy_pipeline_layout(self.layout);
+            replaced.destroy_descriptor_set_layout(self.set);
         }
     }
 }
 
 unsafe fn build(
-    device: &ash::Device,
+    device: &rikka_vulkan::Device,
     layout: vk::PipelineLayout,
     kernel: Kernel,
 ) -> Result<vk::Pipeline, vk::Result> {
@@ -96,7 +96,7 @@ unsafe fn build(
     let words =
         rikka_spirv::words(shader.spirv).map_err(|_| vk::Result::ERROR_INITIALIZATION_FAILED)?;
     let information = vk::ShaderModuleCreateInfo::default().code(&words);
-    let module = unsafe { device.create_shader_module(&information, None) }?;
+    let module = unsafe { device.create_shader_module(&information) }?;
     let stage = vk::PipelineShaderStageCreateInfo::default()
         .stage(vk::ShaderStageFlags::COMPUTE)
         .module(module)
@@ -105,9 +105,7 @@ unsafe fn build(
     let information = vk::ComputePipelineCreateInfo::default()
         .stage(stage)
         .layout(layout);
-    let made =
-        unsafe { device.create_compute_pipelines(vk::PipelineCache::null(), &[information], None) };
-    unsafe { device.destroy_shader_module(module, None) };
-    made.map(|pipelines| pipelines[0])
-        .map_err(|(_, error)| error)
+    let made = unsafe { device.create_compute_pipeline(vk::PipelineCache::null(), &information) };
+    unsafe { device.destroy_shader_module(module) };
+    made
 }

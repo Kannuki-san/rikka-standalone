@@ -384,11 +384,10 @@ fn end_to_end(library: &Library, samples: &[&Sample]) {
     let mut renderer = rikka_renderer::Renderer::new(
         &rikka_gpu::Gpu::builder()
             .app_name("material-bench")
-            .with_3d()
             .build()
-            .expect("Vulkan 1.3 device"),
+            .expect("Vulkan 1.4 device"),
     )
-    .expect("Vulkan 1.3 device");
+    .expect("Vulkan 1.4 device");
     let (compiler, opened) = timed(|| ShaderCompiler::new().expect("libslang loads"));
     println!("ShaderCompiler::new {}", seconds(opened));
     let mesh = rikka_test_renderer_3d::sphere(&mut renderer, 1.2, 24).expect("a sphere");
@@ -454,10 +453,7 @@ fn end_to_end(library: &Library, samples: &[&Sample]) {
             settled.frames,
         );
         for id in ids {
-            renderer
-                .three()
-                .destroy_material(id)
-                .expect("a live material");
+            assert!(renderer.three().destroy_material(id), "a live material");
         }
     }
 }
