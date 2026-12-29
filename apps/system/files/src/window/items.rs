@@ -25,18 +25,6 @@ impl WindowState {
         rows.finish()
     }
 
-    pub(crate) fn tool_menu_items(&self) -> Vec<MenuItem> {
-        let mut rows = Rows::default();
-        self.tool_items(&mut rows);
-        rows.finish()
-    }
-
-    pub(crate) fn sort_menu_items(&self) -> Vec<MenuItem> {
-        let mut rows = Rows::default();
-        items::sorting(self, &mut rows);
-        rows.finish()
-    }
-
     fn selection_items(&self, rows: &mut Rows) {
         let tab = self.tabs.active();
 
@@ -122,7 +110,6 @@ impl WindowState {
         items::paste(self, rows, pastable);
         items::reversal(self, rows);
         self.trash_items(rows);
-        items::arrangement(self, rows);
         if tab.at().is_local() {
             rows.command(
                 tr!("files.menu.terminal"),
@@ -146,7 +133,8 @@ impl WindowState {
         );
     }
 
-    fn tool_items(&self, rows: &mut Rows) {
+    pub(crate) fn tool_items(&self) -> Rows {
+        let mut rows = Rows::default();
         rows.keyed(
             tr!("files.menu.new-tab"),
             MaterialSymbol::TAB,
@@ -154,8 +142,8 @@ impl WindowState {
             WindowState::new_tab,
         );
         rows.rule();
-        items::reversal(self, rows);
-        items::creation(self, rows, Creating::Folders);
+        items::reversal(self, &mut rows);
+        items::creation(self, &mut rows, Creating::Folders);
         rows.toggle(
             tr!("files.menu.hidden"),
             MaterialSymbol::VISIBILITY,
@@ -169,7 +157,8 @@ impl WindowState {
             WindowState::toggle_search_contents,
         );
         rows.rule();
-        items::pin_here(self, rows);
+        items::pin_here(self, &mut rows);
+        rows
     }
 
     fn places_items(&self, rows: &mut Rows, index: usize) {

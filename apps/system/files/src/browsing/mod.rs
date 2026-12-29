@@ -4,6 +4,7 @@ pub(crate) mod jobs;
 pub(crate) mod keys;
 pub(crate) mod menus;
 pub(crate) mod sheets;
+pub(crate) mod tools;
 mod undo;
 
 use crate::services::Services;

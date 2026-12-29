@@ -7,7 +7,6 @@ use crate::browser::Column;
 use crate::browsing::{Browsing, Commands, Rows, keys};
 use crate::devices::{Command, Devices};
 use crate::places::Device;
-use crate::services::ViewOption;
 use crate::wording;
 
 pub(crate) const VIEW_MODES: [ViewMode; 2] = [ViewMode::Icons, ViewMode::Details];
@@ -169,22 +168,6 @@ pub(crate) fn reversal<B: Browsing>(owner: &B, rows: &mut Rows) {
             B::redo,
         );
     }
-    rows.rule();
-}
-
-pub(crate) fn arrangement<B: Browsing>(owner: &B, rows: &mut Rows) {
-    let mut sorting = Rows::default();
-    sort_keys(owner, &mut sorting);
-    rows.branch(tr!("files.menu.sort"), MaterialSymbol::SORT, sorting);
-    let mut viewing = Rows::default();
-    view_modes(owner, &mut viewing);
-    rows.branch(tr!("files.menu.view"), MaterialSymbol::GRID_VIEW, viewing);
-    rows.toggle(
-        tr!("files.menu.hidden"),
-        MaterialSymbol::VISIBILITY,
-        owner.services().is_on(ViewOption::Hidden),
-        B::toggle_hidden,
-    );
     rows.rule();
 }
 
