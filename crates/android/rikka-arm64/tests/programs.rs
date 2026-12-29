@@ -43,6 +43,19 @@ const COUNT: &[u32] = &[
     HALT,
 ];
 const OVER: &[u32] = &[0x5280_0020, 0x1400_0003, HALT, HALT, 0x5280_0041, HALT];
+const COMPARES_ELSEWHERE: &[u32] = &[
+    0x9400_0006,
+    0x9a9f_17e2,
+    0xeb03_001f,
+    0x9400_0006,
+    HALT,
+    HALT,
+    0xeb01_001f,
+    0xd65f_03c0,
+    HALT,
+    0x9a9f_17e4,
+    0xd65f_03c0,
+];
 const CALLS: &[u32] = &[
     0x1000_00e3,
     0xd280_0000,
@@ -89,6 +102,20 @@ fn functions_are_called_by_address() {
     let mut context = at(0);
     unsafe { program.translator().run(&mut context) };
     assert_eq!(context.cpu.x[0], 500_500);
+}
+
+#[test]
+fn functions_hand_flags_to_each_other() {
+    let mut program = Program::new();
+    load(&mut program, 0, COMPARES_ELSEWHERE);
+    let translator = program.translator();
+    for (others, answers) in [([5, 6], [1, 0]), ([6, 5], [0, 1])] {
+        let mut context = at(0);
+        context.cpu.x[0] = 5;
+        [context.cpu.x[1], context.cpu.x[3]] = others;
+        unsafe { translator.run(&mut context) };
+        assert_eq!([context.cpu.x[2], context.cpu.x[4]], answers);
+    }
 }
 
 #[test]

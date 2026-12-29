@@ -3,6 +3,7 @@ use std::sync::mpsc::channel;
 
 use rikka_android_cpu::{Closure, call_guest, closure_pointer, guest_symbol};
 
+use crate::crash::report;
 use crate::files::{Found, find, make_file};
 use crate::numbers::{NONE, NUMBERS};
 use crate::thread::{Activity, Child, Halted, Thread, number, run_child};
@@ -26,6 +27,7 @@ mod calls {
     pub(super) const EXIT: u64 = 93;
     pub(super) const SET_TID_ADDRESS: u64 = 96;
     pub(super) const SIGALTSTACK: u64 = 132;
+    pub(super) const TGKILL: u64 = 131;
     pub(super) const RT_SIGACTION: u64 = 134;
     pub(super) const UNAME: u64 = 160;
     pub(super) const PRCTL: u64 = 167;
@@ -33,6 +35,7 @@ mod calls {
     pub(super) const CLONE: u64 = 220;
     pub(super) const MMAP: u64 = 222;
     pub(super) const MPROTECT: u64 = 226;
+    pub(super) const RT_TGSIGQUEUEINFO: u64 = 240;
     pub(super) const STATX: u64 = 291;
     pub(super) const RSEQ: u64 = 293;
     pub(super) const CLONE3: u64 = 435;
@@ -45,7 +48,7 @@ pub(crate) fn answer(thread: &mut Thread) -> Option<Halted> {
     let cpu = thread.cpu();
     let number = cpu.x[8];
     let arguments: [u64; 6] = std::array::from_fn(|index| cpu.x[index]);
-    let [first, second, third, fourth, fifth, _] = arguments;
+    let [first, second, third, fourth, ..] = arguments;
     let result = unsafe {
         match number {
             calls::EXIT => return Some(Halted::Ended),
@@ -86,10 +89,15 @@ pub(crate) fn answer(thread: &mut Thread) -> Option<Halted> {
             }
             calls::EPOLL_CTL => control_events(arguments),
             calls::EPOLL_PWAIT | calls::EPOLL_PWAIT2 => wait_for_events(thread, number, arguments),
-            number => {
-                let _ = fifth;
+            calls::TGKILL | calls::RT_TGSIGQUEUEINFO => {
+                let is_abort = third == libc::SIGABRT as u64;
+                if is_abort && tracing::enabled!(tracing::Level::DEBUG) {
+                    let cpu = thread.cpu();
+                    report(cpu, libc::SIGABRT, cpu.pc);
+                }
                 pass(thread, number, arguments)
             }
+            number => pass(thread, number, arguments),
         }
     };
     tracing::trace!(number, ?arguments, result = result as i64, "kernel");

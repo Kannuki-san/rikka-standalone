@@ -87,29 +87,27 @@ pub(crate) fn reads_flags(op: &Op) -> bool {
     )
 }
 
+/// Whether flags may be read from `address` on. Functions may hand flags to
+/// each other: compilers move what many functions have in common into
+/// functions of its own, wherever it begins and ends.
 pub(crate) unsafe fn needs_flags(address: u64, is_code: &dyn Fn(u64) -> bool) -> bool {
-    let addresses = (0..LOOK_AHEAD).map(|index| address.wrapping_add(index * LEN));
-    for address in addresses {
+    let mut address = address;
+    for _ in 0..LOOK_AHEAD {
         if !is_code(address) {
             return true;
         }
-        let op = unsafe { step(address) }.op;
-        if reads_flags(&op) {
+        let step = unsafe { step(address) };
+        let is_unsure = matches!(step.op, Op::BranchTo { .. }) || side_target(&step).is_some();
+        if is_unsure || reads_flags(&step.op) {
             return true;
         }
-        if sets_flags(&op) || matches!(op, Op::BranchTo { .. } | Op::Branch { links: true, .. }) {
+        if sets_flags(&step.op) {
             return false;
         }
-        if matches!(op, Op::Branch { .. })
-            || side_target(&Step {
-                address,
-                word: 0,
-                op,
-            })
-            .is_some()
-        {
-            return true;
-        }
+        address = match step.op {
+            Op::Branch { offset, .. } => address.wrapping_add_signed(offset),
+            _ => address.wrapping_add(LEN),
+        };
     }
     true
 }

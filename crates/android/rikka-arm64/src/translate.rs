@@ -277,14 +277,13 @@ impl<'a> Translator<'a> {
     }
 
     fn find_needed_flags(&mut self) {
-        let last = self.trace.steps.last().map(|step| step.op);
-        let mut are_needed = match self.trace.next {
-            Some(next) => self.needs_flags_at(next),
-            None => !matches!(
-                last,
-                Some(Op::BranchTo { .. } | Op::Branch { links: true, .. })
-            ),
-        };
+        let last = self.trace.steps.last();
+        let called = last.and_then(|step| match step.op {
+            Op::Branch { offset, .. } => Some(step.address.wrapping_add_signed(offset)),
+            _ => None,
+        });
+        let next = self.trace.next.or(called);
+        let mut are_needed = next.is_none_or(|next| self.needs_flags_at(next));
         for index in (0..self.trace.steps.len()).rev() {
             let step = self.trace.steps[index];
             are_needed |= side_target(&step).is_some_and(|target| self.needs_flags_at(target));
@@ -1107,7 +1106,7 @@ impl<'a> Translator<'a> {
 
     pub(crate) fn branch_to(&mut self, rn: Register, links: bool) {
         const ENTRY_BITS: u8 = 4;
-        self.flags = FlagsIn::Nowhere;
+        self.lose_flags();
         let target = self.read_or_zero(rn, Gpr::Rax);
         if target != Gpr::Rax {
             self.asm.mov(true, Gpr::Rax, target);
