@@ -3,10 +3,10 @@ use std::path::PathBuf;
 use rikka_audio_decode::WavDepth;
 use rikka_settings::{Key, Role, Schema};
 use rikka_video::{Container, EncodeSpeed, EncoderChoice, RateMode, SoundFormat, VideoCodec};
-use video_editor_export::{
+use rikka_video_export::{
     AAC_BITRATES, Audio, FrameRate, Resolution, Settings, Still, StillFormat, Target, Video,
 };
-use video_editor_project::Rate;
+use rikka_video_project::Rate;
 
 use super::{Preferences, choice, name_of, named, named_choice};
 

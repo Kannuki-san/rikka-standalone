@@ -4,7 +4,7 @@ use std::ops::RangeInclusive;
 use rikka_app::prelude::*;
 use rikka_effects::{Scale, Unit};
 use rikka_keyframe::Easing;
-use video_editor_project::{
+use rikka_video_project::{
     AnimationPresetKind, AnimationPresets, Clip, ClipId, Direction, Letters, LoopKind, Order,
 };
 

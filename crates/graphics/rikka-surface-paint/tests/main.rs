@@ -352,3 +352,49 @@ fn what_is_drawn_stays_on_the_surface_when_the_map_changes() {
         assert_eq!(pixel(&painted, uv.x, uv.y), color, "{x}");
     }
 }
+
+#[test]
+fn a_program_covers_the_surface_and_is_layered_like_the_rest() {
+    let cover = |code: &str| PaintNode::Shader {
+        code: code.to_owned(),
+        knobs: BTreeMap::from([("edge".to_owned(), 0.5)]),
+        seed: 3,
+    };
+    let above = cover(
+        "float4 paint(Place p) { return float4(0.0, p.normal.z, 0.0, p.at.y > k.edge ? 1.0 : 0.0); }",
+    );
+    let right =
+        cover("float4 paint(Place p) { return float4(float3(1.0), p.at.x > k.edge ? 1.0 : 0.0); }");
+    let paint = paint(vec![
+        ("blue", PaintNode::Color { color: BLUE }),
+        ("above", above),
+        ("right", right),
+        ("above-on", over("blue", "above", None)),
+        ("right-on", over("above-on", "right", None)),
+    ]);
+    let painted = baked(&board(), &paint);
+    assert_eq!(pixel(&painted, 0.25, 0.25), [0, 0, 255, 255]);
+    let [red, green, blue, _] = pixel(&painted, 0.25, 0.75);
+    assert!(red == 0 && green.max(blue) == 255, "{red} {green} {blue}");
+    assert_eq!(pixel(&painted, 0.75, 0.75), [255; 4]);
+}
+
+#[test]
+fn a_program_that_does_not_run_names_its_node() {
+    let document = board();
+    let paint = paint(vec![(
+        "odd",
+        PaintNode::Shader {
+            code: "float4 paint(Place p) { return nothing; }".to_owned(),
+            knobs: BTreeMap::new(),
+            seed: 0,
+        },
+    )]);
+    let renderer = rikka_test_renderer::compute_renderer("surface-paint").expect("a renderer");
+    let compute = renderer.gpu().compute().expect("compute");
+    let wood: ElementRef = "body#wood".parse().expect("a name");
+    let refused = Canvas::new(&document, &wood, &paint)
+        .expect("a canvas")
+        .bake(&compute, &document, &Scope::Owner(Owner::Body), &paint);
+    assert!(matches!(refused, Err(Error::Shader { node, .. }) if node == key("odd")));
+}

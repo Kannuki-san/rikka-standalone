@@ -1,5 +1,5 @@
 use rikka_app::prelude::*;
-use video_editor_project::{
+use rikka_video_project::{
     Appearance, Clip, ClipId, Edge, Edit, KeyChange, KeyRef, KeysChange, MixField, Property,
     Redraw, Treatment, Value,
 };

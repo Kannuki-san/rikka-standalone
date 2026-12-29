@@ -1,6 +1,6 @@
 use rikka_app::prelude::*;
+use rikka_video_project::MediaId;
 use rikka_widgets::{column, row};
-use video_editor_project::MediaId;
 
 use super::draft::{Busy, Entry, Link, Relinking};
 use crate::editor::VideoEditor;

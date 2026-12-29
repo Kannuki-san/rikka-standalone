@@ -1,5 +1,5 @@
 use rikka_app::prelude::*;
-use video_editor_project::Height;
+use rikka_video_project::Height;
 
 use rikka_ui::motion;
 

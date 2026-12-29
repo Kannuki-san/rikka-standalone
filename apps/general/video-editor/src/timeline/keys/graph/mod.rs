@@ -8,7 +8,7 @@ pub(crate) use paint::Drawing;
 use std::collections::BTreeSet;
 
 use rikka_app::prelude::*;
-use video_editor_project::{Channel, Clip, Property, Side};
+use rikka_video_project::{Channel, Clip, Property, Side};
 
 use super::outline::Outline;
 use crate::editor::Plot;

@@ -1,6 +1,6 @@
-use paint_document::{Edit, LayerId, LayerKind, Properties};
 use rikka_app::prelude::*;
 use rikka_effects_forms::{form_sheet, labelled};
+use rikka_paint_document::{Edit, LayerId, LayerKind, Properties};
 use rikka_psd::BlendMode;
 
 use super::form::{self, Scale, Unit};

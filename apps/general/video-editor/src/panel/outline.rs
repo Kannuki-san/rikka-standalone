@@ -1,7 +1,7 @@
 use rikka_app::prelude::*;
 use rikka_effects::{Scale, Unit};
 use rikka_figure::Shape;
-use video_editor_project::ArtField;
+use rikka_video_project::ArtField;
 
 use super::rows::{number, number_with, sliding, sliding_with};
 use crate::editor::Adjustable;

@@ -1,5 +1,5 @@
-use paint_document::FigureKind;
 use rikka_app::prelude::{Label, MaterialSymbol, tr};
+use rikka_paint_document::FigureKind;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum Tool {

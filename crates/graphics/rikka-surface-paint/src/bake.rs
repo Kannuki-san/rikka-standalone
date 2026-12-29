@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use bytemuck::{Pod, Zeroable};
 use rikka_gpu::{Compute, ComputeBuffer, ComputeImage, Dispatch, ImageFormat, Kernel};
-use rikka_rk3d::{Document, ElementRef, Paint, PaintNode, Scope, TextureSlot};
+use rikka_rk3d::{Document, ElementRef, Key, Paint, PaintNode, Scope, TextureSlot};
 
 use crate::canvas::Canvas;
 use crate::drawing::Area;
@@ -14,6 +14,7 @@ use crate::texels::{Texel, Texels};
 
 const WORKGROUP: u32 = 64;
 const BAND: usize = 1 << 20;
+const COLOR_BYTES: usize = size_of::<[f32; 4]>();
 
 /// The pictures a painting made, one for each output.
 pub type Images = BTreeMap<TextureSlot, Painted>;
@@ -41,10 +42,57 @@ struct Push {
     data: u64,
     outputs: u64,
     pixels: u64,
+    covers: u64,
     texel_count: u32,
     node_count: u32,
     output_count: u32,
     stride: u32,
+}
+
+/// What `covers.slang` of rikka-pixel-shader is given.
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct CoverPush {
+    texels: u64,
+    colors: u64,
+    knobs: u64,
+    count: u32,
+    stride: u32,
+    seed: u32,
+    pad: u32,
+}
+
+/// A program of the painting that colors every texel by itself.
+struct Cover {
+    kernel: Kernel,
+    knobs: ComputeBuffer,
+    seed: u32,
+}
+
+impl Cover {
+    fn new(compute: &Compute, paint: &Paint, key: &Key) -> Result<Option<Cover>> {
+        let Some(PaintNode::Shader { code, knobs, seed }) = paint.nodes.get(key) else {
+            return Ok(None);
+        };
+        let named: Vec<(String, f32)> = knobs
+            .iter()
+            .map(|(name, value)| (name.clone(), *value))
+            .collect();
+        let spirv =
+            rikka_pixel_shader::compile_cover(code, &named).map_err(|reason| Error::Shader {
+                node: key.clone(),
+                reason,
+            })?;
+        let values: Vec<f32> = match named.is_empty() {
+            true => vec![0.0],
+            false => named.iter().map(|(_, value)| *value).collect(),
+        };
+        Ok(Some(Cover {
+            kernel: compute.kernel_from_spirv(&spirv)?,
+            knobs: compute.constants(bytemuck::cast_slice(&values))?,
+            seed: *seed,
+        }))
+    }
 }
 
 /// A painting ready to run on the GPU.
@@ -56,6 +104,7 @@ pub(crate) struct Kiln {
     nodes: ComputeBuffer,
     data: ComputeBuffer,
     outputs: ComputeBuffer,
+    covers: Vec<Cover>,
 }
 
 impl Kiln {
@@ -79,6 +128,11 @@ impl Kiln {
             })
             .collect();
         let program = Program::new(paint, canvas, &slots)?;
+        let covers = program
+            .covers
+            .iter()
+            .filter_map(|key| Cover::new(compute, paint, key).transpose())
+            .collect::<Result<Vec<Cover>>>()?;
         Ok(Kiln {
             kernel: compute.kernel(shaders_surface_paint::PAINT_COMP)?,
             nodes: compute.constants(bytemuck::cast_slice(&program.nodes))?,
@@ -87,6 +141,7 @@ impl Kiln {
             compute: compute.clone(),
             program,
             pictures,
+            covers,
         })
     }
 
@@ -117,12 +172,34 @@ impl Kiln {
             let pixels = self.compute.buffer(bytes as u64)?;
             let groups = (band.len() as u32).div_ceil(WORKGROUP);
             let across = groups.min(self.compute.widest_launch());
+            let mut batch = self.compute.batch();
+            let covers = self
+                .compute
+                .buffer((band.len() * COLOR_BYTES * self.covers.len().max(1)) as u64)?;
+            for (index, cover) in self.covers.iter().enumerate() {
+                let push = CoverPush {
+                    texels: surface.address(),
+                    colors: covers.address() + (index * band.len() * COLOR_BYTES) as u64,
+                    knobs: cover.knobs.address(),
+                    count: band.len() as u32,
+                    stride: across * WORKGROUP,
+                    seed: cover.seed,
+                    pad: 0,
+                };
+                let dispatch = Dispatch::new([across, groups.div_ceil(across), 1])
+                    .reads_buffer(&surface)
+                    .reads_buffer(&cover.knobs)
+                    .writes_buffer(&covers)
+                    .push(bytemuck::bytes_of(&push));
+                batch.dispatch(&cover.kernel, dispatch);
+            }
             let push = Push {
                 texels: surface.address(),
                 nodes: self.nodes.address(),
                 data: self.data.address(),
                 outputs: self.outputs.address(),
                 pixels: pixels.address(),
+                covers: covers.address(),
                 texel_count: band.len() as u32,
                 node_count: program.nodes.len() as u32,
                 output_count: program.outputs.len() as u32,
@@ -133,12 +210,12 @@ impl Kiln {
                 .reads_buffer(&self.nodes)
                 .reads_buffer(&self.data)
                 .reads_buffer(&self.outputs)
+                .reads_buffer(&covers)
                 .writes_buffer(&pixels)
                 .push(bytemuck::bytes_of(&push));
             for picture in self.pictures.values() {
                 dispatch = dispatch.reads(picture);
             }
-            let mut batch = self.compute.batch();
             batch.dispatch(&self.kernel, dispatch);
             let download = batch.download_buffer(&pixels);
             batch.submit()?;

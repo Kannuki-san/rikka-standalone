@@ -163,6 +163,11 @@ impl Compute {
         Kernel::new(&self.shared, shader)
     }
 
+    /// A kernel from code compiled while the program runs. Equal code shares one pipeline.
+    pub fn kernel_from_spirv(&self, spirv: &[u8]) -> Result<Kernel> {
+        Kernel::from_spirv(&self.shared, spirv)
+    }
+
     #[cfg(unix)]
     pub fn import_dmabuf(&self, spec: &DmabufSpec<'_>) -> Result<ForeignImage> {
         ForeignImage::import_dmabuf(&self.shared, spec)

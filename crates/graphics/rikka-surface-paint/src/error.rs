@@ -27,6 +27,12 @@ pub enum Error {
     #[error("the image {image} is missing or unreadable: {reason}")]
     BadImage { image: ElementRef, reason: String },
 
+    #[error("the shader \"{node}\" does not run: {reason}")]
+    Shader {
+        node: Key,
+        reason: rikka_pixel_shader::Error,
+    },
+
     #[error("the painting could not be written down: {0}")]
     Encode(#[from] serde_json::Error),
 

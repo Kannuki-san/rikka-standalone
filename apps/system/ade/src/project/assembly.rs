@@ -91,6 +91,11 @@ fn assemble_chat(
         .lend(
             Toolbox::builder(root)
                 .sandboxed(sandbox)
+                .machine(Stage::confined(
+                    assembly.installed.clone(),
+                    assembly.embedding.clone(),
+                    root,
+                ))
                 .web(assembly.web.clone()),
         )
         .build()?;
@@ -98,6 +103,12 @@ fn assemble_chat(
         .interjection_lead(prompts.interjected().body(facts)?)
         .compaction_prompts(CompactionPrompts::new(prompts.compact().body(facts)?))
         .instruction(prompts.chat().body(facts)?);
+    let workshops = assembly.installed.confinable();
+    if !workshops.is_empty() {
+        let mut stated = facts.clone();
+        stated.set("apps", listed(offers(&workshops)));
+        making = making.instruction(prompts.chat_apps().body(&stated)?);
+    }
     if let Some(servers) = assembly.hub.lent_instruction() {
         making = making.instruction(servers);
     }
@@ -124,6 +135,7 @@ fn assemble_project(
                 Browser::new(assembly.engine.clone()),
                 assembly.installed.clone(),
                 assembly.embedding.clone(),
+                root,
             ))
             .askpass(rikka_open::companion(ASKPASS))
             .web(assembly.web.clone())
@@ -162,12 +174,13 @@ fn connected_note(app: &Prompt, kit: &ToolKit) -> Option<String> {
         .ok()
 }
 
-fn listed(apps: &[AgentApp]) -> String {
-    let installed = apps
-        .iter()
-        .map(|app| (app.manifest().kit(), app.manifest().about()));
-    std::iter::once((BROWSER.name(), BROWSER.about_text()))
-        .chain(installed)
+fn offers(apps: &[AgentApp]) -> impl Iterator<Item = (&str, &str)> {
+    apps.iter()
+        .map(|app| (app.manifest().kit(), app.manifest().about()))
+}
+
+fn listed<'a>(offers: impl Iterator<Item = (&'a str, &'a str)>) -> String {
+    offers
         .map(|(kit, about)| format!("- `{kit}`: {about}"))
         .collect::<Vec<String>>()
         .join("\n")
@@ -202,7 +215,12 @@ fn standing(
     }
 
     let mut stated = facts.clone();
-    stated.set("apps", listed(&assembly.installed.apps()));
+    let browser = (BROWSER.name(), BROWSER.about_text());
+    let apps = assembly.installed.apps();
+    stated.set(
+        "apps",
+        listed(std::iter::once(browser).chain(offers(&apps))),
+    );
     standing.push(prompts.apps().body(&stated)?);
 
     standing.push(assembly.hub.instruction());

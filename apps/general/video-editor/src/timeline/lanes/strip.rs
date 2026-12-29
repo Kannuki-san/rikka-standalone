@@ -1,11 +1,12 @@
 use std::path::Path;
 use std::sync::Arc;
+use std::time::Duration;
 
 use rikka_app::prelude::*;
-use video_editor_filmstrip::{
+use rikka_video_filmstrip::{
     Filmstrips, Footage, Mode, Request, Thumbnail, Window, decoded_height, tiles,
 };
-use video_editor_project::{Clip, Media, Rate};
+use rikka_video_project::{Clip, Media, Rate};
 
 use crate::timeline::scale::Scale;
 
@@ -68,11 +69,15 @@ impl Strip<'_> {
         let path: Arc<Path> = Arc::from(media.path());
         let height = decoded_height(band.height() * self.resolution);
         let shift = self.bounds.x() - width * AHEAD;
+        let time = |frames: i64| match media.is_still() {
+            true => Duration::ZERO,
+            false => self.rate.start_of(frames),
+        };
         for tile in tiles(self.mode, footage, window, thumbnail_width) {
             let request = Request {
                 path: Arc::clone(&path),
-                at: self.rate.start_of(tile.source),
-                tolerance: self.rate.start_of(tile.tolerance),
+                at: time(tile.source),
+                tolerance: time(tile.tolerance),
                 height,
             };
             let span = Rect::new(

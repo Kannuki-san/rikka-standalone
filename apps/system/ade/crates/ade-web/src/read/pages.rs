@@ -71,6 +71,11 @@ impl Pages {
         Ok(page)
     }
 
+    pub(crate) async fn fetch_file(&self, address: &str) -> Result<Bytes> {
+        let fetched = self.fetch(&address::parse(address)?).await?;
+        Ok(fetched.body)
+    }
+
     async fn fetch(&self, asked: &Url) -> Result<Fetched> {
         let failed = |error: rikka_net::Error| match error {
             rikka_net::Error::PrivateAddress(host) => Error::Private(host),

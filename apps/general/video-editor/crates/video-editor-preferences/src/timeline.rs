@@ -1,6 +1,6 @@
 use rikka_settings::Schema;
+use rikka_video_filmstrip::Mode;
 use rikka_waveform::Scale;
-use video_editor_filmstrip::Mode;
 
 use super::{Preferences, choice, name_of, named};
 

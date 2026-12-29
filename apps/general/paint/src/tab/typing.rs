@@ -1,6 +1,6 @@
-use paint_document::{AddMethod, Edit, Figure, FigureChange, FigureEdit, Layer};
 use rikka_app::prelude::*;
 use rikka_figure::Form;
+use rikka_paint_document::{AddMethod, Edit, Figure, FigureChange, FigureEdit, Layer};
 
 use super::Tab;
 use crate::options::Letters;

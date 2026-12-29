@@ -1,7 +1,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use paint_document::{Figure, FigureId};
+use rikka_paint_document::{Figure, FigureId};
 use rikka_ui::{Observed, Observers};
 
 #[derive(Clone, Default)]

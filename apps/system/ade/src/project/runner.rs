@@ -176,7 +176,7 @@ impl Runner {
     }
 
     pub(crate) fn browser(&self) -> Option<&Browser> {
-        self.stage().map(Stage::browser)
+        self.stage().and_then(Stage::browser)
     }
 
     pub(crate) fn browsing(&self) -> &Browsing {
@@ -567,7 +567,7 @@ impl Runner {
     }
 
     fn computer(&self) -> Option<&Computer> {
-        self.stage().map(Stage::computer)
+        self.stage().and_then(Stage::computer)
     }
 
     pub(crate) fn machine_stands(&mut self, standing: ade_computer::Status) {
@@ -638,13 +638,15 @@ impl Runner {
             let thread = pointed.clone();
             pointing.say(move |project| project.pointed_at(&thread, &place));
         });
+        let (Some(browser), Some(computer)) = (stage.browser(), stage.computer()) else {
+            return;
+        };
         let browsing = notify.clone();
         let browsed = thread.clone();
-        stage.browser().watch(move || {
+        browser.watch(move || {
             let thread = browsed.clone();
             browsing.say(move |project| project.browsed(&thread));
         });
-        let computer = stage.computer();
         computer.watch(move |screen| {
             let thread = thread.clone();
             match screen {

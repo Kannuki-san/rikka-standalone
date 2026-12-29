@@ -1,8 +1,8 @@
 use std::rc::Rc;
 
-use paint_document::{Area, Region, Span};
 use rikka_app::prelude::*;
 use rikka_image_edit::{Erasing, Imaging, Marks, View};
+use rikka_paint_document::{Area, Region, Span};
 use rikka_ui::{ComputedImage, ImageSource};
 
 use crate::stroke::Stroke;

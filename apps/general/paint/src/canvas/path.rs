@@ -1,7 +1,7 @@
-use paint_document::{Combine, Shape};
 use rikka_app::prelude::*;
 use rikka_figure_editing::paint_dashed;
 use rikka_image_edit::FillRule;
+use rikka_paint_document::{Combine, Shape};
 
 const CLOSE_SLOP: f32 = 6.0;
 const DASH: f32 = 4.0;

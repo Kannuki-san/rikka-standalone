@@ -1,8 +1,8 @@
 use rikka_app::prelude::*;
 use rikka_figure::GRIP_REACH;
 use rikka_figure_editing::paint_line;
-use video_editor_project::{ClipId, PlacementField, Projection, Viewpoint, Visual};
-use video_editor_render::Overrides;
+use rikka_video_project::{ClipId, PlacementField, Projection, Viewpoint, Visual};
+use rikka_video_render::Overrides;
 
 use super::Stage;
 use super::items::Item;

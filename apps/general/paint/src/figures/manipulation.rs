@@ -1,6 +1,6 @@
-use paint_document::{Figure, FigureChange, FigureKind};
 use rikka_app::prelude::Point;
 use rikka_figure::{Change, Form, GrabTarget, Grip, Grips, Keys, ManipulationResult};
+use rikka_paint_document::{Figure, FigureChange, FigureKind};
 
 #[derive(Clone, Debug)]
 pub(crate) struct Manipulation {

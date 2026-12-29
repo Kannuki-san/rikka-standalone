@@ -1,0 +1,58 @@
+[package]
+name = "ade-picture-tools"
+version.workspace = true
+edition.workspace = true
+autotests = false
+
+[package.metadata.rikka]
+visibility = ["apps/system/ade/**"]
+inputs = [
+    "apps/system/ade/prompts/picture/guides/drawing.md",
+    "apps/system/ade/prompts/picture/guides/effects.md",
+    "apps/system/ade/prompts/picture/guides/illustration.md",
+    "apps/system/ade/prompts/picture/guides/retouching.md",
+    "apps/system/ade/prompts/picture/guides/shaders.md",
+    "apps/system/ade/prompts/picture/system.md",
+    "apps/system/ade/prompts/picture/tools/close.md",
+    "apps/system/ade/prompts/picture/tools/document.md",
+    "apps/system/ade/prompts/picture/tools/edit.md",
+    "apps/system/ade/prompts/picture/tools/fonts.md",
+    "apps/system/ade/prompts/picture/tools/history.md",
+    "apps/system/ade/prompts/picture/tools/material.md",
+    "apps/system/ade/prompts/picture/tools/measure.md",
+    "apps/system/ade/prompts/picture/tools/new.md",
+    "apps/system/ade/prompts/picture/tools/open.md",
+    "apps/system/ade/prompts/picture/tools/save.md",
+    "apps/system/ade/prompts/picture/tools/view.md",
+]
+
+[lints]
+workspace = true
+
+[lib]
+test = false
+doctest = false
+
+[[test]]
+name = "main"
+path = "tests/main.rs"
+
+[dependencies]
+ade-shaders.workspace = true
+rikka-assist-effects.workspace = true
+rikka-assist-steps.workspace = true
+rikka-assist.workspace = true
+rikka-contact-sheet.workspace = true
+rikka-dirs.workspace = true
+rikka-figure.workspace = true
+rikka-fs.workspace = true
+rikka-image-edit.workspace = true
+rikka-paint-document.workspace = true
+rikka-path-data.workspace = true
+rikka-pixel-shader.workspace = true
+rikka-prompt.workspace = true
+rikka-psd.workspace = true
+rikka-tool.workspace = true
+rikka-types.workspace = true
+serde.workspace = true
+serde_json.workspace = true

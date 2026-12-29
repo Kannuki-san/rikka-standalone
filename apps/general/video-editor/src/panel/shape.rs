@@ -1,7 +1,7 @@
 use rikka_app::prelude::*;
 use rikka_effects::{Scale, Unit};
 use rikka_figure::{Look, Pen, Shape, ShapeKind};
-use video_editor_project::{Art, ArtField, Clip, Graphic, Property};
+use rikka_video_project::{Art, ArtField, Clip, Graphic, Property};
 
 use super::keys::Keying;
 use super::outline::outline;

@@ -3,7 +3,7 @@ use rikka_figure::{
     Change, Frame, GrabTarget, Grip, Grips, Keys, Manipulation, ManipulationResult,
 };
 use rikka_ui::DRAG_SLOP;
-use video_editor_project::{ClipId, Format, Redraw, Visual};
+use rikka_video_project::{ClipId, Format, Redraw, Visual};
 
 use super::guides::{Guide, Targets};
 use super::item_projection::ItemProjection;

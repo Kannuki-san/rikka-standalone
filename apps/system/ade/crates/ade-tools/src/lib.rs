@@ -12,6 +12,7 @@ mod error;
 mod facts;
 mod file_access;
 mod file_history;
+mod image_search;
 mod job;
 mod jobs;
 mod known;
@@ -50,8 +51,8 @@ pub use asking::{Asking, PasswordAsk, Request, Response, SecretAsk};
 pub use command_effect::{CommandEffect, OutputLog};
 pub use dev_shell::{DevShell, Entered};
 pub use docs::{
-    ASK, BASH, COMPUTER, EDIT, JOB, SECRET, TOOL_SEARCH, VIEW, WEB_FETCH, WEB_SEARCH, WRITE, facts,
-    naming,
+    ASK, BASH, COMPUTER, EDIT, IMAGE_SEARCH, JOB, SECRET, TOOL_SEARCH, VIEW, WEB_FETCH, WEB_SEARCH,
+    WRITE, facts, naming,
 };
 pub use environment::{Change, Environment};
 pub use error::{Error, Result};

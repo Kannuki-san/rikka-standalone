@@ -1,0 +1,58 @@
+[package]
+name = "ade-video-tools"
+version.workspace = true
+edition.workspace = true
+autotests = false
+
+[package.metadata.rikka]
+visibility = ["apps/system/ade/**"]
+inputs = [
+    "apps/system/ade/prompts/video/guides/animation.md",
+    "apps/system/ade/prompts/video/guides/editing.md",
+    "apps/system/ade/prompts/video/guides/effects.md",
+    "apps/system/ade/prompts/video/guides/shaders.md",
+    "apps/system/ade/prompts/video/guides/transitions.md",
+    "apps/system/ade/prompts/video/system.md",
+    "apps/system/ade/prompts/video/tools/edit.md",
+    "apps/system/ade/prompts/video/tools/export.md",
+    "apps/system/ade/prompts/video/tools/fonts.md",
+    "apps/system/ade/prompts/video/tools/history.md",
+    "apps/system/ade/prompts/video/tools/listen.md",
+    "apps/system/ade/prompts/video/tools/media.md",
+    "apps/system/ade/prompts/video/tools/new.md",
+    "apps/system/ade/prompts/video/tools/open.md",
+    "apps/system/ade/prompts/video/tools/project.md",
+    "apps/system/ade/prompts/video/tools/save.md",
+    "apps/system/ade/prompts/video/tools/shots.md",
+    "apps/system/ade/prompts/video/tools/show.md",
+    "apps/system/ade/prompts/video/tools/view.md",
+]
+
+[lints]
+workspace = true
+
+[lib]
+test = false
+doctest = false
+
+[[test]]
+name = "main"
+path = "tests/main.rs"
+
+[dependencies]
+ade-shaders.workspace = true
+rikka-assist-effects.workspace = true
+rikka-assist-steps.workspace = true
+rikka-assist.workspace = true
+rikka-audio-analysis.workspace = true
+rikka-effects.workspace = true
+rikka-figure.workspace = true
+rikka-fs.workspace = true
+rikka-keyframe.workspace = true
+rikka-prompt.workspace = true
+rikka-tool.workspace = true
+rikka-types.workspace = true
+rikka-video-analysis.workspace = true
+rikka-video-export.workspace = true
+rikka-video-project.workspace = true
+serde_json.workspace = true

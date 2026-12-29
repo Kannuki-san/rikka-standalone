@@ -17,7 +17,7 @@ pub(crate) fn thumbnail(source: ImageSource, side: f32) -> Thumbnail {
     Thumbnail { source, side }
 }
 
-pub(crate) fn source_of(thumbnail: paint_document::Thumbnail) -> ImageSource {
+pub(crate) fn source_of(thumbnail: rikka_paint_document::Thumbnail) -> ImageSource {
     ImageSource::Rgba {
         width: thumbnail.width,
         height: thumbnail.height,

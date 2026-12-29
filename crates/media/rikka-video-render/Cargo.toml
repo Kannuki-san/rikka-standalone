@@ -1,0 +1,47 @@
+[package]
+name = "rikka-video-render"
+version.workspace = true
+edition.workspace = true
+autotests = false
+
+[package.metadata.rikka]
+visibility = [
+    "apps/general/video-editor/**",
+    "apps/system/ade/**",
+    "crates/media/**",
+    "crates/ui/rikka-video-playback",
+]
+
+[package.metadata.rikka.test.main]
+gpu = true
+
+[lints]
+workspace = true
+
+[lib]
+test = false
+doctest = false
+
+[[test]]
+name = "main"
+path = "tests/main.rs"
+
+[dependencies]
+rikka-effects.workspace = true
+rikka-figure.workspace = true
+rikka-fs.workspace = true
+rikka-gpu.workspace = true
+rikka-image-edit.workspace = true
+rikka-pixel-shader.workspace = true
+rikka-still.workspace = true
+rikka-sync.workspace = true
+rikka-types.workspace = true
+rikka-video.workspace = true
+rikka-video-project.workspace = true
+rikka-worker.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+rikka-image.workspace = true
+tempfile.workspace = true

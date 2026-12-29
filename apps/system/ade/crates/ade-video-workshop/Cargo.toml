@@ -1,0 +1,51 @@
+[package]
+name = "ade-video-workshop"
+version.workspace = true
+edition.workspace = true
+autotests = false
+
+[package.metadata.rikka]
+visibility = ["apps/system/ade/**"]
+inputs = ["apps/system/ade/prompts/video/guides/shaders.md"]
+
+[package.metadata.rikka.test.main]
+gpu = true
+
+[lints]
+workspace = true
+
+[lib]
+test = false
+doctest = false
+
+[[test]]
+name = "main"
+path = "tests/main.rs"
+
+[dependencies]
+ade-bench.workspace = true
+ade-shaders.workspace = true
+ade-video-tools.workspace = true
+ade-works.workspace = true
+rikka-assist-fonts.workspace = true
+rikka-assist.workspace = true
+rikka-contact-sheet.workspace = true
+rikka-fs.workspace = true
+rikka-gpu.workspace = true
+rikka-image-edit.workspace = true
+rikka-media-format.workspace = true
+rikka-prompt.workspace = true
+rikka-still.workspace = true
+rikka-tool.workspace = true
+rikka-types.workspace = true
+rikka-video-analysis.workspace = true
+rikka-video-export.workspace = true
+rikka-video-project.workspace = true
+rikka-video-render.workspace = true
+rikka-video.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+rikka-image.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true

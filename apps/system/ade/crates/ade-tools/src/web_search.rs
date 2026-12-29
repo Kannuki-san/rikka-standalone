@@ -8,7 +8,7 @@ use serde::Deserialize;
 
 use crate::error::{Error, Result};
 
-const KEYLESS: &str = "the web cannot be searched, because no Brave Search API key is set. Tell \
+pub(crate) const KEYLESS: &str = "the web cannot be searched, because no Brave Search API key is set. Tell \
      the person to add one in ADE's settings under \"Web search\"; until then, read addresses \
      you know";
 

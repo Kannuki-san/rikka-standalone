@@ -1,5 +1,5 @@
 use bytemuck::{Pod, Zeroable};
-use rikka_gpu::{Batch, ComputeBuffer, Dispatch, ImageFormat, Ticket};
+use rikka_gpu::{Batch, ComputeBuffer, Dispatch, ImageFormat, Kernel, Ticket};
 
 use crate::error::Result;
 use crate::imaging::Imaging;
@@ -286,12 +286,23 @@ impl Work {
     pub(crate) fn pass_at<P: HasPushHeader>(
         &mut self,
         shader: Shader,
-        mut push: P,
+        push: P,
         io: Io<'_>,
         [left, top, width, height]: [u32; 4],
         cost: f64,
     ) -> Result<()> {
         let kernel = self.imaging.kernel(shader)?;
+        self.kernel_at(&kernel, push, io, [left, top, width, height], cost)
+    }
+
+    pub(crate) fn kernel_at<P: HasPushHeader>(
+        &mut self,
+        kernel: &Kernel,
+        mut push: P,
+        io: Io<'_>,
+        [left, top, width, height]: [u32; 4],
+        cost: f64,
+    ) -> Result<()> {
         let total = f64::from(width) * f64::from(height) * cost.max(1.0);
         let bands = (total / BAND_COST).ceil().max(1.0) as u32;
         let rows = height.div_ceil(bands).next_multiple_of(LOCAL).max(LOCAL);
@@ -302,7 +313,7 @@ impl Work {
             push.head().window = self.window;
             let groups = [width.div_ceil(LOCAL), span.div_ceil(LOCAL), 1];
             self.batch
-                .dispatch(&kernel, io.dispatch(groups, bytemuck::bytes_of(&push)));
+                .dispatch(kernel, io.dispatch(groups, bytemuck::bytes_of(&push)));
             self.add_cost(f64::from(width) * f64::from(span) * cost.max(1.0))?;
             start += span;
         }

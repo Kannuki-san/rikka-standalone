@@ -1,7 +1,7 @@
-use paint_document::{Edit, Reshape};
 use rikka_app::prelude::*;
 use rikka_effects_forms::{form_sheet, labelled, note};
 use rikka_image_edit::Resampling;
+use rikka_paint_document::{Edit, Reshape};
 
 use super::canvas_size::extension_fill;
 use super::form::{self, Scale, Unit};

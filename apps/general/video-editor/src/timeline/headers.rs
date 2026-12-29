@@ -1,6 +1,6 @@
 use rikka_app::prelude::*;
+use rikka_video_project::{Edit, Project, Switch};
 use rikka_widgets::row;
-use video_editor_project::{Edit, Project, Switch};
 
 use crate::controls::toggle;
 use crate::editor::VideoEditor;

@@ -3,7 +3,7 @@ use std::sync::Arc;
 use rikka_app::prelude::*;
 use rikka_figure::TextHit;
 use rikka_figure_editing::text_with_preedit;
-use video_editor_project::{Appearance, Art, ClipId, Edit, Graphic, Redraw};
+use rikka_video_project::{Appearance, Art, ClipId, Edit, Graphic, Redraw};
 
 use super::VideoEditor;
 use crate::wording;

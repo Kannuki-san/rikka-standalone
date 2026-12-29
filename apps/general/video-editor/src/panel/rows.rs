@@ -3,9 +3,9 @@ use rikka_effects::Scale;
 use rikka_effects_forms::ScaleControls;
 use rikka_keyframe::{Easing, Family};
 use rikka_timeline::family_label;
+use rikka_video_project::Interpolation;
 use rikka_widgets::{column, row};
 use std::hash::Hash;
-use video_editor_project::Interpolation;
 
 use crate::easing::thumbnail;
 use crate::editor::{Adjustable, VideoEditor};

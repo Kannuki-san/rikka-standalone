@@ -1,4 +1,4 @@
-use video_editor_project::{Attribute, ClipId, Edit, KeyFit, Piece};
+use rikka_video_project::{Attribute, ClipId, Edit, KeyFit, Piece};
 
 use super::VideoEditor;
 use super::sheet::{Sheet, draft, draft_mut};

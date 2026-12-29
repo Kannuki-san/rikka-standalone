@@ -1,5 +1,5 @@
 use rikka_app::prelude::*;
-use video_editor_project::{ClipId, Edge, Edit};
+use rikka_video_project::{ClipId, Edge, Edit};
 
 use super::VideoEditor;
 use crate::trimmer::Trimmer;

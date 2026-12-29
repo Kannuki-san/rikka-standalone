@@ -1,7 +1,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use paint_document::{Area, Combine, Edge, Region};
+use rikka_paint_document::{Area, Combine, Edge, Region};
 use rikka_ui::{Observed, Observers};
 
 #[derive(Clone, Debug, Default)]

@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use rikka_app::prelude::*;
-use video_editor_project::{Applied, Change, ClipId, Edit, Error, Point, Project};
+use rikka_video_project::{Applied, Change, ClipId, Edit, Error, Point, Project};
 
 use super::VideoEditor;
 use crate::wording;

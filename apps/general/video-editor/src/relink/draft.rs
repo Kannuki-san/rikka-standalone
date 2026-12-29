@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use rikka_app::prelude::*;
-use video_editor_project::{Media, MediaId, Project, Relink};
+use rikka_video_project::{Media, MediaId, Project, Relink};
 
 use super::hunt::Outcome;
 use crate::wording;

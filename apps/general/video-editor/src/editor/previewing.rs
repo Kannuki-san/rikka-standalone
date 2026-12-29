@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use rikka_app::prelude::*;
-use video_editor_project::Edit;
+use rikka_video_project::Edit;
 
 use super::VideoEditor;
 

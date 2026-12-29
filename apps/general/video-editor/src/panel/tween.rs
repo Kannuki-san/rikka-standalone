@@ -1,5 +1,5 @@
 use rikka_app::prelude::*;
-use video_editor_project::{Clip, Tween};
+use rikka_video_project::{Clip, Tween};
 
 use super::rows::{easing_row, group_with};
 use crate::editor::{Endpoint, VideoEditor};

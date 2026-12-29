@@ -4,14 +4,14 @@ use rikka_app::prelude::*;
 use rikka_effects::Kind;
 use rikka_input::{ActionMap, Chord};
 use rikka_ui::Command as Standard;
-use video_editor_project::Point;
+use rikka_video_project::Point;
 
 use crate::editor::{EditDirection, VideoEditor};
 use crate::quality::Quality;
 use crate::tool::Tool;
-use crate::transport::Direction;
 use crate::trimmer::Trimmer;
 use crate::wording;
+use rikka_video_playback::Direction;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Command {
@@ -22,7 +22,6 @@ pub(crate) enum Command {
     SaveAs,
     Export,
     ExportFrame,
-    ConnectAssistants,
     Quit,
     Undo,
     Redo,
@@ -71,11 +70,11 @@ pub(crate) enum Command {
     NextKey,
     KeyLanes,
     GraphEditor,
-    Interpolate(video_editor_project::Interpolation),
+    Interpolate(rikka_video_project::Interpolation),
     Quality(Quality),
-    Thumbnails(video_editor_filmstrip::Mode),
+    Thumbnails(rikka_video_filmstrip::Mode),
     Waveform(rikka_waveform::Scale),
-    LayerHeight(video_editor_project::Height),
+    LayerHeight(rikka_video_project::Height),
     Trimmer(Trimmer),
     RippleTrimTo(EditDirection),
     TrimTo(EditDirection),
@@ -214,17 +213,17 @@ const BINDINGS: [(Modifiers, Key, Command); 71] = [
     (
         Modifiers::NONE,
         Key::F(9),
-        Command::Interpolate(video_editor_project::Interpolation::EasyEase),
+        Command::Interpolate(rikka_video_project::Interpolation::EasyEase),
     ),
     (
         Modifiers::SHIFT,
         Key::F(9),
-        Command::Interpolate(video_editor_project::Interpolation::EasyEaseIn),
+        Command::Interpolate(rikka_video_project::Interpolation::EasyEaseIn),
     ),
     (
         CONTROL_SHIFT,
         Key::F(9),
-        Command::Interpolate(video_editor_project::Interpolation::EasyEaseOut),
+        Command::Interpolate(rikka_video_project::Interpolation::EasyEaseOut),
     ),
 ];
 
@@ -277,11 +276,7 @@ impl Command {
             Command::Save => editor.save(),
             Command::SaveAs => editor.save_as(),
             Command::Export => editor.open_export(None),
-            Command::ExportFrame => editor.open_export(Some(video_editor_export::Target::Still)),
-            Command::ConnectAssistants => rikka_assist_connect::open(
-                video_editor_assistant::KIT.name(),
-                tr!("video-editor.title"),
-            ),
+            Command::ExportFrame => editor.open_export(Some(rikka_video_export::Target::Still)),
             Command::Quit => editor.ask_to_close(),
             Command::Undo => {
                 editor.undo();
@@ -397,7 +392,7 @@ impl Command {
             Command::AddEffect(_) => editor.selected_visual().is_some(),
             Command::PreviousKey | Command::NextKey => editor
                 .selected_animated()
-                .is_some_and(video_editor_project::Clip::is_animated),
+                .is_some_and(rikka_video_project::Clip::is_animated),
             Command::KeyLanes | Command::GraphEditor => editor.selected_animated().is_some(),
             Command::Interpolate(_) => editor.has_picked_keys(),
             Command::RippleTrimTo(_) | Command::TrimTo(_) => !project.is_empty(),

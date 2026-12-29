@@ -1,17 +1,19 @@
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use rikka_assist::{AppLink, HostLine, Opening};
 use rikka_embed::Embed;
+use rikka_file_edit::History;
 use rikka_sync::Mutex;
 use rikka_tool::ToolKitSet;
 
 use crate::error::{Error, Result};
 use crate::installed::{AgentApp, Installed};
 use crate::process::Process;
+use crate::recorded::recorded;
 use crate::stage::Embedding;
 
 const LAUNCH_PATIENCE: Duration = Duration::from_secs(60);
@@ -42,14 +44,17 @@ pub struct OpenedApp {
 #[derive(Clone)]
 pub struct HostedApps(Arc<Inner>);
 
-struct Inner {
+pub(crate) struct Inner {
     installed: Installed,
     embedding: Embedding,
+    root: PathBuf,
+    is_confined: bool,
     shelf: ToolKitSet,
     turns: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     open: Mutex<Open>,
     watcher: Mutex<Option<Watcher>>,
     pointer: Mutex<Option<Pointer>>,
+    history: Mutex<Option<History>>,
 }
 
 #[derive(Default)]
@@ -91,22 +96,45 @@ impl Follower {
 
 impl HostedApps {
     #[must_use]
-    pub fn new(installed: Installed, embedding: Embedding) -> HostedApps {
+    pub fn new(installed: Installed, embedding: Embedding, root: PathBuf) -> HostedApps {
+        HostedApps::with(installed, embedding, root, false)
+    }
+
+    /// Only the apps that can be kept to `root`, and those kept to it.
+    #[must_use]
+    pub fn confined(installed: Installed, embedding: Embedding, root: PathBuf) -> HostedApps {
+        HostedApps::with(installed, embedding, root, true)
+    }
+
+    fn with(
+        installed: Installed,
+        embedding: Embedding,
+        root: PathBuf,
+        is_confined: bool,
+    ) -> HostedApps {
         let inner = Arc::new(Inner {
             installed: installed.clone(),
             embedding,
+            root,
+            is_confined,
             shelf: ToolKitSet::new(),
             turns: Mutex::default(),
             open: Mutex::default(),
             watcher: Mutex::default(),
             pointer: Mutex::default(),
+            history: Mutex::default(),
         });
         installed.followed_by(Follower(Arc::downgrade(&inner)));
         HostedApps(inner)
     }
 
     pub(crate) fn isolated(&self) -> HostedApps {
-        HostedApps::new(self.0.installed.clone(), self.0.embedding.clone())
+        HostedApps::with(
+            self.0.installed.clone(),
+            self.0.embedding.clone(),
+            self.0.root.clone(),
+            self.0.is_confined,
+        )
     }
 
     pub(crate) fn shelf(&self) -> &ToolKitSet {
@@ -120,6 +148,11 @@ impl HostedApps {
             .iter()
             .map(|running| running.shown.clone())
             .collect()
+    }
+
+    /// Keeps the files apps change in `history` as they were.
+    pub(crate) fn keep_files_in(&self, history: History) {
+        *self.0.history.lock() = Some(history);
     }
 
     /// Calls `watcher`, from any thread, whenever [`HostedApps::opened`] changed.
@@ -194,10 +227,15 @@ impl std::fmt::Debug for HostedApps {
 
 impl Inner {
     fn restock(inner: &Arc<Inner>, apps: &[AgentApp]) {
-        inner.shelf.replace(apps.iter().map(|app| {
+        let apps = apps.iter().filter_map(|app| match inner.is_confined {
+            true => app.confined(),
+            false => Some(app.clone()),
+        });
+        inner.shelf.replace(apps.map(|app| {
             let opener = Arc::downgrade(inner);
             let opened = app.clone();
-            app.manifest().toolkit(&Opening::new(move || {
+            let owner = opener.clone();
+            let kit = app.manifest().toolkit(&Opening::new(move || {
                 let opener = opener.clone();
                 let app = opened.clone();
                 async move {
@@ -208,8 +246,26 @@ impl Inner {
                         None => Err("this conversation has ended".to_owned()),
                     }
                 }
-            }))
+            }));
+            recorded(&kit, &owner)
         }));
+    }
+
+    pub(crate) fn root(&self) -> &Path {
+        &self.root
+    }
+
+    pub(crate) fn history(&self) -> Option<History> {
+        self.history.lock().clone()
+    }
+
+    /// The files the app of `kit` has open, if it runs.
+    pub(crate) async fn documents(&self, kit: &str) -> Vec<PathBuf> {
+        let Some(link) = self.live(kit) else {
+            return Vec::new();
+        };
+        let documents = link.documents(kit).await;
+        documents.map_or_else(|_| Vec::new(), |documents| documents.files)
     }
 
     async fn reach(self: Arc<Inner>, app: AgentApp) -> Result<AppLink, String> {
@@ -259,10 +315,11 @@ impl Inner {
             }
         });
         let failed = |source| Error::Launch {
-            program: app.program().display().to_string(),
+            program: app.program().path().display().to_string(),
             source,
         };
-        let (process, mut child, line) = Process::start(app.program(), &embed).map_err(failed)?;
+        let (process, mut child, line) =
+            Process::start(app.program(), &embed, &self.root).map_err(failed)?;
         let (id, replaced) = {
             let mut open = self.open.lock();
             open.last += 1;
@@ -355,7 +412,7 @@ async fn follow_pointing(inner: Weak<Inner>, link: AppLink, kit: String) {
 
 fn openers(app: &AgentApp, files: Vec<PathBuf>) -> Vec<Command> {
     if !app.is_only_for_agents() {
-        let mut command = Command::new(app.program());
+        let mut command = app.program().command();
         command.args(files);
         return vec![command];
     }

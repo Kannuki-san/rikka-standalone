@@ -2,12 +2,12 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use rikka_net::{Client, ClientBuilder, RetryPolicy, Url};
+use rikka_net::{Bytes, Client, ClientBuilder, RetryPolicy, Url};
 
 use crate::error::Result;
 use crate::read::{Page, Pages, PdfTools, Room};
 use crate::recent::Recent;
-use crate::search::{Brave, Found, Query, SearchKey};
+use crate::search::{Brave, Found, FoundPicture, Query, SearchKey};
 
 const USER_AGENT: &str = concat!(
     "Mozilla/5.0 (compatible; Rikka-ADE/",
@@ -31,6 +31,7 @@ struct Inner {
     pages: Pages,
     brave: Brave,
     searches: Recent<Query, Arc<[Found]>>,
+    galleries: Recent<String, Arc<[FoundPicture]>>,
 }
 
 impl Web {
@@ -43,6 +44,7 @@ impl Web {
         WebBuilder {
             client: Client::builder().public_addresses_only(),
             search_endpoint: None,
+            picture_endpoint: None,
             pdf_tools: None,
         }
     }
@@ -62,6 +64,23 @@ impl Web {
         Ok(found)
     }
 
+    /// Finds pictures. The same words give the same list in the same order for a while.
+    pub async fn search_pictures(&self, words: &str) -> Result<Arc<[FoundPicture]>> {
+        let words = words.split_whitespace().collect::<Vec<_>>().join(" ");
+        if let Some(found) = self.inner.galleries.get(&words) {
+            return Ok(found);
+        }
+        let key = SearchKey::kept().await?;
+        let found: Arc<[FoundPicture]> = self.inner.brave.pictures(&words, &key).await?.into();
+        self.inner.galleries.keep(words, Arc::clone(&found));
+        Ok(found)
+    }
+
+    /// Fetches the file at `address`, whatever it is.
+    pub async fn fetch(&self, address: &str) -> Result<Bytes> {
+        self.inner.pages.fetch_file(address).await
+    }
+
     /// Whether Brave Search accepts `key`, asked with one search.
     pub async fn check(&self, key: &SearchKey) -> Result<()> {
         self.inner.brave.check(key).await
@@ -79,6 +98,7 @@ impl Default for Web {
 pub struct WebBuilder {
     client: ClientBuilder,
     search_endpoint: Option<Url>,
+    picture_endpoint: Option<Url>,
     pdf_tools: Option<PathBuf>,
 }
 
@@ -91,6 +111,11 @@ impl WebBuilder {
 
     pub fn search_endpoint(mut self, endpoint: Url) -> Self {
         self.search_endpoint = Some(endpoint);
+        self
+    }
+
+    pub fn picture_endpoint(mut self, endpoint: Url) -> Self {
+        self.picture_endpoint = Some(endpoint);
         self
     }
 
@@ -118,8 +143,9 @@ impl WebBuilder {
         Web {
             inner: Arc::new(Inner {
                 pages: Pages::new(client.clone(), PdfTools::new(self.pdf_tools)),
-                brave: Brave::new(client, self.search_endpoint),
+                brave: Brave::new(client, self.search_endpoint, self.picture_endpoint),
                 searches: Recent::new(),
+                galleries: Recent::new(),
             }),
         }
     }

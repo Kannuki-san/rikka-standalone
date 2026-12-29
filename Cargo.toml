@@ -11,7 +11,6 @@ members = [
     "apps/system/calculator/crates/*",
     "apps/system/files/crates/*",
     "apps/system/installer/crates/*",
-    "apps/system/modeler/crates/*",
     "apps/system/music/crates/*",
     "apps/system/notepad/crates/*",
     "apps/system/packages/crates/*",
@@ -60,6 +59,7 @@ all = { level = "warn", priority = -1 }
 missing_safety_doc = "allow"
 
 [workspace.dependencies]
+ade-bench = { path = "apps/system/ade/crates/ade-bench" }
 ade-browser = { path = "apps/system/ade/crates/ade-browser" }
 ade-changes = { path = "apps/system/ade/crates/ade-changes" }
 ade-chat = { path = "apps/system/ade/crates/ade-chat" }
@@ -71,10 +71,21 @@ ade-git = { path = "apps/system/ade/crates/ade-git" }
 ade-guide = { path = "apps/system/ade/crates/ade-guide" }
 ade-mcp = { path = "apps/system/ade/crates/ade-mcp" }
 ade-memory = { path = "apps/system/ade/crates/ade-memory" }
+ade-model-bodies = { path = "apps/system/ade/crates/ade-model-bodies" }
+ade-model-check = { path = "apps/system/ade/crates/ade-model-check" }
+ade-model-edit = { path = "apps/system/ade/crates/ade-model-edit" }
+ade-model-figure = { path = "apps/system/ade/crates/ade-model-figure" }
+ade-model-project = { path = "apps/system/ade/crates/ade-model-project" }
+ade-model-tools = { path = "apps/system/ade/crates/ade-model-tools" }
+ade-model-view = { path = "apps/system/ade/crates/ade-model-view" }
+ade-model-workshop = { path = "apps/system/ade/crates/ade-model-workshop" }
 ade-outline = { path = "apps/system/ade/crates/ade-outline" }
 ade-paths = { path = "apps/system/ade/crates/ade-paths" }
+ade-picture-tools = { path = "apps/system/ade/crates/ade-picture-tools" }
+ade-picture-workshop = { path = "apps/system/ade/crates/ade-picture-workshop" }
 ade-prompt = { path = "apps/system/ade/crates/ade-prompt" }
 ade-scope = { path = "apps/system/ade/crates/ade-scope" }
+ade-shaders = { path = "apps/system/ade/crates/ade-shaders" }
 ade-shelf = { path = "apps/system/ade/crates/ade-shelf" }
 ade-skill = { path = "apps/system/ade/crates/ade-skill" }
 ade-stage = { path = "apps/system/ade/crates/ade-stage" }
@@ -83,8 +94,11 @@ ade-test-mcp = { path = "apps/system/ade/crates/ade-test-mcp" }
 ade-thread = { path = "apps/system/ade/crates/ade-thread" }
 ade-tools = { path = "apps/system/ade/crates/ade-tools" }
 ade-tree = { path = "apps/system/ade/crates/ade-tree" }
+ade-video-tools = { path = "apps/system/ade/crates/ade-video-tools" }
+ade-video-workshop = { path = "apps/system/ade/crates/ade-video-workshop" }
 ade-watch = { path = "apps/system/ade/crates/ade-watch" }
 ade-web = { path = "apps/system/ade/crates/ade-web" }
+ade-works = { path = "apps/system/ade/crates/ade-works" }
 animator-assistant = { path = "apps/general/animator/crates/animator-assistant" }
 animator-body = { path = "apps/general/animator/crates/animator-body" }
 animator-booth = { path = "apps/general/animator/crates/animator-booth" }
@@ -187,14 +201,6 @@ installer-core = { path = "apps/system/installer/crates/installer-core" }
 installer-sys = { path = "apps/system/installer/crates/installer-sys" }
 kernels = { path = "crates/graphics/rikka-image-edit/shaders" }
 launcher-sums = { path = "system/rikka-shell/crates/launcher-sums" }
-modeler-assistant = { path = "apps/system/modeler/crates/modeler-assistant" }
-modeler-bodies = { path = "apps/system/modeler/crates/modeler-bodies" }
-modeler-check = { path = "apps/system/modeler/crates/modeler-check" }
-modeler-edit = { path = "apps/system/modeler/crates/modeler-edit" }
-modeler-figure = { path = "apps/system/modeler/crates/modeler-figure" }
-modeler-project = { path = "apps/system/modeler/crates/modeler-project" }
-modeler-view = { path = "apps/system/modeler/crates/modeler-view" }
-modeler-workshop = { path = "apps/system/modeler/crates/modeler-workshop" }
 nt_kernels = { path = "crates/nt/rikka-nt-graphics/shaders" }
 music-blend = { path = "apps/system/music/crates/music-blend" }
 music-core = { path = "apps/system/music/crates/music-core" }
@@ -212,8 +218,6 @@ nixpkgs-search = { path = "apps/system/packages/crates/nixpkgs-search" }
 notepad-preferences = { path = "apps/system/notepad/crates/notepad-preferences" }
 notification-intake = { path = "system/rikka-shell/crates/notification-intake" }
 overview-layout = { path = "system/rikka-shell/crates/overview-layout" }
-paint-assistant = { path = "apps/general/paint/crates/paint-assistant" }
-paint-document = { path = "apps/general/paint/crates/paint-document" }
 pixiv-account = { path = "apps/system/social/crates/pixiv/pixiv-account" }
 pixiv-api = { path = "apps/system/social/crates/pixiv/pixiv-api" }
 pixiv-browser = { path = "apps/system/social/crates/pixiv/pixiv-browser" }
@@ -355,6 +359,7 @@ rikka-interfaces = { path = "crates/foundation/rikka-interfaces" }
 rikka-keyframe = { path = "crates/foundation/rikka-keyframe" }
 rikka-keyring = { path = "crates/daemons/rikka-keyring" }
 rikka-keyring-vault = { path = "crates/daemons/rikka-keyring-vault" }
+rikka-landlock = { path = "crates/foundation/rikka-landlock" }
 rikka-languages = { path = "crates/foundation/rikka-languages" }
 rikka-llm = { path = "crates/ai/rikka-llm" }
 rikka-llm-accounts = { path = "crates/ai/rikka-llm-accounts" }
@@ -451,6 +456,7 @@ rikka-omnibox = { path = "crates/web/rikka-omnibox" }
 rikka-open = { path = "crates/desktop/rikka-open" }
 rikka-open-files = { path = "crates/foundation/rikka-open-files" }
 rikka-opus = { path = "crates/media/rikka-opus" }
+rikka-paint-document = { path = "crates/graphics/rikka-paint-document" }
 rikka-pam = { path = "crates/desktop/rikka-pam" }
 rikka-pan = { path = "crates/media/rikka-pan" }
 rikka-parallel = { path = "crates/foundation/rikka-parallel" }
@@ -471,6 +477,7 @@ rikka-physics-trial = { path = "crates/physics/rikka-physics-trial" }
 rikka-physics-world = { path = "crates/physics/rikka-physics-world" }
 rikka-picture = { path = "crates/graphics/rikka-picture" }
 rikka-pipewire = { path = "crates/foundation/rikka-pipewire" }
+rikka-pixel-shader = { path = "crates/graphics/rikka-pixel-shader" }
 rikka-playout = { path = "crates/media/rikka-playout" }
 rikka-png = { path = "crates/graphics/rikka-png" }
 rikka-polkit = { path = "crates/daemons/rikka-polkit" }
@@ -542,6 +549,7 @@ rikka-spirv = { path = "crates/graphics/rikka-spirv" }
 rikka-spline = { path = "crates/graphics/rikka-spline" }
 rikka-sqlite = { path = "crates/foundation/rikka-sqlite" }
 rikka-stl = { path = "crates/model/rikka-stl" }
+rikka-still = { path = "crates/media/rikka-still" }
 rikka-strict-zip = { path = "crates/foundation/rikka-strict-zip" }
 rikka-sum-tree = { path = "crates/ui/rikka-sum-tree" }
 rikka-surface-paint = { path = "crates/graphics/rikka-surface-paint" }
@@ -605,8 +613,14 @@ rikka-usage-bar = { path = "crates/ai/rikka-usage-bar" }
 rikka-vector = { path = "crates/graphics/rikka-vector" }
 rikka-uv-unwrap = { path = "crates/model/rikka-uv-unwrap" }
 rikka-video = { path = "crates/media/rikka-video" }
+rikka-video-analysis = { path = "crates/media/rikka-video-analysis" }
 rikka-video-core = { path = "crates/media/rikka-video-core" }
+rikka-video-export = { path = "crates/media/rikka-video-export" }
+rikka-video-filmstrip = { path = "crates/media/rikka-video-filmstrip" }
 rikka-video-play = { path = "crates/media/rikka-video-play" }
+rikka-video-playback = { path = "crates/ui/rikka-video-playback" }
+rikka-video-project = { path = "crates/media/rikka-video-project" }
+rikka-video-render = { path = "crates/media/rikka-video-render" }
 rikka-viewport = { path = "crates/ui/rikka-viewport" }
 rikka-virtual-input = { path = "crates/session/rikka-virtual-input" }
 rikka-vrm = { path = "crates/model/rikka-vrm" }
@@ -681,13 +695,7 @@ twitter-core = { path = "apps/system/social/crates/twitter/twitter-core" }
 twitter-juicebox = { path = "apps/system/social/crates/twitter/twitter-juicebox" }
 twitter-surface = { path = "apps/system/social/crates/twitter/twitter-surface" }
 twitter-web = { path = "apps/system/social/crates/twitter/twitter-web" }
-video-editor-analysis = { path = "apps/general/video-editor/crates/video-editor-analysis" }
-video-editor-assistant = { path = "apps/general/video-editor/crates/video-editor-assistant" }
-video-editor-export = { path = "apps/general/video-editor/crates/video-editor-export" }
-video-editor-filmstrip = { path = "apps/general/video-editor/crates/video-editor-filmstrip" }
 video-editor-preferences = { path = "apps/general/video-editor/crates/video-editor-preferences" }
-video-editor-project = { path = "apps/general/video-editor/crates/video-editor-project" }
-video-editor-render = { path = "apps/general/video-editor/crates/video-editor-render" }
 video_kernels = { path = "crates/media/rikka-video/shaders" }
 viewer-hosts = { path = "apps/general/remote/crates/viewer-hosts" }
 viewer-pacing = { path = "apps/general/remote/crates/viewer-pacing" }

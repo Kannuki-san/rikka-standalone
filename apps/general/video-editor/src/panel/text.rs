@@ -2,8 +2,8 @@ use rikka_app::prelude::*;
 use rikka_effects::{Scale, Unit};
 use rikka_figure::{Band, Lettering, Pen, Shadow, TextAlign};
 use rikka_figure_editing::{align_choice, font_choice};
+use rikka_video_project::{Art, ArtField, Clip, Graphic, Property, outline_width};
 use rikka_widgets::row;
-use video_editor_project::{Art, ArtField, Clip, Graphic, Property, outline_width};
 
 use super::keys::Keying;
 use super::rows::{

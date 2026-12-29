@@ -1,8 +1,8 @@
-use paint_document::{Combine, FloodMode, StackOrder};
 use rikka_app::prelude::*;
 use rikka_figure::Lettering;
 use rikka_figure_editing::{align_choice, font_choice};
 use rikka_image_edit::GradientShape;
+use rikka_paint_document::{Combine, FloodMode, StackOrder};
 use rikka_widgets::row;
 
 use super::{

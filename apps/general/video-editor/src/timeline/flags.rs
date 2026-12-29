@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 
 use rikka_app::prelude::*;
 use rikka_ui::motion;
-use video_editor_project::{Marker, MarkerId, Markers};
+use rikka_video_project::{Marker, MarkerId, Markers};
 
 use crate::timeline::appearing::eased;
 

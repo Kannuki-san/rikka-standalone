@@ -4,12 +4,14 @@ use std::process::Command;
 use std::sync::Arc;
 
 use rikka_agent::{Function, ToolKitSet};
+use rikka_file_edit::History;
 use rikka_prompt::{Facts, Prompt};
 
 use crate::error::Result;
 
 pub trait Machine: Any + Debug + Send + Sync {
-    fn tool(&self, prompt: &Prompt, facts: &Facts) -> Result<Function>;
+    /// The tool that works the machine, unless the agent only gets what runs on it.
+    fn tool(&self, prompt: &Prompt, facts: &Facts) -> Result<Option<Function>>;
 
     fn toolkit_sets(&self) -> Vec<ToolKitSet> {
         Vec::new()
@@ -17,7 +19,11 @@ pub trait Machine: Any + Debug + Send + Sync {
 
     fn isolated(&self) -> Arc<dyn Machine>;
 
-    fn enter(&self) -> Box<dyn Entry>;
+    /// Keeps the files its programs change in `history` as they were, to put them back on a rewind.
+    fn keep_files_in(&self, _history: History) {}
+
+    /// Lets a command run on the machine, unless commands stay outside of it.
+    fn enter(&self) -> Option<Box<dyn Entry>>;
 }
 
 pub trait Entry: Send + Sync {

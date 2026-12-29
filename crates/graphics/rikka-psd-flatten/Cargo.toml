@@ -5,8 +5,7 @@ edition.workspace = true
 autotests = false
 
 [package.metadata.rikka]
-visibility = ["crates/**"]
-platforms = ["linux"]
+visibility = ["apps/system/ade/**", "crates/**"]
 
 [lints]
 workspace = true

@@ -134,6 +134,7 @@ pub(crate) const COMPONENTS: &[Component] = &[
         &[
             named("rikka-ade", "rikka-ade"),
             named("rikka-ade-askpass", "rikka-ade-askpass"),
+            named("rikka-ade-studio", "rikka-ade-studio"),
         ],
         &[data_file(
             "apps/system/ade/rikka-ade.desktop",
@@ -155,16 +156,6 @@ pub(crate) const COMPONENTS: &[Component] = &[
         &[icon("rikka-animator", "sprint")],
     )
     .on_windows(),
-    application(
-        "modeler",
-        Offer::Offered,
-        &[named("rikka-modeler", "rikka-modeler")],
-        &[data_file(
-            "apps/system/modeler/rikka-modeler.desktop",
-            APPLICATIONS_DIRECTORY,
-        )],
-        &[icon("rikka-modeler", "deployed_code")],
-    ),
     application(
         "proton",
         Offer::Offered,

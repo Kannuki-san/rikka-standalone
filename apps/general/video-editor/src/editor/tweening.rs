@@ -1,6 +1,6 @@
 use rikka_app::prelude::*;
 use rikka_keyframe::Easing;
-use video_editor_project::{Clip, ClipId, Edit, Tween, TweenChange};
+use rikka_video_project::{Clip, ClipId, Edit, Tween, TweenChange};
 
 use super::{Popup, VideoEditor};
 use crate::easing::Picking;

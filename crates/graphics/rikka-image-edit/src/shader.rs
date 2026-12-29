@@ -28,6 +28,7 @@ pub(crate) enum Shader {
     Gradient,
     Place,
     Key,
+    Heal,
     Matte,
     Differ,
     Fractal,
@@ -35,7 +36,7 @@ pub(crate) enum Shader {
 }
 
 impl Shader {
-    pub(crate) const COUNT: usize = 32;
+    pub(crate) const COUNT: usize = 33;
 
     pub(crate) fn index(self) -> usize {
         self as usize
@@ -71,6 +72,7 @@ impl Shader {
             Shader::Gradient => kernels::GRADIENT_COMP,
             Shader::Place => kernels::PLACE_COMP,
             Shader::Key => kernels::KEY_COMP,
+            Shader::Heal => kernels::HEAL_COMP,
             Shader::Matte => kernels::MATTE_COMP,
             Shader::Differ => kernels::DIFFER_COMP,
             Shader::Fractal => kernels::FRACTAL_COMP,

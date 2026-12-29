@@ -2,8 +2,8 @@ use std::path::Path;
 use std::rc::Rc;
 
 use rikka_ui::Watchers;
+use rikka_video_filmstrip::Filmstrips;
 use rikka_waveform::Waveforms;
-use video_editor_filmstrip::Filmstrips;
 pub(crate) use video_editor_preferences::Display;
 
 #[derive(Clone)]

@@ -6,8 +6,8 @@ mod segment;
 use rikka_app::prelude::*;
 use rikka_keyframe::{Easing, Family};
 use rikka_timeline::family_label;
+use rikka_video_project::{Clip, ClipId, Edge, EditPoint, KeyRef, Project};
 use rikka_widgets::{column, popover};
-use video_editor_project::{Clip, ClipId, Edge, EditPoint, KeyRef, Project};
 
 use crate::editor::{PresetSlot, VideoEditor};
 pub(crate) use curves::thumbnail;

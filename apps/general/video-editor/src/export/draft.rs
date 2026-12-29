@@ -2,8 +2,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use rikka_app::prelude::Label;
-use video_editor_export::{Order, Range, Settings, Span, Target};
-use video_editor_project::Project;
+use rikka_video_export::{Order, Range, Settings, Span, Target};
+use rikka_video_project::Project;
 #[derive(Debug)]
 pub(crate) struct Exporting {
     settings: Settings,

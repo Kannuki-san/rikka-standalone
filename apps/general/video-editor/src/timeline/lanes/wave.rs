@@ -1,6 +1,6 @@
 use rikka_app::prelude::*;
+use rikka_video_project::{Clip, Rate};
 use rikka_waveform::{Peaks, Scale as Loudness, Summary};
-use video_editor_project::{Clip, Rate};
 
 use crate::timeline::scale::Scale;
 

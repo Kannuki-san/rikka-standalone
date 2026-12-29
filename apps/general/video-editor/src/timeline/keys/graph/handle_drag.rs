@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use rikka_app::prelude::*;
-use video_editor_project::{Clip, ClipId, Edit, Handle, KeyChange, KeyRef, Property, Side, Smooth};
+use rikka_video_project::{Clip, ClipId, Edit, Handle, KeyChange, KeyRef, Property, Side, Smooth};
 
 use super::points::{self, KeyPoint};
 use super::{Plotting, leg};

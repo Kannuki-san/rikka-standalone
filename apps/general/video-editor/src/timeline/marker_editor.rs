@@ -1,6 +1,6 @@
 use rikka_app::prelude::*;
+use rikka_video_project::{MarkerColor, MarkerScope, Timecode};
 use rikka_widgets::{column, popover, row};
-use video_editor_project::{MarkerColor, MarkerScope, Timecode};
 
 use crate::editor::VideoEditor;
 use crate::timeline::{markers, ruler};

@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use rikka_app::prelude::*;
-use video_editor_project::{KeyRef, Property};
+use rikka_video_project::{KeyRef, Property};
 
 use super::graph::hue;
 use super::outline::{LANE, Outline, SUMMARY};

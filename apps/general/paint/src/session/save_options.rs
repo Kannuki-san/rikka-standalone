@@ -1,9 +1,9 @@
 use std::path::PathBuf;
 
-use paint_document::{FileFormat, Saving};
 use rikka_app::prelude::*;
 use rikka_effects_forms::{form_sheet, labelled, note};
 use rikka_image::Compression;
+use rikka_paint_document::{FileFormat, Saving};
 
 use super::form::{self, Scale};
 use super::{Context, Dialog, Outcome, tune};

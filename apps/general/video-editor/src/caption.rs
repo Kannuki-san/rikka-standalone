@@ -1,17 +1,17 @@
 use rikka_app::prelude::*;
 use rikka_effects::Family;
+use rikka_video_filmstrip::Mode;
+use rikka_video_project::{Height, TransitionFamily};
 use rikka_waveform::Scale;
 use rikka_widgets::row;
-use video_editor_filmstrip::Mode;
-use video_editor_project::{Height, TransitionFamily};
 
 use crate::command::Command;
 use crate::editor::{EditDirection, VideoEditor};
 use crate::quality::Quality;
 use crate::tool::Tool;
-use crate::transport::Direction;
 use crate::trimmer::Trimmer;
 use crate::wording;
+use rikka_video_playback::Direction;
 
 const GLYPH: f32 = 18.0;
 
@@ -60,8 +60,6 @@ fn menus(editor: &VideoEditor) -> MenuBar {
                 menu_separator(),
                 entry(Command::Export),
                 entry(Command::ExportFrame),
-                menu_separator(),
-                entry(Command::ConnectAssistants),
                 menu_separator(),
                 entry(Command::Quit),
             ],

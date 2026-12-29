@@ -1,7 +1,7 @@
-use paint_document::FigureKind;
 use rikka_app::prelude::Color;
 use rikka_figure::{Form, Lettering, Look, Pen};
 use rikka_image_edit::{Cap, FillRule, Join, PathMark, ShapeStyle, StrokeStyle};
+use rikka_paint_document::FigureKind;
 
 use crate::colors::{Colors, Slot};
 use crate::options::{Filling, Letters, THINNEST};

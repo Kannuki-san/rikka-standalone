@@ -1,7 +1,7 @@
 use rikka_app::prelude::*;
 use rikka_ui::Action;
+use rikka_video_project::{Clip, ClipId, Interpolation, KeyRef, Side, Smooth};
 use rikka_widgets::{column, row};
-use video_editor_project::{Clip, ClipId, Interpolation, KeyRef, Side, Smooth};
 
 use super::graph::SegmentGraph;
 use super::segment::{HandleChange, Segment};

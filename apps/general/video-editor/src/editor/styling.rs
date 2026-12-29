@@ -1,5 +1,5 @@
 use rikka_app::prelude::*;
-use video_editor_project::{Appearance, Camera, ClipId, Edit, Graphic, Redraw, Region, Treatment};
+use rikka_video_project::{Appearance, Camera, ClipId, Edit, Graphic, Redraw, Region, Treatment};
 
 use super::VideoEditor;
 

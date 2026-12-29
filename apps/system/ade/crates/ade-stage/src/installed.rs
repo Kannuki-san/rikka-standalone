@@ -1,4 +1,3 @@
-use std::path::PathBuf;
 use std::sync::{Arc, mpsc};
 
 use futures_util::Stream;
@@ -9,6 +8,7 @@ use rikka_sync::Mutex;
 use rikka_xdg::{Catalog, Watch};
 use tokio::sync::watch;
 
+use crate::agent_program::AgentProgram;
 use crate::hosted::Follower;
 
 const THREAD_NAME: &str = "ade-agent-apps";
@@ -16,14 +16,14 @@ const THREAD_NAME: &str = "ade-agent-apps";
 /// An installed app that describes its tools.
 #[derive(Clone, Debug, PartialEq)]
 pub struct AgentApp {
-    program: PathBuf,
+    program: AgentProgram,
     manifest: Arc<Manifest>,
     only_for_agents: bool,
 }
 
 impl AgentApp {
     #[must_use]
-    pub fn new(program: impl Into<PathBuf>, manifest: Manifest) -> AgentApp {
+    pub fn new(program: impl Into<AgentProgram>, manifest: Manifest) -> AgentApp {
         AgentApp {
             program: program.into(),
             manifest: Arc::new(manifest),
@@ -38,11 +38,18 @@ impl AgentApp {
         self
     }
 
+    pub(crate) fn confined(&self) -> Option<AgentApp> {
+        Some(AgentApp {
+            program: self.program.confined()?,
+            ..self.clone()
+        })
+    }
+
     pub(crate) fn is_only_for_agents(&self) -> bool {
         self.only_for_agents
     }
 
-    pub(crate) fn program(&self) -> &PathBuf {
+    pub(crate) fn program(&self) -> &AgentProgram {
         &self.program
     }
 
@@ -70,14 +77,15 @@ impl Installed {
         }))
     }
 
-    /// Finds the installed apps in the background and teaches `labels` their tools' names.
+    /// Finds the installed apps in the background, after the `built_in` programs that come with
+    /// ADE, and teaches `labels` their tools' names.
     #[must_use]
-    pub fn discover(labels: Apps) -> Installed {
+    pub fn discover(built_in: Vec<AgentProgram>, labels: Apps) -> Installed {
         let installed = Installed::new([]);
         let known = installed.clone();
         let spawned = std::thread::Builder::new()
             .name(THREAD_NAME.to_owned())
-            .spawn(move || known.follow_entries(&labels));
+            .spawn(move || known.follow_entries(&built_in, &labels));
         if let Err(error) = spawned {
             tracing::warn!(%error, "failed to look for apps with tools");
         }
@@ -87,6 +95,12 @@ impl Installed {
     #[must_use]
     pub fn apps(&self) -> Arc<[AgentApp]> {
         Arc::clone(&self.0.apps.borrow())
+    }
+
+    /// The apps a conversation gets that may touch nothing but its own folder.
+    #[must_use]
+    pub fn confinable(&self) -> Vec<AgentApp> {
+        self.apps().iter().filter_map(AgentApp::confined).collect()
     }
 
     /// Yields each time the set of apps or their tools changed.
@@ -104,7 +118,7 @@ impl Installed {
         followers.push(follower);
     }
 
-    fn follow_entries(&self, labels: &Apps) {
+    fn follow_entries(&self, built_in: &[AgentProgram], labels: &Apps) {
         let runtime = match tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
@@ -118,7 +132,7 @@ impl Installed {
         })
         .inspect_err(|error| tracing::warn!(%error, "newly installed apps go unnoticed"));
         loop {
-            let apps = runtime.block_on(read());
+            let apps = runtime.block_on(read(built_in));
             for app in &apps {
                 labels.learn(app.manifest());
             }
@@ -152,19 +166,38 @@ impl std::fmt::Debug for Installed {
     }
 }
 
-async fn read() -> Vec<AgentApp> {
+struct Candidate {
+    name: String,
+    program: AgentProgram,
+    is_only_for_agents: bool,
+}
+
+async fn read(built_in: &[AgentProgram]) -> Vec<AgentApp> {
     let catalog = Catalog::read();
-    let described = catalog
+    let shipped = built_in.iter().map(|program| Candidate {
+        name: program.arguments().join(" "),
+        program: program.clone(),
+        is_only_for_agents: true,
+    });
+    let installed = catalog
         .entries()
         .iter()
         .filter(|entry| entry.agent_tools && entry.is_installed())
         .filter_map(|entry| {
             let program = entry.command()?.into_iter().next()?;
-            Some((entry, rikka_open::companion(&program)))
-        })
-        .map(async |(entry, program)| (entry, Manifest::read(&program).await, program));
+            Some(Candidate {
+                name: entry.id.to_string(),
+                program: AgentProgram::new(rikka_open::companion(&program)),
+                is_only_for_agents: entry.no_display,
+            })
+        });
+    let described = shipped.chain(installed).map(async |candidate| {
+        let program = &candidate.program;
+        let manifest = Manifest::read(program.path(), program.arguments()).await;
+        (candidate, manifest)
+    });
     let mut apps: Vec<AgentApp> = Vec::new();
-    for (entry, manifest, program) in join_all(described).await {
+    for (candidate, manifest) in join_all(described).await {
         match manifest {
             Ok(manifest) => {
                 let taken = apps
@@ -173,12 +206,12 @@ async fn read() -> Vec<AgentApp> {
                 match taken {
                     true => tracing::warn!("{} is installed twice", manifest.kit()),
                     false => {
-                        let app = AgentApp::new(program, manifest);
-                        apps.push(app.only_for_agents(entry.no_display));
+                        let app = AgentApp::new(candidate.program, manifest);
+                        apps.push(app.only_for_agents(candidate.is_only_for_agents));
                     }
                 }
             }
-            Err(error) => tracing::warn!("{} has no usable tools: {error}", entry.id),
+            Err(error) => tracing::warn!("{} has no usable tools: {error}", candidate.name),
         }
     }
     apps.sort_by(|one, other| one.manifest().kit().cmp(other.manifest().kit()));

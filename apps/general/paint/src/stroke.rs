@@ -1,7 +1,7 @@
-use paint_document::FigureKind;
 use rikka_app::prelude::{Color, Point};
 use rikka_figure::{Form, Keys, Look, Pen, constrained_span};
 use rikka_image_edit::{Brush, BrushStroke, Ink, Mark, Marking, Path, ShapeStyle, Tool};
+use rikka_paint_document::FigureKind;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Measure {

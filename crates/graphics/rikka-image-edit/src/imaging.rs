@@ -5,9 +5,11 @@ use rikka_sync::Mutex;
 
 use crate::color::{Profile, Space};
 use crate::error::Result;
+use crate::ops::ProgramCode;
 use crate::shader::Shader;
 
 const MAX_CACHED_SPACES: usize = 16;
+const MAX_CACHED_PROGRAMS: usize = 64;
 
 static SHARED: OnceLock<Imaging> = OnceLock::new();
 
@@ -19,6 +21,8 @@ pub struct Imaging {
 struct Engine {
     compute: Compute,
     kernels: Mutex<Vec<Option<Kernel>>>,
+    /// Programs made at run time, the one used last at the end.
+    programs: Mutex<Vec<(Arc<ProgramCode>, Kernel)>>,
     spaces: Mutex<Vec<Arc<Space>>>,
     formats: Formats,
 }
@@ -47,6 +51,7 @@ impl Imaging {
             inner: Arc::new(Engine {
                 compute,
                 kernels: Mutex::new(vec![None; Shader::COUNT]),
+                programs: Mutex::new(Vec::new()),
                 spaces: Mutex::new(Vec::new()),
                 formats,
             }),
@@ -84,6 +89,26 @@ impl Imaging {
         }
         let kernel = self.inner.compute.kernel(shader.compiled())?;
         kernels[shader.index()] = Some(kernel.clone());
+        Ok(kernel)
+    }
+
+    pub(crate) fn program(&self, code: &Arc<ProgramCode>) -> Result<Kernel> {
+        let mut programs = self.inner.programs.lock();
+        let known = programs
+            .iter()
+            .position(|(known, _)| Arc::ptr_eq(known, code));
+        let program = match known {
+            Some(at) => programs.remove(at),
+            None => {
+                let kernel = self.inner.compute.kernel_from_spirv(code.spirv())?;
+                if programs.len() == MAX_CACHED_PROGRAMS {
+                    programs.remove(0);
+                }
+                (Arc::clone(code), kernel)
+            }
+        };
+        let kernel = program.1.clone();
+        programs.push(program);
         Ok(kernel)
     }
 

@@ -1,8 +1,8 @@
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
-use paint_document::{Edit, Layer, LayerId, LayerKind, PlacedImage, Placement};
 use rikka_app::prelude::*;
+use rikka_paint_document::{Edit, Layer, LayerId, LayerKind, PlacedImage, Placement};
 
 use super::Tab;
 use crate::wording;

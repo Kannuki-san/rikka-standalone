@@ -3,7 +3,7 @@ use std::ops::RangeInclusive;
 
 use rikka_app::prelude::*;
 use rikka_timeline::KeyShift;
-use video_editor_project::{Clip, KeyRef, KeysChange, Project, Snap};
+use rikka_video_project::{Clip, KeyRef, KeysChange, Project, Snap};
 
 use crate::timeline::lanes::grab::{reach, snap_points};
 use crate::timeline::scale::Scale;

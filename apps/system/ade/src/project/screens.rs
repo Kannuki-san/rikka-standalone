@@ -1,3 +1,4 @@
+use ade_browser::Browser;
 use ade_computer::Status;
 use ade_stage::{Handover, OpenedApp, Stage};
 use rikka_app::prelude::*;
@@ -472,7 +473,7 @@ impl Project {
 }
 
 fn open_page(stage: &Stage) {
-    let tabs = stage.browser().tabs();
+    let tabs = stage.browser().map(Browser::tabs).unwrap_or_default();
     if let Some(page) = tabs.into_iter().find(|tab| tab.active) {
         open_outside(page.uri);
     }

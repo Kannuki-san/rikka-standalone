@@ -5,11 +5,11 @@ use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
-use paint_document::{
+use rikka_image_edit::{Histogram, Imaging, Recipe};
+use rikka_paint_document::{
     Blank, Change, Document, Edit, Error, Figure, FigureIds, Layer, LayerId, PixelChange, Region,
     Saved, Saving, Thumbnail, Tile,
 };
-use rikka_image_edit::{Histogram, Imaging, Picture, Recipe};
 use rikka_types::Color;
 
 use super::detached::Detached;
@@ -69,55 +69,12 @@ pub(crate) enum Report {
         request_id: u64,
         color: Color,
     },
-    OrderDone {
-        generation: u64,
-        refusal: Option<String>,
-        notes: Vec<String>,
-    },
 }
 
-pub(crate) struct Refusal(pub(crate) String);
-
-impl From<Error> for Refusal {
-    fn from(error: Error) -> Refusal {
-        Refusal(error.to_string())
-    }
-}
-
-#[derive(Debug, Default)]
-pub(crate) struct Composed {
-    pub(crate) notes: Vec<String>,
-    pub(crate) chosen: Option<LayerId>,
-}
-
-type Composer = Box<dyn FnOnce(&mut Document) -> Result<Composed, Refusal> + Send>;
-
-pub(crate) struct Composition {
-    name: String,
-    compose: Composer,
-}
-
-impl Composition {
-    pub(crate) fn new(
-        name: String,
-        compose: impl FnOnce(&mut Document) -> Result<Composed, Refusal> + Send + 'static,
-    ) -> Composition {
-        Composition {
-            name,
-            compose: Box::new(compose),
-        }
-    }
-}
-
-pub(crate) struct WorkerView<'a> {
-    pub(crate) document: &'a mut Document,
-    pub(crate) before: Option<&'a Picture>,
-}
-
-pub(crate) struct Reading(Box<dyn FnOnce(WorkerView<'_>) + Send>);
+pub(crate) struct Reading(Box<dyn FnOnce(&mut Document) + Send>);
 
 impl Reading {
-    pub(crate) fn new(reading: impl FnOnce(WorkerView<'_>) + Send + 'static) -> Reading {
+    pub(crate) fn new(reading: impl FnOnce(&mut Document) + Send + 'static) -> Reading {
         Reading(Box::new(reading))
     }
 }
@@ -159,25 +116,9 @@ enum Order {
         size: u32,
         layer: Option<LayerId>,
     },
-    Errand {
-        generation: u64,
-        edit: Edit,
-    },
     Read(Reading),
-    Compose {
-        generation: u64,
-        composition: Composition,
-    },
     Redraw,
     Close,
-}
-
-impl std::fmt::Debug for Composition {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Composition")
-            .field("name", &self.name)
-            .finish_non_exhaustive()
-    }
 }
 
 impl std::fmt::Debug for Reading {
@@ -193,7 +134,7 @@ pub(crate) enum Source {
 }
 
 impl Source {
-    fn document(&self, imaging: &Imaging) -> paint_document::Result<Document> {
+    fn document(&self, imaging: &Imaging) -> rikka_paint_document::Result<Document> {
         match self {
             Source::File(path) => Document::open(path, imaging),
             Source::Blank(blank) => Document::new_blank(blank, imaging),
@@ -349,19 +290,8 @@ impl Worker {
         });
     }
 
-    pub(crate) fn errand(&self, generation: u64, edit: Edit) {
-        self.send(Order::Errand { generation, edit });
-    }
-
     pub(crate) fn read(&self, reading: Reading) {
         self.send(Order::Read(reading));
-    }
-
-    pub(crate) fn compose(&self, generation: u64, composition: Composition) {
-        self.send(Order::Compose {
-            generation,
-            composition,
-        });
     }
 
     fn send(&self, order: Order) {
@@ -424,7 +354,6 @@ fn serve(
         return;
     }
     report(Report::Thumbnails(document.thumbnails(THUMBNAIL)));
-    let mut before = None;
     while let Some(first) = next_order(inbox, imaging) {
         let mut batch = Batch::default();
         let mut preview = None;
@@ -470,66 +399,11 @@ fn serve(
                         Err(error) => report(Report::Refused(error)),
                     }
                 }
-                Order::Errand { generation, edit } => {
-                    preview = None;
-                    batch.settle(&mut document, drawing, report);
-                    let before_composite =
-                        looks(&edit).then(|| document.composite().ok()).flatten();
-                    batch.apply(&mut document, generation, &edit);
-                    let refusal = batch.refusal.take();
-                    if refusal.is_none()
-                        && before_composite.is_some()
-                        && batch.change.pixels != PixelChange::Unchanged
-                    {
-                        before = before_composite;
-                    }
-                    batch.settle(&mut document, drawing, report);
-                    report(Report::OrderDone {
-                        generation,
-                        refusal: refusal.map(|refusal| refusal.to_string()),
-                        notes: Vec::new(),
-                    });
-                }
-                Order::Compose {
-                    generation,
-                    composition,
-                } => {
-                    preview = None;
-                    batch.settle(&mut document, drawing, report);
-                    let composite = document.composite().ok();
-                    let Composition { name, compose } = composition;
-                    let (refusal, notes) = match document.compose(&name, compose) {
-                        Ok((Composed { notes, chosen }, change)) => {
-                            let change = Change {
-                                layer: chosen.filter(|_| change.layers).or(change.layer),
-                                ..change
-                            };
-                            if change.pixels != PixelChange::Unchanged {
-                                before = composite;
-                            }
-                            batch.landed(generation, change);
-                            (None, notes)
-                        }
-                        Err(Refusal(reason)) => {
-                            batch.generation = Some(generation);
-                            (Some(reason), Vec::new())
-                        }
-                    };
-                    batch.settle(&mut document, drawing, report);
-                    report(Report::OrderDone {
-                        generation,
-                        refusal,
-                        notes,
-                    });
-                }
                 Order::Redraw => redraw = true,
                 Order::Close => return,
                 Order::Read(reading) => {
                     batch.settle(&mut document, drawing, report);
-                    (reading.0)(WorkerView {
-                        document: &mut document,
-                        before: before.as_ref(),
-                    });
+                    (reading.0)(&mut document);
                 }
             }
             if is_closed() {
@@ -624,14 +498,6 @@ impl Batch {
         }
     }
 
-    fn landed(&mut self, generation: u64, change: Change) {
-        self.generation = Some(generation);
-        if change.pixels != PixelChange::Unchanged {
-            self.retouched = ThumbnailRefresh::Everything;
-        }
-        self.change = self.change.and(change);
-    }
-
     fn settle(&mut self, document: &mut Document, drawing: &Drawing, report: &impl Fn(Report)) {
         let Some(generation) = self.generation else {
             return;
@@ -672,14 +538,6 @@ impl Batch {
             PixelChange::Canvas => ThumbnailRefresh::Everything.report(document, report),
             PixelChange::Content | PixelChange::Unchanged => retouched.report(document, report),
         }
-    }
-}
-
-fn looks(edit: &Edit) -> bool {
-    match edit {
-        Edit::Select { .. } => false,
-        Edit::Batch { edits, .. } => edits.iter().any(looks),
-        _ => true,
     }
 }
 

@@ -1,7 +1,7 @@
-use paint_document::{Edit, Reshape};
 use rikka_app::prelude::*;
 use rikka_effects_forms::{form_sheet, labelled, note};
 use rikka_image_edit::Anchor as Pin;
+use rikka_paint_document::{Edit, Reshape};
 
 use super::{Context, Dialog, Kind, Outcome, form, tap, tune};
 

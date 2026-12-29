@@ -1,9 +1,9 @@
-use paint_document::{
+use rikka_app::prelude::*;
+use rikka_figure::Form;
+use rikka_paint_document::{
     AddMethod, Edit, Figure, FigureChange, FigureEdit, FigureId, Layer, LayerId, LayerKind,
     StackOrder,
 };
-use rikka_app::prelude::*;
-use rikka_figure::Form;
 
 use super::Tab;
 use crate::figures::{FigureSelection, Restyle, clipboard, restyled};

@@ -1,7 +1,6 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 mod action;
-mod assistant;
 mod camera;
 mod canvas;
 mod caption;
@@ -44,15 +43,11 @@ rikka_app::global_allocator!();
 
 fn main() -> rikka_app::Result<()> {
     rikka_log::keep_beside_program();
-    if rikka_assist::launched_for_tools() {
-        return assistant::serve_launch();
-    }
     let ran = App::new("rikka-paint")
         .i18n(
             rikka_i18n::embedded!()
                 .embedded(rikka_effects::CATALOGS)
-                .embedded(rikka_figure_editing::CATALOGS)
-                .embedded(rikka_assist_connect::CATALOGS),
+                .embedded(rikka_figure_editing::CATALOGS),
         )
         .computes_in_background()
         .windows(|open: LaunchRequest| window::opening(open.paths()))

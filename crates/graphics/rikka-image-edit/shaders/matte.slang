@@ -15,8 +15,11 @@ static const uint UNDER = 2u;
 static const uint SEED = 3u;
 static const uint FLOOD = 4u;
 static const uint RING = 5u;
+static const uint SEED_CLEAR = 6u;
 
 static const float SEEDED = 1.0 / 255.0;
+
+static const float CLEARLY = 0.1;
 
 float4 outside_bilinear(Plane p, float2 at) {
     float2 corner = at - 0.5;
@@ -96,6 +99,9 @@ void matte(uint3 id : SV_DispatchThreadID) {
     } else if (pc.head.mode == SEED) {
         float alpha = clamp(pc.head.src.load(pixel).a, 0.0, 1.0);
         result = alpha >= SEEDED ? float4(center, alpha, 1.0) : float4(0.0);
+    } else if (pc.head.mode == SEED_CLEAR) {
+        float clear = 1.0 - clamp(pc.head.src.load(pixel).a, 0.0, 1.0);
+        result = clear >= CLEARLY ? float4(center, clear, 1.0) : float4(0.0);
     } else if (pc.head.mode == FLOOD) {
         result = flooded(pixel, center);
     } else {

@@ -1,5 +1,5 @@
 use rikka_timeline::{KeyGlyph, KeyShape};
-use video_editor_project::{Incoming, Outgoing, Smooth, Timing};
+use rikka_video_project::{Incoming, Outgoing, Smooth, Timing};
 
 pub(crate) const SUMMARY: KeyGlyph = KeyGlyph::whole(KeyShape::Diamond);
 

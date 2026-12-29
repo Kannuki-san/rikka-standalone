@@ -22,6 +22,7 @@ const INTERJECTED: &str = include_str!("../../../prompts/interjected.md");
 const SUBAGENT: &str = include_str!("../../../prompts/subagent.md");
 const APP: &str = include_str!("../../../prompts/app.md");
 const APPS: &str = include_str!("../../../prompts/apps.md");
+const CHAT_APPS: &str = include_str!("../../../prompts/chat_apps.md");
 
 pub const SLEPT: &str = include_str!("../../../prompts/slept.md");
 
@@ -44,6 +45,7 @@ pub struct Prompts {
     subagent: Prompt,
     app: Prompt,
     apps: Prompt,
+    chat_apps: Prompt,
     tools: BTreeMap<&'static str, Prompt>,
 }
 
@@ -67,6 +69,7 @@ impl Prompts {
             subagent: Prompt::read("subagent", SUBAGENT)?,
             app: Prompt::read("app", APP)?,
             apps: Prompt::read("apps", APPS)?,
+            chat_apps: Prompt::read("chat_apps", CHAT_APPS)?,
             tools,
         })
     }
@@ -133,6 +136,11 @@ impl Prompts {
     #[must_use]
     pub fn app(&self) -> &Prompt {
         &self.app
+    }
+
+    #[must_use]
+    pub fn chat_apps(&self) -> &Prompt {
+        &self.chat_apps
     }
 
     #[must_use]

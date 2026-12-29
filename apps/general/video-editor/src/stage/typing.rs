@@ -1,6 +1,6 @@
 use rikka_app::prelude::*;
 use rikka_figure_editing::{Typing, TypingOutcome, paint_loop, paint_typing};
-use video_editor_project::Graphic;
+use rikka_video_project::Graphic;
 
 use super::items::{HIT_REACH, Item, text_hit, typeset_of};
 use super::viewing::Viewing;
