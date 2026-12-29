@@ -133,6 +133,7 @@ impl ToolboxBase {
 
         let shell = bash::Bash {
             files: Arc::clone(&self.files),
+            history: history.clone(),
             jobs: jobs.clone(),
             logs: self.logs.clone(),
             machine: machine.clone(),

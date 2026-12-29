@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use ade_tools::ChangeSet;
 use rikka_llm::{Content, Message};
 use rikka_llm_accounts::{ConnectedModel, Llm, Selection};
 
@@ -11,7 +12,7 @@ use crate::attachment::Attachment;
 use crate::replaying::{self, ResidentBodies};
 use crate::round::Round;
 use crate::title::{LONGEST, TitledBy};
-use crate::turn::{Body, Speaker, Turn, TurnText, asked_amid};
+use crate::turn::{Body, RoundSummary, Speaker, Turn, TurnText, asked_amid};
 
 static MINTED: AtomicU64 = AtomicU64::new(0);
 
@@ -364,6 +365,25 @@ impl Thread {
         }
         self.filled = 0;
         true
+    }
+
+    pub(crate) fn awaits(&self, command: u64) -> bool {
+        self.turns
+            .iter()
+            .flat_map(|turn| turn.round_summaries())
+            .flat_map(RoundSummary::calls)
+            .any(|call| call.awaits(command))
+    }
+
+    pub(crate) fn place_changes(&mut self, command: u64, changes: &ChangeSet) {
+        let changed = self
+            .turns
+            .iter_mut()
+            .rev()
+            .find_map(|turn| Some((turn.with_changes(command, changes)?, turn)));
+        if let Some((changed, turn)) = changed {
+            *turn = Arc::new(changed);
+        }
     }
 
     pub fn answer(&mut self, text: impl Into<TurnText>, rounds: Vec<Round>) {

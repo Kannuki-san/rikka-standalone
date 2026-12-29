@@ -1,13 +1,16 @@
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::hash::{Hash, Hasher};
 
 use ade_outline::Detail;
+
+const FILES_OPENED: usize = 5;
 
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Expanded {
     detail: Detail,
     toggled: HashSet<String>,
     runs: HashSet<String>,
+    files: BTreeMap<String, BTreeMap<String, bool>>,
     summaries: HashSet<u64>,
 }
 
@@ -56,7 +59,20 @@ impl Expanded {
         self.toggle(call);
     }
 
+    pub(crate) fn holds_file(&self, call: &str, path: &str, files: usize) -> bool {
+        self.files
+            .get(call)
+            .and_then(|files| files.get(path))
+            .copied()
+            .unwrap_or(files <= FILES_OPENED)
+    }
+
+    pub(crate) fn open_file(&mut self, call: String, path: String, open: bool) {
+        self.files.entry(call).or_default().insert(path, open);
+    }
+
     pub(crate) fn hash_toggles(&self, call: &str, hasher: &mut impl Hasher) {
+        self.files.get(call).hash(hasher);
         if self.toggled.contains(call) {
             ("call", call).hash(hasher);
         }
@@ -76,6 +92,9 @@ impl Expanded {
     }
 
     pub(crate) fn is_untouched(&self) -> bool {
-        self.toggled.is_empty() && self.runs.is_empty() && self.summaries.is_empty()
+        self.toggled.is_empty()
+            && self.runs.is_empty()
+            && self.files.is_empty()
+            && self.summaries.is_empty()
     }
 }

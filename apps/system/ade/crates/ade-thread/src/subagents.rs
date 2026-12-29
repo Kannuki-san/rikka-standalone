@@ -123,6 +123,13 @@ impl TrackedWorker {
             .map_or_else(|| self.on.model(), |hired| hired.model().name())
     }
 
+    fn place_changes(&mut self) -> bool {
+        match (&self.toolbox, &mut self.transcript) {
+            (Some(toolbox), Some(transcript)) => transcript.place_changes(toolbox.jobs()),
+            _ => false,
+        }
+    }
+
     fn account(&self) -> Option<AccountId> {
         self.hired
             .as_ref()
@@ -322,16 +329,12 @@ impl Subagents {
         task: String,
         hired: ConnectedModel,
     ) -> MessageResult<Started> {
-        let toolbox = Arc::new(
-            self.inner
-                .toolbox
-                .for_subagent()
-                .map_err(|error| error.to_string())?,
-        );
+        let toolbox = self.fresh_toolbox()?;
         let own = CancelToken::new();
         let on = running_on(&hired);
         let ticket = jobs.agent(&label, on.clone(), own.clone());
         let job = ticket.id();
+        self.follow_changes(job, &toolbox);
         let instructions = self.briefing(&hired);
         let agent = match self.agent(run_context, &ticket, own, &toolbox, &hired, &instructions) {
             Ok(agent) => agent,
@@ -377,12 +380,11 @@ impl Subagents {
         let worker = workers.get_mut(&job).expect("planned job should exist");
         let toolbox = match &worker.toolbox {
             Some(toolbox) => Arc::clone(toolbox),
-            None => Arc::new(
-                self.inner
-                    .toolbox
-                    .for_subagent()
-                    .map_err(|error| error.to_string())?,
-            ),
+            None => {
+                let toolbox = self.fresh_toolbox()?;
+                self.follow_changes(job, &toolbox);
+                toolbox
+            }
         };
         let mut transcript = match worker.transcript.take() {
             Some(transcript) => transcript,
@@ -427,6 +429,37 @@ impl Subagents {
         self.run(ticket, agent, task, history);
 
         Ok(started)
+    }
+
+    fn fresh_toolbox(&self) -> MessageResult<Arc<Toolbox>> {
+        self.inner
+            .toolbox
+            .for_subagent()
+            .map(Arc::new)
+            .map_err(|error| error.to_string())
+    }
+
+    fn follow_changes(&self, job: u64, toolbox: &Toolbox) {
+        let inner = Arc::downgrade(&self.inner);
+        toolbox.jobs().watch(move || {
+            if let Some(inner) = inner.upgrade() {
+                Subagents { inner }.place_changes(job);
+            }
+        });
+    }
+
+    fn place_changes(&self, job: u64) {
+        {
+            let mut workers = self.inner.workers.lock();
+            let Some(worker) = workers.get_mut(&job) else {
+                return;
+            };
+            if !worker.place_changes() {
+                return;
+            }
+            self.remember_transcript(job, worker);
+        }
+        self.wake(job);
     }
 
     fn run(&self, ticket: Ticket, agent: Agent, task: String, history: Vec<Message>) {
@@ -478,6 +511,7 @@ impl Subagents {
             }
         }
 
+        worker.place_changes();
         worker.history = (!worker.kept).then(|| history.to_vec());
         worker.running = false;
         let end = ended(&outcome);
@@ -563,6 +597,7 @@ impl Subagents {
                 .transcript
                 .as_mut()
                 .is_some_and(|transcript| transcript.apply(reply, &model));
+            let changed = worker.place_changes() || changed;
             if changed {
                 self.remember_transcript(job, worker);
             }

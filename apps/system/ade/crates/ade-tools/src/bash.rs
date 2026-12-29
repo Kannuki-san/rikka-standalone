@@ -3,9 +3,10 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Poll};
 
+use ade_changes::{ChangeSet, Standing};
 use rikka_agent::{Function, Reply};
 use rikka_file_edit::Files;
-use rikka_llm::{Tool, Value, json};
+use rikka_llm::{Tool, Value};
 use rikka_prompt::{Facts, Prompt};
 use rikka_sync::Mutex;
 use serde::Deserialize;
@@ -13,16 +14,20 @@ use tokio::task::JoinHandle;
 use tokio::time::Instant;
 
 use crate::askpass::Askpass;
+use crate::command_effect::{CommandEffect, OutputLog};
 use crate::dev_shell::{DevShell, Entered};
 use crate::environment::Environment;
 use crate::error::Result;
+use crate::file_history::FileHistory;
 use crate::jobs::Jobs;
 use crate::known;
 use crate::logs::{Log, Logs};
+use crate::look::look;
 use crate::machine::{Entry, Machine};
 use crate::sandbox::Sandbox;
 use crate::secrets::Secrets;
-use crate::shell::{CommandSpec, Ended, KillOnDrop, Launch, Limits, Running};
+use crate::shell::{CommandSpec, Ended, Launch, Limits, Running};
+use crate::watch::{GiveUpOnDrop, Watch};
 
 #[derive(Debug, Deserialize)]
 struct Args {
@@ -35,6 +40,7 @@ struct Args {
 
 pub(crate) struct Bash {
     pub(crate) files: Arc<Files>,
+    pub(crate) history: FileHistory,
     pub(crate) jobs: Jobs,
     pub(crate) logs: Logs,
     pub(crate) machine: Option<Arc<dyn Machine>>,
@@ -105,38 +111,59 @@ impl Bash {
         let deadline = Instant::now() + waited;
         let reading = known::read(&args.command);
         let builds = reading.builds();
+        let watch = Watch::new(self.secrets.clone());
 
         let mut preparing = Preparing(tokio::spawn(Arc::clone(&self).prepare()));
         let Ok(prepared) = tokio::time::timeout_at(deadline, &mut preparing).await else {
             let log = self.logs.open(reading.named());
             let (running, launch) = Running::new(limits.retain(), log.clone());
-            let id = self
-                .jobs
-                .command(&args.command, running.clone(), log_notice(&log, builds));
-            tokio::spawn(Arc::clone(&self).follow(args.command, running, launch, preparing));
-            return Ok(Reply::new(postponed(id, waited.as_millis(), log.as_ref())));
+            let awaited = watch.id();
+            let id = self.jobs.command(
+                &args.command,
+                running.clone(),
+                log_notice(&log, builds),
+                watch.clone(),
+            );
+            let reply = postponed(id, waited.as_millis(), log.as_ref());
+            let following = Following {
+                command: args.command,
+                running,
+                launch,
+                watch,
+            };
+            tokio::spawn(Arc::clone(&self).follow(following, preparing));
+            return Ok(handed_over(reply, awaited, ChangeSet::default()));
         };
         let prepared = prepared?;
+        let standing = match args.background {
+            true => Standing::Background,
+            false => Standing::Awaited,
+        };
+        self.track(&watch, &args.command, standing).await;
         let log = self.logs.open(reading.named());
         let (running, launch) = Running::new(limits.retain(), log.clone());
         self.start(launch, &args.command, &prepared)
             .inspect_err(|_| forget(&log))?;
-        let mut kill_guard = KillOnDrop::new(&running);
+        let mut guard = GiveUpOnDrop::new(&running, &watch);
 
         let reply = match args.background {
             true => {
-                kill_guard.disarm();
+                guard.disarm();
+                let awaited = watch.id();
                 let id = self
                     .jobs
-                    .command(&args.command, running, log_notice(&log, builds));
-                Reply::new(started(id, log.as_ref()))
+                    .command(&args.command, running, log_notice(&log, builds), watch);
+                handed_over(started(id, log.as_ref()), awaited, ChangeSet::default())
             }
             false => {
                 let room = limits.output();
                 let ended = running.wait_until(deadline).await;
-                kill_guard.disarm();
                 match ended {
-                    Some(ended) => command_reply(ended, &running.output(room), log, builds, room),
+                    Some(ended) => {
+                        guard.disarm();
+                        let changes = watch.ended().await.unwrap_or_default();
+                        command_reply(ended, &running.output(room), log, builds, room, changes)
+                    }
                     None if waits_only(&args.command) => {
                         running.kill();
                         running.wait_exit().await;
@@ -150,7 +177,7 @@ impl Bash {
                                 &running.output(room),
                             ),
                             true,
-                            None,
+                            CommandEffect::default(),
                         )
                     }
                     None => {
@@ -158,15 +185,17 @@ impl Bash {
                             true => None,
                             false => Some(running.read(room)),
                         };
-                        let id =
-                            self.jobs
-                                .command(&args.command, running, log_notice(&log, builds));
-                        Reply::new(handed(
-                            id,
-                            waited.as_millis(),
-                            output.as_deref(),
-                            log.as_ref(),
-                        ))
+                        let changes = watch.sent_to_background().await;
+                        guard.disarm();
+                        let awaited = watch.id();
+                        let id = self.jobs.command(
+                            &args.command,
+                            running,
+                            log_notice(&log, builds),
+                            watch,
+                        );
+                        let reply = handed(id, waited.as_millis(), output.as_deref(), log.as_ref());
+                        handed_over(reply, awaited, changes)
                     }
                 }
             }
@@ -203,19 +232,30 @@ impl Bash {
         })
     }
 
-    async fn follow(
-        self: Arc<Self>,
-        command: String,
-        running: Running,
-        launch: Launch,
-        preparing: Preparing,
-    ) {
+    async fn track(&self, watch: &Watch, command: &str, standing: Standing) {
+        if look(command).is_some() || waits_only(command) {
+            return;
+        }
+        let folder = self.files.root().to_owned();
+        watch
+            .begin(folder, command.to_owned(), standing, self.history.history())
+            .await;
+    }
+
+    async fn follow(self: Arc<Self>, following: Following, preparing: Preparing) {
+        let Following {
+            command,
+            running,
+            launch,
+            watch,
+        } = following;
         let prepared = tokio::select! {
             () = running.killed() => return,
             prepared = preparing => prepared,
         };
         match prepared {
             Ok(prepared) => {
+                self.track(&watch, &command, Standing::Background).await;
                 running.note(&self.preface(&prepared));
                 let _ = self.start(launch, &command, &prepared);
             }
@@ -273,7 +313,21 @@ impl Bash {
     }
 }
 
-fn command_reply(ended: Ended, output: &str, log: Option<Log>, builds: bool, room: usize) -> Reply {
+struct Following {
+    command: String,
+    running: Running,
+    launch: Launch,
+    watch: Watch,
+}
+
+fn command_reply(
+    ended: Ended,
+    output: &str,
+    log: Option<Log>,
+    builds: bool,
+    room: usize,
+    changes: ChangeSet,
+) -> Reply {
     let (status, failed) = ending(ended);
     let log = match log {
         Some(log) if builds || log.bytes() > room => Some(log),
@@ -290,7 +344,12 @@ fn command_reply(ended: Ended, output: &str, log: Option<Log>, builds: bool, roo
         (None, _) => plainly(&status, failed, output),
     };
 
-    replied(text, failed, log.as_ref())
+    let effect = CommandEffect {
+        log: log.map(|log| OutputLog::new(log.path().display().to_string())),
+        awaited: None,
+        changes,
+    };
+    replied(text, failed, effect)
 }
 
 fn plainly(status: &str, failed: bool, output: &str) -> String {
@@ -310,16 +369,30 @@ fn ending(ended: Ended) -> (String, bool) {
     }
 }
 
-fn replied(text: String, failed: bool, log: Option<&Log>) -> Reply {
+fn replied(text: String, failed: bool, effect: CommandEffect) -> Reply {
     let reply = match failed {
         true => Reply::new(text).failed(),
         false => Reply::new(text),
     };
-
-    match log {
-        Some(log) => reply.detail(json!({ "at": log.path().display().to_string() })),
-        None => reply,
+    if effect.is_empty() {
+        return reply;
     }
+    match serde_json::to_value(effect) {
+        Ok(effect) => reply.detail(effect),
+        Err(error) => {
+            tracing::warn!(%error, "failed to tell what a command left behind");
+            reply
+        }
+    }
+}
+
+fn handed_over(text: String, awaited: u64, changes: ChangeSet) -> Reply {
+    let effect = CommandEffect {
+        log: None,
+        awaited: Some(awaited),
+        changes,
+    };
+    replied(text, false, effect)
 }
 
 fn log_notice(log: &Option<Log>, builds: bool) -> Option<String> {

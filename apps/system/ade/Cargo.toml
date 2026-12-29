@@ -16,6 +16,7 @@ test = false
 
 [dependencies]
 ade-browser.workspace = true
+ade-changes.workspace = true
 ade-chat.workspace = true
 ade-command.workspace = true
 ade-computer.workspace = true

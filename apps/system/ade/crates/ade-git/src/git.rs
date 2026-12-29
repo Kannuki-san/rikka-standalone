@@ -1,7 +1,12 @@
 use std::ffi::OsString;
-use std::io::{Read, Write};
+use std::io::{ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{ChildStderr, ChildStdout, Command, Stdio};
+use std::process::{Child, ChildStderr, ChildStdout, Command, Output, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, RecvTimeoutError};
+use std::time::Duration;
+
+use rustix::process::{Pid, PidfdFlags, Signal, pidfd_open, pidfd_send_signal};
 
 use crate::error::{Error, Result};
 use crate::failure::Failure;
@@ -14,7 +19,9 @@ const LITERAL: &str = ":(literal)";
 pub(crate) struct Git {
     root: PathBuf,
     args: Vec<OsString>,
-    paths: Vec<PathBuf>,
+    variables: Vec<(&'static str, OsString)>,
+    input: Option<Vec<u8>>,
+    limit: Option<Duration>,
     differs: bool,
 }
 
@@ -22,7 +29,9 @@ pub(crate) fn git(root: impl Into<PathBuf>) -> Git {
     Git {
         root: root.into(),
         args: Vec::new(),
-        paths: Vec::new(),
+        variables: Vec::new(),
+        input: None,
+        limit: None,
         differs: false,
     }
 }
@@ -41,8 +50,25 @@ impl Git {
     }
 
     #[must_use]
-    pub(crate) fn paths(mut self, paths: impl IntoIterator<Item = PathBuf>) -> Self {
-        self.paths.extend(paths);
+    pub(crate) fn paths(self, paths: impl IntoIterator<Item = PathBuf>) -> Self {
+        self.input(pathspecs(paths))
+    }
+
+    #[must_use]
+    pub(crate) fn input(mut self, input: Vec<u8>) -> Self {
+        self.input = Some(input);
+        self
+    }
+
+    #[must_use]
+    pub(crate) fn env(mut self, name: &'static str, value: impl Into<OsString>) -> Self {
+        self.variables.push((name, value.into()));
+        self
+    }
+
+    #[must_use]
+    pub(crate) fn limit(mut self, limit: Duration) -> Self {
+        self.limit = Some(limit);
         self
     }
 
@@ -53,35 +79,30 @@ impl Git {
     }
 
     pub(crate) fn read(self) -> Result<String> {
-        let root = self.root.clone();
-        let feeding = !self.paths.is_empty();
-        let pathspecs_bytes = feeding.then(|| pathspecs(&self.paths));
-        let differs = self.differs;
+        self.read_bytes()
+            .map(|output| String::from_utf8_lossy(&output).into_owned())
+    }
 
-        let mut child = self
+    pub(crate) fn read_bytes(mut self) -> Result<Vec<u8>> {
+        let input = self.input.take();
+        let child = self
             .command()
-            .stdin(match feeding {
-                true => Stdio::piped(),
-                false => Stdio::null(),
+            .stdin(match input {
+                Some(_) => Stdio::piped(),
+                None => Stdio::null(),
             })
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
-            .map_err(|error| unavailable(&error, &root))?;
+            .map_err(|error| unavailable(&error, &self.root))?;
+        let output = finished(child, input, self.limit).map_err(|error| match error.kind() {
+            ErrorKind::TimedOut => Error::TooSlow(self.root.clone()),
+            _ => Error::Unavailable(error.to_string()),
+        })?;
 
-        if let Some(pathspecs_bytes) = pathspecs_bytes {
-            let mut stdin = child.stdin.take().expect("stdin is piped");
-            if let Err(error) = stdin.write_all(&pathspecs_bytes) {
-                tracing::debug!(%error, "failed to write pathspecs to git");
-            }
-        }
-
-        let output = child
-            .wait_with_output()
-            .map_err(|error| Error::Unavailable(error.to_string()))?;
         let code = output.status.code();
-        if output.status.success() || (differs && code == Some(1)) {
-            return Ok(String::from_utf8_lossy(&output.stdout).into_owned());
+        if output.status.success() || (self.differs && code == Some(1)) {
+            return Ok(output.stdout);
         }
         Err(Error::Refused(error_message(
             &output.stderr,
@@ -91,7 +112,7 @@ impl Git {
     }
 
     pub(crate) fn run(self) -> Result<()> {
-        self.read().map(|_| ())
+        self.read_bytes().map(|_| ())
     }
 
     pub(crate) fn transfer(
@@ -146,12 +167,62 @@ impl Git {
             .current_dir(&self.root)
             .args(["-c", "core.quotepath=false", "-c", "color.ui=false"])
             .args(&self.args)
+            .envs(self.variables.iter().map(|(name, value)| (name, value)))
             .env("GIT_TERMINAL_PROMPT", "0")
             .env("GIT_OPTIONAL_LOCKS", "0")
             .env("GIT_PAGER", "cat")
             .env("PAGER", "cat")
             .env("TERM", "dumb");
         command
+    }
+}
+
+fn finished(
+    mut child: Child,
+    input: Option<Vec<u8>>,
+    limit: Option<Duration>,
+) -> std::io::Result<Output> {
+    let stdin = child.stdin.take().zip(input);
+    let watched = match limit {
+        Some(limit) => Some((
+            pidfd_open(Pid::from_child(&child), PidfdFlags::empty())?,
+            limit,
+        )),
+        None => None,
+    };
+    let (ended, ending) = mpsc::channel::<()>();
+    let is_late = &AtomicBool::new(false);
+
+    let output = std::thread::scope(|scope| {
+        if let Some((mut stdin, input)) = stdin {
+            std::thread::Builder::new()
+                .name("rikka-git-input".to_owned())
+                .spawn_scoped(scope, move || {
+                    if let Err(error) = stdin.write_all(&input) {
+                        tracing::debug!(%error, "failed to write to git");
+                    }
+                })?;
+        }
+        if let Some((process, limit)) = watched {
+            std::thread::Builder::new()
+                .name("rikka-git-limit".to_owned())
+                .spawn_scoped(scope, move || {
+                    if ending.recv_timeout(limit) != Err(RecvTimeoutError::Timeout) {
+                        return;
+                    }
+                    is_late.store(true, Ordering::Relaxed);
+                    if let Err(error) = pidfd_send_signal(process, Signal::KILL) {
+                        tracing::debug!(%error, "failed to stop git");
+                    }
+                })?;
+        }
+        let output = child.wait_with_output();
+        drop(ended);
+        output
+    })?;
+    match is_late.load(Ordering::Relaxed) {
+        true => Err(ErrorKind::TimedOut.into()),
+        false => Ok(output),
     }
 }
 
@@ -175,7 +246,7 @@ fn said(
         let read = match stderr.read(&mut chunk) {
             Ok(0) => break,
             Ok(read) => read,
-            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(error) if error.kind() == ErrorKind::Interrupted => continue,
             Err(error) => {
                 tracing::debug!(%error, "failed to read git progress");
                 break;
@@ -227,7 +298,7 @@ pub(crate) fn error_message(stderr: &[u8], stdout: &[u8], code: Option<i32>) -> 
     })
 }
 
-fn pathspecs(paths: &[PathBuf]) -> Vec<u8> {
+fn pathspecs(paths: impl IntoIterator<Item = PathBuf>) -> Vec<u8> {
     let mut pathspecs_bytes = Vec::new();
     for path in paths {
         pathspecs_bytes.extend_from_slice(LITERAL.as_bytes());

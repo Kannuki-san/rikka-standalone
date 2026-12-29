@@ -6,6 +6,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
+use ade_changes::ChangeSet;
 use rikka_agent::{Notice, Notices, PendingNotice};
 use rikka_llm::{Effort, Usage};
 use rikka_prompt::escape_attribute;
@@ -13,6 +14,7 @@ use rikka_types::CancelToken;
 
 use crate::output_buffer::OutputBuffer;
 use crate::shell::{Ended, Running};
+use crate::watch::Watch;
 
 type Watcher = Arc<dyn Fn() + Send + Sync>;
 
@@ -158,6 +160,7 @@ pub struct Jobs {
 struct Inner {
     next_id: AtomicU64,
     jobs: Mutex<BTreeMap<u64, JobEntry>>,
+    changes: Mutex<Vec<(u64, ChangeSet)>>,
     notices: Notices,
     watcher: Mutex<Option<Watcher>>,
     retain: usize,
@@ -202,6 +205,7 @@ impl Jobs {
             inner: Arc::new(Inner {
                 next_id: AtomicU64::new(0),
                 jobs: Mutex::new(BTreeMap::new()),
+                changes: Mutex::default(),
                 notices,
                 watcher: Mutex::new(None),
                 retain: retain.max(1),
@@ -216,6 +220,18 @@ impl Jobs {
     #[must_use]
     pub fn notices(&self) -> &Notices {
         &self.inner.notices
+    }
+
+    /// Hands over what the commands that ended since the last call changed, each under the
+    /// [`awaited`](crate::CommandEffect::awaited) of its call.
+    #[must_use]
+    pub fn take_changes(&self) -> Vec<(u64, ChangeSet)> {
+        std::mem::take(&mut *self.inner.changes.lock())
+    }
+
+    #[must_use]
+    pub fn holds_changes(&self) -> bool {
+        !self.inner.changes.lock().is_empty()
     }
 
     #[must_use]
@@ -390,7 +406,13 @@ impl Jobs {
         }
     }
 
-    pub(crate) fn command(&self, command: &str, running: Running, log: Option<String>) -> u64 {
+    pub(crate) fn command(
+        &self,
+        command: &str,
+        running: Running,
+        log: Option<String>,
+        watch: Watch,
+    ) -> u64 {
         let id = self.hold(JobEntry {
             kind: Kind::Command,
             label: command.to_owned(),
@@ -405,6 +427,9 @@ impl Jobs {
         let jobs = self.clone();
         tokio::spawn(async move {
             let ended = running.wait_exit().await;
+            if let Some(changes) = watch.ended_later().await {
+                jobs.inner.changes.lock().push((watch.id(), changes));
+            }
             jobs.ended(
                 id,
                 match ended {

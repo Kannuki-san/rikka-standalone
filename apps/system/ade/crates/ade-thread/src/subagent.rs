@@ -1,9 +1,11 @@
 use std::sync::Arc;
 
+use ade_tools::Jobs;
 use rikka_llm::ModelInfo;
 
 use crate::answer::Answer;
 use crate::ask::Ask;
+use crate::late_changes::LateChanges;
 use crate::reply::Reply;
 use crate::thread::Thread;
 use crate::turn::{Speaker, Turn};
@@ -45,6 +47,7 @@ pub(crate) struct SubagentTranscript {
     thread: Arc<Thread>,
     answering: Option<Answer>,
     holding: Holding,
+    late_changes: LateChanges,
 }
 
 impl SubagentTranscript {
@@ -53,6 +56,7 @@ impl SubagentTranscript {
             thread: Arc::new(thread),
             answering: None,
             holding,
+            late_changes: LateChanges::default(),
         }
     }
 
@@ -96,6 +100,18 @@ impl SubagentTranscript {
                 }
             }
         }
+    }
+
+    pub(crate) fn place_changes(&mut self, jobs: &Jobs) -> bool {
+        self.late_changes.gather(jobs);
+        if !self
+            .late_changes
+            .place(self.answering.as_mut(), &mut self.thread)
+        {
+            return false;
+        }
+        self.keep_partial();
+        true
     }
 
     pub(crate) fn snapshot(&self, model: Option<ModelInfo>) -> Subagent {

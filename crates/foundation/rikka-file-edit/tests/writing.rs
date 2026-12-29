@@ -1,4 +1,4 @@
-use rikka_file_edit::{Edit, Files};
+use rikka_file_edit::{Change, Edit, Files, Line};
 
 use crate::support::Project;
 
@@ -20,6 +20,32 @@ fn write_creates_parents_and_keeps_line_endings() {
         .expect("written");
     assert_eq!(project.read_file("windows.txt"), "two\r\nthree\r\n");
     assert!(!wrote.created);
+    assert_eq!((wrote.change.added, wrote.change.removed), (2, 1));
+}
+
+#[test]
+fn change_between_two_states_tells_lines_moves_and_binaries_apart() {
+    let kept = Change::between(
+        "a.txt".to_owned(),
+        Some(b"one\ntwo\n"),
+        Some(b"one\nthree\n"),
+    );
+    assert_eq!((kept.added, kept.removed), (1, 1));
+    assert_eq!(
+        kept.hunks[0].lines,
+        [
+            Line::Context("one".to_owned()),
+            Line::Removed("two".to_owned()),
+            Line::Added("three".to_owned()),
+        ]
+    );
+
+    let gone = Change::between("a.txt".to_owned(), Some(b"one\ntwo\n"), None);
+    assert_eq!((gone.added, gone.removed), (0, 2));
+
+    let binary = Change::between("a.png".to_owned(), None, Some(&[0, 1, 2]));
+    assert!(binary.binary);
+    assert_eq!((binary.added, binary.removed), (0, 0));
 }
 
 #[test]

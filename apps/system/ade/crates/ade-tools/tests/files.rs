@@ -131,3 +131,23 @@ async fn writes_outside_project_are_rejected() {
     }
     assert!(!project.at("../escaped.txt").exists());
 }
+
+#[tokio::test]
+async fn overwriting_a_file_tells_what_it_replaced() {
+    let project = Project::open();
+    project.holds("a.txt", "one\ntwo\n");
+
+    let reply = project
+        .call(WRITE, json!({ "path": "a.txt", "content": "one\nthree\n" }))
+        .await
+        .expect("call input should parse");
+
+    let detail = reply
+        .into_parts()
+        .detail
+        .expect("the person is told the change");
+    assert_eq!(
+        (&detail["added"], &detail["removed"]),
+        (&json!(1), &json!(1))
+    );
+}

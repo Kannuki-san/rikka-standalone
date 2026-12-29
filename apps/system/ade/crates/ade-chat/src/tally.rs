@@ -82,24 +82,42 @@ pub(crate) struct Tally<'a> {
 
 impl<'a> Tally<'a> {
     pub(crate) fn add(&mut self, call: &'a Call, summary: &CallSummary<'a>) {
-        let is_counted = match &summary.action {
-            ToolAction::Write { path, .. } | ToolAction::Edit { path } => !self.files.insert(path),
-            _ => false,
-        };
-        let known = self
-            .counts
-            .iter_mut()
-            .find(|(counted, _)| *counted == summary.kind);
-        match known {
-            Some((_, count)) => *count += usize::from(!is_counted),
-            None => self.counts.push((summary.kind.clone(), 1)),
+        let change = FileChange::of(call, &summary.action);
+        match (&change, &summary.action) {
+            (Some(FileChange::Made(change)), _) => self.count_files([change.path.as_str()], 0),
+            (_, ToolAction::Write { path, .. } | ToolAction::Edit { path }) => {
+                self.count_files([*path], 0);
+            }
+            _ => self.count(&summary.kind, 1),
         }
-        if let Some(change) = FileChange::of(call, &summary.action) {
+        if let Some(FileChange::Ran(changes)) = &change {
+            let paths = changes.files.iter().map(|file| file.path.as_str());
+            self.count_files(paths, changes.unlisted.files);
+        }
+        if let Some(change) = &change {
             let lines = change.lines();
             self.lines.added += lines.added;
             self.lines.removed += lines.removed;
         }
         self.failed += usize::from(call.is_failed());
+    }
+
+    fn count_files(&mut self, paths: impl IntoIterator<Item = &'a str>, unlisted: usize) {
+        let fresh = paths
+            .into_iter()
+            .filter(|path| self.files.insert(path))
+            .count();
+        self.count(&CallKind::Edit, fresh + unlisted);
+    }
+
+    fn count(&mut self, kind: &CallKind, more: usize) {
+        if more == 0 {
+            return;
+        }
+        match self.counts.iter_mut().find(|(counted, _)| counted == kind) {
+            Some((_, count)) => *count += more,
+            None => self.counts.push((kind.clone(), more)),
+        }
     }
 
     pub(crate) fn upto_edits(&self) -> String {

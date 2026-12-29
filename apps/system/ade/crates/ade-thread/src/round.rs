@@ -40,6 +40,10 @@ impl Round {
         self.calls.iter_mut().find(|call| call.id() == id)
     }
 
+    pub(crate) fn calls_mut(&mut self) -> &mut [Call] {
+        &mut self.calls
+    }
+
     pub(crate) fn replayed(&mut self, replay: &Replay) {
         self.replay = Some(match self.replay.take() {
             Some(earlier) => earlier.then(replay),

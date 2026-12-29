@@ -12,9 +12,26 @@ pub(crate) enum Precondition<'a> {
 }
 
 pub(crate) fn write(path: &Path, bytes: &[u8], precondition: &Precondition<'_>) -> Result<()> {
-    let mut staged = Replace::new(path)
-        .stage()
-        .map_err(|error| io_error(path, &error))?;
+    replace(Replace::new(path), path, bytes, precondition)
+}
+
+pub(crate) fn write_unsynced(path: &Path, bytes: &[u8]) -> Result<()> {
+    let replacing = Replace::new(path).unsynced();
+    replace(replacing, path, bytes, &Precondition::Any)
+}
+
+pub(crate) fn write_new_as(path: &Path, bytes: &[u8], mode: u32) -> Result<()> {
+    let replacing = Replace::new(path).default_mode(mode);
+    replace(replacing, path, bytes, &Precondition::Any)
+}
+
+fn replace(
+    replacing: Replace,
+    path: &Path,
+    bytes: &[u8],
+    precondition: &Precondition<'_>,
+) -> Result<()> {
+    let mut staged = replacing.stage().map_err(|error| io_error(path, &error))?;
     staged
         .write_all(bytes)
         .map_err(|error| io_error(path, &error))?;

@@ -3,6 +3,7 @@ mod ask;
 mod asking;
 mod askpass;
 mod bash;
+mod command_effect;
 mod dev_shell;
 mod docs;
 mod edit;
@@ -37,13 +38,16 @@ mod toolbox_base;
 mod toolbox_builder;
 mod unseen;
 mod view;
+mod watch;
 mod web_fetch;
 mod web_search;
 mod words;
 mod write;
 
+pub use ade_changes::{ChangeSet, Unlisted};
 pub use answers::{AnsweredQuestion, Answers};
 pub use asking::{Asking, PasswordAsk, Request, Response, SecretAsk};
+pub use command_effect::{CommandEffect, OutputLog};
 pub use dev_shell::{DevShell, Entered};
 pub use docs::{
     ASK, BASH, COMPUTER, EDIT, JOB, SECRET, TOOL_SEARCH, VIEW, WEB_FETCH, WEB_SEARCH, WRITE, facts,

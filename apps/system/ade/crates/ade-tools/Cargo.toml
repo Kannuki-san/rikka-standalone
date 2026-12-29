@@ -36,6 +36,7 @@ name = "main"
 path = "tests/main.rs"
 
 [dependencies]
+ade-changes.workspace = true
 ade-web.workspace = true
 base64.workspace = true
 jiff.workspace = true

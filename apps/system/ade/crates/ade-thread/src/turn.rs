@@ -2,10 +2,11 @@ use rikka_sync::{Mutex, MutexGuard};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Weak};
 
+use ade_tools::ChangeSet;
 use rikka_llm::Content;
 
 use crate::attachment::Attachment;
-use crate::call::CallSketch;
+use crate::call::{Call, CallSketch};
 use crate::journal::{Journal, Placement};
 use crate::replay::Replay;
 use crate::resident;
@@ -99,6 +100,10 @@ impl Body {
 
     pub(crate) fn replay(&self) -> Option<&Replay> {
         self.replay.as_ref()
+    }
+
+    fn call_mut(&mut self, round: usize, call: usize) -> Option<&mut Call> {
+        self.rounds.get_mut(round)?.calls_mut().get_mut(call)
     }
 
     #[must_use]
@@ -346,6 +351,20 @@ impl Turn {
     #[must_use]
     pub fn connected(&self) -> &[Arc<str>] {
         &self.brief.connected
+    }
+
+    pub(crate) fn with_changes(&self, command: u64, changes: &ChangeSet) -> Option<Turn> {
+        let (round, call) = self
+            .round_summaries()
+            .iter()
+            .enumerate()
+            .find_map(|(at, round)| {
+                let call = round.calls().iter().position(|call| call.awaits(command))?;
+                Some((at, call))
+            })?;
+        let mut body = Body::clone(&self.body());
+        body.call_mut(round, call)?.place_changes(changes);
+        Some(Turn::from_body(self.speaker, self.at, body))
     }
 
     #[must_use]

@@ -95,5 +95,9 @@ named = "{name} {count} 件"
 failed = "失敗 {count} 件"
 others = "ほか {count} 件"
 
+[chat.changes]
+unlisted = "ほか {count} ファイル"
+binary = "バイナリ"
+
 [chat.attachment]
 unseen = "{model} は画像に対応していません。画像があることだけが伝わります。"

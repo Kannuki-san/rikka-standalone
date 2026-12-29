@@ -4,6 +4,8 @@ use crate::eol::Eol;
 
 const BOM: &str = "\u{feff}";
 
+pub(crate) const MAX_LINE_CHARS: usize = 2000;
+
 pub(crate) fn cut_line(line: &str, most: usize) -> Cow<'_, str> {
     match line.char_indices().nth(most) {
         Some((at, _)) => Cow::Owned(format!(
