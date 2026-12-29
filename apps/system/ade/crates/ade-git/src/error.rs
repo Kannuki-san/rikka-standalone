@@ -42,6 +42,12 @@ pub enum Error {
     #[error("a worktree needs a branch name")]
     Unnamed,
 
+    #[error("{0} holds too much to keep snapshots of")]
+    TooLarge(PathBuf),
+
+    #[error("git took too long in {0}")]
+    TooSlow(PathBuf),
+
     #[error("cannot create {}: {reason}", path.display())]
     Create { path: PathBuf, reason: String },
 }

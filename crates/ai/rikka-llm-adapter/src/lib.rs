@@ -17,7 +17,7 @@ pub use error::{Error, Result};
 pub use keyed::{Api, Keyed, KeyedConnection};
 pub use listing::Listing;
 pub use login::{Authorized, BrowserLogin, DeviceCodeLogin, Grant, Login, Prompt};
-pub use renewing::{Credentials, SharedTokens, TokenStore};
+pub use renewing::{Credentials, SharedTokens, TokenStore, Unreadable};
 pub use service::Service;
 pub use sign_in::{SignIn, SignInMethod};
 pub use tokens::{NoTokens, account_label};

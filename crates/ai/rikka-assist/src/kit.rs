@@ -169,6 +169,16 @@ impl Kit {
         let prepared = self.prepared()?;
         let mut named = Vec::with_capacity(functions.len() + 1);
         for function in functions {
+            let effect = self
+                .tools
+                .iter()
+                .zip(&prepared.tools)
+                .find(|(_, prompt)| prompt.name() == function.name())
+                .map(|(tool, _)| tool.effect);
+            let function = match effect {
+                Some(effect) => function.with_access(effect.access()),
+                None => function,
+            };
             named.push(renamed(self.name, function)?);
         }
         let handbook = Handbook::new(&prepared.chapters);

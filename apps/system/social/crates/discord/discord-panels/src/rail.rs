@@ -193,7 +193,6 @@ pub fn view(chat: &Chat) -> Element {
     .padding(Inset::xy(Space::NONE, Space::NORMAL))
     .width(WIDTH)
     .fill_height()
-    .background(palette().background)
     .any()
 }
 

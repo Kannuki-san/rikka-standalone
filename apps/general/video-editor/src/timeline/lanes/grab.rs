@@ -1,7 +1,7 @@
 use std::ops::Range;
 
 use rikka_app::prelude::*;
-use video_editor_project::{
+use rikka_video_project::{
     AnimationPresets, Clip, ClipId, Edge, Edit, EditPoint, MoveLimits, Project, Snap, Transition,
 };
 

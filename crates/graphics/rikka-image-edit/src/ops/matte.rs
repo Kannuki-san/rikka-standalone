@@ -16,6 +16,7 @@ const UNDER: u32 = 2;
 const SEED: u32 = 3;
 const FLOOD: u32 = 4;
 const RING: u32 = 5;
+const SEED_CLEAR: u32 = 6;
 
 const MAX_DISTANCE: f32 = 2000.0;
 const MAX_BLUR: f32 = 1000.0;
@@ -262,6 +263,19 @@ impl Effect for Outline {
             ..*self
         }
     }
+}
+
+/// For every pixel, the place of the nearest one that is not wholly opaque.
+pub(crate) fn nearest_clear(work: &mut Work, source: &Plane) -> Result<Plane> {
+    let [width, height] = source.extent();
+    let nothing = [0.0; 4];
+    let format = ImageFormat::Rgba32Float;
+    let mut seeds = matte(work, SEED_CLEAR, source, format, nothing, nothing)?;
+    for step in jumps(width.max(height) as f32) {
+        let step = [step as f32, 0.0, 0.0, 0.0];
+        seeds = matte(work, FLOOD, &seeds, format, step, nothing)?;
+    }
+    Ok(seeds)
 }
 
 fn jumps(reach: f32) -> Vec<u32> {

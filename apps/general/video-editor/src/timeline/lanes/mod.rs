@@ -18,7 +18,7 @@ use std::sync::Arc;
 use rikka_app::prelude::*;
 use rikka_types::ResizeEdge;
 use rikka_ui::{Accept, DRAG_SLOP, DragOffer};
-use video_editor_project::{
+use rikka_video_project::{
     ClipId, Edge, Edit, EditPoint, KeyChange, MarkerScope, MediaId, MixField, Project, Property,
     Snap,
 };
@@ -29,9 +29,9 @@ use crate::live::LivePreview;
 use crate::media_previews::{Display, MediaPreviews};
 use crate::timeline::rows::{Row, Rows};
 use crate::timeline::scale::Scale;
-use crate::transport::Transport;
 use crate::trimmer::Trimmer;
 use crate::view::URI_LIST;
+use rikka_video_playback::Transport;
 
 use grab::{Banding, Grab, Moving, PendingMove, PresetResize, TransitionResize};
 use hit::{Hit, Part};

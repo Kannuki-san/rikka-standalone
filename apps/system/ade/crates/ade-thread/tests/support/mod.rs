@@ -63,6 +63,13 @@ impl Watched {
         self.respond(replies, |_, _| {}).await;
     }
 
+    pub(crate) async fn hear_until(&mut self, heard: impl Fn(&Desk) -> bool) {
+        while !heard(&self.desk) {
+            let event = self.events.recv().await.expect("the desk is watched");
+            self.desk.heard(event);
+        }
+    }
+
     pub(crate) async fn respond(
         &mut self,
         replies: Replies,

@@ -1,4 +1,4 @@
-use video_editor_project::{Format, Rate};
+use rikka_video_project::{Format, Rate};
 
 pub(crate) const SIZES: [(u32, u32); 7] = [
     (3840, 2160),

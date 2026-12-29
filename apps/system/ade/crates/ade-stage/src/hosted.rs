@@ -1,17 +1,19 @@
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use rikka_assist::{AppLink, HostLine, Opening};
 use rikka_embed::Embed;
+use rikka_file_edit::History;
 use rikka_sync::Mutex;
 use rikka_tool::ToolKitSet;
 
 use crate::error::{Error, Result};
 use crate::installed::{AgentApp, Installed};
 use crate::process::Process;
+use crate::recorded::recorded;
 use crate::stage::Embedding;
 
 const LAUNCH_PATIENCE: Duration = Duration::from_secs(60);
@@ -22,6 +24,8 @@ const EXIT_THREAD: &str = "ade-app-exit";
 
 type Watcher = Arc<dyn Fn() + Send + Sync>;
 
+type Pointer = Arc<dyn Fn(String) + Send + Sync>;
+
 /// An app the agent has open, with the screen its windows are on.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OpenedApp {
@@ -29,6 +33,8 @@ pub struct OpenedApp {
     pub kit: String,
     pub title: String,
     pub embed: Embed,
+    /// Its files open in another app, since people do not open this one themselves.
+    pub opens_elsewhere: bool,
 }
 
 /// The apps one conversation's agent opens for itself.
@@ -38,13 +44,17 @@ pub struct OpenedApp {
 #[derive(Clone)]
 pub struct HostedApps(Arc<Inner>);
 
-struct Inner {
+pub(crate) struct Inner {
     installed: Installed,
     embedding: Embedding,
+    root: PathBuf,
+    is_confined: bool,
     shelf: ToolKitSet,
     turns: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     open: Mutex<Open>,
     watcher: Mutex<Option<Watcher>>,
+    pointer: Mutex<Option<Pointer>>,
+    history: Mutex<Option<History>>,
 }
 
 #[derive(Default)]
@@ -57,13 +67,15 @@ struct Running {
     _process: Process,
     shown: OpenedApp,
     link: Option<AppLink>,
-    program: PathBuf,
+    app: AgentApp,
 }
 
 /// What came of opening an app's work outside.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Handover {
     Opened,
+    /// The app has no file open that another app could show.
+    Empty,
     /// The app holds changes that no file has yet, so nothing was opened.
     Unsaved,
 }
@@ -84,21 +96,45 @@ impl Follower {
 
 impl HostedApps {
     #[must_use]
-    pub fn new(installed: Installed, embedding: Embedding) -> HostedApps {
+    pub fn new(installed: Installed, embedding: Embedding, root: PathBuf) -> HostedApps {
+        HostedApps::with(installed, embedding, root, false)
+    }
+
+    /// Only the apps that can be kept to `root`, and those kept to it.
+    #[must_use]
+    pub fn confined(installed: Installed, embedding: Embedding, root: PathBuf) -> HostedApps {
+        HostedApps::with(installed, embedding, root, true)
+    }
+
+    fn with(
+        installed: Installed,
+        embedding: Embedding,
+        root: PathBuf,
+        is_confined: bool,
+    ) -> HostedApps {
         let inner = Arc::new(Inner {
             installed: installed.clone(),
             embedding,
+            root,
+            is_confined,
             shelf: ToolKitSet::new(),
             turns: Mutex::default(),
             open: Mutex::default(),
             watcher: Mutex::default(),
+            pointer: Mutex::default(),
+            history: Mutex::default(),
         });
         installed.followed_by(Follower(Arc::downgrade(&inner)));
         HostedApps(inner)
     }
 
     pub(crate) fn isolated(&self) -> HostedApps {
-        HostedApps::new(self.0.installed.clone(), self.0.embedding.clone())
+        HostedApps::with(
+            self.0.installed.clone(),
+            self.0.embedding.clone(),
+            self.0.root.clone(),
+            self.0.is_confined,
+        )
     }
 
     pub(crate) fn shelf(&self) -> &ToolKitSet {
@@ -114,13 +150,23 @@ impl HostedApps {
             .collect()
     }
 
+    /// Keeps the files apps change in `history` as they were.
+    pub(crate) fn keep_files_in(&self, history: History) {
+        *self.0.history.lock() = Some(history);
+    }
+
     /// Calls `watcher`, from any thread, whenever [`HostedApps::opened`] changed.
     pub fn watch(&self, watcher: impl Fn() + Send + Sync + 'static) {
         *self.0.watcher.lock() = Some(Arc::new(watcher));
     }
 
+    /// Calls `pointer`, from any thread, with every place the person points at in an app.
+    pub fn watch_pointing(&self, pointer: impl Fn(String) + Send + Sync + 'static) {
+        *self.0.pointer.lock() = Some(Arc::new(pointer));
+    }
+
     /// Opens the files an app has open in the person's own copy of it, which `token` lets raise
-    /// its window.
+    /// its window. The files of an app only agents use open in whatever the person opens them with.
     pub async fn open_outside(
         &self,
         id: u64,
@@ -133,20 +179,24 @@ impl HostedApps {
                 .find(|running| running.shown.id == id)
                 .and_then(|running| {
                     let link = running.link.clone()?;
-                    Some((link, running.shown.kit.clone(), running.program.clone()))
+                    Some((link, running.app.clone()))
                 })
         };
-        let (link, kit, program) = reached.ok_or_else(|| "the app is not open".to_owned())?;
-        let documents = link.documents(&kit).await?;
+        let (link, app) = reached.ok_or_else(|| "the app is not open".to_owned())?;
+        let documents = link.documents(app.manifest().kit()).await?;
         if documents.unsaved {
             return Ok(Handover::Unsaved);
         }
-        let mut command = Command::new(program);
-        command.args(documents.files);
-        if let Some(token) = token {
-            command.env(ACTIVATION_TOKEN, token);
+        let openers = openers(&app, documents.files);
+        if openers.is_empty() {
+            return Ok(Handover::Empty);
         }
-        rikka_open::spawn_detached(&mut command).map_err(|error| error.to_string())?;
+        for mut command in openers {
+            if let Some(token) = &token {
+                command.env(ACTIVATION_TOKEN, token);
+            }
+            rikka_open::spawn_detached(&mut command).map_err(|error| error.to_string())?;
+        }
         Ok(Handover::Opened)
     }
 
@@ -177,10 +227,15 @@ impl std::fmt::Debug for HostedApps {
 
 impl Inner {
     fn restock(inner: &Arc<Inner>, apps: &[AgentApp]) {
-        inner.shelf.replace(apps.iter().map(|app| {
+        let apps = apps.iter().filter_map(|app| match inner.is_confined {
+            true => app.confined(),
+            false => Some(app.clone()),
+        });
+        inner.shelf.replace(apps.map(|app| {
             let opener = Arc::downgrade(inner);
             let opened = app.clone();
-            app.manifest().toolkit(&Opening::new(move || {
+            let owner = opener.clone();
+            let kit = app.manifest().toolkit(&Opening::new(move || {
                 let opener = opener.clone();
                 let app = opened.clone();
                 async move {
@@ -191,8 +246,26 @@ impl Inner {
                         None => Err("this conversation has ended".to_owned()),
                     }
                 }
-            }))
+            }));
+            recorded(&kit, &owner)
         }));
+    }
+
+    pub(crate) fn root(&self) -> &Path {
+        &self.root
+    }
+
+    pub(crate) fn history(&self) -> Option<History> {
+        self.history.lock().clone()
+    }
+
+    /// The files the app of `kit` has open, if it runs.
+    pub(crate) async fn documents(&self, kit: &str) -> Vec<PathBuf> {
+        let Some(link) = self.live(kit) else {
+            return Vec::new();
+        };
+        let documents = link.documents(kit).await;
+        documents.map_or_else(|_| Vec::new(), |documents| documents.files)
     }
 
     async fn reach(self: Arc<Inner>, app: AgentApp) -> Result<AppLink, String> {
@@ -217,7 +290,7 @@ impl Inner {
             )),
         };
         match &answered {
-            Ok(link) => self.answered(id, link),
+            Ok(link) => self.answered(id, &kit, link),
             Err(_) => self.ended(id),
         }
         answered
@@ -242,10 +315,11 @@ impl Inner {
             }
         });
         let failed = |source| Error::Launch {
-            program: app.program().display().to_string(),
+            program: app.program().path().display().to_string(),
             source,
         };
-        let (process, mut child, line) = Process::start(app.program(), &embed).map_err(failed)?;
+        let (process, mut child, line) =
+            Process::start(app.program(), &embed, &self.root).map_err(failed)?;
         let (id, replaced) = {
             let mut open = self.open.lock();
             open.last += 1;
@@ -260,10 +334,11 @@ impl Inner {
                     kit: app.manifest().kit().to_owned(),
                     title: app.manifest().title().to_owned(),
                     embed,
+                    opens_elsewhere: app.is_only_for_agents(),
                 },
                 link: None,
                 _process: process,
-                program: app.program().clone(),
+                app: app.clone(),
             });
             (id, replaced)
         };
@@ -284,11 +359,21 @@ impl Inner {
         Ok((id, line))
     }
 
-    fn answered(&self, id: u64, link: &AppLink) {
-        let mut open = self.open.lock();
-        if let Some(running) = open.apps.iter_mut().find(|running| running.shown.id == id) {
+    fn answered(self: &Arc<Inner>, id: u64, kit: &str, link: &AppLink) {
+        if let Some(running) = self
+            .open
+            .lock()
+            .apps
+            .iter_mut()
+            .find(|running| running.shown.id == id)
+        {
             running.link = Some(link.clone());
         }
+        tokio::spawn(follow_pointing(
+            Arc::downgrade(self),
+            link.clone(),
+            kit.to_owned(),
+        ));
     }
 
     fn ended(&self, id: u64) {
@@ -311,4 +396,31 @@ impl Inner {
             watcher();
         }
     }
+}
+
+async fn follow_pointing(inner: Weak<Inner>, link: AppLink, kit: String) {
+    while let Ok(place) = link.pointed(&kit).await {
+        let Some(inner) = inner.upgrade() else {
+            return;
+        };
+        let pointer = inner.pointer.lock().clone();
+        if let Some(pointer) = pointer {
+            pointer(place);
+        }
+    }
+}
+
+fn openers(app: &AgentApp, files: Vec<PathBuf>) -> Vec<Command> {
+    if !app.is_only_for_agents() {
+        let mut command = app.program().command();
+        command.args(files);
+        return vec![command];
+    }
+    let openers = files.iter().filter_map(|file| {
+        let mut words = rikka_open::opener(&file.to_string_lossy()).into_iter();
+        let mut command = Command::new(words.next()?);
+        command.args(words);
+        Some(command)
+    });
+    openers.collect()
 }

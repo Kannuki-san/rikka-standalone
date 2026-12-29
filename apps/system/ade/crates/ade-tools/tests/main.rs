@@ -1,7 +1,10 @@
+mod access;
 mod bash;
+mod changing;
 mod dev_shell;
 mod files;
 mod masks;
+mod sandbox;
 mod search;
 mod secrets;
 mod support;

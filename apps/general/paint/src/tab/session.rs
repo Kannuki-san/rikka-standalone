@@ -1,8 +1,8 @@
 use std::path::PathBuf;
 
-use paint_document::{Edit, LayerId, Region, Saving};
 use rikka_app::prelude::Label;
 use rikka_image_edit::Recipe;
+use rikka_paint_document::{Edit, LayerId, Region, Saving};
 
 use super::Tab;
 use crate::session::{Dialog, Kind, Outcome, Session};
@@ -202,7 +202,7 @@ impl Tab {
     pub(super) fn previewed(
         &mut self,
         preview: u64,
-        tiles: paint_document::Result<Vec<paint_document::Tile>>,
+        tiles: rikka_paint_document::Result<Vec<rikka_paint_document::Tile>>,
     ) {
         if preview <= self.previews.floor {
             return;

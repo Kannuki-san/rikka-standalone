@@ -3,6 +3,17 @@
 version = 4
 
 [[package]]
+name = "ade-bench"
+version = "0.1.0"
+dependencies = [
+ "rikka-image-edit",
+ "rikka-tool",
+ "rikka-types",
+ "tempfile",
+ "tracing",
+]
+
+[[package]]
 name = "ade-browser"
 version = "0.1.0"
 dependencies = [
@@ -17,8 +28,24 @@ dependencies = [
  "rikka-tool",
  "rikka-types",
  "rikka-web",
+ "rikka-worker",
+ "rustix 1.1.6",
  "serde_json",
+ "tempfile",
  "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "ade-changes"
+version = "0.1.0"
+dependencies = [
+ "ade-git",
+ "rikka-dirs",
+ "rikka-file-edit",
+ "rikka-sync",
+ "serde",
+ "tempfile",
  "tracing",
 ]
 
@@ -119,7 +146,9 @@ name = "ade-git"
 version = "0.1.0"
 dependencies = [
  "rikka-test-property",
+ "rikka-types",
  "rustix 1.1.6",
+ "sha2 0.11.3",
  "tempfile",
  "thiserror 2.0.21",
  "tracing",
@@ -177,6 +206,182 @@ dependencies = [
 ]
 
 [[package]]
+name = "ade-model-bodies"
+version = "0.1.0"
+dependencies = [
+ "ade-model-check",
+ "ade-model-edit",
+ "ade-model-figure",
+ "anyhow",
+ "rikka-image",
+ "rikka-model",
+ "rikka-rk3d",
+ "serde_json",
+]
+
+[[package]]
+name = "ade-model-check"
+version = "0.1.0"
+dependencies = [
+ "ade-model-edit",
+ "ade-model-figure",
+ "glam",
+ "rikka-mesh-build",
+ "rikka-mesh-check",
+ "rikka-model-core",
+ "rikka-parallel",
+ "rikka-physics-trial",
+ "rikka-polymesh",
+ "rikka-rk3d",
+ "rikka-uv-unwrap",
+ "serde_json",
+]
+
+[[package]]
+name = "ade-model-edit"
+version = "0.1.0"
+dependencies = [
+ "ade-model-figure",
+ "ade-shaders",
+ "glam",
+ "rikka-fs",
+ "rikka-gpu",
+ "rikka-humanoid",
+ "rikka-image",
+ "rikka-mesh-bevel",
+ "rikka-mesh-boolean",
+ "rikka-mesh-build",
+ "rikka-mesh-check",
+ "rikka-mesh-edit",
+ "rikka-mesh-modifiers",
+ "rikka-mesh-reduce",
+ "rikka-model-core",
+ "rikka-physics-bones",
+ "rikka-polymesh",
+ "rikka-psd-flatten",
+ "rikka-rk3d",
+ "rikka-rk3d-build",
+ "rikka-rk3d-convert",
+ "rikka-spatial",
+ "rikka-still",
+ "rikka-surface-paint",
+ "rikka-types",
+ "rikka-uv-unwrap",
+ "rustc-hash 2.1.4",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "ade-model-figure"
+version = "0.1.0"
+dependencies = [
+ "ade-model-bodies",
+ "ade-model-edit",
+ "glam",
+ "rikka-model-core",
+ "rikka-parallel",
+ "rikka-physics-trial",
+ "rikka-polymesh",
+ "rikka-rk3d",
+ "rikka-rk3d-convert",
+ "serde_json",
+]
+
+[[package]]
+name = "ade-model-project"
+version = "0.1.0"
+dependencies = [
+ "glam",
+ "rikka-file-format",
+ "rikka-fs",
+ "rikka-image",
+ "rikka-model-core",
+ "rikka-polymesh",
+ "rikka-rk3d",
+ "rikka-types",
+ "serde",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tracing",
+]
+
+[[package]]
+name = "ade-model-tools"
+version = "0.1.0"
+dependencies = [
+ "ade-model-edit",
+ "ade-shaders",
+ "rikka-assist",
+ "rikka-assist-steps",
+ "rikka-model-core",
+ "rikka-physics-trial",
+ "rikka-prompt",
+ "rikka-rk3d",
+ "rikka-tool",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "ade-model-view"
+version = "0.1.0"
+dependencies = [
+ "ade-model-edit",
+ "ade-model-figure",
+ "ade-model-project",
+ "glam",
+ "rikka-contact-sheet",
+ "rikka-gpu",
+ "rikka-image",
+ "rikka-model",
+ "rikka-model-core",
+ "rikka-model-gpu",
+ "rikka-parallel",
+ "rikka-renderer",
+ "rikka-renderer-3d",
+ "rikka-rk3d",
+ "rikka-spatial",
+ "rikka-test-renderer",
+ "rikka-types",
+ "serde_json",
+]
+
+[[package]]
+name = "ade-model-workshop"
+version = "0.1.0"
+dependencies = [
+ "ade-bench",
+ "ade-model-bodies",
+ "ade-model-check",
+ "ade-model-edit",
+ "ade-model-figure",
+ "ade-model-project",
+ "ade-model-tools",
+ "ade-model-view",
+ "glam",
+ "rikka-contact-sheet",
+ "rikka-format",
+ "rikka-fs",
+ "rikka-image",
+ "rikka-mesh-build",
+ "rikka-mesh-check",
+ "rikka-model",
+ "rikka-physics-trial",
+ "rikka-pixel-shader",
+ "rikka-psd",
+ "rikka-psd-flatten",
+ "rikka-rk3d",
+ "rikka-surface-paint",
+ "rikka-test-renderer",
+ "rikka-tool",
+ "rikka-types",
+ "serde_json",
+ "tempfile",
+ "tracing",
+]
+
+[[package]]
 name = "ade-outline"
 version = "0.1.0"
 dependencies = [
@@ -191,6 +396,54 @@ dependencies = [
  "ignore",
  "rikka-fuzzy",
  "rikka-sync",
+ "tempfile",
+ "tracing",
+]
+
+[[package]]
+name = "ade-picture-tools"
+version = "0.1.0"
+dependencies = [
+ "ade-shaders",
+ "rikka-assist",
+ "rikka-assist-effects",
+ "rikka-assist-steps",
+ "rikka-contact-sheet",
+ "rikka-dirs",
+ "rikka-figure",
+ "rikka-fs",
+ "rikka-image-edit",
+ "rikka-paint-document",
+ "rikka-path-data",
+ "rikka-pixel-shader",
+ "rikka-prompt",
+ "rikka-psd",
+ "rikka-tool",
+ "rikka-types",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "ade-picture-workshop"
+version = "0.1.0"
+dependencies = [
+ "ade-bench",
+ "ade-picture-tools",
+ "ade-shaders",
+ "ade-works",
+ "rikka-assist",
+ "rikka-assist-fonts",
+ "rikka-contact-sheet",
+ "rikka-figure",
+ "rikka-format",
+ "rikka-image",
+ "rikka-image-edit",
+ "rikka-paint-document",
+ "rikka-pixel-shader",
+ "rikka-tool",
+ "rikka-types",
+ "serde_json",
  "tempfile",
  "tracing",
 ]
@@ -217,6 +470,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "ade-shaders"
+version = "0.1.0"
+dependencies = [
+ "ade-works",
+ "rikka-assist-steps",
+ "rikka-pixel-shader",
+]
+
+[[package]]
+name = "ade-shelf"
+version = "0.1.0"
+dependencies = [
+ "rikka-fuzzy",
+]
+
+[[package]]
 name = "ade-skill"
 version = "0.1.0"
 dependencies = [
@@ -236,9 +505,12 @@ dependencies = [
  "ade-browser",
  "ade-computer",
  "ade-tools",
+ "ade-works",
  "futures-util",
  "rikka-assist",
  "rikka-embed",
+ "rikka-file-edit",
+ "rikka-fs",
  "rikka-instance",
  "rikka-open",
  "rikka-picture",
@@ -296,20 +568,28 @@ dependencies = [
 name = "ade-tools"
 version = "0.1.0"
 dependencies = [
+ "ade-changes",
  "ade-web",
+ "ade-works",
  "base64 0.23.1",
  "jiff 1.1.1",
+ "libc",
  "memchr",
  "percent-encoding",
  "rikka-agent",
+ "rikka-contact-sheet",
  "rikka-dirs",
  "rikka-file-edit",
  "rikka-format",
  "rikka-fs",
+ "rikka-image",
  "rikka-llm",
  "rikka-net",
  "rikka-prompt",
+ "rikka-seccomp",
+ "rikka-shipped",
  "rikka-sync",
+ "rikka-test-keyring",
  "rikka-test-llm",
  "rikka-types",
  "rustix 1.1.6",
@@ -336,6 +616,58 @@ version = "0.1.0"
 dependencies = [
  "rikka-types",
  "tokio",
+]
+
+[[package]]
+name = "ade-video-tools"
+version = "0.1.0"
+dependencies = [
+ "ade-shaders",
+ "rikka-assist",
+ "rikka-assist-effects",
+ "rikka-assist-steps",
+ "rikka-audio-analysis",
+ "rikka-effects",
+ "rikka-figure",
+ "rikka-fs",
+ "rikka-keyframe",
+ "rikka-prompt",
+ "rikka-tool",
+ "rikka-types",
+ "rikka-video-analysis",
+ "rikka-video-export",
+ "rikka-video-project",
+ "serde_json",
+]
+
+[[package]]
+name = "ade-video-workshop"
+version = "0.1.0"
+dependencies = [
+ "ade-bench",
+ "ade-shaders",
+ "ade-video-tools",
+ "ade-works",
+ "rikka-assist",
+ "rikka-assist-fonts",
+ "rikka-contact-sheet",
+ "rikka-fs",
+ "rikka-gpu",
+ "rikka-image",
+ "rikka-image-edit",
+ "rikka-media-format",
+ "rikka-prompt",
+ "rikka-still",
+ "rikka-tool",
+ "rikka-types",
+ "rikka-video",
+ "rikka-video-analysis",
+ "rikka-video-export",
+ "rikka-video-project",
+ "rikka-video-render",
+ "serde_json",
+ "tempfile",
+ "tracing",
 ]
 
 [[package]]
@@ -368,6 +700,14 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tracing",
+]
+
+[[package]]
+name = "ade-works"
+version = "0.1.0"
+dependencies = [
+ "rikka-fs",
+ "tempfile",
 ]
 
 [[package]]
@@ -547,6 +887,14 @@ dependencies = [
  "cc",
  "libc",
  "pkg-config",
+]
+
+[[package]]
+name = "android_kernels"
+version = "0.1.0"
+dependencies = [
+ "rikka-shader-build",
+ "rikka-spirv",
 ]
 
 [[package]]
@@ -4691,7 +5039,7 @@ dependencies = [
  "hpke-rs-crypto",
  "k256",
  "p256 0.13.2",
- "p384",
+ "p384 0.13.1",
  "rand 0.8.8",
  "rand_chacha 0.3.1",
  "rand_core 0.10.1",
@@ -6078,6 +6426,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "mathrax"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "37d3becc32b9cabc1f2a7ef9228d3807f7736f1ab8354912267e71cd4a5f9a57"
+dependencies = [
+ "ttf-parser",
+]
+
+[[package]]
 name = "mcf"
 version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6250,196 +6607,6 @@ dependencies = [
  "rand_core 0.6.4",
  "sha3",
  "zeroize",
-]
-
-[[package]]
-name = "modeler-assistant"
-version = "0.1.0"
-dependencies = [
- "modeler-edit",
- "rikka-assist",
- "rikka-assist-steps",
- "rikka-model-core",
- "rikka-prompt",
- "rikka-rk3d",
- "rikka-tool",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "modeler-bodies"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "modeler-check",
- "modeler-edit",
- "modeler-figure",
- "rikka-image",
- "rikka-model",
- "rikka-rk3d",
- "serde_json",
-]
-
-[[package]]
-name = "modeler-check"
-version = "0.1.0"
-dependencies = [
- "glam",
- "modeler-edit",
- "modeler-figure",
- "rikka-mesh-build",
- "rikka-mesh-check",
- "rikka-model-core",
- "rikka-parallel",
- "rikka-polymesh",
- "rikka-rk3d",
- "rikka-uv-unwrap",
- "serde_json",
-]
-
-[[package]]
-name = "modeler-edit"
-version = "0.1.0"
-dependencies = [
- "glam",
- "modeler-figure",
- "rikka-gpu",
- "rikka-image",
- "rikka-mesh-bevel",
- "rikka-mesh-boolean",
- "rikka-mesh-build",
- "rikka-mesh-check",
- "rikka-mesh-edit",
- "rikka-mesh-modifiers",
- "rikka-mesh-reduce",
- "rikka-model-core",
- "rikka-polymesh",
- "rikka-rk3d",
- "rikka-rk3d-build",
- "rikka-spatial",
- "rikka-surface-paint",
- "rikka-types",
- "rikka-uv-unwrap",
- "rustc-hash 2.1.4",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "modeler-figure"
-version = "0.1.0"
-dependencies = [
- "glam",
- "rikka-model-core",
- "rikka-parallel",
- "rikka-polymesh",
- "rikka-rk3d",
-]
-
-[[package]]
-name = "modeler-paint"
-version = "0.1.0"
-dependencies = [
- "glam",
- "modeler-edit",
- "rikka-gpu",
- "rikka-image",
- "rikka-rk3d",
- "rikka-spatial",
- "rikka-surface-paint",
- "rikka-test-renderer",
- "rustc-hash 2.1.4",
- "serde_json",
-]
-
-[[package]]
-name = "modeler-project"
-version = "0.1.0"
-dependencies = [
- "glam",
- "rikka-file-format",
- "rikka-fs",
- "rikka-image",
- "rikka-model-core",
- "rikka-polymesh",
- "rikka-rk3d",
- "rikka-types",
- "serde",
- "tempfile",
- "thiserror 2.0.21",
- "tracing",
-]
-
-[[package]]
-name = "modeler-session"
-version = "0.1.0"
-dependencies = [
- "glam",
- "rikka-mesh-bevel",
- "rikka-mesh-build",
- "rikka-mesh-edit",
- "rikka-mesh-reduce",
- "rikka-model-core",
- "rikka-polymesh",
- "rikka-rk3d",
- "rikka-spatial",
- "rikka-uv-unwrap",
- "rustc-hash 2.1.4",
-]
-
-[[package]]
-name = "modeler-view"
-version = "0.1.0"
-dependencies = [
- "glam",
- "modeler-edit",
- "modeler-figure",
- "modeler-project",
- "rikka-contact-sheet",
- "rikka-gpu",
- "rikka-image",
- "rikka-mesh-edit",
- "rikka-model",
- "rikka-model-core",
- "rikka-model-gpu",
- "rikka-parallel",
- "rikka-polymesh",
- "rikka-renderer",
- "rikka-renderer-3d",
- "rikka-rk3d",
- "rikka-rk3d-convert",
- "rikka-test-renderer",
- "rikka-types",
- "serde_json",
-]
-
-[[package]]
-name = "modeler-workshop"
-version = "0.1.0"
-dependencies = [
- "glam",
- "modeler-assistant",
- "modeler-bodies",
- "modeler-check",
- "modeler-edit",
- "modeler-figure",
- "modeler-project",
- "modeler-view",
- "rikka-contact-sheet",
- "rikka-fs",
- "rikka-image",
- "rikka-mesh-build",
- "rikka-mesh-check",
- "rikka-model",
- "rikka-rk3d",
- "rikka-surface-paint",
- "rikka-test-renderer",
- "rikka-tool",
- "rikka-types",
- "serde_json",
- "tempfile",
- "tracing",
 ]
 
 [[package]]
@@ -7125,6 +7292,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "p384"
+version = "0.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d17b851e6b3e378ab4ecb07fa2ed23f4d15f075735f8fec9fa1e7bdce5f8301f"
+dependencies = [
+ "ecdsa 0.17.1",
+ "elliptic-curve 0.14.3",
+ "fiat-crypto 0.3.0",
+ "primefield",
+ "primeorder 0.14.0",
+ "sha2 0.11.3",
+]
+
+[[package]]
 name = "p521"
 version = "0.13.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7139,42 +7320,17 @@ dependencies = [
 ]
 
 [[package]]
-name = "paint-assistant"
-version = "0.1.0"
+name = "p521"
+version = "0.14.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8e6634cd83c1e13e476d1ffefb06c9c070ec60c3f556cd6f5191fe495759dc08"
 dependencies = [
- "paint-document",
- "rikka-assist",
- "rikka-assist-effects",
- "rikka-assist-steps",
- "rikka-contact-sheet",
- "rikka-dirs",
- "rikka-figure",
- "rikka-fs",
- "rikka-image-edit",
- "rikka-path-data",
- "rikka-prompt",
- "rikka-psd",
- "rikka-tool",
- "rikka-types",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "paint-document"
-version = "0.1.0"
-dependencies = [
- "rikka-figure",
- "rikka-fs",
- "rikka-gpu",
- "rikka-image",
- "rikka-image-edit",
- "rikka-psd",
- "rikka-psd-render",
- "rikka-sync",
- "rikka-test-property",
- "rikka-types",
- "thiserror 2.0.21",
+ "base16ct 1.0.0",
+ "ecdsa 0.17.1",
+ "elliptic-curve 0.14.3",
+ "primefield",
+ "primeorder 0.14.0",
+ "sha2 0.11.3",
 ]
 
 [[package]]
@@ -7382,8 +7538,8 @@ dependencies = [
  "num_enum",
  "ocb3",
  "p256 0.13.2",
- "p384",
- "p521",
+ "p384 0.13.1",
+ "p521 0.13.3",
  "rand 0.8.8",
  "replace_with",
  "ripemd",
@@ -8549,6 +8705,7 @@ name = "rikka-ade"
 version = "0.1.0"
 dependencies = [
  "ade-browser",
+ "ade-changes",
  "ade-chat",
  "ade-command",
  "ade-computer",
@@ -8561,6 +8718,7 @@ dependencies = [
  "ade-paths",
  "ade-prompt",
  "ade-scope",
+ "ade-shelf",
  "ade-skill",
  "ade-stage",
  "ade-thread",
@@ -8583,6 +8741,7 @@ dependencies = [
  "rikka-file-operations",
  "rikka-file-view",
  "rikka-format",
+ "rikka-fs",
  "rikka-i18n",
  "rikka-ime",
  "rikka-input",
@@ -8592,6 +8751,7 @@ dependencies = [
  "rikka-open",
  "rikka-power",
  "rikka-prompt",
+ "rikka-session",
  "rikka-settings",
  "rikka-sync",
  "rikka-syntax",
@@ -8618,6 +8778,50 @@ dependencies = [
  "tempfile",
  "tokio",
  "zeroize",
+]
+
+[[package]]
+name = "rikka-ade-studio"
+version = "0.1.0"
+dependencies = [
+ "ade-model-figure",
+ "ade-model-tools",
+ "ade-model-view",
+ "ade-model-workshop",
+ "ade-picture-tools",
+ "ade-picture-workshop",
+ "ade-video-tools",
+ "ade-video-workshop",
+ "ade-watch",
+ "ade-works",
+ "glam",
+ "rikka-app",
+ "rikka-assist",
+ "rikka-dirs",
+ "rikka-format",
+ "rikka-gpu",
+ "rikka-i18n",
+ "rikka-image-edit",
+ "rikka-landlock",
+ "rikka-log",
+ "rikka-model",
+ "rikka-physics-trial",
+ "rikka-picture",
+ "rikka-renderer",
+ "rikka-renderer-3d",
+ "rikka-rk3d",
+ "rikka-spatial",
+ "rikka-sync",
+ "rikka-tool",
+ "rikka-types",
+ "rikka-ui",
+ "rikka-video-playback",
+ "rikka-video-project",
+ "rikka-video-render",
+ "rikka-viewport",
+ "rikka-widgets",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]
@@ -8648,6 +8852,394 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.21",
  "tokio",
+]
+
+[[package]]
+name = "rikka-android"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "rikka-android-binder",
+ "rikka-android-bridge",
+ "rikka-android-codecs",
+ "rikka-android-cpu",
+ "rikka-android-desktop",
+ "rikka-android-files",
+ "rikka-android-graphics",
+ "rikka-android-home",
+ "rikka-android-properties",
+ "rikka-android-resolver",
+ "rikka-android-root",
+ "rikka-android-server",
+ "rikka-android-session",
+ "rikka-appearance",
+ "rikka-dialog",
+ "rikka-dirs",
+ "rikka-fs",
+ "rikka-log",
+ "rikka-open",
+ "rikka-seam",
+ "rikka-session",
+ "rikka-settings",
+ "rikka-types",
+ "rikka-xdg",
+ "serde",
+ "serde_json",
+ "tracing",
+]
+
+[[package]]
+name = "rikka-android-aidl"
+version = "0.1.0"
+dependencies = [
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "rikka-android-audio"
+version = "0.1.0"
+dependencies = [
+ "rikka-android-binder",
+ "rikka-android-fmq",
+ "rikka-android-interfaces",
+ "rikka-audio",
+ "rikka-sync",
+ "rustix 1.1.6",
+ "tracing",
+]
+
+[[package]]
+name = "rikka-android-binder"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "rikka-sync",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tracing",
+]
+
+[[package]]
+name = "rikka-android-bridge"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "rikka-android-cpu",
+ "rikka-android-elf",
+ "rikka-arm64",
+ "thiserror 2.0.21",
+ "tracing",
+]
+
+[[package]]
+name = "rikka-android-codec-params"
+version = "0.1.0"
+
+[[package]]
+name = "rikka-android-codecs"
+version = "0.1.0"
+dependencies = [
+ "rikka-android-binder",
+ "rikka-android-codec-params",
+ "rikka-android-fmq",
+ "rikka-android-gralloc",
+ "rikka-android-interfaces",
+ "rikka-android-types",
+ "rikka-gpu",
+ "rikka-sync",
+ "rikka-video",
+ "rikka-worker",
+ "rustix 1.1.6",
+ "tracing",
+]
+
+[[package]]
+name = "rikka-android-content"
+version = "0.1.0"
+dependencies = [
+ "rikka-android-binder",
+ "rikka-android-interfaces",
+ "rikka-android-types",
+ "rustix 1.1.6",
+ "tempfile",
+ "tracing",
+]
+
+[[package]]
+name = "rikka-android-cpu"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "rikka-android-elf",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "rikka-android-desk"
+version = "0.1.0"
+dependencies = [
+ "rikka-android-home",
+ "rikka-android-session",
+ "rikka-app",
+ "rikka-dirs",
+ "rikka-format",
+ "rikka-i18n",
+ "rikka-ui",
+ "rikka-widgets",
+ "serde_json",
+ "tracing",
+]
+
+[[package]]
+name = "rikka-android-desktop"
+version = "0.1.0"
+dependencies = [
+ "gbm",
+ "libc",
+ "rikka-android-gralloc",
+ "rikka-input",
+ "rikka-seat",
+ "rikka-sync",
+ "rikka-syncobj",
+ "rikka-types",
+ "rikka-wayland",
+ "rikka-wayland-client",
+ "rikka-worker",
+ "rustix 1.1.6",
+ "thiserror 2.0.21",
+ "tracing",
+]
+
+[[package]]
+name = "rikka-android-elf"
+version = "0.1.0"
+dependencies = [
+ "tempfile",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "rikka-android-files"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "libc",
+ "rikka-sync",
+ "rustix 1.1.6",
+ "tempfile",
+ "tracing",
+]
+
+[[package]]
+name = "rikka-android-fmq"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "rikka-android-binder",
+ "rustix 1.1.6",
+]
+
+[[package]]
+name = "rikka-android-gralloc"
+version = "0.1.0"
+
+[[package]]
+name = "rikka-android-graphics"
+version = "0.1.0"
+dependencies = [
+ "ash",
+ "libc",
+ "rikka-android-cpu",
+ "rikka-android-elf",
+ "rikka-android-gralloc",
+ "rikka-android-textures",
+ "rikka-gpu-drivers",
+ "rikka-nt-vulkan-registry",
+ "rikka-sync",
+ "tracing",
+]
+
+[[package]]
+name = "rikka-android-home"
+version = "0.1.0"
+dependencies = [
+ "rikka-archive",
+ "rikka-dirs",
+ "rikka-file-format",
+ "rikka-fs",
+ "rikka-net",
+ "rikka-xdg",
+ "rustix 1.1.6",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "rikka-android-interfaces"
+version = "0.1.0"
+dependencies = [
+ "rikka-android-aidl",
+ "rikka-android-binder",
+ "rikka-android-fmq",
+ "rikka-android-types",
+]
+
+[[package]]
+name = "rikka-android-keyboard"
+version = "0.1.0"
+dependencies = [
+ "rikka-android-binder",
+ "thiserror 2.0.21",
+ "xkbcommon",
+]
+
+[[package]]
+name = "rikka-android-keystore"
+version = "0.1.0"
+dependencies = [
+ "aes 0.9.4",
+ "aes-gcm 0.11.1",
+ "base64 0.23.1",
+ "cbc",
+ "ctr 0.10.1",
+ "hmac 0.13.0",
+ "p256 0.14.0",
+ "p384 0.14.0",
+ "p521 0.14.1",
+ "rand 0.10.5",
+ "rikka-android-binder",
+ "rikka-android-interfaces",
+ "rikka-fs",
+ "rikka-sync",
+ "rsa 0.10.0",
+ "serde",
+ "serde_json",
+ "sha1 0.11.0",
+ "sha2 0.11.3",
+ "tempfile",
+ "x509-cert",
+]
+
+[[package]]
+name = "rikka-android-package"
+version = "0.1.0"
+dependencies = [
+ "base64 0.23.1",
+ "p256 0.14.0",
+ "rikka-android-types",
+ "rikka-archive",
+ "rsa 0.10.0",
+ "sha1 0.11.0",
+ "sha2 0.11.3",
+ "tempfile",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "rikka-android-properties"
+version = "0.1.0"
+dependencies = [
+ "rustix 1.1.6",
+ "tempfile",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "rikka-android-resolver"
+version = "0.1.0"
+dependencies = [
+ "base64 0.23.1",
+ "libc",
+ "tempfile",
+ "tracing",
+]
+
+[[package]]
+name = "rikka-android-root"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "rikka-android-server"
+version = "0.1.0"
+dependencies = [
+ "futures-util",
+ "libc",
+ "percent-encoding",
+ "rand 0.10.5",
+ "rikka-android-audio",
+ "rikka-android-binder",
+ "rikka-android-codecs",
+ "rikka-android-content",
+ "rikka-android-desktop",
+ "rikka-android-files",
+ "rikka-android-gralloc",
+ "rikka-android-interfaces",
+ "rikka-android-keyboard",
+ "rikka-android-keystore",
+ "rikka-android-package",
+ "rikka-android-resolver",
+ "rikka-android-root",
+ "rikka-android-session",
+ "rikka-android-types",
+ "rikka-battery",
+ "rikka-clipboard",
+ "rikka-format",
+ "rikka-fs",
+ "rikka-gamepad",
+ "rikka-interfaces",
+ "rikka-mime",
+ "rikka-mpris",
+ "rikka-notify",
+ "rikka-sync",
+ "rikka-types",
+ "rikka-watch",
+ "rikka-worker",
+ "rikka-xml",
+ "rustix 1.1.6",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tracing",
+]
+
+[[package]]
+name = "rikka-android-session"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "rikka-android-home",
+ "rikka-fs",
+ "rikka-open",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tracing",
+]
+
+[[package]]
+name = "rikka-android-textures"
+version = "0.1.0"
+dependencies = [
+ "android_kernels",
+ "ash",
+ "rikka-spirv",
+ "rikka-sync",
+]
+
+[[package]]
+name = "rikka-android-types"
+version = "0.1.0"
+dependencies = [
+ "rikka-android-binder",
 ]
 
 [[package]]
@@ -8852,6 +9444,13 @@ dependencies = [
  "tracing",
  "zip",
  "zstd 0.13.6",
+]
+
+[[package]]
+name = "rikka-arm64"
+version = "0.1.0"
+dependencies = [
+ "libc",
 ]
 
 [[package]]
@@ -9280,6 +9879,9 @@ dependencies = [
  "clap",
  "cli-command",
  "futures-util",
+ "rikka-android-home",
+ "rikka-android-session",
+ "rikka-dirs",
  "rikka-format",
  "rikka-log",
  "rikka-notify",
@@ -10113,9 +10715,11 @@ dependencies = [
  "rikka-model-gpu",
  "rikka-movie",
  "rikka-open",
+ "rikka-physics-trial",
  "rikka-psd-flatten",
  "rikka-renderer",
  "rikka-renderer-3d",
+ "rikka-spatial",
  "rikka-svg",
  "rikka-sync",
  "rikka-theme",
@@ -10124,6 +10728,7 @@ dependencies = [
  "rikka-viewport",
  "rikka-widgets",
  "tempfile",
+ "tracing",
 ]
 
 [[package]]
@@ -10147,6 +10752,14 @@ name = "rikka-fuzzy"
 version = "0.1.0"
 dependencies = [
  "rikka-test-property",
+]
+
+[[package]]
+name = "rikka-gamepad"
+version = "0.1.0"
+dependencies = [
+ "rustix 1.1.6",
+ "tracing",
 ]
 
 [[package]]
@@ -10553,6 +11166,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "rikka-landlock"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "rustix 1.1.6",
+ "tempfile",
+]
+
+[[package]]
 name = "rikka-languages"
 version = "0.1.0"
 
@@ -10664,6 +11286,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "rikka-llm-lumo"
+version = "0.1.0"
+dependencies = [
+ "rikka-llm",
+ "rikka-llm-adapter",
+ "rikka-net",
+ "rikka-oauth",
+ "rikka-proton-account",
+ "rikka-proton-api",
+ "rikka-proton-pgp",
+ "rikka-test-llm",
+ "rikka-test-proton",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "rikka-llm-openrouter"
 version = "0.1.0"
 dependencies = [
@@ -10687,6 +11327,7 @@ dependencies = [
  "rikka-llm-claude-code",
  "rikka-llm-codex",
  "rikka-llm-compatible",
+ "rikka-llm-lumo",
  "rikka-llm-openrouter",
  "rikka-test-llm",
  "serde",
@@ -10734,6 +11375,7 @@ version = "0.1.0"
 dependencies = [
  "pulldown-cmark",
  "rikka-cache",
+ "rikka-math",
  "rikka-renderer",
  "rikka-symbols",
  "rikka-sync",
@@ -10753,6 +11395,17 @@ version = "0.1.0"
 dependencies = [
  "material-colors",
  "rikka-test-property",
+]
+
+[[package]]
+name = "rikka-math"
+version = "0.1.0"
+dependencies = [
+ "mathrax",
+ "rikka-cache",
+ "rikka-text-catalog",
+ "rikka-text-font",
+ "rikka-types",
 ]
 
 [[package]]
@@ -10975,43 +11628,6 @@ dependencies = [
  "rikka-types",
  "rustc-hash 2.1.4",
  "thiserror 2.0.21",
- "tracing",
-]
-
-[[package]]
-name = "rikka-modeler"
-version = "0.1.0"
-dependencies = [
- "glam",
- "modeler-assistant",
- "modeler-edit",
- "modeler-paint",
- "modeler-session",
- "modeler-view",
- "modeler-workshop",
- "rikka-app",
- "rikka-assist",
- "rikka-assist-connect",
- "rikka-dialog",
- "rikka-dirs",
- "rikka-i18n",
- "rikka-input",
- "rikka-log",
- "rikka-mesh-edit",
- "rikka-model",
- "rikka-open",
- "rikka-picture",
- "rikka-renderer",
- "rikka-renderer-3d",
- "rikka-rk3d",
- "rikka-spatial",
- "rikka-sync",
- "rikka-types",
- "rikka-ui",
- "rikka-viewport",
- "rikka-widgets",
- "rikka-windows-resource",
- "serde_json",
  "tracing",
 ]
 
@@ -11420,8 +12036,7 @@ dependencies = [
 name = "rikka-nt-hid"
 version = "0.1.0"
 dependencies = [
- "rustix 1.1.6",
- "tracing",
+ "rikka-gamepad",
 ]
 
 [[package]]
@@ -11482,6 +12097,7 @@ dependencies = [
  "libc",
  "rikka-encoding",
  "rikka-fs",
+ "rikka-gamepad",
  "rikka-mounts",
  "rikka-nt-abi",
  "rikka-nt-assembly",
@@ -11494,9 +12110,11 @@ dependencies = [
  "rikka-nt-layers",
  "rikka-nt-machine",
  "rikka-nt-names",
+ "rikka-nt-processor",
  "rikka-nt-ring0-abi",
  "rikka-nt-shared",
  "rikka-nt-signature",
+ "rikka-nvml",
  "rikka-sync",
  "rikka-xml",
  "rustix 1.1.6",
@@ -11618,6 +12236,10 @@ dependencies = [
  "thiserror 2.0.21",
  "tracing",
 ]
+
+[[package]]
+name = "rikka-nt-processor"
+version = "0.1.0"
 
 [[package]]
 name = "rikka-nt-program"
@@ -11928,12 +12550,7 @@ dependencies = [
 name = "rikka-paint"
 version = "0.1.0"
 dependencies = [
- "paint-assistant",
- "paint-document",
  "rikka-app",
- "rikka-assist",
- "rikka-assist-connect",
- "rikka-assist-fonts",
  "rikka-dialog",
  "rikka-effects",
  "rikka-effects-forms",
@@ -11948,16 +12565,33 @@ dependencies = [
  "rikka-input",
  "rikka-log",
  "rikka-open",
+ "rikka-paint-document",
  "rikka-picture",
  "rikka-psd",
  "rikka-sync",
- "rikka-tool",
  "rikka-types",
  "rikka-ui",
  "rikka-widgets",
  "rikka-windows-resource",
  "rikka-xdg",
  "tracing",
+]
+
+[[package]]
+name = "rikka-paint-document"
+version = "0.1.0"
+dependencies = [
+ "rikka-figure",
+ "rikka-fs",
+ "rikka-gpu",
+ "rikka-image",
+ "rikka-image-edit",
+ "rikka-psd",
+ "rikka-psd-render",
+ "rikka-sync",
+ "rikka-test-property",
+ "rikka-types",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -12028,6 +12662,7 @@ dependencies = [
  "rikka-model-core",
  "rikka-physics-tailor",
  "rikka-physics-world",
+ "rikka-spatial",
  "rikka-vrm",
  "thiserror 2.0.21",
 ]
@@ -12158,6 +12793,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "rikka-physics-trial"
+version = "0.1.0"
+dependencies = [
+ "glam",
+ "rikka-humanoid",
+ "rikka-mmd",
+ "rikka-model-core",
+ "rikka-physics-bones",
+ "rikka-physics-tailor",
+ "rikka-vrm",
+]
+
+[[package]]
 name = "rikka-physics-world"
 version = "0.1.0"
 dependencies = [
@@ -12190,6 +12838,18 @@ dependencies = [
  "pipewire",
  "rikka-worker",
  "tracing",
+]
+
+[[package]]
+name = "rikka-pixel-shader"
+version = "0.1.0"
+dependencies = [
+ "kernels",
+ "rikka-image-edit",
+ "rikka-slang",
+ "rikka-sync",
+ "rikka-types",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -13008,6 +13668,8 @@ dependencies = [
  "rikka-image",
  "rikka-mmd",
  "rikka-model-core",
+ "rikka-physics-bones",
+ "rikka-physics-tailor",
  "rikka-polymesh",
  "rikka-rk3d",
  "rikka-spatial",
@@ -13092,6 +13754,15 @@ dependencies = [
  "rikka-xcursor",
  "rustix 1.1.6",
  "tracing",
+]
+
+[[package]]
+name = "rikka-seccomp"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "rustix 1.1.6",
+ "tempfile",
 ]
 
 [[package]]
@@ -13188,6 +13859,8 @@ dependencies = [
  "futures-util",
  "jiff 1.1.1",
  "rikka-accounts",
+ "rikka-android-home",
+ "rikka-android-session",
  "rikka-app",
  "rikka-appearance",
  "rikka-audio",
@@ -13206,8 +13879,6 @@ dependencies = [
  "rikka-icons",
  "rikka-ime",
  "rikka-input",
- "rikka-llm-accounts",
- "rikka-llm-settings",
  "rikka-mime",
  "rikka-network",
  "rikka-nix",
@@ -13229,7 +13900,6 @@ dependencies = [
  "rikka-types",
  "rikka-tzdata",
  "rikka-ui",
- "rikka-usage-bar",
  "rikka-watch",
  "rikka-weather",
  "rikka-widgets",
@@ -13240,6 +13910,7 @@ dependencies = [
  "settings-backup",
  "settings-declared",
  "settings-displays",
+ "settings-remote-firewall",
  "settings-themes",
  "tempfile",
  "tracing",
@@ -13481,6 +14152,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "rikka-still"
+version = "0.1.0"
+dependencies = [
+ "rikka-image",
+ "rikka-media-format",
+ "rikka-psd",
+ "rikka-psd-flatten",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "rikka-stl"
 version = "0.1.0"
 dependencies = [
@@ -13517,6 +14199,7 @@ dependencies = [
  "rikka-mesh-build",
  "rikka-model-core",
  "rikka-parallel",
+ "rikka-pixel-shader",
  "rikka-polymesh",
  "rikka-rk3d",
  "rikka-spatial",
@@ -14327,6 +15010,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "rikka-video-analysis"
+version = "0.1.0"
+dependencies = [
+ "rikka-audio-analysis",
+ "rikka-audio-decode",
+ "rikka-file-format",
+ "rikka-fs",
+ "rikka-media-format",
+ "rikka-still",
+ "rikka-sync",
+ "rikka-types",
+ "rikka-video",
+ "rikka-video-export",
+ "rikka-video-project",
+ "rikka-worker",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tracing",
+]
+
+[[package]]
 name = "rikka-video-core"
 version = "0.1.0"
 dependencies = [
@@ -14344,12 +15048,7 @@ name = "rikka-video-editor"
 version = "0.1.0"
 dependencies = [
  "rikka-app",
- "rikka-assist",
- "rikka-assist-connect",
- "rikka-assist-fonts",
- "rikka-audio",
  "rikka-audio-decode",
- "rikka-contact-sheet",
  "rikka-dialog",
  "rikka-dirs",
  "rikka-effects",
@@ -14363,31 +15062,61 @@ dependencies = [
  "rikka-input",
  "rikka-keyframe",
  "rikka-log",
- "rikka-media-format",
  "rikka-open",
  "rikka-picture",
- "rikka-prompt",
  "rikka-sync",
  "rikka-timeline",
- "rikka-tool",
  "rikka-types",
  "rikka-ui",
  "rikka-video",
+ "rikka-video-analysis",
+ "rikka-video-export",
+ "rikka-video-filmstrip",
+ "rikka-video-playback",
+ "rikka-video-project",
+ "rikka-video-render",
  "rikka-waveform",
  "rikka-widgets",
  "rikka-windows-resource",
  "rikka-worker",
  "rikka-xdg",
- "thiserror 2.0.21",
- "tokio",
  "tracing",
- "video-editor-analysis",
- "video-editor-assistant",
- "video-editor-export",
- "video-editor-filmstrip",
  "video-editor-preferences",
- "video-editor-project",
- "video-editor-render",
+]
+
+[[package]]
+name = "rikka-video-export"
+version = "0.1.0"
+dependencies = [
+ "rikka-audio",
+ "rikka-audio-decode",
+ "rikka-format",
+ "rikka-fs",
+ "rikka-gpu",
+ "rikka-image-edit",
+ "rikka-resample",
+ "rikka-sync",
+ "rikka-types",
+ "rikka-video",
+ "rikka-video-project",
+ "rikka-video-render",
+ "rikka-worker",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tracing",
+]
+
+[[package]]
+name = "rikka-video-filmstrip"
+version = "0.1.0"
+dependencies = [
+ "rikka-still",
+ "rikka-sync",
+ "rikka-video",
+ "rikka-worker",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tracing",
 ]
 
 [[package]]
@@ -14404,12 +15133,69 @@ dependencies = [
 ]
 
 [[package]]
+name = "rikka-video-playback"
+version = "0.1.0"
+dependencies = [
+ "rikka-audio",
+ "rikka-image-edit",
+ "rikka-picture",
+ "rikka-sync",
+ "rikka-types",
+ "rikka-ui",
+ "rikka-video-project",
+ "rikka-video-render",
+ "tracing",
+]
+
+[[package]]
+name = "rikka-video-project"
+version = "0.1.0"
+dependencies = [
+ "rikka-effects",
+ "rikka-figure",
+ "rikka-file-format",
+ "rikka-fs",
+ "rikka-image-edit",
+ "rikka-keyframe",
+ "rikka-test-property",
+ "rikka-text",
+ "rikka-types",
+ "serde",
+ "tempfile",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "rikka-video-render"
+version = "0.1.0"
+dependencies = [
+ "rikka-effects",
+ "rikka-figure",
+ "rikka-fs",
+ "rikka-gpu",
+ "rikka-image",
+ "rikka-image-edit",
+ "rikka-pixel-shader",
+ "rikka-still",
+ "rikka-sync",
+ "rikka-types",
+ "rikka-video",
+ "rikka-video-project",
+ "rikka-worker",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tracing",
+]
+
+[[package]]
 name = "rikka-video-thumbnailer"
 version = "0.1.0"
 dependencies = [
  "libc",
  "rikka-image",
+ "rikka-landlock",
  "rikka-media",
+ "rikka-seccomp",
  "rikka-video",
  "rustix 1.1.6",
  "tempfile",
@@ -14424,11 +15210,14 @@ dependencies = [
  "rikka-file-kind",
  "rikka-file-view",
  "rikka-i18n",
+ "rikka-sync",
  "rikka-syntax",
  "rikka-text-file",
  "rikka-ui",
  "rikka-ui-video",
+ "rikka-watch",
  "rikka-widgets",
+ "tracing",
 ]
 
 [[package]]
@@ -15389,6 +16178,14 @@ dependencies = [
  "rikka-seam",
  "rikka-settings",
  "rikka-types",
+]
+
+[[package]]
+name = "settings-remote-firewall"
+version = "0.1.0"
+dependencies = [
+ "rikka-nix",
+ "rikka-test-nixfmt",
 ]
 
 [[package]]
@@ -17052,6 +17849,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e421abadd41a4225275504ea4d6566923418b7f05506fbc9c0fe86ba7396114b"
 
 [[package]]
+name = "ttf-parser"
+version = "0.25.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d2df906b07856748fa3f6e0ad0cbaa047052d4a7dd609e231c4f72cee8c36f31"
+
+[[package]]
 name = "tungstenite"
 version = "0.30.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -17425,127 +18228,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
-name = "video-editor-analysis"
-version = "0.1.0"
-dependencies = [
- "rikka-audio-analysis",
- "rikka-audio-decode",
- "rikka-file-format",
- "rikka-fs",
- "rikka-sync",
- "rikka-types",
- "rikka-video",
- "rikka-worker",
- "tempfile",
- "thiserror 2.0.21",
- "tracing",
- "video-editor-export",
- "video-editor-project",
-]
-
-[[package]]
-name = "video-editor-assistant"
-version = "0.1.0"
-dependencies = [
- "rikka-assist",
- "rikka-assist-effects",
- "rikka-assist-steps",
- "rikka-audio-analysis",
- "rikka-effects",
- "rikka-figure",
- "rikka-fs",
- "rikka-keyframe",
- "rikka-prompt",
- "rikka-tool",
- "rikka-types",
- "serde_json",
- "video-editor-analysis",
- "video-editor-export",
- "video-editor-project",
-]
-
-[[package]]
-name = "video-editor-export"
-version = "0.1.0"
-dependencies = [
- "rikka-audio",
- "rikka-audio-decode",
- "rikka-format",
- "rikka-fs",
- "rikka-gpu",
- "rikka-image-edit",
- "rikka-resample",
- "rikka-sync",
- "rikka-types",
- "rikka-video",
- "rikka-worker",
- "tempfile",
- "thiserror 2.0.21",
- "tracing",
- "video-editor-project",
- "video-editor-render",
-]
-
-[[package]]
-name = "video-editor-filmstrip"
-version = "0.1.0"
-dependencies = [
- "rikka-sync",
- "rikka-video",
- "rikka-worker",
- "tempfile",
- "thiserror 2.0.21",
- "tracing",
-]
-
-[[package]]
 name = "video-editor-preferences"
 version = "0.1.0"
 dependencies = [
  "rikka-audio-decode",
  "rikka-settings",
  "rikka-video",
+ "rikka-video-export",
+ "rikka-video-filmstrip",
+ "rikka-video-project",
  "rikka-waveform",
- "video-editor-export",
- "video-editor-filmstrip",
- "video-editor-project",
-]
-
-[[package]]
-name = "video-editor-project"
-version = "0.1.0"
-dependencies = [
- "rikka-effects",
- "rikka-figure",
- "rikka-file-format",
- "rikka-fs",
- "rikka-image-edit",
- "rikka-keyframe",
- "rikka-test-property",
- "rikka-text",
- "rikka-types",
- "serde",
- "tempfile",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "video-editor-render"
-version = "0.1.0"
-dependencies = [
- "rikka-effects",
- "rikka-figure",
- "rikka-gpu",
- "rikka-image",
- "rikka-image-edit",
- "rikka-sync",
- "rikka-types",
- "rikka-video",
- "rikka-worker",
- "tempfile",
- "thiserror 2.0.21",
- "tracing",
- "video-editor-project",
 ]
 
 [[package]]

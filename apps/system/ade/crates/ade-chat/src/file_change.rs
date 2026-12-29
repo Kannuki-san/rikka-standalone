@@ -1,4 +1,4 @@
-use ade_thread::{Call, SideEffect};
+use ade_thread::{Call, ChangeSet, SideEffect};
 use ade_tools::ToolAction;
 use rikka_file_edit::Change;
 use rikka_llm::Value;
@@ -8,6 +8,7 @@ use crate::diff;
 use crate::prelude::*;
 
 pub(crate) enum FileChange<'a> {
+    Ran(&'a ChangeSet),
     Made(&'a Change),
     Written {
         path: &'a str,
@@ -32,6 +33,9 @@ pub(crate) struct ChangedLines {
 
 impl<'a> FileChange<'a> {
     pub(crate) fn of(call: &'a Call, action: &ToolAction<'a>) -> Option<FileChange<'a>> {
+        if let Some(changes) = call.detail().and_then(SideEffect::command_changes) {
+            return Some(FileChange::Ran(changes));
+        }
         if call.is_failed() {
             return None;
         }
@@ -53,6 +57,10 @@ impl<'a> FileChange<'a> {
 
     pub(crate) fn lines(&self) -> ChangedLines {
         match self {
+            FileChange::Ran(changes) => ChangedLines {
+                added: changes.added(),
+                removed: changes.removed(),
+            },
             FileChange::Made(change) => ChangedLines {
                 added: change.added,
                 removed: change.removed,
@@ -70,6 +78,7 @@ impl<'a> FileChange<'a> {
 
     pub(crate) fn view<C: Labels>(&self) -> Option<Element> {
         match self {
+            FileChange::Ran(_) => None,
             FileChange::Made(change) => diff::changed::<C>(change),
             FileChange::Written { path, content } => diff::written::<C>(path, content),
             FileChange::Proposed { path, edits } => diff::replacing::<C>(path, edits),

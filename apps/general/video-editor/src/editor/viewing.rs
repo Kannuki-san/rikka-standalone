@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use video_editor_project::{Appearance, Camera, ClipId, Edit, Redraw};
+use rikka_video_project::{Appearance, Camera, ClipId, Edit, Redraw};
 
 use super::VideoEditor;
 

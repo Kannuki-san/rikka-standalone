@@ -184,7 +184,7 @@ fn direct_row(direct: &DirectLine) -> Element {
         let (to_open, to_close) = (direct.id, direct.id);
         let face = pictures::face(direct.picture.as_ref(), &direct.title, DIRECT_AVATAR)
             .status((!direct.group).then(|| status_color(direct.status)))
-            .ring(palette().surface);
+            .ring(palette().background);
         let mut title = text(direct.title.clone()).label().no_wrap().color(ink);
         title = match look.bold() {
             true => title.semibold(),

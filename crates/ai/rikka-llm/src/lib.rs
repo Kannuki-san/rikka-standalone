@@ -40,7 +40,7 @@ mod transport;
 mod trouble;
 mod vendor;
 
-pub use allowance::{Meter, Scope, Span, UsageLevel, Window};
+pub use allowance::{Amount, Meter, Scope, Span, UsageLevel, Window};
 pub use cache::{Cache, Ttl};
 pub use content::{Content, IntoContent};
 pub use document::{Document, DocumentSource};

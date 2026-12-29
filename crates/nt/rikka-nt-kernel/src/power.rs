@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 
+use crate::counter::cycles_a_second;
 use crate::objects::Object;
 use crate::ports::{Keeper, Port};
 use crate::session::Session;
@@ -86,14 +87,14 @@ impl Supply {
 }
 
 impl Speed {
-    pub(crate) fn of(processor: u32) -> Self {
+    pub(crate) fn of(host: u32) -> Self {
         const KILOHERTZ_PER_MEGAHERTZ: u64 = 1000;
-        let folder = format!("/sys/devices/system/cpu/cpu{processor}/cpufreq");
+        const HERTZ_PER_MEGAHERTZ: u64 = 1_000_000;
+        let folder = format!("/sys/devices/system/cpu/cpu{host}/cpufreq");
         let folder = Path::new(&folder);
         let megahertz = |name: &str| Some((number(folder, name)? / KILOHERTZ_PER_MEGAHERTZ) as u32);
         let highest = megahertz("base_frequency")
-            .or_else(|| megahertz("cpuinfo_max_freq"))
-            .unwrap_or_default();
+            .unwrap_or_else(|| (cycles_a_second() / HERTZ_PER_MEGAHERTZ) as u32);
         Self {
             highest,
             current: megahertz("scaling_cur_freq").unwrap_or(highest),

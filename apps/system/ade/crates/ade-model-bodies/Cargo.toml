@@ -1,0 +1,37 @@
+[package]
+name = "ade-model-bodies"
+version.workspace = true
+edition.workspace = true
+autotests = false
+
+[package.metadata.rikka]
+visibility = ["apps/system/ade/**"]
+
+[lints]
+workspace = true
+
+[lib]
+test = false
+doctest = false
+
+[[bin]]
+name = "ade-model-bodies"
+path = "src/main.rs"
+test = false
+doc = false
+
+[[test]]
+name = "main"
+path = "tests/main.rs"
+
+[dependencies]
+ade-model-edit.workspace = true
+ade-model-figure.workspace = true
+anyhow.workspace = true
+rikka-image.workspace = true
+rikka-model.workspace = true
+rikka-rk3d.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+ade-model-check.workspace = true

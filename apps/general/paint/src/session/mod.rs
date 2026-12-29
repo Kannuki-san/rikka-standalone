@@ -16,10 +16,10 @@ use std::any::Any;
 use std::path::PathBuf;
 use std::rc::Rc;
 
-use paint_document::{Edit, Layer, LayerId, LayerKind, Region, Saving};
 use rikka_app::prelude::*;
 use rikka_effects::Effect;
 use rikka_image_edit::{Histogram, Recipe, Step};
+use rikka_paint_document::{Edit, Layer, LayerId, LayerKind, Region, Saving};
 
 use crate::paint::Paint;
 use crate::tab::DocumentInfo;
@@ -94,7 +94,7 @@ impl Context<'_> {
         (!layer.visible).then(|| tr!("paint.session.refusal.hidden"))
     }
 
-    pub(crate) fn masked(&self, recipe: &Recipe) -> paint_document::Result<Recipe> {
+    pub(crate) fn masked(&self, recipe: &Recipe) -> rikka_paint_document::Result<Recipe> {
         let canvas = self.facts.canvas();
         let selection = self.selection.clipped(canvas);
         if selection.is_empty() || selection.encloses(canvas) {
@@ -182,7 +182,7 @@ impl Session {
         &self,
         recipe: Recipe,
         context: &Context<'_>,
-    ) -> paint_document::Result<Recipe> {
+    ) -> rikka_paint_document::Result<Recipe> {
         match self.dialog.stays_in_selection() {
             true => context.masked(&recipe),
             false => Ok(recipe),

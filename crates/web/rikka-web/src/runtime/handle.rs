@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
 use futures_channel::mpsc::UnboundedReceiver;
 use rikka_engine_protocol::messages::{Preconnect, to_engine};
@@ -22,9 +22,26 @@ impl PartialEq for Runtime {
 
 impl Eq for Runtime {}
 
+/// Names a [`Runtime`] without keeping its engine running.
+#[derive(Clone, Debug)]
+pub struct WeakRuntime(Weak<RuntimeCore>);
+
+impl WeakRuntime {
+    /// The runtime, while another handle or a session still keeps it.
+    #[must_use]
+    pub fn upgrade(&self) -> Option<Runtime> {
+        self.0.upgrade().map(Runtime)
+    }
+}
+
 impl Runtime {
     pub fn builder() -> RuntimeBuilder {
         RuntimeBuilder::default()
+    }
+
+    #[must_use]
+    pub fn downgrade(&self) -> WeakRuntime {
+        WeakRuntime(Arc::downgrade(&self.0))
     }
 
     #[must_use]

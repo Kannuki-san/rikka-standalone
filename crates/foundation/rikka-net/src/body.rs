@@ -1,4 +1,5 @@
 use std::fmt;
+use std::io;
 use std::path::Path;
 use std::pin::Pin;
 
@@ -24,6 +25,19 @@ enum Payload {
     Stream(ByteStream),
 }
 
+struct Length(usize);
+
+impl io::Write for Length {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.0 += bytes.len();
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
 impl Body {
     #[must_use]
     pub fn empty() -> Body {
@@ -41,10 +55,14 @@ impl Body {
     }
 
     pub fn json<T: Serialize + ?Sized>(value: &T) -> Result<Body> {
-        let bytes = serde_json::to_vec(value).map_err(|error| Error::Encode {
+        let failed = |error| Error::Encode {
             format: "JSON",
             source: Box::new(error),
-        })?;
+        };
+        let mut length = Length(0);
+        serde_json::to_writer(&mut length, value).map_err(failed)?;
+        let mut bytes = Vec::with_capacity(length.0);
+        serde_json::to_writer(&mut bytes, value).map_err(failed)?;
         Ok(Body::from(bytes))
     }
 

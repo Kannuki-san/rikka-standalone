@@ -1,5 +1,5 @@
-use paint_document::{Figure, FigureChange, FigureId, LayerId, LayerKind, StackOrder};
 use rikka_app::prelude::*;
+use rikka_paint_document::{Figure, FigureChange, FigureId, LayerId, LayerKind, StackOrder};
 
 use super::Paint;
 use crate::figures::{Restyle, StyleSource, adopted, clipboard};

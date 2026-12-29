@@ -42,7 +42,7 @@ impl GroupTabs<'_> {
             band,
             |index| self.facet(index),
             self.shown,
-            false,
+            |_| false,
         );
     }
 

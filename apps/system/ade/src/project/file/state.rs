@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use ade_changes::apart_from_commands;
 use ade_files::Moved;
 use ade_git::State;
 use ade_tree::rebased;
@@ -319,6 +320,12 @@ impl Viewer {
     pub(crate) fn asking(&self) -> Option<&Shown> {
         let asking = self.asking.as_deref()?;
         self.tabs.iter().find(|shown| shown.path == asking)
+    }
+
+    pub(crate) fn holds_work(&self) -> bool {
+        self.tabs
+            .iter()
+            .any(|shown| shown.is_pinned() || shown.is_unsaved() || shown.is_saving())
     }
 
     pub(crate) fn is_unsaved(&self, path: &Path) -> bool {
@@ -849,11 +856,11 @@ impl Viewer {
         shown.error_message = None;
         let content = shown.document.text();
         let path = shown.path.clone();
+        let at = path.clone();
         spawn_blocking(
             move || {
                 let mut sheet = sheet;
-                sheet
-                    .write(&content)
+                apart_from_commands(&at, || sheet.write(&content))
                     .map(|()| sheet)
                     .map_err(|error| labels::file_error(&error))
             },

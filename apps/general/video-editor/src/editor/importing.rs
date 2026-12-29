@@ -3,12 +3,12 @@ use std::path::PathBuf;
 use rikka_app::prelude::*;
 use rikka_dialog::{Chooser, ChooserResponse, Filter};
 use rikka_ui::DragOffer;
-use video_editor_project::{Edit, Media};
+use rikka_video_project::{Edit, Media};
 
 use super::VideoEditor;
 use super::files::is_project;
-use crate::probe::{self, ProbeError};
 use crate::wording;
+use rikka_video_analysis::ProbeError;
 
 type ProbeResults = Vec<Result<Media, (PathBuf, ProbeError)>>;
 
@@ -83,7 +83,7 @@ impl VideoEditor {
             move || {
                 paths
                     .into_iter()
-                    .map(|path| probe::footage(&path).map_err(|error| (path, error)))
+                    .map(|path| rikka_video_analysis::footage(&path).map_err(|error| (path, error)))
                     .collect::<ProbeResults>()
             },
             move |editor: &mut VideoEditor, results: ProbeResults| {

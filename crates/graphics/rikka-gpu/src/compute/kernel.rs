@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::sync::Arc;
 
 use ash::vk;
@@ -17,7 +18,7 @@ pub struct Kernel {
 pub(crate) struct KernelInner {
     shared: Arc<Shared>,
     pipeline: vk::Pipeline,
-    shader: Shader,
+    spirv: Cow<'static, [u8]>,
     uses: Uses,
 }
 
@@ -28,25 +29,34 @@ struct RetiredPipeline {
 
 impl Kernel {
     pub(crate) fn new(shared: &Arc<Shared>, shader: Shader) -> Result<Kernel> {
+        Kernel::cached(shared, shader.hash, Cow::Borrowed(shader.spirv))
+    }
+
+    pub(crate) fn from_spirv(shared: &Arc<Shared>, spirv: &[u8]) -> Result<Kernel> {
+        let hash = rikka_spirv::content_hash(spirv);
+        Kernel::cached(shared, hash, Cow::Owned(spirv.to_vec()))
+    }
+
+    fn cached(shared: &Arc<Shared>, hash: u64, spirv: Cow<'static, [u8]>) -> Result<Kernel> {
         let mut kernels = shared.kernels.lock();
-        if let Some(inner) = kernels.get(&shader.hash).and_then(std::sync::Weak::upgrade)
-            && inner.shader.spirv == shader.spirv
+        if let Some(inner) = kernels.get(&hash).and_then(std::sync::Weak::upgrade)
+            && inner.spirv == spirv
         {
             return Ok(Kernel { inner });
         }
         let pipeline =
-            create_compute_pipeline(&shared.device, shader.spirv, shared.table.pipeline_layout())?;
+            create_compute_pipeline(&shared.device, &spirv, shared.table.pipeline_layout())?;
         shared
             .device
             .set_object_name(pipeline, "rikka.compute.kernel");
         let inner = Arc::new(KernelInner {
             shared: Arc::clone(shared),
             pipeline,
-            shader,
+            spirv,
             uses: Uses::default(),
         });
         kernels.retain(|_, kernel| kernel.strong_count() > 0);
-        kernels.insert(shader.hash, Arc::downgrade(&inner));
+        kernels.insert(hash, Arc::downgrade(&inner));
         Ok(Kernel { inner })
     }
 

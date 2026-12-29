@@ -1,7 +1,9 @@
-use ade_tools::WEB_FETCH;
-use ade_web::Web;
+use ade_tools::{IMAGE_SEARCH, WEB_FETCH};
+use ade_web::{SearchKey, Web};
+use rikka_image::Image;
 use rikka_llm::json;
-use rikka_net::Client;
+use rikka_net::{Client, Url};
+use rikka_test_keyring::TestKeyring;
 use rikka_test_llm::{Reply, Server};
 
 use crate::support::Project;
@@ -63,4 +65,64 @@ async fn short_page_is_told_whole() {
         .await
         .expect("page should be read");
     assert_eq!(reply.text(), format!("{address}\n\nfn main() {{}}\n"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn found_pictures_are_kept_with_their_page() {
+    let Some(_keyring) = tokio::task::block_in_place(TestKeyring::unlocked) else {
+        return;
+    };
+    SearchKey::new("brave-key")
+        .expect("a key")
+        .keep()
+        .await
+        .expect("the key is kept");
+    let red = Image::from_rgba8(40, 30, [200, 30, 20, 255].repeat(1200)).expect("a picture");
+    let png = red.encode(rikka_image::Format::Png).expect("its bytes");
+    let pictures = Server::routed(move |_| Reply::file("image/png", &png));
+    let address = pictures.url().to_owned();
+    let search = Server::routed(move |_| {
+        Reply::text(
+            200,
+            &json!({ "results": [{
+                "title": "Red / fox!", "url": "https://foxes.example/red",
+                "thumbnail": { "src": format!("{address}/small") },
+                "properties": { "url": format!("{address}/large"), "width": 40, "height": 30 },
+            }] })
+            .to_string(),
+        )
+    });
+    let project = Project::fitted(|setup| {
+        let endpoint = Url::parse(search.url()).expect("an address");
+        let web = Web::builder().client(Client::builder());
+        setup.web(web.picture_endpoint(endpoint).build())
+    });
+
+    let sheet = project
+        .call(IMAGE_SEARCH, json!({ "query": "fox" }))
+        .await
+        .expect("found");
+    assert_eq!(
+        sheet.text(),
+        "1. Red / fox! · 40×30 · https://foxes.example/red"
+    );
+    assert_eq!(sheet.displayed_images().len(), 1);
+
+    let kept = project
+        .call(IMAGE_SEARCH, json!({ "query": "fox", "keep": [1, 7] }))
+        .await
+        .expect("kept");
+    assert!(
+        kept.text().contains(".rikka/works/found/Red-fox.png"),
+        "{}",
+        kept.text()
+    );
+    assert!(
+        kept.text().contains("7. there are only 1"),
+        "{}",
+        kept.text()
+    );
+    let sources = project.read(".rikka/works/found/sources.md");
+    assert!(sources.contains("Red-fox.png") && sources.contains("https://foxes.example/red"));
+    assert_eq!(project.read(".rikka/works/.gitignore"), "*\n");
 }

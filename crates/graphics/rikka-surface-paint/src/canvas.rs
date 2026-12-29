@@ -52,11 +52,13 @@ fn wanted_regions(paint: &Paint) -> Vec<Key> {
     regions.into_iter().cloned().collect()
 }
 
-fn reads(paint: &Paint, wanted: impl Fn(&SurfaceMeasure) -> bool) -> bool {
-    paint
-        .nodes
-        .values()
-        .any(|node| matches!(node, PaintNode::Surface { by, .. } if wanted(by)))
+/// Whether a node asks for a measure, which a program does by its name.
+fn reads(paint: &Paint, name: &str, wanted: impl Fn(&SurfaceMeasure) -> bool) -> bool {
+    paint.nodes.values().any(|node| match node {
+        PaintNode::Surface { by, .. } => wanted(by),
+        PaintNode::Shader { code, .. } => code.contains(name),
+        _ => false,
+    })
 }
 
 impl Canvas {
@@ -134,11 +136,11 @@ impl Canvas {
         let polymesh: Polymesh = mesh.to_polymesh();
         let normals = polymesh.point_normals();
         let count = mesh.point_count();
-        let openness = match reads(paint, |by| *by == SurfaceMeasure::Openness) {
+        let openness = match reads(paint, "openness", |by| *by == SurfaceMeasure::Openness) {
             true => form::openness(&polymesh, &normals),
             false => vec![1.0; count],
         };
-        let curvature = match reads(paint, |by| *by == SurfaceMeasure::Curvature) {
+        let curvature = match reads(paint, "curvature", |by| *by == SurfaceMeasure::Curvature) {
             true => form::curvature(&polymesh, &normals),
             false => vec![0.5; count],
         };

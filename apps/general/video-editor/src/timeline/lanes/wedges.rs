@@ -1,5 +1,5 @@
 use rikka_app::prelude::*;
-use video_editor_project::{AnimationPreset, AnimationPresets, Clip};
+use rikka_video_project::{AnimationPreset, AnimationPresets, Clip};
 
 use crate::timeline::scale::Scale;
 

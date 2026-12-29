@@ -1,0 +1,26 @@
+[package]
+name = "rikka-math"
+version.workspace = true
+edition.workspace = true
+autotests = false
+
+[package.metadata.rikka]
+visibility = ["crates/**"]
+
+[lints]
+workspace = true
+
+[lib]
+test = false
+doctest = false
+
+[[test]]
+name = "main"
+path = "tests/main.rs"
+
+[dependencies]
+mathrax.workspace = true
+rikka-cache.workspace = true
+rikka-text-catalog.workspace = true
+rikka-text-font.workspace = true
+rikka-types.workspace = true

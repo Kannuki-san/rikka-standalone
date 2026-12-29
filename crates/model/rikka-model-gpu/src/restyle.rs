@@ -1,7 +1,11 @@
 use rikka_model_core::MaterialId;
+use rikka_model_core::glam::Vec4;
 use rikka_renderer::{Reclaimer, Renderer};
 use rikka_renderer_3d::Three;
-use rikka_renderer_3d::{MaterialId as GpuMaterial, MaterialTemplate, Reclaim3d};
+use rikka_renderer_3d::{
+    BuiltinTemplate, MaterialDesc, MaterialId as GpuMaterial, MaterialState, MaterialTemplate,
+    Reclaim3d,
+};
 
 use crate::error::{Error, Result};
 use crate::gpu_model::GpuModel;
@@ -10,6 +14,7 @@ use crate::gpu_model::GpuModel;
 pub struct Restyle {
     template: MaterialTemplate,
     materials: Vec<Option<GpuMaterial>>,
+    fallback: Option<GpuMaterial>,
     reclaimer: Reclaimer,
 }
 
@@ -20,18 +25,41 @@ impl Restyle {
     }
 
     pub(crate) fn material(&self, material: Option<MaterialId>) -> Option<GpuMaterial> {
-        self.materials.get(material?.index()).copied().flatten()
+        material
+            .and_then(|id| self.materials.get(id.index()).copied().flatten())
+            .or(self.fallback)
     }
 }
 
 impl Drop for Restyle {
     fn drop(&mut self) {
-        for material in self.materials.drain(..).flatten() {
+        for material in self
+            .materials
+            .drain(..)
+            .chain([self.fallback.take()])
+            .flatten()
+        {
             self.reclaimer.material(material);
         }
     }
 }
 impl GpuModel {
+    /// Every edge of the model as a line of one color, to be drawn over it.
+    pub fn wireframe(&self, renderer: &mut Renderer, color: Vec4) -> Result<Restyle> {
+        let template = MaterialTemplate::builtin(BuiltinTemplate::Unlit);
+        let desc = MaterialDesc::new(&template)
+            .state(MaterialState::wireframe().double_sided())
+            .with("base_color", color)
+            .map_err(Error::material)?;
+        let lines = renderer.three().create_material(desc);
+        Ok(Restyle {
+            template,
+            materials: Vec::new(),
+            fallback: Some(lines.map_err(Error::material)?),
+            reclaimer: self.reclaimer(),
+        })
+    }
+
     pub fn restyle(&self, renderer: &mut Renderer, template: &MaterialTemplate) -> Result<Restyle> {
         self.restyle_where(renderer, template, |_| true)
     }
@@ -45,6 +73,7 @@ impl GpuModel {
         let mut restyle = Restyle {
             template: template.clone(),
             materials: Vec::with_capacity(self.model().materials.len()),
+            fallback: None,
             reclaimer: self.reclaimer(),
         };
         for index in 0..self.model().materials.len() {

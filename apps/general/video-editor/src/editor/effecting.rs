@@ -1,6 +1,6 @@
 use rikka_app::prelude::*;
 use rikka_effects::{Effect, Kind};
-use video_editor_project::{Clip, Edit, EffectSlot};
+use rikka_video_project::{Clip, Edit, EffectSlot, Process};
 
 use super::VideoEditor;
 
@@ -77,7 +77,7 @@ impl VideoEditor {
         skip_view();
     }
 
-    pub(crate) fn retune_effect(&mut self, slot: usize, effect: Effect) {
+    pub(crate) fn retune_effect(&mut self, slot: usize, effect: impl Into<Process>) {
         let frame = self.transport.frame();
         self.live.settle();
         let Some(clip) = self.selected_visual() else {

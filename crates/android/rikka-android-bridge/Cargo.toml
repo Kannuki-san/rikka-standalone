@@ -1,0 +1,27 @@
+[package]
+name = "rikka-android-bridge"
+version.workspace = true
+edition.workspace = true
+autotests = false
+
+[package.metadata.rikka]
+visibility = [
+    "crates/**",
+    "system/rikka-android/**",
+]
+platforms = ["linux"]
+
+[lints]
+workspace = true
+
+[lib]
+test = false
+doctest = false
+
+[dependencies]
+libc.workspace = true
+rikka-android-cpu.workspace = true
+rikka-android-elf.workspace = true
+rikka-arm64.workspace = true
+thiserror.workspace = true
+tracing.workspace = true

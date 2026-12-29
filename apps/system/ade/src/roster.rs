@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rikka_app::prelude::*;
 
+use crate::project;
 use crate::screen::Screen;
 use crate::vigil::Vigil;
 use crate::workbench::{self, FrameId, ProjectId, Workbench};
@@ -84,8 +85,15 @@ impl Roster {
             .map(|(id, _)| *id)
     }
 
-    pub(crate) fn latest_visible(&self) -> Option<FrameId> {
-        self.latest(false)
+    pub(crate) fn settings_frame(&self) -> Option<FrameId> {
+        self.frames
+            .iter()
+            .find(|(_, frame)| frame.screen == Screen::Settings)
+            .map(|(id, _)| *id)
+    }
+
+    pub(crate) fn latest_frame(&self) -> Option<FrameId> {
+        self.latest(false).or_else(|| self.hidden_frame())
     }
 
     pub(crate) fn hidden_frame(&self) -> Option<FrameId> {
@@ -214,6 +222,7 @@ impl Roster {
         let unseen = !self.windows.is_empty() && self.windows.values().all(|window| window.hidden);
         let idle = self.occupied.is_empty();
         if unseen && idle {
+            project::clear_temporary();
             rikka_app::quit();
         }
     }

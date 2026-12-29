@@ -1,7 +1,7 @@
 use rikka_model_core::glam::{Vec3, Vec4};
 use rikka_rk3d::{
     Approval, ApprovalState, ColorStop, Document, Key, KeyMaker, Modifier, ModifierOperation,
-    Paint, PaintNode, Problem, Rule, SurfaceMeasure, Weights,
+    Paint, PaintNode, Problem, Profile, Rule, SurfaceMeasure, Swing, Weights,
 };
 
 use crate::support::{element, key, part, sample};
@@ -16,6 +16,11 @@ fn found(edit: impl FnOnce(&mut Document)) -> Vec<Problem> {
 
 fn torso(document: &mut Document) -> &mut rikka_rk3d::Part {
     document.part_mut(&part("body/torso")).unwrap()
+}
+
+fn swing(document: &mut Document) -> &mut Swing {
+    let skirt = document.part_mut(&part("uniform/skirt")).unwrap();
+    &mut skirt.definition.swings[0]
 }
 
 fn modifiers(document: &mut Document) -> &mut Vec<Modifier> {
@@ -35,6 +40,20 @@ fn contradictions_are_found() {
     let cases: &[(&str, Problem, Edit)] = &[
         ("missing part", Problem::BrokenReference, |document| {
             document.body.definition.wear.insert(part("body/gone"));
+        }),
+        ("bone twice in a swing", Problem::InvalidValue, |document| {
+            let strand = swing(document).strands[0].clone();
+            swing(document).strands.push(strand);
+        }),
+        (
+            "strand from tip to root",
+            Problem::InvalidValue,
+            |document| {
+                swing(document).strands[0].reverse();
+            },
+        ),
+        ("feel out of range", Problem::InvalidValue, |document| {
+            swing(document).feel.support = Profile::from(1.5);
         }),
         ("missing region", Problem::BrokenReference, |document| {
             torso(document).mesh.regions.remove(&key("chest"));

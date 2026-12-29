@@ -107,6 +107,15 @@ pub enum PaintNode {
         by: SurfaceMeasure,
         stops: Vec<ColorStop>,
     },
+    /// Colors a program works out from the place on the surface: `float4 paint(Place p)` in Slang.
+    Shader {
+        code: String,
+        /// The numbers the program reads as `k.<name>`.
+        #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+        knobs: BTreeMap<String, f32>,
+        #[serde(default)]
+        seed: u32,
+    },
     /// Colors by the brightness of another node.
     Ramp {
         input: Key,

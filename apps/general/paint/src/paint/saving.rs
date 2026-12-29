@@ -1,8 +1,8 @@
 use std::path::{Path, PathBuf};
 
-use paint_document::FileFormat;
 use rikka_app::prelude::*;
 use rikka_dialog::{Chooser, ChooserResponse, Filter};
+use rikka_paint_document::FileFormat;
 
 use super::Paint;
 use crate::session::{SaveChoices, SaveOptions, Session};

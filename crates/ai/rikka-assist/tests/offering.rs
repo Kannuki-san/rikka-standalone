@@ -10,7 +10,7 @@ use rikka_assist::{
 };
 use rikka_mcp::protocol::{Implementation, Tool as Offered};
 use rikka_mcp::{Client, StreamLink};
-use rikka_tool::{Function, Schema, Tool, ToolKit, ToolKitSet, Value, json};
+use rikka_tool::{Access, Function, Schema, Tool, ToolKit, ToolKitSet, Value, json};
 use tokio::process::Command;
 
 const PATIENCE: Duration = Duration::from_secs(10);
@@ -300,14 +300,19 @@ fn relay_child_serves_stdio() {
 #[test]
 fn hosted_child_offers_a_window() {
     if std::env::var_os(HOSTED_CHILD).is_some() {
-        let _dance = ToolRegistration::register(animate(), "Dance", vec![posing("hosted")])
+        let dance = ToolRegistration::register(animate(), "Dance", vec![posing("hosted")])
             .expect("tools should be offered")
             .with_documents(|answer| answer.send(dancing()));
+        for place in POINTED {
+            dance.point(place);
+        }
         let mut until_the_host_leaves = Vec::new();
         std::io::Read::read_to_end(&mut std::io::stdin(), &mut until_the_host_leaves)
             .expect("stdin should end with the host");
     }
 }
+
+const POINTED: [&str; 2] = ["left hand", "right foot"];
 
 fn dancing() -> Documents {
     Documents::of([(Some("/dance.ranimate".into()), false), (None, true)])
@@ -346,6 +351,9 @@ fn hosted_app_opens_with_its_first_call() {
             drop(command);
             let link = line.answered().await?;
             assert_eq!(link.documents("Animate").await, Ok(dancing()));
+            for place in POINTED {
+                assert_eq!(link.pointed("Animate").await.as_deref(), Ok(place));
+            }
             Ok(link)
         }
     }));
@@ -358,6 +366,18 @@ fn hosted_app_opens_with_its_first_call() {
         "Key contacts first, then `Animate_Pose` the breakdowns."
     );
     assert_eq!(opened.load(Ordering::Relaxed), 0, "reading opens nothing");
+
+    let own = KIT
+        .toolkit(vec![posing("main")])
+        .expect("the kit should take its own tools");
+    for kit in [&kit, &own] {
+        for (tool, access) in [
+            ("Animate_Guide", Access::Reads),
+            ("Animate_Pose", Access::Acts),
+        ] {
+            assert_eq!(function(kit, tool).access(&json!({})), access, "{tool}");
+        }
+    }
 
     assert_eq!(
         call_tool(

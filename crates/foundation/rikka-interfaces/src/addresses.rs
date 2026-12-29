@@ -6,6 +6,7 @@ use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 pub struct InterfaceAddress {
     pub name: String,
     pub address: IpAddr,
+    pub prefix_len: u8,
 }
 
 pub fn interface_addresses() -> io::Result<Vec<InterfaceAddress>> {
@@ -28,11 +29,25 @@ pub fn interface_addresses() -> io::Result<Vec<InterfaceAddress>> {
             found.push(InterfaceAddress {
                 name: name.to_owned(),
                 address,
+                prefix_len: unsafe { read_prefix_len(current.ifa_netmask) },
             });
         }
     }
     unsafe { libc::freeifaddrs(list) };
     Ok(found)
+}
+
+unsafe fn read_prefix_len(mask: *const libc::sockaddr) -> u8 {
+    let mask = match mask.is_null() {
+        true => None,
+        false => unsafe { read_address(mask) },
+    };
+    let len = match mask {
+        Some(IpAddr::V4(mask)) => mask.to_bits().count_ones(),
+        Some(IpAddr::V6(mask)) => mask.to_bits().count_ones(),
+        None => 0,
+    };
+    len as u8
 }
 
 unsafe fn read_address(address: *const libc::sockaddr) -> Option<IpAddr> {

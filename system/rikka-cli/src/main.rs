@@ -1,5 +1,6 @@
 mod commands;
 mod error;
+mod listed;
 mod printer;
 mod session;
 mod session_settings;

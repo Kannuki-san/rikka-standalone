@@ -1,0 +1,74 @@
+[i18n]
+locale = "zh-Hans"
+name = "简体中文"
+
+[modeler]
+title = "建模"
+empty = "AI 打开模型后会显示在这里。"
+failed = "无法显示模型：{reason}"
+triangles = "{count, plural, other {# 个三角形}}"
+errors = "{count, plural, other {# 个问题}}"
+warnings = "{count, plural, other {# 条提醒}}"
+no_file = "尚未保存到文件"
+follow = "跟随 AI 的视角"
+
+[modeler.doing]
+reading = "正在查看模型内容"
+measuring = "测量 {part}"
+looking = "查看外观"
+checking = "检查问题"
+hanging = "放置参考图“{name}”"
+travelling = "浏览历史记录"
+beginning = "开始制作“{name}”"
+opening = "打开 {name}"
+saving = "保存"
+exporting = "导出 {name}"
+
+[modeler.act]
+stand = "查看站立时的摆动"
+walk = "查看行走动作"
+turn = "查看转身动作"
+jump = "查看跳跃动作"
+shake_head = "查看摇头动作"
+crouch = "查看蹲下动作"
+
+[studio]
+refused = "未能完成"
+show_all = "显示全部"
+pointed = "已添加到输入框：{place}"
+unwritten = "无法保存：{reason}"
+
+[picture]
+title = "图片"
+empty = "AI 新建或打开图片后会显示在这里。"
+size = "{width} × {height}"
+before = "与上次修改前对比"
+
+[picture.doing]
+reading = "正在查看图层"
+looking = "查看外观"
+measuring = "测量颜色"
+travelling = "浏览历史记录"
+beginning = "开始绘制“{name}”"
+opening = "打开 {name}"
+saving = "保存 {name}"
+closing = "收起图片"
+
+[video]
+title = "视频"
+empty = "AI 新建或打开视频后会显示在这里。"
+play = "播放"
+pause = "暂停"
+
+[video.doing]
+reading = "正在查看时间轴"
+studying = "分析 {name}"
+listening = "检查声音"
+looking = "查看画面"
+showing = "展示片段"
+travelling = "浏览历史记录"
+beginning = "开始制作“{name}”"
+opening = "打开 {name}"
+saving = "保存 {name}"
+exporting = "导出视频"
+rendering = "正在导出 {percent}%"

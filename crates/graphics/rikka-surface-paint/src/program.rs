@@ -58,6 +58,8 @@ pub(crate) struct Program {
     pub(crate) data: Vec<[f32; 4]>,
     pub(crate) outputs: Vec<u32>,
     pub(crate) watchers: Vec<Watcher>,
+    /// The nodes that are programs of their own, in the order the painting numbers them.
+    pub(crate) covers: Vec<Key>,
 }
 
 impl Program {
@@ -80,7 +82,7 @@ impl Program {
             .collect();
         let mut program = Program::default();
         for key in &order {
-            let node = program.encode(&paint.nodes[*key], &places, canvas, slots);
+            let node = program.encode(key, &paint.nodes[*key], &places, canvas, slots);
             program.nodes.push(node);
         }
         if program.watchers.len() > MOST_WATCHERS {
@@ -99,6 +101,7 @@ impl Program {
 
     fn encode(
         &mut self,
+        key: &Key,
         node: &PaintNode,
         places: &BTreeMap<&Key, u32>,
         canvas: &Canvas,
@@ -240,6 +243,11 @@ impl Program {
                     .enumerate()
                     .filter(|(_, region)| regions.contains(*region))
                     .fold(0, |mask, (bit, _)| mask | 1 << bit);
+            }
+            PaintNode::Shader { .. } => {
+                code.kind = 13;
+                code.first = self.covers.len() as u32;
+                self.covers.push(key.clone());
             }
             PaintNode::Surface { by, stops } => {
                 code.kind = 9;

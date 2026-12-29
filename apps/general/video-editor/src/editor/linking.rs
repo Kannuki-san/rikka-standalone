@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use rikka_app::prelude::*;
-use video_editor_project::{ClipId, Edit, LinkId};
+use rikka_video_project::{ClipId, Edit, LinkId};
 
 use super::VideoEditor;
 

@@ -4,16 +4,11 @@ use std::sync::Arc;
 
 use rikka_app::prelude::*;
 use rikka_dialog::{Chooser, ChooserResponse, Filter};
-use rikka_tool::Reply;
-use video_editor_project::{Document, EXTENSION, MediaId, Project};
+use rikka_video_project::{Document, EXTENSION, MediaId, Project};
 
 use super::VideoEditor;
-use super::serving::{self, Answer};
 use super::session::Session;
 use super::writing::Draft;
-
-type Written = (video_editor_project::Result<()>, Option<Answer>);
-type Opened = (video_editor_project::Result<Document>, Option<Answer>);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum PendingAction {
@@ -119,7 +114,7 @@ impl VideoEditor {
         match action {
             PendingAction::Close => request_window(WindowRequest::Close),
             PendingAction::StartOver => self.hold(Document::new()),
-            PendingAction::Open(Some(path)) => self.open_project(path, None),
+            PendingAction::Open(Some(path)) => self.open_project(path),
             PendingAction::Open(None) => self.select_project(),
         }
     }
@@ -138,7 +133,7 @@ impl VideoEditor {
         match self.document.path() {
             Some(path) => {
                 let path = path.to_path_buf();
-                self.write(path, None);
+                self.write(path);
             }
             None => self.save_as(),
         }
@@ -166,7 +161,7 @@ impl VideoEditor {
                 match selected {
                     Ok(ChooserResponse::Files(paths)) => match paths.into_iter().next() {
                         Some(path) => {
-                            editor.write(rikka_fs::with_extension(&path, EXTENSION), None);
+                            editor.write(rikka_fs::with_extension(&path, EXTENSION));
                         }
                         None => editor.saved_then(false),
                     },
@@ -183,34 +178,24 @@ impl VideoEditor {
         );
     }
 
-    pub(super) fn write(&mut self, path: PathBuf, answer: Option<Answer>) {
+    pub(super) fn write(&mut self, path: PathBuf) {
         self.commit_marker();
         self.commit_text();
         let project = Arc::clone(self.project());
         let revision = self.document.revision();
         let target = path.clone();
         spawn_blocking(
-            move || (video_editor_project::save(&project, &target), answer),
-            move |editor: &mut VideoEditor, (result, answer): Written| match result {
+            move || rikka_video_project::save(&project, &target),
+            move |editor: &mut VideoEditor, result: rikka_video_project::Result<()>| match result {
                 Ok(()) => {
                     editor.folder = path.parent().map(Path::to_path_buf);
                     editor.document.saved(path.clone(), revision);
-                    editor.retitle();
                     editor.saved_then(true);
-                    if let Some(answer) = answer {
-                        serving::reply(
-                            answer,
-                            Ok(Reply::new(format!("Saved to {}.", path.display()))),
-                        );
-                    }
                 }
                 Err(error) => {
                     editor.notice =
                         Some(tr!("video-editor.save.failed", reason = &error.to_string()));
                     editor.saved_then(false);
-                    if let Some(answer) = answer {
-                        serving::reply(answer, Err(format!("Saving failed: {error}")));
-                    }
                 }
             },
         );
@@ -230,7 +215,7 @@ impl VideoEditor {
             |editor: &mut VideoEditor, selected: rikka_dialog::Result<ChooserResponse>| {
                 match selected {
                     Ok(ChooserResponse::Files(paths)) => match paths.into_iter().next() {
-                        Some(path) => editor.open_project(path, None),
+                        Some(path) => editor.open_project(path),
                         None => skip_view(),
                     },
                     Ok(ChooserResponse::Cancelled) => skip_view(),
@@ -245,10 +230,10 @@ impl VideoEditor {
         );
     }
 
-    pub(super) fn open_project(&mut self, path: PathBuf, answer: Option<Answer>) {
+    pub(super) fn open_project(&mut self, path: PathBuf) {
         spawn_blocking(
-            move || (Document::open(path), answer),
-            |editor: &mut VideoEditor, (result, answer): Opened| match result {
+            move || Document::open(path),
+            |editor: &mut VideoEditor, result: rikka_video_project::Result<Document>| match result {
                 Ok(document) => {
                     editor.folder = document
                         .path()
@@ -256,17 +241,10 @@ impl VideoEditor {
                         .map(Path::to_path_buf);
                     editor.hold(document);
                     editor.scale.fit(editor.project().end());
-                    if let Some(answer) = answer {
-                        editor.note_seen();
-                        serving::reply(answer, Ok(editor.opened()));
-                    }
                 }
                 Err(error) => {
                     editor.notice =
                         Some(tr!("video-editor.open.failed", reason = &error.to_string()));
-                    if let Some(answer) = answer {
-                        serving::reply(answer, Err(format!("Opening failed: {error}")));
-                    }
                 }
             },
         );
@@ -288,7 +266,6 @@ impl VideoEditor {
         self.notice = None;
         self.transport.seek(0);
         self.changed();
-        self.retitle();
     }
 
     pub(crate) fn look_for_missing(&mut self) {
@@ -324,7 +301,7 @@ impl VideoEditor {
                     editor.watch_offline(&linked);
                 }
                 if returned {
-                    editor.playback.reopen_offline();
+                    editor.playback.reread_media();
                 }
                 match asking && !editor.offline.is_empty() {
                     true => editor.open_relink(),

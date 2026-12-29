@@ -4,6 +4,7 @@ name = "English"
 
 [usage]
 used = "{percent}% used"
+remaining = "{count, plural, one {# message left} other {# messages left}}"
 extra = "Extra usage"
 resets = "Resets in {left}"
 resets-now = "Resets soon"

@@ -8,10 +8,6 @@ use crate::project::act::{act, given, given_with_setup, with_setup};
 pub(crate) struct AdeChat;
 
 impl Labels for AdeChat {
-    fn placeholder() -> Label {
-        tr!("ade.chat.placeholder")
-    }
-
     fn answering() -> Label {
         tr!("ade.chat.answering")
     }

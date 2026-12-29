@@ -1,0 +1,45 @@
+[package]
+name = "rikka-android"
+version.workspace = true
+edition.workspace = true
+
+[package.metadata.rikka]
+platforms = ["linux"]
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "rikka-android"
+path = "src/main.rs"
+test = false
+
+[dependencies]
+libc.workspace = true
+rikka-android-binder.workspace = true
+rikka-android-codecs.workspace = true
+rikka-android-bridge.workspace = true
+rikka-android-cpu.workspace = true
+rikka-android-desktop.workspace = true
+rikka-android-files.workspace = true
+rikka-android-graphics.workspace = true
+rikka-android-home.workspace = true
+rikka-android-properties.workspace = true
+rikka-android-resolver.workspace = true
+rikka-android-root.workspace = true
+rikka-android-server.workspace = true
+rikka-android-session.workspace = true
+rikka-appearance.workspace = true
+rikka-dialog.workspace = true
+rikka-dirs.workspace = true
+rikka-fs.workspace = true
+rikka-log.workspace = true
+rikka-open.workspace = true
+rikka-seam.workspace = true
+rikka-session.workspace = true
+rikka-settings.workspace = true
+rikka-types.workspace = true
+rikka-xdg.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true

@@ -6587,27 +6587,11 @@ dependencies = [
 name = "paint-bench"
 version = "0.1.0"
 dependencies = [
- "paint-document",
  "rikka-image-edit",
+ "rikka-paint-document",
  "rikka-parallel",
  "rikka-psd",
  "rikka-psd-render",
-]
-
-[[package]]
-name = "paint-document"
-version = "0.1.0"
-dependencies = [
- "rikka-figure",
- "rikka-fs",
- "rikka-gpu",
- "rikka-image",
- "rikka-image-edit",
- "rikka-psd",
- "rikka-psd-render",
- "rikka-sync",
- "rikka-types",
- "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -8801,6 +8785,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "rikka-paint-document"
+version = "0.1.0"
+dependencies = [
+ "rikka-figure",
+ "rikka-fs",
+ "rikka-gpu",
+ "rikka-image",
+ "rikka-image-edit",
+ "rikka-psd",
+ "rikka-psd-render",
+ "rikka-sync",
+ "rikka-types",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "rikka-parallel"
 version = "0.1.0"
 dependencies = [
@@ -8826,6 +8826,7 @@ dependencies = [
  "rikka-model-core",
  "rikka-physics-tailor",
  "rikka-physics-world",
+ "rikka-spatial",
  "rikka-vrm",
  "thiserror 2.0.21",
 ]

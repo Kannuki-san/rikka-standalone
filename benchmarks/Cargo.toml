@@ -54,7 +54,6 @@ missing_safety_doc = "allow"
 bench-native = { path = "native" }
 files-core = { path = "../apps/system/files/crates/files-core" }
 files-vfs = { path = "../apps/system/files/crates/files-vfs" }
-paint-document = { path = "../apps/general/paint/crates/paint-document" }
 rikka-app = { path = "../crates/ui/rikka-app" }
 rikka-color-lookup = { path = "../crates/foundation/rikka-color-lookup" }
 rikka-compositor = { path = "../system/rikka-compositor" }
@@ -72,6 +71,7 @@ rikka-model = { path = "../crates/model/rikka-model" }
 rikka-model-core = { path = "../crates/model/rikka-model-core" }
 rikka-model-gpu = { path = "../crates/model/rikka-model-gpu" }
 rikka-nvml = { path = "../crates/status/rikka-nvml" }
+rikka-paint-document = { path = "../crates/graphics/rikka-paint-document" }
 rikka-parallel = { path = "../crates/foundation/rikka-parallel" }
 rikka-physics-bones = { path = "../crates/physics/rikka-physics-bones" }
 rikka-physics-cloth = { path = "../crates/physics/rikka-physics-cloth" }

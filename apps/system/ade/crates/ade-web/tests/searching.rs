@@ -1,4 +1,4 @@
-use ade_web::{Error, Found, Freshness, Query, SearchKey, Web};
+use ade_web::{Error, Found, FoundPicture, Freshness, Query, SearchKey, Web};
 use rikka_net::{Client, Url};
 use rikka_test_keyring::TestKeyring;
 
@@ -137,4 +137,49 @@ async fn wrong_key_is_refused() {
     let key = SearchKey::new("wrong").expect("the key is not blank");
     let error = web.check(&key).await.expect_err("the key is wrong");
     assert!(matches!(error, Error::KeyRefused), "{error}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn pictures_are_found_with_the_page_that_shows_them() {
+    let Some(_keyring) = tokio::task::block_in_place(TestKeyring::unlocked) else {
+        return;
+    };
+    keep_key().await;
+    let site = Site::open(|asked, _| match asked.path.contains("q=plan") {
+        true => Answer::new(
+            403,
+            r#"{"error":{"code":"OPTION_NOT_IN_PLAN","detail":"no"}}"#,
+        ),
+        false => Answer::new(
+            200,
+            r#"{ "type": "images", "results": [
+                { "title": "A <b>red</b> fox", "url": "https://foxes.example/red",
+                  "thumbnail": { "src": "https://small.example/1" },
+                  "properties": { "url": "https://foxes.example/red.jpg", "width": 1200, "height": 800 } },
+                { "title": "Nothing to see", "url": "https://foxes.example/" }
+            ] }"#,
+        ),
+    })
+    .await;
+    let web = Web::builder()
+        .client(Client::builder())
+        .picture_endpoint(Url::parse(&site.at("/pictures")).expect("address parses"))
+        .build();
+
+    for _ in 0..2 {
+        let found = web.search_pictures("red  fox").await.expect("found");
+        assert_eq!(
+            *found,
+            [FoundPicture {
+                title: "A red fox".to_owned(),
+                page: "https://foxes.example/red".to_owned(),
+                picture: "https://foxes.example/red.jpg".to_owned(),
+                thumbnail: "https://small.example/1".to_owned(),
+                size: Some((1200, 800)),
+            }]
+        );
+    }
+    assert_eq!(site.asked().len(), 1);
+    let error = web.search_pictures("plan").await.expect_err("not paid for");
+    assert!(matches!(error, Error::NotInPlan), "{error}");
 }

@@ -7,25 +7,30 @@ use rikka_ui::search::{Action, Step};
 use rikka_widgets::{column, find_bar, find_mark, row};
 
 use crate::caption_button::caption_button;
+use crate::frame;
 use crate::labels;
-use crate::project::act::act;
+use crate::project::act::{act, with_setup};
 use crate::project::chat::AdeChat;
+use crate::project::realm::{Lifetime, Realm};
 use crate::project::runner::Runner;
 use crate::project::state::Project;
 use crate::project::tab::Tab;
 use crate::project::terminal::Terminal;
-use crate::project::{composer, file, git, palette, screens, sidebar};
+use crate::project::{composer, file, git, library, palette, renaming, screens, sidebar};
 use crate::workbench::{FrameId, Workbench};
 
 const FIND: &str = "ade-conversation-find";
 const PALETTE: &str = "ade-palette-mark";
 const PALETTE_SHOWN: &str = "ade-palette";
+const LIBRARY_SHOWN: &str = "ade-library";
+const RENAMING_SHOWN: &str = "ade-renaming";
 const PALETTE_INSET: f32 = 24.0;
 const PALETTE_DROP: f32 = 72.0;
 const TOOL_DETAILS: Key = Key::Char('o');
 
 pub(crate) fn view(frame: FrameId) -> impl View {
     let screens_shortcut = screens::shortcut();
+    let folder_shortcut = frame::choose_folder_shortcut();
     let body = column! {
         row! {
             spacer()
@@ -43,6 +48,8 @@ pub(crate) fn view(frame: FrameId) -> impl View {
         .grow(1.0)
         .fill_width();
         component(|project: &Project| project, summoned_palette);
+        component_with(|workbench: &Workbench| workbench, frame, summoned_library);
+        component_with(|workbench: &Workbench| workbench, frame, summoned_renaming);
     }
     .fill();
     container(body)
@@ -57,6 +64,11 @@ pub(crate) fn view(frame: FrameId) -> impl View {
             act(|project| project.turn_to(Tab::Files)),
         )
         .on_chord(
+            Key::Char('n'),
+            Modifiers::CONTROL,
+            with_setup(|project, setup| project.begin(setup)),
+        )
+        .on_chord(
             Key::Char('b'),
             Modifiers::CONTROL,
             |workbench: &mut Workbench| workbench.toggle_sidebar(),
@@ -67,6 +79,11 @@ pub(crate) fn view(frame: FrameId) -> impl View {
             act(Project::toggle_screens),
         )
         .on_chord(
+            folder_shortcut.key(),
+            folder_shortcut.modifiers(),
+            move || frame::choose_folder(frame),
+        )
+        .on_chord(
             TOOL_DETAILS,
             Modifiers::CONTROL,
             |workbench: &mut Workbench| workbench.toggle_tool_details(),
@@ -75,12 +92,26 @@ pub(crate) fn view(frame: FrameId) -> impl View {
 }
 
 fn summoned_palette(project: &Project) -> Option<Element> {
-    let summoned = project.palette()?;
-    Some(
-        palette::view(summoned)
-            .keyed(PALETTE_SHOWN)
-            .anchored(Anchor::new(PALETTE, AnchorEdge::BelowStart).offset(0.0, PALETTE_DROP)),
-    )
+    Some(dropped(PALETTE_SHOWN, palette::view(project.palette()?)))
+}
+
+fn dropped(name: &'static str, panel: Element) -> Element {
+    panel
+        .keyed(name)
+        .anchored(Anchor::new(PALETTE, AnchorEdge::BelowStart).offset(0.0, PALETTE_DROP))
+}
+
+fn summoned_library(workbench: &Workbench, frame: &FrameId) -> Option<Element> {
+    let summoned = workbench.library(*frame)?;
+    Some(dropped(
+        LIBRARY_SHOWN,
+        library::view(workbench, summoned, *frame),
+    ))
+}
+
+fn summoned_renaming(workbench: &Workbench, frame: &FrameId) -> Option<Element> {
+    let summoned = workbench.renaming(*frame)?;
+    Some(dropped(RENAMING_SHOWN, renaming::view(summoned, *frame)))
 }
 
 pub(crate) fn tool_details_toggle(workbench: &Workbench) -> impl View {
@@ -263,18 +294,29 @@ fn thread_pane(project: &Project) -> impl View {
 fn conversation(project: &Project) -> Element {
     let shown = project.transcript();
     transcript::<AdeChat, _>(shown, || match project.is_reading() {
-        false => status_page(
+        false => {
+            let (symbol, message) = greeting(project);
+            status_page(symbol, message).grow(1.0).fill_width().any()
+        }
+        true => container(spacer()).grow(1.0).fill_width().any(),
+    })
+}
+
+fn greeting(project: &Project) -> (MaterialSymbol, Label) {
+    match (project.realm(), project.lifetime()) {
+        (Realm::Chat, Lifetime::Kept) => (MaterialSymbol::FORUM, tr!("ade.chats.start")),
+        (Realm::Chat, Lifetime::Temporary) => (
+            MaterialSymbol::CHAT_DASHED,
+            tr!("ade.chats.temporary-start"),
+        ),
+        (Realm::Project, _) => (
             MaterialSymbol::FORUM,
             tr!(
                 "ade.chat.start",
                 project = &labels::file_name(&project.shown_root())
             ),
-        )
-        .grow(1.0)
-        .fill_width()
-        .any(),
-        true => container(spacer()).grow(1.0).fill_width().any(),
-    })
+        ),
+    }
 }
 
 fn composing(workbench: &Workbench) -> Element {
@@ -289,6 +331,10 @@ fn composing(workbench: &Workbench) -> Element {
     };
     composer::view(composer::Composing {
         thread: project.open_thread(),
+        placeholder: match project.realm() {
+            Realm::Chat => tr!("ade.chats.placeholder"),
+            Realm::Project => tr!("ade.chat.placeholder"),
+        },
         draft: project.draft(),
         attached: project.attached(),
         model: setup

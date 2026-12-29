@@ -1,4 +1,4 @@
-use video_editor_project::{Edit, Rate};
+use rikka_video_project::{Edit, Rate};
 
 use super::VideoEditor;
 use super::sheet::{Sheet, draft, draft_mut};

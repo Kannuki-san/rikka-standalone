@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use video_editor_project::{Height, Project};
+use rikka_video_project::{Height, Project};
 
 const SPARE: usize = 2;
 

@@ -15,33 +15,12 @@ use super::binaries::{self, PipelineBinaries};
 use super::generated::{self, Generated};
 use super::heaps::{self, Heaps};
 use super::kernels::Kernels;
+use super::requirements::{EXTENSIONS, Needed};
 use super::resolving::Resolving;
 use super::samplers::Samplers;
-use super::{Abilities, Descriptors, Error, Gpu, budget, cuda, reachable};
+use super::{Abilities, Descriptors, Error, Format, Gpu, budget, cuda, reachable};
 use crate::shared::SharedSignal;
 use crate::video::{self, Engine};
-
-const EXTENSIONS: [&CStr; 19] = [
-    ext::mutable_descriptor_type::NAME,
-    ext::extended_dynamic_state2::NAME,
-    ext::extended_dynamic_state3::NAME,
-    ext::vertex_input_dynamic_state::NAME,
-    ext::shader_object::NAME,
-    ext::descriptor_buffer::NAME,
-    ext::robustness2::NAME,
-    ext::custom_border_color::NAME,
-    ext::transform_feedback::NAME,
-    ext::depth_clip_enable::NAME,
-    ext::vertex_attribute_divisor::NAME,
-    ext::conditional_rendering::NAME,
-    ext::image_drm_format_modifier::NAME,
-    ext::external_memory_dma_buf::NAME,
-    ext::queue_family_foreign::NAME,
-    khr::external_memory_fd::NAME,
-    khr::external_semaphore_fd::NAME,
-    khr::maintenance5::NAME,
-    khr::push_descriptor::NAME,
-];
 
 #[repr(C)]
 struct AnyVertices {
@@ -116,12 +95,14 @@ pub(crate) struct Device {
     pub(crate) modifiers: ext::image_drm_format_modifier::Device,
     pub(crate) family: u32,
     pub(crate) families: Vec<u32>,
+    pub(crate) copy_family: Option<u32>,
     queues: Vec<Queue>,
     pub(super) samplers: Samplers,
     pub(super) kernels: Kernels,
     pub(super) resolving: Resolving,
     pub(crate) generated: Option<Generated>,
     pub(crate) calibration: Option<ext::calibrated_timestamps::Device>,
+    depth_bias: Option<ext::depth_bias_control::Device>,
     pub(crate) positions: Option<ext::sample_locations::Device>,
     pub(crate) meshes: Option<ext::mesh_shader::Device>,
     pub(crate) rates: Option<khr::fragment_shading_rate::Device>,
@@ -199,6 +180,8 @@ impl Device {
         let mut optional = Optional::default();
         let (mut abilities, extras) = Abilities::query(gpu, &mut optional);
         abilities.has_sparse_images &= all_bind_tiles;
+        let copies_on = copy.or(compute).unwrap_or(family as usize);
+        abilities.has_copy_timestamps = families[copies_on].timestamp_valid_bits != 0;
         let mut names = EXTENSIONS.map(CStr::as_ptr).to_vec();
         names.extend(extras.iter().map(|name| name.as_ptr()));
         let takes_any_vertices = gpu.has_extension(AnyVertices::EXTENSION);
@@ -227,7 +210,7 @@ impl Device {
         if has_binaries {
             names.push(binaries::EXTENSION.as_ptr());
         }
-        let has_calibration = gpu.has_extension(ext::calibrated_timestamps::NAME);
+        let has_calibration = calibrates_clocks(gpu);
         if has_calibration {
             names.push(ext::calibrated_timestamps::NAME.as_ptr());
         }
@@ -245,7 +228,6 @@ impl Device {
             .push_next(&mut dynamic3)
             .push_next(&mut vertex_input);
         unsafe { instance.get_physical_device_features2(gpu.physical, &mut supported) };
-        let supported = supported.features;
         if dynamic3.extended_dynamic_state3_sample_locations_enable == vk::FALSE {
             abilities.sample_grid = 0;
         }
@@ -260,85 +242,19 @@ impl Device {
         if takes_any_vertices {
             vertex_input.p_next = (&raw mut any_vertices).cast();
         }
-        let mut features11 = vk::PhysicalDeviceVulkan11Features::default()
-            .shader_draw_parameters(true)
-            .storage_buffer16_bit_access(abilities.has_short_numbers)
-            .sampler_ycbcr_conversion(true)
-            .multiview(true);
-        let mut features12 = vk::PhysicalDeviceVulkan12Features::default()
-            .timeline_semaphore(true)
-            .buffer_device_address(true)
-            .sampler_mirror_clamp_to_edge(true)
-            .sampler_filter_minmax(true)
-            .shader_output_layer(true)
-            .shader_output_viewport_index(true)
-            .host_query_reset(true)
-            .draw_indirect_count(true)
-            .scalar_block_layout(true)
-            .descriptor_indexing(true)
-            .shader_float16(abilities.has_short_numbers)
-            .shader_buffer_int64_atomics(abilities.has_long_atomics)
-            .shader_shared_int64_atomics(abilities.has_shared_long_atomics)
-            .runtime_descriptor_array(true)
-            .descriptor_binding_variable_descriptor_count(true)
-            .shader_uniform_buffer_array_non_uniform_indexing(true)
-            .shader_sampled_image_array_non_uniform_indexing(true)
-            .shader_storage_buffer_array_non_uniform_indexing(true)
-            .shader_storage_image_array_non_uniform_indexing(true)
-            .shader_uniform_texel_buffer_array_non_uniform_indexing(true)
-            .shader_storage_texel_buffer_array_non_uniform_indexing(true);
-        let mut features13 = vk::PhysicalDeviceVulkan13Features::default()
-            .dynamic_rendering(true)
-            .synchronization2(true)
-            .maintenance4(true)
-            .robust_image_access(true)
-            .subgroup_size_control(abilities.has_waves)
-            .compute_full_subgroups(abilities.has_waves)
-            .shader_integer_dot_product(true)
-            .shader_demote_to_helper_invocation(true);
-        let mut shader_object =
-            vk::PhysicalDeviceShaderObjectFeaturesEXT::default().shader_object(true);
-        let mut descriptor_buffer =
-            vk::PhysicalDeviceDescriptorBufferFeaturesEXT::default().descriptor_buffer(true);
-        let mut mutable = vk::PhysicalDeviceMutableDescriptorTypeFeaturesEXT::default()
-            .mutable_descriptor_type(true);
-        let mut robustness = vk::PhysicalDeviceRobustness2FeaturesEXT::default()
-            .robust_buffer_access2(true)
-            .robust_image_access2(true)
-            .null_descriptor(true);
-        let mut border = vk::PhysicalDeviceCustomBorderColorFeaturesEXT::default()
-            .custom_border_colors(true)
-            .custom_border_color_without_format(true);
-        let mut feedback = vk::PhysicalDeviceTransformFeedbackFeaturesEXT::default()
-            .transform_feedback(true)
-            .geometry_streams(true);
-        let mut conditional = vk::PhysicalDeviceConditionalRenderingFeaturesEXT::default()
-            .conditional_rendering(true);
-        let mut clip =
-            vk::PhysicalDeviceDepthClipEnableFeaturesEXT::default().depth_clip_enable(true);
-        let mut divisor = vk::PhysicalDeviceVertexAttributeDivisorFeaturesEXT::default()
-            .vertex_attribute_instance_rate_divisor(true)
-            .vertex_attribute_instance_rate_zero_divisor(true);
-        let mut maintenance5 =
-            vk::PhysicalDeviceMaintenance5FeaturesKHR::default().maintenance5(true);
+        let mut needed = Needed::turned_on();
+        needed.first.storage_buffer16_bit_access = abilities.has_short_numbers.into();
+        needed.second.shader_float16 = abilities.has_short_numbers.into();
+        needed.second.shader_buffer_int64_atomics = abilities.has_long_atomics.into();
+        needed.second.shader_shared_int64_atomics = abilities.has_shared_long_atomics.into();
+        needed.third.subgroup_size_control = abilities.has_waves.into();
+        needed.third.compute_full_subgroups = abilities.has_waves.into();
         let mut features = vk::PhysicalDeviceFeatures2::default()
-            .features(supported)
-            .push_next(&mut features11)
-            .push_next(&mut features12)
-            .push_next(&mut features13)
-            .push_next(&mut shader_object)
-            .push_next(&mut descriptor_buffer)
-            .push_next(&mut robustness)
-            .push_next(&mut mutable)
-            .push_next(&mut border)
-            .push_next(&mut feedback)
-            .push_next(&mut clip)
-            .push_next(&mut conditional)
+            .features(gpu.features)
             .push_next(&mut dynamic2)
             .push_next(&mut dynamic3)
-            .push_next(&mut vertex_input)
-            .push_next(&mut divisor)
-            .push_next(&mut maintenance5);
+            .push_next(&mut vertex_input);
+        features.p_next = needed.link(features.p_next);
         let mut commands = generated::Features::new();
         if has_generated {
             commands.next = features.p_next;
@@ -446,6 +362,7 @@ impl Device {
                 })
                 .collect(),
             families,
+            copy_family: copy.map(|index| index as u32),
             samplers: Samplers::default(),
             kernels: Kernels::default(),
             resolving: Resolving::default(),
@@ -454,6 +371,9 @@ impl Device {
                 .flatten(),
             calibration: has_calibration
                 .then(|| ext::calibrated_timestamps::Device::new(instance, &raw)),
+            depth_bias: abilities
+                .has_depth_bias_units
+                .then(|| ext::depth_bias_control::Device::new(instance, &raw)),
             positions: (abilities.sample_grid > 0)
                 .then(|| ext::sample_locations::Device::new(instance, &raw)),
             meshes: abilities
@@ -570,20 +490,44 @@ impl Device {
             keeps_special_numbers: self.abilities.keeps_special_numbers,
             binds_root_constants: self.heaps.is_some(),
             notes_long_texels: self.heaps.is_some(),
+            derives_as_khronos: self.abilities.derives_as_khronos,
         }
     }
 
-    pub(crate) fn clocks(&self) -> Result<(u64, u64), Error> {
+    pub(crate) fn clocks(&self) -> Result<Option<(u64, u64)>, Error> {
         let Some(calibration) = &self.calibration else {
-            return Ok((0, 0));
+            return Ok(None);
         };
-        let wanted = [
-            vk::TimeDomainEXT::DEVICE,
-            vk::TimeDomainEXT::CLOCK_MONOTONIC,
-        ]
-        .map(|domain| vk::CalibratedTimestampInfoEXT::default().time_domain(domain));
+        let wanted =
+            CLOCKS.map(|domain| vk::CalibratedTimestampInfoEXT::default().time_domain(domain));
         let (times, _) = unsafe { calibration.get_calibrated_timestamps(&wanted)? };
-        Ok((times[0], performance_counter_at(times[1]) as u64))
+        Ok(Some((times[0], performance_counter_at(times[1]) as u64)))
+    }
+
+    pub(crate) fn bias_depth(
+        &self,
+        commands: vk::CommandBuffer,
+        format: Option<Format>,
+        [bias, clamp, slope]: [f32; 3],
+    ) {
+        let is_stand_in = format.is_some_and(|format| format.is_real_for_24_bits());
+        match self.depth_bias.as_ref().filter(|_| is_stand_in) {
+            Some(control) => {
+                let mut units = vk::DepthBiasRepresentationInfoEXT::default()
+                    .depth_bias_representation(
+                        vk::DepthBiasRepresentationEXT::LEAST_REPRESENTABLE_VALUE_FORCE_UNORM,
+                    );
+                let information = vk::DepthBiasInfoEXT::default()
+                    .depth_bias_constant_factor(bias)
+                    .depth_bias_clamp(clamp)
+                    .depth_bias_slope_factor(slope)
+                    .push_next(&mut units);
+                unsafe { (control.fp().cmd_set_depth_bias2_ext)(commands, &raw const information) };
+            }
+            None => unsafe {
+                self.raw.cmd_set_depth_bias(commands, bias, clamp, slope);
+            },
+        }
     }
 
     pub(crate) fn wait_until_idle(&self) {
@@ -602,6 +546,20 @@ impl Device {
             tracing::error!("failed to wait for graphics processor: {error}");
         }
     }
+}
+
+const CLOCKS: [vk::TimeDomainEXT; 2] = [
+    vk::TimeDomainEXT::DEVICE,
+    vk::TimeDomainEXT::CLOCK_MONOTONIC,
+];
+
+fn calibrates_clocks(gpu: &Gpu) -> bool {
+    if !gpu.has_extension(ext::calibrated_timestamps::NAME) {
+        return false;
+    }
+    let queries = ext::calibrated_timestamps::Instance::new(gpu.entry(), &gpu.instance);
+    let known = unsafe { queries.get_physical_device_calibrateable_time_domains(gpu.physical) };
+    known.is_ok_and(|known| CLOCKS.iter().all(|clock| known.contains(clock)))
 }
 
 const OF_FILE: vk::ExternalSemaphoreHandleTypeFlags =

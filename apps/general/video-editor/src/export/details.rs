@@ -1,10 +1,10 @@
 use rikka_app::prelude::*;
 use rikka_video::{Container, EncodeSpeed, EncoderChoice, RateMode, SoundFormat, VideoCodec};
-use rikka_widgets::row;
-use video_editor_export::{
+use rikka_video_export::{
     AAC_BITRATES, Audio, FrameRate, Range, Resolution, Settings, Target, Video,
 };
-use video_editor_project::Format;
+use rikka_video_project::Format;
+use rikka_widgets::row;
 
 use super::Exporting;
 use super::wording;

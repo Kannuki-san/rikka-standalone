@@ -8,7 +8,7 @@ use rikka_test_property::{Source, check};
 
 use crate::support::{key, part, sample};
 
-const FINGERPRINT: &str = "0f9a5f3cab77d57ce8103e165a585fecd13bfe2f8f64a5eb386251c1ef077340";
+const FINGERPRINT: &str = "00ef86273047ff1e8d2a43f914adde2e4c9e8502aef2e4ac10b698f2a38ac1f6";
 
 #[test]
 fn reads_back_what_was_written() {

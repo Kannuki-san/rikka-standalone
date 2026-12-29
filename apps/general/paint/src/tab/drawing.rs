@@ -1,6 +1,6 @@
-use paint_document::{AddMethod, Combine, Edit, FileFormat};
 use rikka_app::prelude::*;
 use rikka_image_edit::{Gradient, GradientInk, Marks, Recipe};
+use rikka_paint_document::{AddMethod, Combine, Edit, FileFormat};
 
 use super::Tab;
 use crate::colors::Slot;

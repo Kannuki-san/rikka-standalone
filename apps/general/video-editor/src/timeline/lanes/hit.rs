@@ -1,5 +1,5 @@
 use rikka_app::prelude::*;
-use video_editor_project::{Clip, ClipId, Edge, EditPoint, MarkerId, Project};
+use rikka_video_project::{Clip, ClipId, Edge, EditPoint, MarkerId, Project};
 
 use super::parts::{self, Carried, Parts, fade_handle, level_keys, level_y};
 use super::transition_spans::{self, Grip};

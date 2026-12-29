@@ -17,7 +17,7 @@ Rikka で変更する前に、自分の設定から同じオプションの定�
 | 日付と時刻             | `time.timeZone`、`time.hardwareClockInLocalTime`、`services.automatic-timezoned.enable`、`services.timesyncd.enable`、`networking.timeServers`                                                              |
 | 言語と地域、キーボード | `i18n.defaultLocale`、`i18n.extraLocaleSettings.LC_MESSAGES`、`services.xserver.xkb.layout`、`services.xserver.xkb.variant`、`console.useXkbConfig`、`console.earlySetup`、`i18n.inputMethod.fcitx5.addons` |
 | 電源とバッテリー       | `services.logind.settings.Login.*`、`services.upower.*`                                                                                                                                                     |
-| リモートデスクトップ   | `security.pam.services.rikka-remote`、ファイアウォールの UDP ポート                                                                                                                                         |
+| リモートデスクトップ   | `networking.firewall.allowedUDPPorts`、`networking.firewall.interfaces.tailscale0.allowedUDPPorts`                                                                                                          |
 | パッケージ             | `environment.systemPackages`、インストールした `programs.*` と `services.*`、`rikka.apps.*`                                                                                                                 |
 
 `environment.systemPackages` などのリストは、自分の定義と結合されるため競合しません。

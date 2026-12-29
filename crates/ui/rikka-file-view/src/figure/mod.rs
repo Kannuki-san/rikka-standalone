@@ -2,6 +2,7 @@ mod grip;
 mod load;
 mod orbit;
 mod scene;
+mod tryout;
 
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -11,19 +12,23 @@ use std::time::Duration;
 use rikka_dialog::{Chooser, ChooserResponse};
 use rikka_model::rk3d::BODY;
 use rikka_model::{Error, Member, Model, ModelFile};
+use rikka_physics_trial::Trial;
 use rikka_renderer_3d::ViewportConfig;
 use rikka_sync::{Mutex, MutexGuard};
 use rikka_types::{CancelToken, WindowIdentifier, saturating_seconds};
 use rikka_ui::{
-    Align, Element, Label, MaterialSymbol, Observers, Space, Styled, View, motion, palette, spawn,
-    spawn_blocking, tr, window_identifier,
+    Align, Element, Label, MaterialSymbol, Observers, Space, Styled, View, motion, palette,
+    request_frame, spawn, spawn_blocking, tr, window_identifier,
 };
 use rikka_viewport::{Viewport3d, viewport};
-use rikka_widgets::{ControlSize, button, column, combo, container, row, spinner, status_page};
+use rikka_widgets::{
+    ControlSize, button, column, combo, container, icon, row, spinner, status_page,
+};
 
 use crate::figure::grip::Grip;
 use crate::figure::load::{Loaded, Purpose, Shown};
 use crate::figure::scene::{Refusal, Scene};
+use crate::figure::tryout::Tryout;
 use crate::player::{Player, Ticker};
 use crate::readout::{readout, tool};
 use crate::view::FileView;
@@ -189,6 +194,7 @@ impl Figure {
                 if info.animations.len() > 1 {
                     motion::advance("picker", picker(info));
                 }
+                tryout_toggle(self.scene().tryout().is_some());
                 tool(
                     MaterialSymbol::FIT_SCREEN,
                     |view: &mut FileView| {
@@ -214,9 +220,82 @@ impl Figure {
             Element::new(Grip::new(&self.deck.scene))
                 .position(0.0, 0.0)
                 .fill();
+            self.tryout_card();
         }
         .grow(1.0)
         .build()
+    }
+
+    fn tryout_card(&self) -> Option<Element> {
+        let scene = self.scene();
+        let (tryout, abilities) = (scene.tryout()?, scene.abilities());
+        let trouble = scene.trouble().map(str::to_owned);
+        drop(scene);
+        let is_animated = self.is_animated();
+        Some(tryout::card(
+            &tryout,
+            abilities,
+            is_animated,
+            trouble.as_deref(),
+        ))
+    }
+
+    fn toggle_tryout(&mut self) {
+        let is_open = self.scene().tryout().is_some();
+        let tryout = (!is_open).then(|| Tryout::new(self.is_animated()));
+        self.scene().try_out(tryout);
+        self.prepare_trial();
+        request_frame();
+    }
+
+    fn prepare_trial(&self) {
+        let scene = self.scene();
+        if scene.tryout().is_none() || scene.abilities().is_some() {
+            return;
+        }
+        let Some(model) = scene.model() else {
+            return;
+        };
+        spawn_blocking(
+            move || Trial::new(model),
+            |view: &mut FileView, trial| view.on_figure(|figure| figure.equip(trial)),
+        );
+    }
+
+    fn equip(&mut self, trial: rikka_physics_trial::Result<Trial>) -> bool {
+        match trial {
+            Ok(trial) => self.scene().equip(trial),
+            Err(error) => self.scene().refuse(error.to_string()),
+        }
+        self.follow();
+        request_frame();
+        true
+    }
+
+    fn change_tryout(&mut self, set: impl FnOnce(&mut Tryout)) {
+        let Some(mut tryout) = self.scene().tryout() else {
+            return;
+        };
+        set(&mut tryout);
+        self.scene().try_out(Some(tryout));
+        self.deck.seen.changed();
+        self.follow();
+        request_frame();
+    }
+
+    pub(crate) fn is_playing(&self) -> bool {
+        self.deck.is_playing()
+    }
+
+    pub(crate) fn play_pause(&mut self) -> bool {
+        self.deck.play_pause();
+        self.follow();
+        self.scene().tryout().is_some()
+    }
+
+    fn restart_tryout(&mut self) {
+        self.scene().restart();
+        request_frame();
     }
 
     fn read(&mut self, file: ModelFile, known: Vec<Member>) {
@@ -232,8 +311,9 @@ impl Figure {
         };
         let cancel = self.cancel.clone();
         let scene = Arc::clone(&self.deck.scene);
+        let is_tried_out = self.scene().tryout().is_some();
         spawn_blocking(
-            move || load::read(&file, known, purpose, &scene, cancel),
+            move || load::read(&file, known, purpose, is_tried_out, &scene, cancel),
             move |view: &mut FileView, read: Result<Loaded, Error>| {
                 view.on_figure(|figure| figure.loaded(request, read));
             },
@@ -253,7 +333,7 @@ impl Figure {
                     None => self.state = State::Waiting(summary),
                 }
             }
-            Ok(Loaded::Figure(shown)) => self.show(shown),
+            Ok(Loaded::Figure(shown)) => self.show(*shown),
             Err(error) => {
                 let reason =
                     wording::model_refusal(&error).unwrap_or_else(|| wording::unreadable(&error));
@@ -268,11 +348,11 @@ impl Figure {
 
     fn show(&mut self, shown: Shown) {
         let Shown {
-            prepared,
+            ready,
             members,
             member,
         } = shown;
-        let model = prepared.model();
+        let model = ready.prepared.model();
         let animations: Vec<Label> = model
             .animations
             .iter()
@@ -299,9 +379,9 @@ impl Figure {
 
         let mut scene = self.scene();
         let uploaded = match kept {
-            Some(_) => scene.replace(prepared, chosen),
+            Some(_) => scene.replace(ready, chosen),
             None => {
-                let uploaded = scene.show(prepared);
+                let uploaded = scene.show(ready);
                 if let Some(at) = chosen {
                     scene.play(at);
                 }
@@ -338,13 +418,12 @@ impl Figure {
                     Refusal::Upload(error) => wording::unreadable(error),
                 })
         };
-        match failure {
-            Some(reason) => {
-                self.state = State::Failed(reason);
-                true
-            }
-            None => self.note_trouble(),
+        if let Some(reason) = failure {
+            self.state = State::Failed(reason);
+            return true;
         }
+        self.prepare_trial();
+        self.note_trouble()
     }
 
     fn note_trouble(&mut self) -> bool {
@@ -427,18 +506,19 @@ impl Figure {
         true
     }
 
-    pub(crate) fn follow(&mut self) {
+    fn follow(&mut self) {
         if self.deck.is_playing() {
             self.ticker.start();
         }
     }
 
     pub(crate) fn tick(&mut self) -> bool {
-        if !self.deck.is_playing() {
+        let has_stopped = !self.deck.is_playing();
+        if has_stopped {
             self.ticker.stop();
         }
         self.deck.seen.changed();
-        self.note_trouble()
+        self.note_trouble() || has_stopped
     }
 }
 
@@ -473,6 +553,7 @@ impl Player for Deck {
         let playing = !scene.is_playing();
         scene.set_playing(playing);
         drop(scene);
+        request_frame();
         self.seen.changed();
     }
 
@@ -499,6 +580,23 @@ fn waiting(summary: &Label) -> impl View {
             }),
         )
         .grow(1.0)
+}
+
+fn tryout_toggle(is_on: bool) -> impl View {
+    let face = button(icon(MaterialSymbol::DIRECTIONS_RUN).extent(rikka_ui::Length::px(18.0)));
+    match is_on {
+        true => face.secondary(),
+        false => face.ghost(),
+    }
+    .icon_only()
+    .small()
+    .on_press(|view: &mut FileView| {
+        view.on_figure(|figure| {
+            figure.toggle_tryout();
+            true
+        });
+    })
+    .tooltip(tr!("file-view.tryout.open"))
 }
 
 fn wardrobe(info: &ModelInfo) -> impl View {

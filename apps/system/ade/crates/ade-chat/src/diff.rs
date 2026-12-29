@@ -14,8 +14,13 @@ use rikka_widgets::column;
 const GUTTER: f32 = 16.0;
 
 pub(crate) fn changed<C: Labels>(change: &Change) -> Option<Element> {
+    lines::<C>(change).map(file)
+}
+
+pub(crate) fn lines<C: Labels>(change: &Change) -> Option<Element> {
     let mut rows = Rows::upto(BESIDE);
     let language = Language::from_path(&change.path);
+    let mut told = 0;
 
     for (index, hunk) in change.hunks.iter().enumerate() {
         if index > 0 {
@@ -26,12 +31,14 @@ pub(crate) fn changed<C: Labels>(change: &Change) -> Option<Element> {
         let inked: Vec<(Ink, &str)> = hunk.lines.iter().map(inked).collect();
         let painted = code::highlighted_code(language, theme().syntax(), &inked);
         for (line, spans) in hunk.lines.iter().zip(painted) {
+            told += usize::from(!matches!(line, Line::Context(_)));
             let line = line.clone();
             rows.push(move || line_row(&line, spans.clone()));
         }
     }
+    rows.leave_out((change.added + change.removed).saturating_sub(told));
 
-    file::<C>(rows)
+    rows.into_body::<C>()
 }
 
 pub(crate) fn written<C: Labels>(path: &str, text: &str) -> Option<Element> {
@@ -44,7 +51,7 @@ pub(crate) fn written<C: Labels>(path: &str, text: &str) -> Option<Element> {
         rows.push(move || marked("+", &line, Ink::Arriving, spans.clone()));
     }
 
-    file::<C>(rows)
+    rows.into_body::<C>().map(file)
 }
 
 pub(crate) fn replacing<C: Labels>(path: &str, edits: &[Replacement<'_>]) -> Option<Element> {
@@ -71,21 +78,18 @@ pub(crate) fn replacing<C: Labels>(path: &str, edits: &[Replacement<'_>]) -> Opt
         }
     }
 
-    file::<C>(rows)
+    rows.into_body::<C>().map(file)
 }
 
-fn file<C: Labels>(rows: Rows) -> Option<Element> {
-    let body = rows.into_body::<C>()?;
-    Some(
-        card(
-            column! {
-                body;
-            },
-            Inset::xy(0.0, 6.0),
-            palette().outline,
-        )
-        .any(),
+fn file(body: Element) -> Element {
+    card(
+        column! {
+            body;
+        },
+        Inset::xy(0.0, 6.0),
+        palette().outline,
     )
+    .any()
 }
 
 fn line_row(line: &Line, spans: Arc<[TextSpan]>) -> Element {

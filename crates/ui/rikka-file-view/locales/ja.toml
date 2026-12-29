@@ -37,3 +37,27 @@ total_bytes = "モデルと関連ファイルの合計が大きすぎて開け�
 vertices = "頂点が多すぎてこのモデルを開けません（{actual}、上限 {allowed}）。"
 indices = "三角形のインデックスが多すぎてこのモデルを開けません（{actual}、上限 {allowed}）。"
 keyframes = "キーフレームが多すぎてこのモーションを開けません（{actual}、上限 {allowed}）。"
+
+[file-view.tryout]
+open = "動かして確認"
+play = "再生"
+pause = "一時停止"
+restart = "最初から"
+wind = "風"
+gravity = "重力"
+bones = "ボーン"
+shapes = "当たり判定"
+edges = "ワイヤーフレーム"
+hint = "髪や服はドラッグで引っ張れます。Ctrl を押しながらドラッグすると、全身を動かせます。"
+guessed = "このモデルには物理の設定がないため、推測で揺らしています。"
+preparing = "物理を準備しています…"
+stiff = "このモデルに揺れるものはありません。"
+failed = "動きが止まりました: {reason}"
+
+[file-view.tryout.act]
+stand = "立つ"
+walk = "歩く"
+turn = "振り向く"
+jump = "跳ぶ"
+shake_head = "首を振る"
+crouch = "しゃがむ"

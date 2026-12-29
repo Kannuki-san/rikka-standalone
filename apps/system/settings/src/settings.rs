@@ -1,10 +1,10 @@
 use rikka_app::prelude::*;
-use rikka_llm_settings::{LlmSettings, llm_settings};
 use rikka_nix::{Progress, Stage};
 use rikka_session::settings_app::{Link, Spot};
 use rikka_sound::NodeKind;
 use rikka_widgets::column;
 
+use crate::android_apps::{self, AndroidApps};
 use crate::appearance::{self, Appearance};
 use crate::audio::{self, Audio};
 use crate::backup::{self, Backup, Fetched, Restored};
@@ -72,7 +72,7 @@ pub(crate) struct Settings {
     date_time: DateTimePage,
     defaults: Defaults,
     windows_apps: WindowsApps,
-    llm: LlmSettings,
+    android_apps: AndroidApps,
     system: System,
     backup: Backup,
     pending: Pending,
@@ -111,7 +111,7 @@ impl Settings {
             date_time: DateTimePage::new(),
             defaults: Defaults::new(),
             windows_apps: WindowsApps::new(),
-            llm: LlmSettings::load(),
+            android_apps: AndroidApps::new(),
             system: System::new(),
             backup: Backup::new(),
             pending: Pending::new(move |progress| {
@@ -214,6 +214,10 @@ impl Settings {
         self.remote.write(&mut self.pending, key, value);
     }
 
+    pub(crate) fn align_remote_firewall(&mut self) {
+        self.remote.align_firewall(&mut self.pending);
+    }
+
     pub(crate) fn commit_time_servers(&mut self) {
         self.date_time.commit_servers(&mut self.pending);
     }
@@ -259,7 +263,7 @@ impl Settings {
             Section::DateTime => &mut self.date_time,
             Section::Defaults => &mut self.defaults,
             Section::WindowsApps => &mut self.windows_apps,
-            Section::Llm => &mut self.llm,
+            Section::AndroidApps => &mut self.android_apps,
             Section::System => &mut self.system,
             Section::Backup => &mut self.backup,
         };
@@ -362,7 +366,7 @@ fn body(settings: &Settings) -> impl View {
                 Section::DateTime => date_time::view(&settings.date_time, pending),
                 Section::Defaults => defaults::view(&settings.defaults),
                 Section::WindowsApps => windows_apps::view(&settings.windows_apps),
-                Section::Llm => llm_settings(&settings.llm),
+                Section::AndroidApps => android_apps::view(&settings.android_apps),
                 Section::System => system::view(&settings.system, pending),
                 Section::Backup => backup::view(&settings.backup),
             }

@@ -20,7 +20,9 @@ name = "main"
 path = "tests/main.rs"
 
 [dependencies]
+rikka-types.workspace = true
 rustix.workspace = true
+sha2.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 

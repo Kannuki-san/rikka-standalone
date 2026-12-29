@@ -3,6 +3,7 @@ use std::time::Instant;
 
 use crate::attachment::Attachment;
 use crate::side_effect::SideEffect;
+use ade_tools::{ChangeSet, CommandEffect};
 use rikka_llm::Value;
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -24,6 +25,10 @@ pub struct Call {
     displayed: Vec<Attachment>,
     #[serde(skip)]
     running_since: Option<Instant>,
+    #[serde(skip)]
+    awaited: Option<u64>,
+    #[serde(skip)]
+    revision: u32,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -31,6 +36,8 @@ pub struct CallResult {
     pub output: Arc<str>,
     pub failed: bool,
     pub detail: Option<Arc<SideEffect>>,
+    /// What the changes of a command that still runs will arrive under.
+    pub awaited: Option<u64>,
     pub pictured: Vec<Attachment>,
     pub displayed: Vec<Attachment>,
     pub loaded: Vec<Arc<str>>,
@@ -49,6 +56,8 @@ impl Call {
             pictured: Vec::new(),
             displayed: Vec::new(),
             running_since: Some(Instant::now()),
+            awaited: None,
+            revision: 0,
         }
     }
 
@@ -60,6 +69,22 @@ impl Call {
         self.displayed = result.displayed;
         self.loaded = result.loaded;
         self.running_since = None;
+        self.awaited = result.awaited;
+    }
+
+    pub(crate) fn awaits(&self, command: u64) -> bool {
+        self.awaited == Some(command)
+    }
+
+    pub(crate) fn place_changes(&mut self, changes: &ChangeSet) {
+        self.awaited = None;
+        self.revision += 1;
+        let effect = CommandEffect {
+            log: self.detail().and_then(SideEffect::output_log).cloned(),
+            awaited: None,
+            changes: changes.clone(),
+        };
+        self.detail = (!effect.is_empty()).then(|| Arc::new(SideEffect::Command(effect)));
     }
 
     pub(crate) fn picture(&mut self, picture: Attachment) {
@@ -95,6 +120,12 @@ impl Call {
         self.detail.as_deref()
     }
 
+    /// Counts the times [`detail`](Call::detail) changed after the call was answered.
+    #[must_use]
+    pub fn revision(&self) -> u32 {
+        self.revision
+    }
+
     #[must_use]
     pub fn displayed(&self) -> &[Attachment] {
         &self.displayed
@@ -128,6 +159,7 @@ impl Call {
 pub struct CallSketch {
     tool: Arc<str>,
     running: bool,
+    awaited: Option<u64>,
 }
 
 impl CallSketch {
@@ -135,7 +167,12 @@ impl CallSketch {
         CallSketch {
             tool: Arc::clone(&call.tool),
             running: call.is_running(),
+            awaited: call.awaited,
         }
+    }
+
+    pub(crate) fn awaits(&self, command: u64) -> bool {
+        self.awaited == Some(command)
     }
 
     #[must_use]

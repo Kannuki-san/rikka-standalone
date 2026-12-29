@@ -12,6 +12,7 @@ mod rename;
 mod replace;
 mod retention;
 mod staged;
+mod stamp;
 mod symlinks;
 
 pub use aside::set_aside;
@@ -29,4 +30,5 @@ pub use rename::rename_new;
 pub use replace::{Replace, replace};
 pub use retention::Retention;
 pub use staged::Staged;
+pub use stamp::Stamp;
 pub use symlinks::resolve_symlinks;

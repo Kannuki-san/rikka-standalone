@@ -432,3 +432,48 @@ fn frame_without_model() -> Frame {
         });
     frame
 }
+
+#[test]
+fn a_wireframe_lies_on_the_surface_whether_it_has_a_material_or_not() {
+    let mut renderer = renderer();
+    let mut view = viewport(&mut renderer);
+    let bare = {
+        let mut model = (*quad_model()).clone();
+        for submesh in model.meshes.iter_mut().flat_map(|mesh| &mut mesh.submeshes) {
+            submesh.material = None;
+        }
+        Arc::new(model)
+    };
+    for model in [quad_model(), bare] {
+        let gpu = GpuModel::upload(&mut renderer, model).expect("an uploaded model");
+        let mut instance = gpu.instance();
+        instance.set_transform(Mat4::from_rotation_y(0.7));
+        instance.refresh();
+        let edges = gpu
+            .wireframe(&mut renderer, Vec4::new(0.0, 1.0, 0.0, 1.0))
+            .expect("the edges");
+
+        let mut frame = frame(&gpu, &instance);
+        gpu.drawing(&instance)
+            .restyled(&edges)
+            .draw_into(&mut frame);
+        let pixels = read(&mut renderer, &mut view, &frame);
+        let side = SIZE as usize;
+        let lines: Vec<usize> = (side / 4..side * 3 / 4)
+            .map(|y| {
+                let row = side / 4..side * 3 / 4;
+                row.filter(|&x| {
+                    let (r, g, _, _) = pixel(&pixels, x, y);
+                    g > 180 && r < 90
+                })
+                .count()
+            })
+            .collect();
+        let crossed = lines.iter().filter(|count| **count > 0).count();
+        assert!(crossed > side / 3, "the diagonal shows in {crossed} rows");
+        let filled = lines.iter().filter(|count| **count > side / 8).count();
+        assert!(filled <= 2, "{filled} rows are filled instead of outlined");
+        drop(edges);
+        gpu.destroy(&mut renderer);
+    }
+}

@@ -1,7 +1,7 @@
 use std::fmt;
 use std::sync::Arc;
 
-use rikka_agent::{Deferred, Function, Reply, ToolKit, ToolKitRegistry};
+use rikka_agent::{Access, Deferred, Function, Reply, ToolKit, ToolKitRegistry};
 use rikka_llm::{Tool, Value};
 use rikka_prompt::{Facts, Prompt};
 use serde::Deserialize;
@@ -94,7 +94,8 @@ pub(crate) fn declare(
         };
         let found = run(&deferred, &catalog, most, input);
         async move { found }
-    }))
+    })
+    .with_access(Access::Reads))
 }
 
 fn run(

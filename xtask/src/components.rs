@@ -134,6 +134,7 @@ pub(crate) const COMPONENTS: &[Component] = &[
         &[
             named("rikka-ade", "rikka-ade"),
             named("rikka-ade-askpass", "rikka-ade-askpass"),
+            named("rikka-ade-studio", "rikka-ade-studio"),
         ],
         &[data_file(
             "apps/system/ade/rikka-ade.desktop",
@@ -156,17 +157,6 @@ pub(crate) const COMPONENTS: &[Component] = &[
     )
     .on_windows(),
     application(
-        "modeler",
-        Offer::Offered,
-        &[named("rikka-modeler", "rikka-modeler")],
-        &[data_file(
-            "apps/general/modeler/rikka-modeler.desktop",
-            APPLICATIONS_DIRECTORY,
-        )],
-        &[icon("rikka-modeler", "deployed_code")],
-    )
-    .on_windows(),
-    application(
         "proton",
         Offer::Offered,
         &[named("rikka-proton", "rikka-proton")],
@@ -178,7 +168,7 @@ pub(crate) const COMPONENTS: &[Component] = &[
     ),
     application(
         "remote-viewer",
-        Offer::Offered,
+        Offer::Required,
         &[named("rikka-remote-viewer", "rikka-remote-viewer")],
         &[data_file(
             "apps/general/remote/rikka-remote-viewer.desktop",
@@ -226,6 +216,8 @@ const BASE: Component = Component {
     pam: &["rikka-lock"],
     session: Contents {
         programs: &[
+            named("rikka-android", "rikka-android"),
+            named("rikka-android-desk", "rikka-android-desk"),
             named("rikka-portal-cast", "rikka-portal-cast"),
             named("rikka-cli", "rikka"),
             named("rikka-compositor", "rikka-compositor"),
@@ -235,6 +227,10 @@ const BASE: Component = Component {
             named("rikka-windows", "rikka-windows"),
         ],
         data: &[
+            data_file(
+                "apps/system/android/rikka-android-desk.desktop",
+                APPLICATIONS_DIRECTORY,
+            ),
             data_file(
                 "apps/system/windows/rikka-windows.desktop",
                 APPLICATIONS_DIRECTORY,
@@ -291,7 +287,10 @@ const BASE: Component = Component {
                 into: "share/zsh/site-functions",
             },
         ],
-        icons: &[icon("rikka-windows", "window")],
+        icons: &[
+            icon("rikka-android-desk", "android"),
+            icon("rikka-windows", "window"),
+        ],
     },
     system: Contents {
         programs: &[
@@ -462,7 +461,7 @@ const REMOTE: Component = Component {
         name: "Remote desktop server",
         summary: "Shares this session with Rikka Remote Viewer",
     },
-    offer: Offer::Offered,
+    offer: Offer::Required,
     windows: false,
     pam: &["rikka-remote"],
     session: Contents {
@@ -482,7 +481,7 @@ const REPLAY: Component = Component {
         name: "Instant replay",
         summary: "Keeps the last few minutes of the screen in memory to save as a clip",
     },
-    offer: Offer::Offered,
+    offer: Offer::Required,
     windows: false,
     pam: &[],
     session: Contents {

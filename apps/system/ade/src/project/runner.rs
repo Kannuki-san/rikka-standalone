@@ -28,6 +28,7 @@ use crate::project::state::Project;
 pub(crate) struct Runner {
     root: PathBuf,
     built: u64,
+    hired: Option<ConnectedModel>,
     desk: Desk,
     connection: Connection,
     machine: Tracked<Machine>,
@@ -75,6 +76,7 @@ impl Runner {
         let mut runner = Runner {
             root: PathBuf::new(),
             built: 0,
+            hired: None,
             desk,
             connection,
             machine: Tracked::default(),
@@ -174,7 +176,7 @@ impl Runner {
     }
 
     pub(crate) fn browser(&self) -> Option<&Browser> {
-        self.stage().map(Stage::browser)
+        self.stage().and_then(Stage::browser)
     }
 
     pub(crate) fn browsing(&self) -> &Browsing {
@@ -282,7 +284,12 @@ impl Runner {
         self.desk.connect(llm)
     }
 
+    pub(crate) fn hired(&self) -> Option<&ConnectedModel> {
+        self.hired.as_ref()
+    }
+
     pub(crate) fn ask(&mut self, hired: ConnectedModel, ask: Ask) -> ade_thread::Result<()> {
+        self.hired = Some(hired.clone());
         let replies = self
             .desk
             .ask(hired, ask)
@@ -560,7 +567,7 @@ impl Runner {
     }
 
     fn computer(&self) -> Option<&Computer> {
-        self.stage().map(Stage::computer)
+        self.stage().and_then(Stage::computer)
     }
 
     pub(crate) fn machine_stands(&mut self, standing: ade_computer::Status) {
@@ -625,13 +632,21 @@ impl Runner {
             let thread = staged.clone();
             staging.say(move |project| project.staged(&thread));
         });
+        let pointing = notify.clone();
+        let pointed = thread.clone();
+        stage.apps().watch_pointing(move |place| {
+            let thread = pointed.clone();
+            pointing.say(move |project| project.pointed_at(&thread, &place));
+        });
+        let (Some(browser), Some(computer)) = (stage.browser(), stage.computer()) else {
+            return;
+        };
         let browsing = notify.clone();
         let browsed = thread.clone();
-        stage.browser().watch(move || {
+        browser.watch(move || {
             let thread = browsed.clone();
             browsing.say(move |project| project.browsed(&thread));
         });
-        let computer = stage.computer();
         computer.watch(move |screen| {
             let thread = thread.clone();
             match screen {

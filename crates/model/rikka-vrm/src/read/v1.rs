@@ -1,4 +1,4 @@
-use rikka_model_core::glam::{Vec2, Vec3, Vec4};
+use rikka_model_core::glam::{Quat, Vec2, Vec3, Vec4};
 
 use rikka_gltf::SourceDocument;
 use rikka_gltf::TextureMap;
@@ -20,7 +20,8 @@ use super::super::first_person::{FirstPersonKind, MeshAnnotation};
 use super::super::look_at::{LookAt, LookAtKind, RangeMap};
 use super::super::meta::{AvatarPermission, CommercialUsage, CreditNotation, Meta, Modification};
 use super::super::spring::{
-    Collider, ColliderGroup, ColliderShape, Spring, SpringBone, SpringJoint,
+    Collider, ColliderGroup, ColliderShape, Spring, SpringBone, SpringJoint, SpringLimit,
+    SpringRange,
 };
 use super::resolve::Resolved;
 
@@ -313,7 +314,13 @@ fn spring_bone(
             joints: spring
                 .joints
                 .iter()
-                .filter_map(|joint| {
+                .enumerate()
+                .filter_map(|(at, joint)| {
+                    let is_tail = at + 1 == spring.joints.len();
+                    let described = joint.extensions.as_ref().filter(|_| !is_tail);
+                    let limit = described
+                        .and_then(|extensions| extensions.limit.as_ref())
+                        .and_then(|value| spring_limit(value, ctx));
                     Some(SpringJoint {
                         node: resolved.node(joint.node, "spring bone joint", ctx)?,
                         hit_radius: joint.hit_radius.unwrap_or(0.0),
@@ -324,6 +331,7 @@ fn spring_bone(
                             .map(Vec3::from_array)
                             .unwrap_or(Vec3::NEG_Y),
                         drag: joint.drag_force.unwrap_or(0.5),
+                        limit,
                     })
                 })
                 .collect(),
@@ -339,6 +347,50 @@ fn spring_bone(
         .filter(|spring| !spring.joints.is_empty())
         .collect();
     (bone, extended)
+}
+
+fn spring_limit(value: &serde_json::Value, ctx: &mut ImportCtx<'_>) -> Option<SpringLimit> {
+    let described =
+        super::read_extension::<raw::SpringLimit>(Some(value), raw::SPRING_LIMIT, ctx)?.limit;
+    let (range, rotation) = match described {
+        raw::LimitShape {
+            cone: Some(cone), ..
+        } => (SpringRange::Cone { angle: cone.angle }, cone.rotation),
+        raw::LimitShape {
+            hinge: Some(hinge), ..
+        } => (SpringRange::Hinge { angle: hinge.angle }, hinge.rotation),
+        raw::LimitShape {
+            spherical: Some(spherical),
+            ..
+        } => (
+            SpringRange::Spherical {
+                pitch: spherical.pitch,
+                yaw: spherical.yaw,
+            },
+            spherical.rotation,
+        ),
+        _ => {
+            ctx.warn(Warning::Repaired(
+                "ignoring spring bone limit without shape".to_owned(),
+            ));
+            return None;
+        }
+    };
+    let is_sound = match range {
+        SpringRange::Cone { angle } | SpringRange::Hinge { angle } => angle >= 0.0,
+        SpringRange::Spherical { pitch, yaw } => pitch >= 0.0 && yaw >= 0.0,
+    };
+    let rotation = rotation.map_or(Quat::IDENTITY, Quat::from_array);
+    if !is_sound || !(0.99..=1.01).contains(&rotation.length()) {
+        ctx.warn(Warning::Repaired(
+            "ignoring spring bone limit with a negative angle or no unit rotation".to_owned(),
+        ));
+        return None;
+    }
+    Some(SpringLimit {
+        range,
+        rotation: rotation.normalize(),
+    })
 }
 
 fn collider_shape(described: &raw::ColliderShape) -> Option<ColliderShape> {

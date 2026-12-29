@@ -10,7 +10,7 @@ use rikka_engine_protocol::messages::{
 };
 use rikka_engine_protocol::{Inbox, Packet, Queue, Receipt};
 use rikka_sync::Mutex;
-use rikka_web::Runtime;
+use rikka_web::{Profile, Runtime};
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::fs::{CWD, Mode, mkfifoat};
 use rustix::process::{
@@ -33,9 +33,14 @@ pub(crate) struct FakeEngine {
 
 impl FakeEngine {
     pub(crate) fn start() -> (Runtime, FakeEngine) {
+        FakeEngine::start_in(Profile::Ephemeral)
+    }
+
+    pub(crate) fn start_in(profile: Profile) -> (Runtime, FakeEngine) {
         let handoff = install();
         let _starting = STARTING.lock();
         let runtime = Runtime::builder()
+            .profile(profile)
             .gpu(headless())
             .start()
             .expect("the runtime starts the fake engine");
@@ -61,6 +66,11 @@ impl FakeEngine {
         let (runtime, mut engine) = FakeEngine::start();
         engine.send(from_engine::Message::Ready(Ready {}));
         (runtime, engine)
+    }
+
+    pub(crate) fn has_ended(&self) -> bool {
+        let mut ended = [PollFd::new(&self.process, PollFlags::IN)];
+        poll(&mut ended, Some(&Timespec::default())).expect("the fake engine is watched") > 0
     }
 
     pub(crate) fn send(&mut self, message: from_engine::Message) {

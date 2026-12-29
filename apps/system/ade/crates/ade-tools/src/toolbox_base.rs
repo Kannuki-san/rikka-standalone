@@ -10,8 +10,8 @@ use rikka_sync::Mutex;
 
 use crate::askpass::Askpass;
 use crate::docs::{
-    ASK, BASH, COMPUTER, DEFERRED, Docs, EDIT, JOB, SECRET, TOOL_SEARCH, TOOL_SEARCH_SERVERS, VIEW,
-    WEB_FETCH, WEB_SEARCH, WRITE,
+    ASK, BASH, COMPUTER, DEFERRED, Docs, EDIT, IMAGE_SEARCH, JOB, SANDBOX, SECRET, TOOL_SEARCH,
+    TOOL_SEARCH_SERVERS, VIEW, WEB_FETCH, WEB_SEARCH, WRITE,
 };
 use crate::error::{Error, Result};
 use crate::file_access::FileAccess;
@@ -22,10 +22,13 @@ use crate::logs::Logs;
 use crate::machine::Machine;
 use crate::path_instructions::PathInstructions;
 use crate::questions::Questions;
+use crate::sandbox::Sandbox;
 use crate::secrets::Secrets;
 use crate::toolbox_builder::ToolboxBuilder;
+use crate::view::Sight;
 use crate::{
-    ask, bash, edit, job, request_secret, tool_search, view, web_fetch, web_search, write,
+    ask, bash, edit, image_search, job, request_secret, tool_search, view, web_fetch, web_search,
+    write,
 };
 
 #[derive(Debug)]
@@ -40,6 +43,7 @@ pub(crate) struct ToolboxBase {
     files: Arc<Files>,
     logs: Logs,
     askpass: Option<PathBuf>,
+    sandbox: Option<Sandbox>,
 }
 
 pub(crate) struct Owned {
@@ -105,6 +109,7 @@ impl ToolboxBase {
             files: Arc::new(files),
             logs,
             askpass: builder.askpass.clone(),
+            sandbox: builder.sandbox.clone(),
         })
     }
 
@@ -122,12 +127,18 @@ impl ToolboxBase {
 
         let bash = docs.get(BASH)?;
         let jobs = Jobs::new(Notices::new(), most(bash, "retain_bytes")?);
+        let (bash, sight) = match self.sandbox {
+            Some(_) => (docs.get(SANDBOX)?, Sight::Inside),
+            None => (bash, Sight::Everywhere),
+        };
 
         let shell = bash::Bash {
             files: Arc::clone(&self.files),
+            history: history.clone(),
             jobs: jobs.clone(),
             logs: self.logs.clone(),
             machine: machine.clone(),
+            sandbox: self.sandbox.clone(),
             secrets: secrets.clone(),
             askpass,
             told_failure: Mutex::new(None),
@@ -135,10 +146,10 @@ impl ToolboxBase {
         let mut functions = vec![
             bash::declare(shell, bash, facts)?,
             job::declare(&jobs, docs.get(JOB)?, facts)?,
-            view::declare(&self.files, docs.get(VIEW)?, facts)?,
+            view::declare(&self.files, sight, docs.get(VIEW)?, facts)?,
         ];
         if let Some(machine) = &machine {
-            functions.push(machine.tool(docs.get(COMPUTER)?, facts)?);
+            functions.extend(machine.tool(docs.get(COMPUTER)?, facts)?);
         }
         let access = Arc::new(FileAccess {
             files: Arc::clone(&self.files),
@@ -154,17 +165,20 @@ impl ToolboxBase {
             functions.extend([
                 web_search::declare(web, docs.get(WEB_SEARCH)?, facts)?,
                 web_fetch::declare(web, &self.files, docs.get(WEB_FETCH)?, facts)?,
+                image_search::declare(web, &self.files, docs.get(IMAGE_SEARCH)?, facts)?,
             ]);
         }
 
         if let Some(questions) = &questions {
             functions.push(ask::declare(questions, docs.get(ASK)?, facts)?);
-            functions.push(request_secret::declare(
-                questions,
-                &secrets,
-                docs.get(SECRET)?,
-                facts,
-            )?);
+            if self.sandbox.is_none() {
+                functions.push(request_secret::declare(
+                    questions,
+                    &secrets,
+                    docs.get(SECRET)?,
+                    facts,
+                )?);
+            }
         }
         functions.extend(self.tools.iter().cloned());
 
@@ -228,11 +242,10 @@ impl ToolboxBase {
 }
 
 fn masked(function: Function, secrets: &Secrets) -> Function {
-    let lasting = function.is_lasting();
-    let tool = function.tool().clone();
+    let unmasked = function.clone();
     let secrets = secrets.clone();
-    let wrapped = Function::new(tool, move |input: Value| {
-        let answer = function.call(input);
+    function.handled_by(move |input: Value| {
+        let answer = unmasked.call(input);
         let secrets = secrets.clone();
         async move {
             let masks = secrets.masks();
@@ -241,11 +254,7 @@ fn masked(function: Function, secrets: &Secrets) -> Function {
                 Err(error) => Err(masks.mask(&error).into_owned()),
             }
         }
-    });
-    match lasting {
-        true => wrapped.survives_compaction(),
-        false => wrapped,
-    }
+    })
 }
 
 fn names(searchable: &[Tool]) -> String {

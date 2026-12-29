@@ -11,9 +11,9 @@ mod text;
 
 use std::rc::Rc;
 
-use paint_document::{Area, Combine, Layer, LayerId};
 use rikka_app::prelude::*;
 use rikka_figure::{Keys, constrain_angle};
+use rikka_paint_document::{Area, Combine, Layer, LayerId};
 use rikka_ui::ScrollSource;
 
 pub(crate) use grip::Grip;
@@ -198,7 +198,7 @@ impl Widget for Canvas {
         let extent = self.camera.extent();
         if extent.width > 0.0 && extent.height > 0.0 {
             let texels = self.camera.scale() * ctx.scale();
-            self.picture.wish(paint_document::level_for(texels));
+            self.picture.wish(rikka_paint_document::level_for(texels));
         }
         ctx.draw_quad(Quad::new(bounds).fill(palette().surface_variant));
         state.menu.paint(ctx);

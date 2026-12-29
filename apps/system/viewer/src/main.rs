@@ -2,7 +2,9 @@ mod bar;
 mod open_file;
 mod screen;
 mod viewer;
+mod watching;
 
+use rikka_app::Sender;
 use rikka_app::prelude::*;
 use rikka_file_kind::{Extent, Kind};
 use rikka_ui_video::VideoStore;
@@ -42,11 +44,14 @@ fn windows(open: LaunchRequest) -> Vec<Window<Viewer>> {
 }
 
 fn window(viewer: Viewer, title: Label, size: (f32, f32)) -> Window<Viewer> {
-    Window::new(move || viewer, viewer::view)
-        .title(title)
-        .size(size.0, size.1)
-        .min_size(SMALLEST.0, SMALLEST.1)
-        .on_start(|viewer: &mut Viewer| viewer.start())
+    Window::new(
+        move |sender: Sender<Viewer>| viewer.watched_by(sender),
+        viewer::view,
+    )
+    .title(title)
+    .size(size.0, size.1)
+    .min_size(SMALLEST.0, SMALLEST.1)
+    .on_start(|viewer: &mut Viewer| viewer.start())
 }
 
 fn size(file: &OpenFile) -> (f32, f32) {

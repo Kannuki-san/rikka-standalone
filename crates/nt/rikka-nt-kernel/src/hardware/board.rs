@@ -7,6 +7,7 @@ use rikka_nt_shared::Private;
 
 use super::property::{Value, kind};
 use crate::power::Speed;
+use crate::processor::abilities;
 use crate::registry::Registry;
 use crate::topology::Topology;
 
@@ -123,14 +124,15 @@ pub(super) fn describe(registry: &Registry) -> Result<(), NtStatus> {
         0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0, 0, 0, 0, 0, 0, 0, 0,
     ];
     let processor = Processor::current();
-    for number in 0..Topology::current().processor_count() {
+    for (number, host) in Topology::current().hosts().iter().enumerate() {
         put(
             &format!("{DESCRIPTION}\\CentralProcessor\\{number}"),
             vec![
                 ("ProcessorNameString", Value::text(&processor.name)),
                 ("VendorIdentifier", Value::text(&processor.maker)),
                 ("Identifier", Value::text(processor.identifier())),
-                ("~MHz", Value::Number(Speed::of(number).highest)),
+                ("~MHz", Value::Number(Speed::of(*host).highest)),
+                ("FeatureSet", Value::Number(abilities().kernel() as u32)),
                 (
                     "Component Information",
                     Value::Raw(kind::BYTES, vec![0; 16]),

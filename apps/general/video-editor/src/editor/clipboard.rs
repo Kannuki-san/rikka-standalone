@@ -1,5 +1,5 @@
 use rikka_app::prelude::*;
-use video_editor_project::{ClipId, Edit, EditPoint, Piece};
+use rikka_video_project::{ClipId, Edit, EditPoint, Piece};
 
 use super::{Pointing, VideoEditor};
 

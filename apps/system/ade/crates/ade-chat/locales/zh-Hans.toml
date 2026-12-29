@@ -95,5 +95,9 @@ named = "{name} {count} 次"
 failed = "失败 {count} 次"
 others = "另有 {count} 个"
 
+[chat.changes]
+unlisted = "另有 {count} 个文件"
+binary = "二进制"
+
 [chat.attachment]
 unseen = "{model} 不支持图片，只会得知附有图片。"

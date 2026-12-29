@@ -242,16 +242,30 @@ fn skirt() -> Part {
     part.definition.swings = vec![Swing {
         key: key("front"),
         name: "Front".to_owned(),
-        joints: vec![
-            SwingJoint::new(element("#front-1")),
-            SwingJoint {
-                radius: Some(0.03),
-                ..SwingJoint::new(element("#front-2"))
+        strands: vec![vec![element("#front-1"), element("#front-2")]],
+        weave: Weave::Open,
+        radius: Profile::between(0.02, 0.03),
+        limit: Some(SwingLimit {
+            range: SwingRange::Spherical {
+                pitch: Profile::from(0.5),
+                yaw: Profile::from(0.25),
             },
-        ],
-        radius: 0.02,
+            rotation: Quat::IDENTITY,
+        }),
         colliders: vec![element("#belt"), element("body#leg")],
-        vrm: Some(VrmSpring::default()),
+        meets_swings: true,
+        vrm: vec![VrmSpring {
+            joints: vec![VrmJoint {
+                bone: element("#front-1"),
+                radius: 0.02,
+                stiffness: 1.0,
+                drag: 0.5,
+                gravity_power: 0.1,
+                gravity_direction: Vec3::NEG_Y,
+                limit: Some(SwingLimit::cone(0.5)),
+            }],
+            center: Some(element("body#hips")),
+        }],
         physbone: Some(PhysBone {
             pull: Curve {
                 value: 0.4,
@@ -267,6 +281,8 @@ fn skirt() -> Part {
             },
             ..PhysBone::default()
         }),
+        described: Some(Digest([7; 32])),
+        ..Swing::new(key("front"), Vec::new(), SwingKind::Skirt.feel())
     }];
     part.definition.contacts = vec![Contact {
         key: key("pat"),
@@ -609,6 +625,14 @@ fn painting() -> Paint {
             "hem",
             PaintNode::Region {
                 regions: BTreeSet::from([key("hem")]),
+            },
+        ),
+        (
+            "woven",
+            PaintNode::Shader {
+                code: "float4 paint(Place p) { return float4(p.normal, k.share); }".to_owned(),
+                knobs: BTreeMap::from([("share".to_owned(), 0.5)]),
+                seed: 7,
             },
         ),
         (

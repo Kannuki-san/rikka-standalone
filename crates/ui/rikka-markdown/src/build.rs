@@ -177,10 +177,10 @@ impl<'a> Builder<'a> {
             Event::End(tag) => self.end(tag),
             Event::Text(text) => self.text(&text),
             Event::Code(code) => self.inline.code(&code),
-            Event::InlineMath(math) => self.inline.code(&format!("${math}$")),
+            Event::InlineMath(math) => self.inline.formula(&math),
             Event::DisplayMath(math) => {
                 self.flush_inline();
-                let block = self.code_block(&math, None);
+                let block = self.display_formula(&math);
                 self.push(block);
             }
             Event::Html(html) => self.raw(&html),

@@ -2,12 +2,13 @@ use std::fs;
 use std::path::Path;
 
 use rikka_nt_abi::memory::PAGE_SIZE;
-use rikka_nt_abi::{Guid, NtStatus, UnicodeString};
+use rikka_nt_abi::{Guid, NtStatus, UnicodeString, flags_of};
 
 use super::memory::Usage;
 use crate::cpu::User;
 use crate::hardware::{Processor, fact};
 use crate::objects::read_text;
+use crate::power::Speed;
 use crate::process::Process;
 use crate::security::Token;
 use crate::services::Fields;
@@ -16,6 +17,13 @@ use crate::topology::Topology;
 
 const RAW_SMBIOS: u32 = u32::from_be_bytes(*b"RSMB");
 const VERSION: [u8; 2] = [3, 4];
+const NO_SERIAL: &str = "Default string";
+
+const SYSTEM_FIRMWARE: &str = "/sys/firmware/efi";
+
+pub(super) fn is_uefi() -> bool {
+    Path::new(SYSTEM_FIRMWARE).is_dir()
+}
 
 pub(super) fn secure_boot() -> Fields {
     const VARIABLE: &str =
@@ -120,22 +128,79 @@ impl Structure {
     }
 }
 
+fn family_of(processor: &Processor) -> u8 {
+    const UNKNOWN: u8 = 2;
+    const FAMILIES: [(&str, u8); 7] = [
+        ("Core(TM) i3", 0xce),
+        ("Core(TM) i5", 0xcd),
+        ("Core(TM) i7", 0xc6),
+        ("Core(TM) i9", 0xcf),
+        ("Xeon", 0xb3),
+        ("Ryzen", 0x6b),
+        ("EPYC", 0x6b),
+    ];
+    let mut families = FAMILIES.iter();
+    let found = families.find(|(name, _)| processor.name.contains(name));
+    found.map_or(UNKNOWN, |(_, family)| *family)
+}
+
+fn processor() -> Structure {
+    const PROCESSOR: u8 = 4;
+    const IS_CENTRAL: u8 = 3;
+    const VOLTAGE: u8 = 0x8b;
+    const CLOCK: u16 = 100;
+    const IS_WORKING: u8 = 0x41;
+    const UNKNOWN_SOCKET: u8 = 2;
+    const HAS_64_BITS: u16 = 1 << 2;
+    const HAS_CORES: u16 = 1 << 3;
+    const HAS_THREADS: u16 = 1 << 4;
+    const PROTECTS_DATA: u16 = 1 << 5;
+    let topology = Topology::current();
+    let known = Processor::current();
+    let family = family_of(known);
+    let speed = Speed::of(topology.hosts().first().copied().unwrap_or_default());
+    let [cores, threads] = [topology.cores.len() as u32, topology.processor_count()];
+    let abilities: u16 = flags_of([
+        (true, HAS_64_BITS | PROTECTS_DATA),
+        (cores > 1, HAS_CORES),
+        (threads > cores, HAS_THREADS),
+    ]);
+    Structure::new(PROCESSOR)
+        .text("CPU 1".to_owned())
+        .bytes(&[IS_CENTRAL, family])
+        .text(known.maker.clone())
+        .bytes(&u64::from(std::arch::x86_64::__cpuid(1).eax).to_le_bytes())
+        .text(known.name.clone())
+        .bytes(&[VOLTAGE])
+        .bytes(&CLOCK.to_le_bytes())
+        .bytes(&(speed.highest as u16).to_le_bytes())
+        .bytes(&(speed.current as u16).to_le_bytes())
+        .bytes(&[IS_WORKING, UNKNOWN_SOCKET])
+        .bytes(&[0xff; 6])
+        .text(NO_SERIAL.to_owned())
+        .text(NO_SERIAL.to_owned())
+        .text(NO_SERIAL.to_owned())
+        .bytes(&[cores as u8, cores as u8, threads as u8])
+        .bytes(&abilities.to_le_bytes())
+        .bytes(&u16::from(family).to_le_bytes())
+}
+
 fn structures() -> Vec<Structure> {
     const BIOS: u8 = 0;
     const SYSTEM: u8 = 1;
     const BOARD: u8 = 2;
     const CHASSIS: u8 = 3;
-    const PROCESSOR: u8 = 4;
     const MEMORY_ARRAY: u8 = 16;
     const MEMORY_DEVICE: u8 = 17;
     const END: u8 = 127;
-    const NO_SERIAL: &str = "Default string";
-    let topology = Topology::current();
+    const UNKNOWN: u8 = 2;
+    const UNKNOWN_DETAIL: u8 = 1 << 2;
+    const IS_MODERN: u8 = 0x05;
+    const STARTS_BY_UEFI: u8 = 1 << 3;
+    let firmware = IS_MODERN | if is_uefi() { STARTS_BY_UEFI } else { 0 };
     let memory = Usage::now().total * PAGE_SIZE as u64;
     let megabytes = (memory >> 20).next_multiple_of(1024);
     let chassis = fact("chassis_type").parse::<u8>().unwrap_or(3);
-    let cores = topology.cores.len() as u8;
-    let threads = topology.processor_count() as u8;
     vec![
         Structure::new(BIOS)
             .text(fact("bios_vendor"))
@@ -144,7 +209,7 @@ fn structures() -> Vec<Structure> {
             .text(fact("bios_date"))
             .bytes(&[0xff])
             .bytes(&0x0800_0000_0001_9880u64.to_le_bytes())
-            .bytes(&[3, 0x0d, 5, 0, 0xff, 0xff]),
+            .bytes(&[3, firmware, 5, 0, 0xff, 0xff]),
         Structure::new(SYSTEM)
             .text(fact("sys_vendor"))
             .text(fact("product_name"))
@@ -170,18 +235,7 @@ fn structures() -> Vec<Structure> {
             .text(NO_SERIAL.to_owned())
             .text(NO_SERIAL.to_owned())
             .bytes(&[3, 3, 3, 3, 0, 0, 0, 0, 0, 1, 0, 0]),
-        Structure::new(PROCESSOR)
-            .text("CPU 1".to_owned())
-            .bytes(&[3, 0xcd])
-            .text("Processor".to_owned())
-            .bytes(&u64::from(std::arch::x86_64::__cpuid(1).eax).to_le_bytes())
-            .text(Processor::current().name.clone())
-            .bytes(&[0x8b, 100, 0, 0, 0, 0, 0, 0x41, 1])
-            .bytes(&[0xff; 6])
-            .text(NO_SERIAL.to_owned())
-            .text(NO_SERIAL.to_owned())
-            .text(NO_SERIAL.to_owned())
-            .bytes(&[cores, cores, threads, 0xfc, 0, 0xcd, 0]),
+        processor(),
         Structure::new(MEMORY_ARRAY)
             .bytes(&[3, 3, 3])
             .bytes(&((memory >> 10) as u32).to_le_bytes())
@@ -189,10 +243,10 @@ fn structures() -> Vec<Structure> {
         Structure::new(MEMORY_DEVICE)
             .bytes(&[5, 0, 0xfe, 0xff, 64, 0, 64, 0])
             .bytes(&(megabytes.min(0x7fff) as u16).to_le_bytes())
-            .bytes(&[9, 0])
+            .bytes(&[UNKNOWN, 0])
             .text("DIMM 0".to_owned())
             .text("BANK 0".to_owned())
-            .bytes(&[0x1a, 0x80, 0, 0, 0])
+            .bytes(&[UNKNOWN, UNKNOWN_DETAIL, 0, 0, 0])
             .text("Memory".to_owned())
             .text(NO_SERIAL.to_owned())
             .text(NO_SERIAL.to_owned())

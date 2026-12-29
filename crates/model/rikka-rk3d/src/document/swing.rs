@@ -1,80 +1,126 @@
 use std::collections::BTreeSet;
 
 use glam::Vec3;
+use rikka_model_core::{Feel, Profile, SwingLimit, Weave};
 use serde::{Deserialize, Serialize};
 
+use crate::digest::{Digest, Hasher};
 use crate::key::Key;
 use crate::reference::ElementRef;
 
-/// Bones that swing: hair, skirts, ribbons.
+/// Strands of bones that swing with one feel: a head of hair, a skirt, a tail.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Swing {
     pub key: Key,
     pub name: String,
-    /// From the root outwards. A bone follows its parent; several may share one.
-    pub joints: Vec<SwingJoint>,
-    pub radius: f32,
+    /// Each strand lists its bones from the root to the tip. Its last bone swings if it has a
+    /// tail and otherwise only marks where the one before it ends. Neighbours in the list are
+    /// neighbours in the weave.
+    pub strands: Vec<Vec<ElementRef>>,
+    #[serde(default, skip_serializing_if = "is_loose")]
+    pub weave: Weave,
+    /// In metres.
+    pub radius: Profile,
+    pub feel: Feel,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<SwingLimit>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub colliders: Vec<ElementRef>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub vrm: Option<VrmSpring>,
+    /// Bounces off other swings that do so too.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub meets_swings: bool,
+    /// The values of the VRM file the swing came from.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub vrm: Vec<VrmSpring>,
+    /// The values of the PhysBone the swing came from, and what only VRChat understands.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub physbone: Option<PhysBone>,
+    /// How the swing was when `vrm` and `physbone` described it. Once it differs, they are out
+    /// of date and files are written from the swing itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub described: Option<Digest>,
 }
 
-/// A bone of a chain and the VRM values that differ from the chain's own.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct SwingJoint {
-    pub bone: ElementRef,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub radius: Option<f32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub stiffness: Option<f32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub drag: Option<f32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub gravity_power: Option<f32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub gravity_direction: Option<Vec3>,
+fn is_loose(weave: &Weave) -> bool {
+    *weave == Weave::Loose
 }
 
-impl SwingJoint {
+impl Swing {
+    /// The thickest a bone may be, in metres.
+    pub const MOST_RADIUS: f32 = 1.0;
+
     #[must_use]
-    pub fn new(bone: ElementRef) -> SwingJoint {
-        SwingJoint {
-            bone,
-            radius: None,
-            stiffness: None,
-            drag: None,
-            gravity_power: None,
-            gravity_direction: None,
+    pub fn new(key: Key, strands: Vec<Vec<ElementRef>>, feel: Feel) -> Swing {
+        Swing {
+            name: key.to_string(),
+            key,
+            strands,
+            weave: Weave::Loose,
+            radius: Profile::from(0.02),
+            feel,
+            limit: None,
+            colliders: Vec::new(),
+            meets_swings: false,
+            vrm: Vec::new(),
+            physbone: None,
+            described: None,
         }
+    }
+
+    /// Every bone of every strand.
+    pub fn bones(&self) -> impl Iterator<Item = &ElementRef> {
+        self.strands.iter().flatten()
+    }
+
+    /// Marks `vrm` and `physbone` as describing the swing as it is now.
+    pub fn mark_described(&mut self) {
+        self.described = Some(self.movement());
+    }
+
+    /// Whether `vrm` and `physbone` still say how the swing moves.
+    #[must_use]
+    pub fn is_described(&self) -> bool {
+        self.described == Some(self.movement())
+    }
+
+    /// The digest of everything that decides how the swing moves, whatever its bones are called.
+    fn movement(&self) -> Digest {
+        let lengths: Vec<usize> = self.strands.iter().map(Vec::len).collect();
+        let values = (
+            lengths,
+            self.weave,
+            &self.radius,
+            &self.feel,
+            &self.limit,
+            self.colliders.len(),
+            self.meets_swings,
+        );
+        let bytes = serde_json::to_vec(&values).expect("numbers and lists have a JSON form");
+        Hasher::new().field(&bytes).finish()
     }
 }
 
+/// A chain of `VRMC_springBone`, value for value.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct VrmSpring {
+    pub joints: Vec<VrmJoint>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub center: Option<ElementRef>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VrmJoint {
+    pub bone: ElementRef,
+    pub radius: f32,
     pub stiffness: f32,
     pub drag: f32,
     pub gravity_power: f32,
     pub gravity_direction: Vec3,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub center: Option<ElementRef>,
-}
-
-impl Default for VrmSpring {
-    fn default() -> VrmSpring {
-        VrmSpring {
-            stiffness: 1.0,
-            drag: 0.5,
-            gravity_power: 0.0,
-            gravity_direction: Vec3::NEG_Y,
-            center: None,
-        }
-    }
+    pub limit: Option<SwingLimit>,
 }
 
 /// A value along the chain: `value` times the curve, or `value` everywhere without one.
@@ -197,7 +243,7 @@ impl Default for Limit {
     }
 }
 
-/// Every setting of a VRChat PhysBone. The first joint of the swing is its root.
+/// Every setting of a VRChat PhysBone. The first bone of the swing's first strand is its root.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PhysBone {

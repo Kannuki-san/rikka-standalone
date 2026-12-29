@@ -47,7 +47,7 @@ pub(super) struct Encoding {
     pub(super) thinking_off: ThinkingOff,
 }
 
-pub(super) fn body(request: &Request, model: &str, encoding: Encoding) -> Result<Value> {
+pub(super) fn head(request: &Request, model: &str, encoding: Encoding) -> Result<Value> {
     if request.temperature.is_some() || request.top_p.is_some() {
         return Err(Error::Unsupported {
             provider: PROVIDER,
@@ -57,16 +57,12 @@ pub(super) fn body(request: &Request, model: &str, encoding: Encoding) -> Result
 
     let plan = breakpoint::place(request, Carries::Everything, encoding.placement);
     let deferral = Deferral::new(request).natively(encoding.dialect.defers_tools());
-    let vendor = encoding.dialect.vendor();
     let ceiling = ceiling(request, encoding.room, encoding.stream);
 
     let mut body = Map::new();
     body.insert("model".to_owned(), json!(model));
     body.insert("max_tokens".to_owned(), json!(ceiling));
-    body.insert(
-        "messages".to_owned(),
-        messages(request, &plan, &deferral, vendor),
-    );
+    body.insert("messages".to_owned(), json!([]));
 
     if !request.system.is_empty() {
         body.insert(
@@ -240,8 +236,10 @@ fn output_config(request: &Request, dialect: MessagesDialect) -> Option<Value> {
     (!config.is_empty()).then_some(Value::Object(config))
 }
 
-fn messages(request: &Request, plan: &Plan, deferral: &Deferral<'_>, vendor: Vendor) -> Value {
-    let messages = request
+pub(super) fn each_turn(request: &Request, encoding: Encoding, take: impl FnMut(Value)) {
+    let plan = breakpoint::place(request, Carries::Everything, encoding.placement);
+    let deferral = Deferral::new(request).natively(encoding.dialect.defers_tools());
+    request
         .messages
         .iter()
         .enumerate()
@@ -249,15 +247,13 @@ fn messages(request: &Request, plan: &Plan, deferral: &Deferral<'_>, vendor: Ven
             let turning = Turning {
                 mark_last: plan.marks(index),
                 ttl: request.ttl,
-                deferral,
-                vendor,
+                deferral: &deferral,
+                vendor: encoding.dialect.vendor(),
             };
             turn(message, turning)
         })
         .filter(|turn| !is_empty(turn))
-        .collect::<Vec<_>>();
-
-    Value::Array(messages)
+        .for_each(take);
 }
 
 fn is_empty(turn: &Value) -> bool {

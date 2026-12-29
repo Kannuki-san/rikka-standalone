@@ -1,6 +1,6 @@
 use rikka_app::prelude::*;
 use rikka_figure::{Affine, GRIP_REACH, Grip, Grips, TURN_GAP};
-use video_editor_project::{Format, Placement, Projection};
+use rikka_video_project::{Format, Placement, Projection};
 
 use super::viewing::Viewing;
 

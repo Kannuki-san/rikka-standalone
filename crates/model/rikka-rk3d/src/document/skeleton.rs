@@ -1,5 +1,5 @@
 use glam::{Quat, Vec3};
-use rikka_model_core::HumanBone;
+use rikka_model_core::{ColliderShape, HumanBone};
 use serde::{Deserialize, Serialize};
 
 use super::{Constraint, Names};
@@ -80,10 +80,18 @@ pub struct Collider {
     pub groups: Vec<String>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
-pub enum ColliderShape {
-    Sphere { center: Vec3, radius: f32 },
-    Capsule { start: Vec3, end: Vec3, radius: f32 },
-    Plane { center: Vec3, normal: Vec3 },
+impl Collider {
+    #[must_use]
+    pub fn new(key: Key, bone: ElementRef, shape: ColliderShape) -> Collider {
+        Collider {
+            name: key.to_string(),
+            key,
+            bone,
+            shape,
+            inside: false,
+            global: false,
+            bones_as_spheres: false,
+            groups: Vec::new(),
+        }
+    }
 }

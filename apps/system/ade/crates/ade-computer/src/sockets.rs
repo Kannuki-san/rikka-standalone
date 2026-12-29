@@ -186,10 +186,10 @@ impl Folder {
 
 impl Drop for Folder {
     fn drop(&mut self) {
-        if let Err(error) = std::fs::remove_dir(&self.path)
+        if let Err(error) = std::fs::remove_dir_all(&self.path)
             && error.kind() != io::ErrorKind::NotFound
         {
-            tracing::debug!(%error, path = %self.path.display(), "left the machine's folder");
+            tracing::warn!(%error, path = %self.path.display(), "failed to remove the machine's folder");
         }
     }
 }

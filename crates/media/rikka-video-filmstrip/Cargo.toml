@@ -1,0 +1,34 @@
+[package]
+name = "rikka-video-filmstrip"
+version.workspace = true
+edition.workspace = true
+autotests = false
+
+[package.metadata.rikka]
+visibility = [
+    "apps/general/video-editor/**",
+    "apps/system/ade/**",
+    "crates/media/**",
+]
+
+[lints]
+workspace = true
+
+[lib]
+test = false
+doctest = false
+
+[[test]]
+name = "main"
+path = "tests/main.rs"
+
+[dependencies]
+rikka-still.workspace = true
+rikka-sync.workspace = true
+rikka-video.workspace = true
+rikka-worker.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

@@ -13,7 +13,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use rikka_app::prelude::*;
-use video_editor_project::{Clip, KeyRef, Project, Property};
+use rikka_video_project::{Clip, KeyRef, Project, Property};
 
 pub(crate) use header::header;
 pub(crate) use menu::{context_menu, pin};
@@ -22,9 +22,9 @@ pub(crate) use outline::Outline;
 use crate::editor::{Plot, VideoEditor};
 use crate::live::LivePreview;
 use crate::timeline::scale::Scale;
-use crate::transport::Transport;
 use gesture::Grab;
 use graph::{Drawing, Plotting};
+use rikka_video_playback::Transport;
 use strips::Strips;
 
 use super::snapping;

@@ -21,6 +21,7 @@ use crate::instructing::Instructing;
 use crate::replay::Replay;
 use crate::reply::Reply;
 use crate::run_context::RunContext;
+use crate::side_effect::SideEffect;
 use crate::thread::Thread;
 use crate::turn::Speaker;
 
@@ -271,19 +272,23 @@ pub(crate) fn reply_for(event: Event) -> Option<Reply> {
             images,
             displayed,
             loaded,
-        } => Some(Reply::Finished {
-            id: Arc::from(id),
-            result: CallResult {
-                output: Arc::from(output),
-                failed,
-                detail: detail
-                    .and_then(|detail| serde_json::from_value(detail).ok())
-                    .map(Arc::new),
-                pictured: pictures(&name, &images),
-                displayed: pictures(&name, &displayed),
-                loaded: loaded.into_iter().map(Arc::from).collect(),
-            },
-        }),
+        } => {
+            let mut detail: Option<SideEffect> =
+                detail.and_then(|detail| serde_json::from_value(detail).ok());
+            let awaited = detail.as_mut().and_then(SideEffect::take_awaited);
+            Some(Reply::Finished {
+                id: Arc::from(id),
+                result: CallResult {
+                    output: Arc::from(output),
+                    failed,
+                    awaited,
+                    detail: detail.filter(|detail| !detail.is_empty()).map(Arc::new),
+                    pictured: pictures(&name, &images),
+                    displayed: pictures(&name, &displayed),
+                    loaded: loaded.into_iter().map(Arc::from).collect(),
+                },
+            })
+        }
         _ => None,
     }
 }

@@ -1,10 +1,10 @@
 use std::path::Path;
 
-use paint_document::Edit;
 use rikka_app::prelude::*;
 use rikka_dialog::{Chooser, ChooserResponse, Filter};
 use rikka_effects_forms::{form_sheet, labelled};
 use rikka_image_edit::{Intent, Profile};
+use rikka_paint_document::Edit;
 use rikka_widgets::row;
 
 use super::form;

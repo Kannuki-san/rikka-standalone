@@ -28,7 +28,7 @@ pub enum Section {
     DateTime,
     Defaults,
     WindowsApps,
-    Llm,
+    AndroidApps,
     System,
     Backup,
 }
@@ -72,7 +72,7 @@ impl Section {
         Section::DateTime,
         Section::Defaults,
         Section::WindowsApps,
-        Section::Llm,
+        Section::AndroidApps,
         Section::System,
         Section::Backup,
     ];
@@ -103,7 +103,7 @@ impl Section {
             Section::DateTime => "date-time",
             Section::Defaults => "default-apps",
             Section::WindowsApps => "windows-apps",
-            Section::Llm => "llm",
+            Section::AndroidApps => "android-apps",
             Section::System => "system",
             Section::Backup => "backup",
         }

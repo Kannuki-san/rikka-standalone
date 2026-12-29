@@ -1,6 +1,6 @@
 use std::fmt::Write as _;
 
-use rikka_agent::{Function, Reply};
+use rikka_agent::{Access, Function, Reply};
 use rikka_llm::{Tool, Value};
 use rikka_mcp::{Body, Contents, contents_reply};
 use serde::Deserialize;
@@ -74,6 +74,7 @@ pub(crate) fn declare(hub: &Hub) -> Function {
         let hub = hub.clone();
         async move { run(&hub, limits, input).await }
     })
+    .with_access(Access::Reads)
 }
 
 async fn run(hub: &Hub, limits: Limits, input: Value) -> Result<Reply, String> {

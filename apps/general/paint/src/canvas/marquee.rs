@@ -1,5 +1,5 @@
-use paint_document::{Area, Combine};
 use rikka_app::prelude::*;
+use rikka_paint_document::{Area, Combine};
 
 pub(crate) fn combine_for(
     button: PointerButton,

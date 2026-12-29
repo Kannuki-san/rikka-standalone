@@ -145,21 +145,19 @@ impl Track {
         bounds: Rect,
         facet: impl Fn(usize) -> Facet,
         selected: usize,
-        dimmed: bool,
+        is_disabled: impl Fn(usize) -> bool,
     ) {
         let count = self.contents.len();
         if count == 0 {
             return;
         }
+        let selected = selected.min(count - 1);
         let palette = ctx.theme().palette();
-        let (radius, seat, active, idle, hover) = {
+        let radius = self.size.radius();
+        let (seat, hover) = {
             let theme = ctx.theme();
-            let dim = |color| theme.dim(color, dimmed);
             (
-                self.size.radius(),
-                dim(palette.selection),
-                dim(palette.on_selection),
-                dim(palette.text_muted),
+                theme.dim(palette.selection, is_disabled(selected)),
                 theme.hover_layer(),
             )
         };
@@ -171,10 +169,9 @@ impl Track {
                 .radius(radius + PADDING),
         );
 
-        let selected = selected.min(count - 1);
         let hovered = state
             .hovered
-            .filter(|index| *index != selected)
+            .filter(|index| *index != selected && !is_disabled(*index))
             .map(|index| (index, index as f32));
         let hovering = state
             .hover
@@ -197,7 +194,11 @@ impl Track {
 
         let offset = selection.map_or(resting, |(at, _)| at);
         for index in 0..count {
-            let color = idle.mix(active, indicator::emphasis(offset, index as f32, 1.0));
+            let emphasis = indicator::emphasis(offset, index as f32, 1.0);
+            let ink = palette.text_muted.mix(palette.on_selection, emphasis);
+            let alpha = ctx.theme().dim(ink, is_disabled(index)).a;
+            let alpha = ctx.animate_curve(("track.alpha", index), alpha, motion::COLOR);
+            let color = ink.with_alpha(alpha);
             let measured = self.contents[index];
             facet(index).paint(ctx, spans.content(index), measured, self.font_size, color);
         }

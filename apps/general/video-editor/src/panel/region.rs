@@ -1,7 +1,7 @@
 use rikka_app::prelude::*;
 use rikka_effects::{Scale, Unit};
 use rikka_figure::{Shape, ShapeKind};
-use video_editor_project::{Area, Format, Region};
+use rikka_video_project::{Area, Format, Region};
 
 use super::outline::outline;
 use super::rows::{choice, group, sliding, switch_row};

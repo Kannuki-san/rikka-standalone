@@ -140,3 +140,7 @@ fn http(status: u16, kind: &str, body: &[u8]) -> Vec<u8> {
     reply.extend_from_slice(body);
     reply
 }
+
+pub(crate) fn file(media: &str, bytes: &[u8]) -> Vec<u8> {
+    http(200, media, bytes)
+}

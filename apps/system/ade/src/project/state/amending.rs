@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use ade_changes::apart_from_all_commands;
 use ade_chat::{Attached, Gathered, gather, kept_attachments, mentioned, needs_mcp};
 use ade_thread::{Ask, Attachment, History, RewindReport, Speaker, Turn};
 use rikka_app::prelude::*;
@@ -141,6 +142,7 @@ impl Project {
             ..gathered
         });
         let root = self.selected_root();
+        let realm = self.realm;
         spawn_blocking(
             move || {
                 let Resending {
@@ -150,7 +152,8 @@ impl Project {
                     restoring,
                 } = resending;
                 let rewound = restoring.map(|(history, since)| {
-                    history.rewind(since).map_err(|error| error.to_string())
+                    apart_from_all_commands(|| history.rewind(since))
+                        .map_err(|error| error.to_string())
                 });
                 let (ask, read, failed) = match gathered {
                     Ok(Gathered {
@@ -175,7 +178,7 @@ impl Project {
                     unsent: failed,
                     refused: read.refused,
                     rewound,
-                    catalogs: Catalogs::find(&root),
+                    catalogs: Catalogs::find(realm, &root),
                     root,
                 }
             },
@@ -236,8 +239,7 @@ impl Project {
     }
 
     fn history(&self) -> Option<History> {
-        let store = self.store.as_ref()?;
-        Some(store.history(&self.open))
+        Some(self.store_of(&self.open)?.history(&self.open))
     }
 }
 

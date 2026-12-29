@@ -7,7 +7,7 @@ use rikka_rk3d::{
     ContactShape, Curve, CurveKey, ElementRef, Expression, EyeLook, Eyelids, Immobile, KeyMaker,
     LilToon, LilToonTexture, Limit, LimitKind, LipSync, LookRotations, MorphBind, MultiChild,
     ParentSource, Permission, PhysBone, PhysBoneIntegration, PhysBoneVersion, Receiver,
-    ReceiverKind, Role, Rule, StandardColliders, Swing, SwingJoint, Viseme, VrchatTarget, WorldUp,
+    ReceiverKind, Role, Rule, StandardColliders, Swing, Viseme, VrchatTarget, WorldUp,
 };
 use rikka_unity::{
     ConstraintKind, UnityAvatar, UnityComponent, UnityComponentKind, UnityFields, UnityValue,
@@ -16,6 +16,7 @@ use rustc_hash::FxHashMap;
 
 use super::Reading;
 use super::material::{filtering, from_home, wrapping};
+use crate::swinging::{feel_of_physbone, limit_of_physbone, radius_of_physbone};
 use crate::unity_axes::{from_euler, point, rotation};
 use crate::unity_names::{BUILT_IN, ConstraintNames, VRC};
 
@@ -248,23 +249,72 @@ impl Reading<'_> {
                 .filter(|name| !name.is_empty())
                 .map(str::to_owned),
         };
-        let name = self.model.node(root).name.clone();
+        let known: BTreeSet<usize> = bones.iter().copied().collect();
+        let below = |at: usize| -> Vec<usize> {
+            let bones = known.iter().copied();
+            bones
+                .filter(|&bone| self.bones.parent(bone) == Some(at))
+                .collect()
+        };
+        let heads = below(first);
+        let stays = physbone.multi_child == MultiChild::Ignore && heads.len() > 1;
+        let mut waiting = match stays {
+            true => heads,
+            false => vec![first],
+        };
+        waiting.reverse();
+        let mut strands: Vec<Vec<usize>> = Vec::new();
+        while let Some(head) = waiting.pop() {
+            let mut strand = vec![head];
+            while let [next, others @ ..] = below(strand[strand.len() - 1]).as_slice() {
+                strand.push(*next);
+                waiting.extend(others);
+            }
+            strands.push(strand);
+        }
+        if physbone.endpoint != Vec3::ZERO {
+            for strand in &strands {
+                self.end_bone(strand[strand.len() - 1], physbone.endpoint);
+            }
+        }
+        let longest = strands.iter().max_by_key(|strand| strand.len());
+        let mut lengths: Vec<f32> = longest
+            .into_iter()
+            .flat_map(|strand| strand.windows(2))
+            .map(|pair| {
+                let (one, other) = (self.bones.position(pair[0]), self.bones.position(pair[1]));
+                one.distance(other)
+            })
+            .collect();
+        if physbone.endpoint != Vec3::ZERO {
+            lengths.push(physbone.endpoint.length());
+        }
+        let count = lengths.len();
+        let thickness = Curve {
+            value: self.bones.local_length(first, radius.value),
+            keys: physbone.radius_keys.clone(),
+        };
         let swing = Swing {
-            key: self.bones.key(first).clone(),
-            name,
-            joints: bones
-                .iter()
-                .map(|&at| SwingJoint::new(ElementRef::local(self.bones.key(at).clone())))
-                .collect(),
-            radius: self.bones.local_length(first, radius.value),
+            name: self.model.node(root).name.clone(),
+            radius: radius_of_physbone(&thickness, count),
+            limit: limit_of_physbone(&physbone.limit, count),
             colliders: fields
                 .components("colliders")
                 .filter_map(|collider| colliders.get(&collider).cloned())
                 .collect(),
-            vrm: None,
-            physbone: Some(physbone),
+            ..Swing::new(
+                self.bones.key(first).clone(),
+                Vec::new(),
+                feel_of_physbone(&physbone, &lengths),
+            )
         };
-        self.add_swing(&bones, swing);
+        self.add_swing(
+            strands,
+            &Swing {
+                physbone: Some(physbone),
+                ..swing
+            },
+        );
     }
 
     fn contact(&mut self, component: &UnityComponent) {

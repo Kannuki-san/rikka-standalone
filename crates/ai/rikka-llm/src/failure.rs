@@ -5,13 +5,22 @@ use serde_json::Value;
 use crate::error::Error;
 
 const ERROR_OBJECT: &str = "error";
+const PROTON_BLOCKED: &str = "2028";
 
 #[derive(Debug, Deserialize)]
 #[serde(untagged)]
 enum Envelope {
     Vendor { error: Reported },
     Codex { detail: String },
+    Proton(Refused),
     Flat(Flat),
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct Refused {
+    error: String,
+    code: i64,
 }
 
 #[derive(Debug, Deserialize)]
@@ -41,6 +50,11 @@ impl From<Envelope> for Body {
             }
             | Envelope::Codex { detail: message } => Body {
                 message,
+                ..Body::default()
+            },
+            Envelope::Proton(Refused { error, code }) => Body {
+                message: error,
+                code: code.to_string(),
                 ..Body::default()
             },
             Envelope::Flat(Flat {
@@ -93,6 +107,10 @@ pub(crate) struct Refusal {
 }
 
 impl Failure {
+    pub(crate) fn is_unauthorized(&self) -> bool {
+        matches!(self, Failure::Http(error) if error.status() == Some(StatusCode::UNAUTHORIZED))
+    }
+
     pub(crate) fn refusal(&self) -> Option<Refusal> {
         let Failure::Http(error) = self else {
             return None;
@@ -227,6 +245,7 @@ fn from_status(status: StatusCode, retry_after: Option<std::time::Duration>, bod
         StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => Error::Unauthorized,
         StatusCode::NOT_FOUND => Error::UnknownModel(describe(body)),
         StatusCode::PAYMENT_REQUIRED => Error::QuotaExceeded,
+        StatusCode::TOO_MANY_REQUESTS if body.code == PROTON_BLOCKED => Error::QuotaExceeded,
         StatusCode::TOO_MANY_REQUESTS => Error::RateLimited { retry_after },
         StatusCode::PAYLOAD_TOO_LARGE => Error::ContextOverflow,
         _ if status.is_server_error() => Error::Overloaded,

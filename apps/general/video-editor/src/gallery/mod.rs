@@ -4,8 +4,8 @@ mod transition_previews;
 
 use rikka_app::prelude::*;
 use rikka_ui::DragOffer;
+use rikka_video_project::{TransitionFamily, TransitionKind};
 use rikka_widgets::column;
-use video_editor_project::{TransitionFamily, TransitionKind};
 
 use crate::editor::VideoEditor;
 use crate::wording;

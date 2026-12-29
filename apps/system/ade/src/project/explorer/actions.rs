@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use ade_changes::apart_from_commands;
 use ade_files::{Change, Created, Finished, Job, Kind, Moved, Root, Update};
 use ade_tree::Row;
 use rikka_app::prelude::*;
@@ -461,8 +462,11 @@ fn run<T: Send + 'static>(
 ) {
     let files = Root::new(root);
     let workspace = root.to_owned();
+    let at = workspace.clone();
     spawn_blocking(
-        move || job(&files).map_err(|error| labels::files_error(&error)),
+        move || {
+            apart_from_commands(&at, || job(&files)).map_err(|error| labels::files_error(&error))
+        },
         given(
             move |project, done: Result<T, Arc<str>>| match project.workspace(&workspace) {
                 Some(workspace) => workspace.explore(|explorer, parts| match done {

@@ -1,6 +1,6 @@
 use rikka_llm::{Trouble, Window};
 use rikka_llm_accounts::Reading;
-use rikka_session::settings_app::{Link, Section};
+use rikka_session::ade_app;
 use rikka_ui::{
     Align, Element, Inset, Length, MaterialSymbol, Space, Styled, TextStyled, View, motion,
     palette, text, tr,
@@ -23,12 +23,14 @@ pub(crate) fn view(usage: &Usage, shelf: &Shelf) -> impl View {
         for metered in usage.metered() {
             account(usage, &metered);
         }
-        rule();
-        entry(tr!("shell.indicators.ai-usage.settings"), {
-            let shelf = shelf.clone();
-            move || shelf.launch(Link::Section(Section::Llm).argv())
-        })
-        .trailing(MaterialSymbol::OPEN_IN_NEW);
+        if rikka_open::is_runnable(ade_app::PROGRAM) {
+            rule();
+            entry(tr!("shell.indicators.ai-usage.settings"), {
+                let shelf = shelf.clone();
+                move || shelf.launch([ade_app::PROGRAM, ade_app::AI_SETTINGS])
+            })
+            .trailing(MaterialSymbol::OPEN_IN_NEW);
+        }
     }
     .gap(Space::HAIR)
     .align_items(Align::Stretch)

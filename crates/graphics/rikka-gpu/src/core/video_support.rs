@@ -4,16 +4,18 @@ use std::ffi::{CStr, CString};
 use ash::vk;
 
 use crate::core::instance::VulkanInstance;
+use crate::video::DECODE_VP9_EXTENSION;
 
 const VIDEO_QUEUE: &CStr = c"VK_KHR_video_queue";
 const VIDEO_DECODE_QUEUE: &CStr = c"VK_KHR_video_decode_queue";
 const VIDEO_ENCODE_QUEUE: &CStr = c"VK_KHR_video_encode_queue";
 const VIDEO_MAINTENANCE1: &CStr = c"VK_KHR_video_maintenance1";
 const FULL_CHROMA: &CStr = c"VK_EXT_ycbcr_2plane_444_formats";
-const DECODE_CODECS: [&CStr; 3] = [
+const DECODE_CODECS: [&CStr; 4] = [
     c"VK_KHR_video_decode_h264",
     c"VK_KHR_video_decode_h265",
     c"VK_KHR_video_decode_av1",
+    DECODE_VP9_EXTENSION,
 ];
 const ENCODE_CODECS: [&CStr; 3] = [
     c"VK_KHR_video_encode_h264",
@@ -46,6 +48,7 @@ pub(crate) struct VideoSupport {
     pub families: Vec<VideoQueueFamilyInfo>,
     pub video_maintenance1: bool,
     pub full_chroma: bool,
+    pub vp9: bool,
 }
 
 pub(crate) fn detect(
@@ -144,6 +147,7 @@ pub(crate) fn detect(
     }
 
     Some(VideoSupport {
+        vp9: extensions.contains(&DECODE_VP9_EXTENSION),
         extensions,
         families,
         video_maintenance1,

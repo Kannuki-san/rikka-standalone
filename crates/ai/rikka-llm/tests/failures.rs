@@ -35,14 +35,43 @@ async fn oversized_prompt_is_context_overflow() {
 
 #[tokio::test]
 async fn exhausted_quota_is_not_rate_limit() {
-    let server = Server::failing(
-        429,
-        &json!({"error": {"type": "insufficient_quota", "message": "", "code": "insufficient_quota"}}),
-    );
-    let model = server.messages("claude-opus-5", MessagesDialect::Anthropic);
-    let refused = answer(&model, &model.chat().user("hi").build()).await;
+    for body in [
+        json!({"error": {"type": "insufficient_quota", "message": "", "code": "insufficient_quota"}}),
+        json!({"Code": 2028, "Error": "You have used up today's messages"}),
+    ] {
+        let server = Server::failing(429, &body);
+        let model = server.messages("claude-opus-5", MessagesDialect::Anthropic);
+        let refused = answer(&model, &model.chat().user("hi").build()).await;
 
-    assert!(matches!(refused, Err(Error::QuotaExceeded)), "{refused:?}");
+        assert!(
+            matches!(refused, Err(Error::QuotaExceeded)),
+            "{body}: {refused:?}"
+        );
+    }
+
+    let blocked = Server::failing(422, &json!({"Code": 2028, "Error": "Traffic blocked"}));
+    let model = blocked.messages("claude-opus-5", MessagesDialect::Anthropic);
+    let refused = answer(&model, &model.chat().user("hi").build()).await;
+    assert!(
+        matches!(&refused, Err(Error::Rejected(reason)) if reason == "Traffic blocked"),
+        "{refused:?}"
+    );
+}
+
+#[tokio::test]
+async fn answer_that_breaks_off_is_not_whole() {
+    let half = r#"{"id":"c","model":"m","choices":[{"index":0,"delta":{"content":"half"}}]}"#;
+    let stop = r#"{"id":"c","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}"#;
+    let respond = async |frames: &[&str]| {
+        let server = Server::streaming(frames);
+        let model = server.completions("m", CompletionsDialect::Compatible);
+        answer(&model, &model.chat().user("hi").build()).await
+    };
+
+    let cut = respond(&[half]).await;
+    assert!(matches!(cut, Err(Error::Transport(_))), "{cut:?}");
+    let whole = respond(&[half, stop]).await.expect("the answer is whole");
+    assert_eq!(whole.text(), "half");
 }
 
 #[tokio::test]

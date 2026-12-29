@@ -166,6 +166,10 @@ impl Rows {
         }
     }
 
+    pub(crate) fn leave_out(&mut self, rows: usize) {
+        self.rest += rows;
+    }
+
     pub(crate) fn into_body<C: Labels>(mut self) -> Option<Element> {
         if self.visible_rows.is_empty() {
             return None;

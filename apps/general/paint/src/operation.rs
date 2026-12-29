@@ -72,6 +72,8 @@ pub(crate) fn name(operation: &Operation) -> Label {
         Operation::DropShadow(_) => Kind::DropShadow.name(),
         Operation::Outline(_) => Kind::Outline.name(),
         Operation::FractalNoise(_) => tr!("paint.operation.fractal_noise"),
+        Operation::Heal(_) => tr!("paint.action.heal"),
+        Operation::Program(_) => tr!("paint.operation.program"),
         Operation::Displace(_) => tr!("paint.operation.displace"),
         Operation::LensDistortion(_) => tr!("paint.operation.lens_distortion"),
     }
@@ -133,7 +135,8 @@ pub(crate) fn symbol(operation: &Operation) -> MaterialSymbol {
         Operation::AddNoise(_)
         | Operation::ReduceNoise(_)
         | Operation::Dither(_)
-        | Operation::FractalNoise(_) => MaterialSymbol::GRAIN,
+        | Operation::FractalNoise(_)
+        | Operation::Program(_) => MaterialSymbol::GRAIN,
         Operation::Emboss(_)
         | Operation::FindEdges(_)
         | Operation::Mosaic(_)
@@ -153,6 +156,7 @@ pub(crate) fn symbol(operation: &Operation) -> MaterialSymbol {
         }
         Operation::Stamp(_) => MaterialSymbol::TEXT_FIELDS,
         Operation::Gradient(_) => MaterialSymbol::GRADIENT,
+        Operation::Heal(_) => MaterialSymbol::FORMAT_COLOR_FILL,
         Operation::Group(_) | Operation::Place(_) => MaterialSymbol::LAYERS,
         Operation::ChromaKey(_) | Operation::LumaKey(_) => MaterialSymbol::FILTER_B_AND_W,
         Operation::Clipping(_) => MaterialSymbol::CROP_FREE,

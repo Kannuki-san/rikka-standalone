@@ -9,6 +9,7 @@ use rikka_llm::Trouble;
 use rikka_llm_accounts::{Llm, Selection};
 
 use crate::project::places::Places;
+use crate::project::realm::Realm;
 use crate::project::runner::Runner;
 use crate::project::tab::Tab;
 use crate::project::terminal::Terminal;
@@ -35,6 +36,9 @@ impl Project {
     }
 
     pub(crate) fn place(&self) -> Option<String> {
+        if self.realm == Realm::Chat {
+            return None;
+        }
         let shown = self.shown_root();
         (shown != self.root).then(|| self.named(&shown))
     }

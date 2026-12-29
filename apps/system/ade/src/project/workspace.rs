@@ -18,6 +18,7 @@ use crate::project::explorer::Explorer;
 use crate::project::file::Viewer;
 use crate::project::git::Git;
 use crate::project::handle::ProjectHandle;
+use crate::project::realm::Realm;
 
 const FRESH: Duration = Duration::from_secs(5);
 
@@ -44,7 +45,10 @@ impl Workspace {
         assembly: &Assembly,
         handle: &ProjectHandle,
     ) -> (Workspace, Option<Arc<str>>) {
-        let git = Git::open(root.clone(), handle);
+        let git = match assembly.realm {
+            Realm::Chat => Git::unversioned(root.clone(), handle),
+            Realm::Project => Git::open(root.clone(), handle),
+        };
         let watching = root.clone();
         let watch = Watch::new(
             QUIET,
@@ -129,6 +133,18 @@ impl Workspace {
 
     pub(crate) fn built(&self) -> u64 {
         self.built
+    }
+
+    pub(crate) fn holds_work(&self) -> bool {
+        self.is_busy() || self.git.holds_work() || self.viewer.holds_work()
+    }
+
+    pub(crate) fn is_busy(&self) -> bool {
+        !self.explorer.jobs().is_empty()
+    }
+
+    pub(crate) fn close(self) {
+        dispose((self.assistant, self.paths));
     }
 
     pub(crate) fn wither(&mut self) {

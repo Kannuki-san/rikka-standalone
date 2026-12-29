@@ -1,4 +1,5 @@
 mod host;
+mod pointing;
 mod seats;
 mod tools;
 
@@ -13,6 +14,7 @@ use crate::documents::{Documents, Reading};
 use crate::error::{Error, Result};
 use crate::offering::Offering;
 use host::Host;
+use pointing::Pointings;
 use seats::Seats;
 
 static OFFERED: Mutex<Weak<Registration>> = Mutex::new(Weak::new());
@@ -28,6 +30,7 @@ pub(crate) struct Shared {
     offering: Offering,
     seats: Mutex<Seats>,
     changes: watch::Sender<()>,
+    pointings: Pointings,
 }
 
 /// Whether another program started this one for its own use, so that it is not the app the
@@ -96,6 +99,14 @@ impl ToolRegistration {
         self
     }
 
+    /// Hands a place the person pointed at to the app's host, in the words the agent knows it by.
+    /// Nothing happens in an app nobody hosts.
+    pub fn point(&self, place: impl Into<String>) {
+        if is_hosted() {
+            self.registration.shared.pointings.add(place.into());
+        }
+    }
+
     pub fn mark_active(&self) {
         self.registration.shared.reseat(|seats| seats.used(self.id));
     }
@@ -126,6 +137,7 @@ impl Registration {
             offering,
             seats: Mutex::new(seats),
             changes: watch::channel(()).0,
+            pointings: Pointings::default(),
         });
         Ok(Arc::new(Registration {
             _host: Host::start(Arc::clone(&shared))?,

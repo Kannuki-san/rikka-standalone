@@ -11,6 +11,7 @@ mod error;
 mod fitting;
 mod instructing;
 mod journal;
+mod late_changes;
 mod replay;
 mod replaying;
 mod reply;
@@ -24,6 +25,7 @@ mod store;
 mod subagent;
 mod subagents;
 mod thread;
+mod title;
 mod turn;
 
 pub use answer::Answer;
@@ -37,16 +39,18 @@ pub use replay::Replay;
 pub use reply::Reply;
 pub use round::Round;
 pub use run::{QueuedAsk, RunOutcome};
-pub use side_effect::{OutputLog, SideEffect};
+pub use side_effect::SideEffect;
 pub use store::{Crew, Store, named};
 pub use subagent::Subagent;
 pub use subagents::Subagents;
 pub use thread::{Summary, Thread, Unseen};
+pub use title::Opening;
 pub use turn::{Body, RoundSummary, Speaker, Turn, TurnText};
 
 pub use ade_tools::{
-    AnsweredQuestion, Answers, Asking, Choice, Job, Jobs, Kind, On, PasswordAsk, Question,
-    QuestionEvent, Questions, Request, Response, Secret, SecretAsk, SecretName, Selection, State,
+    AnsweredQuestion, Answers, Asking, ChangeSet, Choice, CommandEffect, Job, Jobs, Kind, On,
+    OutputLog, PasswordAsk, Question, QuestionEvent, Questions, Request, Response, Secret,
+    SecretAsk, SecretName, Selection, State,
 };
 pub use rikka_agent::{Notice, Notices};
 pub use rikka_file_edit::{History, RewindReport};

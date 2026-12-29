@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use video_editor_project::{Attribute, ClipId, Edit, KeyFit, Piece};
+use rikka_video_project::{Attribute, ClipId, Edit, KeyFit, Piece};
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Pasting {

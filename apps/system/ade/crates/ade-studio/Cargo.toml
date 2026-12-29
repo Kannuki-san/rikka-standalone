@@ -1,0 +1,62 @@
+[package]
+name = "rikka-ade-studio"
+version.workspace = true
+edition.workspace = true
+autotests = false
+
+[package.metadata.rikka]
+platforms = ["linux"]
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "rikka-ade-studio"
+path = "src/main.rs"
+test = false
+
+[[test]]
+name = "main"
+path = "tests/main.rs"
+
+[dependencies]
+ade-model-figure.workspace = true
+ade-model-tools.workspace = true
+ade-model-view.workspace = true
+ade-model-workshop.workspace = true
+ade-picture-tools.workspace = true
+ade-picture-workshop.workspace = true
+ade-video-tools.workspace = true
+ade-video-workshop.workspace = true
+ade-watch.workspace = true
+ade-works.workspace = true
+glam.workspace = true
+rikka-app.workspace = true
+rikka-assist.workspace = true
+rikka-dirs.workspace = true
+rikka-format.workspace = true
+rikka-gpu.workspace = true
+rikka-i18n.workspace = true
+rikka-image-edit.workspace = true
+rikka-landlock.workspace = true
+rikka-log.workspace = true
+rikka-model.workspace = true
+rikka-physics-trial.workspace = true
+rikka-picture.workspace = true
+rikka-renderer-3d.workspace = true
+rikka-renderer.workspace = true
+rikka-rk3d.workspace = true
+rikka-spatial.workspace = true
+rikka-sync.workspace = true
+rikka-tool.workspace = true
+rikka-types.workspace = true
+rikka-ui.workspace = true
+rikka-video-playback.workspace = true
+rikka-video-project.workspace = true
+rikka-video-render.workspace = true
+rikka-viewport.workspace = true
+rikka-widgets.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tokio.workspace = true

@@ -156,7 +156,7 @@ enum Task {
     )]
     GrammarQueries,
     #[command(about = "remake the bodies Modeler starts figures from out of VRoid's CC0 samples")]
-    ModelerBodies,
+    ModelBodies,
     #[command(about = "refresh the committed public suffix list and its test vectors")]
     PublicSuffix,
     #[command(about = "refresh the tables of the Vulkan and OpenGL commands Windows programs call")]
@@ -331,7 +331,7 @@ fn main() -> Result<()> {
             &[&workspace.join(PALETTES)],
         ),
         Task::GrammarQueries => grammars::queries(&workspace),
-        Task::ModelerBodies => bodies::run(&workspace),
+        Task::ModelBodies => bodies::run(&workspace),
         Task::PublicSuffix => public_suffix::refresh(&workspace),
         Task::GraphicsCommands => graphics_commands::refresh(&workspace),
     }

@@ -70,6 +70,12 @@ impl Reply {
         Reply(frames::text(status, body))
     }
 
+    /// A file as a web server hands it out.
+    #[must_use]
+    pub fn file(media: &str, bytes: &[u8]) -> Reply {
+        Reply(frames::file(media, bytes))
+    }
+
     pub(crate) fn into_bytes(self) -> Vec<u8> {
         self.0
     }

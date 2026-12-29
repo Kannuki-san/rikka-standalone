@@ -10,7 +10,9 @@ use rustix::time::{ClockId, clock_gettime};
 
 use crate::counter;
 use crate::cpu::{COMPAT_POINTER, compat_address, compat_page, describe_vectors, entry_address};
+use crate::processor::abilities;
 use crate::services::CHANGE_STAMP;
+use crate::topology::Topology;
 
 pub(crate) const ENTRY_POINTER: u32 = shared::ADDRESS as u32 + 0x1000;
 
@@ -33,7 +35,6 @@ const TERMINAL: u32 = 0x10;
 const SINGLE_USER_TERMINAL: u32 = 0x100;
 const NX_ALWAYS_ON: u8 = 1;
 const CYCLES_PER_YIELD: u16 = 40;
-const HWCAP2_FSGSBASE: usize = 1 << 1;
 
 fn ticks(clock: ClockId) -> i64 {
     let time = clock_gettime(clock);
@@ -124,7 +125,7 @@ impl Page {
         }
         let system = rustix::system::sysinfo();
         let pages = system.totalram * u64::from(system.mem_unit) / LEN as u64;
-        let processors = std::thread::available_parallelism().map_or(1, usize::from);
+        let processors = Topology::current().processor_count();
         self.put(shared::TICK_COUNT_MULTIPLIER, TICK_COUNT_MULTIPLIER);
         self.put(shared::IMAGE_NUMBER_LOW, 0x8664u16);
         self.put(shared::IMAGE_NUMBER_HIGH, 0x8664u16);
@@ -152,35 +153,15 @@ impl Page {
         }
         self.put(shared::COOKIE, interrupt_time() as u32 ^ std::process::id());
         self.put(shared::UNPARKED_PROCESSORS, processors as u16);
-        self.put(shared::ACTIVE_PROCESSORS, processors as u32);
+        self.put(shared::ACTIVE_PROCESSORS, processors);
         self.put(shared::ACTIVE_GROUPS, 1u8);
         self.put(shared::FEATURE_CHANGE_STAMP, CHANGE_STAMP);
-        for feature in processor_features() {
+        for feature in abilities().shared() {
             self.put(shared::PROCESSOR_FEATURES + feature, 1u8);
         }
         describe_vectors(|at, number| self.put(shared::XSTATE + at, number));
         self.tick();
     }
-}
-
-fn processor_features() -> impl Iterator<Item = usize> {
-    let always = [2, 3, 6, 8, 10, 12, 13, 14, 15, 17, 23, 33];
-    let detected = [
-        (22, rustix::param::linux_hwcap().1 & HWCAP2_FSGSBASE != 0),
-        (28, is_x86_feature_detected!("rdrand")),
-        (32, true),
-        (36, is_x86_feature_detected!("ssse3")),
-        (37, is_x86_feature_detected!("sse4.1")),
-        (38, is_x86_feature_detected!("sse4.2")),
-        (39, is_x86_feature_detected!("avx")),
-        (40, is_x86_feature_detected!("avx2")),
-        (41, is_x86_feature_detected!("avx512f")),
-    ];
-    always.into_iter().chain(
-        detected
-            .into_iter()
-            .filter_map(|(feature, found)| found.then_some(feature)),
-    )
 }
 
 static WRITTEN: OnceLock<Page> = OnceLock::new();
@@ -230,10 +211,9 @@ pub(crate) fn install() -> io::Result<()> {
     for (at, byte) in compat_page().into_iter().enumerate() {
         page.put(2 * LEN + at, byte);
     }
-    if let Some(reference) = counter::start() {
-        const BYPASSES_KERNEL: u8 = 0x1 | 0x2 | 0x80;
-        page.put(3 * LEN, reference);
-        page.put(shared::QPC_BYPASS, BYPASSES_KERNEL);
+    if let Some(clock) = counter::start() {
+        page.put(3 * LEN, clock.reference);
+        page.put(shared::QPC_BYPASS, clock.bypass());
     }
     let page = WRITTEN.get_or_init(|| page);
     unsafe {

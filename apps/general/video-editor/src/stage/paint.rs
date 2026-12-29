@@ -1,8 +1,8 @@
 use rikka_app::prelude::*;
 use rikka_figure_editing::{paint_dashed, paint_grips, paint_line, paint_loop};
 use rikka_ui::motion;
-use video_editor_project::{Format, Region, Viewpoint, Visual};
-use video_editor_render::{Overrides, Request};
+use rikka_video_project::{Format, Region, Viewpoint, Visual};
+use rikka_video_render::{Overrides, Request};
 
 use super::anchor::paint_anchor;
 use super::gesture::Gesture;

@@ -177,6 +177,10 @@ impl Transcript {
         Rc::make_mut(&mut *self.expanded).toggle_only(call);
     }
 
+    pub(crate) fn open_file(&mut self, call: String, path: String, open: bool) {
+        Rc::make_mut(&mut *self.expanded).open_file(call, path, open);
+    }
+
     pub(crate) fn toggle_run(&mut self, calls: &[String]) {
         Rc::make_mut(&mut *self.expanded).toggle_run(calls);
     }
@@ -535,7 +539,7 @@ fn only_said_more(rounds: &[Arc<Round>], previous: &[Arc<Round>]) -> bool {
         && acted(open) == acted(was)
 }
 
-fn acted(round: &Round) -> (usize, usize, usize, usize) {
+fn acted(round: &Round) -> (usize, usize, usize, usize, u32) {
     let output = round
         .calls()
         .iter()
@@ -546,7 +550,14 @@ fn acted(round: &Round) -> (usize, usize, usize, usize) {
         .iter()
         .filter(|call| call.is_running())
         .count();
-    (round.calls().len(), round.notices().len(), output, running)
+    let revised = round.calls().iter().map(Call::revision).sum();
+    (
+        round.calls().len(),
+        round.notices().len(),
+        output,
+        running,
+        revised,
+    )
 }
 
 #[derive(Clone)]
@@ -925,6 +936,7 @@ fn hash_call(call: &Call, hasher: &mut DefaultHasher) {
     call.is_failed().hash(hasher);
     call.output().map(str::len).hash(hasher);
     call.detail().is_some().hash(hasher);
+    call.revision().hash(hasher);
 }
 
 fn called<C: Chat, R: Borrow<Round>>(

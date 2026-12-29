@@ -1,6 +1,6 @@
 use rikka_app::prelude::*;
+use rikka_video_export::{Job, Phase, Summary};
 use rikka_widgets::{column, row};
-use video_editor_export::{Job, Phase, Summary};
 
 use super::wording;
 use crate::editor::VideoEditor;

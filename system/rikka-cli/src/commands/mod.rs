@@ -1,3 +1,4 @@
+mod android;
 mod desktop;
 mod remote;
 mod seam;
@@ -22,6 +23,7 @@ pub(crate) fn run(command: Command, printer: Printer) -> Result<()> {
         Command::Wallpaper(command) => wallpaper::run(command, printer),
         Command::Desktop(command) => desktop::run(command, printer),
         Command::Remote(command) => remote::run(command, printer),
+        Command::Android(command) => android::run(command, printer),
         Command::Windows(command) => windows::run(command, printer),
         Command::Seam(command) => seam::run(command, printer),
         Command::Completions { shell } => {

@@ -1,7 +1,7 @@
 use rikka_llm::Value;
 
 use crate::docs::{
-    ASK, BASH, COMPUTER, EDIT, JOB, TOOL_SEARCH, VIEW, WEB_FETCH, WEB_SEARCH, WRITE,
+    ASK, BASH, COMPUTER, EDIT, IMAGE_SEARCH, JOB, TOOL_SEARCH, VIEW, WEB_FETCH, WEB_SEARCH, WRITE,
 };
 use crate::look::{Look, look};
 use crate::naming::Naming;
@@ -69,7 +69,7 @@ impl<'a> ToolAction<'a> {
                 action: string_field(input, "action"),
                 id: input.get("id").and_then(Value::as_u64),
             },
-            Some(WEB_SEARCH) => ToolAction::Search {
+            Some(IMAGE_SEARCH | WEB_SEARCH) => ToolAction::Search {
                 query: string_field(input, "query"),
             },
             Some(WEB_FETCH) => ToolAction::Fetch {

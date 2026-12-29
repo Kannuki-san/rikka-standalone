@@ -16,6 +16,7 @@ enum Host {
     Combo,
     MenuBar,
     Context,
+    Row,
 }
 
 #[derive(State)]
@@ -43,6 +44,11 @@ fn picking_view(picking: &Picking) -> Element {
             .any(),
         Host::MenuBar => menu_bar().menu("Fruit", fruits()).any(),
         Host::Context => context_area(text("ground").fill(), fruits).fill().any(),
+        Host::Row => list([list_item("ground").menu(fruits)])
+            .on_select(|_: &mut Picking, _: usize| {})
+            .height(100.0)
+            .fill_width()
+            .any(),
     };
     column! {
         host;
@@ -70,7 +76,7 @@ impl Picker {
         };
         picker.settle();
         let button = match host {
-            Host::Context => PointerButton::Secondary,
+            Host::Context | Host::Row => PointerButton::Secondary,
             Host::Combo | Host::MenuBar => PointerButton::Primary,
         };
         picker.click(Point::new(24.0, 24.0), button);
@@ -131,7 +137,7 @@ fn every_menu_host_walks_and_types_ahead_alike() {
         (&[Key::Char('b'), Key::Char('b')], 2),
         (&[Key::Char('B'), Key::Char('l')], 2),
     ];
-    for host in [Host::Combo, Host::MenuBar, Host::Context] {
+    for host in [Host::Combo, Host::MenuBar, Host::Context, Host::Row] {
         for (keys, expected) in cases {
             let mut picker = Picker::opened(host);
             for key in keys {
@@ -149,7 +155,7 @@ fn every_menu_host_walks_and_types_ahead_alike() {
 
 #[test]
 fn escape_closes_every_menu_host_without_choosing() {
-    for host in [Host::Combo, Host::MenuBar, Host::Context] {
+    for host in [Host::Combo, Host::MenuBar, Host::Context, Host::Row] {
         let mut picker = Picker::opened(host);
         picker.press(Key::ArrowDown);
         picker.press(Key::Escape);

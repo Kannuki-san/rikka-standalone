@@ -31,6 +31,7 @@ pub(crate) enum Call {
     DestroyCharacter(CharacterId),
     CharacterPosition(CharacterId, Vec3),
     JointMotor(JointId, Axis, f32, f32),
+    JointTarget(JointId, Transform),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

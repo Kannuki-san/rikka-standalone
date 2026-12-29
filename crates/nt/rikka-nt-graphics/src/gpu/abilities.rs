@@ -9,6 +9,7 @@ macro_rules! optional_features {
         #[derive(Default)]
         pub(super) struct Optional {
             $($field: vk::$kind<'static>,)*
+            derivatives: vk::PhysicalDeviceComputeShaderDerivativesFeaturesNV<'static>,
         }
 
         impl Optional {
@@ -20,6 +21,11 @@ macro_rules! optional_features {
                     first = (&raw mut self.$field).cast();
                     names.push($extension);
                 })*
+                if let Some(name) = derivatives_of(gpu) {
+                    self.derivatives.p_next = first;
+                    first = (&raw mut self.derivatives).cast();
+                    names.push(name);
+                }
                 (first, names)
             }
         }
@@ -30,7 +36,6 @@ optional_features! {
     long_images: PhysicalDeviceShaderImageAtomicInt64FeaturesEXT = ext::shader_image_atomic_int64::NAME,
     barycentrics: PhysicalDeviceFragmentShaderBarycentricFeaturesKHR = khr::fragment_shader_barycentric::NAME,
     interlock: PhysicalDeviceFragmentShaderInterlockFeaturesEXT = ext::fragment_shader_interlock::NAME,
-    derivatives: PhysicalDeviceComputeShaderDerivativesFeaturesNV = ash::nv::compute_shader_derivatives::NAME,
     meshes: PhysicalDeviceMeshShaderFeaturesEXT = ext::mesh_shader::NAME,
     structures: PhysicalDeviceAccelerationStructureFeaturesKHR = khr::acceleration_structure::NAME,
     ray_queries: PhysicalDeviceRayQueryFeaturesKHR = khr::ray_query::NAME,
@@ -41,6 +46,40 @@ optional_features! {
     linear_targets: PhysicalDeviceLinearColorAttachmentFeaturesNV = ash::nv::linear_color_attachment::NAME,
     libraries: PhysicalDeviceGraphicsPipelineLibraryFeaturesEXT = ext::graphics_pipeline_library::NAME,
     shading_rates: PhysicalDeviceFragmentShadingRateFeaturesKHR = khr::fragment_shading_rate::NAME,
+    depth_bias: PhysicalDeviceDepthBiasControlFeaturesEXT = ext::depth_bias_control::NAME,
+}
+
+const DERIVATIVES_OF_KHRONOS: &CStr = c"VK_KHR_compute_shader_derivatives";
+
+fn derivatives_of(gpu: &Gpu) -> Option<&'static CStr> {
+    let names = [
+        DERIVATIVES_OF_KHRONOS,
+        ash::nv::compute_shader_derivatives::NAME,
+    ];
+    names.into_iter().find(|name| gpu.has_extension(name))
+}
+
+fn lanes_at_once(gpu: &Gpu, [least, most]: [u32; 2]) -> u32 {
+    let mut of_nvidia = vk::PhysicalDeviceShaderSMBuiltinsPropertiesNV::default();
+    let mut of_amd = vk::PhysicalDeviceShaderCorePropertiesAMD::default();
+    let mut properties = vk::PhysicalDeviceProperties2::default();
+    if gpu.has_extension(ash::nv::shader_sm_builtins::NAME) {
+        properties = properties.push_next(&mut of_nvidia);
+    }
+    if gpu.has_extension(ash::amd::shader_core_properties::NAME) {
+        properties = properties.push_next(&mut of_amd);
+    }
+    unsafe {
+        gpu.instance
+            .get_physical_device_properties2(gpu.physical, &mut properties);
+    }
+    let on_nvidia = of_nvidia.shader_sm_count * of_nvidia.shader_warps_per_sm * least;
+    let on_amd = of_amd.shader_engine_count
+        * of_amd.shader_arrays_per_engine_count
+        * of_amd.compute_units_per_shader_array
+        * of_amd.simd_per_compute_unit
+        * of_amd.wavefront_size;
+    on_nvidia.max(on_amd).max(most)
 }
 
 impl Optional {
@@ -74,6 +113,15 @@ pub(crate) struct Abilities {
     pub(crate) has_stencil_output: bool,
     pub(crate) has_waves: bool,
     pub(crate) lanes: [u32; 2],
+    pub(crate) lanes_at_once: u32,
+    pub(crate) has_doubles: bool,
+    pub(crate) has_logic_operations: bool,
+    pub(crate) has_depth_bounds: bool,
+    pub(crate) has_copy_timestamps: bool,
+    pub(crate) has_depth_bias_units: bool,
+    pub(crate) reads_without_format: bool,
+    pub(crate) derives_as_khronos: bool,
+    pub(crate) counts_without_targets: vk::SampleCountFlags,
     pub(crate) has_barycentrics: bool,
     pub(crate) has_ordered_views: bool,
     pub(crate) has_compute_derivatives: bool,
@@ -189,6 +237,7 @@ impl Abilities {
             | vk::SubgroupFeatureFlags::SHUFFLE
             | vk::SubgroupFeatureFlags::QUAD;
         let wanted_stages = vk::ShaderStageFlags::COMPUTE | vk::ShaderStageFlags::FRAGMENT;
+        let lanes = [waves.min_subgroup_size, waves.max_subgroup_size];
         let abilities = Self {
             has_short_numbers: is_on(second.shader_float16)
                 && is_on(core.shader_int16)
@@ -202,7 +251,23 @@ impl Abilities {
                 && groups.subgroup_supported_stages.contains(wanted_stages)
                 && is_on(third.subgroup_size_control)
                 && is_on(third.compute_full_subgroups),
-            lanes: [waves.min_subgroup_size, waves.max_subgroup_size],
+            lanes,
+            lanes_at_once: lanes_at_once(gpu, lanes),
+            has_doubles: is_on(core.shader_float64),
+            has_logic_operations: is_on(core.logic_op),
+            has_depth_bounds: is_on(core.depth_bounds),
+            has_copy_timestamps: false,
+            has_depth_bias_units: is_on(
+                optional
+                    .depth_bias
+                    .least_representable_value_force_unorm_representation,
+            ),
+            reads_without_format: is_on(core.shader_storage_image_read_without_format),
+            derives_as_khronos: derivatives_of(gpu) == Some(DERIVATIVES_OF_KHRONOS),
+            counts_without_targets: gpu
+                .properties
+                .limits
+                .framebuffer_no_attachments_sample_counts,
             has_barycentrics: is_on(optional.barycentrics.fragment_shader_barycentric),
             has_ordered_views: is_on(optional.interlock.fragment_shader_pixel_interlock)
                 && is_on(optional.interlock.fragment_shader_sample_interlock),

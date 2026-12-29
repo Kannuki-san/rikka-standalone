@@ -7,5 +7,5 @@ pub(crate) mod requests;
 
 pub use builder::RuntimeBuilder;
 pub use event::{EngineWindow, RuntimeEvent};
-pub use handle::Runtime;
+pub use handle::{Runtime, WeakRuntime};
 pub use requests::RequestId;

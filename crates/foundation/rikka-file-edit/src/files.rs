@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use crate::text::Text;
 
+use crate::change::Change;
 use crate::error::{Error, Result};
 use crate::history::History;
 use crate::recorded_files::RecordedFiles;
@@ -23,6 +24,7 @@ pub struct WriteOutcome {
     pub relative_path: String,
     pub lines: usize,
     pub created: bool,
+    pub change: Change,
 }
 
 impl Files {
@@ -51,7 +53,9 @@ impl Files {
         self.workspace.resolve(path)
     }
 
-    pub(crate) fn resolve_inside(&self, path: &str) -> Result<PathBuf> {
+    /// Resolves `path` like [`Files::resolve`], refusing one that leads out of the project,
+    /// through a link too.
+    pub fn resolve_inside(&self, path: &str) -> Result<PathBuf> {
         self.workspace.resolve_inside(path)
     }
 
@@ -100,9 +104,11 @@ impl Files {
         if let Some(history) = history {
             history.record(&path, previous.as_deref())?;
         }
-        writer::write(&path, &text.render(), &Precondition::Any)?;
+        let written = text.render();
+        writer::write(&path, &written, &Precondition::Any)?;
 
         Ok(WriteOutcome {
+            change: Change::between(relative_path.clone(), previous.as_deref(), Some(&written)),
             path,
             relative_path,
             lines: text.line_count(),

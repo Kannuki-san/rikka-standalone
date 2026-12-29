@@ -1,7 +1,7 @@
 use std::rc::Rc;
 
-use paint_document::{LayerId, Placement};
 use rikka_app::prelude::*;
+use rikka_paint_document::{LayerId, Placement};
 use rikka_ui::{Element, Handler, Layout};
 
 const SLOP: f32 = 4.0;

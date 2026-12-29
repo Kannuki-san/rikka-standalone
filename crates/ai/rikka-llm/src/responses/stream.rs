@@ -59,8 +59,8 @@ impl Assemble for Assembler {
         }
     }
 
-    fn finish(&mut self) -> Option<Event> {
-        None
+    fn finish(&mut self) -> Result<Vec<Event>> {
+        Ok(Vec::new())
     }
 }
 

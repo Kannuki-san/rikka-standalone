@@ -1,0 +1,74 @@
+[i18n]
+locale = "en"
+name = "English"
+
+[modeler]
+title = "Modeler"
+empty = "The model appears here once the AI opens one."
+failed = "Couldn’t show the model: {reason}"
+triangles = "{count, plural, one {# triangle} other {# triangles}}"
+errors = "{count, plural, one {# problem} other {# problems}}"
+warnings = "{count, plural, one {# note} other {# notes}}"
+no_file = "Not saved to a file yet"
+follow = "Follow the AI"
+
+[modeler.doing]
+reading = "Reading the model"
+measuring = "Measuring {part}"
+looking = "Looking at the model"
+checking = "Checking for problems"
+hanging = "Setting up the reference “{name}”"
+travelling = "Going through the history"
+beginning = "Starting “{name}”"
+opening = "Opening {name}"
+saving = "Saving"
+exporting = "Exporting {name}"
+
+[modeler.act]
+stand = "Watching it stand"
+walk = "Watching it walk"
+turn = "Watching it turn"
+jump = "Watching it jump"
+shake_head = "Watching it shake its head"
+crouch = "Watching it crouch"
+
+[studio]
+refused = "Didn’t work"
+show_all = "Show all"
+pointed = "Added to your message: {place}"
+unwritten = "Couldn’t save: {reason}"
+
+[picture]
+title = "Picture"
+empty = "The picture appears here once the AI begins or opens one."
+size = "{width} × {height}"
+before = "Compare with before the last change"
+
+[picture.doing]
+reading = "Reading the layers"
+looking = "Looking at the picture"
+measuring = "Measuring colors"
+travelling = "Going through the history"
+beginning = "Starting “{name}”"
+opening = "Opening {name}"
+saving = "Saving {name}"
+closing = "Putting the picture away"
+
+[video]
+title = "Video"
+empty = "The video appears here once the AI begins or opens one."
+play = "Play"
+pause = "Pause"
+
+[video.doing]
+reading = "Reading the timeline"
+studying = "Studying {name}"
+listening = "Listening"
+looking = "Looking at frames"
+showing = "Showing you a moment"
+travelling = "Going through the history"
+beginning = "Starting “{name}”"
+opening = "Opening {name}"
+saving = "Saving {name}"
+exporting = "Exporting the video"
+rendering = "Exporting, {percent}%"

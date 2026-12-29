@@ -196,16 +196,20 @@ pub(crate) fn app(
     profile: Profile,
     arguments: &[String],
 ) -> Result<()> {
-    let (_, application) = session_program(named)?;
+    let (component, application) = session_program(named)?;
+    let programs: Vec<&str> = match component.id == Component::BASE {
+        true => vec![application.name],
+        false => tree::programs(&[component.session]).collect(),
+    };
     let built = builder::build(
         workspace,
         profile,
         None,
-        [application.name],
+        programs.iter().copied(),
         &workspace.join(BUILD_FOLDER).join(profile.name()),
     )?;
     let program = built.program(application.name)?;
-    let used = tree::shared_reached(&built, &[application.name])?;
+    let used = tree::shared_reached(&built, &programs)?;
 
     println!("\n===== starting {} as {TAG} =====", program.display());
     println!("  app id `{named}-{TAG}`; settings and data are shared with the installed {named}");

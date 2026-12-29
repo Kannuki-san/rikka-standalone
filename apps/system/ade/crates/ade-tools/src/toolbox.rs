@@ -77,6 +77,9 @@ impl Toolbox {
     }
 
     pub fn keep_files_in(&self, history: History) {
+        if let Some(machine) = &self.machine {
+            machine.keep_files_in(history.clone());
+        }
         self.history.keep_in(history);
     }
 

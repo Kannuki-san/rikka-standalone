@@ -1,4 +1,5 @@
 pub mod activation;
+pub mod ade_app;
 pub mod desktop;
 pub mod display_power;
 pub mod environment;

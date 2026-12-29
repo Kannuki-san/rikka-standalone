@@ -6,6 +6,7 @@ pub(crate) struct Docs {
     pub(crate) tool: Prompt,
     pub(crate) resources: Prompt,
     pub(crate) servers: Prompt,
+    pub(crate) lent: Prompt,
     pub(crate) facts: Facts,
 }
 
@@ -24,6 +25,11 @@ pub(crate) fn docs() -> &'static Docs {
         .expect("MCP resources prompt should parse");
         let servers = Prompt::read("servers", include_str!("../../../prompts/servers.md"))
             .expect("MCP servers prompt should parse");
+        let lent = Prompt::read(
+            "chat_servers",
+            include_str!("../../../prompts/chat_servers.md"),
+        )
+        .expect("lent MCP servers prompt should parse");
         let mut facts = ade_tools::facts().expect("shared tool prompts should parse");
         facts.set("mcp_tool", tool.name());
         facts.set("resources_tool", resources.name());
@@ -31,6 +37,7 @@ pub(crate) fn docs() -> &'static Docs {
             tool,
             resources,
             servers,
+            lent,
             facts,
         }
     })

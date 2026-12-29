@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use rikka_app::prelude::*;
 use rikka_ui::motion;
-use video_editor_project::{
+use rikka_video_project::{
     Clip, Edge, EditPoint, FrozenFrames, Project, TransitionAlignment, TransitionKind,
 };
 

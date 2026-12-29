@@ -5,8 +5,8 @@ use rikka_image_edit::{
     Picture, Recipe, Result,
 };
 use rikka_types::{Color, Point};
-use video_editor_project::{Rate, Transition, TransitionKind};
-use video_editor_render::Swatch;
+use rikka_video_project::{Rate, Transition, TransitionKind};
+use rikka_video_render::Swatch;
 
 pub(super) const WIDTH: u32 = 256;
 pub(super) const HEIGHT: u32 = 144;

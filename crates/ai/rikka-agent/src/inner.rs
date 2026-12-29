@@ -19,8 +19,7 @@ use crate::gauge::Gauge;
 use crate::interjections::Interjections;
 use crate::notices::{Notice, Notices};
 use crate::outcome::Outcome;
-use rikka_tool::Function;
-use rikka_tool::{Loading, ToolKit, ToolKitRegistry};
+use rikka_tool::{Access, Function, Loading, ToolKit, ToolKitRegistry};
 
 const RESUME_LIMIT: u32 = 3;
 
@@ -31,6 +30,9 @@ const UNSEEN: &str = include_str!("../prompts/unseen.md");
 const STOPPED: &str = "the run was stopped while this call was running";
 
 const NEVER_RUN: &str = "the run was stopped before this call was made";
+
+const EDIT_FAILED: &str = "not run, because an edit before it in the same answer failed. Correct \
+     that edit, then make this call again";
 
 const CARRY_ON: &str = "That answer was cut short by the output limit. Carry straight on from \
      where it stopped, without apology or recap, and take what is left in smaller pieces.";
@@ -415,24 +417,60 @@ impl Inner {
     }
 
     async fn run_tools(&self, calls: Vec<ToolUse>) -> (Vec<ToolResult>, Usage) {
-        let answers = join_all(calls.into_iter().map(|call| self.run_tool(call))).await;
-
         let mut usage = Usage::default();
-        let mut results = Vec::with_capacity(answers.len());
-        for (result, call_usage) in answers {
-            usage += call_usage;
-            results.push(result);
+        let mut results = Vec::with_capacity(calls.len());
+        let mut has_failed_edit = false;
+        let mut calls = calls.into_iter().peekable();
+
+        while let Some(call) = calls.next() {
+            if self.is_cancelled() {
+                results.push(self.withheld(&call, NEVER_RUN));
+                continue;
+            }
+
+            let access = self.access(&call);
+            if access == Access::Acts && has_failed_edit {
+                results.push(self.withheld(&call, EDIT_FAILED));
+                continue;
+            }
+
+            let mut together = vec![call];
+            if access == Access::Reads {
+                while let Some(read) = calls.next_if(|next| self.access(next) == Access::Reads) {
+                    together.push(read);
+                }
+            }
+            let answers = join_all(together.into_iter().map(|call| self.run_tool(call))).await;
+            for (result, call_usage) in answers {
+                has_failed_edit |= access == Access::Edits && result.is_failed();
+                usage += call_usage;
+                results.push(result);
+            }
         }
 
         (results, usage)
     }
 
-    async fn run_tool(&self, call: ToolUse) -> (ToolResult, Usage) {
+    fn access(&self, call: &ToolUse) -> Access {
+        self.find(call.name())
+            .map_or(Access::Reads, |function| function.access(call.input()))
+    }
+
+    fn withheld(&self, call: &ToolUse, reason: &str) -> ToolResult {
+        self.started(call);
+        self.failed(call, reason.to_owned())
+    }
+
+    fn started(&self, call: &ToolUse) {
         self.observe(Event::ToolStarted {
             id: call.id().to_owned(),
             name: call.name().to_owned(),
             input: call.input().clone(),
         });
+    }
+
+    async fn run_tool(&self, call: ToolUse) -> (ToolResult, Usage) {
+        self.started(&call);
 
         let Some(function) = self.find(call.name()) else {
             let reason = format!("there is no tool named \"{}\"", call.name());

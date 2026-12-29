@@ -1,4 +1,4 @@
-use rikka_rk3d::{EditError, ElementNames, Owner, PartRef};
+use rikka_rk3d::{Document, EditError, ElementNames, Owner, PartRef, Swing};
 
 use crate::support::{element, key, part, sample};
 
@@ -118,4 +118,29 @@ fn detached_outfit_looks_the_same_on_its_own() {
     document.remove_outfit(&key("uniform")).unwrap();
     let alone = document.resolve(Some(&key("summer"))).unwrap();
     assert_eq!(alone, after);
+}
+
+#[test]
+fn values_from_a_file_hold_until_the_swing_moves_differently() {
+    let mut document = sample();
+    let skirt = part("uniform/skirt");
+    fn swing<'d>(document: &'d mut Document, skirt: &PartRef) -> &'d mut Swing {
+        &mut document.part_mut(skirt).unwrap().definition.swings[0]
+    }
+    swing(&mut document, &skirt).mark_described();
+    document
+        .rename_element(
+            ElementNames::Bone,
+            &element("uniform/skirt#front-1"),
+            key("fold"),
+        )
+        .unwrap();
+    let held = swing(&mut document, &skirt);
+    assert_eq!(held.strands[0][0], element("#fold"));
+    assert_eq!(held.vrm[0].joints[0].bone, element("#fold"));
+    assert!(held.is_described());
+    held.feel.hertz.value *= 2.0;
+    assert!(!held.is_described());
+    held.feel.hertz.value /= 2.0;
+    assert!(held.is_described());
 }

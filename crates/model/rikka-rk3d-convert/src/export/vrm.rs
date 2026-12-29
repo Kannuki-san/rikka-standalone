@@ -1,18 +1,18 @@
 use std::collections::BTreeMap;
 
 use glam::{Quat, Vec3, Vec4};
-use rikka_model_core::{Humanoid, NodeId};
+use rikka_model_core::{Humanoid, Node, NodeId, Transform};
 use rikka_rk3d::{
     Collider, ColliderShape, Constraint, ElementRef, Expression, FirstPerson, Key, LegacyUser,
     LegacyVrm, LookAt, LookAtKind, LookRange, MaterialOperation, MaterialProperty, Owner, PartRef,
-    Role, Rule, Scope, Suppression, Swing, Viseme, VrmMeta, VrmTarget,
+    Role, Rule, Scope, Suppression, Swing, SwingRange, Viseme, VrmJoint, VrmMeta, VrmTarget, Weave,
 };
 use rikka_vrm as vrm;
 use rustc_hash::FxHashMap;
 
-use super::spring::spring_from_physbone;
 use super::{Purpose, Scene};
 use crate::displayed::{to_displayed, to_linear};
+use crate::swinging::vrm_of_swing;
 
 const STRAIGHT: f32 = 0.999;
 
@@ -442,74 +442,74 @@ impl Scene<'_> {
         (result, extended)
     }
 
-    fn axes_of(&self, bone: &ElementRef) -> Quat {
+    pub(super) fn axes_of(&self, bone: &ElementRef) -> Quat {
         self.rig
             .index(bone)
             .map_or(Quat::IDENTITY, |index| self.rig.axes(index))
     }
 
     fn chains(&mut self, home: &Scope, swing: &Swing) -> Vec<vrm::Spring> {
-        let own = match (&swing.vrm, &swing.physbone) {
-            (Some(spring), _) => spring.clone(),
-            (None, Some(physbone)) => {
-                self.lose(format!(
-                    "\"{}\" swings only about as its PhysBone",
-                    swing.name
-                ));
-                spring_from_physbone(physbone)
-            }
-            (None, None) => rikka_rk3d::VrmSpring::default(),
-        };
-        let joints: Vec<(usize, vrm::SpringJoint)> = swing
-            .joints
-            .iter()
-            .filter_map(|joint| {
-                let index = self.rig.index(&joint.bone.resolved(home))?;
-                let described = vrm::SpringJoint {
-                    node: self.bones[index],
-                    hit_radius: joint.radius.unwrap_or(swing.radius),
-                    stiffness: joint.stiffness.unwrap_or(own.stiffness),
-                    gravity_power: joint.gravity_power.unwrap_or(own.gravity_power),
-                    gravity_direction: joint.gravity_direction.unwrap_or(own.gravity_direction),
-                    drag: joint.drag.unwrap_or(own.drag),
-                };
-                Some((index, described))
-            })
-            .collect();
-        let center = own
-            .center
-            .as_ref()
-            .and_then(|center| self.bone(&center.resolved(home)));
-        let above = |index: usize| {
-            std::iter::successors(self.rig.parent(index), |&bone| self.rig.parent(bone))
-                .find_map(|bone| joints.iter().position(|(held, _)| *held == bone))
-        };
-        let parents: Vec<Option<usize>> = joints.iter().map(|(index, _)| above(*index)).collect();
-        let is_forked =
-            |at: usize| parents.iter().filter(|parent| **parent == Some(at)).count() > 1;
-        let mut chains: Vec<Vec<usize>> = Vec::new();
-        for (at, parent) in parents.iter().enumerate() {
-            let continued = parent
-                .filter(|&parent| !is_forked(parent))
-                .and_then(|parent| {
-                    chains
-                        .iter()
-                        .position(|chain| chain.last() == Some(&parent))
-                });
-            match continued {
-                Some(chain) => chains[chain].push(at),
-                None => chains.push(vec![at]),
-            }
+        if swing.is_described() && !swing.vrm.is_empty() {
+            let known = |bone: &ElementRef| self.bone(&bone.resolved(home));
+            let springs = swing.vrm.iter().map(|spring| vrm::Spring {
+                name: swing.name.clone(),
+                joints: spring
+                    .joints
+                    .iter()
+                    .filter_map(|joint| Some(spring_joint(joint, known(&joint.bone)?)))
+                    .collect(),
+                collider_groups: Vec::new(),
+                center: spring.center.as_ref().and_then(known),
+            });
+            return springs.collect();
+        }
+        let feel = &swing.feel;
+        let gives = feel.stretch.value > 0.0 || feel.squish.value > 0.0;
+        if swing.weave != Weave::Loose || gives || feel.carried.value > 0.0 || swing.meets_swings {
+            self.lose(format!(
+                "\"{}\" swings only about as before in VRM, which joins no strands sideways, \
+                 stretches no bones and lets nothing ride along",
+                swing.name
+            ));
+        }
+        let mut chains = Vec::new();
+        for traced in self.trace(home, swing) {
+            let swinging: Vec<ElementRef> = traced
+                .swinging()
+                .iter()
+                .map(|(place, _)| place.clone())
+                .collect();
+            let described = vrm_of_swing(swing, &swinging, &traced.lengths);
+            let mut joints: Vec<vrm::SpringJoint> = described
+                .iter()
+                .zip(&traced.bones)
+                .map(|(joint, (_, at))| spring_joint(joint, self.bones[*at]))
+                .collect();
+            let Some(&(_, last)) = traced.bones.last() else {
+                continue;
+            };
+            let end = match traced.tail {
+                Some(tail) => {
+                    let name = format!("{}_end", self.rig.bone(last).name);
+                    let mut end = Node::new(name).transform(Transform::from_translation(tail));
+                    end.parent = Some(self.bones[last]);
+                    self.builder.add_node(end)
+                }
+                None => self.bones[last],
+            };
+            joints.extend(joints.last().copied().map(|last| vrm::SpringJoint {
+                node: end,
+                limit: None,
+                ..last
+            }));
+            chains.push(vrm::Spring {
+                name: swing.name.clone(),
+                joints,
+                collider_groups: Vec::new(),
+                center: None,
+            });
         }
         chains
-            .into_iter()
-            .map(|chain| vrm::Spring {
-                name: swing.name.clone(),
-                joints: chain.into_iter().map(|at| joints[at].1).collect(),
-                collider_groups: Vec::new(),
-                center,
-            })
-            .collect()
     }
 
     fn legacy(&self, legacy: &LegacyVrm) -> vrm::VrmLegacy {
@@ -732,6 +732,32 @@ fn aim_axis_of(axis: Vec3) -> Option<vrm::AimAxis> {
     ]
     .into_iter()
     .find(|known| known.direction().dot(axis.normalize_or_zero()) > STRAIGHT)
+}
+
+fn spring_joint(joint: &VrmJoint, node: NodeId) -> vrm::SpringJoint {
+    vrm::SpringJoint {
+        node,
+        hit_radius: joint.radius,
+        stiffness: joint.stiffness,
+        gravity_power: joint.gravity_power,
+        gravity_direction: joint.gravity_direction,
+        drag: joint.drag,
+        limit: joint.limit.as_ref().map(|limit| vrm::SpringLimit {
+            range: match &limit.range {
+                SwingRange::Cone { angle } => vrm::SpringRange::Cone {
+                    angle: angle.at(0.0),
+                },
+                SwingRange::Hinge { angle } => vrm::SpringRange::Hinge {
+                    angle: angle.at(0.0),
+                },
+                SwingRange::Spherical { pitch, yaw } => vrm::SpringRange::Spherical {
+                    pitch: pitch.at(0.0),
+                    yaw: yaw.at(0.0),
+                },
+            },
+            rotation: limit.rotation,
+        }),
+    }
 }
 
 pub(crate) fn find_collider<'d>(

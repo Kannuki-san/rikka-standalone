@@ -5,14 +5,14 @@ use std::sync::Arc;
 use rikka_symbols::MaterialSymbol;
 use rikka_text::{Affinity, TextLayout, TextSpan};
 use rikka_theme::{Corner, EditorColor};
-use rikka_types::{Color, CursorShape, Key, Modifiers, Point, PointerButton, Rect};
+use rikka_types::{Color, CursorShape, Key, Modifiers, Point, PointerButton, Rect, Size};
 use rikka_ui::search::{Found, Marking};
 use rikka_ui::text::selection::{self, Part, Placement, Region};
 use rikka_ui::text::{Granularity, TextRun, TextStyle, TextStyled};
 use rikka_ui::{
     Action, Behavior, Command, DRAG_SLOP, DragActions, DragStart, Env, Event, EventCtx,
-    IntoHandler, Layout, MeasureSpec, Offer, PaintCtx, Quad, Reveal, Style, Widget, clipboard,
-    motion,
+    ImageSource, IntoHandler, Layout, MeasureSpec, Offer, PaintCtx, Quad, Reveal, Sprite, Style,
+    Widget, clipboard, motion,
 };
 
 use crate::dragging::drag_chip;
@@ -46,6 +46,17 @@ impl SpanFill {
     }
 }
 
+/// A picture drawn in place of a range of the text, on its baseline. The range keeps its text for
+/// selecting, copying and searching.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Inlay {
+    pub range: Range<usize>,
+    pub image: ImageSource,
+    pub size: Size,
+    /// How far the picture rises above the baseline.
+    pub ascent: f32,
+}
+
 #[must_use]
 #[derive(Widget)]
 pub struct RichText {
@@ -53,6 +64,7 @@ pub struct RichText {
     content: Arc<str>,
     spans: Arc<[TextSpan]>,
     fills: Arc<[SpanFill]>,
+    inlays: Arc<[Inlay]>,
     links: Arc<[Range<usize>]>,
     on_link: Action<(usize,)>,
     part: Option<Part>,
@@ -68,6 +80,7 @@ pub fn rich_text(content: impl Into<Arc<str>>) -> RichText {
         content: content.into(),
         spans: Arc::from(Vec::new()),
         fills: Arc::from(Vec::new()),
+        inlays: Arc::from(Vec::new()),
         links: Arc::from(Vec::new()),
         on_link: Action::default(),
         part: None,
@@ -86,6 +99,13 @@ impl RichText {
 
     pub fn fills(mut self, fills: impl Into<Arc<[SpanFill]>>) -> Self {
         self.fills = fills.into();
+        self
+    }
+
+    /// Draws `inlays` in the text. Each needs a span of its range with the picture's
+    /// [`TextSpan::box_width`], and a line height that holds it.
+    pub fn inlays(mut self, inlays: impl Into<Arc<[Inlay]>>) -> Self {
+        self.inlays = inlays.into();
         self
     }
 
@@ -205,6 +225,14 @@ impl Widget for RichText {
                 },
             };
             ctx.draw_laid_text(bounds, drawn, Arc::clone(laid), color);
+            for inlay in self.inlays.iter() {
+                let Some(place) = inlay.place(laid, bounds) else {
+                    continue;
+                };
+                ctx.with_opacity(veil.alpha_at(inlay.range.start), |ctx| {
+                    ctx.draw_sprite(Sprite::new(place, inlay.image.clone()));
+                });
+            }
         }
         state.menu.paint(ctx);
     }
@@ -385,12 +413,31 @@ impl Widget for RichText {
             && self.content == other.content
             && shared(&self.spans, &other.spans)
             && shared(&self.fills, &other.fills)
+            && shared(&self.inlays, &other.inlays)
             && shared(&self.links, &other.links)
             && self.on_link == other.on_link
             && self.found == other.found
             && self.unveiling == other.unveiling
             && self.text_style == other.text_style
             && self.style == other.style
+    }
+}
+
+impl Inlay {
+    fn place(&self, laid: &TextLayout, bounds: Rect) -> Option<Rect> {
+        let (row, band) = laid
+            .selection_rects(self.range.clone())
+            .into_iter()
+            .next()?;
+        let baseline = laid.rows().nth(row)?.baseline();
+        let room = (bounds.width() - band.x()).max(0.0);
+        let scale = (room / self.size.width).min(1.0);
+        Some(Rect::new(
+            bounds.x() + band.x(),
+            bounds.y() + baseline - self.ascent * scale,
+            self.size.width * scale,
+            self.size.height * scale,
+        ))
     }
 }
 

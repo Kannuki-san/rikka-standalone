@@ -22,7 +22,9 @@ path = "tests/main.rs"
 [dependencies]
 libc.workspace = true
 rikka-image.workspace = true
+rikka-landlock.workspace = true
 rikka-media.workspace = true
+rikka-seccomp.workspace = true
 rustix.workspace = true
 
 [dev-dependencies]

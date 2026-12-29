@@ -1,5 +1,7 @@
 use std::sync::Arc;
 
+use ade_tools::ChangeSet;
+
 use crate::reply::Reply;
 use crate::round::Round;
 use crate::turn::TurnText;
@@ -65,6 +67,21 @@ impl Answer {
 
             Reply::Interjected { .. } | Reply::Done | Reply::Stopped | Reply::Failed(_) => {}
         }
+    }
+
+    pub(crate) fn place_changes(&mut self, command: u64, changes: &ChangeSet) -> bool {
+        let awaiting = self
+            .rounds
+            .iter_mut()
+            .find(|round| round.calls().iter().any(|call| call.awaits(command)));
+        let Some(round) = awaiting else {
+            return false;
+        };
+        let calls = Arc::make_mut(round).calls_mut();
+        if let Some(call) = calls.iter_mut().find(|call| call.awaits(command)) {
+            call.place_changes(changes);
+        }
+        true
     }
 
     #[must_use]

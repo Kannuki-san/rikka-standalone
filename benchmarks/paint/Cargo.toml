@@ -15,8 +15,8 @@ path = "benches/document.rs"
 test = false
 
 [dependencies]
-paint-document.workspace = true
 rikka-image-edit.workspace = true
+rikka-paint-document.workspace = true
 rikka-parallel.workspace = true
 rikka-psd.workspace = true
 rikka-psd-render.workspace = true

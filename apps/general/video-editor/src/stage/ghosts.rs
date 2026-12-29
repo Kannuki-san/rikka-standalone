@@ -1,6 +1,6 @@
 use rikka_app::prelude::*;
 use rikka_figure_editing::paint_dashed;
-use video_editor_project::{Project, Viewpoint};
+use rikka_video_project::{Project, Viewpoint};
 
 use super::Stage;
 use super::item_projection::ItemProjection;

@@ -157,6 +157,12 @@ impl GpuModel {
         self.bases[at].styled = styled;
     }
 
+    /// Paints the materials anew with the next [`GpuModel::refresh_materials`], for an instance
+    /// that takes the place of another.
+    pub fn repaint(&self) {
+        self.painted.store(u64::MAX, Ordering::Relaxed);
+    }
+
     pub fn refresh_materials(&self, renderer: &mut Renderer, instance: &Instance) -> Result<()> {
         let Some(tints) = instance.tints() else {
             return Ok(());

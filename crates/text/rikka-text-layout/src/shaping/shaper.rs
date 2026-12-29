@@ -6,7 +6,7 @@ use rikka_text_catalog::{FaceMatch, catalog};
 use rikka_text_unicode::{BaseDirection, Bidi, Level, Script, TextAnalysis};
 
 use crate::fonts::{FaceInstance, face_instance};
-use crate::shaping::columns::{GlyphColumns, PackedColumns, flag};
+use crate::shaping::columns::{GlyphColumns, PackedColumns, ShapedGlyph, flag};
 use crate::shaping::itemize::{Item, Itemizer};
 use crate::shaping::paragraph::Paragraph;
 use crate::shaping::run::{Run, RunStyle};
@@ -14,6 +14,8 @@ use crate::shaping::segments::{Segment, segments};
 use crate::shaping::shape_run::{Context, RunRequest, shape_run};
 use crate::shaping::shaped_paragraph::{Shaped, ShapedParagraph};
 use crate::style::{Features, StyleSpan};
+
+const BOX_EM: f32 = 1.0;
 
 #[derive(Default)]
 struct Scratch {
@@ -81,6 +83,17 @@ impl Scratch {
         let mut first = 0;
         while first < self.items.len() {
             let item = self.items[first];
+            if let Some(width) = self.styles[usize::from(item.style)].box_width {
+                let last = self.items[first..]
+                    .iter()
+                    .position(|other| other.style != item.style)
+                    .map_or(self.items.len(), |length| first + length);
+                if let Some(slot) = base_face.or_else(|| (!self.faces.is_empty()).then_some(0)) {
+                    self.place_box(first..last, slot, width);
+                }
+                first = last;
+                continue;
+            }
             let slot = item
                 .face
                 .and_then(|face| self.slot(face))
@@ -147,10 +160,17 @@ impl Scratch {
                 base
             };
             self.spans.push((range, self.styles.len() as u16));
+            let box_width = span
+                .box_width
+                .filter(|width| width.is_finite() && *width >= 0.0);
             self.styles.push(RunStyle {
-                size: span
-                    .font_size
-                    .filter(|size| size.is_finite() && *size > 0.0),
+                size: match box_width {
+                    Some(_) => Some(BOX_EM),
+                    None => span
+                        .font_size
+                        .filter(|size| size.is_finite() && *size > 0.0),
+                },
+                box_width,
                 underline: span.underline,
                 strikethrough: span.strikethrough,
                 primary: None,
@@ -167,7 +187,8 @@ impl Scratch {
     }
 
     fn shapes_with(&mut self, slot: Option<u16>, first: Item, next: Item) -> bool {
-        if next.face != first.face || next.level != first.level {
+        let is_box = self.styles[usize::from(next.style)].box_width.is_some();
+        if is_box || next.face != first.face || next.level != first.level {
             return false;
         }
         if next.script == first.script {
@@ -210,6 +231,29 @@ impl Scratch {
         });
         self.match_slots[usize::from(face)] = Some(slot);
         slot
+    }
+
+    fn place_box(&mut self, items: Range<usize>, slot: u16, width: f32) {
+        let first = self.items[items.start];
+        let end = self.items[items.end - 1].end;
+        let at = self.glyphs.len() as u32;
+        self.glyphs.push(ShapedGlyph {
+            id: self.faces[usize::from(slot)].space_glyph,
+            advance: width / BOX_EM,
+            x_offset: 0.0,
+            y_offset: 0.0,
+            cluster: first.start,
+            cluster_end: end,
+            flags: 0,
+        });
+        self.runs.push(Run {
+            text: first.start..end,
+            glyphs: at..at + 1,
+            face: slot,
+            style: first.style,
+            level: first.level,
+            script: first.script,
+        });
     }
 
     fn shape_unit(&mut self, text: &str, items: Range<usize>, slot: u16) {

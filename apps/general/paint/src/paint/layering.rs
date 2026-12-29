@@ -1,8 +1,8 @@
 use std::path::PathBuf;
 
-use paint_document::{LayerId, Placement};
 use rikka_app::prelude::*;
 use rikka_dialog::Chooser;
+use rikka_paint_document::{LayerId, Placement};
 
 use super::Paint;
 use crate::session::TransformLayer;
@@ -36,7 +36,7 @@ impl Paint {
             return;
         };
         let sender = self.sender.clone();
-        tab.read(move |view| match view.document.layer_extent(layer) {
+        tab.read(move |document| match document.layer_extent(layer) {
             Ok(Some(extent)) => {
                 let _ = sender.send(move |paint: &mut Paint| {
                     paint.tune(|layer: &mut TransformLayer| layer.center_on(extent));

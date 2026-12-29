@@ -1,8 +1,9 @@
-use rikka_nt_hid::{Button, Pad, REPORT_LEN};
+use rikka_gamepad::{Button, Pad};
+use rikka_nt_hid::{REPORT_LEN, report};
 
 #[test]
 fn report_of_pad_at_rest_is_centred() {
-    let report = Pad::default().report();
+    let report = report(&Pad::default());
     let halves: Vec<u16> = report[1..]
         .as_chunks()
         .0
@@ -24,7 +25,7 @@ fn report_holds_buttons_hat_and_triggers() {
     pad.set(Button::RightStick, true);
     pad.set(Button::Up, true);
     pad.set(Button::Right, true);
-    let report = pad.report();
+    let report = report(&pad);
     let half = |index: usize| u16::from_le_bytes([report[index * 2 + 1], report[index * 2 + 2]]);
     assert_eq!(half(0), 0xffff);
     assert_eq!(half(1), 0);

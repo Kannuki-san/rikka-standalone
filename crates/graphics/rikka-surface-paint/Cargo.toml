@@ -24,6 +24,7 @@ glam.workspace = true
 rikka-gpu.workspace = true
 rikka-image.workspace = true
 rikka-parallel.workspace = true
+rikka-pixel-shader.workspace = true
 rikka-polymesh.workspace = true
 rikka-rk3d.workspace = true
 rikka-spatial.workspace = true

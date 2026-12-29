@@ -21,6 +21,7 @@ path = "tests/main.rs"
 [dependencies]
 pulldown-cmark.workspace = true
 rikka-cache.workspace = true
+rikka-math.workspace = true
 rikka-symbols.workspace = true
 rikka-sync.workspace = true
 rikka-syntax.workspace = true

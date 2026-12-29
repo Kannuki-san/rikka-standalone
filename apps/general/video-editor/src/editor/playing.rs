@@ -2,10 +2,10 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use rikka_app::prelude::*;
-use video_editor_project::Point;
+use rikka_video_project::Point;
 
 use super::VideoEditor;
-use crate::transport::Direction;
+use rikka_video_playback::Direction;
 
 const TICKING: &str = "video-editor.ticking";
 const TICK: Duration = Duration::from_millis(8);
@@ -152,7 +152,11 @@ impl VideoEditor {
             return;
         }
         match speed == 1.0 && self.transition_preview().is_none() {
-            true => self.playback.listen(&project, &self.live, frame, now),
+            true => {
+                let live = self.live.clone();
+                self.playback
+                    .listen(&project, &|clip| live.mix(clip), frame, now);
+            }
             false => self.playback.halt(),
         }
         self.scale.follow(frame);

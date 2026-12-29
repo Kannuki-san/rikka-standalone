@@ -61,7 +61,10 @@ pub use license::{LegacyLicense, LegacyUser, LicenseName};
 pub use look_at::{LookAt, LookAtKind, RangeMap};
 pub use look_at_curves::LookAtCurves;
 pub use meta::{AvatarPermission, CommercialUsage, CreditNotation, Meta, Modification};
-pub use spring::{Collider, ColliderGroup, ColliderShape, Spring, SpringBone, SpringJoint};
+pub use spring::{
+    Collider, ColliderGroup, ColliderShape, Spring, SpringBone, SpringJoint, SpringLimit,
+    SpringRange,
+};
 pub use vrm_legacy::VrmLegacy;
 
 pub use expressive::Expressive;

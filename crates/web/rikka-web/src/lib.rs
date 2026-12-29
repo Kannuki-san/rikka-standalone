@@ -26,7 +26,7 @@ pub use preferences::{
 };
 pub use process::profile::Profile;
 pub use process::supervise::{Exit, wait_for_closed_runtimes};
-pub use runtime::{EngineWindow, RequestId, Runtime, RuntimeBuilder, RuntimeEvent};
+pub use runtime::{EngineWindow, RequestId, Runtime, RuntimeBuilder, RuntimeEvent, WeakRuntime};
 pub use session::{
     Capture, CloseReason, ContextMenu, Devtools, Dialog, DialogKind, Disposition, EditCommand,
     EngineMenuItem, Event, Find, FindResult, Frames, HistoryEntry, Icon, InjectAt, Load,

@@ -1,6 +1,7 @@
 use rikka_sync::Mutex;
 use std::sync::Arc;
 
+use ade_changes::apart_from_commands;
 use rikka_file_edit::{EditOutcome, EditRequest, Files, History, WriteOutcome};
 
 #[derive(Clone, Debug, Default)]
@@ -23,10 +24,10 @@ impl FileHistory {
         path: &str,
         content: &str,
     ) -> rikka_file_edit::Result<WriteOutcome> {
-        match self.history() {
+        apart_from_commands(&files.resolve(path), || match self.history() {
             Some(history) => files.with_history(&history).write(path, content),
             None => files.write(path, content),
-        }
+        })
     }
 
     pub(crate) fn edit(
@@ -34,10 +35,10 @@ impl FileHistory {
         files: &Files,
         request: &EditRequest<'_>,
     ) -> rikka_file_edit::Result<EditOutcome> {
-        match self.history() {
+        apart_from_commands(&files.resolve(request.path), || match self.history() {
             Some(history) => files.with_history(&history).edit(request),
             None => files.edit(request),
-        }
+        })
     }
 
     fn slot(&self) -> rikka_sync::MutexGuard<'_, Option<History>> {

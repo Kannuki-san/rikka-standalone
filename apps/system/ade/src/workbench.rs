@@ -4,12 +4,13 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use ade_config::Pin;
+use ade_shelf::Extent;
 use ade_thread::Summary;
 use rikka_app::prelude::*;
 use rikka_llm_accounts::AccountsChanged;
 
 use crate::frame::Doors;
-use crate::project::{self, Project, ProjectHandle};
+use crate::project::{self, Library, Project, ProjectHandle, Realm, Renaming};
 use crate::roster::Roster;
 use crate::screen::Screen;
 use crate::settings::{Section, Settings};
@@ -157,6 +158,9 @@ pub(crate) struct Workbench {
     #[state]
     settings: Settings,
     glances: Tracked<BTreeMap<PathBuf, Rc<[Summary]>>>,
+    extents: Tracked<BTreeMap<PathBuf, Extent>>,
+    libraries: Tracked<BTreeMap<FrameId, Library>>,
+    renamings: Tracked<BTreeMap<FrameId, Renaming>>,
     untrusted: Tracked<BTreeMap<FrameId, Untrusted>>,
     #[untracked]
     doors: Doors,
@@ -174,6 +178,9 @@ impl Workbench {
             roster: Roster::default(),
             settings: Settings::default(),
             glances: Tracked::default(),
+            extents: Tracked::default(),
+            libraries: Tracked::default(),
+            renamings: Tracked::default(),
             untrusted: Tracked::default(),
             doors,
             next_frame: FrameId::FIRST.0 + 1,
@@ -253,6 +260,19 @@ impl Workbench {
         self.setup().config.is_folded(root)
     }
 
+    pub(crate) fn sections(&self) -> [Realm; 2] {
+        match self.setup().config.lists_projects_first() {
+            true => [Realm::Project, Realm::Chat],
+            false => [Realm::Chat, Realm::Project],
+        }
+    }
+
+    pub(crate) fn swap_sections(&mut self) {
+        let config = &mut self.setup_mut().config;
+        let first = config.lists_projects_first();
+        config.set_lists_projects_first(!first);
+    }
+
     pub(crate) fn pinned(&self) -> &[Pin] {
         self.setup().config.pinned()
     }
@@ -295,9 +315,10 @@ impl Workbench {
     }
 
     pub(crate) fn glance_shelf(&self) {
-        for root in self.shelf() {
+        let shelf = self.shelf().iter().map(PathBuf::as_path);
+        for root in shelf.chain(project::chat_root()) {
             if self.live(root).is_none() {
-                glance(root.clone());
+                glance(root.to_owned());
             }
         }
     }
@@ -316,6 +337,19 @@ impl Workbench {
 
     pub(crate) fn begin_in(&mut self, frame: FrameId, root: PathBuf) {
         self.open(frame, root, Entrance::Fresh);
+    }
+
+    pub(crate) fn begin_chat(&mut self, frame: FrameId) {
+        match project::chat_root() {
+            Some(root) => self.begin_in(frame, root.to_owned()),
+            None => tracing::error!("there is no home folder to keep chats in"),
+        }
+    }
+
+    pub(crate) fn shows_chats(&self) -> bool {
+        project::chat_root()
+            .and_then(|root| self.live(root))
+            .is_some_and(|id| self.roster.shown_in(id).is_some())
     }
 
     pub(crate) fn choose_in(&mut self, frame: FrameId, root: PathBuf, thread: String) {
@@ -342,11 +376,17 @@ impl Workbench {
 
     fn open(&mut self, frame: FrameId, root: PathBuf, entrance: Entrance) {
         self.untrusted.remove(&frame);
+        let realm = Realm::of(&root);
+        if realm == Realm::Chat
+            && let Err(error) = std::fs::create_dir_all(&root)
+        {
+            tracing::error!(%error, "failed to prepare the chats’ folder");
+        }
         if !root.is_dir() {
             self.forget(&root);
             return;
         }
-        if !self.setup().config.is_trusted(&root) {
+        if realm == Realm::Project && !self.setup().config.is_trusted(&root) {
             self.roster.set_screen(frame, Screen::Work);
             self.untrusted.insert(frame, Untrusted { root, entrance });
             return;
@@ -364,9 +404,9 @@ impl Workbench {
     }
 
     fn enter(&mut self, frame: FrameId, root: PathBuf) -> Option<ProjectId> {
-        let config = &mut self.setup_mut().config;
-        config.add_project(&root);
-        config.set_last(&root);
+        if Realm::of(&root) == Realm::Project {
+            self.setup_mut().config.add_project(&root);
+        }
         let id = match self.live(&root) {
             Some(id) => id,
             None => self.revive(frame, root)?,
@@ -408,6 +448,10 @@ impl Workbench {
     pub(crate) fn forget(&mut self, root: &Path) {
         self.setup_mut().config.remove_project(root);
         self.glances.remove(root);
+        self.extents.remove(root);
+        self.libraries.retain(|_, library| library.root() != root);
+        self.renamings
+            .retain(|_, renaming| renaming.pin().project != root);
         let Some(id) = self.live(root) else {
             return;
         };
@@ -419,6 +463,47 @@ impl Workbench {
 
     pub(crate) fn fold(&mut self, root: &Path, folded: bool) {
         self.setup_mut().config.set_folded(root, folded);
+        self.extents.remove(root);
+    }
+
+    pub(crate) fn extent(&self, root: &Path) -> Extent {
+        self.extents.get(root).copied().unwrap_or_default()
+    }
+
+    pub(crate) fn extend(&mut self, root: PathBuf, extent: Extent) {
+        self.extents.insert(root, extent);
+    }
+
+    pub(crate) fn library(&self, frame: FrameId) -> Option<&Library> {
+        self.libraries.get(&frame)
+    }
+
+    pub(crate) fn library_mut(&mut self, frame: FrameId) -> Option<&mut Library> {
+        self.libraries.get_mut(&frame)
+    }
+
+    pub(crate) fn open_library(&mut self, frame: FrameId, root: PathBuf) {
+        self.libraries.insert(frame, Library::new(root));
+    }
+
+    pub(crate) fn renaming(&self, frame: FrameId) -> Option<&Renaming> {
+        self.renamings.get(&frame)
+    }
+
+    pub(crate) fn open_renaming(&mut self, frame: FrameId, pin: Pin, title: &str) {
+        self.renamings.insert(frame, Renaming::new(pin, title));
+    }
+
+    pub(crate) fn take_renaming(&mut self, frame: FrameId) -> Option<Renaming> {
+        self.renamings.remove(&frame)
+    }
+
+    pub(crate) fn close_renaming(&mut self, frame: FrameId) {
+        self.renamings.remove(&frame);
+    }
+
+    pub(crate) fn close_library(&mut self, frame: FrameId) {
+        self.libraries.remove(&frame);
     }
 
     pub(crate) fn retire_later(&self, id: ProjectId) {
@@ -443,8 +528,12 @@ impl Workbench {
         self.roster.forget_occupancy(id);
         let listed: Rc<[Summary]> = project.listed().into();
         let root = project.root().to_owned();
+        let realm = project.realm();
         drop(project);
-        if self.shelf().contains(&root) {
+        if realm == Realm::Chat {
+            spawn_blocking(project::clear_temporary, |(): ()| skip_view());
+        }
+        if realm == Realm::Chat || self.shelf().contains(&root) {
             self.glances.insert(root, listed);
         }
         self.roster.settle_residency();
@@ -452,6 +541,8 @@ impl Workbench {
 
     pub(crate) fn hide(&mut self, frame: FrameId) {
         self.untrusted.remove(&frame);
+        self.libraries.remove(&frame);
+        self.renamings.remove(&frame);
         if self.roster.frame(frame).map(|shown| shown.screen()) == Some(Screen::Settings) {
             self.settings.leave();
         }
@@ -463,6 +554,9 @@ impl Workbench {
 
     pub(crate) fn open_settings(&mut self, frame: FrameId, section: Section) {
         self.settings.select(section);
+        if self.roster.settings_frame() == Some(frame) {
+            return;
+        }
         self.roster.set_screen(frame, Screen::Settings);
         let shown = self
             .roster
@@ -470,7 +564,10 @@ impl Workbench {
             .and_then(|shown| shown.shown())
             .and_then(|id| self.core.projects.get(id));
         let (root, hub) = match shown {
-            Some(project) => (Some(project.root().to_owned()), project.hub().clone()),
+            Some(project) => (
+                (project.realm() == Realm::Project).then(|| project.root().to_owned()),
+                project.hub().clone(),
+            ),
             None => (None, project::hub(None)),
         };
         let web = self.core.setup.web.clone();

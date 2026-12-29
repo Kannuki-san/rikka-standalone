@@ -2,6 +2,7 @@ use std::borrow::Cow;
 use std::fmt;
 use std::sync::Arc;
 
+use ade_changes::ChangeSet;
 use base64::Engine;
 use base64::engine::GeneralPurpose;
 use base64::engine::general_purpose::{STANDARD_NO_PAD, URL_SAFE_NO_PAD};
@@ -84,6 +85,23 @@ impl Masks {
         reply
             .map_text(|text| self.mask(&text).into_owned())
             .map_detail(|detail| self.mask_value(detail))
+    }
+
+    pub(crate) fn mask_changes(&self, mut changes: ChangeSet) -> ChangeSet {
+        if self.is_empty() {
+            return changes;
+        }
+        for line in changes
+            .files
+            .iter_mut()
+            .flat_map(|file| &mut file.hunks)
+            .flat_map(|hunk| &mut hunk.lines)
+        {
+            if let Cow::Owned(masked) = self.mask(line.text()) {
+                *line.text_mut() = masked;
+            }
+        }
+        changes
     }
 
     #[must_use]

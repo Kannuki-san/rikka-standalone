@@ -1,4 +1,4 @@
-use rikka_agent::{Function, Reply};
+use rikka_agent::{Access, Function, Reply};
 use rikka_llm::{Tool, Value};
 use rikka_prompt::{Facts, Prompt};
 use serde::Deserialize;
@@ -39,7 +39,15 @@ pub(crate) fn declare(jobs: &Jobs, prompt: &Prompt, facts: &Facts) -> Result<Fun
     Ok(Function::new(tool, move |input: Value| {
         let jobs = jobs.clone();
         async move { run(&jobs, room, input) }
-    }))
+    })
+    .with_access_by(access))
+}
+
+fn access(input: &Value) -> Access {
+    match input["action"].as_str() {
+        Some("list" | "output") => Access::Reads,
+        _ => Access::Acts,
+    }
 }
 
 fn run(jobs: &Jobs, room: usize, input: Value) -> std::result::Result<Reply, String> {

@@ -1,6 +1,7 @@
 use std::io::Write as _;
+use std::os::unix::fs::PermissionsExt;
 
-use rikka_file_edit::{Edit, EditRequest, History};
+use rikka_file_edit::{Edit, EditRequest, History, Snapshot};
 
 use crate::support::Project;
 
@@ -119,4 +120,41 @@ fn a_cut_record_costs_no_later_one() {
         changed,
         ["first", "second", "third"].map(|name| root.join(name))
     );
+}
+
+#[test]
+fn changes_made_elsewhere_rewind_like_the_own_ones() {
+    let project = Project::open();
+    let root = project.files.root().to_owned();
+    let history = History::open(root.join(".history"));
+    history.set_checkpoint(10);
+    project.write_file("edited.txt", "after\n");
+    project.write_file("made.txt", "new\n");
+    let (edited, made, tool) = (
+        root.join("edited.txt"),
+        root.join("made.txt"),
+        root.join("tool.sh"),
+    );
+    let held = |bytes, executable| Some(Snapshot { bytes, executable });
+
+    history
+        .record_at(
+            history.checkpoint(),
+            [
+                (edited.as_path(), held(b"before\n", false)),
+                (made.as_path(), None),
+                (tool.as_path(), held(b"exit\n", true)),
+            ],
+        )
+        .expect("recorded");
+    history
+        .record_at(10, [(edited.as_path(), held(b"between\n", false))])
+        .expect("recorded");
+
+    let rewound = history.rewind(10).expect("rewound");
+    assert_eq!(rewound.restored.len(), 3, "{rewound:?}");
+    assert_eq!(project.read_file("edited.txt"), "before\n");
+    assert!(!made.exists());
+    let mode = std::fs::metadata(&tool).expect("it is back").permissions();
+    assert_eq!(mode.mode() & 0o777, 0o755);
 }

@@ -46,6 +46,8 @@ narrow = "在会话旁显示"
 close = "关闭 {app}"
 opening = "正在打开 {app}…"
 outside = "在独立窗口中打开"
+elsewhere = "在常用应用中打开"
+empty = "{app}尚未打开任何文件。"
 unsaved = "{app} 有未保存的更改。请先保存，然后重试。"
 
 [ade.terminal]
@@ -64,9 +66,33 @@ pinned = "已置顶"
 projects = "项目"
 pin = "置顶"
 unpin = "取消置顶"
+rename = "重命名…"
 move-up = "上移"
 move-down = "下移"
 delete = "删除"
+more = "显示更多"
+fewer = "收起"
+all = "所有会话"
+
+[ade.chats]
+title = "聊天"
+new = "新建聊天"
+none = "没有聊天"
+reading = "正在加载聊天…"
+all = "所有聊天"
+start = "有什么想聊的？"
+placeholder = "输入消息"
+temporary = "临时聊天"
+temporary-start = "此聊天不会保存，离开后即消失。"
+
+[ade.rename]
+title = "重命名"
+cancel = "取消"
+accept = "重命名"
+
+[ade.library]
+search = "搜索 {project} 中的会话"
+nothing = "没有匹配项"
 
 [ade.sidebar]
 show = "显示侧边栏"
@@ -74,7 +100,7 @@ hide = "隐藏侧边栏"
 files = "文件"
 threads = "会话"
 git = "Git"
-new = "新建会话"
+in-projects = "{name}：可在项目中使用"
 untitled = "新建会话"
 no-threads = "没有会话"
 no-files = "此文件夹为空"

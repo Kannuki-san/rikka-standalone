@@ -4,6 +4,7 @@ name = "日本語"
 
 [usage]
 used = "{percent}% 使用"
+remaining = "残り {count} 回"
 extra = "追加使用量"
 resets = "リセットまで {left}"
 resets-now = "まもなくリセット"

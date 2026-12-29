@@ -247,36 +247,6 @@
         "hash": "sha256-smgvOoizclWXHk4/eICYV5/6gl3wLcfPVUc5kD+cTsY="
       }
     },
-    "modeler": {
-      "name": "Modeler",
-      "summary": "Make 3D figures, clothes and props",
-      "offer": "offered",
-      "version": "0.5.10",
-      "revision": "241e40a1246bc1c08464633e17a0a6d344b9925e",
-      "pam": [],
-      "portal": false,
-      "templates": [],
-      "links": {
-        "lib/rikka-mesa": {
-          "flake": "mesa"
-        },
-        "lib/rikka/grammars": {
-          "asset": {
-            "id": "grammars",
-            "name": "rikka-grammars-portable",
-            "hash": "sha256-buO+nocfQecvCnNI414lrnCPnbYs6B+RTL2AhjdUwnU="
-          }
-        },
-        "share/rikka/fonts": {
-          "flake": "icon-fonts"
-        }
-      },
-      "source": {
-        "name": "rikka-modeler-0.5.10-portable",
-        "hash": "sha256-U/kf9exoAT2/+Lbk16yZcb8TJs0ZNqowmOc27r6pLuM="
-      },
-      "windows": "rikka-modeler-0.5.10-windows-x86_64.zip"
-    },
     "music": {
       "name": "Music",
       "summary": "Play local music and streaming services in high resolution",
@@ -433,7 +403,7 @@
     "remote": {
       "name": "Remote desktop server",
       "summary": "Shares this session with Rikka Remote Viewer",
-      "offer": "offered",
+      "offer": "required",
       "version": "0.5.10",
       "revision": "241e40a1246bc1c08464633e17a0a6d344b9925e",
       "pam": [
@@ -456,7 +426,7 @@
     "remote-viewer": {
       "name": "Remote Desktop",
       "summary": "View and control another Rikka desktop",
-      "offer": "offered",
+      "offer": "required",
       "version": "0.5.10",
       "revision": "241e40a1246bc1c08464633e17a0a6d344b9925e",
       "pam": [],
@@ -486,7 +456,7 @@
     "replay": {
       "name": "Instant replay",
       "summary": "Keeps the last few minutes of the screen in memory to save as a clip",
-      "offer": "offered",
+      "offer": "required",
       "version": "0.5.10",
       "revision": "241e40a1246bc1c08464633e17a0a6d344b9925e",
       "pam": [],

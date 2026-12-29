@@ -4,9 +4,9 @@ use anyhow::{Result, ensure};
 
 use crate::{builder, host, web};
 
-const PROGRAM: &str = "modeler-bodies";
+const PROGRAM: &str = "ade-model-bodies";
 
-const TARGET: &str = "apps/general/modeler/crates/modeler-bodies/bodies";
+const TARGET: &str = "apps/system/ade/crates/ade-model-bodies/bodies";
 
 const SCRATCH: &str = "target/xtask/bodies";
 

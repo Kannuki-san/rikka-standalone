@@ -1,5 +1,5 @@
 use rikka_app::prelude::*;
-use video_editor_project::{Clip, Edge, Fade, Mix, MixField, Project, Property, Stream};
+use rikka_video_project::{Clip, Edge, Fade, Mix, MixField, Project, Property, Stream};
 
 use crate::timeline::rows::Row;
 use crate::timeline::scale::Scale;

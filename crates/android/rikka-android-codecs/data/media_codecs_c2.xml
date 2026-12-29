@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<MediaCodecs>
+    <Decoders>
+        <MediaCodec name="c2.rikka.avc.decoder" type="video/avc">
+            <Limit name="size" min="16x16" max="4096x4096" />
+            <Limit name="alignment" value="2x2" />
+            <Limit name="block-size" value="16x16" />
+            <Limit name="block-count" range="1-65536" />
+            <Limit name="blocks-per-second" range="1-3888000" />
+            <Limit name="bitrate" range="1-240000000" />
+            <Feature name="adaptive-playback" />
+            <Feature name="dynamic-color-aspects" />
+        </MediaCodec>
+        <MediaCodec name="c2.rikka.hevc.decoder" type="video/hevc">
+            <Limit name="size" min="16x16" max="8192x8192" />
+            <Limit name="alignment" value="2x2" />
+            <Limit name="block-size" value="16x16" />
+            <Limit name="block-count" range="1-262144" />
+            <Limit name="blocks-per-second" range="1-7776000" />
+            <Limit name="bitrate" range="1-240000000" />
+            <Feature name="adaptive-playback" />
+            <Feature name="dynamic-color-aspects" />
+        </MediaCodec>
+        <MediaCodec name="c2.rikka.vp9.decoder" type="video/x-vnd.on2.vp9">
+            <Limit name="size" min="16x16" max="8192x8192" />
+            <Limit name="alignment" value="2x2" />
+            <Limit name="block-size" value="16x16" />
+            <Limit name="block-count" range="1-262144" />
+            <Limit name="blocks-per-second" range="1-7776000" />
+            <Limit name="bitrate" range="1-240000000" />
+            <Feature name="adaptive-playback" />
+            <Feature name="dynamic-color-aspects" />
+        </MediaCodec>
+        <MediaCodec name="c2.rikka.av1.decoder" type="video/av01">
+            <Limit name="size" min="16x16" max="8192x8192" />
+            <Limit name="alignment" value="2x2" />
+            <Limit name="block-size" value="16x16" />
+            <Limit name="block-count" range="1-262144" />
+            <Limit name="blocks-per-second" range="1-7776000" />
+            <Limit name="bitrate" range="1-240000000" />
+            <Feature name="adaptive-playback" />
+            <Feature name="dynamic-color-aspects" />
+        </MediaCodec>
+    </Decoders>
+</MediaCodecs>

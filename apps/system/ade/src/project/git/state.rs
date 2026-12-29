@@ -61,8 +61,30 @@ pub(crate) struct Git {
 }
 
 impl Git {
+    pub(crate) fn unversioned(root: PathBuf, handle: &ProjectHandle) -> Git {
+        Git {
+            standing: Standing::Unversioned,
+            ..Git::undiscovered(root, handle)
+        }
+    }
+
     pub(crate) fn open(root: PathBuf, handle: &ProjectHandle) -> Git {
-        let git = Git {
+        let discovering = root.clone();
+        spawn_blocking(
+            move || match Repo::discover(&discovering) {
+                Ok(repo) => Some(repo),
+                Err(error) => {
+                    tracing::debug!(%error, path = %discovering.display(), "not a git repository");
+                    None
+                }
+            },
+            landing(&root, Git::discovered),
+        );
+        Git::undiscovered(root, handle)
+    }
+
+    fn undiscovered(root: PathBuf, handle: &ProjectHandle) -> Git {
+        Git {
             repo: None,
             handle: handle.clone(),
             watch: Watch::disabled(),
@@ -88,21 +110,8 @@ impl Git {
             fetch_due: None,
             transferring: None,
             error_message: None,
-            root: root.clone(),
-        };
-
-        let discovering = root.clone();
-        spawn_blocking(
-            move || match Repo::discover(&discovering) {
-                Ok(repo) => Some(repo),
-                Err(error) => {
-                    tracing::debug!(%error, path = %discovering.display(), "not a git repository");
-                    None
-                }
-            },
-            landing(&root, Git::discovered),
-        );
-        git
+            root,
+        }
     }
 
     pub(crate) fn repo(&self) -> Option<&Repo> {
@@ -196,6 +205,14 @@ impl Git {
         self.history.iter().find(|commit| commit.oid() == oid)
     }
 
+    pub(crate) fn holds_work(&self) -> bool {
+        self.operation.is_some()
+            || self.transferring.is_some()
+            || !self.unticked.is_empty()
+            || !self.summary.is_empty()
+            || !self.description.is_empty()
+    }
+
     pub(crate) fn is_busy(&self) -> bool {
         self.operation.is_some()
             || self
@@ -235,12 +252,7 @@ impl Git {
         let root = self.root.clone();
         spawn_blocking(
             move || repo.state().map_err(|error| error.to_string()),
-            given(
-                move |project, read: Result<RepoState, String>| match project.workspace(&root) {
-                    Some(workspace) => workspace.surveyed(read),
-                    None => skip_view(),
-                },
-            ),
+            given(move |project, read: Result<RepoState, String>| project.surveyed(&root, read)),
         );
     }
 

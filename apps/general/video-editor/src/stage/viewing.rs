@@ -1,5 +1,5 @@
 use rikka_app::prelude::*;
-use video_editor_project::Format;
+use rikka_video_project::Format;
 
 const MARGIN: f32 = 12.0;
 

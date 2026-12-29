@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
-use paint_document::Action;
 use rikka_app::prelude::*;
+use rikka_paint_document::Action;
 use rikka_widgets::row;
 
 use crate::action;

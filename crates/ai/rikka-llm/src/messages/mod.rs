@@ -20,9 +20,9 @@ use crate::breakpoint::Placement;
 use crate::error::{Error, Result};
 use crate::failure::Failure;
 use crate::headers;
-use crate::messages::binding::Binding;
+use crate::messages::binding::{Binding, Thinking};
 use crate::messages::encode::{Encoding, Room};
-use crate::messages::thread::{Key, Lapse, Ledger, Recording, Step};
+use crate::messages::thread::{Key, Lapse, Ledger, Open, Recording};
 use crate::model::Model;
 use crate::model_info::ModelInfo;
 use crate::provider::{Call, Provider};
@@ -102,13 +102,13 @@ impl Messages {
         Model::new(Arc::new(self))
     }
 
-    fn body<D: Deliver>(
+    fn draft<'r, D: Deliver>(
         &self,
-        request: &Request,
+        request: &'r Request,
         model: &str,
         placement: Placement,
         binding: Binding,
-    ) -> Result<Value> {
+    ) -> Result<Draft<'r>> {
         let configured = model == self.model;
         let encoding = Encoding {
             room: Room::new(self.max_tokens, self.listed_output.filter(|_| configured)),
@@ -120,10 +120,15 @@ impl Messages {
                 false => ThinkingOff::Disabled,
             },
         };
-        let mut body = encode::body(request, model, encoding)?;
-        (self.shape)(&mut body);
-        binding.apply(&mut body);
-        Ok(body)
+        let mut head = encode::head(request, model, encoding)?;
+        (self.shape)(&mut head);
+        let thinking = binding.apply(&mut head);
+        Ok(Draft {
+            request,
+            encoding,
+            thinking,
+            head,
+        })
     }
 
     fn declared(&self, request: &Request, model: &str, binding: Binding) -> String {
@@ -180,30 +185,38 @@ impl Messages {
             .filter(|key| self.threaded && !key.is_unthreaded())
             .cloned()
         else {
-            let body = self.body::<D>(request, model, Placement::Blocks, binding)?;
-            return self.plain::<D>(request, body, &declared).await;
+            let draft = self.draft::<D>(request, model, Placement::Blocks, binding)?;
+            return self.plain::<D>(request, draft.whole(), &declared).await;
         };
 
-        let encoded = || self.body::<D>(request, model, Placement::Automatic, binding);
-        let body = encoded()?;
+        let draft = self.draft::<D>(request, model, Placement::Automatic, binding)?;
         let betas = with_beta(&declared, thread::BETA);
-        let ledger = Ledger::new(&body, &betas);
+        let held = key.take();
+        let covered = held.as_ref().map_or(0, Open::covered);
+        let mut ledger = Ledger::new(&draft.head, &betas);
+        let mut fresh = Vec::new();
+        draft.each_turn(|turn| {
+            if ledger.enter(&turn) > covered {
+                fresh.push(turn);
+            }
+        });
 
-        let (mut body, recovered) = match key.step(&ledger) {
-            Step::Create => (body, false),
-            Step::Continue(open) => {
-                let continued = thread::continuation(body, open.from(), open.id());
+        let (mut body, recovered) = match held.filter(|open| open.is_continued_by(&ledger)) {
+            None if covered == 0 => (draft.with(fresh), false),
+            None => (draft.whole(), false),
+            Some(open) => {
+                let continued = thread::continuation(draft.with(fresh), open.id());
                 let sent = Instant::now();
                 match self.deliver::<D>(request, continued, &betas).await {
                     Ok(output) => {
                         return Ok((output, Some(Recording::new(key, ledger, sent, false))));
                     }
                     Err(failure) => match thread::lapse(&failure) {
-                        Some(Lapse::Stale) => (encoded()?, true),
-                        Some(Lapse::Missing) if !open.is_recovered() => (encoded()?, true),
+                        Some(Lapse::Stale) => (draft.whole(), true),
+                        Some(Lapse::Missing) if !open.is_recovered() => (draft.whole(), true),
                         Some(Lapse::Missing | Lapse::Unsupported) => {
                             key.forsake();
-                            return self.plain::<D>(request, encoded()?, &declared).await;
+                            return self.plain::<D>(request, draft.whole(), &declared).await;
                         }
                         None => {
                             key.restore(open);
@@ -220,7 +233,7 @@ impl Messages {
             Ok(output) => Ok((output, Some(Recording::new(key, ledger, sent, recovered)))),
             Err(failure) if thread::lapse(&failure) == Some(Lapse::Unsupported) => {
                 key.forsake();
-                self.plain::<D>(request, encoded()?, &declared).await
+                self.plain::<D>(request, draft.whole(), &declared).await
             }
             Err(failure) => Err(failure),
         }
@@ -234,6 +247,35 @@ impl Messages {
     ) -> Result<(D::Output, Option<Recording>), Failure> {
         let output = self.deliver::<D>(request, body, declared).await?;
         Ok((output, None))
+    }
+}
+
+struct Draft<'r> {
+    request: &'r Request,
+    encoding: Encoding,
+    thinking: Thinking,
+    head: Value,
+}
+
+impl Draft<'_> {
+    fn each_turn(&self, mut take: impl FnMut(Value)) {
+        encode::each_turn(self.request, self.encoding, |turn| {
+            if let Some(turn) = self.thinking.trim(turn) {
+                take(turn);
+            }
+        });
+    }
+
+    fn whole(&self) -> Value {
+        let mut turns = Vec::with_capacity(self.request.messages.len());
+        self.each_turn(|turn| turns.push(turn));
+        self.with(turns)
+    }
+
+    fn with(&self, turns: Vec<Value>) -> Value {
+        let mut body = self.head.clone();
+        body["messages"] = Value::Array(turns);
+        body
     }
 }
 

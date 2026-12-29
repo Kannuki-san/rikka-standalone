@@ -1,7 +1,7 @@
 use rikka_app::prelude::*;
 use rikka_timeline::CurvePlot;
 use rikka_ui::Action;
-use video_editor_project::Side;
+use rikka_video_project::Side;
 
 const SIDE: f32 = 208.0;
 const INSET: f32 = 12.0;

@@ -1,0 +1,21 @@
+[package]
+name = "android_kernels"
+version.workspace = true
+edition.workspace = true
+
+[package.metadata.rikka]
+visibility = ["crates/android/**"]
+platforms = ["linux"]
+
+[lints]
+workspace = true
+
+[lib]
+test = false
+doctest = false
+
+[dependencies]
+rikka-spirv.workspace = true
+
+[build-dependencies]
+rikka-shader-build.workspace = true

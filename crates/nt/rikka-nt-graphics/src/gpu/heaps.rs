@@ -250,6 +250,7 @@ pub(crate) enum Heap {
 
 pub(crate) struct Heaps {
     device: vk::Device,
+    most_anisotropy: u32,
     functions: Functions,
     properties: Properties,
     empty: [OnceLock<Option<Buffer>>; 2],
@@ -294,6 +295,7 @@ impl Heaps {
         Some(Self {
             device: device.handle(),
             functions,
+            most_anisotropy: gpu.most_anisotropy(),
             properties,
             empty: [const { OnceLock::new() }; 2],
             borders: Mutex::default(),
@@ -670,7 +672,7 @@ impl Heaps {
             .reduction()
             .map(|mode| vk::SamplerReductionModeCreateInfo::default().reduction_mode(mode));
         Ok(Embedded {
-            information: sampler.information(),
+            information: sampler.information(self.most_anisotropy),
             reduction,
             border: border.transpose()?,
         })

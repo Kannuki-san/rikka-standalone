@@ -3,6 +3,7 @@ mod ask;
 mod asking;
 mod askpass;
 mod bash;
+mod command_effect;
 mod dev_shell;
 mod docs;
 mod edit;
@@ -11,6 +12,7 @@ mod error;
 mod facts;
 mod file_access;
 mod file_history;
+mod image_search;
 mod job;
 mod jobs;
 mod known;
@@ -25,6 +27,7 @@ mod path_instructions;
 mod question;
 mod questions;
 mod request_secret;
+mod sandbox;
 mod secret;
 mod secrets;
 mod selection;
@@ -36,17 +39,20 @@ mod toolbox_base;
 mod toolbox_builder;
 mod unseen;
 mod view;
+mod watch;
 mod web_fetch;
 mod web_search;
 mod words;
 mod write;
 
+pub use ade_changes::{ChangeSet, Unlisted};
 pub use answers::{AnsweredQuestion, Answers};
 pub use asking::{Asking, PasswordAsk, Request, Response, SecretAsk};
+pub use command_effect::{CommandEffect, OutputLog};
 pub use dev_shell::{DevShell, Entered};
 pub use docs::{
-    ASK, BASH, COMPUTER, EDIT, JOB, SECRET, TOOL_SEARCH, VIEW, WEB_FETCH, WEB_SEARCH, WRITE, facts,
-    naming,
+    ASK, BASH, COMPUTER, EDIT, IMAGE_SEARCH, JOB, SECRET, TOOL_SEARCH, VIEW, WEB_FETCH, WEB_SEARCH,
+    WRITE, facts, naming,
 };
 pub use environment::{Change, Environment};
 pub use error::{Error, Result};
@@ -59,6 +65,7 @@ pub use naming::Naming;
 pub use path_instructions::PathInstructions;
 pub use question::{Choice, Question};
 pub use questions::{QuestionEvent, Questions};
+pub use sandbox::Sandbox;
 pub use secret::{NameFault, Secret, SecretName};
 pub use selection::Selection;
 pub use tool_action::{Operation, ToolAction};

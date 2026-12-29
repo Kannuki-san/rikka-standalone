@@ -14,6 +14,7 @@ use crate::core::pipeline_cache::PipelineCache;
 use crate::core::ray_support::{self, RayTracing};
 use crate::core::video_support::{self, VideoSupport};
 use crate::error::Result;
+use crate::video::DecodeVp9Features;
 
 #[cfg(unix)]
 use super::DmabufDevice;
@@ -241,6 +242,7 @@ fn create_device(
         vk::PhysicalDeviceVideoMaintenance1FeaturesKHR::default().video_maintenance1(true);
     let mut full_chroma =
         vk::PhysicalDeviceYcbcr2Plane444FormatsFeaturesEXT::default().ycbcr2plane444_formats(true);
+    let mut vp9 = DecodeVp9Features::enabled();
     let mut memory_priority =
         vk::PhysicalDeviceMemoryPriorityFeaturesEXT::default().memory_priority(true);
     let mut pageable_memory = vk::PhysicalDevicePageableDeviceLocalMemoryFeaturesEXT::default()
@@ -262,6 +264,9 @@ fn create_device(
     }
     if video.is_some_and(|support| support.full_chroma) {
         device_info = device_info.push_next(&mut full_chroma);
+    }
+    if video.is_some_and(|support| support.vp9) {
+        device_info = device_info.push_next(&mut vp9);
     }
     if enabled.memory.pageable {
         device_info = device_info

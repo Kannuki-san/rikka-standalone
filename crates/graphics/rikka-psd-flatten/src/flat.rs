@@ -3,7 +3,7 @@ use std::io::Read;
 use std::path::Path;
 use std::sync::Arc;
 
-use rikka_psd::{Document, FileHeader};
+use rikka_psd::{Document, FileHeader, Node};
 use rikka_psd_render::render_rgba;
 
 use crate::error::{Error, Result};
@@ -20,6 +20,11 @@ pub struct Flat {
 }
 
 pub fn flatten(path: &Path) -> Result<Flat> {
+    flatten_without(path, "")
+}
+
+/// Puts the layers together as if those with this name were hidden.
+pub fn flatten_without(path: &Path, left_out: &str) -> Result<Flat> {
     let mut file = File::open(path)?;
     let mut bytes = Vec::with_capacity(FileHeader::LEN);
     file.by_ref()
@@ -29,10 +34,11 @@ pub fn flatten(path: &Path) -> Result<Flat> {
     afford(&header, stored_cost(&header))?;
 
     file.read_to_end(&mut bytes)?;
-    let document = Document::read(&bytes)?;
+    let mut document = Document::read(&bytes)?;
     drop(bytes);
 
-    let pixels = match document.has_real_composite() {
+    let is_whole = !hide(&mut document.layers, left_out);
+    let pixels = match is_whole && document.has_real_composite() {
         true => document.composite_rgba8()?,
         false => {
             afford(&header, header.pixel_count() * RENDERED_BYTES_PER_PIXEL)?;
@@ -44,6 +50,21 @@ pub fn flatten(path: &Path) -> Result<Flat> {
         height: header.height,
         pixels: Arc::from(pixels),
     })
+}
+
+/// Hides the layers of a name, and tells whether any showed.
+fn hide(nodes: &mut [Node], name: &str) -> bool {
+    let mut has_hidden = false;
+    for node in nodes {
+        if node.name() == name && node.layer().visible() {
+            node.layer_mut().set_visible(false);
+            has_hidden = true;
+        }
+        if let Node::Group(group) = node {
+            has_hidden |= hide(&mut group.children, name);
+        }
+    }
+    has_hidden
 }
 
 fn stored_cost(header: &FileHeader) -> u64 {

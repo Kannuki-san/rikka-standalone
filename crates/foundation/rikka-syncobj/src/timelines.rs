@@ -8,6 +8,7 @@ use std::time::Instant;
 use drm::control::{Device as _, syncobj};
 use rikka_sync::Mutex;
 
+const DRM_IOCTL_SYNCOBJ_EVENTFD: libc::c_ulong = ioctl_readwrite(b'd', 0xCF, 24);
 const DRM_IOCTL_SYNCOBJ_FD_TO_HANDLE: libc::c_ulong = ioctl_readwrite(b'd', 0xC2, 24);
 const IMPORT_SYNC_FILE: u32 = 1 << 0;
 
@@ -28,6 +29,15 @@ impl AsFd for Card<'_> {
 impl drm::Device for Card<'_> {}
 
 impl drm::control::Device for Card<'_> {}
+
+#[repr(C)]
+struct SyncobjEventFd {
+    handle: u32,
+    flags: u32,
+    point: u64,
+    fd: i32,
+    pad: u32,
+}
 
 #[repr(C)]
 struct SyncobjHandle {
@@ -175,6 +185,37 @@ impl RenderNode {
             Ok(index) => Ok(Some(index as usize)),
             Err(error) if error.raw_os_error() == Some(libc::ETIME) => Ok(None),
             Err(error) => Err(error),
+        }
+    }
+
+    /// Makes an event file readable once a timeline reaches a point.
+    ///
+    /// # Errors
+    ///
+    /// When the device refuses.
+    pub fn notify(
+        &self,
+        timeline: syncobj::Handle,
+        point: u64,
+        event: BorrowedFd<'_>,
+    ) -> io::Result<()> {
+        let mut args = SyncobjEventFd {
+            handle: timeline.into(),
+            flags: 0,
+            point,
+            fd: event.as_raw_fd(),
+            pad: 0,
+        };
+        let result = unsafe {
+            libc::ioctl(
+                self.fd.as_raw_fd(),
+                DRM_IOCTL_SYNCOBJ_EVENTFD,
+                &raw mut args,
+            )
+        };
+        match result {
+            0 => Ok(()),
+            _ => Err(io::Error::last_os_error()),
         }
     }
 

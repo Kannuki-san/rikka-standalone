@@ -11,7 +11,9 @@ use rikka_theme::Syntax;
 use rikka_types::Color;
 
 use crate::build::{Builder, Kind};
+use crate::formula::{Formula, one_line, roomy_leading};
 use crate::inline::{Piece, StyledText};
+use rikka_math::Setting;
 use rikka_symbols::MaterialSymbol;
 use rikka_text::Align as TextAlign;
 use rikka_ui::text::selection::Part;
@@ -88,13 +90,16 @@ impl Builder<'_> {
             text,
             spans,
             fills,
+            inlays,
             links,
             targets,
         } = styled;
+        let leading = roomy_leading(leading, size, &inlays);
         let mut widget = self
             .part(text)
             .spans(spans)
             .fills(fills)
+            .inlays(inlays)
             .text_size(size)
             .weight(weight)
             .line_height(leading)
@@ -111,6 +116,36 @@ impl Builder<'_> {
             }
         }
         widget.build()
+    }
+
+    pub(super) fn display_formula(&self, latex: &str) -> Element {
+        let shown = one_line(latex);
+        let content = format!("$${shown}$$");
+        let size = self.rendering.style.text_size;
+        let typeset = Formula::typeset(
+            &shown,
+            Setting::Display,
+            size,
+            self.rendering.palette.text,
+            0..content.len(),
+        );
+        let Some(Formula { span, inlay }) = typeset else {
+            return self.code_block(latex, None);
+        };
+        self.opens();
+        let leading = roomy_leading(
+            self.rendering.style.line_height,
+            size,
+            std::slice::from_ref(&inlay),
+        );
+        self.part(content)
+            .spans([span])
+            .inlays([inlay])
+            .text_size(size)
+            .line_height(leading)
+            .align(TextAlign::Center)
+            .width(Length::FILL)
+            .build()
     }
 
     pub(super) fn heading(&self, pieces: Vec<Piece>, level: usize) -> Element {

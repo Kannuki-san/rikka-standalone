@@ -6,6 +6,8 @@ use ade_memory::Memories;
 use ade_scope::Scope;
 use ade_skill::Skills;
 
+use crate::project::realm::Realm;
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Catalogs {
     pub(crate) skills: Skills,
@@ -15,7 +17,14 @@ pub(crate) struct Catalogs {
 }
 
 impl Catalogs {
-    pub(crate) fn find(root: &Path) -> Catalogs {
+    pub(crate) fn find(realm: Realm, root: &Path) -> Catalogs {
+        match realm {
+            Realm::Chat => Catalogs::default(),
+            Realm::Project => Catalogs::of_project(root),
+        }
+    }
+
+    fn of_project(root: &Path) -> Catalogs {
         let catalogs = Catalogs {
             skills: Skills::find(Some(root)),
             commands: Commands::find(Some(root)),

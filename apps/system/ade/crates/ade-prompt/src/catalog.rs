@@ -12,6 +12,8 @@ pub const SKILL: &str = "skill";
 
 const SYSTEM: &str = include_str!("../../../prompts/system.md");
 const ENVIRONMENT: &str = include_str!("../../../prompts/environment.md");
+const CHAT: &str = include_str!("../../../prompts/chat.md");
+const CHAT_ENVIRONMENT: &str = include_str!("../../../prompts/chat_environment.md");
 const GUIDES: &str = include_str!("../../../prompts/guides.md");
 const MEMORY: &str = include_str!("../../../prompts/memory.md");
 const SKILLS: &str = include_str!("../../../prompts/skills.md");
@@ -20,6 +22,7 @@ const INTERJECTED: &str = include_str!("../../../prompts/interjected.md");
 const SUBAGENT: &str = include_str!("../../../prompts/subagent.md");
 const APP: &str = include_str!("../../../prompts/app.md");
 const APPS: &str = include_str!("../../../prompts/apps.md");
+const CHAT_APPS: &str = include_str!("../../../prompts/chat_apps.md");
 
 pub const SLEPT: &str = include_str!("../../../prompts/slept.md");
 
@@ -32,6 +35,8 @@ const TOOLS: [(&str, &str); 2] = [
 pub struct Prompts {
     system: Prompt,
     environment: Prompt,
+    chat: Prompt,
+    chat_environment: Prompt,
     guides: Prompt,
     memory: Prompt,
     skills: Prompt,
@@ -40,6 +45,7 @@ pub struct Prompts {
     subagent: Prompt,
     app: Prompt,
     apps: Prompt,
+    chat_apps: Prompt,
     tools: BTreeMap<&'static str, Prompt>,
 }
 
@@ -53,6 +59,8 @@ impl Prompts {
         Ok(Prompts {
             system: Prompt::read("system", SYSTEM)?,
             environment: Prompt::read("environment", ENVIRONMENT)?,
+            chat: Prompt::read("chat", CHAT)?,
+            chat_environment: Prompt::read("chat_environment", CHAT_ENVIRONMENT)?,
             guides: Prompt::read("guides", GUIDES)?,
             memory: Prompt::read("memory", MEMORY)?,
             skills: Prompt::read("skills", SKILLS)?,
@@ -61,6 +69,7 @@ impl Prompts {
             subagent: Prompt::read("subagent", SUBAGENT)?,
             app: Prompt::read("app", APP)?,
             apps: Prompt::read("apps", APPS)?,
+            chat_apps: Prompt::read("chat_apps", CHAT_APPS)?,
             tools,
         })
     }
@@ -100,6 +109,16 @@ impl Prompts {
     }
 
     #[must_use]
+    pub fn chat(&self) -> &Prompt {
+        &self.chat
+    }
+
+    #[must_use]
+    pub fn chat_environment(&self) -> &Prompt {
+        &self.chat_environment
+    }
+
+    #[must_use]
     pub fn compact(&self) -> &Prompt {
         &self.compact
     }
@@ -117,6 +136,11 @@ impl Prompts {
     #[must_use]
     pub fn app(&self) -> &Prompt {
         &self.app
+    }
+
+    #[must_use]
+    pub fn chat_apps(&self) -> &Prompt {
+        &self.chat_apps
     }
 
     #[must_use]

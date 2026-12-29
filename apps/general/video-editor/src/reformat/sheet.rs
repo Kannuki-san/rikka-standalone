@@ -1,6 +1,6 @@
 use rikka_app::prelude::*;
+use rikka_video_project::Format;
 use rikka_widgets::{column, row};
-use video_editor_project::Format;
 
 use super::Reformatting;
 use super::draft::SIZES;

@@ -81,7 +81,7 @@ fn tile(file: &RecentFile) -> impl View {
 fn preview(path: &Path) -> impl View {
     let owned: PathBuf = path.to_path_buf();
     let fetched = fetch_blocking(("paint.recent", owned.clone()), move || {
-        paint_document::preview(&owned, PREVIEW_PIXELS)
+        rikka_paint_document::preview(&owned, PREVIEW_PIXELS)
             .map(source_of)
             .ok_or("no preview")
     });

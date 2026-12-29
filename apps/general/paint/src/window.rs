@@ -30,6 +30,5 @@ fn described(window: Window<Paint>) -> Window<Paint> {
         .min_size(SMALLEST.0, SMALLEST.1)
         .caption(caption::bar)
         .on_start(Paint::start)
-        .on_focus(Paint::focused)
         .on_close_request(Paint::ask_to_close_window)
 }

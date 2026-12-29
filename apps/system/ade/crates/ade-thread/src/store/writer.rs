@@ -429,7 +429,12 @@ fn course<'a>(progress: &Progress, thread: &'a Thread) -> Course<'a> {
     }
     let turns = thread.all_turns();
     let settled_turns = settled_count(thread);
-    if settled_turns < progress.turns || !follows(progress, turns) {
+    if settled_turns < progress.turns
+        || !follows(progress, turns)
+        || turns[..progress.turns]
+            .iter()
+            .any(|turn| turn.written_at().is_none())
+    {
         return Course::Whole;
     }
     Course::More {

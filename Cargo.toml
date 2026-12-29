@@ -21,6 +21,7 @@ members = [
     "crates/*/*/shaders",
     "crates/ai/providers/*",
     "crates/ai/rikka-*",
+    "crates/android/*",
     "crates/compositor/*",
     "crates/daemons/*",
     "crates/desktop/*",
@@ -59,7 +60,9 @@ all = { level = "warn", priority = -1 }
 missing_safety_doc = "allow"
 
 [workspace.dependencies]
+ade-bench = { path = "apps/system/ade/crates/ade-bench" }
 ade-browser = { path = "apps/system/ade/crates/ade-browser" }
+ade-changes = { path = "apps/system/ade/crates/ade-changes" }
 ade-chat = { path = "apps/system/ade/crates/ade-chat" }
 ade-command = { path = "apps/system/ade/crates/ade-command" }
 ade-computer = { path = "apps/system/ade/crates/ade-computer" }
@@ -69,10 +72,22 @@ ade-git = { path = "apps/system/ade/crates/ade-git" }
 ade-guide = { path = "apps/system/ade/crates/ade-guide" }
 ade-mcp = { path = "apps/system/ade/crates/ade-mcp" }
 ade-memory = { path = "apps/system/ade/crates/ade-memory" }
+ade-model-bodies = { path = "apps/system/ade/crates/ade-model-bodies" }
+ade-model-check = { path = "apps/system/ade/crates/ade-model-check" }
+ade-model-edit = { path = "apps/system/ade/crates/ade-model-edit" }
+ade-model-figure = { path = "apps/system/ade/crates/ade-model-figure" }
+ade-model-project = { path = "apps/system/ade/crates/ade-model-project" }
+ade-model-tools = { path = "apps/system/ade/crates/ade-model-tools" }
+ade-model-view = { path = "apps/system/ade/crates/ade-model-view" }
+ade-model-workshop = { path = "apps/system/ade/crates/ade-model-workshop" }
 ade-outline = { path = "apps/system/ade/crates/ade-outline" }
 ade-paths = { path = "apps/system/ade/crates/ade-paths" }
+ade-picture-tools = { path = "apps/system/ade/crates/ade-picture-tools" }
+ade-picture-workshop = { path = "apps/system/ade/crates/ade-picture-workshop" }
 ade-prompt = { path = "apps/system/ade/crates/ade-prompt" }
 ade-scope = { path = "apps/system/ade/crates/ade-scope" }
+ade-shaders = { path = "apps/system/ade/crates/ade-shaders" }
+ade-shelf = { path = "apps/system/ade/crates/ade-shelf" }
 ade-skill = { path = "apps/system/ade/crates/ade-skill" }
 ade-stage = { path = "apps/system/ade/crates/ade-stage" }
 ade-turns = { path = "apps/system/ade/crates/ade-turns" }
@@ -80,8 +95,12 @@ ade-test-mcp = { path = "apps/system/ade/crates/ade-test-mcp" }
 ade-thread = { path = "apps/system/ade/crates/ade-thread" }
 ade-tools = { path = "apps/system/ade/crates/ade-tools" }
 ade-tree = { path = "apps/system/ade/crates/ade-tree" }
+ade-video-tools = { path = "apps/system/ade/crates/ade-video-tools" }
+ade-video-workshop = { path = "apps/system/ade/crates/ade-video-workshop" }
 ade-watch = { path = "apps/system/ade/crates/ade-watch" }
 ade-web = { path = "apps/system/ade/crates/ade-web" }
+ade-works = { path = "apps/system/ade/crates/ade-works" }
+android_kernels = { path = "crates/android/rikka-android-textures/shaders" }
 animator-assistant = { path = "apps/general/animator/crates/animator-assistant" }
 animator-body = { path = "apps/general/animator/crates/animator-body" }
 animator-booth = { path = "apps/general/animator/crates/animator-booth" }
@@ -184,16 +203,6 @@ installer-core = { path = "apps/system/installer/crates/installer-core" }
 installer-sys = { path = "apps/system/installer/crates/installer-sys" }
 kernels = { path = "crates/graphics/rikka-image-edit/shaders" }
 launcher-sums = { path = "system/rikka-shell/crates/launcher-sums" }
-modeler-assistant = { path = "apps/general/modeler/crates/modeler-assistant" }
-modeler-bodies = { path = "apps/general/modeler/crates/modeler-bodies" }
-modeler-check = { path = "apps/general/modeler/crates/modeler-check" }
-modeler-edit = { path = "apps/general/modeler/crates/modeler-edit" }
-modeler-figure = { path = "apps/general/modeler/crates/modeler-figure" }
-modeler-paint = { path = "apps/general/modeler/crates/modeler-paint" }
-modeler-project = { path = "apps/general/modeler/crates/modeler-project" }
-modeler-session = { path = "apps/general/modeler/crates/modeler-session" }
-modeler-view = { path = "apps/general/modeler/crates/modeler-view" }
-modeler-workshop = { path = "apps/general/modeler/crates/modeler-workshop" }
 nt_kernels = { path = "crates/nt/rikka-nt-graphics/shaders" }
 music-blend = { path = "apps/system/music/crates/music-blend" }
 music-core = { path = "apps/system/music/crates/music-core" }
@@ -211,8 +220,6 @@ nixpkgs-search = { path = "apps/system/packages/crates/nixpkgs-search" }
 notepad-preferences = { path = "apps/system/notepad/crates/notepad-preferences" }
 notification-intake = { path = "system/rikka-shell/crates/notification-intake" }
 overview-layout = { path = "system/rikka-shell/crates/overview-layout" }
-paint-assistant = { path = "apps/general/paint/crates/paint-assistant" }
-paint-document = { path = "apps/general/paint/crates/paint-document" }
 pixiv-account = { path = "apps/system/social/crates/pixiv/pixiv-account" }
 pixiv-api = { path = "apps/system/social/crates/pixiv/pixiv-api" }
 pixiv-browser = { path = "apps/system/social/crates/pixiv/pixiv-browser" }
@@ -232,6 +239,32 @@ rikka-accounts = { path = "crates/daemons/rikka-accounts" }
 rikka-activation = { path = "crates/session/rikka-activation" }
 rikka-age = { path = "crates/foundation/rikka-age" }
 rikka-agent = { path = "crates/ai/rikka-agent" }
+rikka-android-aidl = { path = "crates/android/rikka-android-aidl" }
+rikka-android-audio = { path = "crates/android/rikka-android-audio" }
+rikka-android-binder = { path = "crates/android/rikka-android-binder" }
+rikka-android-bridge = { path = "crates/android/rikka-android-bridge" }
+rikka-android-cpu = { path = "crates/android/rikka-android-cpu" }
+rikka-android-codec-params = { path = "crates/android/rikka-android-codec-params" }
+rikka-android-codecs = { path = "crates/android/rikka-android-codecs" }
+rikka-android-content = { path = "crates/android/rikka-android-content" }
+rikka-android-desktop = { path = "crates/android/rikka-android-desktop" }
+rikka-android-elf = { path = "crates/android/rikka-android-elf" }
+rikka-android-files = { path = "crates/android/rikka-android-files" }
+rikka-android-fmq = { path = "crates/android/rikka-android-fmq" }
+rikka-android-gralloc = { path = "crates/android/rikka-android-gralloc" }
+rikka-android-keyboard = { path = "crates/android/rikka-android-keyboard" }
+rikka-android-keystore = { path = "crates/android/rikka-android-keystore" }
+rikka-android-graphics = { path = "crates/android/rikka-android-graphics" }
+rikka-android-home = { path = "crates/android/rikka-android-home" }
+rikka-android-interfaces = { path = "crates/android/rikka-android-interfaces" }
+rikka-android-package = { path = "crates/android/rikka-android-package" }
+rikka-android-properties = { path = "crates/android/rikka-android-properties" }
+rikka-android-root = { path = "crates/android/rikka-android-root" }
+rikka-android-server = { path = "crates/android/rikka-android-server" }
+rikka-android-session = { path = "crates/android/rikka-android-session" }
+rikka-android-resolver = { path = "crates/android/rikka-android-resolver" }
+rikka-android-textures = { path = "crates/android/rikka-android-textures" }
+rikka-android-types = { path = "crates/android/rikka-android-types" }
 rikka-animation = { path = "crates/ui/rikka-animation" }
 rikka-annexb = { path = "crates/media/rikka-annexb" }
 rikka-apm = { path = "crates/media/rikka-apm" }
@@ -241,6 +274,7 @@ rikka-apm-audio = { path = "crates/media/rikka-apm-audio" }
 rikka-apm-ns = { path = "crates/media/rikka-apm-ns" }
 rikka-app = { path = "crates/ui/rikka-app" }
 rikka-appearance = { path = "crates/session/rikka-appearance" }
+rikka-arm64 = { path = "crates/android/rikka-arm64" }
 rikka-archive = { path = "crates/foundation/rikka-archive" }
 rikka-assist = { path = "crates/ai/rikka-assist" }
 rikka-assist-connect = { path = "crates/ai/rikka-assist-connect" }
@@ -327,6 +361,7 @@ rikka-file-view = { path = "crates/ui/rikka-file-view" }
 rikka-format = { path = "crates/foundation/rikka-format" }
 rikka-fs = { path = "crates/foundation/rikka-fs" }
 rikka-fuzzy = { path = "crates/foundation/rikka-fuzzy" }
+rikka-gamepad = { path = "crates/desktop/rikka-gamepad" }
 rikka-gltf = { path = "crates/model/rikka-gltf" }
 rikka-gpu = { path = "crates/graphics/rikka-gpu" }
 rikka-gpu-drivers = { path = "crates/graphics/rikka-gpu-drivers" }
@@ -354,6 +389,7 @@ rikka-interfaces = { path = "crates/foundation/rikka-interfaces" }
 rikka-keyframe = { path = "crates/foundation/rikka-keyframe" }
 rikka-keyring = { path = "crates/daemons/rikka-keyring" }
 rikka-keyring-vault = { path = "crates/daemons/rikka-keyring-vault" }
+rikka-landlock = { path = "crates/foundation/rikka-landlock" }
 rikka-languages = { path = "crates/foundation/rikka-languages" }
 rikka-llm = { path = "crates/ai/rikka-llm" }
 rikka-llm-accounts = { path = "crates/ai/rikka-llm-accounts" }
@@ -362,12 +398,14 @@ rikka-llm-anthropic = { path = "crates/ai/providers/rikka-llm-anthropic" }
 rikka-llm-claude-code = { path = "crates/ai/providers/rikka-llm-claude-code" }
 rikka-llm-codex = { path = "crates/ai/providers/rikka-llm-codex" }
 rikka-llm-compatible = { path = "crates/ai/providers/rikka-llm-compatible" }
+rikka-llm-lumo = { path = "crates/ai/providers/rikka-llm-lumo" }
 rikka-llm-openrouter = { path = "crates/ai/providers/rikka-llm-openrouter" }
 rikka-llm-providers = { path = "crates/ai/rikka-llm-providers" }
 rikka-llm-settings = { path = "crates/ai/rikka-llm-settings" }
 rikka-log = { path = "crates/foundation/rikka-log" }
 rikka-ltc = { path = "crates/graphics/rikka-ltc" }
 rikka-markdown = { path = "crates/ui/rikka-markdown" }
+rikka-math = { path = "crates/text/rikka-math" }
 rikka-material-color = { path = "crates/graphics/rikka-material-color" }
 rikka-mcp = { path = "crates/ai/rikka-mcp" }
 rikka-media = { path = "crates/media/rikka-media" }
@@ -411,6 +449,7 @@ rikka-nt-etl = { path = "crates/nt/rikka-nt-etl" }
 rikka-nt-graphics = { path = "crates/nt/rikka-nt-graphics" }
 rikka-nt-hive = { path = "crates/nt/rikka-nt-hive" }
 rikka-nt-names = { path = "crates/nt/rikka-nt-names" }
+rikka-nt-processor = { path = "crates/nt/rikka-nt-processor" }
 rikka-nt-executive = { path = "crates/nt/rikka-nt-executive" }
 rikka-nt-home = { path = "crates/nt/rikka-nt-home" }
 rikka-nt-image = { path = "crates/nt/rikka-nt-image" }
@@ -447,6 +486,7 @@ rikka-omnibox = { path = "crates/web/rikka-omnibox" }
 rikka-open = { path = "crates/desktop/rikka-open" }
 rikka-open-files = { path = "crates/foundation/rikka-open-files" }
 rikka-opus = { path = "crates/media/rikka-opus" }
+rikka-paint-document = { path = "crates/graphics/rikka-paint-document" }
 rikka-pam = { path = "crates/desktop/rikka-pam" }
 rikka-pan = { path = "crates/media/rikka-pan" }
 rikka-parallel = { path = "crates/foundation/rikka-parallel" }
@@ -463,9 +503,11 @@ rikka-physics-liquid = { path = "crates/physics/rikka-physics-liquid" }
 rikka-physics-math = { path = "crates/physics/rikka-physics-math" }
 rikka-physics-rigid = { path = "crates/physics/rikka-physics-rigid" }
 rikka-physics-tailor = { path = "crates/physics/rikka-physics-tailor" }
+rikka-physics-trial = { path = "crates/physics/rikka-physics-trial" }
 rikka-physics-world = { path = "crates/physics/rikka-physics-world" }
 rikka-picture = { path = "crates/graphics/rikka-picture" }
 rikka-pipewire = { path = "crates/foundation/rikka-pipewire" }
+rikka-pixel-shader = { path = "crates/graphics/rikka-pixel-shader" }
 rikka-playout = { path = "crates/media/rikka-playout" }
 rikka-png = { path = "crates/graphics/rikka-png" }
 rikka-polkit = { path = "crates/daemons/rikka-polkit" }
@@ -512,6 +554,7 @@ rikka-rk3d-build = { path = "crates/model/rikka-rk3d-build" }
 rikka-rk3d-convert = { path = "crates/model/rikka-rk3d-convert" }
 rikka-screencast = { path = "crates/desktop/rikka-screencast" }
 rikka-screensaver = { path = "crates/daemons/rikka-screensaver" }
+rikka-seccomp = { path = "crates/foundation/rikka-seccomp" }
 rikka-seam = { path = "crates/session/rikka-seam" }
 rikka-seat = { path = "crates/ui/rikka-seat" }
 rikka-secrets = { path = "crates/desktop/rikka-secrets" }
@@ -536,6 +579,7 @@ rikka-spirv = { path = "crates/graphics/rikka-spirv" }
 rikka-spline = { path = "crates/graphics/rikka-spline" }
 rikka-sqlite = { path = "crates/foundation/rikka-sqlite" }
 rikka-stl = { path = "crates/model/rikka-stl" }
+rikka-still = { path = "crates/media/rikka-still" }
 rikka-strict-zip = { path = "crates/foundation/rikka-strict-zip" }
 rikka-sum-tree = { path = "crates/ui/rikka-sum-tree" }
 rikka-surface-paint = { path = "crates/graphics/rikka-surface-paint" }
@@ -599,8 +643,14 @@ rikka-usage-bar = { path = "crates/ai/rikka-usage-bar" }
 rikka-vector = { path = "crates/graphics/rikka-vector" }
 rikka-uv-unwrap = { path = "crates/model/rikka-uv-unwrap" }
 rikka-video = { path = "crates/media/rikka-video" }
+rikka-video-analysis = { path = "crates/media/rikka-video-analysis" }
 rikka-video-core = { path = "crates/media/rikka-video-core" }
+rikka-video-export = { path = "crates/media/rikka-video-export" }
+rikka-video-filmstrip = { path = "crates/media/rikka-video-filmstrip" }
 rikka-video-play = { path = "crates/media/rikka-video-play" }
+rikka-video-playback = { path = "crates/ui/rikka-video-playback" }
+rikka-video-project = { path = "crates/media/rikka-video-project" }
+rikka-video-render = { path = "crates/media/rikka-video-render" }
 rikka-viewport = { path = "crates/ui/rikka-viewport" }
 rikka-virtual-input = { path = "crates/session/rikka-virtual-input" }
 rikka-vrm = { path = "crates/model/rikka-vrm" }
@@ -628,6 +678,7 @@ settings-avatar = { path = "apps/system/settings/crates/settings-avatar" }
 settings-backup = { path = "apps/system/settings/crates/settings-backup" }
 settings-declared = { path = "apps/system/settings/crates/settings-declared" }
 settings-displays = { path = "apps/system/settings/crates/settings-displays" }
+settings-remote-firewall = { path = "apps/system/settings/crates/settings-remote-firewall" }
 settings-themes = { path = "apps/system/settings/crates/settings-themes" }
 shaders = { path = "crates/graphics/rikka-renderer/shaders" }
 shaders-3d = { path = "crates/graphics/rikka-renderer-3d/shaders" }
@@ -675,13 +726,7 @@ twitter-core = { path = "apps/system/social/crates/twitter/twitter-core" }
 twitter-juicebox = { path = "apps/system/social/crates/twitter/twitter-juicebox" }
 twitter-surface = { path = "apps/system/social/crates/twitter/twitter-surface" }
 twitter-web = { path = "apps/system/social/crates/twitter/twitter-web" }
-video-editor-analysis = { path = "apps/general/video-editor/crates/video-editor-analysis" }
-video-editor-assistant = { path = "apps/general/video-editor/crates/video-editor-assistant" }
-video-editor-export = { path = "apps/general/video-editor/crates/video-editor-export" }
-video-editor-filmstrip = { path = "apps/general/video-editor/crates/video-editor-filmstrip" }
 video-editor-preferences = { path = "apps/general/video-editor/crates/video-editor-preferences" }
-video-editor-project = { path = "apps/general/video-editor/crates/video-editor-project" }
-video-editor-render = { path = "apps/general/video-editor/crates/video-editor-render" }
 video_kernels = { path = "crates/media/rikka-video/shaders" }
 viewer-hosts = { path = "apps/general/remote/crates/viewer-hosts" }
 viewer-pacing = { path = "apps/general/remote/crates/viewer-pacing" }
@@ -763,11 +808,14 @@ material-colors = { version = "0.5.0", default-features = false, features = ["qu
 md-5 = "0.11"
 memchr = "2"
 mimalloc = { version = "0.1", features = ["no_thp"] }
+mathrax = { version = "0.2", default-features = false, features = ["bundled-font", "latex", "svg"] }
 mime_guess = "2"
 moxcms = "0.9"
 nvml-wrapper = "0.13"
 opusic-sys = { version = "0.7.5", default-features = false }
-p256 = { version = "0.14", default-features = false, features = ["ecdh", "ecdsa", "std"] }
+p256 = { version = "0.14", default-features = false, features = ["ecdh", "ecdsa", "pkcs8", "std"] }
+p384 = { version = "0.14", default-features = false, features = ["ecdh", "ecdsa", "pkcs8", "std"] }
+p521 = { version = "0.14", default-features = false, features = ["ecdh", "ecdsa", "pkcs8", "std"] }
 percent-encoding = "2"
 pipewire = { version = "0.10", features = ["v1_0_0"] }
 png = "0.18"
@@ -871,6 +919,13 @@ codegen-backend = "llvm"
 [profile.dev.package.music-qobuz-keys]
 codegen-backend = "llvm"
 
+[profile.dev.package.rikka-arm64]
+opt-level = 2
+codegen-backend = "llvm"
+
+[profile.dev.package.rikka-android-keystore]
+codegen-backend = "llvm"
+
 [profile.dev.package.rikka-archive]
 codegen-backend = "llvm"
 
@@ -896,6 +951,9 @@ codegen-backend = "llvm"
 codegen-backend = "llvm"
 
 [profile.dev.package.rikka-material-color]
+codegen-backend = "llvm"
+
+[profile.dev.package.rikka-android-cpu]
 codegen-backend = "llvm"
 
 [profile.dev.package.rikka-nt-kernel]

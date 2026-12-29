@@ -37,3 +37,27 @@ total_bytes = "模型及其文件总计过大，无法打开（{actual}，上限
 vertices = "此模型顶点过多，无法打开（{actual}，上限 {allowed}）。"
 indices = "此模型三角形索引过多，无法打开（{actual}，上限 {allowed}）。"
 keyframes = "此动作关键帧过多，无法打开（{actual}，上限 {allowed}）。"
+
+[file-view.tryout]
+open = "试动"
+play = "播放"
+pause = "暂停"
+restart = "重新开始"
+wind = "风"
+gravity = "重力"
+bones = "骨骼"
+shapes = "碰撞体"
+edges = "线框"
+hint = "拖动头发或衣服可以拉扯它们，按住 Ctrl 拖动可以移动整个角色。"
+guessed = "此模型没有自带的物理设置，摆动是推测的。"
+preparing = "正在准备物理模拟…"
+stiff = "此模型没有会摆动的部分。"
+failed = "角色停止了运动：{reason}"
+
+[file-view.tryout.act]
+stand = "站立"
+walk = "行走"
+turn = "转身"
+jump = "跳跃"
+shake_head = "摇头"
+crouch = "蹲下"

@@ -2,11 +2,11 @@ use rikka_app::prelude::*;
 use rikka_figure::GRIP_REACH;
 use rikka_figure_editing::paint_line;
 use rikka_ui::DRAG_SLOP;
-use video_editor_project::{
+use rikka_video_project::{
     Bend, Channel, ClipId, Edit, KeyChange, PlacementField, Project, Projection, Property, Side,
     Smooth, Spatial, Track, Value,
 };
-use video_editor_render::Overrides;
+use rikka_video_render::Overrides;
 
 use super::Stage;
 use super::items::Item;

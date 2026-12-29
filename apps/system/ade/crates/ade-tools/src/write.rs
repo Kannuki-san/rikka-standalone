@@ -1,10 +1,11 @@
 use std::sync::Arc;
 
-use rikka_agent::{Function, Reply};
+use rikka_agent::{Access, Function, Reply};
 use rikka_llm::{Tool, Value};
 use rikka_prompt::{Facts, Prompt};
 use serde::Deserialize;
 
+use crate::edit::changed;
 use crate::error::{Error, Result};
 use crate::file_access::FileAccess;
 
@@ -37,7 +38,8 @@ pub(crate) fn declare(
                 .await
                 .map_err(|error| format!("the file was not written: {error}"))?
         }
-    }))
+    })
+    .with_access(Access::Edits))
 }
 
 fn run(access: &FileAccess, input: Value) -> std::result::Result<Reply, String> {
@@ -56,10 +58,9 @@ fn run(access: &FileAccess, input: Value) -> std::result::Result<Reply, String> 
             outcome.relative_path, outcome.lines
         ),
     };
-    Ok(Reply::new(
-        match access.aside.instructions_for(&[outcome.path]) {
-            Some(guides) => format!("{summary}\n\n{guides}"),
-            None => summary,
-        },
-    ))
+    let summary = match access.aside.instructions_for(&[outcome.path]) {
+        Some(guides) => format!("{summary}\n\n{guides}"),
+        None => summary,
+    };
+    Ok(changed(summary, &outcome.change))
 }

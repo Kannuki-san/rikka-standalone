@@ -16,7 +16,6 @@ mod popup;
 mod previewing;
 mod reformatting;
 mod relinking;
-mod serving;
 mod session;
 mod sheet;
 mod styling;
@@ -32,23 +31,22 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use rikka_app::prelude::*;
-use rikka_assist::ToolRegistration;
 use rikka_figure::ShapeKind;
+use rikka_video_project::{ClipId, Document, MediaId, Project};
 use video_editor_preferences::Preferences;
-use video_editor_project::{ClipId, Document, MediaId, Project, Trail};
 
 use rikka_ui::ComputedImage;
-use video_editor_export::Job;
+use rikka_video_export::Job;
 
 use crate::gallery::TransitionPreviews;
 use crate::live::LivePreview;
 use crate::media_previews::{Display, MediaPreviews};
-use crate::playback::Playback;
 use crate::quality::Quality;
 use crate::timeline::Scale;
 use crate::tool::Tool;
-use crate::transport::Transport;
 use crate::trimmer::Trimmer;
+use rikka_video_playback::Playback;
+use rikka_video_playback::Transport;
 
 pub(crate) use animation_presets::{PresetSlot, PresetStyle};
 pub(crate) use clipboard::Clipboard;
@@ -57,7 +55,6 @@ pub(crate) use files::UnsavedPrompt;
 pub(crate) use keyframing::{Keyframing, Plot};
 pub(crate) use marking::Marking;
 pub(crate) use popup::Popup;
-pub(crate) use serving::Answer;
 use session::Session;
 use sheet::Sheet;
 pub(crate) use styling::Adjustable;
@@ -133,11 +130,6 @@ pub(crate) struct VideoEditor {
     ticking: bool,
     #[untracked]
     dollying: Option<Dollying>,
-    #[untracked]
-    seat: Option<ToolRegistration>,
-    #[untracked]
-    export_waiters: Vec<serving::Answer>,
-    seen: Option<Trail>,
 }
 
 impl VideoEditor {
@@ -181,16 +173,12 @@ impl VideoEditor {
             origin: 0,
             ticking: false,
             dollying: None,
-            seat: None,
-            export_waiters: Vec::new(),
-            seen: None,
         }
     }
 
     pub(crate) fn start(&mut self) {
         let arriving = std::mem::take(&mut self.arriving);
         self.arrive(arriving, None);
-        self.offer();
     }
 
     pub(crate) fn document(&self) -> &Document {

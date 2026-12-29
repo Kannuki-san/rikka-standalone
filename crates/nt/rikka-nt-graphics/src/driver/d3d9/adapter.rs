@@ -3,7 +3,7 @@ use std::sync::OnceLock;
 use rikka_nt_abi::NtStatus;
 use rikka_nt_kernel::subsystem::{User, copy_out, driver_functions};
 
-use super::formats::{FORMATS, LegacyFormat, number, samples};
+use super::formats::{LegacyFormat, number, samples};
 use super::{device, function_table, old, result, video};
 use crate::driver::fields::{Fields, write_pointer, write_table};
 use crate::gpu::Gpu;
@@ -78,7 +78,7 @@ fn formats(gpu: &Gpu) -> Vec<[u32; 5]> {
         [format.number, operations, kinds, kinds, format.told_bits()]
     };
     let ability = |number: &u32| [*number, PLAIN, 0, 0, 0];
-    FORMATS
+    LegacyFormat::all()
         .iter()
         .map(of)
         .filter(|[_, operations, ..]| *operations != 0)
@@ -102,8 +102,10 @@ fn capabilities(_adapter: u64, request: u64) -> u32 {
         let words: Vec<u32> = match kind {
             question::DIRECT_DRAW => old::DIRECT_DRAW.to_vec(),
             question::DIRECT_DRAW_MODE => vec![0; len / 4],
-            question::VERSION_3 => old::first_version(&abilities()),
-            kind if question::EXTENDED.contains(&kind) => old::extended(&abilities(), len as u32),
+            question::VERSION_3 => old::first_version(&abilities(gpu)),
+            kind if question::EXTENDED.contains(&kind) => {
+                old::extended(&abilities(gpu), len as u32)
+            }
             question::FORMAT_COUNT => vec![formats(gpu).len() as u32],
             question::FORMATS => formats(gpu).concat(),
             question::SAMPLE_QUALITY => {
@@ -114,7 +116,7 @@ fn capabilities(_adapter: u64, request: u64) -> u32 {
             }
             question::QUERY_COUNT => vec![QUERIES.len() as u32],
             question::QUERIES => QUERIES.to_vec(),
-            question::VERSION_8 | question::VERSION_9 => abilities().to_vec(),
+            question::VERSION_8 | question::VERSION_9 => abilities(gpu).to_vec(),
             question::GAMMA | question::PROTECTION => vec![0; len / 4],
             question::EXTENSION_COUNT => vec![0],
             _ => {
@@ -148,9 +150,11 @@ fn quality_count(gpu: &Gpu, format: u32, kind: u32) -> u32 {
 
 const WORDS: usize = 76;
 
-fn abilities() -> [u32; WORDS] {
-    const LARGEST: u32 = 16384;
-    const LARGEST_SPACE: u32 = 2048;
+fn abilities(gpu: &Gpu) -> [u32; WORDS] {
+    let limits = &gpu.properties.limits;
+    let largest = limits.max_image_dimension2_d.min(16384);
+    let largest_space = limits.max_image_dimension3_d.min(2048);
+    let largest_point = limits.point_size_range[1].min(256.0);
     const FILTERS: u32 = 0x0703_0700;
     const ADDRESSES: u32 = 0x3f;
     const BLENDS: u32 = 0x3fff;
@@ -183,12 +187,12 @@ fn abilities() -> [u32; WORDS] {
         ADDRESSES,
         ADDRESSES,
         0x1f,
-        LARGEST,
-        LARGEST,
-        LARGEST_SPACE,
+        largest,
+        largest,
+        largest_space,
         8192,
-        LARGEST,
-        16,
+        largest,
+        gpu.most_anisotropy(),
         FARTHEST.to_bits(),
         (-FAR).to_bits(),
         (-FAR).to_bits(),
@@ -205,7 +209,7 @@ fn abilities() -> [u32; WORDS] {
         6,
         4,
         255,
-        256f32.to_bits(),
+        largest_point.to_bits(),
         0x55_5555,
         0xff_ffff,
         16,

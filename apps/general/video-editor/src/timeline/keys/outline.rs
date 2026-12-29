@@ -1,5 +1,5 @@
 use rikka_app::prelude::*;
-use video_editor_project::{Clip, ClipId, Project, Property};
+use rikka_video_project::{Clip, ClipId, Project, Property};
 
 pub(crate) const SUMMARY: f32 = 30.0;
 pub(crate) const LANE: f32 = 22.0;

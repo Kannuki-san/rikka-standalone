@@ -12,6 +12,7 @@ pub struct StyleSpan {
     pub(crate) font_size: Option<f32>,
     pub(crate) underline: bool,
     pub(crate) strikethrough: bool,
+    pub(crate) box_width: Option<f32>,
 }
 
 impl StyleSpan {
@@ -49,6 +50,13 @@ impl StyleSpan {
 
     pub fn strikethrough(mut self, strikethrough: bool) -> Self {
         self.strikethrough = strikethrough;
+        self
+    }
+
+    /// Sets the whole range as one unbreakable box `width` px wide instead of its glyphs, for
+    /// something drawn in its place.
+    pub fn box_width(mut self, width: f32) -> Self {
+        self.box_width = Some(width);
         self
     }
 

@@ -12,6 +12,7 @@ use crate::ask::Ask;
 use crate::assistant::Assistant;
 use crate::conversation::Conversation;
 use crate::error::{Error, Result};
+use crate::late_changes::LateChanges;
 use crate::reply::Reply;
 use crate::run::{QueuedAsk, Run, RunOutcome};
 use crate::store::Store;
@@ -35,6 +36,7 @@ pub struct Desk {
     kept_at: Instant,
     questions: Vec<Asking>,
     jobs: Vec<Job>,
+    late_changes: LateChanges,
     notify: Option<Notify>,
 }
 
@@ -59,6 +61,7 @@ impl Desk {
             kept_at: Instant::now(),
             questions: Vec::new(),
             jobs: Vec::new(),
+            late_changes: LateChanges::default(),
             notify: None,
         }
     }
@@ -73,6 +76,7 @@ impl Desk {
             assistant.keep_files_in(store.history(self.thread.id()), &self.thread);
             assistant.keep_agents_in(store.crew(self.thread.id()));
         }
+        self.place_changes();
         let previous = self.assistant.replace(assistant);
         if let (Some(previous), Some(assistant)) = (&previous, &self.assistant) {
             for held in previous.notices().take() {
@@ -158,10 +162,9 @@ impl Desk {
         !self.is_occupied()
             && self.run.queued().is_empty()
             && self.questions.is_empty()
-            && self
-                .assistant
-                .as_ref()
-                .is_none_or(|assistant| assistant.notices().is_empty())
+            && self.assistant.as_ref().is_none_or(|assistant| {
+                assistant.notices().is_empty() && !assistant.jobs().holds_changes()
+            })
     }
 
     pub fn connect(&mut self, llm: &Llm) -> rikka_llm_accounts::Result<ConnectedModel> {
@@ -244,8 +247,15 @@ impl Desk {
     }
 
     pub fn apply(&mut self, reply: &Reply) -> RunOutcome {
-        let Desk { run, thread, .. } = self;
-        match run.apply(reply, || Some(Arc::make_mut(thread))) {
+        let Desk {
+            run,
+            thread,
+            late_changes,
+            ..
+        } = self;
+        let applied = run.apply(reply, || Some(Arc::make_mut(thread)));
+        late_changes.place(run.answer_mut(), thread);
+        match applied {
             RunOutcome::AnswerUpdated => self.keep_partial(reply),
             RunOutcome::ThreadUpdated => {
                 self.keep();
@@ -276,6 +286,7 @@ impl Desk {
                 if let Some(assistant) = &self.assistant {
                     self.jobs = assistant.jobs().snapshot();
                 }
+                self.place_changes();
             }
         }
     }
@@ -315,6 +326,23 @@ impl Desk {
         self.kept_at = Instant::now();
         self.keep();
         Replies(Box::pin(conversation.replies()))
+    }
+
+    fn place_changes(&mut self) {
+        let Some(assistant) = &self.assistant else {
+            return;
+        };
+        self.late_changes.gather(assistant.jobs());
+        if !self
+            .late_changes
+            .place(self.run.answer_mut(), &mut self.thread)
+        {
+            return;
+        }
+        if let Some((text, rounds)) = self.run.finished_answer() {
+            self.thread_mut().answer_partial(text, rounds);
+        }
+        self.keep();
     }
 
     fn keep_partial(&mut self, reply: &Reply) -> RunOutcome {

@@ -35,18 +35,44 @@ impl Binding {
         Binding::Relaxed
     }
 
-    pub(super) fn apply(self, body: &mut Value) {
+    pub(super) fn apply(self, head: &mut Value) -> Thinking {
         if self == Binding::Checked {
-            return;
+            return Thinking::Sent;
         }
-        match body["thinking"]["type"].as_str() {
+        match head["thinking"]["type"].as_str() {
             None | Some("adaptive") => {
-                body["thinking"]["type"] = json!("adaptive");
-                body["thinking"]["block_binding"] =
+                head["thinking"]["type"] = json!("adaptive");
+                head["thinking"]["block_binding"] =
                     json!({ "prefix_mismatch_behavior": "drop_block" });
+                Thinking::Sent
             }
-            Some(_) => remove_thinking(body),
+            Some(_) => Thinking::LeftOut,
         }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Thinking {
+    Sent,
+    LeftOut,
+}
+
+impl Thinking {
+    pub(super) fn trim(self, mut turn: Value) -> Option<Value> {
+        if self == Thinking::LeftOut
+            && let Some(blocks) = turn["content"].as_array_mut()
+        {
+            blocks.retain(|block| {
+                !matches!(
+                    block["type"].as_str(),
+                    Some("thinking" | "redacted_thinking")
+                )
+            });
+            if blocks.is_empty() {
+                return None;
+            }
+        }
+        Some(turn)
     }
 }
 
@@ -54,22 +80,4 @@ pub(super) fn is_mismatch(failure: &Failure) -> bool {
     failure.refusal().is_some_and(|refusal| {
         refusal.status == StatusCode::BAD_REQUEST && refusal.message.contains(MISMATCH)
     })
-}
-
-fn remove_thinking(body: &mut Value) {
-    let Some(messages) = body["messages"].as_array_mut() else {
-        return;
-    };
-    messages.retain_mut(|message| match message["content"].as_array_mut() {
-        Some(blocks) => {
-            blocks.retain(|block| {
-                !matches!(
-                    block["type"].as_str(),
-                    Some("thinking" | "redacted_thinking")
-                )
-            });
-            !blocks.is_empty()
-        }
-        None => true,
-    });
 }

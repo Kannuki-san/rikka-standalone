@@ -1,9 +1,12 @@
-use std::arch::x86_64::{__cpuid, __cpuid_count, __rdtscp};
+use std::arch::x86_64::{__cpuid, __cpuid_count, __rdtscp, _mm_lfence, _rdtsc};
 use std::fs;
 use std::sync::OnceLock;
 use std::time::Duration;
 
+use rikka_nt_processor::CounterReading;
 use rustix::time::{ClockId, clock_gettime};
+
+use crate::processor::abilities;
 
 pub(crate) const FREQUENCY: u64 = 10_000_000;
 const NANOSECONDS_PER_COUNT: i64 = 100;
@@ -18,11 +21,33 @@ pub(crate) struct ReferencePage {
     offset: i64,
 }
 
-static PAGE: OnceLock<ReferencePage> = OnceLock::new();
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Clock {
+    pub(crate) reference: ReferencePage,
+    reading: CounterReading,
+}
 
-fn cycles() -> u64 {
-    let mut processor = 0;
-    unsafe { __rdtscp(&mut processor) }
+impl Clock {
+    pub(crate) fn bypass(&self) -> u8 {
+        const IS_ON: u8 = 1 << 0;
+        const HAS_REFERENCE_PAGE: u8 = 1 << 1;
+        IS_ON | HAS_REFERENCE_PAGE | self.reading.bypass()
+    }
+}
+
+static CLOCK: OnceLock<Clock> = OnceLock::new();
+
+fn cycles(reading: CounterReading) -> u64 {
+    match reading {
+        CounterReading::Numbered => {
+            let mut processor = 0;
+            unsafe { __rdtscp(&mut processor) }
+        }
+        CounterReading::Fenced => unsafe {
+            _mm_lfence();
+            _rdtsc()
+        },
+    }
 }
 
 fn monotonic() -> i64 {
@@ -32,10 +57,11 @@ fn monotonic() -> i64 {
 
 fn both() -> (u64, i64) {
     const TRIES: usize = 16;
+    let reading = abilities().counter;
     let tries = (0..TRIES).map(|_| {
-        let before = cycles();
+        let before = cycles(reading);
         let clock = monotonic();
-        let after = cycles();
+        let after = cycles(reading);
         (after - before, before + (after - before) / 2, clock)
     });
     let best = tries.min_by_key(|(width, ..)| *width);
@@ -58,9 +84,9 @@ fn cycles_per_second() -> u64 {
     (passed / (last - first).max(1) as u128) as u64
 }
 
-pub(crate) fn start() -> Option<ReferencePage> {
-    const CLOCK: &str = "/sys/devices/system/clocksource/clocksource0/current_clocksource";
-    let is_trusted = fs::read_to_string(CLOCK).is_ok_and(|name| name.trim() == "tsc");
+pub(crate) fn start() -> Option<Clock> {
+    const SOURCE: &str = "/sys/devices/system/clocksource/clocksource0/current_clocksource";
+    let is_trusted = fs::read_to_string(SOURCE).is_ok_and(|name| name.trim() == "tsc");
     if !is_trusted {
         return None;
     }
@@ -68,27 +94,33 @@ pub(crate) fn start() -> Option<ReferencePage> {
     let scale = u64::try_from(scale).ok()?;
     let (cycles, clock) = both();
     let scaled = ((u128::from(cycles) * u128::from(scale)) >> 64) as i64;
-    let page = ReferencePage {
-        sequence: 1,
-        reserved: 0,
-        scale,
-        offset: clock / NANOSECONDS_PER_COUNT - scaled,
+    let clock = Clock {
+        reference: ReferencePage {
+            sequence: 1,
+            reserved: 0,
+            scale,
+            offset: clock / NANOSECONDS_PER_COUNT - scaled,
+        },
+        reading: abilities().counter,
     };
-    Some(*PAGE.get_or_init(|| page))
+    Some(*CLOCK.get_or_init(|| clock))
 }
 
 pub(crate) fn cycles_a_second() -> u64 {
-    let page = PAGE.get();
-    page.map_or_else(cycles_per_second, |page| {
-        ((u128::from(FREQUENCY) << 64) / u128::from(page.scale.max(1))) as u64
-    })
+    static MEASURED: OnceLock<u64> = OnceLock::new();
+    match CLOCK.get() {
+        Some(clock) => {
+            ((u128::from(FREQUENCY) << 64) / u128::from(clock.reference.scale.max(1))) as u64
+        }
+        None => *MEASURED.get_or_init(cycles_per_second),
+    }
 }
 
 pub(crate) fn value() -> i64 {
-    match PAGE.get() {
-        Some(page) => {
-            let scaled = (u128::from(cycles()) * u128::from(page.scale)) >> 64;
-            scaled as i64 + page.offset
+    match CLOCK.get() {
+        Some(Clock { reference, reading }) => {
+            let scaled = (u128::from(cycles(*reading)) * u128::from(reference.scale)) >> 64;
+            scaled as i64 + reference.offset
         }
         None => monotonic() / NANOSECONDS_PER_COUNT,
     }

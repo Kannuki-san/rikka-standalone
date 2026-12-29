@@ -1,25 +1,28 @@
+use std::collections::HashMap;
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Weak};
+use std::time::Duration;
 
 use futures_util::StreamExt as _;
 use rikka_sync::Mutex;
 use rikka_web::{
-    DownloadState, Preferences, Profile, Runtime, RuntimeBuilder, RuntimeEvent, Session,
-    SessionSettings,
+    Download, DownloadState, Preferences, Profile, Runtime, RuntimeBuilder, RuntimeEvent, Session,
+    SessionSettings, WeakRuntime,
 };
 use tokio::runtime::Runtime as Tokio;
 
 use crate::Told;
 use crate::browser::Inner;
+use crate::lease::{Lease, Leases};
 
 const WORKERS: usize = 2;
 const THREADS: &str = "ade-browser";
 
 type Prepare = dyn Fn(RuntimeBuilder, Preferences) -> RuntimeBuilder + Send + Sync;
 
-/// The agents' Chromium with a profile of its own, shared by every conversation and started by
-/// the first page one of them opens.
+/// The agents' Chromium with a profile of its own, shared by every conversation. The first page
+/// one of them opens starts it, and it quits once no page is open and nothing downloads.
 #[derive(Clone)]
 pub struct Engine(Arc<Shared>);
 
@@ -27,17 +30,27 @@ struct Shared {
     tokio: Option<Tokio>,
     folder: Option<PathBuf>,
     downloads: Option<PathBuf>,
+    linger: Duration,
     prepare: Box<Prepare>,
-    running: Mutex<Option<Runtime>>,
+    leases: Leases,
+    started: Mutex<Started>,
     browsers: Mutex<Vec<Weak<Inner>>>,
+}
+
+#[derive(Default)]
+struct Started {
+    kept: Option<Runtime>,
+    last: Option<WeakRuntime>,
 }
 
 impl Engine {
     /// Keeps sign-ins in `folder`; without one every start is a blank profile. Before each start
-    /// `prepare` settles the builder and the preferences it runs with.
+    /// `prepare` settles the builder and the preferences it runs with. Out of use, the engine
+    /// stays for `linger` before it quits.
     pub fn new(
         folder: Option<PathBuf>,
         downloads: Option<PathBuf>,
+        linger: Duration,
         prepare: impl Fn(RuntimeBuilder, Preferences) -> RuntimeBuilder + Send + Sync + 'static,
     ) -> std::io::Result<Engine> {
         let tokio = tokio::runtime::Builder::new_multi_thread()
@@ -49,8 +62,10 @@ impl Engine {
             tokio: Some(tokio),
             folder,
             downloads,
+            linger,
             prepare: Box::new(prepare),
-            running: Mutex::new(None),
+            leases: Leases::default(),
+            started: Mutex::default(),
             browsers: Mutex::default(),
         })))
     }
@@ -68,6 +83,10 @@ impl Engine {
         browsers.push(Arc::downgrade(browser));
     }
 
+    pub(crate) fn lease(&self) -> Lease {
+        self.0.leases.lease()
+    }
+
     pub(crate) fn session(&self, settings: SessionSettings) -> Told<Session> {
         self.runtime()?
             .session(settings)
@@ -75,10 +94,26 @@ impl Engine {
     }
 
     fn runtime(&self) -> Told<Runtime> {
-        let mut running = self.0.running.lock();
-        if let Some(runtime) = running.as_ref().filter(|runtime| runtime.is_running()) {
-            return Ok(runtime.clone());
-        }
+        let mut started = self.0.started.lock();
+        let last = started.last.as_ref().and_then(WeakRuntime::upgrade);
+        let runtime = match last.filter(Runtime::is_running) {
+            Some(runtime) if started.kept.is_some() => return Ok(runtime),
+            Some(runtime) => runtime,
+            None => self.start()?,
+        };
+        *started = Started {
+            kept: Some(runtime.clone()),
+            last: Some(runtime.downgrade()),
+        };
+        self.spawn(rest_unused(
+            Arc::downgrade(&self.0),
+            self.0.leases.clone(),
+            self.0.linger,
+        ));
+        Ok(runtime)
+    }
+
+    fn start(&self) -> Told<Runtime> {
         let profile = self
             .0
             .folder
@@ -95,41 +130,84 @@ impl Engine {
         if let Some(mut events) = runtime.events() {
             let engine = Arc::downgrade(&self.0);
             self.spawn(async move {
+                let mut downloading = HashMap::new();
                 while let Some(event) = events.next().await {
                     let Some(engine) = engine.upgrade() else {
                         return;
                     };
-                    engine.heard(event);
+                    engine.heard(event, &mut downloading);
                 }
             });
         }
-        *running = Some(runtime.clone());
         Ok(runtime)
     }
 }
 
+async fn rest_unused(engine: Weak<Shared>, leases: Leases, linger: Duration) {
+    loop {
+        leases.unused_for(linger).await;
+        let Some(engine) = engine.upgrade() else {
+            return;
+        };
+        if engine.rest().await {
+            return;
+        }
+    }
+}
+
 impl Shared {
-    fn heard(&self, event: RuntimeEvent) {
+    async fn rest(&self) -> bool {
+        let kept = {
+            let mut started = self.started.lock();
+            if self.leases.is_used() {
+                return false;
+            }
+            started.kept.take()
+        };
+        let browsers: Vec<Arc<Inner>> = {
+            let browsers = self.browsers.lock();
+            browsers.iter().filter_map(Weak::upgrade).collect()
+        };
+        for browser in browsers {
+            browser.forget_scripts().await;
+        }
+        drop(kept);
+        true
+    }
+
+    fn heard(&self, event: RuntimeEvent, downloading: &mut HashMap<String, Lease>) {
         match event {
             RuntimeEvent::Session(request) => request.deny(),
             RuntimeEvent::Download(download) => {
-                let Some(session) = &download.session else {
-                    return;
-                };
-                let told = match (download.state, &download.path) {
-                    (DownloadState::Finished, Some(path)) => {
-                        format!("downloaded {}", path.display())
+                match download.state {
+                    DownloadState::Running => {
+                        downloading
+                            .entry(download.id.clone())
+                            .or_insert_with(|| self.leases.lease());
                     }
-                    (DownloadState::Failed, _) => {
-                        format!("the download of {} failed", download.uri)
+                    _ => {
+                        downloading.remove(&download.id);
                     }
-                    _ => return,
-                };
-                if let Some(browser) = self.browser_of(session) {
-                    browser.note(told);
                 }
+                self.tell(&download);
+            }
+            RuntimeEvent::DownloadRemoved(id) => {
+                downloading.remove(&id);
             }
             _ => {}
+        }
+    }
+
+    fn tell(&self, download: &Download) {
+        let told = match (download.state, &download.path) {
+            (DownloadState::Finished, Some(path)) => format!("downloaded {}", path.display()),
+            (DownloadState::Failed, _) => format!("the download of {} failed", download.uri),
+            _ => return,
+        };
+        if let Some(session) = &download.session
+            && let Some(browser) = self.browser_of(session)
+        {
+            browser.note(told);
         }
     }
 
@@ -158,7 +236,7 @@ impl std::fmt::Debug for Engine {
                 "folder",
                 &self.0.folder.as_deref().map(Path::display).is_some(),
             )
-            .field("running", &self.0.running.lock().is_some())
+            .field("running", &self.0.started.lock().kept.is_some())
             .finish_non_exhaustive()
     }
 }

@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use glam::{Quat, Vec3, Vec4};
+use glam::{Vec3, Vec4};
 use rikka_mmd::{
     Pmx, PmxAeroModel, PmxAnchor, PmxAppend, PmxBlend, PmxBone, PmxBoneFlags, PmxBoneOffset,
     PmxClusterConfig, PmxDisplayFrame, PmxDisplayTarget, PmxGroupOffset, PmxIk, PmxIkLink,
@@ -411,9 +411,9 @@ fn extend(into: &mut Vertices, from: &Vertices, count: usize) {
     into.weights.resize(before + count, Vec4::ZERO);
 }
 
-struct Bones {
+pub(super) struct Bones {
     list: Vec<PmxBone>,
-    index: FxHashMap<ElementRef, usize>,
+    pub(super) index: FxHashMap<ElementRef, usize>,
     joints: Vec<u16>,
 }
 
@@ -1073,10 +1073,10 @@ fn uv_offsets(joined: &Joined, binds: &[MorphBind]) -> Vec<PmxUvOffset> {
 }
 
 #[derive(Default)]
-struct Bodies {
-    list: Vec<PmxRigidBody>,
-    index: FxHashMap<ElementRef, usize>,
-    joints: Vec<PmxJoint>,
+pub(super) struct Bodies {
+    pub(super) list: Vec<PmxRigidBody>,
+    pub(super) index: FxHashMap<ElementRef, usize>,
+    pub(super) joints: Vec<PmxJoint>,
     soft_bodies: Vec<PmxSoftBody>,
 }
 
@@ -1084,22 +1084,23 @@ impl Scene<'_> {
     fn mmd_physics(&mut self, joined: &Joined, bones: &Bones, bodies: &mut Bodies) {
         let document = self.document;
         let places: Vec<PartRef> = self.resolved.parts.keys().cloned().collect();
+        let mut walls = FxHashSet::default();
         for place in &places {
             let Some(part) = document.part(place) else {
                 continue;
             };
             let home = Scope::Part(place.clone());
+            let swings = &part.definition.swings;
             match &part.definition.targets.mmd {
-                Some(mmd) => self.own_physics(&home, mmd, bones, bodies),
-                None if !part.definition.swings.is_empty() => {
-                    let swings = part.definition.swings.clone();
+                Some(mmd) if swings.is_empty() => self.own_physics(&home, mmd, bones, bodies),
+                _ if !swings.is_empty() => {
                     self.lose(format!(
                         "\"{}\" swings only about as before, on rigid bodies made for MMD",
                         part.definition.name
                     ));
-                    self.made_physics(&home, &swings, bones, bodies);
+                    self.made_physics(&home, swings, bones, bodies, &mut walls);
                 }
-                None => {}
+                _ => {}
             }
         }
         for place in &places {
@@ -1173,101 +1174,6 @@ impl Scene<'_> {
                 rotation_spring: joint.turn_spring,
             });
         }
-    }
-
-    fn made_physics(
-        &self,
-        home: &Scope,
-        swings: &[rikka_rk3d::Swing],
-        bones: &Bones,
-        bodies: &mut Bodies,
-    ) {
-        for swing in swings {
-            let mut held: FxHashMap<usize, usize> = FxHashMap::default();
-            for joint in &swing.joints {
-                let Some(index) = self.rig.index(&joint.bone.resolved(home)) else {
-                    continue;
-                };
-                let place = |index: usize| bones.index.get(self.rig.place(index)).copied();
-                let start = self.rig.position(index);
-                let end = match self.rig.children(index).next() {
-                    Some(child) => self.rig.position(child),
-                    None => {
-                        let tail = self.rig.bone(index).tail.unwrap_or(Vec3::Y * -SHORTEST);
-                        start + self.rig.axes(index) * tail
-                    }
-                };
-                let length = start.distance(end).max(SHORTEST);
-                let radius = joint.radius.unwrap_or(swing.radius).max(THINNEST);
-                let along = (end - start).normalize_or(Vec3::NEG_Y);
-                let rotation = Quat::from_rotation_arc(Vec3::Y, along);
-                let name = self.rig.bone(index).name.clone();
-                let anchor = self.rig.parent(index).map(|parent| {
-                    *held.entry(parent).or_insert_with(|| {
-                        bodies.list.push(PmxRigidBody {
-                            name: format!("{name}+"),
-                            bone: place(parent),
-                            position: self.rig.position(parent),
-                            size: Vec3::splat(radius),
-                            ..made_body(PmxPhysics::Static)
-                        });
-                        bodies.list.len() - 1
-                    })
-                });
-                bodies.list.push(PmxRigidBody {
-                    name: name.clone(),
-                    bone: place(index),
-                    shape: PmxShape::Capsule,
-                    size: Vec3::new(radius, (length - 2.0 * radius).max(0.0), 0.0),
-                    position: (start + end) / 2.0,
-                    rotation,
-                    ..made_body(PmxPhysics::Dynamic)
-                });
-                let own = bodies.list.len() - 1;
-                held.insert(index, own);
-                bodies.joints.push(PmxJoint {
-                    name,
-                    english_name: String::new(),
-                    kind: PmxJointKind::Spring6Dof.byte(),
-                    bodies: (anchor, Some(own)),
-                    position: start,
-                    rotation,
-                    translation_limits: PmxLimits::default(),
-                    rotation_limits: PmxLimits {
-                        lower: Vec3::splat(-WIDEST_TURN),
-                        upper: Vec3::splat(WIDEST_TURN),
-                    },
-                    translation_spring: Vec3::ZERO,
-                    rotation_spring: Vec3::splat(TURN_SPRING),
-                });
-            }
-        }
-    }
-}
-
-const SHORTEST: f32 = 0.02;
-const THINNEST: f32 = 0.005;
-const WIDEST_TURN: f32 = 0.35;
-const TURN_SPRING: f32 = 5.0;
-const SWINGING_GROUP: u8 = 3;
-
-fn made_body(physics: PmxPhysics) -> PmxRigidBody {
-    PmxRigidBody {
-        name: String::new(),
-        english_name: String::new(),
-        bone: None,
-        group: SWINGING_GROUP,
-        collision_mask: !(1 << SWINGING_GROUP),
-        shape: PmxShape::Sphere,
-        size: Vec3::ZERO,
-        position: Vec3::ZERO,
-        rotation: Quat::IDENTITY,
-        mass: 0.5,
-        linear_damping: 0.9,
-        angular_damping: 0.95,
-        restitution: 0.0,
-        friction: 0.5,
-        physics,
     }
 }
 

@@ -22,6 +22,7 @@ rikka-llm-anthropic.workspace = true
 rikka-llm-claude-code.workspace = true
 rikka-llm-codex.workspace = true
 rikka-llm-compatible.workspace = true
+rikka-llm-lumo.workspace = true
 rikka-llm-openrouter.workspace = true
 rikka-llm.workspace = true
 serde.workspace = true

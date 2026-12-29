@@ -51,11 +51,7 @@ fn view(pixiv: &Pixiv) -> Element {
         ),
         Stage::Desk => (DESK, "desk", component(|pixiv: &Pixiv| pixiv, desk).any()),
     };
-    page_stack(rank, page.fill())
-        .named(name)
-        .fill()
-        .background(palette().background)
-        .any()
+    page_stack(rank, page.fill()).named(name).fill().any()
 }
 
 fn desk(_: &Pixiv) -> Element {

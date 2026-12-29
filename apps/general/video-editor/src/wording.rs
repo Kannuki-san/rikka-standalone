@@ -1,24 +1,25 @@
 use std::path::Path;
 
 use rikka_app::prelude::*;
+use rikka_effects::Effect;
 use rikka_figure::ShapeKind;
 use rikka_timeline::{ease_label, family_label};
-use rikka_waveform::Scale;
-use video_editor_filmstrip::Mode;
-use video_editor_project::{
+use rikka_video_filmstrip::Mode;
+use rikka_video_project::{
     Action, AnimationPresetKind, Art, Attribute, Change, EffectSlot, Error, Format, Graphic,
-    Height, KeyFit, LoopKind, Mismatch, Order, Piece, Placing, Point, Redraw, Region, Smooth,
-    Switch, TransitionAlignment, TransitionFamily, TransitionKind, TransitionKnob,
+    Height, KeyFit, LoopKind, Mismatch, Order, Piece, Placing, Point, Process, Redraw, Region,
+    Smooth, Switch, TransitionAlignment, TransitionFamily, TransitionKind, TransitionKnob,
 };
+use rikka_waveform::Scale;
 
 use crate::command::Command;
 use crate::editor::{EditDirection, PresetSlot};
-use crate::probe::ProbeError;
 use crate::quality::Quality;
 use crate::relink::Refusal;
 use crate::tool::Tool;
-use crate::transport::Direction;
 use crate::trimmer::Trimmer;
+use rikka_video_analysis::ProbeError;
+use rikka_video_playback::Direction;
 
 pub(crate) fn layer(index: usize) -> Label {
     tr!("video-editor.layer", number = &format!("{index:02}"))
@@ -63,7 +64,6 @@ pub(crate) fn command(command: Command) -> Label {
         Command::Delete => tr!("video-editor.command.delete"),
         Command::RippleDelete => tr!("video-editor.command.ripple_delete"),
         Command::Split => tr!("video-editor.command.split"),
-        Command::ConnectAssistants => rikka_assist_connect::label(),
         Command::DetachSound => tr!("video-editor.command.detach_sound"),
         Command::Link => tr!("video-editor.command.link"),
         Command::Unlink => tr!("video-editor.command.unlink"),
@@ -182,7 +182,7 @@ pub(crate) fn attribute(attribute: Attribute, from: &Piece) -> Label {
         Attribute::AnimationPresets => tr!("video-editor.acts.group"),
         Attribute::Effect(slot) => from.effects().get(slot).map_or_else(
             || tr!("video-editor.panel.effects"),
-            |slot| slot.effect.kind().name(),
+            |slot| process(&slot.effect),
         ),
         Attribute::Sound => tr!("video-editor.panel.sound"),
         Attribute::Camera => tr!("video-editor.camera.group"),
@@ -256,12 +256,13 @@ pub(crate) fn refused(error: &Error) -> Label {
 
 fn probe_reason(error: &ProbeError) -> String {
     match error {
-        ProbeError::StillImage => tr!("video-editor.import.still").to_string(),
+        ProbeError::Unreadable(error) => error.to_string(),
         ProbeError::Unsupported => tr!("video-editor.import.unknown").to_string(),
         ProbeError::UnknownDuration => tr!("video-editor.import.endless").to_string(),
         ProbeError::UnknownFrameRate => tr!("video-editor.import.unpaced").to_string(),
         ProbeError::Video(error) => error.to_string(),
         ProbeError::Audio(error) => error.to_string(),
+        ProbeError::Still(error) => error.to_string(),
     }
 }
 
@@ -341,11 +342,18 @@ pub(crate) fn area(shape: Option<ShapeKind>) -> Label {
     }
 }
 
+pub(crate) fn process(process: &Process) -> Label {
+    match process {
+        Process::Effect(effect) => effect.kind().name(),
+        Process::Shader(shader) => Label::from(&*shader.name),
+    }
+}
+
 pub(crate) fn region(region: &Region, effects: &[EffectSlot]) -> String {
     let names: Vec<String> = effects
         .iter()
         .filter(|slot| slot.enabled)
-        .map(|slot| slot.effect.kind().name().to_string())
+        .map(|slot| process(&slot.effect).to_string())
         .collect();
     match (names.is_empty(), region.is_whole()) {
         (false, _) => names.join(" · "),
@@ -391,8 +399,8 @@ fn layer_height(height: Height) -> Label {
     }
 }
 
-pub(crate) fn interpolation(interpolation: video_editor_project::Interpolation) -> Label {
-    use video_editor_project::Interpolation;
+pub(crate) fn interpolation(interpolation: rikka_video_project::Interpolation) -> Label {
+    use rikka_video_project::Interpolation;
     match interpolation {
         Interpolation::Linear => tr!("video-editor.keys.linear"),
         Interpolation::Bezier => tr!("video-editor.keys.bezier"),
@@ -410,8 +418,8 @@ pub(crate) fn interpolation(interpolation: video_editor_project::Interpolation) 
     }
 }
 
-pub(crate) fn placement_field(field: video_editor_project::PlacementField) -> Label {
-    use video_editor_project::PlacementField;
+pub(crate) fn placement_field(field: rikka_video_project::PlacementField) -> Label {
+    use rikka_video_project::PlacementField;
     match field {
         PlacementField::Position => tr!("video-editor.rows.position"),
         PlacementField::Depth => tr!("video-editor.rows.depth"),
@@ -425,8 +433,8 @@ pub(crate) fn placement_field(field: video_editor_project::PlacementField) -> La
     }
 }
 
-pub(crate) fn art_field(field: video_editor_project::ArtField, lined: bool) -> Label {
-    use video_editor_project::ArtField;
+pub(crate) fn art_field(field: rikka_video_project::ArtField, lined: bool) -> Label {
+    use rikka_video_project::ArtField;
     match field {
         ArtField::Width => tr!("video-editor.panel.width"),
         ArtField::Height => tr!("video-editor.panel.height"),
@@ -444,8 +452,8 @@ pub(crate) fn art_field(field: video_editor_project::ArtField, lined: bool) -> L
     }
 }
 
-pub(crate) fn camera_field(field: video_editor_project::CameraField) -> Label {
-    use video_editor_project::CameraField;
+pub(crate) fn camera_field(field: rikka_video_project::CameraField) -> Label {
+    use rikka_video_project::CameraField;
     match field {
         CameraField::Interest => tr!("video-editor.camera.interest"),
         CameraField::Dolly => tr!("video-editor.camera.dolly"),
@@ -457,8 +465,8 @@ pub(crate) fn camera_field(field: video_editor_project::CameraField) -> Label {
     }
 }
 
-pub(crate) fn fade_shape(shape: video_editor_project::FadeShape) -> Label {
-    use video_editor_project::FadeShape;
+pub(crate) fn fade_shape(shape: rikka_video_project::FadeShape) -> Label {
+    use rikka_video_project::FadeShape;
     match shape {
         FadeShape::Linear => tr!("video-editor.fade.linear"),
         FadeShape::EqualPower => tr!("video-editor.fade.equal_power"),
@@ -467,8 +475,8 @@ pub(crate) fn fade_shape(shape: video_editor_project::FadeShape) -> Label {
     }
 }
 
-pub(crate) fn mix_field(field: video_editor_project::MixField) -> Label {
-    use video_editor_project::MixField;
+pub(crate) fn mix_field(field: rikka_video_project::MixField) -> Label {
+    use rikka_video_project::MixField;
     match field {
         MixField::Volume => tr!("video-editor.panel.volume"),
         MixField::Pan => tr!("video-editor.panel.pan"),
@@ -476,10 +484,10 @@ pub(crate) fn mix_field(field: video_editor_project::MixField) -> Label {
 }
 
 pub(crate) fn property(
-    property: &video_editor_project::Property,
-    clip: &video_editor_project::Clip,
+    property: &rikka_video_project::Property,
+    clip: &rikka_video_project::Clip,
 ) -> Label {
-    use video_editor_project::Property;
+    use rikka_video_project::Property;
     let lined = clip
         .graphic()
         .is_some_and(|graphic| matches!(graphic.art, Art::Line { .. }));
@@ -492,16 +500,16 @@ pub(crate) fn property(
             let Some(effect_slot) = clip.effects().get(*slot) else {
                 return Label::from(knob.clone());
             };
-            let label = effect_slot
-                .effect
-                .knobs()
-                .iter()
+            let known = effect_slot.effect.effect().map(Effect::knobs);
+            let label = known
+                .into_iter()
+                .flatten()
                 .find(|entry| entry.key == knob)
                 .map_or_else(|| knob.clone(), |entry| (entry.label)().to_string());
             tr!(
                 "video-editor.keys.knob",
                 knob = &label,
-                effect = &effect_slot.effect.kind().name().to_string()
+                effect = &process(&effect_slot.effect).to_string()
             )
         }
     }

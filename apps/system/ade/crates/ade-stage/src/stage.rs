@@ -1,10 +1,12 @@
 use std::any::Any;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use ade_browser::Browser;
 use ade_computer::Computer;
 use ade_tools::{Entry, Machine};
 use rikka_embed::{Embed, EmbedBuilder};
+use rikka_file_edit::History;
 use rikka_prompt::{Facts, Prompt};
 use rikka_tool::{Function, ToolKitSet};
 
@@ -34,18 +36,42 @@ impl std::fmt::Debug for Embedding {
 /// Everything one conversation's agent works on by itself: its computer, browser and apps.
 #[derive(Clone, Debug)]
 pub struct Stage {
-    computer: Computer,
-    browser: Browser,
+    screens: Option<Screens>,
     apps: HostedApps,
 }
 
+/// What reaches beyond the folder a conversation works in.
+#[derive(Clone, Debug)]
+struct Screens {
+    computer: Computer,
+    browser: Browser,
+}
+
 impl Stage {
+    /// A stage whose apps run in `root`, the folder the conversation works in.
     #[must_use]
-    pub fn new(browser: Browser, installed: Installed, embedding: Embedding) -> Stage {
+    pub fn new(
+        browser: Browser,
+        installed: Installed,
+        embedding: Embedding,
+        root: impl Into<PathBuf>,
+    ) -> Stage {
         Stage {
-            computer: Computer::new(),
-            browser,
-            apps: HostedApps::new(installed, embedding),
+            screens: Some(Screens {
+                computer: Computer::new(),
+                browser,
+            }),
+            apps: HostedApps::new(installed, embedding, root.into()),
+        }
+    }
+
+    /// A stage for a conversation that may touch nothing but `root`: no computer or browser, and
+    /// only the apps that keep to a folder.
+    #[must_use]
+    pub fn confined(installed: Installed, embedding: Embedding, root: impl Into<PathBuf>) -> Stage {
+        Stage {
+            screens: None,
+            apps: HostedApps::confined(installed, embedding, root.into()),
         }
     }
 
@@ -56,13 +82,13 @@ impl Stage {
     }
 
     #[must_use]
-    pub fn computer(&self) -> &Computer {
-        &self.computer
+    pub fn computer(&self) -> Option<&Computer> {
+        self.screens.as_ref().map(|screens| &screens.computer)
     }
 
     #[must_use]
-    pub fn browser(&self) -> &Browser {
-        &self.browser
+    pub fn browser(&self) -> Option<&Browser> {
+        self.screens.as_ref().map(|screens| &screens.browser)
     }
 
     #[must_use]
@@ -72,30 +98,44 @@ impl Stage {
 
     #[must_use]
     pub fn is_open(&self) -> bool {
-        self.computer.status().is_open()
-            || !self.browser.tabs().is_empty()
-            || !self.apps.opened().is_empty()
+        let is_open = |screens: &Screens| {
+            screens.computer.status().is_open() || !screens.browser.tabs().is_empty()
+        };
+        self.screens.as_ref().is_some_and(is_open) || !self.apps.opened().is_empty()
     }
 }
 
 impl Machine for Stage {
-    fn tool(&self, prompt: &Prompt, facts: &Facts) -> ade_tools::Result<Function> {
-        self.computer.tool(prompt, facts)
+    fn tool(&self, prompt: &Prompt, facts: &Facts) -> ade_tools::Result<Option<Function>> {
+        match self.computer() {
+            Some(computer) => computer.tool(prompt, facts),
+            None => Ok(None),
+        }
     }
 
     fn toolkit_sets(&self) -> Vec<ToolKitSet> {
-        vec![self.browser.shelf().clone(), self.apps.shelf().clone()]
+        let browser = self.browser().map(|browser| browser.shelf().clone());
+        browser
+            .into_iter()
+            .chain([self.apps.shelf().clone()])
+            .collect()
     }
 
     fn isolated(&self) -> Arc<dyn Machine> {
         Arc::new(Stage {
-            computer: Computer::new(),
-            browser: self.browser.isolated(),
+            screens: self.browser().map(|browser| Screens {
+                computer: Computer::new(),
+                browser: browser.isolated(),
+            }),
             apps: self.apps.isolated(),
         })
     }
 
-    fn enter(&self) -> Box<dyn Entry> {
-        self.computer.enter()
+    fn keep_files_in(&self, history: History) {
+        self.apps.keep_files_in(history);
+    }
+
+    fn enter(&self) -> Option<Box<dyn Entry>> {
+        self.computer()?.enter()
     }
 }

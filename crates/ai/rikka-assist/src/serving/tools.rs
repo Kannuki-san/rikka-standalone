@@ -6,7 +6,7 @@ use rikka_tool::{Function, Progress, Reply};
 use serde_json::{Map, Value};
 use tokio::sync::watch;
 
-use crate::catalog::{DOCUMENTS, WINDOWS, listed, local, taken_window};
+use crate::catalog::{DOCUMENTS, POINTED, WINDOWS, listed, local, taken_window};
 use crate::documents::{Reading, read_all};
 use crate::guide::GUIDE;
 use crate::serving::Shared;
@@ -56,6 +56,13 @@ impl Tools for SeatTools {
             let windows = self.shared.seats().documents();
             return Ok(Box::pin(async move {
                 CallToolResult::from_answer(told(windows).await)
+            }));
+        }
+        if tool == POINTED {
+            let shared = Arc::clone(&self.shared);
+            return Ok(Box::pin(async move {
+                let place = shared.pointings.next().await;
+                CallToolResult::from_answer(Ok(Reply::new(place)))
             }));
         }
         let window = taken_window(&mut arguments);
