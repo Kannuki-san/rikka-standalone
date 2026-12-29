@@ -1,0 +1,42 @@
+[package]
+name = "rikka-video-analysis"
+version.workspace = true
+edition.workspace = true
+autotests = false
+
+[package.metadata.rikka]
+visibility = [
+    "apps/general/video-editor/**",
+    "apps/system/ade/**",
+    "crates/media/**",
+]
+
+[lints]
+workspace = true
+
+[lib]
+test = false
+doctest = false
+
+[[test]]
+name = "main"
+path = "tests/main.rs"
+
+[dependencies]
+rikka-audio-analysis.workspace = true
+rikka-audio-decode.workspace = true
+rikka-file-format.workspace = true
+rikka-fs.workspace = true
+rikka-media-format.workspace = true
+rikka-still.workspace = true
+rikka-sync.workspace = true
+rikka-types.workspace = true
+rikka-video.workspace = true
+rikka-video-export.workspace = true
+rikka-video-project.workspace = true
+rikka-worker.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

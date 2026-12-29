@@ -15,10 +15,10 @@ mod transition;
 mod tween;
 
 use rikka_app::prelude::*;
-use rikka_widgets::column;
-use video_editor_project::{
+use rikka_video_project::{
     Appearance, Art, Clip, Graphic, Project, Region, Source, Stream, Treatment,
 };
+use rikka_widgets::column;
 
 use crate::easing;
 use crate::editor::{Popup, Side, VideoEditor};

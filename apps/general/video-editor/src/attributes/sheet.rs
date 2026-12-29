@@ -1,6 +1,6 @@
 use rikka_app::prelude::*;
+use rikka_video_project::{Attribute, KeyFit};
 use rikka_widgets::{CheckState, column};
-use video_editor_project::{Attribute, KeyFit};
 
 use super::Pasting;
 use crate::editor::VideoEditor;

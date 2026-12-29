@@ -1,6 +1,6 @@
-use paint_document::{Backdrop, Blank};
 use rikka_app::prelude::*;
 use rikka_effects_forms::labelled;
+use rikka_paint_document::{Backdrop, Blank};
 use rikka_widgets::column;
 
 use crate::paint::Paint;

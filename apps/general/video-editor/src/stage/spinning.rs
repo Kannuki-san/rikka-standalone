@@ -1,6 +1,6 @@
 use rikka_app::prelude::*;
 use rikka_ui::DRAG_SLOP;
-use video_editor_project::{ClipId, Placement, PlacementField, Projection, Redraw, Value, Visual};
+use rikka_video_project::{ClipId, Placement, PlacementField, Projection, Redraw, Value, Visual};
 
 use super::gimbal::angle;
 

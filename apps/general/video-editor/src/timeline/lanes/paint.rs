@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use rikka_app::prelude::*;
-use video_editor_project::{
+use rikka_video_project::{
     AnimationPresets, Clip, ClipId, EditPoint, Layer, Media, MediaId, Mix, Project, Source, Stream,
     Timecode,
 };

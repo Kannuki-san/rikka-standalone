@@ -1,9 +1,9 @@
 use std::sync::LazyLock;
 
-use paint_document::{Reshape, StackOrder};
 use rikka_app::prelude::*;
 use rikka_image_edit::{Desaturate, Flip, QuarterTurn};
 use rikka_input::{ActionMap, Chord};
+use rikka_paint_document::{Reshape, StackOrder};
 use rikka_ui::Command as Standard;
 
 use crate::direct::Direct;
@@ -17,7 +17,6 @@ pub(crate) enum Command {
     Open,
     Save,
     SaveAs,
-    ConnectAssistants,
     CloseTab,
     Quit,
     NextTab,
@@ -429,9 +428,6 @@ impl Command {
             Command::Open => paint.show_open_dialog(),
             Command::Save => paint.save(),
             Command::SaveAs => paint.save_as(),
-            Command::ConnectAssistants => {
-                rikka_assist_connect::open(paint_assistant::KIT.name(), tr!("paint.title"));
-            }
             Command::CloseTab => paint.close_active(),
             Command::Quit => paint.ask_to_close_window(),
             Command::NextTab => paint.step_tab(true),
@@ -504,7 +500,7 @@ impl Command {
             | Command::SwapColors
             | Command::ResetColors => !unsaved_prompt,
             Command::Thinner | Command::Thicker => !unsaved_prompt && paint.draws(),
-            Command::Quit | Command::ConnectAssistants => !unsaved_prompt,
+            Command::Quit => !unsaved_prompt,
             Command::Save | Command::SaveAs => paint.can_save(),
             Command::CloseTab => !unsaved_prompt && paint.active_tab().is_some(),
             Command::NextTab | Command::PreviousTab => !unsaved_prompt && paint.tab_count() > 1,

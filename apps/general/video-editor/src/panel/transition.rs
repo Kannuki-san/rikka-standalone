@@ -1,9 +1,9 @@
 use rikka_app::prelude::*;
 use rikka_effects::{Scale, Unit};
-use rikka_widgets::row;
-use video_editor_project::{
+use rikka_video_project::{
     Direction, EditPoint, Project, Transition, TransitionAlignment, TransitionKind, TransitionKnob,
 };
+use rikka_widgets::row;
 
 use super::animation_presets::{POINTS, arrow};
 use super::rows::{Apply, easing_row, group_with, picker_row, slider_row, toggle_row};

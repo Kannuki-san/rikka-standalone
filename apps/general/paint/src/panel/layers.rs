@@ -1,7 +1,7 @@
 use std::rc::Rc;
 
-use paint_document::{Layer, LayerId, LayerKind, Placement};
 use rikka_app::prelude::*;
+use rikka_paint_document::{Layer, LayerId, LayerKind, Placement};
 use rikka_ui::{ImageSource, hash_of};
 use rikka_widgets::{column, row};
 

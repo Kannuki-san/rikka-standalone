@@ -2,9 +2,9 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use rikka_fs::{Catalog, Relocation};
-use video_editor_project::{Error, Media, MediaId, Project};
+use rikka_video_project::{Error, Media, MediaId, Project};
 
-use crate::probe::{self, ProbeError};
+use rikka_video_analysis::{ProbeError, footage};
 
 #[derive(Debug)]
 pub(crate) enum Refusal {
@@ -26,7 +26,7 @@ pub(crate) struct Searched {
 }
 
 pub(crate) fn tried(project: &Project, media: MediaId, path: &Path) -> Result<Media, Refusal> {
-    let found = probe::footage(path).map_err(Refusal::Probe)?;
+    let found = footage(path).map_err(Refusal::Probe)?;
     project.relink_fit(media, &found).map_err(Refusal::Unfit)?;
     Ok(found)
 }

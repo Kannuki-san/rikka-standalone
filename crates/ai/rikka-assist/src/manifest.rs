@@ -46,9 +46,10 @@ impl Manifest {
         }
     }
 
-    /// Asks an installed program what tools it has. It gets no display, so a program that does
-    /// not know the question cannot open a window instead of answering.
-    pub async fn read(program: impl AsRef<Path>) -> Result<Manifest> {
+    /// Asks an installed program what tools it has, with `arguments` choosing the kit of a
+    /// program that holds several. It gets no display, so a program that does not know the
+    /// question cannot open a window instead of answering.
+    pub async fn read(program: impl AsRef<Path>, arguments: &[String]) -> Result<Manifest> {
         let program = program.as_ref();
         let undescribed = |reason: String| Error::Undescribed {
             program: program.to_owned(),
@@ -60,6 +61,7 @@ impl Manifest {
         }
         let running = command
             .arg(DESCRIBE_FLAG)
+            .args(arguments)
             .stdin(Stdio::null())
             .stderr(Stdio::null())
             .kill_on_drop(true)

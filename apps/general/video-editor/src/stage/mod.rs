@@ -18,14 +18,14 @@ use std::sync::Arc;
 
 use rikka_app::prelude::*;
 use rikka_figure::Keys;
-use video_editor_project::{ClipId, Project, Redraw};
+use rikka_video_project::{ClipId, Project, Redraw};
 
 use crate::editor::{Draft, VideoEditor};
 use crate::live::LivePreview;
-use crate::playback::Preview;
 use crate::quality::Quality;
 use crate::tool::Tool;
-use crate::transport::Transport;
+use rikka_video_playback::Preview;
+use rikka_video_playback::Transport;
 
 use gesture::{Gesture, HeldKeys};
 use items::{Item, ItemCache, appearances, group};

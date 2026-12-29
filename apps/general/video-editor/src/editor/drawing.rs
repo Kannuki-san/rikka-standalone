@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use rikka_app::prelude::*;
 use rikka_figure::ShapeKind;
-use video_editor_project::{Appearance, Camera, Clip, ClipId, Edit, Graphic, Redraw, Region};
+use rikka_video_project::{Appearance, Camera, Clip, ClipId, Edit, Graphic, Redraw, Region};
 
 use super::VideoEditor;
 use crate::art;

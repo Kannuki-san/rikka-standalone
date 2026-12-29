@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 
 use rikka_app::prelude::*;
 use rikka_figure_editing::paint_line;
-use video_editor_project::{Clip, KeyRef};
+use rikka_video_project::{Clip, KeyRef};
 
 use super::points::{self, KeyPoint};
 use super::{Curve, Plotting, hue, sample};

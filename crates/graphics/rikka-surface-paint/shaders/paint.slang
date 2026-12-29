@@ -15,6 +15,7 @@ static const uint SURFACE = 9u;
 static const uint RAMP = 10u;
 static const uint ADJUST = 11u;
 static const uint BLEND = 12u;
+static const uint COVER = 13u;
 
 static const uint NOTHING = 0xffffffffu;
 static const float FADE = 0.1;
@@ -52,6 +53,7 @@ struct Push {
     float4* data;
     uint* outputs;
     uint* pixels;
+    float4* covers;
     uint texel_count;
     uint node_count;
     uint output_count;
@@ -360,6 +362,9 @@ void paint(uint3 id : SV_DispatchThreadID) {
                 value = stops_at(node, measure);
                 break;
             }
+            case COVER:
+                value = pc.covers[node.first * pc.texel_count + index];
+                break;
             case RAMP: {
                 float4 input = values[node.first_input];
                 value = stops_at(node, brightness(input.rgb) * input.a);

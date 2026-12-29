@@ -1,9 +1,9 @@
 mod bar;
 
-use paint_document::{Combine, Flood, FloodMode, LayerId, Source};
 use rikka_app::prelude::Color;
 use rikka_figure::{Lettering, TextAlign};
 use rikka_image_edit::{Brush, GradientShape, ShapeStyle};
+use rikka_paint_document::{Combine, Flood, FloodMode, LayerId, Source};
 
 pub(crate) use bar::bar;
 

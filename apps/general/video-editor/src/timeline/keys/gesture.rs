@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use rikka_app::prelude::*;
 use rikka_timeline::{Pick, press};
 use rikka_ui::DRAG_SLOP;
-use video_editor_project::{Clip, Edit, KeyChange, KeyRef, Property, Side, Value};
+use rikka_video_project::{Clip, Edit, KeyChange, KeyRef, Property, Side, Value};
 
 use super::graph::{self, HandleDrag, Plotting, Target};
 use super::outline::Lane;

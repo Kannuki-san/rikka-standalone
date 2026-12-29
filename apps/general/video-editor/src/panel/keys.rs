@@ -1,6 +1,6 @@
 use rikka_app::prelude::*;
+use rikka_video_project::{Channel, Clip, ClipId, Property};
 use rikka_widgets::row;
-use video_editor_project::{Channel, Clip, ClipId, Property};
 
 use super::diamond::{Diamond, DiamondTarget, Mark};
 use crate::command::Command;

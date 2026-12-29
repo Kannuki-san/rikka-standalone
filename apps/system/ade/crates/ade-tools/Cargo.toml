@@ -13,6 +13,7 @@ inputs = [
     "apps/system/ade/prompts/tools/bash.md",
     "apps/system/ade/prompts/tools/computer.md",
     "apps/system/ade/prompts/tools/edit.md",
+    "apps/system/ade/prompts/tools/image_search.md",
     "apps/system/ade/prompts/tools/job.md",
     "apps/system/ade/prompts/tools/sandbox.md",
     "apps/system/ade/prompts/tools/secret.md",
@@ -38,16 +39,19 @@ path = "tests/main.rs"
 [dependencies]
 ade-changes.workspace = true
 ade-web.workspace = true
+ade-works.workspace = true
 base64.workspace = true
 jiff.workspace = true
 libc.workspace = true
 memchr.workspace = true
 percent-encoding.workspace = true
 rikka-agent.workspace = true
+rikka-contact-sheet.workspace = true
 rikka-dirs.workspace = true
 rikka-file-edit.workspace = true
 rikka-format.workspace = true
 rikka-fs.workspace = true
+rikka-image.workspace = true
 rikka-llm.workspace = true
 rikka-prompt.workspace = true
 rikka-seccomp.workspace = true
@@ -64,5 +68,6 @@ zeroize.workspace = true
 
 [dev-dependencies]
 rikka-net.workspace = true
+rikka-test-keyring.workspace = true
 rikka-test-llm.workspace = true
 tempfile.workspace = true

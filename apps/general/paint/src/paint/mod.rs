@@ -5,18 +5,16 @@ mod drawing;
 mod figuring;
 mod layering;
 mod saving;
-mod serving;
 mod typing;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::Instant;
 
-use paint_document::{Edit, FileFormat, LayerId, Reshape, readable_mime_types};
 use rikka_app::prelude::*;
-use rikka_assist::ToolRegistration;
 use rikka_dialog::{Chooser, ChooserResponse, Filter};
 use rikka_effects::Effect;
+use rikka_paint_document::{Edit, FileFormat, LayerId, Reshape, readable_mime_types};
 use rikka_ui::DragOffer;
 use rikka_xdg::RecentFile;
 
@@ -28,11 +26,10 @@ use crate::options::Options;
 use crate::panel::Panel;
 use crate::recent;
 use crate::session::{Dialog, EffectDialog, Kind, LastEffect, SaveChoices, SaveOptions};
-use crate::tab::{HistoryView, Report, Tab, TabEvent};
+use crate::tab::{Report, Tab, TabEvent};
 use crate::tool::Tool;
 
 pub(crate) use closing::UnsavedPrompt;
-pub(crate) use serving::Answer;
 
 const PICTURE_SWAP_DEADLINE: &str = "paint.picture.swap_deadline";
 
@@ -54,11 +51,6 @@ pub(crate) struct Paint {
     options: Options,
     sampled: Option<Color>,
     last_effect: Option<LastEffect>,
-    #[untracked]
-    seat: Option<ToolRegistration>,
-    #[untracked]
-    waiting: Vec<serving::Waiting>,
-    seen: HashMap<u64, HistoryView>,
     creating: Option<NewImage>,
 }
 
@@ -92,9 +84,6 @@ impl Paint {
             options: Options::default(),
             sampled: None,
             last_effect: None,
-            seat: None,
-            waiting: Vec::new(),
-            seen: HashMap::new(),
             creating: None,
         }
     }
@@ -103,7 +92,6 @@ impl Paint {
         spawn_blocking(recent::load, |paint: &mut Paint, files| {
             paint.remember(files)
         });
-        self.offer();
     }
 
     pub(crate) fn tabs(&self) -> &[Tab] {
@@ -225,7 +213,6 @@ impl Paint {
             }
         }
         self.notice = None;
-        self.retitle();
     }
 
     pub(crate) fn show_open_dialog(&mut self) {
@@ -291,9 +278,8 @@ impl Paint {
         let document = tab_ref.name();
         let event = tab_ref.report(report);
         self.advance_picture_swap(tab);
-        self.handle_tab_event(tab, &event);
         match event {
-            TabEvent::Nothing | TabEvent::OrderDone { .. } => {}
+            TabEvent::Nothing => {}
             TabEvent::Opened(mime_type) => {
                 if let Some(opened_path) = path {
                     self.note_recent(opened_path, mime_type);
@@ -376,8 +362,6 @@ impl Paint {
         if index < self.active || self.active >= self.tabs.len() {
             self.active = self.active.saturating_sub(1);
         }
-        self.prune();
-        self.retitle();
         Some(tab)
     }
 
@@ -387,7 +371,6 @@ impl Paint {
         let at = at.min(self.tabs.len());
         self.tabs.insert(at, tab);
         self.active = at;
-        self.retitle();
         self.advance_picture_swap(id);
     }
 

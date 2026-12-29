@@ -5,8 +5,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use paint_document::{Area, Tile};
 use rikka_gpu::ComputedFrame;
+use rikka_paint_document::{Area, Tile};
 use rikka_types::Rect;
 use rikka_ui::{ComputedImage, ImageSource, Observed, Observers};
 

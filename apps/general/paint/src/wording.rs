@@ -1,6 +1,6 @@
-use paint_document::{Combine, Error, Layer};
 use rikka_app::prelude::*;
 use rikka_image_edit::{GradientShape, Intent, Profile, Resampling};
+use rikka_paint_document::{Combine, Error, Layer};
 use rikka_psd::BlendMode;
 
 use crate::options::{Filling, GradientMode, SampleFrom, SampleSize};
@@ -45,6 +45,11 @@ pub(crate) fn error_message(error: &Error) -> Label {
         Error::AtBottom => tr!("paint.trouble.at_bottom"),
         Error::GroupMerge => tr!("paint.trouble.group_merge"),
         Error::NothingBelow => tr!("paint.trouble.nothing_below"),
+        Error::NothingToGroup => tr!("paint.trouble.nothing_to_group"),
+        Error::GroupLooks => tr!("paint.trouble.group_looks"),
+        Error::NothingToClipTo => tr!("paint.trouble.nothing_to_clip_to"),
+        Error::NothingSelected => tr!("paint.trouble.nothing_selected"),
+        Error::VectorMask => tr!("paint.trouble.vector_mask"),
         Error::ProfileNeedsRgb => tr!("paint.trouble.profile_needs_rgb"),
         Error::ProfileOnFloat => tr!("paint.trouble.profile_on_float"),
         Error::GreyProfile => tr!("paint.trouble.grey_profile"),

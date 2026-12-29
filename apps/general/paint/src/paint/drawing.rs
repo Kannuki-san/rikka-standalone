@@ -1,6 +1,6 @@
-use paint_document::{Combine, FloodMode, Shape};
 use rikka_app::prelude::*;
 use rikka_image_edit::{Gradient, GradientInk, GradientShape};
+use rikka_paint_document::{Combine, FloodMode, Shape};
 
 use super::Paint;
 use crate::colors::{Colors, Slot};

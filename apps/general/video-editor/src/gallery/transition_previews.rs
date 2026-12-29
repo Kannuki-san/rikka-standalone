@@ -9,8 +9,8 @@ use rikka_image_edit::{Imaging, Picture};
 use rikka_picture::SharedGpu;
 use rikka_sync::Mutex;
 use rikka_ui::{ComputedImage, ImageSource};
+use rikka_video_project::TransitionKind;
 use rikka_worker::{Stop, Worker};
-use video_editor_project::TransitionKind;
 
 use super::cards::{Cards, LOOP, POSTER};
 

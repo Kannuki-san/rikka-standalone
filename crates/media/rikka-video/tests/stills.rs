@@ -91,3 +91,16 @@ fn sampling_mid_frame_sees_every_frame_once() {
 
     assert_eq!(seen, (0..FRAMES).collect::<Vec<_>>());
 }
+
+#[test]
+fn what_is_clear_in_a_vp9_film_stays_clear() {
+    let film = Path::new("tests/data/half-clear.webm");
+    let mut stills = Stills::open(film).expect("a film");
+    let still = stills
+        .still(Duration::from_millis(200), Duration::ZERO)
+        .expect("a frame");
+    let width = still.image.width();
+    let pixels = still.image.into_rgba8();
+    let alpha = |x: u32| pixels[((18 * width + x) * 4 + 3) as usize];
+    assert_eq!((alpha(8), alpha(56)), (255, 0));
+}

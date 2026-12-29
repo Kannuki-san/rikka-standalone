@@ -1,5 +1,5 @@
-use paint_document::{Area, Combine, Shape};
 use rikka_app::prelude::*;
+use rikka_paint_document::{Area, Combine, Shape};
 
 use super::path::Path;
 use super::{Canvas, CanvasState, Drag, marquee};

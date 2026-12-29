@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use ade_browser::Engine;
 use ade_config::Config;
-use ade_stage::{Embedding, Installed};
+use ade_stage::{AgentProgram, Embedding, Installed};
 use ade_web::Web;
 use rikka_appearance::Appearance;
 use rikka_assist::Apps;
@@ -18,6 +18,12 @@ use rikka_widgets::Ratio;
 use crate::project::CANVAS;
 
 const BROWSER_PROFILE: &str = "rikka-ade/browser";
+
+const STUDIO: &str = "rikka-ade-studio";
+
+const CONFINED: &str = "--confined";
+
+const WORKSHOPS: [&str; 3] = ["model", "picture", "video"];
 
 const BROWSER_LINGER: Duration = Duration::from_secs(2 * 60);
 
@@ -42,12 +48,24 @@ impl Setup {
             work_share: Ratio::new(config.work_share()),
             config,
             engine: engine(),
-            installed: Installed::discover(apps.clone()),
+            installed: Installed::discover(workshops(), apps.clone()),
             embedding: Embedding::new(embed),
             web: Web::new(),
             apps,
         }
     }
+}
+
+fn workshops() -> Vec<AgentProgram> {
+    let studio = rikka_open::companion(STUDIO);
+    WORKSHOPS
+        .iter()
+        .map(|workshop| {
+            AgentProgram::new(&studio)
+                .argument(*workshop)
+                .confined_by(CONFINED)
+        })
+        .collect()
 }
 
 fn engine() -> Engine {

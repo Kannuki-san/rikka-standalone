@@ -10,7 +10,7 @@ use rikka_sync::Mutex;
 
 use crate::askpass::Askpass;
 use crate::docs::{
-    ASK, BASH, COMPUTER, DEFERRED, Docs, EDIT, JOB, SANDBOX, SECRET, TOOL_SEARCH,
+    ASK, BASH, COMPUTER, DEFERRED, Docs, EDIT, IMAGE_SEARCH, JOB, SANDBOX, SECRET, TOOL_SEARCH,
     TOOL_SEARCH_SERVERS, VIEW, WEB_FETCH, WEB_SEARCH, WRITE,
 };
 use crate::error::{Error, Result};
@@ -27,7 +27,8 @@ use crate::secrets::Secrets;
 use crate::toolbox_builder::ToolboxBuilder;
 use crate::view::Sight;
 use crate::{
-    ask, bash, edit, job, request_secret, tool_search, view, web_fetch, web_search, write,
+    ask, bash, edit, image_search, job, request_secret, tool_search, view, web_fetch, web_search,
+    write,
 };
 
 #[derive(Debug)]
@@ -148,7 +149,7 @@ impl ToolboxBase {
             view::declare(&self.files, sight, docs.get(VIEW)?, facts)?,
         ];
         if let Some(machine) = &machine {
-            functions.push(machine.tool(docs.get(COMPUTER)?, facts)?);
+            functions.extend(machine.tool(docs.get(COMPUTER)?, facts)?);
         }
         let access = Arc::new(FileAccess {
             files: Arc::clone(&self.files),
@@ -164,6 +165,7 @@ impl ToolboxBase {
             functions.extend([
                 web_search::declare(web, docs.get(WEB_SEARCH)?, facts)?,
                 web_fetch::declare(web, &self.files, docs.get(WEB_FETCH)?, facts)?,
+                image_search::declare(web, &self.files, docs.get(IMAGE_SEARCH)?, facts)?,
             ]);
         }
 

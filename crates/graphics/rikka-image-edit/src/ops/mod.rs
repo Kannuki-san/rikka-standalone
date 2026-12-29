@@ -7,12 +7,14 @@ mod fractal;
 mod geometry;
 mod gradient;
 mod group;
+mod heal;
 mod key;
 mod matrix;
 mod matte;
 mod noise;
 pub(crate) mod passes;
 mod place;
+mod program;
 pub(crate) mod resizing;
 mod sharpen;
 mod stamp;
@@ -42,10 +44,12 @@ pub use geometry::{
 };
 pub use gradient::{Gradient, GradientInk, GradientShape};
 pub use group::Group;
+pub use heal::Heal;
 pub use key::{ChromaKey, Clipping, LumaKey, Lumas};
 pub use matte::{ChannelShift, DropShadow, Outline};
 pub use noise::{AddNoise, Distribution, ReduceNoise};
 pub use place::{Place, Reposition};
+pub use program::{Program, ProgramCode};
 pub use sharpen::{Clarity, HighPass, Removal, SmartSharpen, UnsharpMask};
 pub use stamp::Stamp;
 pub use stylize::{
@@ -211,6 +215,8 @@ macro_rules! operations {
 }
 
 operations! {
+    Heal,
+    Program,
     Levels,
     Curves,
     BrightnessContrast,

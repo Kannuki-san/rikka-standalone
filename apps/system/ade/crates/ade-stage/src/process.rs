@@ -1,11 +1,14 @@
 use std::io;
 use std::os::fd::OwnedFd;
-use std::process::{Child, Command, Stdio};
+use std::path::Path;
+use std::process::{Child, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use rikka_assist::HostLine;
 use rikka_embed::Embed;
 use rustix::process::{Pid, PidfdFlags, Signal, pidfd_open, pidfd_send_signal};
+
+use crate::agent_program::AgentProgram;
 
 const SEAM_SOCKET: &str = rikka_seam::net::SOCKET_ENV;
 
@@ -16,11 +19,15 @@ pub(crate) struct Process(OwnedFd);
 
 impl Process {
     pub(crate) fn start(
-        program: &std::path::Path,
+        program: &AgentProgram,
         embed: &Embed,
+        root: &Path,
     ) -> io::Result<(Process, Child, HostLine)> {
-        let mut command = Command::new(program);
-        command.stdin(Stdio::null()).stdout(Stdio::null());
+        let mut command = program.command();
+        command
+            .current_dir(root)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null());
         embed.host(&mut command);
         if let Some(seam) = rikka_seam::net::socket_path() {
             command.env(SEAM_SOCKET, seam);

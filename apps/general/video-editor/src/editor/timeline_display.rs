@@ -1,6 +1,6 @@
+use rikka_video_filmstrip::Mode;
+use rikka_video_project::{Edit, Height};
 use rikka_waveform::Scale;
-use video_editor_filmstrip::Mode;
-use video_editor_project::{Edit, Height};
 
 use super::VideoEditor;
 use crate::media_previews::{Display, MediaPreviews};

@@ -1,7 +1,7 @@
 use std::ops::RangeInclusive;
 
 use rikka_app::prelude::*;
-use video_editor_project::{ClipId, Edge, Edit, EditPoint, Follow, Project, Snap};
+use rikka_video_project::{ClipId, Edge, Edit, EditPoint, Follow, Project, Snap};
 
 use super::grab::{frames, reach};
 use crate::timeline::scale::Scale;

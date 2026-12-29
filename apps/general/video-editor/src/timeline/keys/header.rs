@@ -1,6 +1,6 @@
 use rikka_app::prelude::*;
+use rikka_video_project::{Clip, KeyRef};
 use rikka_widgets::{column, row};
-use video_editor_project::{Clip, KeyRef};
 
 use super::names::{Name, Names};
 use super::outline::{Outline, SUMMARY};

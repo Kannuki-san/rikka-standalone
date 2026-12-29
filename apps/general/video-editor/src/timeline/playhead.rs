@@ -5,7 +5,7 @@ use rikka_timeline::{Cue, Head, Playhead, TimeLane};
 
 use crate::timeline::ruler;
 use crate::timeline::scale::Scale;
-use crate::transport::Transport;
+use rikka_video_playback::Transport;
 
 #[derive(Debug, PartialEq)]
 pub(crate) struct Position {

@@ -2,7 +2,7 @@ use rikka_app::prelude::*;
 use rikka_figure::GRIP_REACH;
 use rikka_figure_editing::paint_line;
 use rikka_ui::DRAG_SLOP;
-use video_editor_project::{ClipId, Placement, Visual};
+use rikka_video_project::{ClipId, Placement, Visual};
 
 use super::Stage;
 use super::item_projection::ItemProjection;

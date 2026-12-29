@@ -1,5 +1,7 @@
-use paint_document::{Action, FigureAction, FigureChange, Reshape, SelectionAction, StackOrder};
 use rikka_app::prelude::{Label, MaterialSymbol, tr};
+use rikka_paint_document::{
+    Action, FigureAction, FigureChange, Reshape, SelectionAction, StackOrder,
+};
 
 use crate::operation;
 use crate::tool::Tool;
@@ -33,6 +35,11 @@ pub(crate) fn name(action: &Action) -> Label {
         Action::MergeVisible => tr!("paint.action.merge_visible"),
         Action::Flatten => tr!("paint.action.flatten"),
         Action::LayerFromBackground => tr!("paint.action.layer_from_background"),
+        Action::GroupLayers => tr!("paint.action.group_layers"),
+        Action::Ungroup => tr!("paint.action.ungroup"),
+        Action::LayerClipping => tr!("paint.action.layer_clipping"),
+        Action::LayerMask => tr!("paint.action.layer_mask"),
+        Action::Heal => tr!("paint.action.heal"),
     }
 }
 
@@ -151,5 +158,8 @@ pub(crate) fn symbol(action: &Action) -> MaterialSymbol {
         Action::MergeDown | Action::MergeVisible => MaterialSymbol::CALL_MERGE,
         Action::Flatten => MaterialSymbol::LAYERS_CLEAR,
         Action::LayerFromBackground => MaterialSymbol::LOCK_OPEN,
+        Action::GroupLayers | Action::Ungroup => MaterialSymbol::FOLDER_OPEN,
+        Action::LayerClipping | Action::LayerMask => MaterialSymbol::LAYERS,
+        Action::Heal => MaterialSymbol::FORMAT_COLOR_FILL,
     }
 }

@@ -1,7 +1,7 @@
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use paint_document::Blank;
 use rikka_app::prelude::*;
+use rikka_paint_document::Blank;
 
 use super::Paint;
 use crate::colors::Slot;
@@ -49,6 +49,5 @@ impl Paint {
             .push(Tab::create(blank, untitled, self.sender.clone()));
         self.active = self.tabs.len() - 1;
         self.notice = None;
-        self.retitle();
     }
 }

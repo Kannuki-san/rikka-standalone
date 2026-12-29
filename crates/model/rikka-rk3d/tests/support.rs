@@ -628,6 +628,14 @@ fn painting() -> Paint {
             },
         ),
         (
+            "woven",
+            PaintNode::Shader {
+                code: "float4 paint(Place p) { return float4(p.normal, k.share); }".to_owned(),
+                knobs: BTreeMap::from([("share".to_owned(), 0.5)]),
+                seed: 7,
+            },
+        ),
+        (
             "worn",
             PaintNode::Surface {
                 by: SurfaceMeasure::Facing { direction: Vec3::Y },

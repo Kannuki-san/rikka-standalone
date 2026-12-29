@@ -1,12 +1,15 @@
+use std::ffi::CStr;
 use std::path::Path;
+use std::ptr;
 
 use crate::error::{Result, check};
 use rikka_ffmpeg::Packet;
-use rikka_ffmpeg::avcodec::AVCodec;
+use rikka_ffmpeg::avcodec::{self, AVCodec};
 use rikka_ffmpeg::avformat::{self, AVStream};
 use rikka_ffmpeg::avutil::{self, AVRational};
 use rikka_ffmpeg::{InputContext, Interrupt};
 
+const ALPHA_MODE: &CStr = c"alpha_mode";
 const NOMINAL: std::ops::RangeInclusive<f64> = 1.0..=240.0;
 
 fn per_second(rate: AVRational) -> f64 {
@@ -53,6 +56,28 @@ impl Demuxer {
 
     pub fn decoder(&self) -> *const AVCodec {
         self.decoder
+    }
+
+    /// The decoder that also gives what is clear in the picture. VP8 and VP9 keep that in a stream
+    /// of its own, which only libvpx reads.
+    pub fn clear_decoder(&self) -> *const AVCodec {
+        let stream = self.stream();
+        let mode =
+            unsafe { avutil::av_dict_get(stream.metadata, ALPHA_MODE.as_ptr(), ptr::null(), 0) };
+        let is_clear = !mode.is_null() && unsafe { CStr::from_ptr((*mode).value) } == c"1";
+        let name = match unsafe { (*stream.codecpar).codec_id } {
+            avcodec::AV_CODEC_ID_VP8 => c"libvpx",
+            avcodec::AV_CODEC_ID_VP9 => c"libvpx-vp9",
+            _ => return self.decoder,
+        };
+        let found = match is_clear {
+            true => unsafe { avcodec::avcodec_find_decoder_by_name(name.as_ptr()) },
+            false => ptr::null(),
+        };
+        match found.is_null() {
+            true => self.decoder,
+            false => found,
+        }
     }
 
     pub fn stream(&self) -> &AVStream {

@@ -1,6 +1,6 @@
 use rikka_figure::{Shape, ShapeKind};
 use rikka_types::Point;
-use video_editor_project::{Area, Art, Format, Graphic, Placement, Region, lettering};
+use rikka_video_project::{Area, Art, Format, Graphic, Placement, Region, lettering};
 
 use crate::tool::Tool;
 

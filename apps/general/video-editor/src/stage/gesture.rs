@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use rikka_app::prelude::*;
 use rikka_figure::{Keys, constrained_span};
 use rikka_ui::DRAG_SLOP;
-use video_editor_project::{Appearance, ClipId, Edit, Redraw, Viewpoint};
+use rikka_video_project::{Appearance, ClipId, Edit, Redraw, Viewpoint};
 
 use super::Stage;
 use super::anchor::Anchoring;

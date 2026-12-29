@@ -1,5 +1,5 @@
-use paint_document::Edge;
 use rikka_app::prelude::*;
+use rikka_paint_document::Edge;
 
 const DASH: f32 = 4.0;
 const THICKNESS: f32 = 1.0;

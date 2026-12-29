@@ -1,6 +1,6 @@
-use paint_document::{Edit, Modify};
 use rikka_app::prelude::*;
 use rikka_effects_forms::{form_sheet, labelled};
+use rikka_paint_document::{Edit, Modify};
 
 use super::form::{self, Scale, Unit};
 use super::{Context, Dialog, Kind, Outcome, Session, tune};

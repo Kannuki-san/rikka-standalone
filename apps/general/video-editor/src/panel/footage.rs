@@ -1,6 +1,6 @@
 use rikka_app::prelude::*;
 use rikka_effects::{Scale, Unit};
-use video_editor_project::{Clip, Fade, FadeShape, Mix, MixField, Property, Rate, Treatment};
+use rikka_video_project::{Clip, Fade, FadeShape, Mix, MixField, Property, Rate, Treatment};
 
 use super::keys::Keying;
 use super::rows::{choice, group, number, sliding, sliding_with, switch_row};

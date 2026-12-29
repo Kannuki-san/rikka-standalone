@@ -1,8 +1,8 @@
-use paint_document::Area;
 use rikka_app::prelude::*;
 use rikka_effects_forms::{form_sheet, labelled};
 use rikka_figure::Affine;
 use rikka_image_edit::{Recipe, Reposition, Resampling};
+use rikka_paint_document::Area;
 
 use super::form::{self, Scale, Unit};
 use super::{Context, Dialog, Kind, Outcome, tune};

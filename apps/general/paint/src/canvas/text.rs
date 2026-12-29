@@ -1,9 +1,9 @@
 use std::sync::Arc;
 
-use paint_document::FigureKind;
 use rikka_app::prelude::*;
 use rikka_figure::{Lettering, Typeset};
 use rikka_figure_editing::{Typing, TypingOutcome, paint_typing};
+use rikka_paint_document::FigureKind;
 use rikka_ui::ImageSource;
 
 use super::{Canvas, CanvasState, Drag};

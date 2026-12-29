@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use rikka_app::prelude::*;
-use video_editor_project::{Clip, KeyRef, Property};
+use rikka_video_project::{Clip, KeyRef, Property};
 
 use rikka_timeline::KeyGlyph;
 

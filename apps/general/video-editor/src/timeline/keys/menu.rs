@@ -1,7 +1,7 @@
 use rikka_app::prelude::*;
 use rikka_keyframe::{Ease, Easing, Family};
 use rikka_timeline::{ease_label, family_label};
-use video_editor_project::Interpolation;
+use rikka_video_project::Interpolation;
 
 use crate::command::Command;
 use crate::editor::{Popup, VideoEditor};

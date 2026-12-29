@@ -6587,27 +6587,11 @@ dependencies = [
 name = "paint-bench"
 version = "0.1.0"
 dependencies = [
- "paint-document",
  "rikka-image-edit",
+ "rikka-paint-document",
  "rikka-parallel",
  "rikka-psd",
  "rikka-psd-render",
-]
-
-[[package]]
-name = "paint-document"
-version = "0.1.0"
-dependencies = [
- "rikka-figure",
- "rikka-fs",
- "rikka-gpu",
- "rikka-image",
- "rikka-image-edit",
- "rikka-psd",
- "rikka-psd-render",
- "rikka-sync",
- "rikka-types",
- "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -8798,6 +8782,22 @@ name = "rikka-open-files"
 version = "0.1.0"
 dependencies = [
  "rustix 1.1.6",
+]
+
+[[package]]
+name = "rikka-paint-document"
+version = "0.1.0"
+dependencies = [
+ "rikka-figure",
+ "rikka-fs",
+ "rikka-gpu",
+ "rikka-image",
+ "rikka-image-edit",
+ "rikka-psd",
+ "rikka-psd-render",
+ "rikka-sync",
+ "rikka-types",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

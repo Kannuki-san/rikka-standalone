@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use paint_document::{Action, Document};
+use rikka_paint_document::{Action, Document};
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct HistoryView {

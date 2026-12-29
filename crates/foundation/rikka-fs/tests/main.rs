@@ -7,3 +7,4 @@ mod normalized;
 mod relocate;
 mod replacing;
 mod retention;
+mod stamping;

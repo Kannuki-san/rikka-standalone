@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use rikka_app::prelude::*;
 use rikka_dialog::{Chooser, ChooserResponse};
-use video_editor_project::{Clip, Edit, Media, MediaId, Relink};
+use rikka_video_project::{Clip, Edit, Media, MediaId, Relink};
 
 use super::VideoEditor;
 use super::importing::footage;

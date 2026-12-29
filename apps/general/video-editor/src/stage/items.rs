@@ -4,11 +4,11 @@ use std::sync::Arc;
 
 use rikka_app::prelude::*;
 use rikka_figure::{Form, Grips, ManipulationResult, TextHit, Typeset, enclosing};
-use video_editor_project::{
+use rikka_video_project::{
     Appearance, ClipId, Edit, Format, Graphic, MediaId, Placement, Project, Redraw, Viewpoint,
     Visual,
 };
-use video_editor_render::Overrides;
+use rikka_video_render::Overrides;
 
 use super::Stage;
 use super::item_projection::ItemProjection;

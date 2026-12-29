@@ -30,7 +30,7 @@ impl Source {
     pub(crate) fn open(path: &Path) -> Result<(Self, VideoInfo)> {
         let demuxer = Demuxer::open(path)?;
         let decoder = Decoder::open(
-            demuxer.decoder(),
+            demuxer.clear_decoder(),
             demuxer.stream().codecpar,
             demuxer.time_base(),
             None,
@@ -42,7 +42,7 @@ impl Source {
         let mut demuxer = Demuxer::open(path)?;
         demuxer.read_only_video();
         let decoder = Decoder::for_stills(
-            demuxer.decoder(),
+            demuxer.clear_decoder(),
             demuxer.stream().codecpar,
             demuxer.time_base(),
         )?;

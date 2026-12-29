@@ -1,6 +1,6 @@
 use rikka_app::prelude::*;
 use rikka_ui::motion;
-use video_editor_project::{ClipId, Property};
+use rikka_video_project::{ClipId, Property};
 
 use crate::editor::VideoEditor;
 

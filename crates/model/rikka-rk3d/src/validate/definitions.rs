@@ -377,6 +377,10 @@ impl Values<'_> {
                     self.fail(element, "a pattern needs a spacing above 0");
                 }
             }
+            PaintNode::Shader { knobs, .. } => {
+                let values: Vec<f32> = knobs.values().copied().collect();
+                self.finite(element, &values);
+            }
             PaintNode::Surface { by, stops } => {
                 if let SurfaceMeasure::Facing { direction } = by {
                     self.finite(element, &direction.to_array());

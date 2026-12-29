@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use rikka_app::prelude::*;
-use video_editor_project::{ClipId, EditPoint, Height};
+use rikka_video_project::{ClipId, EditPoint, Height};
 
 use super::{Draft, Keyframing, Marking, Pointing, Popup, TransitionPreview};
 

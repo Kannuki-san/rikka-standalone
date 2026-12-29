@@ -495,15 +495,15 @@ impl Entry for Visit {
 }
 
 impl Machine for Computer {
-    fn tool(&self, prompt: &Prompt, facts: &Facts) -> ade_tools::Result<Function> {
-        computer_tool::declare(self, prompt, facts)
+    fn tool(&self, prompt: &Prompt, facts: &Facts) -> ade_tools::Result<Option<Function>> {
+        computer_tool::declare(self, prompt, facts).map(Some)
     }
 
     fn isolated(&self) -> Arc<dyn Machine> {
         Arc::new(Computer::new())
     }
 
-    fn enter(&self) -> Box<dyn Entry> {
+    fn enter(&self) -> Option<Box<dyn Entry>> {
         let mut state = self.inner.state.lock();
         let boots = state.boots;
         let (environment, unavailable) = match self.arm(&mut state) {
@@ -513,11 +513,11 @@ impl Machine for Computer {
                 Some(format!("{error}; programs run without a display")),
             ),
         };
-        Box::new(Visit {
+        Some(Box::new(Visit {
             computer: self.clone(),
             boots,
             environment,
             unavailable,
-        })
+        }))
     }
 }

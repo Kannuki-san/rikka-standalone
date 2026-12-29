@@ -1,17 +1,21 @@
 use rikka_app::prelude::*;
-use rikka_effects::{Effect, Family};
+use rikka_effects::{Effect, Family, Kind, Scale};
 use rikka_effects_forms::Tuning;
+use rikka_video_project::{Channel, Clip, ClipId, EffectSlot, Process, Property};
 use rikka_widgets::{column, row};
-use video_editor_project::{Channel, Clip, ClipId, EffectSlot, Property};
 
 use super::keys::Keying;
+use super::rows::number_row;
 use crate::controls::glyph_button;
 use crate::editor::{Popup, VideoEditor};
+use crate::wording;
 
 const ADD: &str = "video-editor-add-effect";
 const GLYPH: f32 = 16.0;
 const MENU: f32 = 220.0;
 const OFF: f32 = 0.5;
+const KNOB_REACH: f32 = 1e6;
+const KNOB_DECIMALS: u8 = 3;
 
 pub(crate) fn effects(editor: &VideoEditor, clip: &Clip, keying: Keying, frame: i64) -> impl View {
     let previewed = editor.live().effects(clip.id());
@@ -33,7 +37,7 @@ pub(crate) fn effects(editor: &VideoEditor, clip: &Clip, keying: Keying, frame: 
     rows.extend(stack.iter().enumerate().map(|(at, slot)| {
         let nth = stack[..at]
             .iter()
-            .filter(|earlier| earlier.effect.kind() == slot.effect.kind())
+            .filter(|earlier| kind(&earlier.effect) == kind(&slot.effect))
             .count();
         card(clip.id(), (at, nth), stack.len(), slot, local, keying)
     }));
@@ -48,28 +52,22 @@ fn card(
     local: f64,
     keying: Keying,
 ) -> Element {
-    let kind = slot.effect.kind();
+    let (kind, name) = (kind(&slot.effect), wording::process(&slot.effect));
     let enabled = slot.enabled;
     let effect = slot.effect_at(local);
     let tracks = slot.tracks.clone();
-    let tuning = Tuning::new(
-        move |editor: &mut VideoEditor, effect: Effect| editor.preview_effect(at, effect),
-        move |editor: &mut VideoEditor, effect: Effect| editor.retune_effect(at, effect),
-    )
-    .adorn(move |knob: &'static str| {
-        Some(
-            keying.diamond(
-                Property::Effect {
-                    slot: at,
-                    knob: knob.to_owned(),
-                },
-                tracks
-                    .get(knob)
-                    .filter(|track| !track.is_empty())
-                    .map(Channel::Scalar),
-            ),
+    let diamond = move |knob: &str| {
+        keying.diamond(
+            Property::Effect {
+                slot: at,
+                knob: knob.to_owned(),
+            },
+            tracks
+                .get(knob)
+                .filter(|track| !track.is_empty())
+                .map(Channel::Scalar),
         )
-    });
+    };
     let palette = palette();
     let ink = match enabled {
         true => palette.text,
@@ -79,7 +77,7 @@ fn card(
         let folding = container(
             row! {
                 twistie(open, GLYPH, palette.text_muted);
-                text(kind.name()).color(ink).no_wrap().grow(1.0);
+                text(name.clone()).color(ink).no_wrap().grow(1.0);
             }
             .gap(Space::TIGHT)
             .align_items(Align::Center)
@@ -115,8 +113,7 @@ fn card(
             column! {
                             header;
                             collapsible(open.then(|| {
-                                container(rikka_effects_forms::form(&effect, &tuning))
-                                    .fill_width()
+                                container(settings(at, &effect, diamond.clone())).fill_width()
                             }))
             .lead(Space::SNUG)
             .fill_width();
@@ -130,6 +127,47 @@ fn card(
         .fill_width()
     });
     motion::unfold(("video-editor-effect", clip, nth, kind), held)
+}
+
+fn kind(process: &Process) -> Option<Kind> {
+    process.effect().map(Effect::kind)
+}
+
+fn settings(
+    at: usize,
+    process: &Process,
+    diamond: impl Fn(&str) -> Element + Clone + 'static,
+) -> Element {
+    let shader = match process {
+        Process::Effect(effect) => {
+            let tuning = Tuning::new(
+                move |editor: &mut VideoEditor, effect: Effect| editor.preview_effect(at, effect),
+                move |editor: &mut VideoEditor, effect: Effect| editor.retune_effect(at, effect),
+            )
+            .adorn(move |knob: &'static str| Some(diamond(knob)));
+            return rikka_effects_forms::form(effect, &tuning).any();
+        }
+        Process::Shader(shader) => shader,
+    };
+    let rows = shader.knobs.iter().map(|(knob, value)| {
+        let (turned, name) = (shader.clone(), knob.clone());
+        let turn = move |editor: &mut VideoEditor, value: f32| {
+            let mut process = Process::from(turned.clone());
+            process.set(&name, value);
+            editor.retune_effect(at, process);
+        };
+        number_row(
+            Label::from(knob.as_str()),
+            *value,
+            Scale::new(-KNOB_REACH..=KNOB_REACH).decimals(KNOB_DECIMALS),
+            turn,
+            Some(diamond(knob)),
+        )
+    });
+    column_of(rows.collect::<Vec<Element>>())
+        .gap(Space::SNUG)
+        .fill_width()
+        .any()
 }
 
 pub(crate) fn adding() -> Element {

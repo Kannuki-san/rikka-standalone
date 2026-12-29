@@ -46,6 +46,9 @@ pub enum Error {
     #[error("Brave Search is limiting requests; search again later")]
     Limited,
 
+    #[error("the plan of the Brave Search API key has no picture search")]
+    NotInPlan,
+
     #[error("Brave Search refused the query: {0}")]
     Query(String),
 

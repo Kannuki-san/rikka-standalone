@@ -1,0 +1,30 @@
+# Painting
+
+A material's picture is a stack of layers worked out on the surface itself, in metres, by the GPU. Change any layer at any time; the picture is painted again. Nothing depends on the UV map except how fine texels are.
+
+Order: finish the form, name regions, `uv.unwrap` each part (check with `{{view_tool}}` `checker`; `uv.stitch`, `uv.relax`, `uv.straighten` and `uv.pack` mend a map without starting over), then paint. Parts that share a material share one picture and one square, so give each large part a material of its own.
+
+`material.set`: `toon` with `color`, `shade` for the shadow side and a thin `outline`, or `pbr` with `metallic` and `roughness`. The shadow picture is the painted one, tinted by `shade`.
+
+`paint.layer` `content` and `mask` kinds. A mask lets the layer show where it is white:
+- color {color}
+- gradient {from, to, colors, round}: along a line in space, or outwards from `from`
+- noise {size: [x, y, z], octaves, seed, colors}: patches this large; stretch one axis for fibres
+- pattern {form: stripes|checks|dots, spacing: [across, up], share, first, second, origin, turn, softness, on_uv}
+  Patterns run through space like grain through wood and look right from the front. For stripes that follow a skirt or sleeve set `on_uv`, with `spacing` as a share of the square, and keep the UV map its loft or tube came with: it runs straight along and around, where `uv.unwrap` lays a cone out as a fan.
+- region {regions}: white on these regions; the best mask for panels and trims
+- stroke {points, width, color, closed, softness}: a line over the surface, laid onto it; `width` may change along it
+- shape {view: {from, center, width, height}, outline, line, closed, color, softness}: a drawing seen from a side; `outline` is [[x, y], …] in metres from the view's center, or {center, radii, angle}
+- projection {reference} or {image, view}, with `hidden`, `most_angle`: a picture thrown onto the surface
+- image {image, follows}: laid through the UV map; with `follows` it stays on the surface when the map changes. Layers told as "stays on the surface" are such pictures, often drawn by hand elsewhere: leave them as they are unless asked
+- surface {measure: openness|curvature|facing, direction, colors}: folds, edges, or what looks a way
+- shader {code|file, params, seed}: a program of your own, the strongest kind; read the `shaders` guide
+- ramp {colors}, adjust {hue, saturation, brightness, contrast, invert}: change what lies below
+
+`colors` are [share, color] pairs. A clear color such as `#00000000` leaves what lies below.
+
+`blend` the shading layers over the base color: `surface` openness with `multiply` darkens folds, `surface` curvature with `soft-light` lifts edges. Stitches and seams are strokes 1–2 mm wide.
+
+To paint by hand on the flat picture, write it out with `{{export_tool}}` as a .psd by `material`, paint on layers of it with the Picture tools, save it over that .psd, and lay it on once: `image.add` with its `path`, then a layer {kind: image, image}. From then on the model follows the .psd by itself.
+
+Faces and eyes are painted already; change them with layers above, and `below` or `above` to restack. `paint.set` `size` 2048 for faces and hero pieces, 512 for small ones.

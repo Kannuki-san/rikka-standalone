@@ -1,6 +1,6 @@
 use rikka_app::prelude::*;
 use rikka_ui::{DragActions, DragIcon, DragStart, Offer, motion};
-use video_editor_project::TransitionKind;
+use rikka_video_project::TransitionKind;
 
 use super::{MIME, TransitionPreviews, offered};
 use crate::editor::VideoEditor;

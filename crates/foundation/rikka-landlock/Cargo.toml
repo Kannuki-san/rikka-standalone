@@ -1,0 +1,26 @@
+[package]
+name = "rikka-landlock"
+version.workspace = true
+edition.workspace = true
+autotests = false
+
+[package.metadata.rikka]
+platforms = ["linux"]
+
+[lints]
+workspace = true
+
+[lib]
+test = false
+doctest = false
+
+[[test]]
+name = "main"
+path = "tests/main.rs"
+
+[dependencies]
+libc.workspace = true
+rustix.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

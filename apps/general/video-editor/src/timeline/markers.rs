@@ -1,5 +1,5 @@
 use rikka_app::prelude::*;
-use video_editor_project::MarkerColor;
+use rikka_video_project::MarkerColor;
 
 pub(crate) const FLAG: f32 = 8.0;
 const RANGE: f32 = 3.0;

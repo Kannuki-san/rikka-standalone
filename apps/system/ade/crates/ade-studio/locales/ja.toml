@@ -1,0 +1,74 @@
+[i18n]
+locale = "ja"
+name = "日本語"
+
+[modeler]
+title = "モデラー"
+empty = "AI がモデルを開くと、ここに表示されます。"
+failed = "モデルを表示できませんでした: {reason}"
+triangles = "{count, plural, other {# 三角形}}"
+errors = "{count, plural, other {問題 # 件}}"
+warnings = "{count, plural, other {注意 # 件}}"
+no_file = "まだファイルに保存されていません"
+follow = "AI の視点を追う"
+
+[modeler.doing]
+reading = "モデルの内容を確認中"
+measuring = "{part} を計測"
+looking = "見た目を確認"
+checking = "問題がないか検査"
+hanging = "参考画像「{name}」を配置"
+travelling = "履歴をたどる"
+beginning = "「{name}」を作り始める"
+opening = "{name} を開く"
+saving = "保存"
+exporting = "{name} を書き出す"
+
+[modeler.act]
+stand = "立ち姿の揺れを確認"
+walk = "歩く動きを確認"
+turn = "振り向く動きを確認"
+jump = "跳ぶ動きを確認"
+shake_head = "首を振る動きを確認"
+crouch = "しゃがむ動きを確認"
+
+[studio]
+refused = "できませんでした"
+show_all = "全体を表示"
+pointed = "入力欄に追加しました: {place}"
+unwritten = "保存できませんでした: {reason}"
+
+[picture]
+title = "画像"
+empty = "AI が画像を作り始めるか開くと、ここに表示されます。"
+size = "{width} × {height}"
+before = "直前の変更の前と比べる"
+
+[picture.doing]
+reading = "レイヤーを確認中"
+looking = "見た目を確認"
+measuring = "色を計測"
+travelling = "履歴をたどる"
+beginning = "「{name}」を描き始める"
+opening = "{name} を開く"
+saving = "{name} を保存"
+closing = "画像を片付ける"
+
+[video]
+title = "動画"
+empty = "AI が動画を作り始めるか開くと、ここに表示されます。"
+play = "再生"
+pause = "一時停止"
+
+[video.doing]
+reading = "タイムラインを確認中"
+studying = "{name} を調べる"
+listening = "音を確認"
+looking = "映像を確認"
+showing = "場面を見せる"
+travelling = "履歴をたどる"
+beginning = "「{name}」を作り始める"
+opening = "{name} を開く"
+saving = "{name} を保存"
+exporting = "動画を書き出す"
+rendering = "書き出し中 {percent}%"

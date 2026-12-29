@@ -1,10 +1,10 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use paint_document::FigureId;
 use rikka_app::prelude::{Color, TextDocument};
 use rikka_figure::{Lettering, Typeset};
 use rikka_figure_editing::text_with_preedit;
+use rikka_paint_document::FigureId;
 use rikka_ui::{Observed, Observers};
 
 use crate::options::Letters;

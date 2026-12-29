@@ -308,7 +308,6 @@ impl Bash {
         };
         tokio::task::spawn_blocking(move || machine.enter())
             .await
-            .map(Some)
             .map_err(|error| format!("failed to reach the machine: {error}"))
     }
 }

@@ -3,8 +3,8 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use rikka_ui::{Observed, Observers};
-use video_editor_project::{Appearance, ClipId, EffectSlot, Mix, Project};
-use video_editor_render::Overrides;
+use rikka_video_project::{Appearance, ClipId, EffectSlot, Mix, Project};
+use rikka_video_render::Overrides;
 
 #[derive(Clone, Default)]
 pub(crate) struct LivePreview(Rc<Inner>);

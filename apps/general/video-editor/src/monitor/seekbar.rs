@@ -3,7 +3,7 @@ use std::time::Instant;
 use rikka_app::prelude::*;
 
 use crate::editor::VideoEditor;
-use crate::transport::Transport;
+use rikka_video_playback::Transport;
 
 const HEIGHT: f32 = 24.0;
 const TRACK: f32 = 4.0;

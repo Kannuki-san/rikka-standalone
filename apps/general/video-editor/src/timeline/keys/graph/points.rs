@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use rikka_app::prelude::*;
-use video_editor_project::{Clip, KeyRef, Property, Side};
+use rikka_video_project::{Clip, KeyRef, Property, Side};
 
 use super::{Plotting, key_values, leg};
 use crate::editor::Plot;

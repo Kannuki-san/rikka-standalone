@@ -4,8 +4,8 @@ mod fixture;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use paint_document::{Document, Edit, Layer, LayerId, Placement};
 use rikka_image_edit::{BrightnessContrast, Imaging, Recipe};
+use rikka_paint_document::{Document, Edit, Layer, LayerId, Placement};
 use rikka_parallel::Threads;
 use rikka_psd_render::Renderer;
 

@@ -2,7 +2,7 @@ use rikka_app::prelude::*;
 use rikka_figure::{GRIP_REACH, TURN_GAP};
 use rikka_figure_editing::{paint_line, paint_loop};
 use rikka_ui::DRAG_SLOP;
-use video_editor_project::{Appearance, Camera, ClipId, Format, Redraw, Viewpoint};
+use rikka_video_project::{Appearance, Camera, ClipId, Format, Redraw, Viewpoint};
 
 use super::Stage;
 use super::viewing::Viewing;

@@ -3,8 +3,8 @@ use rikka_audio_decode::WavDepth;
 use rikka_video::{
     Container, EncodeSpeed, EncoderBackend, EncoderChoice, RateMode, SoundFormat, VideoCodec,
 };
-use video_editor_export::{FrameRate, Phase, Preset, Range, Resolution, StillFormat, Target};
-use video_editor_project::{Format, Rate};
+use rikka_video_export::{FrameRate, Phase, Preset, Range, Resolution, StillFormat, Target};
+use rikka_video_project::{Format, Rate};
 
 pub(crate) fn target(target: Target) -> Label {
     match target {

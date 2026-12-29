@@ -1,5 +1,5 @@
-use paint_document::{Area, Document, FileFormat};
 use rikka_image_edit::Profile;
+use rikka_paint_document::{Area, Document, FileFormat};
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct DocumentInfo {

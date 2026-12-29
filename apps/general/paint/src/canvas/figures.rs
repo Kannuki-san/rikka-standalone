@@ -1,6 +1,6 @@
-use paint_document::{Figure, FigureId, FigureKind, Layer, LayerId, LayerKind};
 use rikka_app::prelude::*;
 use rikka_figure::{GRIP_REACH, GrabTarget, Grip, Grips, Keys, TURN_GAP};
+use rikka_paint_document::{Figure, FigureId, FigureKind, Layer, LayerId, LayerKind};
 
 use super::{Canvas, CanvasState, Drag};
 use crate::figures::{ManipulatedFigures, Manipulation, grips_of};

@@ -1,7 +1,7 @@
 use rikka_app::prelude::*;
 use rikka_effects::{Scale, Unit};
 use rikka_figure::Pen;
-use video_editor_project::{Art, ArtField, Clip, Graphic, Property};
+use rikka_video_project::{Art, ArtField, Clip, Graphic, Property};
 
 use super::keys::Keying;
 use super::rows::{colour_with, group, pair_with, sliding_with, switch_row};

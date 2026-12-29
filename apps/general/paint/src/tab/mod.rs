@@ -15,12 +15,12 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use paint_document::{
-    Blank, Combine, Edit, FigureIds, Layer, LayerId, LayerKind, Region, Reshape, Saved, Saving,
-    SelectionAction, Shape,
-};
 use rikka_app::prelude::*;
 use rikka_image_edit::Histogram;
+use rikka_paint_document::{
+    Blank, Combine, Document, Edit, FigureIds, Layer, LayerId, LayerKind, Region, Reshape, Saved,
+    Saving, SelectionAction, Shape,
+};
 use rikka_ui::ImageSource;
 
 use crate::camera::Camera;
@@ -42,7 +42,7 @@ pub(crate) use detached::drain;
 pub(crate) use facts::DocumentInfo;
 use figuring::LiftedFigures;
 pub(crate) use history_view::HistoryView;
-pub(crate) use worker::{Composed, Composition, Detail, Reading, Refusal, Report, WorkerView};
+pub(crate) use worker::{Detail, Reading, Report};
 use worker::{Source, Worker};
 
 static NEXT_TAB: AtomicU64 = AtomicU64::new(0);
@@ -71,11 +71,6 @@ pub(crate) enum TabEvent {
     Sampled {
         color: Color,
         slot: Slot,
-    },
-    OrderDone {
-        generation: u64,
-        refusal: Option<String>,
-        notes: Vec<String>,
     },
 }
 
@@ -318,7 +313,7 @@ impl Tab {
         &self.ink
     }
 
-    pub(crate) fn canvas_area(&self) -> Option<paint_document::Area> {
+    pub(crate) fn canvas_area(&self) -> Option<rikka_paint_document::Area> {
         self.facts().map(DocumentInfo::canvas)
     }
 
@@ -473,32 +468,7 @@ impl Tab {
         }
     }
 
-    pub(crate) fn is_reshaping(&self) -> bool {
-        self.reshaping.is_some()
-    }
-
-    pub(crate) fn errand(&mut self, edit: Edit) -> Option<u64> {
-        let worker = self.worker.as_ref()?;
-        self.ordered += 1;
-        let reshapes = reshapes(&edit);
-        worker.errand(self.ordered, edit);
-        if reshapes {
-            self.reshaping = Some(self.ordered);
-        }
-        Some(self.ordered)
-    }
-
-    pub(crate) fn compose(&mut self, composition: Composition, reshapes: bool) -> Option<u64> {
-        let worker = self.worker.as_ref()?;
-        self.ordered += 1;
-        worker.compose(self.ordered, composition);
-        if reshapes {
-            self.reshaping = Some(self.ordered);
-        }
-        Some(self.ordered)
-    }
-
-    pub(crate) fn read(&self, reading: impl FnOnce(WorkerView<'_>) + Send + 'static) -> bool {
+    pub(crate) fn read(&self, reading: impl FnOnce(&mut Document) + Send + 'static) -> bool {
         match &self.worker {
             Some(worker) => {
                 worker.read(Reading::new(reading));
@@ -639,17 +609,6 @@ impl Tab {
                 self.failure = Some(wording::error_message(&error));
                 return TabEvent::Unsaved;
             }
-            Report::OrderDone {
-                generation,
-                refusal,
-                notes,
-            } => {
-                return TabEvent::OrderDone {
-                    generation,
-                    refusal,
-                    notes,
-                };
-            }
         }
         TabEvent::Nothing
     }
@@ -717,14 +676,6 @@ impl std::fmt::Debug for Tab {
             .field("saving", &self.saving)
             .field("trouble", &self.failure)
             .finish_non_exhaustive()
-    }
-}
-
-fn reshapes(edit: &Edit) -> bool {
-    match edit {
-        Edit::Crop(_) | Edit::Reshape(_) => true,
-        Edit::Batch { edits, .. } => edits.iter().any(reshapes),
-        _ => false,
     }
 }
 

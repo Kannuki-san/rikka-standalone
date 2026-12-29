@@ -1,6 +1,6 @@
 use rikka_app::prelude::*;
 use rikka_keyframe::Easing;
-use video_editor_project::{
+use rikka_video_project::{
     AnimationPreset, AnimationPresetKind, AnimationPresets, ClipId, Direction, Edit, Letters,
     LoopKind, LoopPreset,
 };

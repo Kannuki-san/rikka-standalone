@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use rikka_app::prelude::*;
 use rikka_keyframe::Easing;
-use video_editor_project::{Edit, EditPoint, Transition, TransitionAlignment, TransitionKind};
+use rikka_video_project::{Edit, EditPoint, Transition, TransitionAlignment, TransitionKind};
 
 use super::{Popup, VideoEditor};
 use crate::easing::Picking;

@@ -1,6 +1,6 @@
 use rikka_app::prelude::*;
 use rikka_effects::{Scale, Unit};
-use video_editor_project::{Clip, Graphic, Placement, PlacementField, Property, Region, Treatment};
+use rikka_video_project::{Clip, Graphic, Placement, PlacementField, Property, Region, Treatment};
 
 use super::keys::Keying;
 use super::rows::{group_with, number_with, pair_with, sliding_with, switch_row};
