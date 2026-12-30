@@ -4,7 +4,7 @@ use rikka_android_binder::{Binder, Caller, Parcelable as _, Reader, Result, Writ
 use rikka_android_interfaces::android::gui::OverlayProperties;
 use rikka_android_interfaces::android::hardware::display::IDisplayManager;
 use rikka_android_types::{
-    DisplayInfo, DisplayMode, DisplayShape, FrameRateCategoryRate, HdrCapabilities,
+    DisplayInfo, DisplayMode, DisplayShape, FrameRateCategoryRate, HdrCapabilities, Point,
 };
 
 use crate::{Device, System};
@@ -102,6 +102,14 @@ impl IDisplayManager for DisplayManager {
 
     fn get_display_ids(&self, _: Caller, _: bool) -> Result<Vec<i32>> {
         Ok(vec![DISPLAY])
+    }
+
+    fn get_stable_display_size(&self, _: Caller) -> Result<Option<Point>> {
+        let device = self.0.device.lock();
+        Ok(Some(Point {
+            x: device.width,
+            y: device.height,
+        }))
     }
 
     fn is_uid_present_on_display(&self, _: Caller, _: i32, display: i32) -> Result<bool> {

@@ -1,8 +1,8 @@
+use rikka_android_home::Release;
 use rikka_android_package::Selection;
 use rikka_android_types::{Configuration, LocaleList, Rect, WindowConfiguration};
 
 const MEDIUM_DENSITY: i32 = 160;
-const SDK: i32 = 37;
 
 const TOUCHSCREEN_FINGER: i32 = 3;
 const KEYBOARD_QWERTY: i32 = 2;
@@ -36,7 +36,7 @@ pub struct Device {
 
 impl Device {
     /// The release of Android the services speak.
-    pub const SDK: i32 = SDK;
+    pub const SDK: i32 = Release::SDK;
 
     /// The density of a screen that shows this many pixels for each of a program.
     #[must_use]
@@ -104,7 +104,7 @@ impl Device {
         Selection {
             languages: languages.collect(),
             density: self.density as u16,
-            sdk: SDK as u16,
+            sdk: Self::SDK as u16,
             is_night: self.is_night,
         }
     }

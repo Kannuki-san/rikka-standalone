@@ -1,9 +1,11 @@
+mod attestation;
+
 use std::fs;
 use std::path::Path;
 
 use p256::ecdsa::signature::hazmat::PrehashVerifier as _;
 use p256::pkcs8::{DecodePublicKey as _, EncodePublicKey as _};
-use rikka_android_binder::{Binder, Caller, Error, Result};
+use rikka_android_binder::{Caller, Error, Result};
 use rikka_android_interfaces::android::hardware::security::keymint::{
     Algorithm, BlockMode, Digest, EcCurve, KeyParameter, KeyParameterValue, KeyPurpose,
     PaddingMode, SecurityLevel, Tag,
@@ -12,14 +14,34 @@ use rikka_android_interfaces::android::system::keystore2::{
     Domain, IKeystoreOperationProxy, IKeystoreSecurityLevelProxy, IKeystoreServiceProxy,
     KeyDescriptor, KeyMetadata,
 };
-use rikka_android_keystore::keystore;
+use rikka_android_keystore::{Build, Keystore, Owner, Platform};
 use sha2::Digest as _;
 use x509_cert::der::{Decode as _, Encode as _};
 
 const MESSAGE: &[u8] = b"what only the two of us should know";
 
+#[derive(Debug)]
+struct Phone;
+
+impl Platform for Phone {
+    fn build(&self) -> Build {
+        Build {
+            version: 170_000,
+            patch_level: 202_606,
+        }
+    }
+
+    fn owners(&self, _: u32) -> Vec<Owner> {
+        vec![Owner {
+            package: "org.example".to_owned(),
+            version: 300,
+            certificates: vec![b"certificate".to_vec()],
+        }]
+    }
+}
+
 fn service(folder: &Path) -> IKeystoreServiceProxy {
-    IKeystoreServiceProxy(keystore(folder).1)
+    IKeystoreServiceProxy(Keystore::new(folder).service(Phone))
 }
 
 fn named(alias: &str) -> Option<KeyDescriptor> {
@@ -333,8 +355,8 @@ fn keys_outlive_the_store_until_they_are_deleted() {
 #[test]
 fn uninstalled_apps_leave_no_keys() {
     let folder = tempfile::tempdir().unwrap();
-    let (keys, service): (_, Binder) = keystore(folder.path());
-    let service = IKeystoreServiceProxy(service);
+    let keys = Keystore::new(folder.path());
+    let service = IKeystoreServiceProxy(keys.service(Phone));
     let purposes = meant_for(&[KeyPurpose::ENCRYPT]);
     make(
         &service,
@@ -342,6 +364,7 @@ fn uninstalled_apps_leave_no_keys() {
         vec![kind(Algorithm::AES, 128), purposes],
     )
     .unwrap();
+    attestation::attested(&service, "vouched", b"nonce").unwrap();
     keys.forget(Caller::own().user).unwrap();
     assert_eq!(service.get_number_of_entries(&Domain::APP, &-1).unwrap(), 0);
     assert_eq!(fs::read_dir(folder.path()).unwrap().count(), 0);

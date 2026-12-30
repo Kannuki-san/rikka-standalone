@@ -1,9 +1,17 @@
 use rikka_android_interfaces::android::hardware::security::keymint::{
-    Algorithm, BlockMode, Digest, EcCurve, KeyParameter, KeyParameterValue, KeyPurpose, PaddingMode,
+    Algorithm, BlockMode, Digest, EcCurve, KeyParameter, KeyParameterValue, KeyPurpose,
+    PaddingMode, Tag,
 };
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Parameters<'a>(pub(crate) &'a [KeyParameter]);
+
+pub(crate) fn parameter((tag, value): (Tag, KeyParameterValue)) -> KeyParameter {
+    KeyParameter {
+        tag,
+        value: Some(value),
+    }
+}
 
 macro_rules! first {
     ($($name:ident: $variant:ident -> $kind:ty,)*) => {
@@ -31,6 +39,19 @@ pub(crate) mod tag {
     pub(crate) const APPLICATION_ID: i32 = Tag::APPLICATION_ID.0;
     pub(crate) const APPLICATION_DATA: i32 = Tag::APPLICATION_DATA.0;
     pub(crate) const ATTESTATION_CHALLENGE: i32 = Tag::ATTESTATION_CHALLENGE.0;
+    pub(crate) const INCLUDE_UNIQUE_ID: i32 = Tag::INCLUDE_UNIQUE_ID.0;
+    pub(crate) const EC_CURVE: i32 = Tag::EC_CURVE.0;
+    pub(crate) const DEVICE_IDS: [i32; 9] = [
+        Tag::ATTESTATION_ID_BRAND.0,
+        Tag::ATTESTATION_ID_DEVICE.0,
+        Tag::ATTESTATION_ID_PRODUCT.0,
+        Tag::ATTESTATION_ID_SERIAL.0,
+        Tag::ATTESTATION_ID_IMEI.0,
+        Tag::ATTESTATION_ID_MEID.0,
+        Tag::ATTESTATION_ID_MANUFACTURER.0,
+        Tag::ATTESTATION_ID_MODEL.0,
+        Tag::ATTESTATION_ID_SECOND_IMEI.0,
+    ];
     pub(crate) const PASSING: [i32; 8] = [
         NONCE,
         CERTIFICATE_SERIAL,

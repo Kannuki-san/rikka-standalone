@@ -50,6 +50,15 @@ fn methods_with_unknown_types_get_their_parcel() {
 }
 
 #[test]
+fn unanswered_lists_of_unknown_types_are_empty() {
+    let code = generate(
+        &["package a;\nimport a.Strange;\ninterface IThing { List<Strange> all(); }"],
+        &[],
+    );
+    assert!(code.contains("\"all\"); answer.i32(0); Ok(())"), "{code}");
+}
+
+#[test]
 fn constants_and_enumerations_keep_their_values() {
     let code = generate(
         &[

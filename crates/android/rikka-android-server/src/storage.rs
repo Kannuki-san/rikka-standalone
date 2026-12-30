@@ -3,6 +3,7 @@ use std::sync::Arc;
 
 use rikka_android_binder::{Caller, Reader, Result, Writer};
 use rikka_android_interfaces::android::os::storage::IStorageManager;
+use rustix::fs::StatVfs;
 
 use crate::System;
 use crate::shared_files::APPS;
@@ -17,12 +18,20 @@ const CACHE_QUOTA: i64 = 1 << 30;
 
 pub(crate) struct StorageManager(pub(crate) Arc<System>);
 
-impl StorageManager {
-    fn free_space(&self) -> i64 {
-        match rustix::fs::statvfs(&self.0.place.data) {
-            Ok(space) => (space.f_bavail * space.f_frsize) as i64,
+impl System {
+    pub(crate) fn free_space(&self) -> i64 {
+        self.space(|space| space.f_bavail)
+    }
+
+    pub(crate) fn total_space(&self) -> i64 {
+        self.space(|space| space.f_blocks)
+    }
+
+    fn space(&self, blocks: impl Fn(&StatVfs) -> u64) -> i64 {
+        match rustix::fs::statvfs(&self.place.data) {
+            Ok(space) => (blocks(&space) * space.f_frsize) as i64,
             Err(error) => {
-                tracing::warn!(%error, "failed to ask for free space");
+                tracing::warn!(%error, "failed to ask for space");
                 0
             }
         }
@@ -76,7 +85,7 @@ impl IStorageManager for StorageManager {
         _: i32,
         _: Option<String>,
     ) -> Result<i64> {
-        Ok(self.free_space())
+        Ok(self.0.free_space())
     }
 
     fn mkdirs(&self, caller: Caller, _: Option<String>, path: Option<String>) -> Result<()> {

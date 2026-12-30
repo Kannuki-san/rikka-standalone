@@ -17,6 +17,9 @@ pub struct Release {
 }
 
 impl Release {
+    /// The level of Android's interfaces, which decides what apps run.
+    pub const SDK: i32 = 37;
+
     /// The one this version of Rikka works with.
     #[must_use]
     pub fn pinned() -> Self {

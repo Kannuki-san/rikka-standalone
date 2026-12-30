@@ -55,6 +55,9 @@ pub(crate) enum Error {
     #[error(transparent)]
     Android(#[from] rikka_android_session::Error),
 
+    #[error("google has given this device no ID yet: open the play store once and try again")]
+    NoGoogleDevice,
+
     #[error(transparent)]
     AndroidHome(#[from] rikka_android_home::Error),
 

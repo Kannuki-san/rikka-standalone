@@ -7,6 +7,8 @@ pub enum Error {
     NotInstalled,
     #[error(transparent)]
     Home(#[from] rikka_android_home::Error),
+    #[error("google services of the other kind are installed, remove them first")]
+    OtherEdition,
     #[error("failed to start android")]
     Start(#[from] rikka_open::Error),
     #[error("android ended")]

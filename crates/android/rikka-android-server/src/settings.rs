@@ -18,6 +18,9 @@ const ANDROID_ID: &str = "android_id";
 const DEVICE_KEY: &str = "rikka/device_key";
 const NAME: &str = "name";
 const VALUE: &str = "value";
+const SET_FLAGS: &str = "SET_ALL_config";
+const FLAGS_SET: &str = "config_set_all_return";
+const FLAGS_ARE_FIXED: i32 = 2;
 
 const DEFAULTS: [(&str, &str); 22] = [
     ("global/adb_enabled", "0"),
@@ -202,6 +205,11 @@ impl Provider for SettingsProvider {
         argument: Option<&str>,
         extras: Option<&Bundle>,
     ) -> Result<Option<Bundle>, Refusal> {
+        if method == SET_FLAGS {
+            return Ok(Some(
+                Bundle::new().with(FLAGS_SET, Variant::Int(FLAGS_ARE_FIXED)),
+            ));
+        }
         let user = asking.caller.user;
         let name = argument.unwrap_or_default();
         let Some((action, table)) = method.split_once('_') else {

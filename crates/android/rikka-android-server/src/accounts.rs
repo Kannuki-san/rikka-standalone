@@ -17,6 +17,7 @@ use crate::authenticators::{
     TOKEN, YES, chosen,
 };
 use crate::packages::ANY_USER_GRANT;
+use crate::signing::Capability;
 use crate::store::Store;
 
 const ACCOUNTS: &str = "accounts";
@@ -143,7 +144,7 @@ impl System {
         };
         packages
             .of_user(user)
-            .any(|app| app.user() == keeper.user() || app.has_signer_of(keeper))
+            .any(|app| app.user() == keeper.user() || keeper.is_kin_of(app, Capability::Account))
     }
 
     fn demand_keeper(&self, caller: Caller, account: Option<Account>) -> Result<Account> {
@@ -170,7 +171,7 @@ impl System {
         if let Some(chosen) = known.visibility.get(package) {
             return *chosen;
         }
-        let is_kin = keeper.is_some_and(|keeper| keeper.has_signer_of(&app));
+        let is_kin = keeper.is_some_and(|keeper| keeper.is_kin_of(&app, Capability::Account));
         let is_old = app.application.target_sdk < OLD_WAYS_UNTIL;
         let sees_all = is_kin
             || is_old && app.is_granted(GET_ACCOUNTS)

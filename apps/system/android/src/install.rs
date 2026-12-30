@@ -118,7 +118,7 @@ impl Installer {
         self.step = Step::Installing(candidate.label.clone());
         let session = session(&self.home);
         spawn_blocking(
-            move || session.install(&file),
+            move || session.install(&[file]),
             |installer: &mut Self, done: rikka_android_session::Result<Installed>| match done {
                 Ok(app) => installer.step = Step::Done(app),
                 Err(error) => installer.fail(&error),

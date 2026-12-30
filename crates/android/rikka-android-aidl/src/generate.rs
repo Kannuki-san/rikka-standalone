@@ -591,8 +591,8 @@ impl Context<'_> {
             .map(|parameter| &parameter.field.kind);
         let result = Some(&method.result).filter(|result| !result.is_nothing());
         let write = |kind: &Type| match kind.name.as_str() {
-            _ if kind.is_array => "answer.i32(-1);",
-            "String" | "Map" | "List" => "answer.i32(-1);",
+            _ if kind.is_array => "answer.i32(0);",
+            "String" => "answer.i32(-1);",
             "long" => "answer.i64(0);",
             "double" => "answer.f64(0.0);",
             "IBinder" => "answer.binder(None);",

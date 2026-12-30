@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use rikka_android_binder::{Binder, Caller, Result};
+use rikka_android_binder::{Binder, Caller, Result, Writer};
 use rikka_android_interfaces::android::content::{
     IIntentReceiverProxy, IIntentSender, IIntentSenderServer,
 };
@@ -9,9 +9,12 @@ use rikka_android_types::{Bundle, Intent, IntentTarget};
 use rikka_sync::Mutex;
 
 use crate::System;
-use crate::activity_task_manager::Beginning;
+use crate::activities::ResultTo;
+use crate::activity_task_manager::{Beginning, NEW_TASK};
 use crate::running_services::same_intent;
+use crate::uri_grants::{PERSISTABLE, PREFIX, READ, WRITE};
 
+const GRANTS: i32 = READ | WRITE | PERSISTABLE | PREFIX;
 const PENDING_BROADCAST: i32 = 1;
 const PENDING_ACTIVITY: i32 = 2;
 const PENDING_SERVICE: i32 = 4;
@@ -21,6 +24,7 @@ const CANCELS_CURRENT: i32 = 1 << 28;
 const UPDATES_CURRENT: i32 = 1 << 27;
 const IS_ONE_SHOT: i32 = 1 << 30;
 const IS_IMMUTABLE: i32 = 1 << 26;
+const STARTED: i32 = 0;
 pub(crate) const CANCELED: i32 = -96;
 
 pub(crate) struct Pending {
@@ -33,6 +37,16 @@ pub(crate) struct Pending {
     pub(crate) request: i32,
     pub(crate) result_to: Option<(Binder, Option<String>)>,
     pub(crate) is_canceled: AtomicBool,
+}
+
+#[derive(Default)]
+pub(crate) struct Firing {
+    pub(crate) code: i32,
+    pub(crate) filling: Option<Intent>,
+    pub(crate) finished: Option<Binder>,
+    pub(crate) result_to: Option<ResultTo>,
+    pub(crate) flags_mask: i32,
+    pub(crate) flags: i32,
 }
 
 #[derive(Clone)]
@@ -58,7 +72,29 @@ impl Pending {
                 .all(|(own, other)| same_intent(own, other))
     }
 
-    pub(crate) fn fire(&self, code: i32, filling: Option<Intent>, finished: Option<Binder>) -> i32 {
+    pub(crate) fn describe(pending: Option<&Self>, parcel: &mut Writer) {
+        const NOBODY: i32 = -1;
+        parcel.optional_string(pending.map(|pending| pending.package.as_str()));
+        parcel.i32(pending.map_or(NOBODY, |pending| pending.user as i32));
+        parcel.bool(pending.is_some_and(|pending| pending.flags & IS_IMMUTABLE != 0));
+        parcel.i32(pending.map_or(NOBODY, |pending| pending.kind));
+    }
+
+    pub(crate) fn fire(&self, firing: Firing) -> i32 {
+        let Firing {
+            code,
+            filling,
+            finished,
+            result_to,
+            flags_mask,
+            flags,
+        } = firing;
+        let own_result_to = self.result_to.clone().map(|(activity, who)| ResultTo {
+            activity,
+            who,
+            request: self.request,
+        });
+        let result_to = result_to.or(own_result_to);
         let was_canceled = match self.flags & IS_ONE_SHOT {
             0 => self.is_canceled.load(Ordering::Relaxed),
             _ => self.is_canceled.swap(true, Ordering::Relaxed),
@@ -79,34 +115,34 @@ impl Pending {
             mut intents,
             mime_types,
         } = self.content.lock().clone();
-        if let (Some(last), Some(filling)) = (intents.last_mut(), filling)
-            && self.flags & IS_IMMUTABLE == 0
+        if self.flags & IS_IMMUTABLE == 0
+            && let Some(last) = intents.last_mut()
         {
-            fill_in(last, filling);
+            if let Some(filling) = filling {
+                fill_in(last, filling);
+            }
+            let flags_mask = flags_mask & !GRANTS;
+            last.flags = last.flags & !flags_mask | flags & flags_mask;
         }
+        let mut outcome = STARTED;
         for (index, intent) in intents.iter().enumerate() {
             let mime_type = mime_types.get(index).cloned();
             match self.kind {
                 PENDING_ACTIVITY => {
                     let mut intent = intent.clone();
-                    if self.result_to.is_none() {
-                        intent.flags |= 0x1000_0000;
+                    if result_to.is_none() {
+                        intent.flags |= NEW_TASK;
                     }
                     let started = self.system.start_activity(Beginning {
                         intent,
                         mime_type,
                         caller: Some(caller),
-                        result_to: self.result_to.clone().map(|(activity, who)| {
-                            crate::activities::ResultTo {
-                                activity,
-                                who,
-                                request: self.request,
-                            }
-                        }),
+                        result_to: result_to.clone(),
                     });
-                    if let Err(error) = started {
+                    outcome = started.unwrap_or_else(|error| {
                         tracing::warn!(%error, "failed to start pending activity");
-                    }
+                        CANCELED
+                    });
                 }
                 PENDING_BROADCAST => {
                     self.system
@@ -134,7 +170,7 @@ impl Pending {
                 &0,
             );
         }
-        0
+        outcome
     }
 }
 
@@ -170,7 +206,12 @@ impl IIntentSender for Sender {
         _: Option<String>,
         _: Option<Bundle>,
     ) -> Result<()> {
-        self.0.fire(code, intent, finished);
+        self.0.fire(Firing {
+            code,
+            filling: intent,
+            finished,
+            ..Firing::default()
+        });
         Ok(())
     }
 }
@@ -259,7 +300,10 @@ impl System {
 
     pub(crate) fn send_pending(&self, sender: &Binder, filling: Option<Intent>) {
         if let Some(pending) = self.pending_intents.find(sender) {
-            pending.fire(0, filling, None);
+            pending.fire(Firing {
+                filling,
+                ..Firing::default()
+            });
         }
     }
 }

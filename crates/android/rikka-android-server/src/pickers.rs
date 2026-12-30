@@ -313,7 +313,7 @@ impl System {
         let holder = holder
             .inspect_err(|error| tracing::warn!(%error, address = address.0, "nobody offers this"))
             .ok()??;
-        holder.provider.map(Remote)
+        holder.provider.map(Remote::new)
     }
 
     fn type_at(self: &Arc<Self>, address: &Uri) -> Option<String> {
@@ -326,7 +326,7 @@ impl System {
     fn name_at(self: &Arc<Self>, address: &Uri) -> String {
         let table = self
             .remote(address)
-            .and_then(|remote| remote.query(address, &[NAME]).ok()?);
+            .and_then(|remote| remote.query(address, &[NAME], &[]).ok()?);
         let name = table.and_then(|table| table.text(0, NAME).map(str::to_owned));
         let name = name.unwrap_or_else(|| address.path().unwrap_or_default().to_owned());
         name.rsplit('/').next().unwrap_or_default().to_owned()

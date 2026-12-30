@@ -1,13 +1,14 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use base64::engine::general_purpose::STANDARD;
 use rikka_android_interfaces::android::hardware::security::keymint::{
     Algorithm, BlockMode, Digest, EcCurve, HardwareAuthenticatorType, KeyOrigin, KeyParameter,
     KeyParameterValue, KeyPurpose, PaddingMode, SecurityLevel, Tag,
 };
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -25,7 +26,7 @@ pub(crate) struct Entry {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
-pub(crate) struct Kept(i32, u8, Value);
+pub(crate) struct Kept(i32, u8, pub(crate) Value);
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(untagged)]
@@ -76,7 +77,7 @@ mod bytes {
 
 macro_rules! kinds {
     ($($number:literal: $variant:ident($kind:ident),)*) => {
-        fn keep(parameter: &KeyParameter) -> Option<Kept> {
+        pub(crate) fn keep(parameter: &KeyParameter) -> Option<Kept> {
             let (kind, value) = match parameter.value.as_ref()? {
                 $(KeyParameterValue::$variant(value) => ($number, Value::Number(value.0.into())),)*
                 KeyParameterValue::Invalid(value) => (0, Value::Number((*value).into())),
@@ -161,32 +162,53 @@ impl Store {
         self.folder.join(format!("{user}.json"))
     }
 
+    fn root_file(&self, user: u32) -> PathBuf {
+        self.folder.join(format!("{user}-root.json"))
+    }
+
+    pub(crate) fn root(&self, user: u32) -> io::Result<Option<Entry>> {
+        read(&self.root_file(user))
+    }
+
+    pub(crate) fn save_root(&self, user: u32, root: &Entry) -> io::Result<()> {
+        self.write(self.root_file(user), &serde_json::to_vec(root)?)
+    }
+
+    fn write(&self, file: PathBuf, bytes: &[u8]) -> io::Result<()> {
+        fs::create_dir_all(&self.folder)?;
+        rikka_fs::Replace::new(file).private().write(bytes)
+    }
+
     pub(crate) fn of(&mut self, user: u32) -> io::Result<&mut Vec<Entry>> {
         if !self.known.contains_key(&user) {
-            let entries = match fs::read(self.file(user)) {
-                Ok(bytes) => serde_json::from_slice(&bytes)?,
-                Err(error) if error.kind() == io::ErrorKind::NotFound => Vec::new(),
-                Err(error) => return Err(error),
-            };
-            self.known.insert(user, entries);
+            let entries = read(&self.file(user))?;
+            self.known.insert(user, entries.unwrap_or_default());
         }
         Ok(self.known.entry(user).or_default())
     }
 
     pub(crate) fn save(&self, user: u32) -> io::Result<()> {
-        fs::create_dir_all(&self.folder)?;
         let entries = self.known.get(&user);
         let bytes = serde_json::to_vec(&entries.map(Vec::as_slice).unwrap_or_default())?;
-        rikka_fs::Replace::new(self.file(user))
-            .private()
-            .write(bytes)
+        self.write(self.file(user), &bytes)
     }
 
     pub(crate) fn forget(&mut self, user: u32) -> io::Result<()> {
         self.known.remove(&user);
-        match fs::remove_file(self.file(user)) {
-            Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
-            _ => Ok(()),
-        }
+        let files = [self.file(user), self.root_file(user)];
+        files
+            .into_iter()
+            .try_for_each(|file| match fs::remove_file(file) {
+                Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+                _ => Ok(()),
+            })
+    }
+}
+
+fn read<T: DeserializeOwned>(file: &Path) -> io::Result<Option<T>> {
+    match fs::read(file) {
+        Ok(bytes) => Ok(Some(serde_json::from_slice(&bytes)?)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error),
     }
 }

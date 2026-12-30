@@ -3,8 +3,8 @@ mod matching;
 use rikka_android_binder::{Parcelable, Reader, Writer};
 use rikka_android_types::{
     ActivityInfo, ApplicationInfo, Bundle, Channels, ComponentName, Configuration, Intent, Name,
-    NotificationChannel, NotificationChannelGroup, ParceledList, Rect, ServiceInfo, SizeBuckets,
-    Uri, Variant,
+    NotificationChannel, NotificationChannelGroup, ParceledList, Rect, ServiceInfo,
+    SharedLibraryInfo, SizeBuckets, Uri, Variant, VersionedPackage,
 };
 
 fn returned<T: Parcelable>(value: &T) -> T {
@@ -99,6 +99,19 @@ fn components_hold_their_application() {
     application.uid = 10_001;
     application.split_source_dirs = Some(vec![Some("/x".to_owned())]);
     application.requests_raw_storage = Some(true);
+    let library = |name: &str, dependencies| SharedLibraryInfo {
+        path: Some(format!("/{name}.jar")),
+        name: Some(name.to_owned()),
+        version: -1,
+        declaring_package: VersionedPackage {
+            name: Some("android".to_owned()),
+            version_code: 0,
+        },
+        dependencies: Some(dependencies),
+        ..SharedLibraryInfo::default()
+    };
+    let base = library("base", Vec::new());
+    application.shared_libraries = Some(vec![Some(library("runner", vec![Some(base)]))]);
     let mut service = ServiceInfo::default();
     service.component.application = application;
     service.component.is_enabled = true;
@@ -110,6 +123,12 @@ fn components_hold_their_application() {
         service.component.application.requests_raw_storage,
         Some(true)
     );
+    let libraries = &service.component.application.shared_libraries;
+    let libraries = libraries.as_ref().unwrap();
+    let runner = libraries[0].as_ref().unwrap();
+    assert_eq!(runner.path.as_deref(), Some("/runner.jar"));
+    let base = runner.dependencies.as_ref().unwrap()[0].as_ref().unwrap();
+    assert_eq!(base.name.as_deref(), Some("base"));
     assert!(service.component.is_enabled && !service.component.is_exported);
     assert_eq!(service.foreground_service_type, 2);
     let mut configuration = Configuration::default();

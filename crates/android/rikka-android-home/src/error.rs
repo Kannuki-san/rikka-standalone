@@ -18,12 +18,12 @@ pub enum Error {
     Unpack(#[source] rikka_archive::Error),
     #[error("{needed} bytes are needed, {free} are free")]
     Space { needed: u64, free: u64 },
-    #[error("failed to understand what microg offers")]
+    #[error("failed to understand which google services are offered")]
     Described(#[source] serde_json::Error),
-    #[error("microg offers no {0}")]
-    Incomplete(&'static str),
-    #[error("microg does not tell what its files have to be")]
-    Unverifiable,
+    #[error("no {0} for this computer is offered")]
+    NotOffered(&'static str),
+    #[error("the offered google services cannot be trusted")]
+    Untrusted,
     #[error("cancelled")]
     Cancelled,
 }

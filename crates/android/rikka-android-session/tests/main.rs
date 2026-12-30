@@ -1,4 +1,4 @@
-use rikka_android_home::{Home, Release};
+use rikka_android_home::{CancelToken, Edition, GoogleServices, Home, Release};
 use rikka_android_session::{App, Error, Request, Service, Session};
 
 fn home(folder: &tempfile::TempDir) -> Home {
@@ -14,6 +14,7 @@ fn app() -> App {
         is_running: true,
         types: vec!["image/png".to_owned()],
         is_translated: false,
+        google: None,
     }
 }
 
@@ -36,6 +37,44 @@ fn requests_reach_the_session_and_answers_come_back() {
     let refused = session.open("org.example").unwrap_err();
     assert!(matches!(refused, Error::Refused(reason) if reason == "org.example is not installed"));
     assert!(Service::bind(home).is_err());
+}
+
+#[test]
+fn google_services_of_two_kinds_do_not_mix() {
+    let folder = tempfile::tempdir().unwrap();
+    let home = home(&folder);
+    let service = Service::bind(home.clone()).unwrap();
+    let store = App {
+        google: Some(Edition::Google),
+        ..app()
+    };
+    service
+        .serve(move |request| match request {
+            Request::Apps => Ok(serde_json::to_value([&store]).unwrap()),
+            request => Err(format!("{request:?} was not expected")),
+        })
+        .unwrap();
+
+    let asset = |name| {
+        serde_json::json!({
+            "name": name,
+            "browser_download_url": "https://example.org",
+            "size": 1,
+            "digest": "sha256:00",
+        })
+    };
+    let release = serde_json::json!({
+        "tag_name": "v1",
+        "assets": [
+            asset("com.google.android.gms-1.apk"),
+            asset("com.android.vending-1.apk"),
+        ],
+    });
+    let microg = GoogleServices::read_release(release.to_string().as_bytes()).unwrap();
+    let added = Session::new(home).add_google_services(&microg, &CancelToken::new(), |_| {
+        panic!("something is downloaded")
+    });
+    assert!(matches!(added, Err(Error::OtherEdition)), "{added:?}");
 }
 
 #[test]

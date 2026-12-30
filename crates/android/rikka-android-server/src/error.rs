@@ -20,8 +20,14 @@ pub enum Error {
     NothingToOpen(String),
     #[error("{0} is signed by somebody else than the installed version")]
     OtherSigner(String),
+    #[error("{0} is neither from google nor from microg")]
+    Forged(String),
     #[error("{name} is made for other processors: {processors}")]
     Processor { name: String, processors: String },
+    #[error("failed to read the permissions of android")]
+    Permissions(#[source] rikka_xml::Error),
+    #[error("android does not tell its version")]
+    Unversioned,
     #[error("{0} needs a newer android")]
     TooNew(String),
 }

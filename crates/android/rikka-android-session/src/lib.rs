@@ -6,7 +6,7 @@ mod error;
 mod protocol;
 mod service;
 
-pub use client::Session;
+pub use client::{Adding, Session};
 pub use error::{Error, Result};
 pub use protocol::{App, Candidate, Choice, Permission, Purpose, Question, Request};
 pub use service::Service;

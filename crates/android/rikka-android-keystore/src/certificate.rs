@@ -1,17 +1,19 @@
-use rikka_android_interfaces::android::hardware::security::keymint::PaddingMode;
+use rikka_android_interfaces::android::hardware::security::keymint::{KeyPurpose, PaddingMode};
+use x509_cert::der::{Decode as _, Encode as _};
 
+use crate::der::{
+    BITS, BYTES, INTEGER, LONG_TIME, SEQUENCE, SET, TRUE, UTC_TIME, UTF8_TEXT, explicit, number,
+    value,
+};
 use crate::digest::Hash;
-use crate::error::Result;
+use crate::error::{Refusal, Result};
 use crate::material::Material;
 use crate::operation::sign;
 use crate::parameters::{Parameters, tag};
 
-const INTEGER: u8 = 0x02;
-const BITS: u8 = 0x03;
-const SEQUENCE: u8 = 0x30;
-const VERSION: u8 = 0xa0;
-const UTC_TIME: u8 = 0x17;
-const LONG_TIME: u8 = 0x18;
+const THIRD_VERSION: u64 = 2;
+const VERSION: u32 = 0;
+const EXTENSIONS: u32 = 3;
 const ECDSA_WITH_SHA256: [u8; 12] = [
     0x30, 0x0a, 0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x04, 0x03, 0x02,
 ];
@@ -20,25 +22,32 @@ const RSA_WITH_SHA256: [u8; 15] = [
 ];
 const USUAL_SUBJECT: &str = "Android Keystore Key";
 const COMMON_NAME: [u8; 5] = [0x06, 0x03, 0x55, 0x04, 0x03];
-const UTF8_TEXT: u8 = 0x0c;
-const SET: u8 = 0x31;
-const NEVER: i64 = 253_402_300_799_000;
+const KEY_USAGE: [u8; 5] = [0x06, 0x03, 0x55, 0x1d, 0x0f];
+const BASIC_CONSTRAINTS: [u8; 5] = [0x06, 0x03, 0x55, 0x1d, 0x13];
+const USAGES: [(KeyPurpose, u8); 4] = [
+    (KeyPurpose::SIGN, 0x80),
+    (KeyPurpose::DECRYPT, 0x30),
+    (KeyPurpose::AGREE_KEY, 0x08),
+    (KeyPurpose::ATTEST_KEY, 0x04),
+];
+pub(crate) const NEVER: i64 = 253_402_300_799_000;
 const FIRST_LONG_YEAR: i64 = 2050;
 
-fn value(kind: u8, parts: &[&[u8]]) -> Vec<u8> {
-    let len: usize = parts.iter().map(|part| part.len()).sum();
-    let mut bytes = vec![kind];
-    match len {
-        0..0x80 => bytes.push(len as u8),
-        _ => {
-            let digits = len.to_be_bytes();
-            let first = digits.iter().position(|digit| *digit != 0).unwrap_or(0);
-            bytes.push(0x80 | (digits.len() - first) as u8);
-            bytes.extend(&digits[first..]);
-        }
+#[derive(Debug)]
+pub(crate) struct Issuer {
+    key: Material,
+    name: Vec<u8>,
+}
+
+impl Issuer {
+    pub(crate) fn new(key: Material, certificate: &[u8]) -> Result<Self> {
+        let name = x509_cert::Certificate::from_der(certificate)
+            .and_then(|certificate| certificate.tbs_certificate().subject().to_der());
+        Ok(Self {
+            key,
+            name: name.map_err(|_| Refusal::InvalidKey)?,
+        })
     }
-    parts.iter().for_each(|part| bytes.extend(*part));
-    bytes
 }
 
 fn date(days: i64) -> (i64, i64, i64) {
@@ -70,46 +79,81 @@ fn time(milliseconds: i64) -> Vec<u8> {
     }
 }
 
+pub(crate) fn named(name: &str) -> Vec<u8> {
+    let name = value(UTF8_TEXT, &[name.as_bytes()]);
+    let pair = value(SEQUENCE, &[&COMMON_NAME, &name]);
+    value(SEQUENCE, &[&value(SET, &[&pair])])
+}
+
+fn algorithm(key: &Material) -> &'static [u8] {
+    match key {
+        Material::Rsa(_) => &RSA_WITH_SHA256,
+        _ => &ECDSA_WITH_SHA256,
+    }
+}
+
+fn usage(parameters: Parameters<'_>) -> Option<Vec<u8>> {
+    let meant = USAGES
+        .iter()
+        .filter(|(purpose, _)| parameters.has_purpose(*purpose));
+    let bits = meant.fold(0, |bits, (_, bit)| bits | bit);
+    let unused = u8::try_from(bits.trailing_zeros()).ok()?;
+    let usage = value(BYTES, &[&value(BITS, &[&[unused, bits]])]);
+    (bits != 0).then(|| value(SEQUENCE, &[&KEY_USAGE, &TRUE, &usage]))
+}
+
+fn vouches() -> Vec<u8> {
+    let constraints = value(BYTES, &[&value(SEQUENCE, &[&TRUE])]);
+    value(SEQUENCE, &[&BASIC_CONSTRAINTS, &TRUE, &constraints])
+}
+
 pub(crate) fn certificate(
     material: &Material,
     parameters: Parameters<'_>,
-    can_sign: bool,
+    issuer: Option<&Issuer>,
+    attestation: Option<Vec<u8>>,
 ) -> Result<Option<Vec<u8>>> {
     let Some(public) = material.public()? else {
         return Ok(None);
     };
-    let algorithm: &[u8] = match material {
-        Material::Rsa(_) => &RSA_WITH_SHA256,
-        _ => &ECDSA_WITH_SHA256,
-    };
+    let is_attesting = parameters.has_purpose(KeyPurpose::ATTEST_KEY);
     let subject = match parameters.bytes(tag::CERTIFICATE_SUBJECT) {
         Some(subject) => subject.to_vec(),
-        None => {
-            let name = value(UTF8_TEXT, &[USUAL_SUBJECT.as_bytes()]);
-            let pair = value(SEQUENCE, &[&COMMON_NAME, &name]);
-            value(SEQUENCE, &[&value(SET, &[&pair])])
-        }
+        None => named(USUAL_SUBJECT),
     };
     let serial = parameters.bytes(tag::CERTIFICATE_SERIAL).unwrap_or(&[1]);
     let from = parameters.number(tag::CERTIFICATE_NOT_BEFORE).unwrap_or(0);
     let until = parameters
         .number(tag::CERTIFICATE_NOT_AFTER)
         .unwrap_or(NEVER);
+    let extensions = usage(parameters)
+        .into_iter()
+        .chain(is_attesting.then(vouches))
+        .chain(attestation);
+    let extensions: Vec<u8> = extensions.flatten().collect();
+    let extensions = match extensions.is_empty() {
+        true => Vec::new(),
+        false => explicit(EXTENSIONS, &value(SEQUENCE, &[&extensions])),
+    };
+    let signer = issuer.map_or(material, |issuer| &issuer.key);
+    let algorithm = algorithm(signer);
     let contents = value(
         SEQUENCE,
         &[
-            &value(VERSION, &[&value(INTEGER, &[&[2]])]),
+            &explicit(VERSION, &number(THIRD_VERSION)),
             &value(INTEGER, &[serial]),
             algorithm,
-            &subject,
+            issuer.map_or(&subject, |issuer| &issuer.name),
             &value(SEQUENCE, &[&time(from), &time(until)]),
             &subject,
             &public,
+            &extensions,
         ],
     );
+    let can_sign = issuer.is_some() || is_attesting || parameters.has_purpose(KeyPurpose::SIGN);
     let signature = match can_sign {
         true => sign(
-            material,
+            signer,
             Hash::Sha256,
             PaddingMode::RSA_PKCS1_1_5_SIGN,
             &contents,

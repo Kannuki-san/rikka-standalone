@@ -5,7 +5,7 @@ use std::os::unix::process::CommandExt as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use rikka_android_home::{CancelToken, GoogleServices, Home, Release};
+use rikka_android_home::{CancelToken, Error as HomeError, GoogleServices, Home, Release};
 use serde::de::DeserializeOwned;
 
 use crate::protocol::Answer;
@@ -13,6 +13,14 @@ use crate::service::{LIST, LISTENER_FILE, LISTENER_OPTION};
 use crate::{App, Candidate, Error, Permission, Request, Result};
 
 const PROGRAM: &str = "rikka-android";
+
+/// How far the services of Google are.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Adding {
+    /// The share that is there.
+    Downloading(f32),
+    Installing,
+}
 
 /// A way to the session of a person.
 #[derive(Clone, Debug)]
@@ -51,10 +59,12 @@ impl Session {
         self.ask(&Request::Inspect { file })
     }
 
-    /// Installs a package file, or updates the app in it.
-    pub fn install(&self, file: &Path) -> Result<App> {
-        let file = std::path::absolute(file)?;
-        self.ask(&Request::Install { file })
+    /// Installs the app that package files make up, or updates it.
+    pub fn install(&self, files: &[impl AsRef<Path>]) -> Result<App> {
+        let files = files.iter().map(std::path::absolute);
+        self.ask(&Request::Install {
+            files: files.collect::<io::Result<_>>()?,
+        })
     }
 
     /// Removes an app with all it has stored.
@@ -63,36 +73,65 @@ impl Session {
         self.ask(&Request::Uninstall { package })
     }
 
-    /// Adds a release of the stand-in for Google's services, or replaces the one
-    /// that is there, and tells of the share that is downloaded.
+    /// Adds Google's services, or updates those that are there, and tells of the
+    /// share that is downloaded. All of them are there afterwards or none.
     pub fn add_google_services(
         &self,
         services: &GoogleServices,
         cancel: &CancelToken,
-        on_progress: impl Fn(f32) + Clone + Send + 'static,
+        on_progress: impl Fn(Adding) + Clone + Send + 'static,
     ) -> Result<()> {
-        let folder = self.home.downloads();
-        let done = services
-            .download(&folder, cancel, on_progress)
-            .map_err(Error::Home)
-            .and_then(|files| {
-                files
-                    .iter()
-                    .try_for_each(|file| self.install(file).map(drop))
+        let downloads = self.home.downloads()?;
+        let before = self.google_services()?;
+        if before
+            .iter()
+            .any(|app| app.google != Some(services.edition))
+        {
+            return Err(Error::OtherEdition);
+        }
+        let told = on_progress.clone();
+        let packages = services.download(downloads.folder(), cancel, move |fraction| {
+            told(Adding::Downloading(fraction));
+        })?;
+        on_progress(Adding::Installing);
+        let installed = packages
+            .iter()
+            .try_for_each(|files| match cancel.is_cancelled() {
+                true => Err(HomeError::Cancelled.into()),
+                false => self.install(files).map(drop),
             });
-        std::fs::remove_dir_all(&folder)?;
-        done
+        if installed.is_err()
+            && let Err(error) = self.remove_google_services_except(&before)
+        {
+            tracing::error!(%error, "failed to take back google services");
+        }
+        installed
     }
 
-    /// Removes the stand-in for Google's services with all accounts it had.
+    /// The number Google knows this device by, once Google's services asked for
+    /// one. Registering it lets the Play Store be used on a device Google has
+    /// not certified.
+    pub fn google_device(&self) -> Result<Option<String>> {
+        self.ask(&Request::GoogleDevice)
+    }
+
+    fn google_services(&self) -> Result<Vec<App>> {
+        let mut apps = self.apps()?;
+        apps.retain(|app| app.google.is_some());
+        Ok(apps)
+    }
+
+    /// Removes Google's services with all accounts they had.
     pub fn remove_google_services(&self) -> Result<()> {
-        let known = self.apps()?;
-        for package in GoogleServices::PACKAGES {
-            if known.iter().any(|app| app.package == package) {
-                self.uninstall(package)?;
-            }
-        }
-        Ok(())
+        self.remove_google_services_except(&[])
+    }
+
+    fn remove_google_services_except(&self, kept: &[App]) -> Result<()> {
+        let services = self.google_services()?;
+        services
+            .iter()
+            .filter(|app| !kept.iter().any(|kept| kept.package == app.package))
+            .try_for_each(|app| self.uninstall(&app.package))
     }
 
     pub fn open(&self, package: &str) -> Result<()> {

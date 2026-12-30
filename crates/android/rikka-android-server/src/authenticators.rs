@@ -14,9 +14,10 @@ use rikka_android_types::{
 use rikka_sync::Mutex;
 
 use crate::System;
-use crate::activity_task_manager::Beginning;
+use crate::activity_task_manager::{Beginning, NEW_TASK};
 use crate::packages::ANY_USER_GRANT;
 use crate::running_services::{CREATES, Wanted};
+use crate::signing::Capability;
 
 pub(crate) const ACCOUNT_NAME: &str = "authAccount";
 pub(crate) const ACCOUNT_TYPE: &str = "accountType";
@@ -26,7 +27,6 @@ pub(crate) const YES: &str = "booleanResult";
 const ERROR_CODE: &str = "errorCode";
 const ERROR_MESSAGE: &str = "errorMessage";
 const AUTHENTICATOR: &str = "android.accounts.AccountAuthenticator";
-const NEW_TASK: i32 = 0x1000_0000;
 
 const REMOTE_FAILURE: i32 = 1;
 const CANCELED: i32 = 4;
@@ -277,7 +277,7 @@ impl System {
         });
         let own = self.installed(package).ok();
         own.zip(target)
-            .is_some_and(|(own, target)| own.has_signer_of(&target))
+            .is_some_and(|(own, target)| own.is_kin_of(&target, Capability::Account))
     }
 
     pub(crate) fn ask_authenticator(

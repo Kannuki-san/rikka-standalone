@@ -108,6 +108,11 @@ impl AppFiles {
         Ok(signers)
     }
 
+    /// Who signed the app, for one whose files were checked before.
+    pub fn signers(&self) -> Result<Vec<Signer>> {
+        self.packages[0].signers()
+    }
+
     /// The kinds of processors the app has libraries for.
     #[must_use]
     pub fn processors(&self) -> BTreeSet<String> {

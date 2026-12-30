@@ -1,5 +1,6 @@
 use std::path::PathBuf;
 
+use rikka_android_home::Edition;
 use serde::{Deserialize, Serialize};
 
 /// An app the person has installed.
@@ -16,6 +17,9 @@ pub struct App {
     pub types: Vec<String>,
     /// Whether it is written for ARM processors and translated.
     pub is_translated: bool,
+    /// Whose services of Google it is a part of.
+    #[serde(default)]
+    pub google: Option<Edition>,
 }
 
 /// What a package file would install.
@@ -46,8 +50,9 @@ pub enum Request {
     Inspect {
         file: PathBuf,
     },
+    /// Installs the app that all these files make up.
     Install {
-        file: PathBuf,
+        files: Vec<PathBuf>,
     },
     Uninstall {
         package: String,
@@ -70,6 +75,8 @@ pub enum Request {
         permission: String,
         is_granted: bool,
     },
+    /// The number Google knows this device by.
+    GoogleDevice,
     /// Ends an app, or all of them with the session.
     Stop {
         package: Option<String>,

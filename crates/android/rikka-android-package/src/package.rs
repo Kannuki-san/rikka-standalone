@@ -23,6 +23,7 @@ pub struct Package {
     archive: Archive,
     resources: Resources,
     manifest: Manifest,
+    sdk: u16,
 }
 
 impl Package {
@@ -40,6 +41,7 @@ impl Package {
             archive,
             resources,
             manifest,
+            sdk: selection.sdk,
         })
     }
 
@@ -75,7 +77,7 @@ impl Package {
 
     fn signed_by(&self, is_trusted: bool) -> Result<Vec<Signer>> {
         let is_old = self.manifest.application.target_sdk < NEEDS_WHOLE_SIGNATURE;
-        match signers(&mut File::open(&self.path)?, is_trusted) {
+        match signers(&mut File::open(&self.path)?, self.sdk.into(), is_trusted) {
             Err(Error::Unsigned) if is_old => {
                 jar::signers(&mut Archive::open(&self.path)?, is_trusted)
             }
