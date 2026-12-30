@@ -232,6 +232,20 @@ fn news_article_keeps_story() {
 }
 
 #[test]
+fn an_encyclopedia_page_is_titled_by_its_name_not_its_summary() {
+    let paragraph = "Rust is a language for systems programs that keeps memory safe without a collector, and its compiler checks every borrow. ".repeat(6);
+    let html = format!(
+        "<html lang=\"en\"><head><title>Rust (programming language) - Encyclopedia</title>\
+         <script type=\"application/ld+json\">{{\"@context\":\"https://schema.org\",\"@type\":\"Article\",\
+         \"name\":\"Rust (programming language)\",\"headline\":\"concurrent multi-paradigm language\"}}</script></head>\
+         <body><main><article><p>{paragraph}</p><p>{paragraph}</p><p>{paragraph}</p></article></main></body></html>"
+    );
+    let page = read(&html, "https://encyclopedia.example/wiki/Rust");
+    let article = parse(&page.extract).unwrap_or_else(|error| panic!("{error}: {}", page.extract));
+    assert_eq!(article.title(), "Rust (programming language)");
+}
+
+#[test]
 fn hostile_page_cannot_inject_markup() {
     let page = read(
         include_str!("fixtures/hostile.html"),

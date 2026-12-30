@@ -30,6 +30,10 @@ pub(crate) fn day(date: Date, today: Date) -> String {
     if today.yesterday().is_ok_and(|yesterday| yesterday == date) {
         return tr!("browser.day.yesterday").to_string();
     }
+    full_date(date)
+}
+
+pub(crate) fn full_date(date: Date) -> String {
     tr!(
         "browser.day.date",
         weekday = &named("weekday", i64::from(date.weekday().to_monday_one_offset())),
