@@ -58,7 +58,28 @@ impl Shell {
         }
     }
 
+    fn tab_showing(&self, internal: &Internal) -> Option<TabId> {
+        let model = self.browser.model();
+        let tabs = model.window(self.id)?.today_here();
+        tabs.iter().copied().find(|tab| {
+            let shown = model.tab(*tab).and_then(|entry| entry.internal.as_ref());
+            match (shown, internal) {
+                (Some(Internal::Settings(_)), Internal::Settings(_)) => true,
+                (shown, wanted) => shown == Some(wanted),
+            }
+        })
+    }
+
     pub(crate) fn open_internal(&mut self, internal: Internal) {
+        if let Some(tab) = self.tab_showing(&internal) {
+            if internal != Internal::Settings(None)
+                && let Some(entry) = self.browser.edit().tab_mut(tab)
+            {
+                entry.internal.set(Some(internal));
+            }
+            self.select(tab);
+            return;
+        }
         self.browser
             .edit()
             .open_tab(self.id, Some(internal.address()), Placement::Top, true);
