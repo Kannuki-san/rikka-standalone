@@ -60,9 +60,6 @@ fn aimed(value: &str) -> Option<String> {
 }
 
 fn named(value: Option<&str>) -> Option<String> {
-    let after = value?.split_once("\"name\"")?.1;
-    let quoted = after.trim_start().strip_prefix(':')?.trim_start();
-    let quoted = quoted.strip_prefix('"')?;
-    let (name, _) = quoted.split_once('"')?;
-    Some(name.to_owned())
+    let told: serde_json::Value = serde_json::from_str(value?).ok()?;
+    told.get("name")?.as_str().map(str::to_owned)
 }

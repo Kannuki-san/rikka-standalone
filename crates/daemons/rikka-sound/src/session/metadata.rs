@@ -109,7 +109,7 @@ impl Session {
         let Some(node) = &self.default_metadata else {
             return;
         };
-        let value = format!("{{\"name\":\"{name}\"}}");
+        let value = serde_json::json!({ "name": name }).to_string();
         node.proxy
             .set_property(0, key, Some("Spa:String:JSON"), Some(&value));
         self.defaults.choose(kind, name);
