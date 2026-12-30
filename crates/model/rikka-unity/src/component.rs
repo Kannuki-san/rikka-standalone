@@ -251,24 +251,39 @@ const HIDDEN: [&str; 9] = [
     "m_EditorClassIdentifier",
 ];
 
+const DEEPEST_CHAIN: usize = 1024;
+
 pub(crate) struct Resolving<'a> {
-    pub(crate) prefab: &'a Prefab,
-    pub(crate) place: &'a dyn Fn(i64) -> Option<Option<NodeId>>,
+    prefab: &'a Prefab,
+    transforms: FxHashMap<i64, &'a RawTransform>,
+    place: &'a dyn Fn(i64) -> Option<Option<NodeId>>,
 }
 
-impl Resolving<'_> {
+impl<'a> Resolving<'a> {
+    pub(crate) fn new(
+        prefab: &'a Prefab,
+        place: &'a dyn Fn(i64) -> Option<Option<NodeId>>,
+    ) -> Self {
+        let mut transforms = FxHashMap::default();
+        for held in &prefab.transforms {
+            transforms.entry(held.id).or_insert(held);
+            transforms.entry(held.object).or_insert(held);
+        }
+        Self {
+            prefab,
+            transforms,
+            place,
+        }
+    }
+
     fn place(&self, id: i64) -> Option<(Option<NodeId>, Transform)> {
         let mut offset = Transform::IDENTITY;
         let mut next = id;
-        for _ in 0..=self.prefab.transforms.len() {
+        for _ in 0..DEEPEST_CHAIN {
             if let Some(node) = (self.place)(next) {
                 return Some((node, offset));
             }
-            let held = self
-                .prefab
-                .transforms
-                .iter()
-                .find(|held| held.id == next || held.object == next)?;
+            let held = self.transforms.get(&next)?;
             offset = Transform::from_matrix(held.local.to_matrix() * offset.to_matrix());
             next = held.father;
         }
