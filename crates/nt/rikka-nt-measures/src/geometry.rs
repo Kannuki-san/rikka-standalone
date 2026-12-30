@@ -97,6 +97,15 @@ impl Rect {
         (self.left..self.right).contains(&point.x) && (self.top..self.bottom).contains(&point.y)
     }
 
+    /// Whether an edge passes within `reach` of a point, as one of a menu does
+    /// where that was opened. Deep inside there is none.
+    #[must_use]
+    pub fn has_edge_near(&self, point: Point, reach: i32) -> bool {
+        let margin = Self::new(reach, reach, reach, reach);
+        let outward = Self::new(-reach, -reach, -reach, -reach);
+        self.inset(outward).contains(point) && !self.inset(margin).contains(point)
+    }
+
     /// What both have in common, or the default if that is nothing.
     #[must_use]
     pub fn intersection(&self, other: &Self) -> Self {

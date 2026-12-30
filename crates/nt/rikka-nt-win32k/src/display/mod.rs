@@ -54,6 +54,7 @@ pub(crate) struct Floating {
 pub(crate) enum Keyboard {
     None,
     Own,
+    OwnUntilPressedOutside,
     Owner(u32),
 }
 
@@ -66,6 +67,15 @@ pub(crate) struct Contents {
     pub(crate) is_resizable: bool,
     pub(crate) is_sized_by_program: bool,
     pub(crate) look: Look,
+}
+
+impl Contents {
+    fn looks_like(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.surface, &other.surface)
+            && self.part == other.part
+            && self.casts_shadow == other.casts_shadow
+            && self.look == other.look
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use rikka_bus::{Bus, Picture};
 use rikka_nt_shared::{Mutex, Private};
 use rikka_nt_win32k::{
-    Point, icon_picture, point_on_screen, post_message, process_of_window, watch_window,
+    Point, call_from_taskbar, icon_picture, post_message, process_of_window, watch_window,
 };
 use rikka_tray::{Press, Pressed, PublishedItem, Publisher, Scroll};
 
@@ -114,7 +114,7 @@ impl Icon {
         let has_menus = self.version >= VERSION_WITH_MENUS;
         match press {
             Press::Activate { at } => {
-                let at = point_on_screen(at);
+                let at = call_from_taskbar(self.window, at);
                 let is_double = self
                     .clicked
                     .replace(Instant::now())
@@ -130,10 +130,11 @@ impl Icon {
                 }
             }
             Press::Secondary { at } => {
-                tell_all(&[WM_MBUTTONDOWN, WM_MBUTTONUP], point_on_screen(at));
+                let at = call_from_taskbar(self.window, at);
+                tell_all(&[WM_MBUTTONDOWN, WM_MBUTTONUP], at);
             }
             Press::ContextMenu { at } => {
-                let at = point_on_screen(at);
+                let at = call_from_taskbar(self.window, at);
                 tell_all(&[WM_RBUTTONDOWN, WM_RBUTTONUP], at);
                 if has_menus {
                     listener.tell(WM_CONTEXTMENU, at);

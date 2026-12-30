@@ -29,6 +29,7 @@ use crate::windows::{
     EXTENDED_LAYERED, EXTENDED_MDI_CHILD, EXTENDED_NO_ACTIVATE, EXTENDED_TOOL_WINDOW,
     EXTENDED_TOPMOST, EXTENDED_TRANSPARENT, Look, Place, STYLE_CAPTION, STYLE_CHILD,
     STYLE_MAXIMIZED, STYLE_MINIMIZED, STYLE_POPUP, STYLE_THICK_FRAME, STYLE_VISIBLE, Window,
+    Windows,
 };
 
 pub(crate) const NO_SIZE: u32 = 0x0001;
@@ -111,14 +112,42 @@ fn is_popup(window: &Window) -> bool {
 
 const MENU_CLASS: &str = "#32768";
 
+fn is_menu(windows: &Windows, window: &Window) -> bool {
+    let class = windows.classes.get(window.class);
+    class.is_some_and(|class| windows.atoms.text(class.atom) == MENU_CLASS)
+}
+
+fn answers_taskbar(session: &Session, window: &Window) -> bool {
+    const REACH: i32 = 8;
+    let (called_at, pointed) = (session.input.called_at(), session.input.surface());
+    let is_plain = window.style & (STYLE_THICK_FRAME | STYLE_MAXIMIZED) == 0
+        && !frame::is_framed(window)
+        && !covers_screen(session, window);
+    let windows = session.windows.lock();
+    if let Some(at) = called_at
+        && (is_menu(&windows, window) || is_plain && window.rect.has_edge_near(at, REACH))
+    {
+        return true;
+    }
+    let is_beside = |other: &u32| {
+        let is_of_program = |other: &Window| other.process == window.process;
+        *other != window.handle
+            && windows.stands_on_desktop(*other)
+            && windows.get(*other).is_some_and(is_of_program)
+    };
+    is_popup(window)
+        && (pointed == 0 || windows.stands_on_desktop(pointed))
+        && windows.top_levels().iter().any(is_beside)
+}
+
 fn floating_of(session: &Session, window: &Window) -> Floating {
     let windows = session.windows.lock();
-    let class = windows.classes.get(window.class);
-    let is_menu = class.is_some_and(|class| windows.atoms.text(class.atom) == MENU_CLASS);
-    let keyboard = if is_menu {
+    let keyboard = if is_menu(&windows, window) {
         Keyboard::Owner(window.owner)
     } else if window.extended_style & EXTENDED_NO_ACTIVATE != 0 {
         Keyboard::None
+    } else if window.stands_on_desktop {
+        Keyboard::OwnUntilPressedOutside
     } else {
         Keyboard::Own
     };
@@ -132,6 +161,9 @@ fn role_of(session: &Session, window: &Window) -> Role {
     let own = Role::Toplevel {
         owner: window.owner,
     };
+    if window.stands_on_desktop {
+        return Role::Floating(floating_of(session, window));
+    }
     if !is_popup(window) {
         return own;
     }
@@ -213,13 +245,19 @@ fn update_display(
 ) {
     let was_visible = before.style & STYLE_VISIBLE != 0;
     let before = before.rect;
-    let Some(window) = session.windows.lock().get(handle).cloned() else {
+    let Some(mut window) = session.windows.lock().get(handle).cloned() else {
         return;
     };
     if window.parent != session.root() {
         return;
     }
     let is_visible = window.style & STYLE_VISIBLE != 0;
+    if is_visible && !was_visible {
+        window.stands_on_desktop = answers_taskbar(session, &window);
+        if let Some(shown) = session.windows.lock().get_mut(handle) {
+            shown.stands_on_desktop = window.stands_on_desktop;
+        }
+    }
     if !is_visible {
         if was_visible {
             session.display.hide(handle);

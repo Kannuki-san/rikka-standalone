@@ -67,8 +67,8 @@ pub use crate::dragging::{
     finish_drag, inside_of, receive_drags, render_drag, start_drag,
 };
 pub use crate::taskbar::{
-    WM_WATCHED_GONE, icon_picture, open_taskbar, point_on_screen, post_message, process_of_window,
-    serve_taskbar, watch_window,
+    WM_WATCHED_GONE, call_from_taskbar, icon_picture, open_taskbar, post_message,
+    process_of_window, serve_taskbar, watch_window,
 };
 pub use crate::writing::{Composition, Field, arrived, attend, receive_compositions, show_caret};
 pub use rikka_nt_measures::geometry::Point;

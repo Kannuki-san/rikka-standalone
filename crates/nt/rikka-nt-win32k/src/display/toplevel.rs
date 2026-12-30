@@ -283,6 +283,26 @@ impl Shown {
         }
     }
 
+    pub(super) fn move_float(&mut self, globals: &Globals, contents: Contents, at: Point) {
+        if !contents.looks_like(&self.contents) {
+            self.fit(globals, contents, None);
+        }
+        if let Some(float) = self.float() {
+            float.place(at);
+        }
+        self.surface.commit();
+    }
+
+    pub(super) fn ends_outside(&self) -> bool {
+        self.float().is_some_and(Float::ends_outside)
+    }
+
+    pub(super) fn release_keyboard(&self) {
+        if let Some(float) = self.float() {
+            float.release_keyboard(&self.surface);
+        }
+    }
+
     pub(super) fn acknowledge(&self, serial: u32) {
         match &self.shell {
             Shell::Toplevel { xdg, .. } | Shell::Popup { xdg, .. } => xdg.ack_configure(serial),
