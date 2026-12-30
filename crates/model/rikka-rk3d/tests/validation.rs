@@ -1,4 +1,4 @@
-use rikka_model_core::glam::{Vec3, Vec4};
+use rikka_model_core::glam::{Quat, Vec3, Vec4};
 use rikka_rk3d::{
     AnimationChannel, AnimationTarget, Approval, ApprovalState, ColorStop, Document, Garment, Key,
     KeyMaker, Modifier, ModifierOperation, NaturalShape, Paint, PaintNode, Problem, Profile, Rule,
@@ -202,6 +202,15 @@ fn contradictions_are_found() {
             modifiers(document)[1].operation = ModifierOperation::Subdivide {
                 levels: 200,
                 smooth: true,
+            };
+        }),
+        ("endless lattice", Problem::InvalidValue, |document| {
+            modifiers(document)[1].operation = ModifierOperation::Lattice {
+                center: Vec3::ZERO,
+                turn: Quat::IDENTITY,
+                size: Vec3::ONE,
+                resolution: [u32::MAX; 3],
+                points: Vec::new(),
             };
         }),
         ("broken cage", Problem::BrokenMesh, |document| {
