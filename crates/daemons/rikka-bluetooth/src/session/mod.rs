@@ -177,7 +177,9 @@ impl Bluez {
                 let error = act::perform(&connection, request)
                     .err()
                     .map(|error| error.to_string());
-                prompts.withdraw();
+                if let Some(device) = &device {
+                    prompts.withdraw_for(device);
+                }
                 answering.emit(Event::Answered {
                     action,
                     device,

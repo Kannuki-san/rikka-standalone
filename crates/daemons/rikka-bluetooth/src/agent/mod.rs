@@ -48,7 +48,7 @@ impl Agent {
 #[zbus::interface(name = "org.bluez.Agent1")]
 impl Agent {
     async fn release(&self) {
-        self.prompts.withdraw();
+        self.prompts.withdraw_all();
     }
 
     async fn request_pin_code(&self, device: OwnedObjectPath) -> Result<String, Refusal> {
@@ -105,7 +105,7 @@ impl Agent {
     }
 
     async fn cancel(&self) {
-        self.prompts.withdraw();
+        self.prompts.withdraw_all();
     }
 }
 

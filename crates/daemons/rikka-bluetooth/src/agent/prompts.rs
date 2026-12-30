@@ -9,8 +9,13 @@ use crate::event::Event;
 use crate::prompt::{Prompt, Question, Reply};
 use rikka_bus::EventSink;
 
+struct Open {
+    device: DeviceId,
+    answer: Option<oneshot::Sender<Reply>>,
+}
+
 pub(crate) struct Prompts {
-    open: Mutex<HashMap<u64, Option<oneshot::Sender<Reply>>>>,
+    open: Mutex<HashMap<u64, Open>>,
     next: AtomicU64,
     report: EventSink<Event>,
 }
@@ -36,7 +41,13 @@ impl Prompts {
 
     fn open(&self, device: DeviceId, question: Question, answer: Option<oneshot::Sender<Reply>>) {
         let id = self.next.fetch_add(1, Ordering::Relaxed);
-        self.open.lock().insert(id, answer);
+        self.open.lock().insert(
+            id,
+            Open {
+                device: device.clone(),
+                answer,
+            },
+        );
         self.report.emit(Event::Asked(Prompt {
             id,
             device,
@@ -45,23 +56,31 @@ impl Prompts {
     }
 
     pub(crate) fn answer(&self, id: u64, reply: Reply) {
-        let Some(answer) = self.open.lock().remove(&id) else {
+        let Some(open) = self.open.lock().remove(&id) else {
             return;
         };
-        if let Some(answer) = answer {
+        if let Some(answer) = open.answer {
             let _ = answer.send(reply);
         }
         self.report.emit(Event::Withdrew(id));
     }
 
-    pub(crate) fn withdraw(&self) {
-        let open: Vec<u64> = {
-            let mut pending = self.open.lock();
-            let ids = pending.keys().copied().collect();
-            pending.clear();
-            ids
-        };
-        for id in open {
+    pub(crate) fn withdraw_all(&self) {
+        self.withdraw(|_| true);
+    }
+
+    pub(crate) fn withdraw_for(&self, device: &DeviceId) {
+        self.withdraw(|asked| asked == device);
+    }
+
+    fn withdraw(&self, over: impl Fn(&DeviceId) -> bool) {
+        let withdrawn: Vec<u64> = self
+            .open
+            .lock()
+            .extract_if(|_, open| over(&open.device))
+            .map(|(id, _)| id)
+            .collect();
+        for id in withdrawn {
             self.report.emit(Event::Withdrew(id));
         }
     }
