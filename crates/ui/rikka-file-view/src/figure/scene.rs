@@ -3,20 +3,18 @@ use std::time::Instant;
 
 use futures_channel::oneshot;
 use rikka_model::glam::{Vec2, Vec3, Vec4};
-use rikka_model::{AnimationId, Instance, Model, NodeId, Shading};
-use rikka_model_gpu::{Error as UploadError, GpuModel, Prepared, Restyle};
+use rikka_model::{AnimationId, Instance, Model, NodeId};
+use rikka_model_gpu::{Error as UploadError, GpuModel, ModelLook, Prepared, Restyle};
 use rikka_physics_trial::{Guides, Hands, Pull};
 use rikka_renderer::{Renderer, Uploads};
-use rikka_renderer_3d::{
-    Frame, Light, Outline, OverlayBatch, OverlayData, OverlayDepth, OverlayLines, ShadowQuality,
-    ToneMapping,
-};
+use rikka_renderer_3d::{Frame, Outline, OverlayBatch, OverlayData, OverlayDepth, OverlayLines};
 use rikka_spatial::{ClipSpace, View, Viewport};
 use rikka_sync::Mutex;
 use rikka_types::PixelSize;
 use rikka_viewport::{SceneCtx, ViewportScene};
 
 use crate::figure::orbit::Orbit;
+use crate::figure::shading::Character;
 use crate::figure::tried::{Computing, Fastened, Tried, TryoutError};
 use crate::figure::tryout::{Abilities, Course, Tryout};
 
@@ -26,18 +24,13 @@ const GUIDE_WIDTH: f32 = 1.6;
 const GUIDE_BEHIND: f32 = 0.35;
 const EDGES: Vec4 = Vec4::new(0.02, 0.03, 0.05, 0.4);
 
-const TOON_AMBIENT: f32 = 0.1;
-const TOON_KEY: f32 = 0.9;
-const AMBIENT: f32 = 0.25;
-const KEY: f32 = 3.0;
-const FILL: f32 = 0.8;
-
 pub(crate) type Shared = Arc<Mutex<Scene>>;
 
 pub(crate) struct Drawn(pub(crate) Shared);
 
 pub(crate) struct Ready {
     pub(crate) prepared: Prepared,
+    pub(crate) character: Character,
     pub(crate) trial: Option<Result<Tried, TryoutError>>,
 }
 
@@ -73,6 +66,7 @@ pub(crate) struct Scene {
     animation: Option<usize>,
     playing: bool,
     orbit: Orbit,
+    look: ModelLook,
     error: Option<UploadError>,
     size: PixelSize,
     drawn_at: Option<Instant>,
@@ -88,7 +82,7 @@ pub(crate) struct Scene {
 struct LoadedModel {
     gpu: GpuModel,
     instance: Instance,
-    toon: bool,
+    character: Character,
     trial: Option<Tried>,
     edges: Option<Restyle>,
 }
@@ -110,6 +104,7 @@ impl Scene {
             animation: None,
             playing: false,
             orbit: Orbit::default(),
+            look: ModelLook::Imported,
             error: None,
             size: PixelSize::ZERO,
             drawn_at: None,
@@ -146,6 +141,15 @@ impl Scene {
         self.error = None;
         self.dirty = true;
         uploaded
+    }
+
+    pub(crate) fn look(&self) -> ModelLook {
+        self.look
+    }
+
+    pub(crate) fn set_look(&mut self, look: ModelLook) {
+        self.look = look;
+        self.dirty = true;
     }
 
     pub(crate) fn play(&mut self, animation: usize) {
@@ -521,17 +525,24 @@ impl Scene {
         let Self {
             loaded,
             orbit,
+            look,
             error,
             tryout,
             trouble,
             ..
         } = self;
         let loaded = loaded.as_mut()?;
+        if loaded.gpu.look() != *look {
+            *error = loaded.gpu.set_look(renderer, *look).err();
+            *look = loaded.gpu.look();
+        }
         if let Err(refused) = loaded.gpu.refresh_materials(renderer, loaded.shown()) {
             *error = Some(refused);
         }
         let mut frame = Frame::new(orbit.camera(draft.aspect));
-        light(&mut frame, loaded.toon);
+        let figure = loaded
+            .character
+            .light(&mut frame, *look, loaded.shown(), orbit);
         frame.outline(Outline {
             enabled: false,
             ..Outline::default()
@@ -545,6 +556,9 @@ impl Scene {
             None => Vec::new(),
         };
         let mut drawing = loaded.gpu.drawing(loaded.shown());
+        if let Some(figure) = figure {
+            drawing = drawing.figure(figure);
+        }
         for (node, drape) in hung {
             drawing = drawing.drape(node, drape);
         }
@@ -568,12 +582,11 @@ impl Scene {
     }
 
     fn upload(&mut self, renderer: &mut Renderer, ready: Ready) {
-        let Ready { prepared, trial } = ready;
-        let toon = prepared
-            .model()
-            .materials
-            .iter()
-            .any(|material| matches!(material.shading, Shading::Toon(_)));
+        let Ready {
+            prepared,
+            character,
+            trial,
+        } = ready;
         let gpu = match GpuModel::upload_prepared(renderer, prepared) {
             Ok(gpu) => gpu,
             Err(error) => {
@@ -610,7 +623,7 @@ impl Scene {
         self.loaded = Some(LoadedModel {
             gpu,
             instance,
-            toon,
+            character,
             trial,
             edges: None,
         });
@@ -660,30 +673,4 @@ fn start(instance: &mut Instance, animation: usize) {
     if instance.player().duration() <= 0.0 {
         instance.player_mut().pause();
     }
-}
-
-fn light(frame: &mut Frame, toon: bool) {
-    if toon {
-        frame
-            .tone_mapping(ToneMapping::Clamp)
-            .ambient(Vec3::splat(TOON_AMBIENT))
-            .light(
-                Light::directional(Vec3::new(-0.35, -0.6, -0.7))
-                    .intensity(TOON_KEY)
-                    .shadow(ShadowQuality::None),
-            );
-        return;
-    }
-    frame
-        .ambient(Vec3::splat(AMBIENT))
-        .light(
-            Light::directional(Vec3::new(-0.4, -0.9, -0.5))
-                .intensity(KEY)
-                .shadow(ShadowQuality::Medium),
-        )
-        .light(
-            Light::directional(Vec3::new(0.6, -0.2, 0.5))
-                .intensity(FILL)
-                .shadow(ShadowQuality::None),
-        );
 }

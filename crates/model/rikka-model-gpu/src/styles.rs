@@ -1,27 +1,66 @@
-use rikka_model_core::MaterialId;
-use rikka_renderer::Renderer;
-use rikka_renderer_3d::Three;
-use rikka_renderer_3d::{MaterialDesc, MaterialTemplate, Value};
+use rikka_model_core::{MaterialId, ToonSurface};
+use rikka_renderer::{Reclaimer, Renderer};
+use rikka_renderer_3d::{
+    MaterialDesc, MaterialId as GpuMaterial, MaterialTemplate, Reclaim3d, Three, Value,
+};
 
 use crate::error::{Error, Result};
 use crate::gpu_model::GpuModel;
-use crate::materials;
+use crate::materials::Described;
 
 #[derive(Debug)]
-pub(crate) struct Base {
+pub(crate) struct Dress {
+    pub(crate) surface: Option<ToonSurface>,
     pub(crate) original: MaterialDesc,
-    pub(crate) outline: Option<MaterialDesc>,
+    pub(crate) outlined: bool,
     pub(crate) styled: MaterialDesc,
+    pub(crate) body: GpuMaterial,
+    pub(crate) line: Option<GpuMaterial>,
 }
 
-impl Base {
-    pub(crate) fn new(original: MaterialDesc, outline: Option<MaterialDesc>) -> Self {
-        Self {
+impl Dress {
+    pub(crate) fn new(
+        renderer: &mut Renderer,
+        original: MaterialDesc,
+        outline: Option<MaterialDesc>,
+        surface: Option<ToonSurface>,
+    ) -> Result<Self> {
+        let outlined = outline.is_some();
+        let (body, line) = created(renderer, original.clone(), outline)?;
+        Ok(Self {
+            surface,
             styled: original.clone(),
             original,
-            outline,
+            outlined,
+            body,
+            line,
+        })
+    }
+
+    pub(crate) fn reclaim(self, reclaimer: &Reclaimer) {
+        reclaimer.material(self.body);
+        if let Some(line) = self.line {
+            reclaimer.material(line);
         }
     }
+}
+
+fn created(
+    renderer: &mut Renderer,
+    body: MaterialDesc,
+    outline: Option<MaterialDesc>,
+) -> Result<(GpuMaterial, Option<GpuMaterial>)> {
+    let mut three = renderer.three();
+    let body = three.create_material(body).map_err(Error::material)?;
+    let line = match outline.map(|outline| three.create_material(outline)) {
+        Some(Ok(line)) => Some(line),
+        Some(Err(error)) => {
+            three.destroy_material(body);
+            return Err(Error::material(error));
+        }
+        None => None,
+    };
+    Ok((body, line))
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -35,7 +74,7 @@ pub struct MaterialStyle<'a> {
 impl GpuModel {
     #[must_use]
     pub fn base(&self, material: MaterialId) -> Option<&MaterialDesc> {
-        self.bases().get(material.index()).map(|base| &base.styled)
+        self.dress(material).map(|dress| &dress.styled)
     }
 
     pub fn apply_style(
@@ -44,40 +83,18 @@ impl GpuModel {
         material: MaterialId,
         style: MaterialStyle<'_>,
     ) -> Result<()> {
-        let at = material.index();
-        let base = self.bases().get(at).ok_or(Error::NoMaterial(at))?;
+        let base = self
+            .dress(material)
+            .ok_or(Error::NoMaterial(material.index()))?;
         let styled = styled(&base.original, style).map_err(Error::material)?;
         let drawn = with_values(styled.clone(), style.values).map_err(Error::material)?;
-        let outline = match (style.outline, &base.outline) {
-            (Some(false), _) | (None, None) => None,
-            (Some(true), None) => Some(with_values(
-                styled
-                    .clone()
-                    .state(materials::outline_state(self.model().material(material)))
-                    .hull(),
-                style.values,
-            )),
-            (_, Some(outline)) => {
-                Some(self::styled(outline, style).and_then(|desc| with_values(desc, style.values)))
-            }
-        }
-        .transpose()
-        .map_err(Error::material)?;
-        let main = renderer
-            .three()
-            .create_material(drawn)
-            .map_err(Error::material)?;
-        let outline = match outline {
-            Some(desc) => match renderer.three().create_material(desc) {
-                Ok(id) => Some(id),
-                Err(error) => {
-                    renderer.three().destroy_material(main);
-                    return Err(Error::material(error));
-                }
-            },
-            None => None,
-        };
-        self.replace(at, main, outline, styled);
+        let outline = style.outline.unwrap_or(base.outlined).then(|| {
+            let described = self.model().material(material);
+            self.look()
+                .describe_outline(&drawn, described, base.surface)
+        });
+        let (body, line) = created(renderer, drawn, outline)?;
+        self.replace(material, body, line, styled);
         Ok(())
     }
 
@@ -87,9 +104,8 @@ impl GpuModel {
         material: MaterialId,
         values: &[(&str, Value)],
     ) -> Result<()> {
-        let at = material.index();
-        if at >= self.bases().len() {
-            return Err(Error::NoMaterial(at));
+        if self.dress(material).is_none() {
+            return Err(Error::NoMaterial(material.index()));
         }
         renderer
             .three()
@@ -104,8 +120,6 @@ impl GpuModel {
         Ok(())
     }
 }
-
-type Described = rikka_renderer_3d::Result<MaterialDesc>;
 
 fn styled(desc: &MaterialDesc, style: MaterialStyle<'_>) -> Described {
     let desc = match style.template {

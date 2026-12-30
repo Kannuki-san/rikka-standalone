@@ -15,7 +15,7 @@ pub enum ToonSurface {
     Stocking,
 }
 
-const RULES: [(ToonSurface, &[&str]); 10] = [
+const RULES: [(ToonSurface, &[&str]); 11] = [
     (
         ToonSurface::Blush,
         &[
@@ -29,6 +29,8 @@ const RULES: [(ToonSurface, &[&str]); 10] = [
             "cheek",
             "tear",
             "tears",
+            "表情",
+            "expression",
         ],
     ),
     (
@@ -117,6 +119,7 @@ const RULES: [(ToonSurface, &[&str]); 10] = [
             "肌", "皮膚", "素体", "身体", "体", "首", "耳", "skin", "body", "neck", "ear",
         ],
     ),
+    (ToonSurface::Face, &["head"]),
 ];
 
 impl ToonSurface {

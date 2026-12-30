@@ -1,42 +1,20 @@
 use rikka_shader_graph::{
-    Arg, Builder, Constant, Error, Graph, GraphKind, Input, Library, NodeKind, Op, ParameterDecl,
-    Wire,
+    Arg, Builder, Error, Graph, GraphKind, Input, Library, NodeKind, Op, ParameterDecl, Wire,
 };
-use rikka_slang::{Hint, Literal, ParameterKind, TextureKind};
+use rikka_slang::{Literal, ParameterKind, TextureKind};
 
-use crate::import::{self, Class, classed};
+use crate::import;
+use crate::parts::{self, Wet};
 
 const MMD_LIGHT: f32 = 154.0 / 255.0;
 const MTOON_STEP: f32 = 2.0;
 const SCREEN_WIDTH: f32 = 3.0;
-const MATCAP_VIEW_NORMAL: f32 = 1.0;
 const MMD_SHADE_SLOPE: f32 = 3.0;
 
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct Style {
-    pub mmd: bool,
-    pub mtoon: bool,
-    pub anime: bool,
-}
-
-impl Style {
-    pub(crate) const MMD: Self = Self {
-        mmd: true,
-        mtoon: false,
-        anime: false,
-    };
-
-    pub(crate) const MTOON: Self = Self {
-        mmd: false,
-        mtoon: true,
-        anime: false,
-    };
-
-    pub(crate) const ANIME: Self = Self {
-        mmd: true,
-        mtoon: true,
-        anime: true,
-    };
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Flavor {
+    Mmd,
+    Mtoon,
 }
 
 struct Draft<'b, 'l> {
@@ -44,10 +22,6 @@ struct Draft<'b, 'l> {
 }
 
 impl Draft<'_, '_> {
-    fn number(&mut self, value: f32) -> Wire {
-        self.builder.constant(Constant::scalar(value))
-    }
-
     fn port<const N: usize>(&mut self, id: &str, inputs: [(&str, Arg); N], port: &str) -> Wire {
         let node = self.builder.external(id, inputs);
         self.builder.out(node, port)
@@ -83,10 +57,6 @@ impl Draft<'_, '_> {
         self.builder.parameter(decl)
     }
 
-    fn float(&mut self, name: &str, default: f32, group: &str) -> Wire {
-        self.parameter(ParameterDecl::float(name, default).with_group(group))
-    }
-
     fn unit(&mut self, name: &str, default: f32, group: &str) -> Wire {
         self.parameter(
             ParameterDecl::float(name, default)
@@ -109,24 +79,8 @@ impl Draft<'_, '_> {
         )
     }
 
-    fn plane(&mut self, name: &str, default: [f32; 2], group: &str) -> Wire {
-        self.parameter(
-            ParameterDecl::new(name, ParameterKind::Vec2)
-                .with_default(Literal::Vec2(default))
-                .with_group(group),
-        )
-    }
-
     fn texture(&mut self, name: &str, kind: TextureKind, group: &str) -> Wire {
         self.parameter(ParameterDecl::texture(name, kind).with_group(group))
-    }
-
-    fn feature(&mut self, name: &str, presets: &[(&[Class], f32)]) -> Wire {
-        let mut decl = ParameterDecl::float(name, 0.0)
-            .with_range(0.0, 1.0)
-            .with_group("anime");
-        decl.presets = classed(presets);
-        self.parameter(decl)
     }
 }
 
@@ -135,42 +89,13 @@ struct Rim {
     mix: Wire,
 }
 
-pub(crate) fn character(library: &Library, style: Style) -> Result<Graph, Error> {
+pub(crate) fn character(library: &Library, flavor: Flavor) -> Result<Graph, Error> {
     let mut builder = Builder::new(GraphKind::Material, library);
     let mut draft = Draft {
         builder: &mut builder,
     };
-    shade(&mut draft, style);
+    shade(&mut draft, flavor);
     builder.finish()
-}
-
-fn animated_uv(d: &mut Draft<'_, '_>) -> Wire {
-    let plain = d.builder.input(Input::Uv);
-    let mask_texture = d.texture("uv_animation_mask_texture", TextureKind::Data, "uv");
-    let mask = d.sample(TextureKind::Data, &mask_texture, &plain, "rgba");
-    let mask = d.builder.swizzle(mask, "z");
-    let offset = d.plane("uv_offset", [0.0, 0.0], "uv");
-    let scale = d.plane("uv_scale", [1.0, 1.0], "uv");
-    let rotation = d.parameter(
-        ParameterDecl::float("uv_rotation", 0.0)
-            .with_group("uv")
-            .with_hint(Hint::Angle),
-    );
-    let scroll = d.plane("uv_scroll", [0.0, 0.0], "uv");
-    let spin = d.float("uv_spin", 0.0, "uv");
-    d.port(
-        "vector.uv_transform",
-        [
-            ("uv", plain.into()),
-            ("offset", offset.into()),
-            ("scale", scale.into()),
-            ("rotation", rotation.into()),
-            ("scroll", scroll.into()),
-            ("spin", spin.into()),
-            ("mask", mask.into()),
-        ],
-        "uv",
-    )
 }
 
 fn mtoon_rim(d: &mut Draft<'_, '_>, normal: &Wire, uv: &Wire) -> Rim {
@@ -210,10 +135,28 @@ fn mtoon_rim(d: &mut Draft<'_, '_>, normal: &Wire, uv: &Wire) -> Rim {
     Rim { color, mix }
 }
 
-fn shade(d: &mut Draft<'_, '_>, style: Style) {
-    let uv = match style.mtoon {
-        true => animated_uv(d),
-        false => d.builder.input(Input::Uv),
+fn shifted(d: &mut Draft<'_, '_>, facing: &Wire, uv: &Wire) -> Wire {
+    let shift = d.parameter(
+        ParameterDecl::float("shading_shift", 0.0)
+            .with_soft_range(-1.0, 1.0)
+            .with_group("shade"),
+    );
+    let texture = d.texture("shading_shift_texture", TextureKind::Data, "shade");
+    let scale = d.parameter(ParameterDecl::float("shading_shift_scale", 1.0).with_group("shade"));
+    let painted = d.sample(TextureKind::Data, &texture, uv, "rgba");
+    let painted = d.builder.swizzle(painted, "x");
+    let bound = d.port("texture.bound", [("texture", texture.into())], "value");
+    let painted = d.multiply(painted, scale);
+    let painted = d.multiply(painted, bound);
+    let shift = d.add(shift, painted);
+    d.add(facing, shift)
+}
+
+fn shade(d: &mut Draft<'_, '_>, flavor: Flavor) {
+    let is_mmd = flavor == Flavor::Mmd;
+    let uv = match flavor {
+        Flavor::Mtoon => parts::animated_uv(d.builder),
+        Flavor::Mmd => d.builder.input(Input::Uv),
     };
 
     let base_color = import::base_color(d.builder);
@@ -223,21 +166,21 @@ fn shade(d: &mut Draft<'_, '_>, style: Style) {
         [("texture", base_texture.into()), ("uv", (&uv).into())],
     );
     let picture_rgb = d.builder.out(picture, "rgb");
-    let picture_rgb = match style.mmd {
-        true => import::tinted(d.builder, &picture_rgb, import::BASE_TINT),
-        false => picture_rgb,
+    let picture_rgb = match flavor {
+        Flavor::Mmd => import::tinted(d.builder, &picture_rgb, import::BASE_TINT),
+        Flavor::Mtoon => picture_rgb,
     };
     let picture_alpha = d.builder.out(picture, "a");
     let vertex = d.builder.input(Input::VertexColor);
     let vertex = d.builder.swizzle(vertex, "xyz");
     let color = d.builder.swizzle(&base_color, "xyz");
-    let material = match style.mmd {
-        true => {
+    let material = match flavor {
+        Flavor::Mmd => {
             let ambient = import::ambient_color(d.builder);
             let lifted = d.add(color, ambient);
             d.builder.saturate(lifted)
         }
-        false => color,
+        Flavor::Mtoon => color,
     };
     let painted = d.multiply(&material, &picture_rgb);
     let mut albedo = d.multiply(&painted, &vertex);
@@ -260,115 +203,34 @@ fn shade(d: &mut Draft<'_, '_>, style: Style) {
         .op(Op::NormalMap, [tangent_normal.into(), normal_scale.into()]);
 
     let shade_color = import::shade_color(d.builder);
-    let shade_picture = match style.mtoon {
-        true => {
+    let shade_picture = match flavor {
+        Flavor::Mtoon => {
             let shade_texture = d.texture("shade_texture", TextureKind::Colour, "shade");
-            let shade_rgb = d.sample(TextureKind::Colour, &shade_texture, &uv, "rgb");
-            match style.mmd {
-                true => import::tinted(d.builder, &shade_rgb, import::BASE_TINT),
-                false => shade_rgb,
-            }
+            d.sample(TextureKind::Colour, &shade_texture, &uv, "rgb")
         }
-        false => picture_rgb.clone(),
+        Flavor::Mmd => picture_rgb,
     };
     let shade_painted = d.multiply(shade_color, shade_picture);
     let mut shade = d.multiply(shade_painted, &vertex);
 
     let mut added = None;
-    if style.mmd {
-        let detail_texture = import::detail_texture(d.builder);
-        let second_uv = d.builder.input(Input::SecondUv);
-        let sampled = d.builder.texture(
-            TextureKind::Colour,
-            [("texture", detail_texture.into()), ("uv", second_uv.into())],
-        );
-        let detail_alpha = d.builder.out(sampled, "a");
-        alpha = d.multiply(alpha, detail_alpha);
-        let detail = d.builder.out(sampled, "rgb");
-        let detail = import::tinted(d.builder, &detail, import::DETAIL_TINT);
-        albedo = d.multiply(albedo, &detail);
-        shade = d.multiply(shade, detail);
+    if is_mmd {
+        let detail = parts::detail(d.builder);
+        alpha = d.multiply(alpha, detail.alpha);
+        albedo = d.multiply(albedo, &detail.rgb);
+        shade = d.multiply(shade, detail.rgb);
 
-        let sphere_texture = import::sphere_texture(d.builder);
-        let mode = import::sphere_mode(d.builder);
-        let flipped = d.number(1.0);
-        let view_normal = d.number(MATCAP_VIEW_NORMAL);
-        let at = d.port(
-            "npr.matcap_uv",
-            [
-                ("normal", (&normal).into()),
-                ("mode", view_normal.into()),
-                ("flip", flipped.into()),
-            ],
-            "uv",
-        );
-        let sampled = d.builder.texture(
-            TextureKind::Colour,
-            [("texture", (&sphere_texture).into()), ("uv", at.into())],
-        );
-        let sphere = d.builder.out(sampled, "rgb");
-        let sphere = import::tinted(d.builder, &sphere, import::SPHERE_TINT);
-        let sphere_alpha = d.builder.out(sampled, "a");
-        let compare = |d: &mut Draft<'_, '_>, index: f32| {
-            let target = d.number(index);
-            let close = d.number(0.25);
-            let equal = d.number(4.0);
-            d.builder.op(
-                Op::Compare,
-                [(&mode).into(), target.into(), close.into(), equal.into()],
-            )
-        };
-        let adding = compare(d, import::SphereMode::Add.index() as f32);
-        let present = d.port(
-            "texture.bound",
-            [("texture", sphere_texture.into())],
-            "value",
-        );
-        let adding = d.multiply(adding, present);
-        let multiplying = compare(d, import::SphereMode::Multiply.index() as f32);
-        let applied = d.add(&adding, &multiplying);
-        let opaque = d.number(1.0);
-        let opacity = d.builder.lerp(opaque, sphere_alpha, applied);
-        alpha = d.multiply(alpha, opacity);
-        let white = d.builder.constant(Constant::vec3(1.0, 1.0, 1.0));
-        let factor = d.builder.lerp(white, &sphere, multiplying);
-        albedo = d.multiply(albedo, &factor);
-        shade = d.multiply(shade, &factor);
-        added = Some(d.multiply(sphere, adding));
+        let sphere = parts::sphere(d.builder, &normal);
+        alpha = d.multiply(alpha, sphere.alpha);
+        albedo = d.multiply(albedo, &sphere.factor);
+        shade = d.multiply(shade, sphere.factor);
+        added = Some(sphere.added);
     }
 
-    let rim = style.mtoon.then(|| mtoon_rim(d, &normal, &uv));
+    let rim = (!is_mmd).then(|| mtoon_rim(d, &normal, &uv));
     let rim_lit = rim.as_ref().map(|rim| d.multiply(&rim.color, &rim.mix));
-    let extra = match (&added, &rim_lit) {
-        (Some(added), Some(rim)) => Some(d.add(added, rim)),
-        (Some(added), None) => Some(added.clone()),
-        (None, Some(rim)) => Some(rim.clone()),
-        (None, None) => None,
-    };
 
-    let porosity = import::porosity(d.builder);
-    let wet = d.builder.external(
-        "npr.wet",
-        [
-            ("albedo", albedo.into()),
-            ("porosity", (&porosity).into()),
-            ("normal", (&normal).into()),
-        ],
-    );
-    let lit = d.builder.out(wet, "albedo");
-    let film = d.builder.out(wet, "film");
-    let film_normal = d.builder.out(wet, "film_normal");
-    let film_view = d.builder.out(wet, "film_view");
-    let dry = d.one_minus(&film_view);
-    let shade = d.port(
-        "npr.wet",
-        [
-            ("albedo", shade.into()),
-            ("porosity", porosity.into()),
-            ("normal", (&normal).into()),
-        ],
-        "albedo",
-    );
+    let wet = Wet::new(d.builder, albedo, shade, &normal);
 
     let light = d.builder.input(Input::LightDirection);
     let sample = d
@@ -377,131 +239,39 @@ fn shade(d: &mut Draft<'_, '_>, style: Style) {
     let radiance = d.builder.out(sample, "color");
     let attenuation = d.builder.out(sample, "attenuation");
     let shadowing = d.builder.external("light.shadow", []);
-    let mut shadow = d.builder.out(shadowing, "map");
+    let shadow = d.builder.out(shadowing, "map");
     let tint = d.builder.out(shadowing, "filter");
     let scale = d.port("npr.light_scale", [], "value");
     let falloff = d.multiply(attenuation, scale);
     let tinted = d.multiply(radiance, tint);
     let irradiance = d.multiply(tinted, falloff);
-    let mut facing = d.builder.dot(&normal, &light);
+    let facing = d.builder.dot(&normal, &light);
 
-    let anime = style.anime.then(|| {
-        let hair_shadow = d.feature(
-            "hair_shadow",
-            &[(
-                &[
-                    Class::Skin,
-                    Class::Face,
-                    Class::Mouth,
-                    Class::Lash,
-                    Class::Blush,
-                    Class::Eye,
-                ],
-                1.0,
-            )],
-        );
-        let face_shadow = d.feature(
-            "face_shadow",
-            &[(&[Class::Face, Class::Mouth, Class::Blush], 1.0)],
-        );
-        let scatter = d.feature(
-            "scatter",
-            &[(
-                &[
-                    Class::Skin,
-                    Class::Face,
-                    Class::Mouth,
-                    Class::Lash,
-                    Class::Blush,
-                ],
-                0.25,
-            )],
-        );
-        let strands = d.feature("strands", &[(&[Class::Hair], 1.0)]);
-        let depth_rim = d.feature(
-            "depth_rim",
-            &[(
-                &[
-                    Class::Cloth,
-                    Class::Skin,
-                    Class::Face,
-                    Class::Hair,
-                    Class::Stocking,
-                ],
-                0.6,
-            )],
-        );
-        let distance = d.parameter(
-            ParameterDecl::float("hair_shadow_distance", 0.03)
-                .with_soft_range(0.0, 0.2)
-                .with_group("anime"),
-        );
-        let reach = d.parameter(
-            ParameterDecl::float("hair_shadow_reach", 0.15)
-                .with_soft_range(0.0, 1.0)
-                .with_group("anime"),
-        );
-        let hair = d.port(
-            "npr.hair_shadow",
-            [
-                ("light", (&light).into()),
-                ("distance", distance.into()),
-                ("reach", reach.into()),
-            ],
-            "lit",
-        );
-        let one = d.number(1.0);
-        let hair = d.builder.lerp(one, hair, hair_shadow);
-        shadow = d.multiply(&shadow, hair);
-        let face = d.port("npr.face_procedural", [("light", (&light).into())], "value");
-        facing = d.builder.lerp(&facing, face, face_shadow);
-        (scatter, strands, depth_rim)
-    });
-
-    let mut shifted = facing.clone();
-    if style.mtoon {
-        let shift = d.parameter(
-            ParameterDecl::float("shading_shift", 0.0)
-                .with_soft_range(-1.0, 1.0)
-                .with_group("shade"),
-        );
-        let shift_texture = d.texture("shading_shift_texture", TextureKind::Data, "shade");
-        let shift_scale = d.float("shading_shift_scale", 1.0, "shade");
-        let painted = d.sample(TextureKind::Data, &shift_texture, &uv, "rgba");
-        let painted = d.builder.swizzle(painted, "x");
-        let bound = d.port(
-            "texture.bound",
-            [("texture", shift_texture.into())],
-            "value",
-        );
-        let painted = d.multiply(painted, shift_scale);
-        let painted = d.multiply(painted, bound);
-        let shift = d.add(shift, painted);
-        shifted = d.add(shifted, shift);
-    }
+    let value = match flavor {
+        Flavor::Mtoon => shifted(d, &facing, &uv),
+        Flavor::Mmd => facing.clone(),
+    };
     let toony = d.unit(
         "shading_toony",
-        match style.mmd {
-            true => 0.95,
-            false => 0.9,
+        match flavor {
+            Flavor::Mmd => 0.95,
+            Flavor::Mtoon => 0.9,
         },
         "shade",
     );
-    let edge = d.number(0.0);
-    let mode = d.number(MTOON_STEP);
     let step = d.port(
         "npr.toon_step",
         [
-            ("value", shifted.into()),
-            ("edge", edge.into()),
-            ("mode", mode.into()),
+            ("value", value.into()),
+            ("edge", 0.0.into()),
+            ("mode", MTOON_STEP.into()),
             ("toony", toony.into()),
         ],
         "value",
     );
     let shading = d.multiply(step, &shadow);
-    let full = d.plus(lit.clone(), extra.as_ref());
-    let cel = d.builder.lerp(&shade, &lit, &shading);
+    let full = d.plus(wet.lit.clone(), added.as_ref().or(rim_lit.as_ref()));
+    let cel = d.builder.lerp(&wet.shade, &wet.lit, &shading);
     let cel = d.plus(cel, added.as_ref());
     let unramped = match &rim_lit {
         Some(rim) => {
@@ -510,51 +280,13 @@ fn shade(d: &mut Draft<'_, '_>, style: Style) {
         }
         None => cel,
     };
-    let toned = match style.mmd {
-        true => {
-            let toon_texture = import::toon_texture(d.builder);
-            let bound = d.port(
-                "texture.bound",
-                [("texture", (&toon_texture).into())],
-                "value",
-            );
-            let ramp = d.port(
-                "npr.vertical_ramp",
-                [
-                    ("texture", (&toon_texture).into()),
-                    ("facing", (&facing).into()),
-                ],
-                "color",
-            );
-            let lowest = d.number(-1.0);
-            let bottom = d.port(
-                "npr.vertical_ramp",
-                [("texture", toon_texture.into()), ("facing", lowest.into())],
-                "color",
-            );
-            let tone = d.builder.lerp(bottom, ramp, &shadow);
-            let slope = d.number(MMD_SHADE_SLOPE);
-            let facing_light = d.multiply(&facing, slope);
-            let facing_light = d.builder.saturate(facing_light);
-            let bright = d
-                .builder
-                .op(Op::Minimum, [facing_light.into(), (&shadow).into()]);
-            let dark = d.one_minus(&bright);
-            let retoned = import::tinted(d.builder, &tone, import::TOON_TINT);
-            let change = d.builder.subtract(retoned, &tone);
-            let change = d.multiply(change, dark);
-            let tone = d.add(tone, &change);
-            let ramped = d.multiply(&full, tone);
-            let changed = d.multiply(&full, change);
-            let unramped = d.add(unramped, changed);
-            d.builder
-                .op(Op::Switch, [unramped.into(), ramped.into(), bound.into()])
-        }
-        false => unramped,
+    let toned = match flavor {
+        Flavor::Mmd => ramped(d, &full, unramped, &facing, &shadow),
+        Flavor::Mtoon => unramped,
     };
     let mut direct = d.multiply(&irradiance, toned);
 
-    if style.mmd {
+    if is_mmd {
         let specular_color = import::specular_color(d.builder);
         let power = import::specular_power(d.builder);
         let term = d.port(
@@ -566,57 +298,16 @@ fn shade(d: &mut Draft<'_, '_>, style: Style) {
             ],
             "term",
         );
-        let level = d.number(MMD_LIGHT);
-        let reflect = d.multiply(specular_color, level);
+        let reflect = d.multiply(specular_color, MMD_LIGHT);
         let highlight = d.multiply(reflect, term);
         let highlight = d.multiply(highlight, &shadow);
         let highlight = d.multiply(highlight, &irradiance);
         direct = d.add(direct, highlight);
     }
+    let direct = wet.glinting(d.builder, direct, &shadow, &irradiance);
 
-    if let Some((scatter, strands, depth_rim)) = anime {
-        let bands = d.port("npr.scatter_bands", [("facing", (&facing).into())], "value");
-        let bands = d.multiply(bands, scatter);
-        let warmed = d.multiply(bands, &lit);
-        let warmed = d.multiply(warmed, &irradiance);
-        direct = d.add(direct, warmed);
-
-        let glossed = d.port(
-            "npr.kajiya_kay",
-            [("normal", (&normal).into()), ("light", (&light).into())],
-            "color",
-        );
-        let glossed = d.multiply(glossed, strands);
-        let glossed = d.multiply(glossed, &lit);
-        let glossed = d.multiply(glossed, &shadow);
-        let glossed = d.multiply(glossed, &irradiance);
-        direct = d.add(direct, glossed);
-
-        let mask = d.port("npr.depth_rim", [("normal", (&normal).into())], "mask");
-        let side = d.port("npr.light_side", [("facing", (&facing).into())], "value");
-        let edge = d.multiply(mask, side);
-        let edge = d.multiply(edge, depth_rim);
-        let edge = d.multiply(edge, &lit);
-        let edge = d.multiply(edge, &irradiance);
-        direct = d.add(direct, edge);
-    }
-
-    let glint = d.port(
-        "npr.wet_glint",
-        [
-            ("film_normal", (&film_normal).into()),
-            ("film", (&film).into()),
-            ("light", (&light).into()),
-        ],
-        "value",
-    );
-    let glint = d.multiply(glint, &shadow);
-    let glint = d.multiply(glint, &irradiance);
-    let direct = d.multiply(direct, &dry);
-    let direct = d.add(direct, glint);
-
-    let sky = match style.mtoon {
-        true => {
+    let sky = match flavor {
+        Flavor::Mtoon => {
             let equalization = d.unit("gi_equalization", 0.9, "shade");
             d.port(
                 "light.environment",
@@ -627,7 +318,7 @@ fn shade(d: &mut Draft<'_, '_>, style: Style) {
                 "equalized",
             )
         }
-        false => d.port("light.indirect", [("normal", (&normal).into())], "sky"),
+        Flavor::Mmd => d.port("light.indirect", [("normal", (&normal).into())], "sky"),
     };
     let mut ambient = d.multiply(&sky, &full);
     if let Some(rim) = &rim {
@@ -635,17 +326,7 @@ fn shade(d: &mut Draft<'_, '_>, style: Style) {
         let constant = d.multiply(&rim.color, unlit);
         ambient = d.add(ambient, constant);
     }
-    let film_light = d.builder.external(
-        "npr.wet_film",
-        [("film_normal", film_normal.into()), ("film", film.into())],
-    );
-    let sheen = d.builder.out(film_light, "sheen");
-    let reflection = d.builder.out(film_light, "reflection");
-    let ambient = d.multiply(ambient, &dry);
-    let sheen = d.multiply(sheen, &sky);
-    let reflection = d.multiply(reflection, &film_view);
-    let ambient = d.add(ambient, sheen);
-    let ambient = d.add(ambient, reflection);
+    let ambient = wet.filmed(d.builder, ambient, &sky);
 
     let lighting = d.builder.shader(
         NodeKind::Lighting,
@@ -664,8 +345,8 @@ fn shade(d: &mut Draft<'_, '_>, style: Style) {
     );
 
     let outline_color = import::outline_color(d.builder);
-    let outline = match style.mtoon {
-        true => {
+    let outline = match flavor {
+        Flavor::Mtoon => {
             let mix = d.unit("outline_lighting_mix", 1.0, "outline");
             let tinted = d.multiply(&outline_color, &mix);
             let light = d.multiply(&tinted, &direct);
@@ -678,50 +359,25 @@ fn shade(d: &mut Draft<'_, '_>, style: Style) {
                 [("light", light.into()), ("ambient", ambient.into())],
             )
         }
-        false => d
-            .builder
-            .shader(NodeKind::Emission, [("color", outline_color.into())]),
+        Flavor::Mmd => parts::unlit_line(d.builder, &outline_color),
     };
-    let outline = match style.mmd {
-        true => {
-            let opacity = import::outline_opacity(d.builder);
-            let clear = d.builder.shader(NodeKind::Transparent, []);
-            d.builder.shader(
-                NodeKind::MixShader,
-                [
-                    ("a", clear.into()),
-                    ("b", outline.into()),
-                    ("factor", opacity.into()),
-                ],
-            )
-        }
-        false => outline,
-    };
-    let mut width = import::outline_width(d.builder);
-    let mode = match style.mtoon {
-        true => {
+    let width = import::outline_width(d.builder);
+    let (width, mode): (Wire, Arg) = match flavor {
+        Flavor::Mtoon => {
             let width_texture = d.texture("outline_width_texture", TextureKind::Data, "outline");
             let painted = d.sample(TextureKind::Data, &width_texture, &uv, "rgba");
             let painted = d.builder.swizzle(painted, "y");
-            width = d.multiply(width, painted);
-            let mode = d.parameter(
-                ParameterDecl::new(
-                    "outline_width_mode",
-                    ParameterKind::Enum {
-                        options: vec!["world".to_owned(), "screen".to_owned()],
-                    },
-                )
-                .with_default(Literal::Enum(0))
-                .with_group("outline"),
-            );
-            let screen = d.number(SCREEN_WIDTH);
-            d.multiply(mode, screen)
+            let mode = parts::outline_width_mode(d.builder);
+            (
+                d.multiply(width, painted),
+                d.multiply(mode, SCREEN_WIDTH).into(),
+            )
         }
-        false => d.number(SCREEN_WIDTH),
+        Flavor::Mmd => (width, SCREEN_WIDTH.into()),
     };
     let width = d.port(
         "npr.outline_width",
-        [("width", width.into()), ("mode", mode.into())],
+        [("width", width.into()), ("mode", mode)],
         "value",
     );
     d.builder.output([
@@ -730,4 +386,41 @@ fn shade(d: &mut Draft<'_, '_>, style: Style) {
         ("outline", outline.into()),
         ("outline_width", width.into()),
     ]);
+}
+
+fn ramped(
+    d: &mut Draft<'_, '_>,
+    full: &Wire,
+    unramped: Wire,
+    facing: &Wire,
+    shadow: &Wire,
+) -> Wire {
+    let texture = import::toon_texture(d.builder);
+    let bound = d.port("texture.bound", [("texture", (&texture).into())], "value");
+    let ramp = d.port(
+        "npr.vertical_ramp",
+        [("texture", (&texture).into()), ("facing", facing.into())],
+        "color",
+    );
+    let bottom = d.port(
+        "npr.vertical_ramp",
+        [("texture", texture.into()), ("facing", (-1.0).into())],
+        "color",
+    );
+    let tone = d.builder.lerp(bottom, ramp, shadow);
+    let facing_light = d.multiply(facing, MMD_SHADE_SLOPE);
+    let facing_light = d.builder.saturate(facing_light);
+    let bright = d
+        .builder
+        .op(Op::Minimum, [facing_light.into(), shadow.into()]);
+    let dark = d.one_minus(&bright);
+    let retoned = import::tinted(d.builder, &tone, import::TOON_TINT);
+    let change = d.builder.subtract(retoned, &tone);
+    let change = d.multiply(change, dark);
+    let tone = d.add(tone, &change);
+    let ramped = d.multiply(full, tone);
+    let changed = d.multiply(full, change);
+    let unramped = d.add(unramped, changed);
+    d.builder
+        .op(Op::Switch, [unramped.into(), ramped.into(), bound.into()])
 }

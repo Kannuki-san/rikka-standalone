@@ -1,7 +1,7 @@
+mod anime;
 mod blocks;
 mod endfield;
 mod hybrid;
-mod kit;
 pub mod layers;
 mod looks;
 mod realistic;
@@ -10,13 +10,14 @@ mod toon;
 use rikka_shader_graph::{Builder, Op, ParameterDecl, Wire};
 use rikka_slang::{Role, TextureKind};
 
-use crate::{Preset, import};
+use crate::{Preset, import, kit};
 
 pub(crate) fn presets() -> Vec<Preset> {
     [
         realistic::presets(),
         endfield::presets(),
         hybrid::presets(),
+        anime::presets(),
         toon::presets(),
         looks::presets(),
     ]

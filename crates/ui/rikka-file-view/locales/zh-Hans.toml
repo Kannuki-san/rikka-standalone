@@ -29,6 +29,11 @@ unmoved = "此动作对此模型没有效果。"
 unsupported_version = "不支持 {format} 版本 {version}。"
 required_extensions = "此文件需要不受支持的扩展：{extensions}"
 
+[file-view.figure.shading]
+title = "着色"
+toon = "卡通"
+standard = "标准"
+
 [file-view.figure.limit]
 file_bytes = "文件过大，无法打开（{actual}，上限 {allowed}）。"
 resource_bytes = "此模型使用的文件过大，无法打开（{actual}，上限 {allowed}）。"

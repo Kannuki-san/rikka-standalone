@@ -29,6 +29,11 @@ unmoved = "このモーションでは、このモデルは動きません。"
 unsupported_version = "{format} のバージョン {version} には対応していません。"
 required_extensions = "対応していない拡張機能が必要なファイルです: {extensions}"
 
+[file-view.figure.shading]
+title = "質感"
+toon = "トゥーン"
+standard = "標準"
+
 [file-view.figure.limit]
 file_bytes = "ファイルが大きすぎて開けません（{actual}、上限 {allowed}）。"
 resource_bytes = "このモデルで使われているファイルが大きすぎて開けません（{actual}、上限 {allowed}）。"

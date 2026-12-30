@@ -1,10 +1,11 @@
 use std::sync::Arc;
 
-use rikka_model_core::Model;
 use rikka_model_core::glam::Vec3;
+use rikka_model_core::{Material, Model};
 use rikka_renderer::Uploads;
 use rustc_hash::FxHashSet;
 
+use crate::look::ModelLook;
 use crate::materials;
 use crate::options::UploadOptions;
 use crate::textures::{Picture, Pictures};
@@ -32,7 +33,18 @@ impl Prepared {
         }
         let pictures = Pictures::prepare(&model, &wanted, options);
 
-        let outlined: Vec<bool> = model.materials.iter().map(materials::outlined).collect();
+        let has_lines = materials::has_authored_lines(&model);
+        let outlined_in = |look: ModelLook, material: &Material| {
+            look.outlined(material, look.surface(&model, material), has_lines)
+        };
+        let outlined: Vec<bool> = model
+            .materials
+            .iter()
+            .map(|material| {
+                outlined_in(options.look, material)
+                    || (options.outlining && outlined_in(ModelLook::Anime, material))
+            })
+            .collect();
         let outline_normals = model
             .meshes
             .iter()
