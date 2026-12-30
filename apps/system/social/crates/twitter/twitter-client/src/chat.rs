@@ -532,13 +532,16 @@ impl Inner {
         Ok(())
     }
 
-    async fn fold(&self, events: Vec<Event>) -> Result<ChatSnapshot> {
-        if let Err(error) = self.fetch_signers(&events).await {
+    async fn absorb(&self, events: &[Event]) {
+        if let Err(error) = self.fetch_signers(events).await {
             tracing::debug!("failed to fetch chat signing keys: {error}");
         }
-        let mut state = self.state.lock();
-        state.absorb(&events);
-        Ok(state.snapshot(self.me))
+        self.state.lock().absorb(events);
+    }
+
+    async fn fold(&self, events: Vec<Event>) -> Result<ChatSnapshot> {
+        self.absorb(&events).await;
+        Ok(self.state.lock().snapshot(self.me))
     }
 
     fn locked(&self) -> Result<()> {
@@ -593,23 +596,23 @@ impl Inner {
 
     async fn pull(&self) -> Result<ChatSnapshot> {
         self.locked()?;
-        let mut events = Vec::new();
         for _ in 0..PULL_LIMIT {
             let Some(cursor) = self.state.lock().cursor.clone() else {
                 break;
             };
             let response = self.session.graphql(&xchat::events_page(&cursor)).await?;
             let page = responses::events(&response)?;
-            let finished = page.next.is_none() || page.events.is_empty();
-            events.extend(decode_all(&page.events));
-            if let Some(next) = &page.next {
-                self.state.lock().advance(next);
-            }
-            if finished {
+            self.absorb(&decode_all(&page.events)).await;
+            let Some(next) = page.next.filter(|_| !page.events.is_empty()) else {
+                break;
+            };
+            let mut state = self.state.lock();
+            state.advance(&next);
+            if state.cursor == Some(cursor) {
                 break;
             }
         }
-        self.fold(events).await
+        Ok(self.state.lock().snapshot(self.me))
     }
 
     async fn history(&self, conversation: &str) -> Result<ChatSnapshot> {
