@@ -1,11 +1,10 @@
 use std::collections::VecDeque;
 use std::fmt;
 use std::io;
-use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::MutexGuard;
 use std::time::{Duration, Instant};
 
-use crate::{Condvar, Mutex};
+use crate::{Condvar, Mutex, catch_panic};
 
 /// How long a thread serving a [`WorkQueue`] stays without finding a job.
 ///
@@ -132,7 +131,12 @@ impl<J: Jobs> WorkQueue<J> {
             state.running += 1;
         }
         while let Some(job) = self.next() {
-            let _ = catch_unwind(AssertUnwindSafe(|| run(job)));
+            let mut job = Some(job);
+            let _ = catch_panic(&mut || {
+                if let Some(job) = job.take() {
+                    run(job);
+                }
+            });
         }
     }
 
