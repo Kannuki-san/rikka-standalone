@@ -300,6 +300,9 @@ pub struct OpenOrder {
     pub outfit: Option<String>,
     #[serde(default)]
     pub discard: bool,
+    /// Takes what is left of a damaged file.
+    #[serde(default)]
+    pub salvage: bool,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]

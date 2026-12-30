@@ -7,7 +7,9 @@ use rikka_file_format::JsonFormat;
 use rikka_strict_zip::{Packed, Writer};
 use serde::Serialize;
 
-use super::files::{ConstructionFile, ImageHeader, MaterialsFile, ModelFile, PartFile};
+use super::files::{
+    AnimationFile, ConstructionFile, ImageHeader, MaterialsFile, ModelFile, PartFile,
+};
 use super::shared::{self, Shelf};
 use super::{MEDIA_TYPE, layout};
 use crate::PARALLEL;
@@ -79,11 +81,11 @@ impl<'a> Encoded<'a> {
             .map(|entry| entry.path.clone())
             .zip(hashed)
             .collect();
-        let model = json::encode(&FORMAT.envelope(&ModelFile {
+        let file = ModelFile {
             model: document.info.clone(),
             entries: digests.clone(),
-        }))
-        .map_err(|source| refused(layout::MODEL, source))?;
+        };
+        let model = encoded(layout::MODEL, &FORMAT.envelope(&file))?;
         Ok(Encoded {
             model,
             digests,
@@ -129,11 +131,13 @@ impl<'a> Encoded<'a> {
 
 const BATCH: usize = 256;
 
-fn refused(entry: &str, source: serde_json::Error) -> Error {
-    Error::Json {
+fn encoded(entry: &str, file: &impl Serialize) -> Result<Vec<u8>> {
+    let bytes = json::encode(file).map_err(|source| Error::Json {
         entry: entry.to_owned(),
         source: source.into(),
-    }
+    })?;
+    layout::check_document_size(entry, bytes.len() as u64)?;
+    Ok(bytes)
 }
 
 #[derive(Default)]
@@ -145,7 +149,7 @@ impl Shelf for Collector<'_> {
     type Error = Error;
 
     fn put(&mut self, path: String, file: &impl Serialize) -> Result<()> {
-        let bytes = json::encode(file).map_err(|source| refused(&path, source))?;
+        let bytes = encoded(&path, file)?;
         self.entries.push(Entry {
             path,
             content: Content::Json(bytes),
@@ -169,20 +173,37 @@ impl<'a> Collector<'a> {
                 });
             }
         }
+        for (key, animation) in &document.animations {
+            self.put(
+                layout::animation(key),
+                &AnimationFile::from_animation(animation),
+            )?;
+            for channel in &animation.channels {
+                let frames = &channel.frames;
+                self.array(layout::frame_times(key, &channel.key), &frames.times);
+                self.array(layout::frame_values(key, &channel.key), &frames.values);
+            }
+        }
         for (part, held) in document.parts() {
             self.part(&part, held)?;
         }
         Ok(())
     }
 
+    fn array(&mut self, path: String, array: &'a dyn StoredArray) {
+        if !array.bytes().is_empty() {
+            self.entries.push(Entry {
+                path,
+                content: Content::Array(array),
+            });
+        }
+    }
+
     fn part(&mut self, part: &PartRef, held: &'a Part) -> Result<()> {
         self.put(layout::part(part), &PartFile::from_part(held))?;
         for (place, mesh) in held.meshes() {
             for (name, array) in mesh.arrays() {
-                self.entries.push(Entry {
-                    path: layout::array(part, &place, &name),
-                    content: Content::Array(array),
-                });
+                self.array(layout::array(part, &place, &name), array);
             }
         }
         Ok(())

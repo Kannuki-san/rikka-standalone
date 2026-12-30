@@ -46,11 +46,11 @@ medium = "中くらいのサムネイル"
 large = "大きいサムネイル"
 
 [animator.library.avatar]
-onlyAuthor = "アバター利用: 作者のみ"
-onlySeparatelyLicensedPerson = "アバター利用: 許諾を得た人のみ"
+author = "アバター利用: 作者のみ"
+licensed = "アバター利用: 許諾を得た人のみ"
 everyone = "アバター利用: 誰でも"
 
 [animator.library.commercial]
-personalNonProfit = "商用利用: 不可"
-personalProfit = "商用利用: 個人のみ"
-corporation = "商用利用: 可"
+nobody = "商用利用: 不可"
+individuals = "商用利用: 個人のみ"
+everyone = "商用利用: 可"

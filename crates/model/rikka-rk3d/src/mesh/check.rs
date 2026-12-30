@@ -1,20 +1,43 @@
 use rustc_hash::FxHashSet;
 
 use super::{
-    AttributeValues, ColorDeltas, CornerDeltas, CornerId, EdgeFlags, ElementKind, Mesh, MorphShape,
-    Skinning,
+    AttributeValues, ColorDeltas, CornerDeltas, CornerId, EdgeFlags, ElementKind, Mesh, Morph,
+    MorphShape, Skinning,
 };
 use crate::array::{Array, Element};
 use crate::key::Key;
 
 const EARLIEST_ID: u32 = 1;
 
+pub(crate) fn check_names(mesh: &Mesh, report: &mut dyn FnMut(&str, String)) {
+    let mut check = Check::new(mesh, report);
+    if let Some(origin) = mesh.derived_from
+        && origin.lineage == mesh.lineage
+    {
+        check.fail("derived_from", "names the mesh itself");
+    }
+    if let Some(weights) = &mesh.weights {
+        let distinct: FxHashSet<_> = weights.joints.iter().collect();
+        if distinct.len() != weights.joints.len() {
+            check.fail("joints", "name a bone twice");
+        }
+    }
+    check.unique("uv", mesh.uv_maps.iter().map(|map| &map.key));
+    check.unique("colors", mesh.colors.iter().map(|layer| &layer.key));
+    for layer in &mesh.colors {
+        if !matches!(layer.on, ElementKind::Point | ElementKind::Corner) {
+            let name = format!("colors/{}", layer.key);
+            check.fail(&name, "colours belong to points or corners");
+        }
+    }
+    check.unique("morphs", mesh.morphs.iter().map(|morph| &morph.key));
+    for morph in &mesh.morphs {
+        check.morph_names(morph);
+    }
+}
+
 pub(crate) fn check(mesh: &Mesh, report: &mut dyn FnMut(&str, String)) {
-    let mut check = Check {
-        mesh,
-        report,
-        corners: None,
-    };
+    let mut check = Check::new(mesh, report);
     if check.topology() {
         check.surface();
         check.edges();
@@ -28,6 +51,16 @@ struct Check<'a> {
     mesh: &'a Mesh,
     report: &'a mut dyn FnMut(&str, String),
     corners: Option<FxHashSet<CornerId>>,
+}
+
+impl<'a> Check<'a> {
+    fn new(mesh: &'a Mesh, report: &'a mut dyn FnMut(&str, String)) -> Check<'a> {
+        Check {
+            mesh,
+            report,
+            corners: None,
+        }
+    }
 }
 
 impl Check<'_> {
@@ -122,11 +155,6 @@ impl Check<'_> {
                 format!("point {point} of {points} does not exist"),
             );
             return false;
-        }
-        if let Some(origin) = mesh.derived_from
-            && origin.lineage == mesh.lineage
-        {
-            self.fail("derived_from", "names the mesh itself");
         }
         sound
     }
@@ -287,10 +315,6 @@ impl Check<'_> {
         if weights.values.contains(&0.0) {
             self.fail("weights", "hold a zero that must be left out");
         }
-        let distinct: FxHashSet<_> = weights.joints.iter().collect();
-        if distinct.len() != joints {
-            self.fail("joints", "name a bone twice");
-        }
         for point in 0..points {
             let row = &weights.bones[offsets[point] as usize..offsets[point + 1] as usize];
             if !row.is_sorted_by(|one, other| one < other) {
@@ -312,9 +336,47 @@ impl Check<'_> {
         }
     }
 
+    fn morph_names(&mut self, morph: &Morph) {
+        let name = format!("morphs/{}", morph.key);
+        let is_finite = [morph.min, morph.default, morph.max]
+            .iter()
+            .all(|value| value.is_finite());
+        if !is_finite || !(morph.min <= morph.default && morph.default <= morph.max) {
+            self.fail(&name, "default is not between min and max");
+        }
+        self.shape_names(&name, &morph.shape);
+        for (key, between) in &morph.between {
+            let name = format!("{name}/between/{key}");
+            if !(between.weight > 0.0 && between.weight < 1.0) {
+                self.fail(&name, "weight is not between 0 and 1");
+            }
+            self.shape_names(&name, &between.shape);
+        }
+    }
+
+    fn shape_names(&mut self, name: &str, shape: &MorphShape) {
+        let mesh = self.mesh;
+        for key in shape.uvs.keys() {
+            if mesh.uv_map(key.as_str()).is_none() {
+                self.fail(&format!("{name}/uv/{key}"), "the mesh has no such UV map");
+            }
+        }
+        for (key, deltas) in &shape.colors {
+            let layer = mesh.colors.iter().find(|layer| layer.key == *key);
+            let fits = matches!(
+                (layer.map(|layer| layer.on), deltas),
+                (Some(ElementKind::Point), ColorDeltas::Points { .. })
+                    | (Some(ElementKind::Corner), ColorDeltas::Corners(_))
+            );
+            if !fits {
+                let name = format!("{name}/colors/{key}");
+                self.fail(&name, "the mesh has no such colour layer");
+            }
+        }
+    }
+
     fn layers(&mut self) {
         let mesh = self.mesh;
-        self.unique("uv", mesh.uv_maps.iter().map(|map| &map.key));
         for map in &mesh.uv_maps {
             let name = format!("uv/{}", map.key);
             self.length(&name, map.values.len(), mesh.corner_count());
@@ -327,14 +389,10 @@ impl Check<'_> {
                 }
             }
         }
-        self.unique("colors", mesh.colors.iter().map(|layer| &layer.key));
         for layer in &mesh.colors {
             let name = format!("colors/{}", layer.key);
             self.length(&name, layer.values.len(), mesh.element_count(layer.on));
             self.finite(&name, &layer.values);
-            if !matches!(layer.on, ElementKind::Point | ElementKind::Corner) {
-                self.fail(&name, "colours belong to points or corners");
-            }
         }
         for (key, attribute) in &mesh.attributes {
             let name = format!("attributes/{key}");
@@ -385,53 +443,28 @@ impl Check<'_> {
         self.finite(name, &shape.positions);
         self.corner_deltas(&format!("{name}/normals"), &shape.normals);
         for (key, deltas) in &shape.uvs {
-            let name = format!("{name}/uv/{key}");
-            if mesh.uv_map(key.as_str()).is_none() {
-                self.fail(&name, "the mesh has no such UV map");
-            }
-            self.corner_deltas(&name, deltas);
+            self.corner_deltas(&format!("{name}/uv/{key}"), deltas);
         }
         for (key, deltas) in &shape.colors {
             let name = format!("{name}/colors/{key}");
-            let on = mesh
-                .colors
-                .iter()
-                .find(|layer| layer.key == *key)
-                .map(|layer| layer.on);
-            match (on, deltas) {
-                (Some(ElementKind::Point), ColorDeltas::Points { points, values }) => {
+            match deltas {
+                ColorDeltas::Points { points, values } => {
                     self.listed(&name, points, &mesh.points);
                     self.length(&name, values.len(), points.len());
                     self.finite(&name, values);
                 }
-                (Some(ElementKind::Corner), ColorDeltas::Corners(deltas)) => {
-                    self.corner_deltas(&name, deltas);
-                }
-                _ => self.fail(&name, "the mesh has no such colour layer"),
+                ColorDeltas::Corners(deltas) => self.corner_deltas(&name, deltas),
             }
         }
     }
 
     fn morphs(&mut self) {
         let mesh = self.mesh;
-        self.unique("morphs", mesh.morphs.iter().map(|morph| &morph.key));
         for morph in &mesh.morphs {
             let name = format!("morphs/{}", morph.key);
-            let in_order = morph.min <= morph.default && morph.default <= morph.max;
-            if ![morph.min, morph.default, morph.max]
-                .iter()
-                .all(|value| value.is_finite())
-                || !in_order
-            {
-                self.fail(&name, "default is not between min and max");
-            }
             self.shape(&name, &morph.shape);
             for (key, between) in &morph.between {
-                let name = format!("{name}/between/{key}");
-                if !(between.weight > 0.0 && between.weight < 1.0) {
-                    self.fail(&name, "weight is not between 0 and 1");
-                }
-                self.shape(&name, &between.shape);
+                self.shape(&format!("{name}/between/{key}"), &between.shape);
             }
         }
     }

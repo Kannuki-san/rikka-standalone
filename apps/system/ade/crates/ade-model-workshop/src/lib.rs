@@ -4,6 +4,7 @@
 mod activity;
 mod describe;
 mod describe_cloth;
+mod describe_rights;
 mod difference;
 mod edit;
 mod files;

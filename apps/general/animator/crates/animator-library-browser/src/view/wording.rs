@@ -1,6 +1,7 @@
 use animator_library::{Details, Entry, Fit, Mismatch, Shelf, ThumbnailSize};
 use rikka_app::prelude::*;
 use rikka_format::format_duration;
+use rikka_rk3d::{CommercialUse, Wearers};
 use rikka_types::saturating_seconds;
 
 pub(super) fn shelf(shelf: Shelf) -> Label {
@@ -76,11 +77,9 @@ pub(super) fn summary(entry: &Entry) -> Label {
             if let Some(vertices) = model.vertices {
                 lines.push(tr!("animator.library.vertices", count = vertices).to_string());
             }
-            if let Some(vrm) = &model.vrm {
-                let avatar = vrm.meta.avatar_permission.name();
-                let commercial = vrm.meta.commercial_usage.name();
-                lines.push(tr!(&format!("animator.library.avatar.{avatar}")).to_string());
-                lines.push(tr!(&format!("animator.library.commercial.{commercial}")).to_string());
+            if let Some(allowed) = model.permissions() {
+                lines.push(wearers(allowed.worn_by).to_string());
+                lines.push(commercial_use(allowed.commercial).to_string());
             }
             if let Some(comment) = model
                 .comment
@@ -129,6 +128,22 @@ pub(super) fn summary(entry: &Entry) -> Label {
         lines.push(entry.folder().to_string());
     }
     Label::from(lines.join("\n"))
+}
+
+fn wearers(wearers: Wearers) -> Label {
+    match wearers {
+        Wearers::Author => tr!("animator.library.avatar.author"),
+        Wearers::Licensed => tr!("animator.library.avatar.licensed"),
+        Wearers::Everyone => tr!("animator.library.avatar.everyone"),
+    }
+}
+
+fn commercial_use(allowed: CommercialUse) -> Label {
+    match allowed {
+        CommercialUse::Nobody => tr!("animator.library.commercial.nobody"),
+        CommercialUse::Individuals => tr!("animator.library.commercial.individuals"),
+        CommercialUse::Everyone => tr!("animator.library.commercial.everyone"),
+    }
 }
 
 const COMMENT: usize = 160;

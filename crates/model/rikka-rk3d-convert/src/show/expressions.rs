@@ -2,13 +2,14 @@ use glam::{Vec3, Vec4};
 use rikka_model_core::Humanoid;
 use rikka_rk3d::{
     Constraint, ElementRef, Expression, Gaze, GazeBy, GazeRange, Key, MaterialOperation,
-    MaterialProperty, Owner, Role, Rule, Scope, Suppression, Viseme,
+    MaterialProperty, OwnView, Owner, Role, Rule, Scope, Suppression, Viseme,
 };
 use rikka_vrm as vrm;
 use rustc_hash::FxHashMap;
 
 use super::Scene;
 use crate::displayed::{to_displayed, to_linear};
+use crate::rights::{describe, first_person_of};
 
 const STRAIGHT: f32 = 0.999;
 
@@ -20,21 +21,35 @@ impl Scene<'_> {
             return;
         }
         let gaze = self.document.body.definition.gaze;
+        let mut meta = vrm::Meta {
+            name: self.document.info.name.clone(),
+            ..vrm::Meta::default()
+        };
+        describe(self.rights.clone(), &mut meta);
         let avatar = vrm::Vrm {
             version: vrm::VrmVersion::V1,
-            meta: vrm::Meta {
-                name: self.document.info.name.clone(),
-                authors: self.document.info.authors.clone(),
-                ..vrm::Meta::default()
-            },
+            meta,
             humanoid,
-            first_person: Vec::new(),
+            first_person: self.first_person(),
             look_at: gaze.map_or_else(vrm::LookAt::default, looking),
             expressions: self.avatar_expressions(),
             spring_bone: vrm::SpringBone::default(),
             constraints: self.avatar_constraints(),
         };
         self.builder.extend_with(avatar);
+    }
+
+    fn first_person(&self) -> Vec<vrm::MeshAnnotation> {
+        self.shown
+            .iter()
+            .filter_map(|(place, shown)| {
+                let view = self.document.part(place)?.definition.own_view;
+                (view != OwnView::Auto).then(|| vrm::MeshAnnotation {
+                    node: shown.node,
+                    kind: first_person_of(view),
+                })
+            })
+            .collect()
     }
 
     fn humanoid(&self) -> Humanoid {

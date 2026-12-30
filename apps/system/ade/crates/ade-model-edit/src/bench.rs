@@ -206,6 +206,20 @@ impl Bench<'_> {
         self.notes.push(note.into());
     }
 
+    pub(crate) fn note_rights(&mut self, from: &Owner, to: &PartRef) {
+        let rights = |owner| {
+            let document = &self.document;
+            (document.authors_of(owner), document.license_of(owner))
+        };
+        if rights(from) != rights(&to.owner) {
+            self.note(format!(
+                "{to} still falls under the license of {} and owes its authors credit, as the rights of {} differ",
+                from.as_str(),
+                to.owner.as_str()
+            ));
+        }
+    }
+
     pub(crate) fn follow(&mut self, followed: Followed) {
         self.followed.push(followed);
     }

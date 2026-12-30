@@ -23,6 +23,16 @@ pub enum MeshPlace {
     Level(Key),
 }
 
+impl MeshPlace {
+    pub(crate) fn prefix(&self) -> String {
+        match self {
+            Self::Shown => String::new(),
+            Self::Cage => "cage/".to_owned(),
+            Self::Level(level) => format!("levels/{level}/"),
+        }
+    }
+}
+
 /// One mesh with everything that goes when it is taken off.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Part {
@@ -112,6 +122,24 @@ impl Part {
     }
 }
 
+/// Whether the figure's own eyes see a part, as in a first-person view. Everyone else sees all but
+/// what is `Only` for them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum OwnView {
+    /// All but the faces that hang on the head or on a bone below it.
+    #[default]
+    Auto,
+    Shown,
+    Hidden,
+    /// Nobody else sees it, such as a body without a head.
+    Only,
+}
+
+fn is_auto(view: &OwnView) -> bool {
+    *view == OwnView::Auto
+}
+
 /// Everything `part.json` says besides the meshes.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -122,6 +150,8 @@ pub struct PartDefinition {
     pub slot: PartSlot,
     /// Larger is further out: the body is 0, underwear about 10, shirts 20, coats 30.
     pub layer: i32,
+    #[serde(default, skip_serializing_if = "is_auto")]
+    pub own_view: OwnView,
     /// The bone a mesh without weights moves with.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub attach: Option<ElementRef>,
@@ -158,6 +188,7 @@ impl PartDefinition {
             names: Names::new(),
             slot,
             layer: 0,
+            own_view: OwnView::Auto,
             attach: None,
             requires: BTreeSet::new(),
             materials: Vec::new(),

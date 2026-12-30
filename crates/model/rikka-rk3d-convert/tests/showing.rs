@@ -3,9 +3,9 @@ use std::sync::Arc;
 use rikka_mmd::{Pmx, PmxBlend, PmxBoneFlags, PmxOffsets};
 use rikka_model_core::glam::{Vec3, Vec4};
 use rikka_model_core::{Instance, Model, NodeId};
-use rikka_rk3d::{Key, RestPose};
-use rikka_rk3d_convert::to_model;
-use rikka_vrm::Vrm;
+use rikka_rk3d::{Document, Key, License, OwnView, PartRef, RestPose};
+use rikka_rk3d_convert::{FromModel, from_model, to_model};
+use rikka_vrm::{FirstPersonKind, MeshAnnotation, Vrm};
 
 use crate::support::{
     AVATAR, FOX, KNIGHT, MIKU, assert_same_cloud, document, imported, key, vertices,
@@ -38,7 +38,11 @@ fn an_avatar_keeps_its_face_and_its_gaze() {
         source.extensions.get::<Vrm>().unwrap(),
         shown.extensions.get::<Vrm>().unwrap(),
     );
-    assert_eq!(before.meta.name, after.meta.name);
+    let mut meta = after.meta.clone();
+    meta.version.clone_from(&before.meta.version);
+    meta.references.clone_from(&before.meta.references);
+    meta.thumbnail = before.meta.thumbnail;
+    assert_eq!(meta, before.meta);
     assert_eq!(before.humanoid.len(), after.humanoid.len());
     assert_eq!(before.expressions.len(), after.expressions.len());
     for expression in &before.expressions {
@@ -52,6 +56,76 @@ fn an_avatar_keeps_its_face_and_its_gaze() {
         assert_eq!(expression.is_binary, found.is_binary);
     }
     assert_eq!(before.look_at, after.look_at);
+}
+
+#[test]
+fn terms_come_back_when_a_shown_model_is_taken_over() {
+    for (name, license) in [
+        (AVATAR, License::named("CC BY-NC 4.0")),
+        (MIKU, License::named("My own terms")),
+    ] {
+        let mut document = document(name);
+        document.info.authors = vec!["Rin".to_owned()];
+        document.info.license = Some(license);
+        let shown = to_model(&document, None).unwrap();
+        let again = from_model(&shown, &FromModel::new("Again"))
+            .unwrap()
+            .document;
+        assert_eq!(again.info.authors, document.info.authors, "{name}");
+        assert_eq!(again.info.license, document.info.license, "{name}");
+    }
+}
+
+#[test]
+fn an_avatar_carries_terms_it_has_no_field_for() {
+    let mut document = document(AVATAR);
+    document.info.license = Some(License {
+        terms: Some("Ask before streaming.".to_owned()),
+        third_party: Some("Hair by Len, CC0".to_owned()),
+        ..License::named("My own terms")
+    });
+    let shown = to_model(&document, None).unwrap();
+    let meta = &shown.extensions.get::<Vrm>().unwrap().meta;
+    assert_eq!(
+        meta.third_party_licenses.as_deref(),
+        Some("Hair by Len, CC0\nMy own terms\nAsk before streaming.")
+    );
+}
+
+#[test]
+fn parts_tell_who_sees_them() {
+    let mut source = imported(AVATAR);
+    let nodes: Vec<NodeId> = (0..source.nodes.len() as u32).map(NodeId).collect();
+    let meshes = nodes
+        .iter()
+        .filter(|&&node| source.node(node).mesh.is_some());
+    let first_person: Vec<MeshAnnotation> = meshes
+        .map(|&node| MeshAnnotation {
+            node,
+            kind: FirstPersonKind::ThirdPersonOnly,
+        })
+        .collect();
+    source.extensions.get_mut::<Vrm>().unwrap().first_person = first_person;
+    let mut document = from_model(&source, &FromModel::new("Rin"))
+        .unwrap()
+        .document;
+    let views = document.parts().map(|(_, part)| part.definition.own_view);
+    assert!(views.into_iter().all(|view| view == OwnView::Hidden));
+
+    let face: PartRef = "body/face".parse().unwrap();
+    let annotated = |document: &Document| {
+        let shown = to_model(document, None).unwrap();
+        let vrm = shown.extensions.get::<Vrm>().unwrap().clone();
+        (vrm.first_person, shown.meshes.len())
+    };
+    let (annotations, meshes) = annotated(&document);
+    assert_eq!(annotations.len(), meshes);
+    let hides = |held: &MeshAnnotation| held.kind == FirstPersonKind::ThirdPersonOnly;
+    assert!(annotations.iter().all(hides));
+
+    document.part_mut(&face).unwrap().definition.own_view = OwnView::Only;
+    let (annotations, left) = annotated(&document);
+    assert_eq!((annotations.len(), left), (meshes - 1, meshes - 1));
 }
 
 fn is_idle(offsets: &PmxOffsets) -> bool {

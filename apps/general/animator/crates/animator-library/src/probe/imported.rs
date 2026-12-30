@@ -1,4 +1,5 @@
 use rikka_model::{Import, ModelFile, registry};
+use rikka_rk3d::Rights;
 use rikka_types::CancelToken;
 
 use crate::details::{Clip, Details, ModelDetails};
@@ -28,7 +29,12 @@ pub(super) fn read(file: &ModelFile, cancel: &CancelToken) -> Probed<Details> {
             seconds: animation.duration(),
         })
         .collect();
+    let rights = model.extensions.get::<Rights>().cloned();
     Ok(Details::Model(Box::new(ModelDetails {
+        author: rights
+            .as_ref()
+            .and_then(|rights| clean(&rights.authors.join(", "))),
+        rights,
         vertices: Some(
             model
                 .meshes

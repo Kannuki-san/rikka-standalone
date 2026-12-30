@@ -3,6 +3,7 @@ use std::sync::Arc;
 
 use rustc_hash::FxHashMap;
 
+use super::table::Renaming;
 use super::{Change, Changes, MeshChange, Row, RowKey, Step, compare, tree};
 use crate::document::{Document, MeshPlace};
 use crate::error::Result;
@@ -37,6 +38,7 @@ pub fn compare_branches(base: &Document, ours: &Document, theirs: &Document) -> 
     branches.settle_documents();
     branches.settle_meshes();
     branches.settle_images();
+    branches.settle_frames();
     Ok(branches)
 }
 
@@ -128,6 +130,7 @@ impl Branches {
                 self.conflicts.push(Conflict { place: name });
                 continue;
             }
+            let [our_names, their_names] = Renaming::to_common([ours, theirs]);
             for column in &mut theirs.columns {
                 let Some(held) = ours
                     .columns
@@ -136,39 +139,19 @@ impl Branches {
                 else {
                     continue;
                 };
-                let held: FxHashMap<RowKey, Option<&Row>> = held
-                    .rows
+                let held = our_names.rows(held);
+                let held: FxHashMap<RowKey, &Option<Row>> =
+                    held.iter().map(|row| (row.key, &row.after)).collect();
+                let is_same: Vec<Option<bool>> = their_names
+                    .rows(column)
                     .iter()
-                    .map(|row| (row.key, row.after.as_ref()))
+                    .map(|row| held.get(&row.key).map(|after| **after == row.after))
                     .collect();
-                let is_weights = column.column == "weights";
-                let named = |joints: &[crate::reference::ElementRef], row: Option<&Row>| {
-                    row.map(|row| {
-                        let mut pairs: Vec<_> = row
-                            .as_chunks::<2>()
-                            .0
-                            .iter()
-                            .map(|&[joint, weight]| (joints.get(joint as usize).cloned(), weight))
-                            .collect();
-                        pairs.sort_unstable();
-                        pairs
-                    })
-                };
-                let mut differing = 0;
-                column.rows.retain(|row| match held.get(&row.key) {
-                    None => true,
-                    Some(after) => {
-                        let is_same = match is_weights {
-                            true => {
-                                named(&ours.joints, *after)
-                                    == named(&theirs.joints, row.after.as_ref())
-                            }
-                            false => *after == row.after.as_ref(),
-                        };
-                        differing += usize::from(!is_same);
-                        !is_same
-                    }
-                });
+                let differing = is_same.iter().filter(|same| **same == Some(false)).count();
+                let mut is_same = is_same.into_iter();
+                column
+                    .rows
+                    .retain(|_| is_same.next().flatten() != Some(true));
                 if differing > 0 {
                     self.conflicts.push(Conflict {
                         place: format!("{name} {}: {differing} elements", column.column),
@@ -177,6 +160,27 @@ impl Branches {
             }
             theirs.columns.retain(|column| !column.rows.is_empty());
         }
+    }
+
+    fn settle_frames(&mut self) {
+        let ours: BTreeMap<_, _> = self
+            .ours
+            .frames
+            .iter()
+            .map(|frames| ((&frames.animation, &frames.channel), &frames.after))
+            .collect();
+        self.theirs.frames.retain(
+            |frames| match ours.get(&(&frames.animation, &frames.channel)) {
+                None => true,
+                Some(after) if **after == frames.after => false,
+                Some(_) => {
+                    self.conflicts.push(Conflict {
+                        place: format!("animation {}#{}", frames.animation, frames.channel),
+                    });
+                    true
+                }
+            },
+        );
     }
 
     fn settle_images(&mut self) {

@@ -2,7 +2,9 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use rikka_rk3d::{Digest, Document, ElementRef, Key, Loaded, Overwrite, PartRef, Scope, compare};
+use rikka_rk3d::{
+    Digest, Document, ElementRef, Key, Loaded, Overwrite, PartRef, Salvaged, Scope, compare,
+};
 
 use crate::error::{Error, Result};
 use crate::journal::{Hung, Journal, Version, VersionId};
@@ -68,15 +70,68 @@ impl Project {
     /// Opens a file in place of this project, which may hold the same model.
     pub fn turn_to(&mut self, path: &Path, name: impl Into<String>) -> Result<()> {
         let loaded = Document::load(path)?;
-        let store = match loaded.document.info.id == self.now.document.info.id {
-            true => Arc::clone(&self.store),
-            false => Arc::new(Store::open(folder_of(
-                &loaded.document,
-                self.store.shelf(),
-            ))?),
-        };
+        let store = self.store_of(&loaded.document)?;
         *self = Project::resume(loaded, path, name.into(), store)?;
         Ok(())
+    }
+
+    /// Opens what is left of a damaged file and names what is lost. It becomes the latest version
+    /// of the history the model has. The damaged file stays as it is, and the project has no file
+    /// until it is saved.
+    pub fn salvage(
+        path: &Path,
+        name: impl Into<String>,
+        folder: &Path,
+    ) -> Result<(Project, Vec<String>)> {
+        let (document, lost) = Salvaged::open(path)?.rebuild()?;
+        let store = Arc::new(Store::open(folder_of(&document, folder))?);
+        Ok((Project::rescue(document, name.into(), store)?, lost))
+    }
+
+    /// Like [`Project::salvage`], in place of this project, which may hold the same model.
+    pub fn turn_to_remains(&mut self, path: &Path, name: impl Into<String>) -> Result<Vec<String>> {
+        let (document, lost) = Salvaged::open(path)?.rebuild()?;
+        let store = self.store_of(&document)?;
+        *self = Project::rescue(document, name.into(), store)?;
+        Ok(lost)
+    }
+
+    fn store_of(&self, document: &Document) -> Result<Arc<Store>> {
+        match document.info.id == self.now.document.info.id {
+            true => Ok(Arc::clone(&self.store)),
+            false => {
+                let folder = folder_of(document, self.store.shelf());
+                Store::open(folder).map(Arc::new)
+            }
+        }
+    }
+
+    fn rescue(document: Document, name: String, store: Arc<Store>) -> Result<Project> {
+        let mut project = Project::empty(document, store);
+        let known = project.store.journal().unwrap_or_else(|error| {
+            tracing::warn!(%error, "starting a new history");
+            None
+        });
+        let Some(journal) = known else {
+            project.restart(name, None)?;
+            return Ok(project);
+        };
+        let last = journal.current;
+        match journal
+            .versions
+            .get(&last)
+            .map(|last| project.references_of(last))
+        {
+            Some(Ok(references)) => project.now.references = references,
+            Some(Err(error)) => tracing::warn!(%error, "the reference pictures are gone"),
+            None => {}
+        }
+        project.journal = Journal {
+            path: None,
+            ..journal
+        };
+        project.push(name, Some(last), project.now.clone())?;
+        Ok(project)
     }
 
     fn resume(loaded: Loaded, path: &Path, name: String, store: Arc<Store>) -> Result<Project> {

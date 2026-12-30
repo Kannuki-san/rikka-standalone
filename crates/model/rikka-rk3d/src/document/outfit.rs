@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
-use super::{Materials, Names, Overlap, Part};
+use super::{License, Materials, Names, Overlap, Part};
 use crate::key::Key;
 use crate::reference::{ElementRef, PartRef};
 
@@ -22,6 +22,13 @@ pub struct OutfitDefinition {
     pub name: String,
     #[serde(default, skip_serializing_if = "Names::is_empty")]
     pub names: Names,
+    /// Who made the clothes, when it is not who made the model. Without anyone, an outfit with a
+    /// license of its own is by somebody unknown.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub authors: Vec<String>,
+    /// The terms of the clothes, when they are not those of the model.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub license: Option<License>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub extends: Option<Key>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]

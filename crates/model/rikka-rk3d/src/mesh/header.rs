@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::convert::Infallible;
 
 use serde::{Deserialize, Serialize};
 
@@ -205,7 +206,7 @@ impl<'a> Listing<'a> {
     }
 }
 
-fn count(length: usize) -> u32 {
+pub(crate) fn count(length: usize) -> u32 {
     u32::try_from(length).unwrap_or(u32::MAX)
 }
 
@@ -492,10 +493,6 @@ impl MeshHeader {
         }
     }
 
-    pub(crate) fn lineage(&self) -> Lineage {
-        self.lineage
-    }
-
     pub(crate) fn read<R: ArrayReader>(self, reader: &mut R) -> Result<Mesh, R::Error> {
         let elements = |on: ElementKind| match on {
             ElementKind::Point => self.points,
@@ -668,7 +665,26 @@ impl MeshHeader {
     }
 }
 
+struct Blank;
+
+impl ArrayReader for Blank {
+    type Error = Infallible;
+
+    fn read<T: Element>(&mut self, _: &str, _: u32) -> Result<Array<T>, Infallible> {
+        Ok(Array::new())
+    }
+
+    fn mismatch(&self) -> Infallible {
+        unreachable!("a header without counts describes a mesh without numbers")
+    }
+}
+
 impl MeshHeader {
+    pub(crate) fn outline(self) -> Mesh {
+        let Ok(mesh) = self.without_counts().read(&mut Blank);
+        mesh
+    }
+
     pub(crate) fn without_counts(mut self) -> MeshHeader {
         self.next_point_id = 0;
         self.next_face_id = 0;

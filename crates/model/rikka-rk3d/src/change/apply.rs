@@ -4,15 +4,18 @@ use std::sync::Arc;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
+use super::table::Surface;
 use super::tree::{self, Trees};
-use super::{Changes, ImageChange, MeshChange, Rename, table};
-use crate::document::{Document, Image, Materials, MeshPlace, Part};
+use super::{Changes, FramesChange, ImageChange, MeshChange, Rename, frames_of, table};
+use crate::document::{Animation, Document, Frames, Image, Materials, MeshPlace, Part};
 use crate::edit::EditError;
 use crate::error::Error;
+use crate::key::Key;
 use crate::mesh::MeshHeader;
 use crate::reference::{Owner, PartRef};
+use crate::store::layout::Place;
 use crate::store::shared::{self, Supply};
-use crate::store::{MaterialsFile, PartFile, layout};
+use crate::store::{AnimationFile, ChannelHeader, MaterialsFile, PartFile, layout};
 
 /// Why changes do not fit a document. Nothing is applied then.
 #[derive(Debug, thiserror::Error)]
@@ -49,13 +52,27 @@ impl Document {
                 .iter()
                 .map(|change| ((change.part.clone(), change.mesh.clone()), change))
                 .collect(),
+            held_frames: frames_of(base),
+            frames: changes
+                .frames
+                .iter()
+                .map(|change| ((change.animation.clone(), change.channel.clone()), change))
+                .collect(),
         };
         let patched = patch.document(&changes.images)?;
         for ((part, at), change) in &patch.meshes {
-            let held = base.part(part).and_then(|held| held.mesh_at(at));
-            if !held.is_some_and(|mesh| table::is_removed(mesh, change)) {
+            let held = base.part(part).and_then(|held| Surface::of(held, at));
+            if !held.is_some_and(|held| table::is_removed(held, change)) {
                 return Err(PatchError::Conflict {
                     place: layout::part(part),
+                });
+            }
+        }
+        for ((animation, channel), change) in &patch.frames {
+            let held = patch.held_frames.get(&(animation, channel)).copied();
+            if change.after.is_some() || held != change.before.as_ref() {
+                return Err(PatchError::Conflict {
+                    place: layout::frame_values(animation, channel),
                 });
             }
         }
@@ -82,6 +99,8 @@ struct Patch<'a> {
     base: &'a Document,
     trees: Trees,
     meshes: BTreeMap<(PartRef, MeshPlace), &'a MeshChange>,
+    held_frames: BTreeMap<(&'a Key, &'a Key), &'a Frames>,
+    frames: BTreeMap<(Key, Key), &'a FramesChange>,
 }
 
 impl Supply for Patch<'_> {
@@ -130,15 +149,24 @@ impl Patch<'_> {
                 *held = materials;
             }
         }
-        for (path, place) in tree::part_paths(&self.trees) {
-            let part = self.part(&path, &place)?;
-            if document.parts_of(&place.owner).is_none() {
-                return Err(PatchError::Incomplete {
-                    place: path,
-                    reason: "its outfit is gone".to_owned(),
-                });
+        for (path, place) in tree::places_of(&self.trees) {
+            match place {
+                Place::Animation(key) => {
+                    let animation = self.animation(&path, &key)?;
+                    document.animations.insert(key, animation);
+                }
+                Place::Part(place) => {
+                    let part = self.part(&path, &place)?;
+                    if document.parts_of(&place.owner).is_none() {
+                        return Err(PatchError::Incomplete {
+                            place: path,
+                            reason: "its outfit is gone".to_owned(),
+                        });
+                    }
+                    document.insert_part(&place, part);
+                }
+                Place::Outfit(_) => {}
             }
-            document.insert_part(&place, part);
         }
         Ok(document)
     }
@@ -191,6 +219,27 @@ impl Patch<'_> {
         Ok(result)
     }
 
+    fn animation(&mut self, path: &str, key: &Key) -> Result<Animation, PatchError> {
+        let file: AnimationFile = self.require(path)?;
+        file.with_frames(|channel: &ChannelHeader| {
+            let held = self.held_frames.get(&(key, &channel.key)).copied();
+            let change = self.frames.remove(&(key.clone(), channel.key.clone()));
+            let frames = match change {
+                None => held,
+                Some(change) if held != change.before.as_ref() => {
+                    return Err(PatchError::Conflict {
+                        place: layout::frame_values(key, &channel.key),
+                    });
+                }
+                Some(change) => change.after.as_ref(),
+            };
+            frames.cloned().ok_or_else(|| PatchError::Incomplete {
+                place: layout::frame_values(key, &channel.key),
+                reason: "the frames are gone".to_owned(),
+            })
+        })
+    }
+
     fn part(&mut self, path: &str, place: &PartRef) -> Result<Arc<Part>, PatchError> {
         let file: PartFile = self.require(path)?;
         let base = self.base;
@@ -202,7 +251,9 @@ impl Patch<'_> {
             && !has_change
         {
             let unchanged = PartFile::from_part(held).without_counts();
-            if unchanged.has_meshes_of(&file) {
+            let keeps_slots = Surface::of(held, &MeshPlace::Shown)
+                .is_some_and(|held| held.has_slots_of(&file.part.materials));
+            if keeps_slots && unchanged.has_meshes_of(&file) {
                 let mut part = held.as_ref().clone();
                 part.definition = file.part;
                 if let (Some(construction), Some(file)) =
@@ -215,9 +266,9 @@ impl Patch<'_> {
             }
         }
         let mut mesh = |at: MeshPlace, header: MeshHeader| {
-            let held = held.and_then(|part| part.mesh_at(&at));
+            let held = held.and_then(|part| Surface::of(part, &at));
             let change = self.meshes.remove(&(place.clone(), at.clone()));
-            table::patched(held, header, change, path)
+            table::patched(held, header, &file.part.materials, change, path)
         };
         let shown = mesh(MeshPlace::Shown, file.mesh)?;
         let construction = match file.construction {

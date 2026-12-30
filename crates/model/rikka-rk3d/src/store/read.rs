@@ -9,25 +9,24 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 use super::encode::FORMAT;
-use super::files::{MaterialsFile, ModelFile, PartFile};
+use super::files::{AnimationFile, MaterialsFile, ModelFile, PartFile};
 use super::layout::{self, Place};
 use super::shared::{self, Supply};
 use super::{Loaded, MEDIA_TYPE};
 use crate::PARALLEL;
 use crate::array::{Array, Element};
 use crate::digest::Digest;
-use crate::document::{Document, Image, Materials, MeshPlace, ModelInfo, Part};
+use crate::document::{Document, Frames, MeshPlace, ModelInfo, Part};
 use crate::error::{Error, Result};
 use crate::json;
 use crate::key::Key;
-use crate::mesh::{ArrayReader, Mesh};
-use crate::reference::{ElementRef, Owner, PartRef, Scope};
+use crate::mesh::{ArrayReader, MeshHeader};
+use crate::reference::{ElementRef, Owner, PartRef};
 
 const VERIFIED_AT_ONCE: usize = 256;
-const MAX_JSON_BYTES: u64 = 64 * 1024 * 1024;
 
-/// An open file whose container and documents were checked. Numbers and images are read on
-/// demand.
+/// An open file whose container and documents were checked, and everything they say about the
+/// model. Numbers and images are read, and checked, on demand.
 #[derive(Debug)]
 pub struct Reader<S = File> {
     archive: Archive<S>,
@@ -39,12 +38,17 @@ pub struct Reader<S = File> {
 #[derive(Debug)]
 struct Outline {
     document: Document,
-    materials: BTreeMap<Owner, MaterialsFile>,
     parts: BTreeMap<PartRef, PartFile>,
+    animations: BTreeMap<Key, AnimationFile>,
 }
 
-/// A document that holds only what one outfit wears and what that requires. It can be shown and
-/// exported, not saved.
+struct Wanted {
+    parts: BTreeMap<PartRef, PartFile>,
+    images: BTreeSet<(Owner, Key)>,
+}
+
+/// A document that holds only what one outfit shows: the parts it wears and what those require,
+/// with their finished meshes but neither cages nor lighter versions. It can be shown, not saved.
 #[derive(Clone, Debug)]
 pub struct PartialDocument(Document);
 
@@ -57,17 +61,29 @@ impl PartialDocument {
 
 impl Reader<File> {
     pub fn open(path: impl AsRef<Path>) -> Result<Reader<File>> {
-        let path = path.as_ref();
+        Reader::open_unchecked(path.as_ref())?.checked()
+    }
+
+    pub(super) fn open_unchecked(path: &Path) -> Result<Reader<File>> {
         let file = File::open(path).map_err(|source| Error::Read {
             path: path.to_path_buf(),
             source,
         })?;
-        Reader::from_source(file)
+        Reader::unchecked(file)
     }
 }
 
 impl<S: Source> Reader<S> {
     pub fn from_source(source: S) -> Result<Reader<S>> {
+        Reader::unchecked(source)?.checked()
+    }
+
+    fn checked(self) -> Result<Reader<S>> {
+        self.outline.document.require_sound_definitions()?;
+        Ok(self)
+    }
+
+    fn unchecked(source: S) -> Result<Reader<S>> {
         let archive = Archive::open(source, MEDIA_TYPE, &Limits::FORMAT)?;
         let model = read_entry(&archive, layout::MODEL, archive.entry(layout::MODEL))?;
         let fingerprint = Digest::from_bytes(&model);
@@ -112,10 +128,12 @@ impl<S: Source> Reader<S> {
 
     /// Reads and checks the whole document.
     pub fn read(&self) -> Result<Loaded> {
-        let parts = self.outline.parts.keys().cloned().collect();
-        let images = self.every_image();
-        let mut contents = Contents::read(self, &parts, &images)?;
-        let document = self.assemble(&mut contents, &parts, &images)?;
+        let wanted = Wanted {
+            parts: self.outline.parts.clone(),
+            images: self.every_image(),
+        };
+        let mut contents = Contents::read(self, &wanted)?;
+        let document = self.assemble(&mut contents, &wanted)?;
         if let Some(name) = self
             .entries
             .keys()
@@ -123,33 +141,42 @@ impl<S: Source> Reader<S> {
         {
             return Err(Error::entry(name, "belongs to nothing in the model"));
         }
-        document.require_valid()?;
+        document.require_sound_contents()?;
         Ok(Loaded {
             document,
             fingerprint: self.fingerprint,
         })
     }
 
-    /// Reads only the parts one outfit wears or requires and the images it shows, or the bare
-    /// body without one.
+    /// Reads and checks only the parts one outfit wears or requires and the images it shows, or
+    /// the bare body without one.
     pub fn read_outfit(&self, outfit: Option<&Key>) -> Result<PartialDocument> {
-        let document = &self.outline.document;
-        let mut skeleton = document.clone();
-        for (part, file) in &self.outline.parts {
-            let part_without_numbers = Part::new(file.part.clone(), Mesh::new(file.mesh.lineage()));
-            skeleton.insert_part(part, Arc::new(part_without_numbers));
-        }
-        let resolved = skeleton.resolve(outfit)?;
-        let parts = skeleton.with_requirements(resolved.parts.keys().cloned());
+        let outline = &self.outline.document;
+        let resolved = outline.resolve(outfit)?;
         let materials: BTreeSet<ElementRef> = resolved
             .parts
             .values()
             .flat_map(|worn| worn.materials.values().cloned())
             .collect();
-        let images = self.images_of(&materials);
-        let mut contents = Contents::read(self, &parts, &images)?;
-        self.assemble(&mut contents, &parts, &images)
-            .map(PartialDocument)
+        let parts = outline.with_requirements(resolved.parts.keys().cloned());
+        let wanted = Wanted {
+            parts: parts
+                .into_iter()
+                .map(|part| {
+                    let file = self.outline.parts[&part].clone().shown();
+                    (part, file)
+                })
+                .collect(),
+            images: materials
+                .iter()
+                .flat_map(|material| outline.images_of(material))
+                .filter_map(|image| Some((image.owner()?.clone(), image.key)))
+                .collect(),
+        };
+        let mut contents = Contents::read(self, &wanted)?;
+        let document = self.assemble(&mut contents, &wanted)?;
+        document.require_sound_contents()?;
+        Ok(PartialDocument(document))
     }
 
     /// Compares every entry with its hash, without building the document.
@@ -162,102 +189,78 @@ impl<S: Source> Reader<S> {
     }
 
     fn every_image(&self) -> BTreeSet<(Owner, Key)> {
-        self.outline
-            .materials
-            .iter()
-            .flat_map(|(owner, file)| file.images.keys().map(|key| (owner.clone(), key.clone())))
-            .collect()
-    }
-
-    fn images_of(&self, materials: &BTreeSet<ElementRef>) -> BTreeSet<(Owner, Key)> {
-        materials
-            .iter()
-            .filter_map(|material| {
-                let Scope::Owner(owner) = &material.scope else {
-                    return None;
-                };
-                let file = self.outline.materials.get(owner)?;
-                Some((owner, file.materials.get(&material.key)?))
-            })
-            .flat_map(|(owner, material)| {
-                material
-                    .images()
-                    .into_iter()
-                    .map(|image| image.resolved(&Scope::Owner(owner.clone())))
-                    .collect::<Vec<_>>()
-            })
-            .filter_map(|image| match image.scope {
-                Scope::Owner(owner) => Some((owner, image.key)),
-                Scope::Local | Scope::Part(_) => None,
+        let document = &self.outline.document;
+        document
+            .owners()
+            .filter_map(|owner| Some((document.materials_of(&owner)?, owner)))
+            .flat_map(|(held, owner)| {
+                let keys = held.images.keys();
+                keys.map(move |key| (owner.clone(), key.clone()))
             })
             .collect()
     }
 
-    fn assemble(
-        &self,
-        contents: &mut Contents,
-        parts: &BTreeSet<PartRef>,
-        images: &BTreeSet<(Owner, Key)>,
-    ) -> Result<Document> {
+    fn assemble(&self, contents: &mut Contents, wanted: &Wanted) -> Result<Document> {
         let mut document = self.outline.document.clone();
-        for (owner, file) in &self.outline.materials {
-            let mut materials = Materials {
-                images: BTreeMap::new(),
-                materials: file.materials.clone(),
-            };
-            for (key, header) in &file.images {
-                if !images.contains(&(owner.clone(), key.clone())) {
-                    continue;
-                }
-                let path = layout::image(owner, key, header.format);
-                let (bytes, _) = contents.take(&path)?;
-                materials.images.insert(
-                    key.clone(),
-                    Image {
-                        name: header.name.clone(),
-                        format: header.format,
-                        bytes: bytes.into(),
-                    },
-                );
+        for owner in document.owners().collect::<Vec<_>>() {
+            if let Some(parts) = document.parts_mut(&owner) {
+                parts.clear();
             }
-            if let Some(held) = document.materials_mut(owner) {
-                *held = materials;
+            if let Some(materials) = document.materials_mut(&owner) {
+                materials
+                    .images
+                    .retain(|key, _| wanted.images.contains(&(owner.clone(), key.clone())));
+                for (key, image) in &mut materials.images {
+                    let (bytes, _) = contents.take(&layout::image(&owner, key, image.format))?;
+                    image.bytes = bytes.into();
+                }
             }
         }
-        for part in parts {
-            let file = &self.outline.parts[part];
-            let mut arrays = MeshContents {
-                contents: &mut *contents,
-                part,
-                mesh: MeshPlace::Shown,
-            };
-            let mesh = file.mesh.clone().read(&mut arrays)?;
-            let construction = match file.construction.clone() {
-                Some(construction) => {
-                    arrays.mesh = MeshPlace::Cage;
-                    let cage = construction.cage.clone().read(&mut arrays)?;
-                    Some(construction.with_cage(cage))
-                }
-                None => None,
-            };
-            let levels = file
-                .levels
-                .iter()
-                .map(|(level, header)| {
-                    arrays.mesh = MeshPlace::Level(level.clone());
-                    Ok((level.clone(), header.clone().read(&mut arrays)?))
+        for (key, file) in &self.outline.animations {
+            let animation = file.clone().with_frames(|channel| {
+                let times = layout::frame_times(key, &channel.key);
+                let values = layout::frame_values(key, &channel.key);
+                Ok::<_, Error>(Frames {
+                    times: contents.array(&times, channel.frames)?,
+                    values: contents.array(&values, channel.values())?,
                 })
-                .collect::<Result<_>>()?;
-            let read = Part {
-                definition: file.part.clone(),
-                mesh,
-                construction,
-                levels,
-            };
-            document.insert_part(part, Arc::new(read));
+            })?;
+            document.animations.insert(key.clone(), animation);
+        }
+        for (part, file) in &wanted.parts {
+            document.insert_part(part, Arc::new(part_of(contents, part, file)?));
         }
         Ok(document)
     }
+}
+
+fn part_of(contents: &mut Contents, place: &PartRef, file: &PartFile) -> Result<Part> {
+    let mut read = |mesh: MeshPlace, header: &MeshHeader| {
+        header.clone().read(&mut MeshContents {
+            contents: &mut *contents,
+            part: place,
+            mesh,
+        })
+    };
+    Ok(Part {
+        definition: file.part.clone(),
+        mesh: read(MeshPlace::Shown, &file.mesh)?,
+        construction: match file.construction.clone() {
+            Some(construction) => {
+                let cage = read(MeshPlace::Cage, &construction.cage)?;
+                Some(construction.with_cage(cage))
+            }
+            None => None,
+        },
+        levels: file
+            .levels
+            .iter()
+            .map(|(level, header)| {
+                let mesh = read(MeshPlace::Level(level.clone()), header)?;
+                Ok((level.clone(), mesh))
+            })
+            .collect::<Result<_>>()?,
+    })
 }
 
 fn read_entry<S: Source>(
@@ -266,8 +269,8 @@ fn read_entry<S: Source>(
     entry: Option<&Entry>,
 ) -> Result<Vec<u8>> {
     let entry = entry.ok_or_else(|| Error::entry(name, "is missing"))?;
-    if name.ends_with(layout::JSON) && entry.len() > MAX_JSON_BYTES {
-        return Err(Error::entry(name, "is larger than a document may be"));
+    if name.ends_with(layout::JSON) {
+        layout::check_document_size(name, entry.len())?;
     }
     Ok(archive.read(entry)?)
 }
@@ -344,13 +347,25 @@ impl Documents {
     }
 
     fn outline(&mut self, info: ModelInfo) -> Result<Outline> {
-        let document = shared::take_all(info, self)?;
+        let mut document = shared::take_all(info, self)?;
         let mut parts = BTreeMap::new();
+        let mut animations = BTreeMap::new();
         for path in self.paths() {
-            if let Some(Place::Part(part)) = layout::place(&path)
-                && let Some(file) = self.take::<PartFile>(&path)?
-            {
-                parts.insert(part, file);
+            match layout::place(&path) {
+                Some(Place::Part(part)) => {
+                    if let Some(file) = self.take::<PartFile>(&path)? {
+                        parts.insert(part, file);
+                    }
+                }
+                Some(Place::Animation(key)) => {
+                    if let Some(file) = self.take::<AnimationFile>(&path)? {
+                        document
+                            .animations
+                            .insert(key.clone(), file.clone().outline());
+                        animations.insert(key, file);
+                    }
+                }
+                Some(Place::Outfit(_)) | None => {}
             }
         }
         if let Some(part) = parts
@@ -359,16 +374,20 @@ impl Documents {
         {
             return Err(Error::entry(&layout::part(part), "belongs to no outfit"));
         }
-        let mut materials = BTreeMap::new();
-        for owner in document.owners() {
-            if let Some(file) = self.take(&layout::materials(&owner))? {
-                materials.insert(owner, file);
+        for (place, file) in &parts {
+            document.insert_part(place, Arc::new(file.clone().outline()));
+        }
+        for owner in document.owners().collect::<Vec<_>>() {
+            if let Some(file) = self.take::<MaterialsFile>(&layout::materials(&owner))?
+                && let Some(held) = document.materials_mut(&owner)
+            {
+                *held = file.outline();
             }
         }
         Ok(Outline {
             document,
-            materials,
             parts,
+            animations,
         })
     }
 
@@ -411,15 +430,18 @@ struct Contents {
 }
 
 impl Contents {
-    fn read<S: Source>(
-        reader: &Reader<S>,
-        parts: &BTreeSet<PartRef>,
-        images: &BTreeSet<(Owner, Key)>,
-    ) -> Result<Contents> {
-        let folders: Vec<String> = parts.iter().map(layout::part).collect();
+    fn read<S: Source>(reader: &Reader<S>, wanted: &Wanted) -> Result<Contents> {
+        let outline = &reader.outline;
+        let folders: Vec<String> = wanted
+            .parts
+            .iter()
+            .flat_map(|(part, file)| {
+                let places = file.mesh_places();
+                places.map(move |place| layout::mesh_folder(part, &place))
+            })
+            .collect();
         let mut names: Vec<String> = folders
             .iter()
-            .filter_map(|document| document.strip_suffix("part.json"))
             .flat_map(|folder| {
                 reader
                     .entries
@@ -429,11 +451,16 @@ impl Contents {
             })
             .filter(|name| !name.ends_with(layout::JSON))
             .collect();
-        for (owner, key) in images {
-            if let Some(file) = reader.outline.materials.get(owner)
-                && let Some(header) = file.images.get(key)
-            {
-                names.push(layout::image(owner, key, header.format));
+        for (key, file) in &outline.animations {
+            for channel in file.channels.iter().filter(|channel| channel.frames > 0) {
+                names.push(layout::frame_times(key, &channel.key));
+                names.push(layout::frame_values(key, &channel.key));
+            }
+        }
+        for (owner, key) in &wanted.images {
+            let held = outline.document.materials_of(owner);
+            if let Some(image) = held.and_then(|held| held.images.get(key)) {
+                names.push(layout::image(owner, key, image.format));
             }
         }
         let borrowed: Vec<&str> = names.iter().map(String::as_str).collect();
@@ -452,6 +479,19 @@ impl Contents {
         self.used.insert(name.to_owned());
         Ok(taken)
     }
+
+    fn array<T: Element>(&mut self, name: &str, count: u32) -> Result<Array<T>> {
+        if count == 0 {
+            return Ok(Array::new());
+        }
+        let (bytes, digest) = self.take(name)?;
+        let expected = u64::from(count) * size_of::<T>() as u64;
+        if bytes.len() as u64 != expected {
+            let reason = format!("holds {} bytes, expected {expected}", bytes.len());
+            return Err(Error::entry(name, reason));
+        }
+        Array::from_bytes(&bytes, digest).ok_or_else(|| Error::entry(name, "holds a broken value"))
+    }
 }
 
 struct MeshContents<'a> {
@@ -464,17 +504,8 @@ impl ArrayReader for MeshContents<'_> {
     type Error = Error;
 
     fn read<T: Element>(&mut self, name: &str, count: u32) -> Result<Array<T>> {
-        if count == 0 {
-            return Ok(Array::new());
-        }
         let name = layout::array(self.part, &self.mesh, name);
-        let (bytes, digest) = self.contents.take(&name)?;
-        let expected = u64::from(count) * size_of::<T>() as u64;
-        if bytes.len() as u64 != expected {
-            let reason = format!("holds {} bytes, expected {expected}", bytes.len());
-            return Err(Error::entry(&name, reason));
-        }
-        Array::from_bytes(&bytes, digest).ok_or_else(|| Error::entry(&name, "holds a broken value"))
+        self.contents.array(&name, count)
     }
 
     fn mismatch(&self) -> Error {

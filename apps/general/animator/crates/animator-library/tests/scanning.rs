@@ -4,7 +4,7 @@ use std::time::{Duration, SystemTime};
 use animator_library::{Details, Fit, Locations, Shelf};
 use rikka_model::rk3d::FromFile;
 use rikka_model::{ModelFile, registry};
-use rikka_rk3d::{Key, Outfit, OutfitDefinition, Overwrite};
+use rikka_rk3d::{CommercialUse, Key, License, Outfit, OutfitDefinition, Overwrite};
 
 use crate::support::{AVATAR, DANCE, MIKU, Opened, WALK, names, put, stl, unity_package, vmd, wav};
 
@@ -109,6 +109,8 @@ fn models_list_each_outfit() {
         .convert()
         .expect("the figure converts")
         .document;
+    document.info.authors = vec!["Rin".to_owned()];
+    document.info.license = Some(License::named("CC BY-NC 4.0"));
     let models = root.path().join("Models");
     std::fs::create_dir_all(&models).expect("the shelf");
     document
@@ -134,6 +136,12 @@ fn models_list_each_outfit() {
     let shelf = catalog.shelf(Shelf::Models);
     assert!(shelf.entries().iter().all(|entry| entry.fit() == Fit::Fits));
     assert_eq!(shelf.entries()[2].model_file().member(), Some("summer"));
+    let Details::Model(model) = shelf.entries()[0].details() else {
+        panic!("a model");
+    };
+    assert_eq!(model.author.as_deref(), Some("Rin"));
+    let allowed = model.permissions().expect("a known license");
+    assert_eq!(allowed.commercial, CommercialUse::Nobody);
 }
 
 #[test]

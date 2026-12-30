@@ -1,8 +1,8 @@
 use rikka_model_core::glam::{Vec3, Vec4};
 use rikka_rk3d::{
-    Approval, ApprovalState, ColorStop, Document, Garment, Key, KeyMaker, Modifier,
-    ModifierOperation, NaturalShape, Paint, PaintNode, Problem, Profile, Rule, SurfaceMeasure,
-    Swing, Weights,
+    AnimationChannel, AnimationTarget, Approval, ApprovalState, ColorStop, Document, Garment, Key,
+    KeyMaker, Modifier, ModifierOperation, NaturalShape, Paint, PaintNode, Problem, Profile, Rule,
+    SurfaceMeasure, Swing, Weights,
 };
 
 use crate::support::{element, key, part, sample};
@@ -35,6 +35,10 @@ fn swing(document: &mut Document) -> &mut Swing {
 fn modifiers(document: &mut Document) -> &mut Vec<Modifier> {
     let skirt = document.part_mut(&part("uniform/skirt")).unwrap();
     &mut skirt.construction.as_mut().unwrap().modifiers
+}
+
+fn channels(document: &mut Document) -> &mut Vec<AnimationChannel> {
+    &mut document.animations.get_mut(&key("nod")).unwrap().channels
 }
 
 #[test]
@@ -90,6 +94,24 @@ fn contradictions_are_found() {
         ("fastener twice", Problem::DuplicateKey, |document| {
             let button = garment(document).fasteners[0].clone();
             garment(document).fasteners.push(button);
+        }),
+        ("channel twice", Problem::DuplicateKey, |document| {
+            channels(document)[1].key = key("head-rotation");
+        }),
+        (
+            "two channels for one bone",
+            Problem::InvalidValue,
+            |document| {
+                let mut other = channels(document)[0].clone();
+                other.key = key("other");
+                other.target = AnimationTarget::Rotation {
+                    bone: element("#head"),
+                };
+                channels(document).push(other);
+            },
+        ),
+        ("frame without values", Problem::InvalidValue, |document| {
+            channels(document)[0].frames.times.edit().push(2.0);
         }),
         ("missing region", Problem::BrokenReference, |document| {
             torso(document).mesh.regions.remove(&key("chest"));

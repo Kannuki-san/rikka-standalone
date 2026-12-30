@@ -16,6 +16,7 @@ mod mesh;
 mod modify;
 mod paint;
 mod rig;
+mod rights;
 mod shape;
 mod sight;
 mod slit;

@@ -1,18 +1,18 @@
 use std::collections::BTreeMap;
 
 use glam::{Quat, Vec3, Vec4};
+use rustc_hash::FxHashSet;
 
 use super::garment;
 use super::report::{Problem, Report};
-use crate::PARALLEL;
 use crate::document::{
-    AlphaMode, Animation, Bone, ColorStop, Constraint, Document, Expression, Feel, ImageFormat,
-    Materials, MeshPlace, Modifier, ModifierOperation, Outline, Overlap, Paint, PaintNode,
-    PaintView, Part, Pose, Relation, Rule, SurfaceMeasure, Swing, SwingRange,
+    AlphaMode, Animation, AnimationTarget, Bone, ColorStop, Constraint, Document, Expression, Feel,
+    Materials, Modifier, ModifierOperation, Outline, Overlap, Paint, PaintNode, PaintView, Part,
+    Pose, Relation, Rule, SurfaceMeasure, Swing, SwingRange,
 };
 use crate::key::Key;
 use crate::mesh;
-use crate::reference::{PartRef, Scope};
+use crate::reference::{Owner, PartRef, Scope};
 use crate::store::layout;
 
 const UNIT_TOLERANCE: f32 = 1e-3;
@@ -42,44 +42,9 @@ pub(super) fn check(document: &Document, report: &mut Report) {
             values.finite(shape, &[*value]);
         }
     }
-    let parts: Vec<(PartRef, &Part)> = document.parts().collect();
-    let found = PARALLEL.grain(1).map(&parts, |(_, part)| broken(part));
-    for ((place, part), broken) in parts.iter().zip(found) {
-        values.part(place, part, broken, &document.poses);
+    for (place, part) in document.parts() {
+        values.part(&place, part, &document.poses);
     }
-}
-
-fn broken(part: &Part) -> Vec<(String, String)> {
-    let slots = part.definition.materials.len();
-    let mut found = Vec::new();
-    for (place, mesh) in part.meshes() {
-        let prefix = match place {
-            MeshPlace::Shown => String::new(),
-            MeshPlace::Cage => "cage/".to_owned(),
-            MeshPlace::Level(level) => format!("levels/{level}/"),
-        };
-        mesh::check(mesh, &mut |array, reason| {
-            found.push((format!("{prefix}{array}"), reason));
-        });
-        let face_materials = || format!("{prefix}face-materials");
-        if slots == 0 && mesh.face_count() > 0 {
-            let reason = "the part has no material slot for its faces";
-            found.push((face_materials(), reason.to_owned()));
-        }
-        let missing = mesh
-            .face_materials
-            .iter()
-            .find(|&&slot| usize::from(slot) >= slots.max(1));
-        if let Some(slot) = missing {
-            let reason = format!("material slot {slot} of {slots} does not exist");
-            found.push((face_materials(), reason));
-        }
-        if !mesh.face_materials.is_empty() && mesh.face_materials.iter().all(|&slot| slot == 0) {
-            let reason = "is all 0 and must be left out";
-            found.push((face_materials(), reason.to_owned()));
-        }
-    }
-    found
 }
 
 struct Values<'r> {
@@ -224,18 +189,11 @@ impl Values<'_> {
     }
 
     fn animation(&mut self, animation: &Animation) {
-        for (at, channel) in animation.channels.iter().enumerate() {
-            let element = format!("channel {at}");
-            if channel.times.is_empty() || !channel.times.is_sorted_by(|one, other| one < other) {
-                self.fail(&element, "times do not rise");
-            }
-            let expected = channel.expected_values();
-            if channel.values.len() != expected {
-                let actual = channel.values.len();
-                self.fail(
-                    &element,
-                    format!("has {actual} values, expected {expected}"),
-                );
+        let home = Scope::Owner(Owner::Body);
+        let mut moved: FxHashSet<AnimationTarget> = FxHashSet::default();
+        for channel in &animation.channels {
+            if !moved.insert(channel.target.resolved(&home)) {
+                self.fail(&channel.key, "another channel moves the same thing");
             }
         }
     }
@@ -252,19 +210,6 @@ impl Values<'_> {
                         self.fail(key, format!("paints {slot:?} but has no such texture"));
                     }
                 }
-            }
-        }
-        for (key, image) in &materials.images {
-            let detected = ImageFormat::detect(&image.bytes);
-            if detected != Some(image.format) {
-                let reason = match detected {
-                    Some(format) => {
-                        format!("is said to be {:?} but is {format:?}", image.format)
-                    }
-                    None => format!("does not look like {:?}", image.format),
-                };
-                self.report
-                    .add(Problem::BrokenImage, &self.document, key, reason);
             }
         }
     }
@@ -553,13 +498,7 @@ impl Values<'_> {
         }
     }
 
-    fn part(
-        &mut self,
-        place: &PartRef,
-        part: &Part,
-        broken: Vec<(String, String)>,
-        poses: &BTreeMap<Key, Pose>,
-    ) {
+    fn part(&mut self, place: &PartRef, part: &Part, poses: &BTreeMap<Key, Pose>) {
         self.document = layout::part(place);
         let definition = &part.definition;
         self.bones(&definition.bones);
@@ -579,9 +518,16 @@ impl Values<'_> {
         if definition.attach.is_some() && part.mesh.weights.is_some() {
             self.fail("attach", "a mesh with weights is not attached to a bone");
         }
-        for (element, reason) in broken {
-            self.report
-                .add(Problem::BrokenMesh, &self.document, element, reason);
+        for (at, mesh) in part.meshes() {
+            let prefix = at.prefix();
+            mesh::check_names(mesh, &mut |element, reason| {
+                self.report.add(
+                    Problem::BrokenMesh,
+                    &self.document,
+                    format!("{prefix}{element}"),
+                    reason,
+                );
+            });
         }
         for slot in &definition.materials {
             if slot.material.scope == Scope::Local {

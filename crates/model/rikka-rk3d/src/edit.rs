@@ -7,6 +7,7 @@ use crate::document::{Document, Outfit, OutfitDefinition, Part};
 use crate::error::Error;
 use crate::key::{Key, KeyMaker};
 use crate::reference::{ElementRef, Owner, PartRef, Scope, Selected, Selection};
+use crate::rights::Rights;
 use crate::validate::Index;
 use crate::visit::{self, ElementKind, Reference, Site};
 
@@ -486,6 +487,8 @@ impl Document {
         let definition = OutfitDefinition {
             name: held.definition.name.clone(),
             names: held.definition.names.clone(),
+            authors: held.definition.authors.clone(),
+            license: held.definition.license.clone(),
             extends: None,
             replace: BTreeMap::new(),
             remove: base.difference(&worn).cloned().collect(),
@@ -522,7 +525,27 @@ impl Document {
             outfit.definition = definition;
         }
         self.borrow_from_copies(&owner, &borrowed);
-        self.own_materials(key)
+        let mut lenders = self.own_materials(key)?;
+        lenders.extend(borrowed.into_keys().map(|part| part.owner));
+        self.join_rights(key, lenders);
+        Ok(())
+    }
+
+    fn join_rights(&mut self, key: &Key, lenders: BTreeSet<Owner>) {
+        if lenders.is_empty() {
+            return;
+        }
+        let mut owners = lenders;
+        owners.insert(Owner::Outfit(key.clone()));
+        let Rights { authors, license } = self.rights_of(&owners);
+        let is_as_the_model = authors == self.info.authors && license == self.info.license;
+        if let Some(outfit) = self.outfits.get_mut(key) {
+            let definition = &mut outfit.definition;
+            (definition.authors, definition.license) = match is_as_the_model {
+                true => (Vec::new(), None),
+                false => (authors, Some(license.unwrap_or_default())),
+            };
+        }
     }
 
     fn borrow_from_copies(&mut self, owner: &Owner, copies: &BTreeMap<PartRef, PartRef>) {
@@ -552,7 +575,8 @@ impl Document {
         });
     }
 
-    fn own_materials(&mut self, key: &Key) -> Edited<()> {
+    fn own_materials(&mut self, key: &Key) -> Edited<BTreeSet<Owner>> {
+        let mut lenders = BTreeSet::new();
         let owner = Owner::Outfit(key.clone());
         let folder = format!("outfits/{key}/");
         let foreign = |scope: &Scope| match scope {
@@ -604,6 +628,7 @@ impl Document {
                     }
                 };
                 copies.insert(element, ElementRef::owned(owner.clone(), copy));
+                lenders.insert(from);
             }
             visit::visit(self, &mut |site, reference| {
                 if site.document.starts_with(&folder)
@@ -616,7 +641,7 @@ impl Document {
                 true
             });
         }
-        Ok(())
+        Ok(lenders)
     }
 }
 

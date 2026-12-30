@@ -62,6 +62,7 @@ pub(super) fn read(path: &Path, format: Format) -> Probed<Details> {
         meshes: u32::try_from(document.meshes.len()).ok(),
         clips,
         vrm,
+        rights: None,
         embedded,
     })))
 }

@@ -149,7 +149,8 @@ fn params(tool: Tool) -> Params {
         Tool::Open => Params::new()
             .needed("path", text())
             .optional("outfit", text())
-            .optional("discard", flag()),
+            .optional("discard", flag())
+            .optional("salvage", flag()),
         Tool::Save => Params::new()
             .optional("path", text())
             .optional("anyway", flag()),

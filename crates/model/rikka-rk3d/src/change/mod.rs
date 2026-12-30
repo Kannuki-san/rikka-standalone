@@ -14,12 +14,13 @@ pub use apply::PatchError;
 pub use branch::{Branches, Conflict, compare_branches};
 pub use surface::{Adopted, SurfaceDifference, compare_surfaces};
 
-use crate::document::{Document, Materials, MeshPlace};
+use crate::document::{Document, Frames, Materials, MeshPlace};
 use crate::error::Result;
 use crate::key::Key;
 use crate::mesh::{ElementKind, Mesh};
 use crate::reference::{ElementRef, Owner, PartRef};
 use crate::store::layout::{self, Place};
+use table::Surface;
 
 /// The ids that name an element: a point or face, two points of an edge, or a
 /// [`CornerId`](crate::CornerId). Unused places are 0.
@@ -35,6 +36,7 @@ pub struct Changes {
     pub documents: Vec<DocumentChange>,
     pub meshes: Vec<MeshChange>,
     pub images: Vec<ImageChange>,
+    pub frames: Vec<FramesChange>,
 }
 
 /// A key that changed together with everything that names it.
@@ -78,6 +80,16 @@ pub struct Change {
     pub path: Vec<Step>,
     pub before: Option<Value>,
     pub after: Option<Value>,
+    /// Where the item stands in its list, when the change adds or removes one.
+    pub position: Option<Position>,
+}
+
+/// A place in a list.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Position {
+    First,
+    /// Right after the item with this key.
+    After(String),
 }
 
 /// One step from a document to the value that changed.
@@ -112,6 +124,8 @@ pub struct MeshChange {
     pub next_face_id: [u32; 2],
     /// The bones rows of `weights` count through.
     pub joints: Vec<ElementRef>,
+    /// The material slots rows of `face-materials` count through.
+    pub slots: Vec<Key>,
     pub columns: Vec<ColumnChange>,
 }
 
@@ -140,6 +154,15 @@ pub struct ImageChange {
     pub after: Option<Arc<[u8]>>,
 }
 
+/// The frames of one channel of an animation, which change as a whole.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FramesChange {
+    pub animation: Key,
+    pub channel: Key,
+    pub before: Option<Frames>,
+    pub after: Option<Frames>,
+}
+
 impl Changes {
     #[must_use]
     pub fn is_empty(&self) -> bool {
@@ -147,6 +170,7 @@ impl Changes {
             && self.documents.is_empty()
             && self.meshes.is_empty()
             && self.images.is_empty()
+            && self.frames.is_empty()
     }
 
     /// The changes that lead back.
@@ -179,6 +203,7 @@ impl Changes {
                             path: change.path.clone(),
                             before: change.after.clone(),
                             after: change.before.clone(),
+                            position: change.position.clone(),
                         })
                         .collect(),
                 })
@@ -215,6 +240,15 @@ impl Changes {
                     before: image.after.clone(),
                     after: image.before.clone(),
                     ..image.clone()
+                })
+                .collect(),
+            frames: self
+                .frames
+                .iter()
+                .map(|frames| FramesChange {
+                    before: frames.after.clone(),
+                    after: frames.before.clone(),
+                    ..frames.clone()
                 })
                 .collect(),
         }
@@ -256,35 +290,74 @@ pub fn compare(before: &Document, after: &Document) -> Result<Changes> {
         next_face_id: 0,
         ..Mesh::new(mesh.lineage)
     };
-    let (old, new) = (meshes(before), meshes(after));
+    let (old, new) = (surfaces(before), surfaces(after));
     let mut places: Vec<&(PartRef, MeshPlace)> = old.keys().chain(new.keys()).collect();
     places.sort_unstable();
     places.dedup();
     for place in places {
         let (one, other) = (old.get(place).copied(), new.get(place).copied());
-        if one == other {
+        if let (Some(one), Some(other)) = (one, other)
+            && one.mesh == other.mesh
+            && one.has_slots_of(other.slots)
+        {
             continue;
         }
         let blank = match one.or(other) {
-            Some(mesh) => empty(mesh),
+            Some(surface) => empty(surface.mesh),
             None => continue,
+        };
+        let blank = Surface {
+            mesh: &blank,
+            slots: &[],
         };
         changes.meshes.extend(table::compare(
             place,
-            one.unwrap_or(&blank),
-            other.unwrap_or(&blank),
+            one.unwrap_or(blank),
+            other.unwrap_or(blank),
         ));
     }
     changes.images = images(before, after);
+    changes.frames = frames(before, after);
     Ok(changes)
 }
 
-fn meshes(document: &Document) -> BTreeMap<(PartRef, MeshPlace), &Mesh> {
+fn frames(before: &Document, after: &Document) -> Vec<FramesChange> {
+    let (old, new) = (frames_of(before), frames_of(after));
+    let mut places: Vec<_> = old.keys().chain(new.keys()).copied().collect();
+    places.sort_unstable();
+    places.dedup();
+    places
+        .into_iter()
+        .filter_map(|place| {
+            let (before, after) = (old.get(&place).copied(), new.get(&place).copied());
+            (before != after).then(|| FramesChange {
+                animation: place.0.clone(),
+                channel: place.1.clone(),
+                before: before.cloned(),
+                after: after.cloned(),
+            })
+        })
+        .collect()
+}
+
+fn frames_of(document: &Document) -> BTreeMap<(&Key, &Key), &Frames> {
+    document
+        .animations
+        .iter()
+        .flat_map(|(key, animation)| {
+            let channels = animation.channels.iter();
+            channels.map(move |channel| ((key, &channel.key), &channel.frames))
+        })
+        .collect()
+}
+
+fn surfaces(document: &Document) -> BTreeMap<(PartRef, MeshPlace), Surface<'_>> {
     document
         .parts()
         .flat_map(|(place, part)| {
+            let slots = &part.definition.materials;
             part.meshes()
-                .map(move |(at, mesh)| ((place.clone(), at), mesh))
+                .map(move |(at, mesh)| ((place.clone(), at), Surface { mesh, slots }))
         })
         .collect()
 }

@@ -8,6 +8,7 @@ mod expression;
 mod garment;
 mod gaze;
 mod info;
+mod license;
 mod material;
 mod outfit;
 mod paint;
@@ -20,7 +21,7 @@ mod swing;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-pub use animation::{Animation, AnimationChannel, AnimationTarget, KeyInterpolation};
+pub use animation::{Animation, AnimationChannel, AnimationTarget, Frames, KeyInterpolation};
 pub use approval::Approval;
 pub use body::{Body, BodyDefinition, BodyShape, ShapeBone, ShapeMorph};
 pub use constraint::{
@@ -39,7 +40,8 @@ pub use garment::{
     Closure, ClothPoint, Elastic, Fastener, Garment, Hold, HoldTo, NaturalShape, Opening,
 };
 pub use gaze::{Gaze, GazeBy, GazeRange};
-pub use info::{Level, License, ModelInfo, ModelKind, Source};
+pub use info::{Level, ModelInfo, ModelKind, Source};
+pub use license::{Alteration, CommercialUse, Credit, License, Permissions, Wearers};
 pub use material::{
     AlphaMode, Filtering, Image, ImageFormat, MatcapMode, Material, Materials, OutlineMode,
     Outlined, PbrShading, Shaded, TextureChannelUse, TextureSlot, TextureUse, ToonKind,
@@ -50,7 +52,7 @@ pub use paint::{
     ColorStop, Outline, Paint, PaintBlend, PaintNode, PaintView, PatternForm, StrokePoint,
     SurfaceMeasure,
 };
-pub use part::{Covers, MeshPlace, Part, PartDefinition, PartMaterial};
+pub use part::{Covers, MeshPlace, OwnView, Part, PartDefinition, PartMaterial};
 pub use pose::{BoneTransform, Pose, PoseRole};
 pub use rikka_model_core::{
     ColliderShape, Fabric, Feel, Holding, Profile, ProfileKey, Sliders, SwingKind, SwingLimit,
@@ -174,6 +176,13 @@ impl Document {
 
     pub fn image_mut(&mut self, name: &ElementRef) -> Option<&mut Image> {
         self.materials_mut(name.owner()?)?.images.get_mut(&name.key)
+    }
+
+    pub(crate) fn images_of(&self, material: &ElementRef) -> impl Iterator<Item = ElementRef> {
+        let held = self.material(material);
+        held.into_iter()
+            .flat_map(Material::images)
+            .map(|image| image.resolved(&material.scope))
     }
 
     /// Every part that has a slot for a material, worn or not.

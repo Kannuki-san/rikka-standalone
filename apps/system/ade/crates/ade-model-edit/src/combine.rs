@@ -19,6 +19,7 @@ pub(crate) fn taken_from(bench: &mut Bench, from: &PartRef, to: &PartRef) -> Tol
     let mut mesh = bench.shown(from)?;
     mesh.clear_ids();
     if from != to {
+        bench.note_rights(&from.owner, to);
         let home = home(from);
         for group in &mut mesh.vertex_groups.groups {
             if let Ok(bone) = group.name.parse::<ElementRef>() {

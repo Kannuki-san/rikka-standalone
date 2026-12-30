@@ -1,12 +1,80 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use rikka_rk3d::{Document, Hidden, Notice};
+use rikka_rk3d::{
+    Alteration, CommercialUse, Document, Hidden, License, Notice, Permissions, Rights, TextureSlot,
+    TextureUse, Wearers,
+};
 
 use crate::support::{element, key, part, sample, selection};
 
 fn skinned(document: &mut Document, name: &str) {
     let held = document.part_mut(&part(name)).unwrap();
     held.definition.garment = None;
+}
+
+fn rights(document: &Document, outfit: Option<&str>) -> Rights {
+    let outfit = outfit.map(key);
+    document.rights(&document.resolve(outfit.as_ref()).unwrap())
+}
+
+fn allowed(rights: &Rights) -> Option<Permissions> {
+    rights.license.as_ref()?.permissions
+}
+
+#[test]
+fn only_what_everything_worn_allows_is_allowed() {
+    let mut document = sample();
+    let bare = rights(&document, None);
+    assert_eq!(bare.authors, document.info.authors);
+    assert_eq!(bare.license, document.info.license);
+    assert_eq!(rights(&document, Some("uniform")), bare);
+
+    let summer = rights(&document, Some("summer"));
+    assert_eq!(summer.authors, ["Rikka", "夏屋"]);
+    assert_eq!(
+        summer.license.as_ref().unwrap().name,
+        "CC BY 4.0 + CC BY-NC-ND 4.0"
+    );
+    let both = allowed(&summer).unwrap();
+    assert_eq!(both.commercial, CommercialUse::Nobody);
+    assert_eq!(both.changes, Alteration::Private);
+    assert_eq!(both.worn_by, Wearers::Everyone);
+
+    let found = document.outfits.get_mut(&key("summer")).unwrap();
+    found.definition.license = Some(License::default());
+    found.definition.authors.clear();
+    let unknown = rights(&document, Some("summer"));
+    assert_eq!(allowed(&unknown), None);
+    assert_eq!(unknown.authors, ["Rikka"]);
+    assert_eq!(unknown.license.unwrap().name, "CC BY 4.0 + unknown terms");
+}
+
+#[test]
+fn borrowed_pictures_bring_their_rights() {
+    let mut document = sample();
+    let uniform = document.outfits.get_mut(&key("uniform")).unwrap();
+    uniform.definition.authors = vec!["制服屋".to_owned()];
+    uniform.definition.license = Some(License::named("CC BY-NC 4.0"));
+    assert_eq!(rights(&document, None).authors, ["Rikka"]);
+
+    let skin = document.material_mut(&element("body#skin")).unwrap();
+    let print = TextureUse::new(element("uniform#cloth"));
+    skin.textures.insert(TextureSlot::BaseColor, print);
+    let printed = rights(&document, None);
+    assert_eq!(printed.authors, ["Rikka", "制服屋"]);
+    assert_eq!(allowed(&printed).unwrap().commercial, CommercialUse::Nobody);
+}
+
+#[test]
+fn creative_commons_licenses_are_known_by_every_name() {
+    let known = License::named("CC BY-SA 4.0");
+    assert!(known.permissions.is_some());
+    let address = known.url.clone().unwrap();
+    for name in ["cc-by-sa-4.0", " CC BY SA 4.0 ", &address] {
+        assert_eq!(License::named(name), known, "{name}");
+    }
+    let own = License::named("My own terms");
+    assert_eq!((own.name.as_str(), own.permissions), ("My own terms", None));
 }
 
 #[test]

@@ -318,15 +318,20 @@ impl Walk<'_, '_> {
         for (key, material) in materials {
             self.at(key);
             let image = ElementKind::Image;
-            material
-                .textures
-                .retain(|_, texture: &mut TextureUse| self.element(image, &mut texture.image));
-            for node in material
-                .paint
-                .iter_mut()
-                .flat_map(|paint| paint.nodes.values_mut())
-            {
-                self.paint(node);
+            let textures = &mut material.textures;
+            let mut lost = BTreeSet::new();
+            textures.retain(|slot, texture: &mut TextureUse| {
+                let keeps = self.element(image, &mut texture.image);
+                if !keeps {
+                    lost.insert(*slot);
+                }
+                keeps
+            });
+            if let Some(paint) = &mut material.paint {
+                paint.outputs.retain(|slot, _| !lost.contains(slot));
+                for node in paint.nodes.values_mut() {
+                    self.paint(node);
+                }
             }
         }
     }

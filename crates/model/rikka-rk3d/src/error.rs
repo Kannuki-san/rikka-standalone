@@ -37,9 +37,28 @@ pub enum Error {
     },
     #[error("outfit \"{0}\" does not exist")]
     NoOutfit(String),
+    #[error("nothing of the model is left")]
+    NothingLeft,
 }
 
 impl Error {
+    /// Whether a file is refused for its contents, so that [`Salvaged`](crate::Salvaged) may
+    /// still find something in it.
+    #[must_use]
+    pub fn is_damage(&self) -> bool {
+        match self {
+            Self::Container(error) => !matches!(error, rikka_strict_zip::Error::Io(_)),
+            Self::Envelope(error) => matches!(error, rikka_file_format::Error::Json { .. }),
+            Self::Json { .. } | Self::Entry { .. } | Self::Invalid(_) => true,
+            Self::Read { .. }
+            | Self::Write { .. }
+            | Self::Changed { .. }
+            | Self::Unfaithful { .. }
+            | Self::NoOutfit(_)
+            | Self::NothingLeft => false,
+        }
+    }
+
     pub(crate) fn entry(entry: &str, reason: impl Into<String>) -> Error {
         Error::Entry {
             entry: entry.to_owned(),

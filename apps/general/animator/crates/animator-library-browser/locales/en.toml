@@ -46,11 +46,11 @@ medium = "Medium thumbnails"
 large = "Large thumbnails"
 
 [animator.library.avatar]
-onlyAuthor = "Avatar use: author only"
-onlySeparatelyLicensedPerson = "Avatar use: licensed people only"
+author = "Avatar use: author only"
+licensed = "Avatar use: licensed people only"
 everyone = "Avatar use: everyone"
 
 [animator.library.commercial]
-personalNonProfit = "Commercial use: not allowed"
-personalProfit = "Commercial use: individuals"
-corporation = "Commercial use: allowed"
+nobody = "Commercial use: not allowed"
+individuals = "Commercial use: individuals"
+everyone = "Commercial use: allowed"

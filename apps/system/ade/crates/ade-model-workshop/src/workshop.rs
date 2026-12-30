@@ -96,6 +96,15 @@ impl Craft for Desk {
     }
 }
 
+fn refused(error: ade_model_project::Error) -> String {
+    match &error {
+        ade_model_project::Error::Document(cause) if cause.is_damage() => {
+            format!("{error}; `salvage` opens what is left of the file")
+        }
+        _ => words(error),
+    }
+}
+
 pub(crate) struct Desk {
     pub(crate) folder: PathBuf,
     project: Option<Project>,
@@ -230,8 +239,14 @@ impl Desk {
     }
 
     pub(crate) fn replace(&mut self, project: Project) {
-        self.links = Links::open(&self.folder, project.document().info.id);
         self.project = Some(project);
+        self.begin_anew();
+    }
+
+    fn begin_anew(&mut self) {
+        if let Some(project) = &self.project {
+            self.links = Links::open(&self.folder, project.document().info.id);
+        }
         self.stamp();
         self.findings = None;
         self.show();
@@ -240,20 +255,28 @@ impl Desk {
     pub(crate) fn turn_to(&mut self, path: &Path) -> Told<()> {
         const NAME: &str = "Opened";
         match &mut self.project {
-            Some(project) => {
-                project.turn_to(path, NAME).map_err(words)?;
-                let model = project.document().info.id;
-                self.links = Links::open(&self.folder, model);
-                self.stamp();
-                self.findings = None;
-                self.show();
-            }
+            Some(project) => project.turn_to(path, NAME).map_err(refused)?,
             None => {
-                let project = Project::open(path, NAME, &self.folder).map_err(words)?;
-                self.replace(project);
+                let project = Project::open(path, NAME, &self.folder).map_err(refused)?;
+                self.project = Some(project);
             }
         }
+        self.begin_anew();
         Ok(())
+    }
+
+    pub(crate) fn turn_to_remains(&mut self, path: &Path) -> Told<Vec<String>> {
+        const NAME: &str = "Salvaged";
+        let lost = match &mut self.project {
+            Some(project) => project.turn_to_remains(path, NAME).map_err(words)?,
+            None => {
+                let (project, lost) = Project::salvage(path, NAME, &self.folder).map_err(words)?;
+                self.project = Some(project);
+                lost
+            }
+        };
+        self.begin_anew();
+        Ok(lost)
     }
 
     pub(crate) fn document(&self) -> Told<Arc<Document>> {

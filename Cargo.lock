@@ -1249,6 +1249,7 @@ dependencies = [
  "rikka-i18n",
  "rikka-open",
  "rikka-picture",
+ "rikka-rk3d",
  "rikka-types",
  "rikka-ui",
  "rikka-widgets",

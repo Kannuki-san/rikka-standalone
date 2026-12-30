@@ -1,6 +1,10 @@
-use rikka_strict_zip::salvage;
+use rikka_strict_zip::{Limits, Recovered};
 
-use crate::support::{ENTRIES, sample};
+use crate::support::{ENTRIES, MEDIA_TYPE, sample};
+
+fn salvage(file: &[u8]) -> Recovered {
+    rikka_strict_zip::salvage(file, &Limits::FORMAT)
+}
 
 #[test]
 fn intact_entries_survive_a_lost_directory() {
@@ -36,4 +40,24 @@ fn damaged_entries_are_named() {
     let recovered = salvage(&file);
     assert_eq!(recovered.lost, ["model.json"]);
     assert_eq!(recovered.intact["body/a.bin"], [7; 300]);
+}
+
+#[test]
+fn nothing_is_unpacked_beyond_the_limits() {
+    let file = sample();
+    let small = Limits {
+        max_total_bytes: MEDIA_TYPE.len() as u64 + 10,
+        ..Limits::FORMAT
+    };
+    let recovered = rikka_strict_zip::salvage(&file, &small);
+    assert_eq!(recovered.lost, ["body/a.bin"]);
+    assert_eq!(recovered.intact["model.json"], b"{}\n");
+
+    let few = Limits {
+        max_entries: 2,
+        ..Limits::FORMAT
+    };
+    let recovered = rikka_strict_zip::salvage(&file, &few);
+    assert_eq!(recovered.intact.len(), 2);
+    assert_eq!(recovered.lost, ["body/a.bin", "body/empty.bin"]);
 }

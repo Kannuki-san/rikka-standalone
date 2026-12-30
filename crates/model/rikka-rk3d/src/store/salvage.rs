@@ -1,25 +1,28 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::convert::Infallible;
+use std::fs::File;
+use std::io::Read as _;
 use std::path::Path;
 use std::sync::Arc;
 
-use rikka_strict_zip::Recovered;
+use rikka_strict_zip::{Limits, Recovered};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 use super::encode::FORMAT;
-use super::files::{MaterialsFile, ModelFile, PartFile};
+use super::files::{AnimationFile, MaterialsFile, ModelFile, PartFile};
 use super::layout::{self, Place};
 use super::shared::{self, Supply};
 use crate::array::{Array, Element};
 use crate::digest::{Digest, ModelId};
 use crate::document::{
-    Document, Image, Material, Materials, MeshPlace, ModelInfo, ModelKind, Outfit, Part,
+    Animation, Document, Frames, ImageFormat, Material, Materials, MeshPlace, ModelInfo, ModelKind,
+    Outfit, Part,
 };
 use crate::error::{Error, Result};
 use crate::json;
 use crate::key::Key;
-use crate::mesh::{self, ArrayReader};
+use crate::mesh::{self, ArrayReader, Mesh, MeshHeader};
 use crate::reference::{Owner, PartRef, Scope};
 use crate::validate::Index;
 use crate::visit::{self, ElementKind, Reference};
@@ -48,16 +51,22 @@ impl Salvaged {
     /// Reads whatever a damaged file still holds.
     pub fn open(path: impl AsRef<Path>) -> Result<Salvaged> {
         let path = path.as_ref();
-        let bytes = std::fs::read(path).map_err(|source| Error::Read {
-            path: path.to_path_buf(),
-            source,
-        })?;
+        let mut bytes = Vec::new();
+        File::open(path)
+            .and_then(|file| {
+                let mut file = file.take(Limits::FORMAT.max_file_bytes);
+                file.read_to_end(&mut bytes)
+            })
+            .map_err(|source| Error::Read {
+                path: path.to_path_buf(),
+                source,
+            })?;
         Ok(Salvaged::from_bytes(&bytes))
     }
 
     #[must_use]
     pub fn from_bytes(bytes: &[u8]) -> Salvaged {
-        let Recovered { mut intact, lost } = rikka_strict_zip::salvage(bytes);
+        let Recovered { mut intact, lost } = rikka_strict_zip::salvage(bytes, &Limits::FORMAT);
         intact.remove(rikka_strict_zip::MEDIA_TYPE_ENTRY);
         let model: Option<ModelFile> = intact
             .remove(layout::MODEL)
@@ -83,6 +92,11 @@ impl Salvaged {
                     .filter(|name| !intact.contains_key(*name))
                     .map(|name| (name.clone(), Condition::Lost)),
             )
+            .chain(
+                model
+                    .is_none()
+                    .then(|| (layout::MODEL.to_owned(), Condition::Lost)),
+            )
             .collect();
         Salvaged {
             conditions,
@@ -99,6 +113,10 @@ impl Salvaged {
 
     /// Builds a document from what is left and names what had to be dropped.
     pub fn rebuild(self) -> Result<(Document, Vec<String>)> {
+        let has_document = self.contents.keys().any(|name| layout::is_document(name));
+        if self.info.is_none() && !has_document {
+            return Err(Error::NothingLeft);
+        }
         let dropped = self
             .conditions
             .iter()
@@ -120,6 +138,7 @@ impl Salvaged {
         };
         let mut document = remains.document(info);
         let mut dropped = remains.dropped;
+        dropped.extend(remains.contents.into_keys());
         prune(&mut document, &mut dropped);
         dropped.sort_unstable();
         dropped.dedup();
@@ -160,21 +179,39 @@ impl Supply for Remains {
 }
 
 impl Remains {
+    fn drop_folder(&mut self, folder: &str) {
+        self.contents.retain(|name, _| !name.starts_with(folder));
+    }
+
     fn document(&mut self, info: ModelInfo) -> Document {
         let Ok(mut document) = shared::take_all(info, self);
         for name in self.paths() {
-            let Some(Place::Part(place)) = layout::place(&name) else {
-                continue;
-            };
-            if let Owner::Outfit(outfit) = &place.owner
-                && !document.outfits.contains_key(outfit)
-            {
-                document.outfits.insert(outfit.clone(), Outfit::default());
-            }
-            let Ok(file) = self.take::<PartFile>(&name);
-            match file.and_then(|file| self.part(&place, file)) {
-                Some(part) => document.insert_part(&place, Arc::new(part)),
-                None => self.dropped.push(name),
+            match layout::place(&name) {
+                Some(Place::Animation(key)) => {
+                    let Ok(file) = self.take::<AnimationFile>(&name);
+                    match file.and_then(|file| self.animation(&key, file)) {
+                        Some(animation) => {
+                            document.animations.insert(key, animation);
+                        }
+                        None => self.drop_folder(name.trim_end_matches("animation.json")),
+                    }
+                }
+                Some(Place::Part(place)) => {
+                    if let Owner::Outfit(outfit) = &place.owner
+                        && !document.outfits.contains_key(outfit)
+                    {
+                        document.outfits.insert(outfit.clone(), Outfit::default());
+                    }
+                    let Ok(file) = self.take::<PartFile>(&name);
+                    match file.and_then(|file| self.part(&place, file)) {
+                        Some(part) => document.insert_part(&place, Arc::new(part)),
+                        None => {
+                            self.drop_folder(name.trim_end_matches("part.json"));
+                            self.dropped.push(name);
+                        }
+                    }
+                }
+                Some(Place::Outfit(_)) | None => {}
             }
         }
         for owner in document.owners().collect::<Vec<_>>() {
@@ -186,31 +223,62 @@ impl Remains {
         document
     }
 
-    fn part(&self, place: &PartRef, file: PartFile) -> Option<Part> {
-        let read = |at: MeshPlace, header: mesh::MeshHeader| {
-            let mut arrays = RemainingArrays {
-                contents: &self.contents,
-                place,
-                mesh: at,
+    fn animation(&mut self, key: &Key, file: AnimationFile) -> Option<Animation> {
+        let path = layout::animation(key);
+        let had_channels = !file.channels.is_empty();
+        let Ok(mut animation) = file.with_frames(|channel| {
+            let times = layout::frame_times(key, &channel.key);
+            let values = layout::frame_values(key, &channel.key);
+            let frames = Frames {
+                times: array(&mut self.contents, &times, channel.frames).unwrap_or_default(),
+                values: array(&mut self.contents, &values, channel.values()).unwrap_or_default(),
             };
-            let mesh = header.read(&mut arrays).ok()?;
-            let mut sound = true;
-            mesh::check(&mesh, &mut |_, _| sound = false);
-            sound.then_some(mesh)
+            Ok::<_, Infallible>(frames)
+        });
+        animation.channels.retain(|channel| {
+            let is_sound = channel.frames.fit(&channel.target, channel.interpolation);
+            if !is_sound {
+                self.dropped.push(format!("{path} {}", channel.key));
+                self.drop_folder(&layout::channel_folder(key, &channel.key));
+            }
+            is_sound
+        });
+        (!had_channels || !animation.channels.is_empty()).then_some(animation)
+    }
+
+    fn mesh(&mut self, place: &PartRef, at: MeshPlace, header: MeshHeader) -> Option<Mesh> {
+        let mut arrays = RemainingArrays {
+            contents: &mut self.contents,
+            place,
+            mesh: &at,
         };
-        let mesh = read(MeshPlace::Shown, file.mesh)?;
+        let is_sound = |mesh: &Mesh| {
+            let mut sound = true;
+            mesh::check_names(mesh, &mut |_, _| sound = false);
+            mesh::check(mesh, &mut |_, _| sound = false);
+            sound
+        };
+        let mesh = header.read(&mut arrays).ok().filter(is_sound);
+        if mesh.is_none() && at != MeshPlace::Shown {
+            let folder = layout::mesh_folder(place, &at);
+            self.drop_folder(&folder);
+            self.dropped.push(folder);
+        }
+        mesh
+    }
+
+    fn part(&mut self, place: &PartRef, file: PartFile) -> Option<Part> {
+        let mesh = self.mesh(place, MeshPlace::Shown, file.mesh)?;
         let construction = file.construction.and_then(|construction| {
-            let cage = read(MeshPlace::Cage, construction.cage.clone())?;
+            let cage = self.mesh(place, MeshPlace::Cage, construction.cage.clone())?;
             Some(construction.with_cage(cage))
         });
-        let levels = file
-            .levels
-            .into_iter()
-            .filter_map(|(level, header)| {
-                let mesh = read(MeshPlace::Level(level.clone()), header)?;
-                Some((level, mesh))
-            })
-            .collect();
+        let mut levels = BTreeMap::new();
+        for (level, header) in file.levels {
+            if let Some(mesh) = self.mesh(place, MeshPlace::Level(level.clone()), header) {
+                levels.insert(level, mesh);
+            }
+        }
         Some(Part {
             definition: file.part,
             mesh,
@@ -223,45 +291,50 @@ impl Remains {
         let Ok(Some(file)) = self.take::<MaterialsFile>(&layout::materials(owner)) else {
             return Materials::default();
         };
-        Materials {
-            images: file
-                .images
-                .into_iter()
-                .filter_map(|(key, header)| {
-                    let path = layout::image(owner, &key, header.format);
-                    let bytes = self.contents.remove(&path)?;
-                    let image = Image {
-                        name: header.name,
-                        format: header.format,
-                        bytes: bytes.into(),
-                    };
-                    Some((key, image))
-                })
-                .collect(),
-            materials: file.materials,
-        }
+        let mut materials = file.outline();
+        materials.images.retain(|key, image| {
+            let path = layout::image(owner, key, image.format);
+            let Some(bytes) = self.contents.remove(&path) else {
+                return false;
+            };
+            let is_sound = ImageFormat::detect(&bytes) == Some(image.format);
+            if !is_sound {
+                self.dropped.push(path);
+            }
+            image.bytes = bytes.into();
+            is_sound
+        });
+        materials
     }
 }
 
+fn array<T: Element>(
+    contents: &mut BTreeMap<String, Vec<u8>>,
+    name: &str,
+    count: u32,
+) -> Option<Array<T>> {
+    if count == 0 {
+        return Some(Array::new());
+    }
+    let bytes = contents.remove(name)?;
+    let is_whole = bytes.len() as u64 == u64::from(count) * size_of::<T>() as u64;
+    is_whole
+        .then(|| Array::from_bytes(&bytes, Digest::from_bytes(&bytes)))
+        .flatten()
+}
+
 struct RemainingArrays<'a> {
-    contents: &'a BTreeMap<String, Vec<u8>>,
+    contents: &'a mut BTreeMap<String, Vec<u8>>,
     place: &'a PartRef,
-    mesh: MeshPlace,
+    mesh: &'a MeshPlace,
 }
 
 impl ArrayReader for RemainingArrays<'_> {
     type Error = ();
 
     fn read<T: Element>(&mut self, name: &str, count: u32) -> Result<Array<T>, ()> {
-        if count == 0 {
-            return Ok(Array::new());
-        }
-        let name = layout::array(self.place, &self.mesh, name);
-        let bytes = self.contents.get(&name).ok_or(())?;
-        match bytes.len() as u64 == u64::from(count) * size_of::<T>() as u64 {
-            true => Array::from_bytes(bytes, Digest::from_bytes(bytes)).ok_or(()),
-            false => Err(()),
-        }
+        let name = layout::array(self.place, self.mesh, name);
+        array(self.contents, &name, count).ok_or(())
     }
 
     fn mismatch(&self) {}

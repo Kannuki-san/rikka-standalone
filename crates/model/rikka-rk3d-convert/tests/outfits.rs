@@ -51,6 +51,9 @@ fn clothes_of_another_model_fit_the_body() {
         );
     }
     assert_eq!(document.body, before.body);
+    let shown = document.resolve(Some(&added.outfit)).unwrap();
+    let allowed = document.rights(&shown).license.unwrap().permissions;
+    assert_eq!(allowed, None, "nobody says what the clothes allow");
 
     let dressed = to_model(&document, Some(&added.outfit)).unwrap();
     let (body, whole) = (

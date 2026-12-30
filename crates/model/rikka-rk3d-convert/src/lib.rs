@@ -13,6 +13,7 @@ mod error;
 mod import;
 mod keep;
 mod mmd_names;
+mod rights;
 mod show;
 mod skinning;
 mod slots;
@@ -25,6 +26,7 @@ pub use container::{BODY, Rk3dFiles, outfit_of};
 pub use error::{Error, Result};
 pub use import::{Added, Converted, FromFile, FromModel, add_outfit, from_model};
 pub use keep::{keep_cloth_settings, save_cloth_settings};
+pub use rights::permissions_of;
 pub use show::{IMPORTER, ShownModel, show, to_model, to_model_without};
 
 const ENGLISH: &str = "en";

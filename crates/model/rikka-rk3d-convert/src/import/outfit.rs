@@ -31,7 +31,7 @@ pub struct Added {
 /// lacks come along. Whatever the body of the document has too stays away. A model that shows the
 /// same body brings everything else, such as ornaments in its hair, but never a second face or
 /// hair; of others only what is known as clothes comes along. A model without clothes is taken
-/// whole.
+/// whole. The outfit keeps the authors and the license of the model, or says that it has none.
 pub fn add_outfit(document: &mut Document, model: &Model, options: &FromModel) -> Result<Added> {
     let options = options.clone().kind(ModelKind::Character);
     let Converted {
@@ -208,7 +208,11 @@ impl<'d> Fitting<'d> {
         self.rename(&places, &owner);
 
         let mut outfit = Outfit {
-            definition: OutfitDefinition::new(self.name.clone()),
+            definition: OutfitDefinition {
+                authors: self.source.info.authors.clone(),
+                license: Some(self.source.info.license.clone().unwrap_or_default()),
+                ..OutfitDefinition::new(self.name.clone())
+            },
             ..Outfit::default()
         };
         for (old, new) in &places {

@@ -43,6 +43,8 @@ elements! {
     Vec4 => true,
 }
 
+const NEGATIVE_ZERO: u32 = (-0.0f32).to_bits();
+
 struct Data<T> {
     values: Vec<T>,
     digest: OnceLock<Digest>,
@@ -82,10 +84,15 @@ impl<T: Element> Array<T> {
         }
         let mut values = vec![T::zeroed(); bytes.len() / size_of::<T>()];
         bytemuck::cast_slice_mut::<T, u8>(&mut values).copy_from_slice(bytes);
-        Some(Array(Arc::new(Data {
+        let array = Array(Arc::new(Data {
             values,
             digest: OnceLock::from(digest),
-        })))
+        }));
+        let is_settled = array
+            .floats()
+            .iter()
+            .all(|value| value.to_bits() != NEGATIVE_ZERO);
+        is_settled.then_some(array)
     }
 
     #[must_use]

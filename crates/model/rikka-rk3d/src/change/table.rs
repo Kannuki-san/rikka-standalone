@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 use bytemuck::cast_slice;
@@ -8,7 +9,7 @@ use super::apply::PatchError;
 use super::{ColumnChange, MeshChange, Row, RowChange, RowKey};
 use crate::array::{Array, Element};
 use crate::digest::{Digest, Lineage};
-use crate::document::MeshPlace;
+use crate::document::{MeshPlace, Part, PartMaterial};
 use crate::key::Key;
 use crate::mesh::{
     ArrayReader, AttributeValues, ColorDeltas, CornerDeltas, CornerId, ElementKind, Mesh,
@@ -17,6 +18,106 @@ use crate::mesh::{
 use crate::reference::{ElementRef, PartRef};
 
 const NOTHING_BEFORE: u32 = 0;
+const UNKNOWN: u32 = u32::MAX;
+
+const WEIGHTS: &str = "weights";
+const FACE_MATERIALS: &str = "face-materials";
+
+#[derive(Clone, Copy)]
+pub(super) struct Surface<'a> {
+    pub(super) mesh: &'a Mesh,
+    pub(super) slots: &'a [PartMaterial],
+}
+
+impl<'a> Surface<'a> {
+    pub(super) fn of(part: &'a Part, at: &MeshPlace) -> Option<Surface<'a>> {
+        Some(Surface {
+            mesh: part.mesh_at(at)?,
+            slots: &part.definition.materials,
+        })
+    }
+
+    pub(super) fn has_slots_of(&self, slots: &[PartMaterial]) -> bool {
+        let own = self.slots.iter().map(|slot| &slot.key);
+        own.eq(slots.iter().map(|slot| &slot.key))
+    }
+}
+
+#[derive(Default)]
+struct Names {
+    joints: Vec<ElementRef>,
+    slots: Vec<Key>,
+}
+
+impl Names {
+    fn of<'a>(surfaces: impl IntoIterator<Item = Surface<'a>>) -> Names {
+        let mut names = Names::default();
+        for Surface { mesh, slots } in surfaces {
+            names.joints.extend_from_slice(joints_of(mesh));
+            names
+                .slots
+                .extend(slots.iter().map(|slot| slot.key.clone()));
+        }
+        names.sorted()
+    }
+
+    fn with(mut self, change: &MeshChange) -> Names {
+        self.joints.extend_from_slice(&change.joints);
+        self.slots.extend_from_slice(&change.slots);
+        self.sorted()
+    }
+
+    fn sorted(mut self) -> Names {
+        self.joints.sort_unstable();
+        self.joints.dedup();
+        self.slots.sort_unstable();
+        self.slots.dedup();
+        self
+    }
+}
+
+fn places<'n, T: Ord + 'n>(names: impl IntoIterator<Item = &'n T>, among: &[T]) -> Vec<u32> {
+    let place = |name: &T| {
+        let place = among.binary_search(name);
+        place.map_or(UNKNOWN, |place| place as u32)
+    };
+    names.into_iter().map(place).collect()
+}
+
+fn place_at(places: &[u32], index: u32) -> u32 {
+    places.get(index as usize).copied().unwrap_or(UNKNOWN)
+}
+
+pub(super) struct Renaming {
+    joints: Vec<u32>,
+    slots: Vec<u32>,
+}
+
+impl Renaming {
+    fn new(change: &MeshChange, names: &Names) -> Renaming {
+        Renaming {
+            joints: places(&change.joints, &names.joints),
+            slots: places(&change.slots, &names.slots),
+        }
+    }
+
+    pub(super) fn to_common(changes: [&MeshChange; 2]) -> [Renaming; 2] {
+        let names = changes.into_iter().fold(Names::default(), Names::with);
+        changes.map(|change| Renaming::new(change, &names))
+    }
+
+    pub(super) fn rows<'c>(&self, column: &'c ColumnChange) -> Cow<'c, [RowChange]> {
+        match column.column.as_str() {
+            WEIGHTS => Cow::Owned(replaced(&column.rows, |row| with_joints(row, &self.joints))),
+            FACE_MATERIALS => Cow::Owned(replaced(&column.rows, |row| {
+                row.iter()
+                    .map(|&slot| place_at(&self.slots, slot))
+                    .collect()
+            })),
+            _ => Cow::Borrowed(&column.rows),
+        }
+    }
+}
 
 #[derive(Clone, Debug)]
 struct Column {
@@ -236,7 +337,7 @@ fn words<T: Element>(value: &T) -> Row {
         .collect()
 }
 
-fn tabulate(mesh: &Mesh, joints: &[ElementRef]) -> Columns {
+fn tabulate(Surface { mesh, slots }: Surface<'_>, names: &Names) -> Columns {
     use ElementKind::{Corner, Edge, Face, Point};
     let mut table = Tabulated {
         mesh,
@@ -255,7 +356,17 @@ fn tabulate(mesh: &Mesh, joints: &[ElementRef]) -> Columns {
         .collect();
     table.sort("faces".to_owned(), Face, faces);
     table.sequence("draw-order".to_owned(), Face, &mesh.draw_order);
-    table.sparse("face-materials", Face, &mesh.face_materials, 0);
+    if !slots.is_empty() {
+        let slots = places(slots.iter().map(|slot| &slot.key), &names.slots);
+        let shown = (0..mesh.face_count())
+            .map(|face| {
+                let slot = mesh.face_materials.get(face).copied().unwrap_or(0);
+                let row = Row::from_slice(&[place_at(&slots, u32::from(slot))]);
+                (point(mesh.faces[face]), row)
+            })
+            .collect();
+        table.sort(FACE_MATERIALS.to_owned(), Face, shown);
+    }
     table.members("flat-faces".to_owned(), Face, &mesh.flat_faces);
     table.dense("edges", Edge, &mesh.edge_flags);
     table.dense("normals", Corner, &mesh.normals);
@@ -267,11 +378,7 @@ fn tabulate(mesh: &Mesh, joints: &[ElementRef]) -> Columns {
         table.dense(format!("colors/{}", layer.key), layer.on, &layer.values);
     }
     if let Some(weights) = &mesh.weights {
-        let places: Vec<u32> = weights
-            .joints
-            .iter()
-            .map(|joint| joints.binary_search(joint).unwrap_or(usize::MAX) as u32)
-            .collect();
+        let places = places(&weights.joints, &names.joints);
         let rows = (0..mesh.point_count())
             .map(|index| {
                 let mut row: Vec<[u32; 2]> = weights
@@ -286,7 +393,7 @@ fn tabulate(mesh: &Mesh, joints: &[ElementRef]) -> Columns {
             })
             .filter(|(_, row)| !row.is_empty())
             .collect();
-        table.sort("weights".to_owned(), Point, rows);
+        table.sort(WEIGHTS.to_owned(), Point, rows);
     }
     table.sparse("skinning", Point, &mesh.skinning, 0);
     let spherical = &mesh.spherical;
@@ -331,13 +438,6 @@ fn tabulate(mesh: &Mesh, joints: &[ElementRef]) -> Columns {
     table.columns
 }
 
-fn all_joints<'a>(meshes: impl IntoIterator<Item = &'a [ElementRef]>) -> Vec<ElementRef> {
-    let mut joints: Vec<ElementRef> = meshes.into_iter().flatten().cloned().collect();
-    joints.sort_unstable();
-    joints.dedup();
-    joints
-}
-
 fn joints_of(mesh: &Mesh) -> &[ElementRef] {
     mesh.weights
         .as_ref()
@@ -371,17 +471,20 @@ fn drop_keyed<T: PartialEq>(one: &mut BTreeMap<Key, T>, other: &mut BTreeMap<Key
     }
 }
 
-fn without_shared(before: &Mesh, after: &Mesh) -> (Mesh, Mesh) {
-    let (mut old, mut new) = (before.clone(), after.clone());
+fn without_shared<'s>(before: Surface<'s>, after: Surface<'s>) -> [(Mesh, &'s [PartMaterial]); 2] {
+    let (mut old, mut new) = (before.mesh.clone(), after.mesh.clone());
+    let mut slots = [before.slots, after.slots];
     let has_same_elements = old.points == new.points
         && old.faces == new.faces
         && old.face_offsets == new.face_offsets
         && old.corners == new.corners
         && old.edges == new.edges;
     if has_same_elements {
+        if before.has_slots_of(after.slots) && old.face_materials == new.face_materials {
+            slots = [&[], &[]];
+        }
         drop_equal(&mut old.positions, &mut new.positions);
         drop_equal(&mut old.draw_order, &mut new.draw_order);
-        drop_equal(&mut old.face_materials, &mut new.face_materials);
         drop_equal(&mut old.flat_faces, &mut new.flat_faces);
         drop_equal(&mut old.edge_flags, &mut new.edge_flags);
         drop_equal(&mut old.normals, &mut new.normals);
@@ -396,21 +499,22 @@ fn without_shared(before: &Mesh, after: &Mesh) -> (Mesh, Mesh) {
         drop_keyed(&mut old.paths, &mut new.paths);
         drop_listed(&mut old.morphs, &mut new.morphs);
     }
-    (old, new)
+    [(old, slots[0]), (new, slots[1])]
 }
 
 pub(super) fn compare(
     (part, at): &(PartRef, MeshPlace),
-    before: &Mesh,
-    after: &Mesh,
+    before: Surface<'_>,
+    after: Surface<'_>,
 ) -> Option<MeshChange> {
-    let joints = all_joints([joints_of(before), joints_of(after)]);
-    let (old, new) = without_shared(before, after);
-    let (old, new) = (tabulate(&old, &joints), tabulate(&new, &joints));
-    let mut names: Vec<&String> = old.keys().chain(new.keys()).collect();
-    names.sort_unstable();
-    names.dedup();
-    let columns: Vec<ColumnChange> = names
+    let names = Names::of([before, after]);
+    let [old, new] = without_shared(before, after)
+        .map(|(mesh, slots)| tabulate(Surface { mesh: &mesh, slots }, &names));
+    let (before, after) = (before.mesh, after.mesh);
+    let mut listed: Vec<&String> = old.keys().chain(new.keys()).collect();
+    listed.sort_unstable();
+    listed.dedup();
+    let columns: Vec<ColumnChange> = listed
         .into_iter()
         .filter_map(|name| {
             let on = old.get(name).or_else(|| new.get(name))?.on;
@@ -437,14 +541,16 @@ pub(super) fn compare(
         rebuilt: before.lineage != after.lineage,
         next_point_id,
         next_face_id,
-        joints,
+        joints: names.joints,
+        slots: names.slots,
         columns,
     })
 }
 
 pub(super) fn patched(
-    mesh: Option<&Mesh>,
+    held: Option<Surface<'_>>,
     header: MeshHeader,
+    slots: &[PartMaterial],
     change: Option<&MeshChange>,
     place: &str,
 ) -> Result<Mesh, PatchError> {
@@ -452,31 +558,22 @@ pub(super) fn patched(
         place: place.to_owned(),
         reason,
     };
-    let known = mesh.map(joints_of).unwrap_or_default();
-    let changed = change
-        .map(|change| change.joints.as_slice())
-        .unwrap_or_default();
-    let joints = all_joints([known, changed]);
-    let mut columns = mesh.map(|mesh| tabulate(mesh, &joints)).unwrap_or_default();
-    let mut next = mesh.map_or([0, 0], |mesh| [mesh.next_point_id, mesh.next_face_id]);
+    let known = Names::of(held);
+    let names = match change {
+        Some(change) => known.with(change),
+        None => known,
+    };
+    let mut columns = held.map(|held| tabulate(held, &names)).unwrap_or_default();
+    let mut next = held.map_or([0, 0], |Surface { mesh, .. }| {
+        [mesh.next_point_id, mesh.next_face_id]
+    });
     if let Some(change) = change {
-        let places: Vec<u32> = change
-            .joints
-            .iter()
-            .map(|joint| joints.binary_search(joint).unwrap_or(usize::MAX) as u32)
-            .collect();
+        let renaming = Renaming::new(change, &names);
         for column in &change.columns {
-            let rows;
-            let rows = match column.column == "weights" {
-                true => {
-                    rows = replaced_joints(&column.rows, &places);
-                    &rows
-                }
-                false => &column.rows,
-            };
             let blank = Column::new(column.on);
             let held = columns.get(&column.column).unwrap_or(&blank);
-            let result = held.apply(rows).map_err(|key| PatchError::Conflict {
+            let result = held.apply(&renaming.rows(column));
+            let result = result.map_err(|key| PatchError::Conflict {
                 place: format!("{place} {} {key:?}", column.column),
             })?;
             match result.len() {
@@ -494,28 +591,26 @@ pub(super) fn patched(
             };
         }
     }
-    assembled(columns, &joints, header, next).map_err(incomplete)
+    assembled(columns, &names, slots, header, next).map_err(incomplete)
 }
 
-fn replaced_joints(rows: &[RowChange], places: &[u32]) -> Vec<RowChange> {
-    let replaced = |row: &Row| -> Row {
-        let mut pairs: Vec<[u32; 2]> = row
-            .as_chunks::<2>()
-            .0
-            .iter()
-            .map(|&[joint, weight]| {
-                let place = places.get(joint as usize).copied().unwrap_or(u32::MAX);
-                [place, weight]
-            })
-            .collect();
-        pairs.sort_unstable();
-        Row::from_vec(pairs.into_flattened())
-    };
+fn with_joints(row: &Row, places: &[u32]) -> Row {
+    let mut pairs: Vec<[u32; 2]> = row
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|&[joint, weight]| [place_at(places, joint), weight])
+        .collect();
+    pairs.sort_unstable();
+    Row::from_vec(pairs.into_flattened())
+}
+
+fn replaced(rows: &[RowChange], replace: impl Fn(&Row) -> Row) -> Vec<RowChange> {
     rows.iter()
         .map(|row| RowChange {
             key: row.key,
-            before: row.before.as_ref().map(replaced),
-            after: row.after.as_ref().map(replaced),
+            before: row.before.as_ref().map(&replace),
+            after: row.after.as_ref().map(&replace),
         })
         .collect()
 }
@@ -547,12 +642,20 @@ impl ArrayReader for Assembled<'_> {
 
 struct Assembly<'a> {
     columns: Columns,
-    joints: &'a [ElementRef],
+    names: &'a Names,
+    slots: &'a [PartMaterial],
     header: &'a MeshHeader,
     arrays: Arrays,
 }
 
 type Assembling<T = ()> = Result<T, String>;
+
+fn places_in<T>(names: &[T], place: impl Fn(&T) -> Option<usize>) -> Vec<Option<u16>> {
+    names
+        .iter()
+        .map(|name| u16::try_from(place(name)?).ok())
+        .collect()
+}
 
 impl Assembly<'_> {
     fn put<T: Element>(&mut self, name: impl Into<String>, values: Vec<T>) {
@@ -622,7 +725,7 @@ impl Assembly<'_> {
         for (name, column) in &columns {
             self.column(name, column, &expected)?;
         }
-        self.weights(columns.get("weights"), &points)?;
+        self.weights(columns.get(WEIGHTS), &points)?;
         self.put("points", points);
         if !face_ids.is_empty() {
             self.put("face-offsets", offsets);
@@ -634,7 +737,7 @@ impl Assembly<'_> {
 
     fn column(&mut self, name: &str, column: &Column, expected: &Expected) -> Assembling {
         match name {
-            "positions" | "faces" | "weights" => {}
+            "positions" | "faces" | WEIGHTS => {}
             "draw-order" => {
                 expected.contains(name, column)?;
                 if column.len() != expected.faces.len() {
@@ -642,9 +745,11 @@ impl Assembly<'_> {
                 }
                 self.put(name, in_sequence(name, column)?);
             }
-            "face-materials" => {
-                let filled = expected.filled(name, column, 0)?;
-                self.narrow::<2>(name.to_owned(), &filled)?;
+            FACE_MATERIALS => {
+                let shown = self.shown_slots(&expected.arranged(name, column)?)?;
+                if shown.iter().any(|&slot| slot != 0) {
+                    self.put(name, shown);
+                }
             }
             "skinning" => {
                 let filled = expected.filled(name, column, 0)?;
@@ -720,6 +825,22 @@ impl Assembly<'_> {
         self.wide(format!("{name}/values"), column);
     }
 
+    fn shown_slots(&self, column: &Column) -> Assembling<Vec<u16>> {
+        let places = places_in(&self.names.slots, |slot| {
+            self.slots.iter().position(|held| held.key == *slot)
+        });
+        (0..column.len())
+            .map(|row| {
+                let slot = column.row(row).first();
+                slot.and_then(|&slot| places.get(slot as usize).copied()?)
+                    .ok_or_else(|| {
+                        let [face, ..] = column.keys[row];
+                        format!("face {face} shows a material slot that is gone")
+                    })
+            })
+            .collect()
+    }
+
     fn weights(&mut self, column: Option<&Column>, points: &[u32]) -> Assembling {
         if !self.header.has_weights() {
             return match column {
@@ -727,14 +848,9 @@ impl Assembly<'_> {
                 None => Ok(()),
             };
         }
-        let places: Vec<Option<u16>> = self
-            .joints
-            .iter()
-            .map(|joint| {
-                let place = self.header.joints().iter().position(|held| held == joint)?;
-                u16::try_from(place).ok()
-            })
-            .collect();
+        let places = places_in(&self.names.joints, |joint| {
+            self.header.joints().iter().position(|held| held == joint)
+        });
         let blank = Column::new(ElementKind::Point);
         let column = column.unwrap_or(&blank);
         let mut offsets = vec![0u32];
@@ -869,9 +985,11 @@ pub(super) fn renumbered(
     let of = |ids: &[u32], new: &[u32]| -> FxHashMap<u32, u32> {
         ids.iter().copied().zip(new.iter().copied()).collect()
     };
+    let slots = &[];
+    let surface = Surface { mesh, slots };
     let (points, faces) = (of(&mesh.points, points), of(&mesh.faces, faces));
-    let joints = all_joints([joints_of(mesh)]);
-    let columns: Columns = tabulate(mesh, &joints)
+    let names = Names::of([surface]);
+    let columns: Columns = tabulate(surface, &names)
         .into_iter()
         .map(|(name, column)| {
             let key = |[first, second, third]: RowKey| match column.on {
@@ -909,18 +1027,31 @@ pub(super) fn renumbered(
         })
         .collect();
     let header = mesh.header().without_counts().with_lineage(lineage);
-    assembled(columns, &joints, header, next)
+    let mut renumbered = assembled(columns, &names, slots, header, next)?;
+    if !mesh.face_materials.is_empty() {
+        let mut shown: Vec<(u32, u16)> = mesh
+            .faces
+            .iter()
+            .map(|face| faces[face])
+            .zip(mesh.face_materials.iter().copied())
+            .collect();
+        shown.sort_unstable();
+        renumbered.face_materials = shown.into_iter().map(|(_, slot)| slot).collect();
+    }
+    Ok(renumbered)
 }
 
 fn assembled(
     columns: Columns,
-    joints: &[ElementRef],
+    names: &Names,
+    slots: &[PartMaterial],
     header: MeshHeader,
     [next_point_id, next_face_id]: [u32; 2],
 ) -> Result<Mesh, String> {
     let arrays = Assembly {
         columns,
-        joints,
+        names,
+        slots,
         header: &header,
         arrays: FxHashMap::default(),
     }
@@ -932,15 +1063,15 @@ fn assembled(
         .map_err(|array| format!("{array} does not fit the other arrays"))
 }
 
-pub(super) fn is_removed(mesh: &Mesh, change: &MeshChange) -> bool {
-    let joints = all_joints([joints_of(mesh), &change.joints]);
-    joints == change.joints
-        && tabulate(mesh, &joints).iter().all(|(name, column)| {
-            change
-                .columns
-                .iter()
-                .find(|change| change.column == *name)
-                .and_then(|change| column.apply(&change.rows).ok())
-                .is_some_and(|left| left.len() == 0)
-        })
+pub(super) fn is_removed(held: Surface<'_>, change: &MeshChange) -> bool {
+    let names = Names::of([held]).with(change);
+    let renaming = Renaming::new(change, &names);
+    tabulate(held, &names).iter().all(|(name, column)| {
+        change
+            .columns
+            .iter()
+            .find(|change| change.column == *name)
+            .and_then(|change| column.apply(&renaming.rows(change)).ok())
+            .is_some_and(|left| left.len() == 0)
+    })
 }

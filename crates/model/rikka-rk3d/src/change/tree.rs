@@ -1,16 +1,16 @@
 use std::collections::BTreeMap;
 
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 use serde::Serialize;
 use serde_json::{Map, Value};
 
 use super::apply::PatchError;
-use super::{Change, DocumentChange, Step};
+use super::{Change, DocumentChange, Position, Step};
 use crate::document::Document;
 use crate::error::{Error, Result};
-use crate::reference::PartRef;
+use crate::store::layout::Place;
 use crate::store::shared::{self, Shelf};
-use crate::store::{PartFile, layout};
+use crate::store::{AnimationFile, PartFile, layout};
 
 const IDENTITIES: [&str; 4] = ["key", "bone", "morph", "expression"];
 
@@ -33,6 +33,10 @@ pub(super) fn documents(document: &Document) -> Result<Trees> {
     let mut trees = Trees::new();
     trees.put(layout::MODEL.to_owned(), &document.info)?;
     shared::put_all(document, &mut trees)?;
+    for (key, animation) in &document.animations {
+        let file = AnimationFile::from_animation(animation).without_counts();
+        trees.put(layout::animation(key), &file)?;
+    }
     for (place, part) in document.parts() {
         let file = PartFile::from_part(part).without_counts();
         trees.put(layout::part(&place), &file)?;
@@ -56,6 +60,7 @@ pub(super) fn compare(before: &Trees, after: &Trees) -> Vec<DocumentChange> {
                     path: Vec::new(),
                     before: before.cloned(),
                     after: after.cloned(),
+                    position: None,
                 }),
             }
             (!changes.is_empty()).then(|| DocumentChange {
@@ -83,11 +88,6 @@ fn identities(list: &[Value]) -> Option<Vec<&str>> {
     (distinct.len() == keys.len()).then_some(keys)
 }
 
-fn is_sorted_set(list: &[Value]) -> bool {
-    list.iter().all(Value::is_string)
-        && list.is_sorted_by(|one, other| one.as_str() < other.as_str())
-}
-
 fn difference(path: &mut Vec<Step>, before: &Value, after: &Value, changes: &mut Vec<Change>) {
     if before == after {
         return;
@@ -109,6 +109,7 @@ fn difference(path: &mut Vec<Step>, before: &Value, after: &Value, changes: &mut
         path: path.clone(),
         before: Some(before.clone()),
         after: Some(after.clone()),
+        position: None,
     });
 }
 
@@ -123,7 +124,7 @@ fn fields(
         .chain(new.keys().filter(|name| !old.contains_key(*name)))
     {
         path.push(Step::Field(name.clone()));
-        pair(path, old.get(name), new.get(name), changes);
+        pair(path, old.get(name), new.get(name), None, changes);
         path.pop();
     }
 }
@@ -132,6 +133,7 @@ fn pair(
     path: &mut Vec<Step>,
     before: Option<&Value>,
     after: Option<&Value>,
+    position: Option<Position>,
     changes: &mut Vec<Change>,
 ) {
     match (before, after) {
@@ -140,8 +142,20 @@ fn pair(
             path: path.clone(),
             before: before.cloned(),
             after: after.cloned(),
+            position,
         }),
     }
+}
+
+fn position(keys: &[&str], at: usize) -> Option<Position> {
+    Some(match at.checked_sub(1) {
+        Some(previous) => Position::After(keys[previous].to_owned()),
+        None => Position::First,
+    })
+}
+
+fn places<'k>(keys: &[&'k str]) -> FxHashMap<&'k str, usize> {
+    keys.iter().copied().zip(0..).collect()
 }
 
 fn items(
@@ -150,33 +164,29 @@ fn items(
     (new, new_keys): (&[Value], &[&str]),
     changes: &mut Vec<Change>,
 ) {
-    let find = |keys: &[&str], key: &str| keys.iter().position(|held| *held == key);
-    let mut arranged: Vec<&str> = Vec::new();
+    let (old_places, new_places) = (places(old_keys), places(new_keys));
     for (at, key) in old_keys.iter().enumerate() {
-        let after = find(new_keys, key).map(|at| &new[at]);
-        if after.is_some() {
-            arranged.push(key);
-        }
+        let after = new_places.get(*key).map(|&at| &new[at]);
         path.push(Step::Item((*key).to_owned()));
-        pair(path, Some(&old[at]), after, changes);
+        pair(path, Some(&old[at]), after, position(old_keys, at), changes);
         path.pop();
     }
     for (at, key) in new_keys.iter().enumerate() {
-        if find(old_keys, key).is_none() {
-            arranged.push(key);
+        if !old_places.contains_key(*key) {
             path.push(Step::Item((*key).to_owned()));
-            pair(path, None, Some(&new[at]), changes);
+            pair(path, None, Some(&new[at]), position(new_keys, at), changes);
             path.pop();
         }
     }
-    let is_set = is_sorted_set(old) && is_sorted_set(new);
-    if arranged != new_keys && !is_set {
+    let stayed = old_keys.iter().filter_map(|key| new_places.get(*key));
+    if !stayed.is_sorted() {
         let order = |keys: &[&str]| Some(Value::from(keys.to_vec()));
         path.push(Step::Order);
         changes.push(Change {
             path: path.clone(),
             before: order(old_keys),
             after: order(new_keys),
+            position: None,
         });
         path.pop();
     }
@@ -249,9 +259,13 @@ fn apply_at(tree: &mut Value, path: &[Step], change: &Change) -> Option<()> {
                     list.remove(place);
                 }
                 (None, Some(after)) => {
-                    let place = match is_sorted_set(list) {
-                        true => list.partition_point(|item| item.as_str() < after.as_str()),
-                        false => list.len(),
+                    let place = match &change.position {
+                        Some(Position::First) => 0,
+                        Some(Position::After(previous)) => list
+                            .iter()
+                            .position(|item| identity(item) == Some(previous))
+                            .map_or(list.len(), |previous| previous + 1),
+                        None => list.len(),
                     };
                     list.insert(place, after.clone());
                 }
@@ -295,12 +309,9 @@ fn arrange(list: &mut Vec<Value>, change: &Change) -> Option<()> {
     Some(())
 }
 
-pub(super) fn part_paths(trees: &Trees) -> Vec<(String, PartRef)> {
+pub(super) fn places_of(trees: &Trees) -> Vec<(String, Place)> {
     trees
         .keys()
-        .filter_map(|path| match layout::place(path) {
-            Some(layout::Place::Part(part)) => Some((path.clone(), part)),
-            _ => None,
-        })
+        .filter_map(|path| Some((path.clone(), layout::place(path)?)))
         .collect()
 }
