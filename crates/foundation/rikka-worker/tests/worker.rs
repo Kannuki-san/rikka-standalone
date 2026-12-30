@@ -61,6 +61,17 @@ fn startup_error_differs_from_panic() {
 }
 
 #[test]
+fn dropped_ahead_waits_for_its_work() {
+    let done = Arc::new(AtomicBool::new(false));
+    let theirs = Arc::clone(&done);
+    drop(Ahead::start("rikka-test-ahead", move || {
+        std::thread::sleep(Duration::from_millis(20));
+        theirs.store(true, Ordering::SeqCst);
+    }));
+    assert!(done.load(Ordering::SeqCst));
+}
+
+#[test]
 fn ahead_hands_over_its_result_or_its_panic() {
     assert_eq!(Ahead::start("rikka-test-ahead", || 6 * 7).join(), 42);
 
