@@ -10,7 +10,9 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use files_config::FolderView;
-use files_core::{Entry, FolderKind, Location, SCHEME_TRASH, SortKey, Sorting, ViewMode};
+use files_core::{
+    Arrangement, Entry, FolderKind, Location, SCHEME_TRASH, SortKey, Sorting, ViewMode,
+};
 use files_thumbs::Thumbnail;
 use files_vfs::{Capabilities, Change, Outcome, Vfs, Watch};
 use rikka_file_admin::Admin;
@@ -20,7 +22,7 @@ use rikka_widgets::{ColumnWidths, Tab as Strip, tab};
 
 use crate::browser::{Browser, Gestures, Row};
 use crate::clipboard::CutFiles;
-use crate::listing;
+use crate::listing::{self, Described};
 use crate::rename::{self, RenameOutcome, Renaming};
 use crate::services::{Services, ViewOption};
 
@@ -33,8 +35,9 @@ const FIRST_SCREEN: usize = 120;
 
 #[derive(Clone, Debug)]
 pub(crate) struct Listed {
+    pub(crate) ticket: ReadTicket,
     pub(crate) at: Location,
-    pub(crate) entries: Vec<Entry>,
+    pub(crate) described: Vec<Described>,
     pub(crate) failure: Option<String>,
     pub(crate) denied: bool,
     pub(crate) kind: FolderKind,
@@ -43,6 +46,9 @@ pub(crate) struct Listed {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct LoadTicket(u64);
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct ReadTicket(u64);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Loading {
@@ -57,7 +63,7 @@ pub(crate) struct Tab {
     at: Location,
     history: History,
     entries: Vec<Entry>,
-    rows: Rc<Vec<Row>>,
+    rows: Rc<Vec<Arc<Row>>>,
     thumbnails: Rc<RefCell<Vec<Option<Thumbnail>>>>,
     drawing: Watchers,
     chosen: Rc<HashSet<usize>>,
@@ -70,6 +76,7 @@ pub(crate) struct Tab {
     ordering: u64,
     loading: Loading,
     loads: u64,
+    reads: ReadTicket,
     has_listing: bool,
     capabilities: Capabilities,
     selected: Capabilities,
@@ -108,6 +115,7 @@ impl Tab {
             ordering: 0,
             loading: Loading::Quiet(LoadTicket(0)),
             loads: 0,
+            reads: ReadTicket::default(),
             has_listing: false,
             capabilities: Capabilities::read_only(),
             selected: Capabilities::read_only(),
@@ -193,7 +201,7 @@ impl Tab {
             && !self.finding.has_query()
     }
 
-    pub(crate) fn rows(&self) -> &[Row] {
+    pub(crate) fn rows(&self) -> &[Arc<Row>] {
         &self.rows
     }
 
@@ -287,21 +295,33 @@ impl Tab {
             .into_iter()
             .map(|entry| (entry.location.clone(), entry))
             .collect();
-        let mut changed = false;
-        for known in &mut self.entries {
+        let mut changed = Vec::new();
+        for (index, known) in self.entries.iter().enumerate() {
             let Some(mut entry) = fresh.remove(&known.location) else {
                 continue;
             };
             entry.hidden = known.hidden;
             if *known != entry {
-                *known = entry;
-                changed = true;
+                changed.push((index, entry));
             }
         }
-        if changed {
-            self.rebuild(services);
+        if changed.is_empty() {
+            return false;
         }
-        changed
+        let (places, entries): (Vec<usize>, Vec<Entry>) = changed.into_iter().unzip();
+        let mut rows = self.rows.to_vec();
+        let mut thumbnails = self.thumbnails.borrow().clone();
+        for (index, (entry, row)) in places
+            .into_iter()
+            .zip(listing::described(&services.mime, entries))
+        {
+            self.entries[index] = entry;
+            rows[index] = row;
+            thumbnails[index] = None;
+        }
+        self.show(rows, thumbnails);
+        self.rearrange(&self.sorting.arrange(&self.entries));
+        true
     }
 
     pub(crate) fn start_loading(&mut self) -> LoadTicket {
@@ -309,6 +329,15 @@ impl Tab {
         let ticket = LoadTicket(self.loads);
         self.loading = Loading::Quiet(ticket);
         ticket
+    }
+
+    pub(crate) fn start_reading(&mut self) -> ReadTicket {
+        self.reads.0 += 1;
+        self.reads
+    }
+
+    pub(crate) fn awaits(&self, listed: &Listed) -> bool {
+        listed.ticket == self.reads && listed.at == self.at
     }
 
     pub(crate) fn announce_loading(&mut self, ticket: LoadTicket) -> bool {
@@ -362,9 +391,17 @@ impl Tab {
     }
 
     pub(crate) fn listed(&mut self, listed: Listed, services: &Services) -> bool {
+        let chosen: HashSet<Location> = self.selection().into_iter().collect();
+        let focused = self
+            .focus
+            .and_then(|index| self.rows.get(index))
+            .map(|row| row.at.clone());
         self.adopt(listed);
         self.capabilities = services.vfs.capabilities(&self.at);
-        self.rebuild(services);
+        self.note_ordering(services);
+        self.rearrange(&self.sorting.arrange(&self.entries));
+        self.chosen = Rc::new(self.positions(&chosen));
+        self.focus = focused.and_then(|at| self.index_of(&at));
         self.renaming.follow(&self.rows);
         self.restore_selection();
         if self.chosen.is_empty() {
@@ -375,7 +412,9 @@ impl Tab {
     }
 
     fn adopt(&mut self, listed: Listed) {
-        self.entries = listed.entries;
+        let rows;
+        (self.entries, rows) = listed.described.into_iter().unzip();
+        self.replace_rows(rows);
         self.denied = listed.denied;
         if listed.failure.is_some() {
             self.failure = listed.failure;
@@ -396,85 +435,93 @@ impl Tab {
         if pending.is_empty() {
             return;
         }
-        let chosen: HashSet<usize> = self
-            .rows
-            .iter()
-            .enumerate()
-            .filter(|(_, row)| pending.contains(&row.at))
-            .map(|(index, _)| index)
-            .collect();
+        let chosen = self.positions(&pending.into_iter().collect());
         self.focus = chosen.iter().copied().min();
         self.chosen = Rc::new(chosen);
     }
 
-    pub(crate) fn rebuild(&mut self, services: &Services) {
+    fn positions(&self, at: &HashSet<Location>) -> HashSet<usize> {
+        if at.is_empty() {
+            return HashSet::new();
+        }
+        self.rows
+            .iter()
+            .enumerate()
+            .filter(|(_, row)| at.contains(&row.at))
+            .map(|(index, _)| index)
+            .collect()
+    }
+
+    fn note_ordering(&mut self, services: &Services) {
         self.ordering = hash_of((
             self.sorting,
             services.is_on(ViewOption::Hidden),
             self.finding.query_revision(),
         ));
-        services
-            .mime
-            .set_language(&rikka_i18n::current_locale().to_string());
-        let rows: Vec<Row> = self
-            .entries
-            .iter()
-            .map(|entry| Row::build(entry, listing::describe(services, entry)))
-            .collect();
-        self.reorder(rows);
     }
 
-    fn reorder(&mut self, rows: Vec<Row>) {
-        let retained: HashSet<Location> = self
-            .chosen
-            .iter()
-            .filter_map(|index| self.rows.get(*index).map(|row| row.at.clone()))
-            .collect();
-        let focused = self
-            .focus
-            .and_then(|index| self.rows.get(index))
-            .map(|row| row.at.clone());
-
-        let mut order: Vec<usize> = (0..rows.len().min(self.entries.len())).collect();
-        let sorting = self.sorting;
-        order.sort_by(|&one, &other| sorting.cmp(&self.entries[one], &self.entries[other]));
-
-        let mut sorted_rows = Vec::with_capacity(order.len());
-        let mut sorted_entries = Vec::with_capacity(order.len());
-        let mut rows: Vec<Option<Row>> = rows.into_iter().map(Some).collect();
-        let mut entries: Vec<Option<Entry>> = std::mem::take(&mut self.entries)
-            .into_iter()
-            .map(Some)
-            .collect();
-        for index in order {
-            if let (Some(row), Some(entry)) = (rows[index].take(), entries[index].take()) {
-                sorted_rows.push(row);
-                sorted_entries.push(entry);
-            }
-        }
-
-        self.chosen = Rc::new(
-            sorted_rows
-                .iter()
-                .enumerate()
-                .filter(|(_, row)| retained.contains(&row.at))
-                .map(|(index, _)| index)
-                .collect(),
-        );
-        self.focus = focused.and_then(|at| sorted_rows.iter().position(|row| row.at == at));
-        self.entries = sorted_entries;
-        self.thumbnails = Rc::new(RefCell::new(vec![None; sorted_rows.len()]));
-        self.rows = Rc::new(sorted_rows);
+    fn show(&mut self, rows: Vec<Arc<Row>>, thumbnails: Vec<Option<Thumbnail>>) {
+        self.rows = Rc::new(rows);
+        self.thumbnails = Rc::new(RefCell::new(thumbnails));
     }
 
-    pub(crate) fn clear(&mut self) {
-        self.entries.clear();
+    fn replace_rows(&mut self, rows: Vec<Arc<Row>>) {
         self.chosen = Rc::new(HashSet::new());
         self.focus = None;
+        let thumbnails = vec![None; rows.len()];
+        self.show(rows, thumbnails);
     }
 
-    pub(crate) fn append(&mut self, more: Vec<Entry>) {
-        self.entries.extend(more);
+    fn rearrange(&mut self, arrangement: &Arrangement) {
+        if arrangement.is_unchanged() {
+            return;
+        }
+        self.entries = arrangement.apply(std::mem::take(&mut self.entries));
+        let rows = arrangement.apply(self.rows.to_vec());
+        let thumbnails = arrangement.apply(self.thumbnails.borrow().clone());
+        self.show(rows, thumbnails);
+        let places = arrangement.places();
+        let place = |index: usize| places.get(index).copied().flatten();
+        self.chosen = Rc::new(self.chosen.iter().copied().filter_map(place).collect());
+        self.focus = self.focus.and_then(place);
+    }
+
+    pub(crate) fn show_hits_only(&mut self, services: &Services) {
+        self.reads.0 += 1;
+        self.loading = Loading::Settled;
+        self.has_listing = true;
+        self.entries.clear();
+        self.replace_rows(Vec::new());
+        self.note_ordering(services);
+    }
+
+    pub(crate) fn append(&mut self, more: Vec<Described>) {
+        let mut rows = self.rows.to_vec();
+        for (entry, row) in more {
+            self.entries.push(entry);
+            rows.push(row);
+        }
+        let mut thumbnails = self.thumbnails.borrow().clone();
+        thumbnails.resize(rows.len(), None);
+        self.show(rows, thumbnails);
+        self.rearrange(&self.sorting.arrange(&self.entries));
+    }
+
+    pub(crate) fn drop_missing(&mut self, asked: &[Location], present: &[Entry]) {
+        let mut missing: HashSet<&Location> = asked.iter().collect();
+        for entry in present {
+            missing.remove(&entry.location);
+        }
+        if missing.is_empty() {
+            return;
+        }
+        self.rearrange(&Arrangement::keeping(self.rows.len(), |index| {
+            !missing.contains(&self.rows[index].at)
+        }));
+    }
+
+    pub(crate) fn locations(&self) -> Vec<Location> {
+        self.rows.iter().map(|row| row.at.clone()).collect()
     }
 
     pub(crate) fn choose(&mut self, chosen: HashSet<usize>, focus: Option<usize>) {
@@ -520,7 +567,7 @@ impl Tab {
         if self.chosen.len() != 1 {
             return None;
         }
-        self.rows.get(*self.chosen.iter().next()?)
+        self.rows.get(*self.chosen.iter().next()?).map(Arc::as_ref)
     }
 
     pub(crate) fn selected_entries(&self) -> Vec<&Entry> {
@@ -595,6 +642,8 @@ impl Tab {
         self.sorting = self.sorting.toggled(key);
         self.preferred.get_or_insert_default().sorting = Some(self.sorting);
         services.remember_sorting(&self.at, self.sorting);
+        self.note_ordering(services);
+        self.rearrange(&self.sorting.arrange(&self.entries));
     }
 
     pub(crate) fn browser(&self, cut: &Arc<CutFiles>) -> Browser {

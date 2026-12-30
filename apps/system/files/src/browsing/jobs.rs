@@ -35,7 +35,7 @@ impl Showing {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Asking {
     Volume { id: VolumeId, name: String },
-    Browse { archive: Location },
+    Browse { tab: u64, archive: Location },
     Extract { archive: Location, beside: Location },
 }
 
@@ -43,7 +43,7 @@ impl Asking {
     pub(crate) fn name(&self) -> String {
         match self {
             Self::Volume { name, .. } => name.clone(),
-            Self::Browse { archive } | Self::Extract { archive, .. } => archive.name(),
+            Self::Browse { archive, .. } | Self::Extract { archive, .. } => archive.name(),
         }
     }
 

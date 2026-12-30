@@ -1,11 +1,12 @@
 use std::sync::Arc;
 
-use files_core::Entry;
-use files_find::{Completion, Hit};
+use files_core::{Entry, Location};
+use files_find::{Batch, Completion, Report, Round};
 use rikka_app::prelude::*;
 use rikka_file_operations::Store;
 use rikka_ui::spawn_blocking;
 
+use crate::listing::{self, Described};
 use crate::services::ViewOption;
 use crate::tab::Scope;
 use crate::window::WindowState;
@@ -27,85 +28,95 @@ impl WindowState {
             contents: self.services.is_on(ViewOption::SearchContents),
         };
         let sender = self.sender.clone();
-        let over = self.sender.clone();
         let Some(tab) = self.tabs.by_id_mut(id) else {
             return;
         };
         let at = tab.at().clone();
-        let running = tab.finding_mut().start(
-            &at,
-            scope,
-            Arc::new(move |hit: Hit| {
-                sender
-                    .send(move |window: &mut WindowState| window.found(id, hit))
-                    .ok();
-            }),
-            Arc::new(move |how: Completion| {
-                over.send(move |window: &mut WindowState| window.search_over(id, how))
-                    .ok();
-            }),
-        );
-        if running {
-            tab.clear();
-            self.rebuild(id);
-        } else {
+        let started = tab.finding_mut().start(&at, scope, move |report: Report| {
+            sender
+                .send(move |window: &mut WindowState| window.search_reported(id, report))
+                .ok();
+        });
+        if !started {
             self.read(id);
+            return;
+        }
+        tab.show_hits_only(&self.services);
+        if self.tabs.active_id() == id {
+            self.thumbnails();
         }
     }
 
-    fn found(&mut self, id: u64, hit: Hit) {
-        if self.tabs.is_empty() {
-            return;
-        }
-        let enough = self
-            .tabs
-            .by_id_mut(id)
-            .is_some_and(|tab| tab.finding_mut().found(hit.at.clone()));
-        if enough {
-            self.show_hits(id);
-        }
-    }
-
-    fn search_over(&mut self, id: u64, how: Completion) {
-        if self.tabs.is_empty() {
-            return;
-        }
+    fn search_reported(&mut self, id: u64, report: Report) {
         let Some(tab) = self.tabs.by_id_mut(id) else {
             return;
         };
-        tab.finding_mut().finished();
-        if how == Completion::Truncated {
+        let Some(Batch {
+            round,
+            found,
+            completion,
+        }) = tab.finding_mut().hear(report)
+        else {
+            skip_view();
+            return;
+        };
+        if completion == Some(Completion::Truncated) {
             tab.fail(tr!("files.error.too-many").to_string());
         }
-        self.show_hits(id);
-    }
-
-    fn show_hits(&mut self, id: u64) {
-        let Some(tab) = self.tabs.by_id_mut(id) else {
-            return;
-        };
-        let fresh = tab.finding_mut().take();
-        if fresh.is_empty() {
+        if found.is_empty() {
             return;
         }
         let vfs = Arc::clone(&self.services.vfs);
+        let mime = Arc::clone(&self.services.mime);
         spawn_blocking(
-            move || fresh.iter().filter_map(|at| vfs.stat(at).ok()).collect(),
-            move |window: &mut WindowState, entries: Vec<Entry>| window.hits(id, entries),
+            move || {
+                let entries = found.iter().filter_map(|at| vfs.stat(at).ok()).collect();
+                listing::described(&mime, entries)
+            },
+            move |window: &mut WindowState, hits: Vec<Described>| window.hits(id, round, hits),
         );
     }
 
-    fn hits(&mut self, id: u64, entries: Vec<Entry>) {
-        if self.tabs.is_empty() {
-            return;
-        }
-        let Some(tab) = self.tabs.by_id_mut(id) else {
+    fn hits(&mut self, id: u64, round: Round, hits: Vec<Described>) {
+        let Some(tab) = self
+            .tabs
+            .by_id_mut(id)
+            .filter(|tab| tab.finding().is_current(round))
+        else {
+            skip_view();
             return;
         };
-        if !tab.finding().is_running() && entries.is_empty() {
-            return;
+        tab.append(hits);
+        if self.tabs.active_id() == id {
+            self.thumbnails();
         }
-        tab.append(entries);
-        self.rebuild(id);
+    }
+
+    pub(super) fn recheck_hits(&mut self, id: u64) {
+        let Some(tab) = self.tabs.by_id(id) else {
+            return;
+        };
+        let round = tab.finding().round();
+        let shown = tab.locations();
+        listing::stat_entries(
+            &self.services,
+            shown.clone(),
+            move |window: &mut WindowState, present: Vec<Entry>| {
+                window.hits_rechecked(id, round, &shown, present);
+            },
+        );
+    }
+
+    fn hits_rechecked(&mut self, id: u64, round: Round, shown: &[Location], present: Vec<Entry>) {
+        let Some(tab) = self
+            .tabs
+            .by_id_mut(id)
+            .filter(|tab| tab.finding().is_current(round))
+        else {
+            skip_view();
+            return;
+        };
+        tab.drop_missing(shown, &present);
+        self.update_entries(id, present);
     }
 }

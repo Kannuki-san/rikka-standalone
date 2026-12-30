@@ -68,7 +68,7 @@ pub(crate) fn properties(services: &Services, tab: &Tab) -> Option<Sheet> {
             tr!("files.properties.kind").to_string(),
             tr!(
                 "files.properties.kind-detail",
-                description = &listing::describe(services, entry),
+                description = &listing::describe(&services.mime, entry),
                 mime = &entry.mime.to_string(),
             )
             .to_string(),

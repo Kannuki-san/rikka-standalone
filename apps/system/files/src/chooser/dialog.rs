@@ -99,7 +99,7 @@ impl Dialog {
 
     fn read(&mut self) {
         self.tab.start_loading();
-        listing::read(&self.services, self.tab.at(), Dialog::listed);
+        listing::read(&self.services, &mut self.tab, Dialog::listed);
     }
 
     fn changed(&mut self, change: Change) {
@@ -151,10 +151,10 @@ impl Dialog {
     }
 
     fn listed(&mut self, mut listed: Listed) {
-        if listed.at != *self.tab.at() {
+        if !self.tab.awaits(&listed) {
             return;
         }
-        listed.entries.retain(|entry| self.keep(entry));
+        listed.described.retain(|(entry, _)| self.keep(entry));
         self.tab.listed(listed, &self.services);
         self.tab.refresh_thumbnails(&self.services);
     }

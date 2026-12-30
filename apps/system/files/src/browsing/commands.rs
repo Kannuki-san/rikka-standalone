@@ -276,7 +276,6 @@ pub(crate) trait Commands: Browsing {
     fn sort_listing(&mut self, key: SortKey) {
         let (tab, services) = self.browsed();
         tab.sort_by(key, services);
-        tab.rebuild(services);
         tab.refresh_thumbnails(services);
     }
 
