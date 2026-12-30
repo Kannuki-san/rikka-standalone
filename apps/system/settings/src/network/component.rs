@@ -43,7 +43,6 @@ pub(crate) struct Network {
     looking: bool,
     scanned: bool,
     error: Option<String>,
-    requested: Option<Joining>,
     joining: Option<Joining>,
 }
 
@@ -91,7 +90,6 @@ impl Network {
             looking: false,
             scanned: false,
             error: None,
-            requested: None,
             joining: None,
         }
     }
@@ -170,11 +168,8 @@ impl Network {
                     self.screen = Screen::List;
                 }
                 self.error = error.or(self.error.take());
-                if matches!(action, Action::Join | Action::Activate) {
-                    self.joining = self.requested.take().filter(|_| is_done);
-                    if let Some(state) = self.daemon.as_ref().map(rikka_network::Network::state) {
-                        self.follow_joining(&state);
-                    }
+                if !is_done && matches!(action, Action::Join | Action::Activate) {
+                    self.joining = None;
                 }
             }
             Event::Revealed { uuid, secrets } => {
@@ -203,8 +198,7 @@ impl Network {
                 | Request::Networking(_)
         );
         if is_reconnecting {
-            self.requested = self.joining_for(&request);
-            self.joining = None;
+            self.joining = self.joining_for(&request);
         }
         daemon.send(request);
     }
