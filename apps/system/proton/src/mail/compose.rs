@@ -1,3 +1,5 @@
+use std::path::Path;
+
 use proton_mailbox::{Answering, Attaching, Draft};
 use proton_session::{ErrorBanner, Failure};
 use rikka_app::prelude::*;
@@ -12,6 +14,7 @@ use crate::workspace::{WorkspaceId, landing, ticking};
 use crate::{pane, wording};
 
 const DROPPING: &str = "mail.compose.dropping";
+const LARGEST_FILE: u64 = 25 * 1024 * 1024;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct ComposeId(u64);
@@ -193,6 +196,17 @@ pub(crate) struct Chosen {
     unread: Option<Failure>,
 }
 
+fn attachable(path: &Path) -> Result<Vec<u8>, String> {
+    let size = std::fs::metadata(path)
+        .map_err(|error| error.to_string())?
+        .len();
+    if size > LARGEST_FILE {
+        let limit = rikka_format::format_bytes(LARGEST_FILE);
+        return Err(tr!("proton.mail.too-large", limit = limit.as_str()).to_string());
+    }
+    std::fs::read(path).map_err(|error| error.to_string())
+}
+
 fn read(response: ChooserResponse) -> Chosen {
     let ChooserResponse::Files(paths) = response else {
         return Chosen::default();
@@ -205,19 +219,19 @@ fn read(response: ChooserResponse) -> Chosen {
             .unwrap_or_default()
             .to_string_lossy()
             .into_owned();
-        match std::fs::read(&path) {
+        match attachable(&path) {
             Ok(bytes) => {
                 let media_type = mime_guess::from_path(&path)
                     .first_or_octet_stream()
                     .to_string();
                 chosen.files.push(Attaching::new(name, media_type, bytes));
             }
-            Err(error) => {
+            Err(reason) => {
                 chosen.unread = Some(Failure::new(
                     tr!(
                         "proton.mail.unread-file",
                         name = &name,
-                        reason = &error.to_string()
+                        reason = reason.as_str()
                     )
                     .as_str(),
                 ));

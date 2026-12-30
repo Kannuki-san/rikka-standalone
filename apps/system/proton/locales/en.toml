@@ -70,6 +70,7 @@ subject = "Subject"
 "no-recipient" = "Add a recipient."
 "unopenable-link" = "This link can’t be opened."
 "unread-file" = "{name} couldn’t be attached: {reason}"
+"too-large" = "larger than {limit}"
 
 [proton.mail.folder]
 inbox = "Inbox"
