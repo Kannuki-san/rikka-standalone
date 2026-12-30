@@ -49,10 +49,13 @@ fn stage(shell: &Shell) -> Element {
         component(|shell: &Shell| shell, crate::sidebar::naming),
         component(|shell: &Shell| shell, menus::view),
         component(|shell: &Shell| shell, crate::overlays::view),
-        component(
+        column_of([component(
             |bar: &crate::command_bar::CommandBar| bar,
             crate::command_bar::view,
-        ),
+        )])
+        .fill_width()
+        .position(0.0, 0.0)
+        .any(),
     ])
     .fill();
     context_request(layers, |menus: &mut Menus, at: Point| menus.open_at(at))

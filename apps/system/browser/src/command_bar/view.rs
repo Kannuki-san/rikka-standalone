@@ -59,7 +59,7 @@ fn panel(bar: &CommandBar) -> Element {
         .width(WIDTH),
     )
     .glass()
-    .background(palette().surface.with_alpha(0.92))
+    .background(palette().surface)
     .border(1.0, palette().outline.with_alpha(0.5))
     .radius(Corner::Panel);
     container(
@@ -72,5 +72,4 @@ fn panel(bar: &CommandBar) -> Element {
     .fill_width()
     .transition(fade_scale())
     .build()
-    .position(0.0, 0.0)
 }

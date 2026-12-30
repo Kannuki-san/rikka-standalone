@@ -4,6 +4,7 @@ name = "日本語"
 
 [settings]
 title = "設定"
+unchosen = "未選択"
 
 [settings.group]
 personal = "個人設定"

@@ -20,7 +20,7 @@ fn panel(omnibox: &Omnibox) -> Option<Element> {
     Some(
         container(rows(listing, picker.store.as_ref()))
             .glass()
-            .background(palette().surface.with_alpha(0.94))
+            .background(palette().surface)
             .border(1.0, palette().outline.with_alpha(0.5))
             .radius(Corner::Panel)
             .transition(pop())

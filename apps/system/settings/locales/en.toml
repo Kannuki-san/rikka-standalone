@@ -4,6 +4,7 @@ name = "English"
 
 [settings]
 title = "Settings"
+unchosen = "None selected"
 
 [settings.group]
 personal = "Personal"
