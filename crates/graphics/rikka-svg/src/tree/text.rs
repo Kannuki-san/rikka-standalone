@@ -59,6 +59,16 @@ pub(crate) struct Font {
     pub(crate) caps: Caps,
 }
 
+impl Font {
+    pub(crate) fn held(&self) -> usize {
+        let names = self.families.iter().map(|family| match family {
+            Family::Named(name) => name.len(),
+            _ => 0,
+        });
+        size_of_val(self.families.as_slice()) + names.sum::<usize>()
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum DecorationLine {
     Underline,

@@ -83,6 +83,94 @@ fn custom_properties(count: usize) -> String {
     (0..count).map(|index| format!("--p{index}: 1;")).collect()
 }
 
+fn uses(target: &str, levels: u32) -> String {
+    let mut defined = String::new();
+    let mut target = target.to_owned();
+    for level in 0..levels {
+        let uses = format!(r##"<use href="#{target}"/>"##).repeat(10);
+        target = format!("{target}{level}");
+        defined.push_str(&format!(r#"<g id="{target}">{uses}</g>"#));
+    }
+    format!(r##"<defs>{defined}</defs><use href="#{target}"/>"##)
+}
+
+fn shared_drawings() -> Vec<(&'static str, String)> {
+    let square = r#"<rect width="16" height="16"/>"#;
+    let mut patterns = String::new();
+    let mut masks = String::new();
+    let mut painted_markers = String::new();
+    for level in 0..7 {
+        let next = level + 1;
+        let tiles = format!(r##"<rect width="9" height="9" fill="url(#p{next})"/>"##).repeat(40);
+        patterns.push_str(&format!(
+            r#"<pattern id="p{level}" width="9" height="9" patternUnits="userSpaceOnUse">{tiles}</pattern>"#
+        ));
+        let layers = format!(r##"<g mask="url(#m{next})">{square}</g>"##).repeat(40);
+        masks.push_str(&format!(r#"<mask id="m{level}">{layers}</mask>"#));
+        painted_markers.push_str(&format!(
+            r##"<pattern id="c{level}" width="9" height="9" patternUnits="userSpaceOnUse"><path d="M0 0L9 9L0 9" fill="url(#c{next})" marker-mid="url(#painted)"/></pattern>"##
+        ));
+    }
+    let nested_picture =
+        r#"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='9' height='9'%3E"#;
+    let shapes = "%3Crect width='9' height='9'/%3E".repeat(20_000);
+    vec![
+        (
+            "patterns painted with patterns",
+            document(&format!(
+                r##"<defs>{patterns}<pattern id="p7" width="9" height="9" patternUnits="userSpaceOnUse">{square}</pattern></defs><rect width="16" height="16" fill="url(#p0)"/>"##
+            )),
+        ),
+        (
+            "masks masked by masks",
+            document(&format!(
+                r##"<defs>{masks}<mask id="m7">{square}</mask></defs><g mask="url(#m0)">{square}</g>"##
+            )),
+        ),
+        (
+            "markers painted with the pattern of their path",
+            document(&format!(
+                r##"<defs><marker id="painted" overflow="visible">{}</marker>{painted_markers}<pattern id="c7" width="9" height="9" patternUnits="userSpaceOnUse">{square}</pattern></defs><rect width="16" height="16" fill="url(#c0)"/>"##,
+                r#"<rect width="9" height="9" fill="context-fill"/>"#.repeat(40)
+            )),
+        ),
+        (
+            "one picture shown everywhere",
+            document(&format!(
+                r#"<image id="i" width="9" height="9" href="{nested_picture}{shapes}%3C/svg%3E"/>{}"#,
+                uses("i", 4)
+            )),
+        ),
+        (
+            "one dash list inherited everywhere",
+            document(&format!(
+                r##"<g stroke="#000" stroke-dasharray="{}"><path id="d" d="M0 0H1"/>{}</g>"##,
+                "1 ".repeat(50_000),
+                uses("d", 4)
+            )),
+        ),
+        (
+            "one long name used everywhere",
+            document(&{
+                let name = "n".repeat(100_000);
+                format!(
+                    r#"<g id="{name}" transform="scale(2)">{square}</g><g id="k"><use href="\#{name}"/></g>{}"#,
+                    uses("k", 3)
+                )
+                .replace('\\', "")
+            }),
+        ),
+        (
+            "one font list inherited everywhere",
+            document(&format!(
+                r#"<text font-family="{}">{}</text>"#,
+                "a,".repeat(50_000),
+                "<tspan>x</tspan>".repeat(5_000)
+            )),
+        ),
+    ]
+}
+
 fn hostile_documents() -> Vec<(&'static str, String)> {
     let square = r##"<rect width="16" height="16" fill="#3584e4"/>"##;
     let mut fan_out = String::from(r#"<defs><g id="u0"><rect width="1" height="1"/></g>"#);
@@ -484,6 +572,23 @@ fn hostile_documents_stay_within_bounds() {
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn drawings_shared_without_end_are_refused() {
+    for (name, markup) in shared_drawings() {
+        let mut outcome = None;
+        let peak = peak_allocation(|| outcome = Some(Svg::from_bytes(markup.as_bytes())));
+        assert!(
+            matches!(outcome, Some(Err(Error::TooComplex))),
+            "{name}: {outcome:?}"
+        );
+        assert!(
+            peak <= 2 * ALLOCATION_LIMIT,
+            "{name}: peak {} MiB",
+            peak >> 20
+        );
+    }
 }
 
 #[test]
