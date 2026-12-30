@@ -85,9 +85,11 @@ impl Session {
         };
         let renewed = Tokens {
             access: token.access_token().to_owned(),
-            refresh: token.refresh_token().map(str::to_owned),
+            refresh: Some(token.refresh_token().map_or(refresh, str::to_owned)),
         };
-        renew_secret(&self.folder, KIND, LABEL, &renewed).await?;
+        if let Err(error) = renew_secret(&self.folder, KIND, LABEL, &renewed).await {
+            tracing::warn!("failed to keep the renewed SoundCloud sign-in: {error}");
+        }
         *tokens = renewed;
         Ok(true)
     }
