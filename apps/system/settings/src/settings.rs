@@ -37,7 +37,7 @@ use crate::windows::{self, Windows};
 use crate::windows_apps::{self, WindowsApps};
 
 const PANEL: &str = "settings-panel";
-const STAGE: &str = "settings-stage";
+pub(crate) const STAGE: &str = "settings-stage";
 const LEAVING: &str = "settings-leaving";
 
 #[derive(State)]
@@ -329,8 +329,12 @@ pub(crate) fn view(settings: &Settings) -> impl View {
         .heading(section::title(settings.section))
         .shows(settings.at(&entries).unwrap_or(0));
     let stage = container(pages).fill().build().keyed(STAGE);
-    let prompt = settings.leaving.then(leaving_prompt);
-    column_of(std::iter::once(stage).chain(prompt.into_iter().flatten())).fill()
+    let mut layers = vec![stage];
+    match settings.leaving {
+        true => layers.extend(leaving_prompt()),
+        false => layers.extend(appearance::prompts(&settings.appearance)),
+    }
+    column_of(layers).fill()
 }
 
 fn leaving_prompt() -> Vec<Element> {
