@@ -4,6 +4,7 @@ use std::time::Duration;
 use bilibili_api::live::{auth_packet, decode, heartbeat_packet};
 use bilibili_api::{DanmuInfo, Error, LiveEvent, Mid, Request, Result, RoomId};
 use futures_channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
+use tokio::time::Instant;
 
 use crate::client::Client;
 use crate::runtime::handle;
@@ -27,13 +28,17 @@ impl Client {
 async fn follow(session: Arc<Session>, room: RoomId, me: Mid, told: UnboundedSender<LiveEvent>) {
     let mut delay = FIRST_RETRY;
     while !told.is_closed() {
+        let started = Instant::now();
         match listen(&session, room, me, &told).await {
-            Ok(true) => delay = FIRST_RETRY,
+            Ok(true) => {}
             Ok(false) => return,
             Err(error) => tracing::debug!("bilibili live feed of {room} dropped: {error}"),
         }
         if told.is_closed() {
             return;
+        }
+        if started.elapsed() > LONGEST_RETRY {
+            delay = FIRST_RETRY;
         }
         tokio::time::sleep(delay).await;
         delay = (delay * 2).min(LONGEST_RETRY);
@@ -65,6 +70,7 @@ async fn listen(
         .await
         .map_err(Error::unreachable)?;
     let mut beat = tokio::time::interval(HEARTBEAT);
+    let mut is_answering = true;
     loop {
         tokio::select! {
             _ = beat.tick() => {
@@ -74,12 +80,16 @@ async fn listen(
                     }
                     return Ok(false);
                 }
+                if !std::mem::take(&mut is_answering) {
+                    return Err(Error::Unreachable("live host stopped answering".to_owned()));
+                }
                 socket.send_binary(heartbeat_packet()).await.map_err(Error::unreachable)?;
             }
             message = socket.recv() => match message {
                 None => return Ok(true),
                 Some(Err(error)) => return Err(Error::unreachable(error)),
                 Some(Ok(message)) if message.is_binary() => {
+                    is_answering = true;
                     for event in decode(message.as_bytes())? {
                         if told.unbounded_send(event).is_err() {
                             return Ok(false);
