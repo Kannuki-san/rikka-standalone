@@ -91,32 +91,30 @@ impl Bones {
         needed.retain(|node| !spared.contains(node));
         let mut index: FxHashMap<NodeId, usize> = FxHashMap::default();
         let mut nodes = Vec::new();
-        for node in model.order() {
-            let has_bone_above =
-                std::iter::successors(model.node(node).parent, |&parent| model.node(parent).parent)
-                    .any(|above| index.contains_key(&above));
-            let leads_to_bone = || {
-                let mut waiting = model.node(node).children.clone();
-                while let Some(child) = waiting.pop() {
-                    if needed.contains(&child) {
-                        return true;
-                    }
-                    waiting.extend(&model.node(child).children);
-                }
-                false
-            };
-            if needed.contains(&node) || (has_bone_above && leads_to_bone()) {
-                index.insert(node, nodes.len());
-                nodes.push(node);
-            }
+        let mut parents = Vec::new();
+        let order = model.order();
+        let mut leads_to_bone = vec![false; model.nodes.len()];
+        for node in order.iter().rev() {
+            let mut below = model.node(*node).children.iter();
+            leads_to_bone[node.index()] =
+                needed.contains(node) || below.any(|child| leads_to_bone[child.index()]);
         }
-        let parents: Vec<Option<usize>> = nodes
-            .iter()
-            .map(|&node| {
-                std::iter::successors(model.node(node).parent, |&parent| model.node(parent).parent)
-                    .find_map(|above| index.get(&above).copied())
-            })
-            .collect();
+        let mut nearest: Vec<Option<usize>> = vec![None; model.nodes.len()];
+        for node in order {
+            let above = model.node(node).parent;
+            let above = above.and_then(|parent| nearest[parent.index()]);
+            let is_bone =
+                needed.contains(&node) || (above.is_some() && leads_to_bone[node.index()]);
+            nearest[node.index()] = match is_bone {
+                true => {
+                    index.insert(node, nodes.len());
+                    nodes.push(node);
+                    parents.push(above);
+                    Some(nodes.len() - 1)
+                }
+                false => above,
+            };
+        }
         let world = model.world_transforms();
         let current: Vec<Mat4> = nodes.iter().map(|node| world[node.index()]).collect();
         let mut keys = KeyMaker::new();

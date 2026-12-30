@@ -1,7 +1,7 @@
 use std::borrow::Borrow;
 use std::sync::Arc;
 
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 use serde::{Deserialize, Serialize};
 
 const LONGEST: usize = 64;
@@ -86,6 +86,7 @@ impl std::fmt::Debug for Key {
 #[derive(Clone, Debug, Default)]
 pub struct KeyMaker {
     taken: FxHashSet<Key>,
+    next_numbers: FxHashMap<String, usize>,
 }
 
 impl KeyMaker {
@@ -98,17 +99,21 @@ impl KeyMaker {
     pub fn with_taken<'a>(taken: impl IntoIterator<Item = &'a Key>) -> KeyMaker {
         KeyMaker {
             taken: taken.into_iter().cloned().collect(),
+            ..KeyMaker::default()
         }
     }
 
     /// Makes a key from `name`, or from `fallback` when the name leaves no usable character.
     pub fn make(&mut self, name: &str, fallback: &str) -> Key {
-        let base = [slug(name), slug(fallback)]
+        let mut base = [slug(name), slug(fallback)]
             .into_iter()
             .find(|slug| !slug.is_empty())
             .unwrap_or_else(|| "item".to_owned());
-        let mut number = 1usize;
+        base.truncate(LONGEST);
+        let next_number = self.next_numbers.entry(base.clone()).or_insert(1);
         loop {
+            let number = *next_number;
+            *next_number += 1;
             let suffix = match number {
                 1 => String::new(),
                 number => format!("-{number}"),
@@ -120,7 +125,6 @@ impl KeyMaker {
             {
                 return key;
             }
-            number += 1;
         }
     }
 }

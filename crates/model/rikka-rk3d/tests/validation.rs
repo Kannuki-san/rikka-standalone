@@ -278,6 +278,19 @@ fn keys_are_checked_and_made_from_names() {
 }
 
 #[test]
+fn many_elements_of_one_name_get_their_keys_promptly() {
+    const COUNT: usize = 100_000;
+    let mut maker = KeyMaker::new();
+    let last = (0..COUNT).map(|_| maker.make("Cube", "")).last();
+    assert_eq!(last, Some(key(&format!("cube-{COUNT}"))));
+    let long = "x".repeat(80);
+    let made: std::collections::BTreeSet<Key> = (0..COUNT)
+        .map(|at| maker.make(&format!("{long}{at}"), ""))
+        .collect();
+    assert_eq!(made.len(), COUNT);
+}
+
+#[test]
 fn approvals_expire_with_what_they_were_about() {
     let mut document = sample();
     let approval = document.approvals[0].clone();
