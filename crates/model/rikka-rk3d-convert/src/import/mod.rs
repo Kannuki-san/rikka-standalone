@@ -27,7 +27,7 @@ use rikka_model_core::{
 use rikka_physics_tailor::ClothSettings;
 use rikka_rk3d::{
     Digest, Document, ElementRef, Hasher, Key, KeyMaker, ModelId, ModelInfo, ModelKind,
-    NaturalShape, Outfit, OutfitDefinition, Owner, Part, PartRef, PoseRole, Source,
+    NaturalShape, Outfit, OutfitDefinition, Owner, Part, PartRef, PoseRole, Rights, Source,
 };
 use rikka_types::CancelToken;
 use rikka_vrm::Vrm;
@@ -298,6 +298,7 @@ impl Reading<'_> {
         self.read_vrm();
         self.read_pmx();
         self.read_unity();
+        self.read_rights();
         self.read_faces();
         self.read_animations();
         self.settle();
@@ -307,6 +308,13 @@ impl Reading<'_> {
             self.lose("cameras and lights are not kept");
         }
         Ok(())
+    }
+
+    fn read_rights(&mut self) {
+        if let Some(Rights { authors, license }) = self.model.extensions.get::<Rights>() {
+            self.document.info.authors.clone_from(authors);
+            self.document.info.license.clone_from(license);
+        }
     }
 
     fn lower_sleeves(&mut self) {

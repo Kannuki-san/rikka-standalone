@@ -12,7 +12,7 @@ pub use read::{PartialDocument, Reader};
 pub use salvage::{Condition, Salvaged};
 pub use save::{Loaded, Overwrite};
 
-pub(crate) use files::{MaterialsFile, PartFile};
+pub(crate) use files::{AnimationFile, ChannelHeader, MaterialsFile, PartFile};
 pub(crate) use salvage::prune;
 
 /// The media type every `.rk3d` file starts with.

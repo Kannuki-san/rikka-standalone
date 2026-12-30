@@ -62,6 +62,8 @@ impl Codec for ModelDetails {
         out.put(&self.meshes);
         out.put(&self.clips);
         out.put(&self.vrm);
+        let rights = self.rights.as_ref();
+        out.put(&rights.map(|rights| serde_json::to_string(rights).expect("rights are words")));
         out.put(&self.embedded);
     }
 
@@ -75,6 +77,10 @@ impl Codec for ModelDetails {
             meshes: input.get()?,
             clips: input.get()?,
             vrm: input.get()?,
+            rights: input
+                .get::<Option<String>>()?
+                .map(|rights| serde_json::from_str(&rights).map_err(|_| MALFORMED))
+                .transpose()?,
             embedded: input.get()?,
         })
     }

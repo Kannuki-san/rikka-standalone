@@ -20,8 +20,8 @@ pub use polymesh::{IdLost, REGION_PREFIX};
 pub use topology::{EdgeFlags, Topology, Triangles};
 pub use weights::{Skinning, Spherical, Weights};
 
-pub(crate) use check::check;
-pub(crate) use header::{ArrayReader, MeshHeader, StoredArray};
+pub(crate) use check::{check, check_names};
+pub(crate) use header::{ArrayReader, MeshHeader, StoredArray, count};
 
 use crate::array::Array;
 use crate::digest::Lineage;

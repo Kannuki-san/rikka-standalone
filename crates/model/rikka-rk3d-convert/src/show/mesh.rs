@@ -7,8 +7,8 @@ use rikka_model_core::{
 };
 use rikka_polymesh::{ColorSource, ToMesh};
 use rikka_rk3d::{
-    CornerDeltas, CornerId, ElementRef, Key, Mesh, Morph, MorphShape, Owner, Part, PartRef, Scope,
-    Worn,
+    CornerDeltas, CornerId, ElementRef, Key, Mesh, Morph, MorphShape, OwnView, Owner, Part,
+    PartRef, Scope, Worn,
 };
 use rustc_hash::FxHashMap;
 
@@ -106,6 +106,9 @@ impl Scene<'_> {
         worn: &Worn,
         expressed: &BTreeSet<ElementRef>,
     ) -> Option<Surface> {
+        if part.definition.own_view == OwnView::Only {
+            return None;
+        }
         let hidden = worn.hidden.faces(&part.mesh);
         let mut mesh = part
             .mesh

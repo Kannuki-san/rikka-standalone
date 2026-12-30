@@ -5,6 +5,19 @@
 //! [`Document::load`] accepts only files that are spelled in the one canonical way, so equal
 //! models have equal fingerprints. [`Document::resolve`] works out what an outfit shows, and
 //! [`compare`] tells two versions apart element by element.
+//!
+//! # Space and units
+//!
+//! - Space is right-handed: x runs to the figure's left, y up, and the figure looks along
+//!   positive z.
+//! - Lengths are metres and times are seconds. Angles are radians unless their field says
+//!   degrees.
+//! - Rotations are unit quaternions, kept as x, y, z, w.
+//! - The corners of a face run counterclockwise as seen from its front.
+//! - Texture coordinates start at the lower left corner of the image.
+//! - Meshes lie in the space of the model with every bone at rest; bones are kept relative to
+//!   their parents.
+//! - Arrays are little-endian and packed without gaps.
 
 mod array;
 mod basis;
@@ -19,6 +32,7 @@ mod key;
 mod mesh;
 mod reference;
 mod resolve;
+mod rights;
 mod store;
 mod validate;
 mod visit;
@@ -28,9 +42,9 @@ const PARALLEL: rikka_parallel::Parallel = rikka_parallel::Parallel::new();
 pub use array::{Array, ArrayEdit, Element};
 pub use basis::ApprovalState;
 pub use change::{
-    Adopted, Branches, Change, Changes, ColumnChange, Conflict, DocumentChange, ImageChange,
-    MeshChange, PatchError, Rename, Row, RowChange, RowKey, Step, SurfaceDifference, compare,
-    compare_branches, compare_surfaces,
+    Adopted, Branches, Change, Changes, ColumnChange, Conflict, DocumentChange, FramesChange,
+    ImageChange, MeshChange, PatchError, Position, Rename, Row, RowChange, RowKey, Step,
+    SurfaceDifference, compare, compare_branches, compare_surfaces,
 };
 pub use digest::{Digest, Hasher, InvalidHexadecimal, Lineage, ModelId};
 pub use document::*;
@@ -45,6 +59,7 @@ pub use mesh::{
 };
 pub use reference::{ElementRef, InvalidReference, Owner, PartRef, Scope, Selected, Selection};
 pub use resolve::{Hidden, Notice, Resolved, Worn};
+pub use rights::Rights;
 pub use store::{
     Condition, EXTENSION, Loaded, MEDIA_TYPE, Overwrite, PartialDocument, Pieces, Reader, Salvaged,
 };

@@ -22,3 +22,7 @@ Always, once the form is right:
 Pleats: a loft with `points` sections in zigzag.
 
 Outfits: a part made as `uniform/…` is worn by it. `outfit.set` `extends` another outfit and names only the difference; `optional` parts may be taken off; `materials` recolors a slot: {"uniform/shirt#cloth": "uniform#cloth-red"}. Accessories without weights take `attach`.
+
+Rights: clothes taken from another file keep its authors and license, and what may be done with a dressed figure is only what all of them allow. `{{model_tool}}` lists the rights; tell the person before you do what they forbid or do not say. Never invent terms: set `license` and `permissions` with `outfit.set` or `model.set` only as the person or the source states them.
+
+First person: what hangs on the head is left out of the figure's own view by itself. Set `own_view` with `part.set` for the rest: `hidden` for a hat brim or a cape that would block the eyes, `shown` for glasses.

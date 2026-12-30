@@ -1,7 +1,9 @@
 use std::path::Path;
 use std::sync::Arc;
 
+use rikka_model::rk3d::permissions_of;
 use rikka_model::vrm::{LegacyLicense, Meta, VrmVersion};
+use rikka_rk3d::{Permissions, Rights};
 
 use crate::format::Format;
 use crate::probe;
@@ -56,7 +58,21 @@ pub struct ModelDetails {
     pub meshes: Option<u32>,
     pub clips: Vec<Clip>,
     pub vrm: Option<VrmDetails>,
+    /// Who made an `.rk3d` figure and its clothes, and their terms.
+    pub rights: Option<Rights>,
     pub(crate) embedded: Option<Embedded>,
+}
+
+impl ModelDetails {
+    /// What the model may be used for, when its file says so.
+    #[must_use]
+    pub fn permissions(&self) -> Option<Permissions> {
+        let rights = self.rights.as_ref().and_then(|held| held.license.as_ref());
+        match rights {
+            Some(license) => license.permissions,
+            None => self.vrm.as_ref().map(|vrm| permissions_of(&vrm.meta)),
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]

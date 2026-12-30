@@ -260,6 +260,93 @@ fn every_change_is_in_the_file_at_once_and_can_be_undone_after_closing() {
 }
 
 #[test]
+fn terms_are_set_and_told_for_the_model_and_for_clothes_of_others() {
+    let bench = Bench::new();
+    let path = bench.path("box.rk3d");
+    let made = bench.told("new", json!({ "path": path, "name": "Box" }));
+    assert!(made.contains("license unknown"), "{made}");
+    let set = |rights: Value| {
+        let mut step = json!({ "op": "outfit.set", "outfit": "stage" });
+        step.as_object_mut()
+            .unwrap()
+            .extend(rights.as_object().unwrap().clone());
+        bench.call("edit", json!({ "name": "Terms", "steps": [step] }))
+    };
+    let partial = set(json!({ "license": "Len's terms", "permissions": { "hate": false } }));
+    let refused = partial.unwrap_err();
+    assert!(refused.contains("needs worn_by, commercial"), "{refused}");
+    let twofold = set(json!({ "license": "model", "permissions": { "hate": false } }));
+    let refused = twofold.unwrap_err();
+    assert!(refused.contains("leave out `permissions`"), "{refused}");
+    bench.told(
+        "edit",
+        json!({ "name": "Terms", "steps": [
+            { "op": "model.set", "authors": ["Rin"], "license": "CC BY 4.0" },
+            shape("body/box", 0.0),
+            shape("stage/cape", 2.0),
+            { "op": "outfit.set", "outfit": "stage", "authors": ["Len"], "license": "Len's terms",
+              "permissions": { "worn_by": "everyone", "commercial": "individuals",
+                "credit": "required", "changes": "private", "redistribution": false,
+                "violence": true, "sexual_content": false, "politics_and_religion": false,
+                "hate": false } },
+            { "op": "part.set", "part": "stage/cape", "own_view": "hidden" },
+        ] }),
+    );
+    let told = bench.told("model", json!({}));
+    assert!(
+        told.contains("by Rin, CC BY 4.0: worn by everyone, commercial use,"),
+        "{told}"
+    );
+    assert!(
+        told.contains("by Len, Len's terms: worn by everyone, commercial use by individuals"),
+        "{told}"
+    );
+    let cape = bench.told("model", json!({ "part": "stage/cape" }));
+    assert!(cape.contains("own eyes do not see it"), "{cape}");
+    for step in [
+        json!({ "op": "part.copy", "part": "stage/cape", "to": "home/cape" }),
+        json!({ "op": "mesh.join", "part": "body/box", "with": ["stage/cape"] }),
+    ] {
+        let moved = bench.told("edit", json!({ "name": "Move", "steps": [step] }));
+        assert!(
+            moved.contains("still falls under the license of stage"),
+            "{moved}"
+        );
+    }
+}
+
+#[test]
+fn what_is_left_of_a_damaged_file_opens_beside_its_history() {
+    let bench = Bench::new();
+    let path = bench.path("box.rk3d");
+    bench.told("new", json!({ "path": path, "name": "Box" }));
+    let steps = json!([shape("body/box", 0.0), shape("body/lid", 2.0)]);
+    bench.told("edit", json!({ "name": "Boxes", "steps": steps }));
+
+    let mut bytes = std::fs::read(&path).unwrap();
+    let entry = b"body/parts/lid/mesh/positions.bin";
+    let at = bytes.windows(entry.len()).position(|held| held == entry);
+    bytes[at.unwrap() + entry.len() + 2] ^= 0xff;
+    std::fs::write(&path, &bytes).unwrap();
+    let refused = bench.call("open", json!({ "path": path })).unwrap_err();
+    assert!(refused.contains("`salvage`"), "{refused}");
+
+    let opened = bench.told("open", json!({ "path": path, "salvage": true }));
+    assert!(opened.contains("What was lost"), "{opened}");
+    assert!(opened.contains("Earlier entries"), "{opened}");
+    let copy = bench.path("saved.rk3d");
+    bench.told("save", json!({ "path": copy }));
+    let parts = |path: &str| -> Vec<String> {
+        let file = bench.file(path);
+        file.parts().map(|(place, _)| place.to_string()).collect()
+    };
+    assert_eq!(parts(&copy), ["body/box"]);
+    assert_eq!(std::fs::read(&path).unwrap(), bytes);
+    bench.told("history", json!({ "action": "undo" }));
+    assert_eq!(parts(&copy), ["body/box", "body/lid"]);
+}
+
+#[test]
 fn what_someone_else_wrote_is_taken_up_and_the_agent_hears_of_it_once() {
     let bench = Bench::new();
     let path = bench.path("box.rk3d");

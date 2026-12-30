@@ -1,3 +1,4 @@
+mod contents;
 mod definitions;
 mod garment;
 mod index;
@@ -16,18 +17,36 @@ impl Document {
     /// as holes, are not listed.
     #[must_use]
     pub fn validate(&self) -> Report {
+        let mut report = self.validate_definitions();
+        contents::check(self, &mut report);
+        report
+    }
+
+    fn validate_definitions(&self) -> Report {
         let mut report = Report::default();
-        let index = Index::new(self);
-        structure::check(self, &index, &mut report);
+        structure::check(self, &Index::new(self), &mut report);
         definitions::check(self, &mut report);
         report
     }
 
     pub(crate) fn require_valid(&self) -> Result<()> {
-        let report = self.validate();
-        match report.is_empty() {
-            true => Ok(()),
-            false => Err(Error::Invalid(report)),
-        }
+        accepted(self.validate())
+    }
+
+    pub(crate) fn require_sound_definitions(&self) -> Result<()> {
+        accepted(self.validate_definitions())
+    }
+
+    pub(crate) fn require_sound_contents(&self) -> Result<()> {
+        let mut report = Report::default();
+        contents::check(self, &mut report);
+        accepted(report)
+    }
+}
+
+fn accepted(report: Report) -> Result<()> {
+    match report.is_empty() {
+        true => Ok(()),
+        false => Err(Error::Invalid(report)),
     }
 }

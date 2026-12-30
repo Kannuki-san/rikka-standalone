@@ -4,11 +4,12 @@ use std::fs;
 use rikka_rk3d::{
     Condition, Digest, Document, Error, Loaded, Overwrite, PartialDocument, Reader, Salvaged,
 };
+use rikka_strict_zip::{Packed, Writer};
 use rikka_test_property::{Source, check};
 
-use crate::support::{key, part, sample};
+use crate::support::{forged, key, part, sample};
 
-const FINGERPRINT: &str = "bca2d66d41aef41a156a9393b47a674a08ac6871e1cf3225db7692078ba8c2aa";
+const FINGERPRINT: &str = "441baed7f309eacb48cf7f6d30f3638e157ff95368b10c95b038aaf414eee9d4";
 
 #[test]
 fn reads_back_what_was_written() {
@@ -64,6 +65,61 @@ fn every_changed_byte_is_refused_or_harmless() {
             assert_eq!(read.fingerprint, fingerprint, "byte {at}");
         }
     });
+}
+
+fn replace(bytes: &mut Vec<u8>, from: &str, to: &str) {
+    let text = String::from_utf8(std::mem::take(bytes)).unwrap();
+    *bytes = text.replacen(from, to, 1).into_bytes();
+}
+
+#[test]
+fn no_way_in_accepts_contradictions_whose_hashes_fit() {
+    type Forge = fn(&mut Vec<u8>);
+    let cases: &[(&str, &str, Forge)] = &[
+        ("shape without room", "body/body.json", |bytes| {
+            replace(bytes, "\"max\": 1.0", "\"max\": -1.0");
+        }),
+        (
+            "morph without room",
+            "body/parts/torso/part.json",
+            |bytes| {
+                replace(bytes, "\"max\": 1.0", "\"max\": -1.0");
+            },
+        ),
+        (
+            "corner without point",
+            "body/parts/torso/mesh/corners.bin",
+            |bytes| bytes[3] = 0x7f,
+        ),
+        (
+            "negative zero",
+            "body/parts/torso/mesh/positions.bin",
+            |bytes| {
+                let zero = bytes.chunks(4).position(|value| value == [0; 4]).unwrap();
+                bytes[zero * 4 + 3] = 0x80;
+            },
+        ),
+        (
+            "times that fall",
+            "animations/nod/channels/head-rotation/times.bin",
+            |bytes| bytes[..4].copy_from_slice(&2.0f32.to_le_bytes()),
+        ),
+    ];
+    for (name, path, forge) in cases {
+        let file = forged(path, forge);
+        assert!(Document::from_bytes(&file).is_err(), "{name}");
+        for outfit in [None, Some(&key("summer"))] {
+            let read = Reader::from_source(&file[..]).and_then(|reader| reader.read_outfit(outfit));
+            assert!(read.is_err(), "{name}");
+        }
+    }
+}
+
+#[test]
+fn what_cannot_be_read_is_not_written() {
+    let mut document = sample();
+    document.info.name = "x".repeat(64 << 20);
+    assert!(matches!(document.to_bytes(), Err(Error::Entry { .. })));
 }
 
 #[test]
@@ -136,15 +192,92 @@ fn one_outfit_reads_with_what_its_parts_require() {
 }
 
 #[test]
+fn an_outfit_is_shown_without_its_cages_and_lighter_versions() {
+    let document = sample();
+    let skirt = document.part(&part("uniform/skirt")).unwrap();
+    assert!(skirt.construction.is_some());
+    let mut bytes = document.to_bytes().unwrap();
+    damage(&mut bytes, "outfits/uniform/parts/skirt/cage/positions.bin");
+    let reader = Reader::from_source(&bytes[..]).unwrap();
+    assert!(reader.read().is_err());
+    let partial = reader.read_outfit(Some(&key("uniform"))).unwrap();
+    let shown = partial.document().part(&part("uniform/skirt")).unwrap();
+    assert_eq!(shown.mesh, skirt.mesh);
+    assert!(shown.construction.is_none() && shown.levels.is_empty());
+}
+
+fn damage(file: &mut [u8], entry: &str) {
+    let at = file
+        .windows(entry.len())
+        .position(|window| window == entry.as_bytes())
+        .unwrap();
+    file[at + entry.len() + 2] ^= 0xff;
+}
+
+#[test]
+fn salvage_keeps_the_channels_that_are_whole() {
+    let mut bytes = sample().to_bytes().unwrap();
+    damage(
+        &mut bytes,
+        "animations/nod/channels/head-rotation/values.bin",
+    );
+    let (rebuilt, dropped) = Salvaged::from_bytes(&bytes).rebuild().unwrap();
+    let channels = &rebuilt.animations[&key("nod")].channels;
+    assert_eq!(channels[..], sample().animations[&key("nod")].channels[1..]);
+    let lost = "animations/nod/animation.json head-rotation".to_owned();
+    assert!(dropped.contains(&lost), "{dropped:?}");
+}
+
+#[test]
+fn salvage_drops_only_what_contradicts_itself() {
+    let times = "animations/nod/channels/head-rotation/times.bin";
+    let falling = forged(times, |bytes| {
+        bytes[..4].copy_from_slice(&2.0f32.to_le_bytes());
+    });
+    let (rebuilt, dropped) = Salvaged::from_bytes(&falling).rebuild().unwrap();
+    assert_eq!(rebuilt.animations[&key("nod")].channels.len(), 1);
+    assert_eq!(dropped, ["animations/nod/animation.json head-rotation"]);
+
+    let image = "outfits/uniform/images/cloth.jpg";
+    let mislabelled = forged(image, |bytes| *bytes = crate::support::PNG.to_vec());
+    let (rebuilt, dropped) = Salvaged::from_bytes(&mislabelled).rebuild().unwrap();
+    let uniform = &rebuilt.outfits[&key("uniform")];
+    assert!(uniform.materials.images.is_empty());
+    assert!(dropped.contains(&image.to_owned()), "{dropped:?}");
+}
+
+#[test]
+fn salvage_names_what_it_cannot_place() {
+    let mut bytes = sample().to_bytes().unwrap();
+    damage(&mut bytes, "body/materials.json");
+    let (_, dropped) = Salvaged::from_bytes(&bytes).rebuild().unwrap();
+    assert!(
+        dropped.contains(&"body/images/cloth.png".to_owned()),
+        "{dropped:?}"
+    );
+
+    let mut bytes = sample().to_bytes().unwrap();
+    damage(&mut bytes, "model.json");
+    let (_, dropped) = Salvaged::from_bytes(&bytes).rebuild().unwrap();
+    assert!(dropped.contains(&"model.json".to_owned()), "{dropped:?}");
+}
+
+#[test]
+fn nothing_is_salvaged_from_a_foreign_file() {
+    let mut writer = Writer::new(Vec::new(), "application/x-other").unwrap();
+    writer.add("notes.txt", &Packed::stored(b"hello")).unwrap();
+    let archive = writer.finish().unwrap();
+    for file in [&b"not a model"[..], &archive] {
+        let salvaged = Salvaged::from_bytes(file);
+        assert!(matches!(salvaged.rebuild(), Err(Error::NothingLeft)));
+    }
+}
+
+#[test]
 fn salvage_keeps_what_does_not_depend_on_the_damage() {
     let document = sample();
     let mut bytes = document.to_bytes().unwrap();
-    let name = b"outfits/uniform/parts/skirt/mesh/positions.bin";
-    let at = bytes
-        .windows(name.len())
-        .position(|window| window == name)
-        .unwrap();
-    bytes[at + name.len() + 2] ^= 0xff;
+    damage(&mut bytes, "outfits/uniform/parts/skirt/mesh/positions.bin");
     assert!(Document::from_bytes(&bytes).is_err());
 
     let salvaged = Salvaged::from_bytes(&bytes);

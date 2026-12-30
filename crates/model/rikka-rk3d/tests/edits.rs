@@ -1,4 +1,4 @@
-use rikka_rk3d::{EditError, ElementNames, Owner, PartRef};
+use rikka_rk3d::{Document, EditError, ElementNames, License, Owner, PartRef};
 
 use crate::support::{element, key, part, sample};
 
@@ -92,10 +92,49 @@ fn used_parts_and_outfits_stay() {
 }
 
 #[test]
+fn detached_outfit_owes_only_those_it_borrowed_from() {
+    let summer = Owner::Outfit(key("summer"));
+    let cases: [(&str, &str, &[&str]); 2] = [
+        ("夏屋", "制服屋", &["夏屋", "制服屋"]),
+        ("Rikka", "Rikka", &["Rikka"]),
+    ];
+    for (own, lender, expected) in cases {
+        let mut document = sample();
+        for (outfit, author, license) in [
+            ("summer", own, "CC BY-NC-ND 4.0"),
+            ("uniform", lender, "CC0 1.0"),
+        ] {
+            let held = document.outfits.get_mut(&key(outfit)).unwrap();
+            held.definition.authors = vec![author.to_owned()];
+            held.definition.license = Some(License::named(license));
+        }
+        let before = document.clone();
+        document.detach_outfit(&key("uniform")).unwrap();
+        for (outfit, held) in &before.outfits {
+            let definition = &document.outfits[outfit].definition;
+            assert_eq!(definition.authors, held.definition.authors);
+            assert_eq!(definition.license, held.definition.license);
+        }
+
+        document.detach_outfit(&key("summer")).unwrap();
+        assert_eq!(document.authors_of(&summer), expected);
+        let license = document.license_of(&summer).unwrap();
+        assert_eq!(license.name, "CC BY-NC-ND 4.0 + CC0 1.0");
+    }
+}
+
+#[test]
 fn detached_outfit_looks_the_same_on_its_own() {
     let mut document = sample();
     let before = document.resolve(Some(&key("summer"))).unwrap();
+    let allowed = |document: &Document| {
+        let shown = document.resolve(Some(&key("summer"))).unwrap();
+        let rights = document.rights(&shown);
+        (rights.authors, rights.license.unwrap().permissions)
+    };
+    let rights = allowed(&document);
     document.detach_outfit(&key("summer")).unwrap();
+    assert_eq!(allowed(&document), rights);
     let report = document.validate();
     assert!(report.is_empty(), "{report}");
     let after = document.resolve(Some(&key("summer"))).unwrap();

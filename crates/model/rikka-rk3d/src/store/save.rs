@@ -1,4 +1,3 @@
-use std::fs::File;
 use std::io::{self, BufWriter};
 use std::path::{Path, PathBuf};
 
@@ -61,7 +60,7 @@ impl Document {
                     .map_err(|source| failed(path, source))?;
             }
             Overwrite::Unchanged(opened) => {
-                let current = Reader::open(path).map(|reader: Reader<File>| reader.fingerprint());
+                let current = Reader::open_unchecked(path).map(|reader| reader.fingerprint());
                 if current.ok() != Some(opened) {
                     return Err(Error::Changed {
                         path: path.to_path_buf(),
@@ -98,7 +97,7 @@ impl Document {
             .into_inner()
             .map_err(|error| failed(error.into_error()))?;
         let expected = encoded.fingerprint();
-        let actual = Reader::open(staged.path())?.verify()?;
+        let actual = Reader::open_unchecked(staged.path())?.verify()?;
         if actual != expected {
             return Err(Error::Unfaithful {
                 path: path.to_path_buf(),

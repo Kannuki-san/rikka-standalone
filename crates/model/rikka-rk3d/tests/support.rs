@@ -1,13 +1,44 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
+use rikka_deflate::Deflater;
 use rikka_model_core::glam::{Quat, Vec2, Vec3, Vec4};
 use rikka_model_core::{HumanBone, PartSlot};
 use rikka_polymesh::Polymesh;
 use rikka_rk3d::*;
+use rikka_strict_zip::{Archive, Limits, Method, Packed, Writer};
 
 pub(crate) const PNG: &[u8] = b"\x89PNG\r\n\x1a\nnot a real picture";
 pub(crate) const JPEG: &[u8] = b"\xff\xd8\xffnot a real picture either";
+
+pub(crate) fn forged(path: &str, change: impl FnOnce(&mut Vec<u8>)) -> Vec<u8> {
+    let file = sample().to_bytes().unwrap();
+    let archive = Archive::open(&file[..], MEDIA_TYPE, &Limits::FORMAT).unwrap();
+    let genuine = archive.read(archive.entry(path).unwrap()).unwrap();
+    let mut other = genuine.clone();
+    change(&mut other);
+    assert_ne!(other, genuine);
+    let [before, after] = [&genuine, &other].map(|bytes| Digest::from_bytes(bytes).to_string());
+    let mut deflater = Deflater::new(rikka_deflate::Level::Fast);
+    let mut writer = Writer::new(Vec::new(), MEDIA_TYPE).unwrap();
+    for entry in &archive.entries()[1..] {
+        let held = archive.read(entry).unwrap();
+        let bytes = match entry.name() {
+            "model.json" => {
+                let listing = String::from_utf8(held).unwrap();
+                listing.replace(&before, &after).into_bytes()
+            }
+            name if name == path => other.clone(),
+            _ => held,
+        };
+        let packed = match entry.method() {
+            Method::Stored => Packed::stored(&bytes),
+            Method::Deflated => Packed::deflated(&bytes, &mut deflater),
+        };
+        writer.add(entry.name(), &packed).unwrap();
+    }
+    writer.finish().unwrap()
+}
 
 pub(crate) fn key(text: &str) -> Key {
     Key::new(text).unwrap()
@@ -698,6 +729,14 @@ fn painting() -> Paint {
 pub(crate) fn sample() -> Document {
     let mut info = ModelInfo::new(ModelId([7; 16]), ModelKind::Character, "見本");
     info.authors = vec!["Rikka".to_owned()];
+    info.license = Some(License {
+        copyright: Some("© Rikka".to_owned()),
+        contact: Some("rikka@example.com".to_owned()),
+        third_party: Some("髪: CC0 1.0".to_owned()),
+        further_url: Some("https://example.com/terms".to_owned()),
+        terms: Some("楽しく使ってください".to_owned()),
+        ..License::named("CC BY 4.0")
+    });
     info.default_outfit = Some(key("uniform"));
     info.levels = BTreeMap::from([(
         key("mobile"),
@@ -837,6 +876,7 @@ pub(crate) fn sample() -> Document {
         max_depth: None,
     }];
     let mut tie = garment("Tie", PartSlot::Accessories, 30, 3);
+    tie.definition.own_view = OwnView::Hidden;
     tie.definition.requires = BTreeSet::from([part("uniform/shirt")]);
     let mut uniform = OutfitDefinition::new("制服");
     uniform.wear = BTreeSet::from([
@@ -866,6 +906,8 @@ pub(crate) fn sample() -> Document {
     }
     let mut summer = OutfitDefinition::new("夏服");
     summer.extends = Some(key("uniform"));
+    summer.authors = vec!["夏屋".to_owned()];
+    summer.license = Some(License::named("CC BY-NC-ND 4.0"));
     summer.replace = BTreeMap::from([(part("uniform/shirt"), part("summer/short-sleeve"))]);
     summer.remove = BTreeSet::from([part("uniform/tie")]);
     summer.materials = BTreeMap::from([(element("uniform/skirt#fabric"), element("uniform#navy"))]);
@@ -915,14 +957,27 @@ pub(crate) fn sample() -> Document {
         Animation {
             name: "うなずき".to_owned(),
             looping: true,
-            channels: vec![AnimationChannel {
-                target: AnimationTarget::Rotation {
-                    bone: element("body#head"),
+            channels: vec![
+                AnimationChannel {
+                    key: key("head-rotation"),
+                    target: AnimationTarget::Rotation {
+                        bone: element("body#head"),
+                    },
+                    interpolation: KeyInterpolation::Linear,
+                    frames: Frames::new(
+                        vec![0.0, 1.0],
+                        vec![0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
+                    ),
                 },
-                interpolation: KeyInterpolation::Linear,
-                times: vec![0.0, 1.0],
-                values: vec![0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
-            }],
+                AnimationChannel {
+                    key: key("smile"),
+                    target: AnimationTarget::Morph {
+                        morph: element("body/torso#smile"),
+                    },
+                    interpolation: KeyInterpolation::Cubic,
+                    frames: Frames::new(vec![0.5], vec![0.0, 1.0, 0.0]),
+                },
+            ],
         },
     );
     document

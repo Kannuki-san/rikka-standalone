@@ -22,8 +22,9 @@ fn interpolation_of(interpolation: KeyInterpolation) -> Interpolation {
 
 fn curve<T>(channel: &AnimationChannel, value: impl Fn(&[f32]) -> T) -> Curve<T> {
     Curve {
-        times: channel.times.clone(),
+        times: channel.frames.times.to_vec(),
         values: channel
+            .frames
             .values
             .chunks_exact(channel.target.width())
             .map(value)
@@ -127,8 +128,13 @@ impl Scene<'_> {
             .filter_map(|channel| match &channel.target {
                 AnimationTarget::Visibility { part } => {
                     let switches = Switches {
-                        times: channel.times.clone(),
-                        values: channel.values.iter().map(|&value| value > 0.5).collect(),
+                        times: channel.frames.times.to_vec(),
+                        values: channel
+                            .frames
+                            .values
+                            .iter()
+                            .map(|&value| value > 0.5)
+                            .collect(),
                     };
                     Some((
                         self.shown.get(part)?.node,
@@ -151,7 +157,7 @@ impl Scene<'_> {
 fn blended(base: &[f32], channels: &[(u32, &AnimationChannel)]) -> Weights {
     let mut times: Vec<f32> = channels
         .iter()
-        .flat_map(|(_, channel)| channel.times.iter().copied())
+        .flat_map(|(_, channel)| channel.frames.times.iter().copied())
         .collect();
     times.sort_by(f32::total_cmp);
     times.dedup();

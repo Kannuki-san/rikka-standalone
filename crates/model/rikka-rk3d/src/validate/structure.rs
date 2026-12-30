@@ -169,6 +169,10 @@ fn keys(document: &Document, report: &mut Report) {
         "expressions",
         expressions.iter().map(|expression| &expression.key),
     );
+    for (key, animation) in &document.animations {
+        let channels = animation.channels.iter().map(|channel| &channel.key);
+        unique(report, &layout::animation(key), "channels", channels);
+    }
     for (part, held) in document.parts() {
         let place = &layout::part(&part);
         let held = &held.definition;

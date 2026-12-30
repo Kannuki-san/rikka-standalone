@@ -13,7 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use rikka_model_core::{
     Image, ImageId, MaterialId, Model, ModelBuilder, Node, NodeId, Skin, SkinId, Warning,
 };
-use rikka_rk3d::{Document, ElementRef, Key, Notice, PartRef, Resolved, Rule};
+use rikka_rk3d::{Document, ElementRef, Key, Notice, PartRef, Resolved, Rights, Rule};
 use rustc_hash::FxHashMap;
 
 use crate::error::Result;
@@ -24,7 +24,9 @@ use rig::Rig;
 /// The name models read from `.rk3d` files carry as their importer.
 pub const IMPORTER: &str = "RK3D";
 
-/// Turns what one outfit shows into a model that moves. What it cannot show is in its warnings.
+/// Turns what one outfit shows into a model that moves. What it cannot show is in its warnings,
+/// and parts that only the figure itself sees are left out. The model carries the [`Rights`] of
+/// everything it shows.
 pub fn to_model(document: &Document, outfit: Option<&Key>) -> Result<Model> {
     to_model_without(document, outfit, &BTreeSet::new())
 }
@@ -57,6 +59,7 @@ pub fn show(document: &Document, outfit: Option<&Key>) -> Result<ShownModel> {
 
 struct Scene<'a> {
     document: &'a Document,
+    rights: Rights,
     resolved: Resolved,
     is_puppet: bool,
     rig: Rig<'a>,
@@ -91,6 +94,7 @@ impl<'a> Scene<'a> {
         let root = builder.add_node(Node::new(document.info.name.clone()));
         Scene {
             document,
+            rights: document.rights(&resolved),
             resolved,
             is_puppet,
             rig,
@@ -124,6 +128,7 @@ impl<'a> Scene<'a> {
         for warning in self.warnings {
             self.builder.warn(warning);
         }
+        self.builder.extend_with(self.rights);
         let bones = (0..self.rig.len())
             .map(|index| (self.rig.place(index).clone(), self.bones[index]))
             .collect();

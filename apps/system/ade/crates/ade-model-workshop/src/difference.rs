@@ -83,6 +83,12 @@ pub(crate) fn difference(before: &Document, after: &Document, changes: &Changes)
             image.image
         ));
     }
+    for frames in &changes.frames {
+        lines.push(format!(
+            "~ animation {}#{}",
+            frames.animation, frames.channel
+        ));
+    }
     if lines.is_empty() {
         return "nothing changed".to_owned();
     }

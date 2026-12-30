@@ -1,3 +1,4 @@
+use std::fmt::Display;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -16,7 +17,7 @@ use rikka_tool::Reply;
 use crate::workshop::Desk;
 use crate::{Told, listed, words};
 
-const MOST_WARNINGS: usize = 12;
+const MOST_LISTED: usize = 12;
 const PICTURE: &str = "psd";
 
 fn is_own(path: &Path) -> bool {
@@ -25,20 +26,21 @@ fn is_own(path: &Path) -> bool {
 }
 
 fn told(warnings: &[Warning]) -> String {
-    if warnings.is_empty() {
+    under("What did not come along", warnings)
+}
+
+fn under(title: &str, items: &[impl Display]) -> String {
+    if items.is_empty() {
         return String::new();
     }
-    let mut lines: Vec<String> = warnings
-        .iter()
-        .map(|warning| format!("- {warning}"))
-        .collect();
+    let mut lines: Vec<String> = items.iter().map(|item| format!("- {item}")).collect();
     lines.dedup();
-    let more = lines.len().saturating_sub(MOST_WARNINGS);
-    lines.truncate(MOST_WARNINGS);
+    let more = lines.len().saturating_sub(MOST_LISTED);
+    lines.truncate(MOST_LISTED);
     if more > 0 {
         lines.push(format!("- and {more} more"));
     }
-    format!("\nWhat did not come along:\n{}", lines.join("\n"))
+    format!("\n{title}:\n{}", lines.join("\n"))
 }
 
 impl Desk {
@@ -81,10 +83,16 @@ impl Desk {
     }
 
     pub(crate) fn take(&mut self, order: &OpenOrder) -> Told<Reply> {
+        if order.salvage && (order.outfit.is_some() || !is_own(&order.path)) {
+            return Err(format!("`salvage` opens a damaged .{EXTENSION} by itself"));
+        }
         if let Some(name) = &order.outfit {
             return self.dress(&order.path, name);
         }
         self.may_leave(order.discard)?;
+        if order.salvage {
+            return self.salvage(&order.path);
+        }
         if is_own(&order.path) {
             self.turn_to(&order.path)?;
             return self.overview();
@@ -100,6 +108,21 @@ impl Desk {
         Ok(self
             .overview()?
             .appended(&format!("{}{note}", told(&converted.warnings))))
+    }
+
+    fn salvage(&mut self, path: &Path) -> Told<Reply> {
+        let lost = self.turn_to_remains(path)?;
+        let earlier = match self.project()?.history().len() {
+            0 | 1 => "",
+            _ => " Earlier entries of its history may hold more than the file did.",
+        };
+        let note = format!(
+            "\nThis is what was left of {}, which stays as it is; save the model with another `path`.{earlier}",
+            path.display()
+        );
+        Ok(self
+            .overview()?
+            .appended(&format!("{note}{}", under("What was lost", &lost))))
     }
 
     fn dress(&mut self, path: &Path, name: &str) -> Told<Reply> {

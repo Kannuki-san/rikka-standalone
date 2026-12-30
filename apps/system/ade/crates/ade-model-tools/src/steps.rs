@@ -43,6 +43,13 @@ const NAME: Field = field("name", text);
 const REGION: Field = field("region", text);
 const MODIFIER: Field = field("modifier", text);
 
+const RIGHTS: [Field; 2] = [
+    field("authors", texts),
+    field("permissions", object).about(
+        "known already of Creative Commons licenses such as `CC BY 4.0`; else all of {worn_by: author|licensed|everyone, commercial: nobody|individuals|everyone, credit: required|unnecessary, changes: forbidden|private|redistributable, redistribution, violence, sexual_content, politics_and_religion, hate}",
+    ),
+];
+
 const ATTACH: [Field; 6] = [
     field("slot", part_slot),
     field("layer", integer),
@@ -737,6 +744,9 @@ pub(crate) static STEPS: &[Op] = &[
             NAME,
             field("slot", part_slot),
             field("layer", integer),
+            field("own_view", || choice(["auto", "shown", "hidden", "only"])).about(
+                "whether the figure's own eyes see it; auto hides what hangs on the head, only hides it from others",
+            ),
             field("attach", text).about("a bone for a part without weights, or `none`"),
             field("requires", texts),
             field("hides", texts),
@@ -772,13 +782,14 @@ pub(crate) static STEPS: &[Op] = &[
             field("materials", object),
             field("morphs", number_map),
             field("default", flag),
-        ]],
+            field("license", text).about("when not the model's; `model` for the same again"),
+        ], &RIGHTS],
     ),
     Op::new("outfit.remove", "", &[&[field("outfit", text).needed()]]),
     Op::new(
         "model.set",
         "",
-        &[&[NAME, field("authors", texts), field("license", text)]],
+        &[&[NAME, field("license", text)], &RIGHTS],
     ),
     Op::new(
         "material.set",

@@ -36,9 +36,6 @@ pub(crate) fn put_all<S: Shelf>(document: &Document, shelf: &mut S) -> Result<()
         let approvals = document.approvals.clone();
         shelf.put(layout::APPROVALS.to_owned(), &ApprovalsFile { approvals })?;
     }
-    for (key, animation) in &document.animations {
-        shelf.put(layout::animation(key), animation)?;
-    }
     let body = &document.body;
     shelf.put(layout::BODY.to_owned(), &body.definition)?;
     shelf.put(layout::SKELETON.to_owned(), &body.skeleton)?;
@@ -83,22 +80,14 @@ pub(crate) fn take_all<S: Supply>(info: ModelInfo, supply: &mut S) -> Result<Doc
         ..Body::default()
     };
     for path in supply.paths() {
-        match layout::place(&path) {
-            Some(Place::Animation(key)) => {
-                if let Some(animation) = supply.take(&path)? {
-                    document.animations.insert(key, animation);
-                }
-            }
-            Some(Place::Outfit(key)) => {
-                if let Some(definition) = supply.take(&path)? {
-                    let outfit = Outfit {
-                        definition,
-                        ..Outfit::default()
-                    };
-                    document.outfits.insert(key, outfit);
-                }
-            }
-            Some(Place::Part(_)) | None => {}
+        if let Some(Place::Outfit(key)) = layout::place(&path)
+            && let Some(definition) = supply.take(&path)?
+        {
+            let outfit = Outfit {
+                definition,
+                ..Outfit::default()
+            };
+            document.outfits.insert(key, outfit);
         }
     }
     Ok(document)

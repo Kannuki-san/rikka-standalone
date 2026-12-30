@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use super::License;
 use crate::digest::{Digest, ModelId};
 use crate::key::Key;
 
@@ -22,6 +23,7 @@ pub struct ModelInfo {
     pub name: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub authors: Vec<String>,
+    /// Holds for the body and for every outfit without a license of its own.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub license: Option<License>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -46,16 +48,6 @@ impl ModelInfo {
             levels: BTreeMap::new(),
         }
     }
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct License {
-    pub name: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub url: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub terms: Option<String>,
 }
 
 /// Where parts of the model came from.

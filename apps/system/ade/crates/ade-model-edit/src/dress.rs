@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rikka_model_core::PartSlot;
 use rikka_rk3d::{
-    ElementRef, Expression, Key, License, MorphBind, Outfit, OutfitDefinition, Overlap, Owner,
+    ElementRef, Expression, Key, MorphBind, Outfit, OutfitDefinition, Overlap, OwnView, Owner,
     PartRef, Relation, Role, Selection,
 };
 use serde::Deserialize;
@@ -11,6 +11,7 @@ use crate::Told;
 use crate::bench::{Bench, listed};
 use crate::combine::taken_from;
 use crate::mesh::partner_of;
+use crate::rights::SetRights;
 use crate::step::Act;
 use crate::value::words;
 
@@ -20,6 +21,7 @@ pub(crate) struct SetPart {
     name: Option<String>,
     slot: Option<PartSlot>,
     layer: Option<i32>,
+    own_view: Option<OwnView>,
     attach: Option<String>,
     requires: Option<BTreeSet<PartRef>>,
     hides: Option<BTreeSet<Selection>>,
@@ -55,6 +57,7 @@ impl Act for SetPart {
         }
         definition.slot = self.slot.unwrap_or(definition.slot);
         definition.layer = self.layer.unwrap_or(definition.layer);
+        definition.own_view = self.own_view.unwrap_or(definition.own_view);
         definition.attach = attach.unwrap_or(definition.attach.take());
         if let Some(requires) = &self.requires {
             definition.requires.clone_from(requires);
@@ -112,6 +115,7 @@ impl Act for CopyPart {
             .map_err(words)?;
         bench.wear(&self.to);
         if self.part.owner != self.to.owner {
+            bench.note_rights(&self.part.owner, &self.to);
             let home = rikka_rk3d::Scope::Owner(self.part.owner.clone());
             for slot in &mut bench.definition(&self.to)?.materials {
                 slot.material = slot.material.resolved(&home);
@@ -173,6 +177,8 @@ pub(crate) struct SetOutfit {
     morphs: Option<BTreeMap<ElementRef, f32>>,
     #[serde(default)]
     default: bool,
+    #[serde(flatten)]
+    rights: SetRights,
 }
 
 impl Act for SetOutfit {
@@ -193,6 +199,7 @@ impl Act for SetOutfit {
             definition.name.clone_from(name);
         }
         definition.extends = self.extends.clone().or(definition.extends.take());
+        self.rights.change_outfit(definition)?;
         let sets = [
             (&self.wear, &mut definition.wear),
             (&self.remove, &mut definition.remove),
@@ -243,8 +250,8 @@ impl Act for RemoveOutfit {
 #[derive(Clone, Debug, Deserialize)]
 pub(crate) struct SetModel {
     name: Option<String>,
-    authors: Option<Vec<String>>,
-    license: Option<String>,
+    #[serde(flatten)]
+    rights: SetRights,
 }
 
 impl Act for SetModel {
@@ -253,17 +260,7 @@ impl Act for SetModel {
         if let Some(name) = &self.name {
             info.name.clone_from(name);
         }
-        if let Some(authors) = &self.authors {
-            info.authors.clone_from(authors);
-        }
-        if let Some(license) = &self.license {
-            info.license = Some(License {
-                name: license.clone(),
-                url: None,
-                terms: None,
-            });
-        }
-        Ok(())
+        self.rights.change(&mut info.authors, &mut info.license)
     }
 }
 

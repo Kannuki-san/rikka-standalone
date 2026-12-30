@@ -36,6 +36,7 @@ rikka-fs.workspace = true
 rikka-image.workspace = true
 rikka-media-format.workspace = true
 rikka-model.workspace = true
+rikka-rk3d.workspace = true
 rikka-sync.workspace = true
 rikka-types.workspace = true
 rikka-watch.workspace = true
@@ -47,7 +48,6 @@ tracing.workspace = true
 
 [dev-dependencies]
 flate2.workspace = true
-rikka-rk3d.workspace = true
 rikka-test-glb.workspace = true
 tar.workspace = true
 tempfile.workspace = true

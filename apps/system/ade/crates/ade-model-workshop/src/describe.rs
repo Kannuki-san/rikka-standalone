@@ -6,12 +6,13 @@ use ade_model_figure::Bones;
 use ade_model_tools::{Listing, ModelOrder};
 use rikka_model::Bounds;
 use rikka_rk3d::{
-    Document, ElementRef, Key, PaintNode, Part, PartRef, Pose, Shaded, TextureSlot, Weave,
+    Document, ElementRef, Key, Owner, PaintNode, Part, PartRef, Pose, Shaded, TextureSlot, Weave,
 };
 use rikka_tool::Reply;
 
 use crate::activity::Activity;
 use crate::describe_cloth::describe_cloth;
+use crate::describe_rights::{describe_rights, seen_by_itself};
 use crate::workshop::Desk;
 use crate::{Told, listed, place, words};
 
@@ -50,6 +51,11 @@ fn outfits(document: &Document) -> String {
         }
         if let Ok(resolved) = document.resolve(Some(key)) {
             let _ = write!(text, ": {}", listed(resolved.parts.keys()));
+        }
+        if definition.license.is_some() || !definition.authors.is_empty() {
+            let owner = Owner::Outfit(key.clone());
+            let rights = describe_rights(document.authors_of(&owner), document.license_of(&owner));
+            let _ = write!(text, "\n  {rights}");
         }
     }
     text
@@ -297,6 +303,9 @@ fn detailed(name: &PartRef, part: &Part) -> String {
         });
         let _ = write!(text, "\nSwings: {}", listed(swings));
     }
+    if let Some(seen) = seen_by_itself(definition.own_view) {
+        let _ = write!(text, "\n{seen}");
+    }
     if !definition.covers.hide.is_empty() {
         let _ = write!(text, "\nHides: {}", listed(&definition.covers.hide));
     }
@@ -327,8 +336,10 @@ impl Desk {
             "saved"
         };
         let mut text = format!(
-            "\"{}\" ({:?}), {file}, {saved}.\nParts:",
-            info.name, info.kind
+            "\"{}\" ({:?}), {file}, {saved}.\nRights: {}\nParts:",
+            info.name,
+            info.kind,
+            describe_rights(&info.authors, info.license.as_ref())
         );
         for (name, part) in document.parts() {
             let _ = write!(text, "\n{}", line(&name, part));

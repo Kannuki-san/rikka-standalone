@@ -1,7 +1,8 @@
 use rikka_model_core::glam::{Vec2, Vec3};
 use rikka_polymesh::Domain;
 use rikka_rk3d::{
-    Document, MeshPlace, ModifierOperation, PatchError, Step, compare, compare_branches,
+    Document, Frames, Key, MeshPlace, ModifierOperation, PartMaterial, PatchError, Step, compare,
+    compare_branches,
 };
 use rikka_test_property::{Source, check};
 use serde_json::json;
@@ -63,6 +64,151 @@ fn a_cage_and_its_modifiers_change_on_their_own() {
     assert_eq!(changes.meshes[0].mesh, MeshPlace::Cage);
     assert_eq!(before.apply(&changes).unwrap(), after);
     assert_eq!(after.apply(&changes.inverted()).unwrap(), before);
+}
+
+#[test]
+fn a_cage_is_taken_back_after_its_part_got_another_slot() {
+    let skirt = part("uniform/skirt");
+    let added = sample();
+    let mut before = added.clone();
+    before.part_mut(&skirt).unwrap().construction = None;
+    let with_belt = |document: &Document| {
+        let mut document = document.clone();
+        let slots = &mut document.part_mut(&skirt).unwrap().definition.materials;
+        slots.push(PartMaterial {
+            key: key("belt"),
+            ..slots[0].clone()
+        });
+        document
+    };
+    let back = compare(&before, &added).unwrap().inverted();
+    assert_eq!(with_belt(&added).apply(&back).unwrap(), with_belt(&before));
+}
+
+fn frames(document: &mut Document, channel: usize) -> &mut Frames {
+    let nod = document.animations.get_mut(&key("nod")).unwrap();
+    &mut nod.channels[channel].frames
+}
+
+#[test]
+fn frames_change_by_channel() {
+    let before = sample();
+    let mut ours = before.clone();
+    *frames(&mut ours, 1) = Frames::new(vec![0.5, 0.75], vec![0.0, 1.0, 0.0, 0.0, 0.5, 0.0]);
+    let changes = compare(&before, &ours).unwrap();
+    assert!(changes.documents.is_empty(), "{:?}", changes.documents);
+    assert_eq!(changes.frames.len(), 1);
+    assert_eq!(before.apply(&changes).unwrap(), ours);
+    assert_eq!(ours.apply(&changes.inverted()).unwrap(), before);
+
+    let mut theirs = before.clone();
+    frames(&mut theirs, 0).times.edit()[1] = 3.0;
+    let branches = compare_branches(&before, &ours, &theirs).unwrap();
+    assert!(branches.conflicts.is_empty());
+    let mut joined = ours.clone();
+    *frames(&mut joined, 0) = frames(&mut theirs, 0).clone();
+    assert_eq!(ours.apply(&branches.theirs).unwrap(), joined);
+
+    frames(&mut theirs, 1).values.edit()[1] = 0.25;
+    let branches = compare_branches(&before, &ours, &theirs).unwrap();
+    assert_eq!(branches.conflicts.len(), 1);
+    let refused = ours.apply(&branches.theirs);
+    assert!(matches!(refused, Err(PatchError::Conflict { .. })));
+}
+
+fn shown_slots(document: &Document) -> Vec<Key> {
+    let torso = document.part(&part("body/torso")).unwrap();
+    let slots = &torso.definition.materials;
+    let shown = torso.mesh.face_materials.iter();
+    shown
+        .map(|&slot| slots[usize::from(slot)].key.clone())
+        .collect()
+}
+
+fn show(document: &mut Document, slots: &[&str], shown: &[u16]) {
+    let torso = torso(document);
+    let known = torso.definition.materials[0].clone();
+    let slot = |name: &&str| PartMaterial {
+        key: key(name),
+        ..known.clone()
+    };
+    torso.definition.materials = slots.iter().map(slot).collect();
+    let faces = torso.mesh.face_count();
+    let shown = shown.iter().copied().cycle().take(faces);
+    torso.mesh.face_materials = shown.collect();
+}
+
+#[test]
+fn faces_keep_their_slots_when_slots_come_go_and_move() {
+    let version = |slots: &[&str], shown: &[u16]| {
+        let mut document = sample();
+        show(&mut document, slots, shown);
+        document
+    };
+    let versions = [
+        version(&["skin", "nails"], &[0, 1]),
+        version(&["nails", "skin"], &[0, 1]),
+        version(&["lips", "skin", "nails"], &[1, 2, 0]),
+        version(&["nails", "lips", "skin"], &[2, 0, 1]),
+    ];
+    assert_eq!(shown_slots(&versions[2]), shown_slots(&versions[3]));
+    for before in &versions {
+        for after in &versions {
+            let changes = compare(before, after).unwrap();
+            assert_eq!(before.apply(&changes).unwrap(), *after);
+        }
+    }
+}
+
+#[test]
+fn taking_a_slot_back_leaves_later_slots_to_their_faces() {
+    let mut before = sample();
+    show(&mut before, &["skin", "nails"], &[0, 1]);
+    let mut added = before.clone();
+    show(&mut added, &["lips", "skin", "nails"], &[1, 2]);
+    torso(&mut added).mesh.face_materials.edit()[0] = 0;
+    let mut later = added.clone();
+    show(&mut later, &["lips", "skin", "nails", "scar"], &[1, 2]);
+    torso(&mut later).mesh.face_materials.edit()[0] = 0;
+    torso(&mut later).mesh.face_materials.edit()[1] = 3;
+
+    let back = compare(&before, &added).unwrap().inverted();
+    let mut expected = shown_slots(&before);
+    expected[1] = key("scar");
+    assert_eq!(shown_slots(&later.apply(&back).unwrap()), expected);
+
+    torso(&mut later).mesh.face_materials.edit()[1] = 0;
+    let refused = later.apply(&back);
+    assert!(matches!(refused, Err(PatchError::Incomplete { .. })));
+}
+
+#[test]
+fn items_return_to_their_place() {
+    let before = sample();
+    let mut after = before.clone();
+    after.body.skeleton.groups[0].bones.remove(0);
+    let changes = compare(&before, &after).unwrap();
+    assert_eq!(before.apply(&changes).unwrap(), after);
+    assert_eq!(after.apply(&changes.inverted()).unwrap(), before);
+}
+
+#[test]
+fn channels_and_animations_come_and_go_with_their_frames() {
+    let before = sample();
+    let mut fewer = before.clone();
+    fewer
+        .animations
+        .get_mut(&key("nod"))
+        .unwrap()
+        .channels
+        .remove(0);
+    let mut none = before.clone();
+    none.animations.clear();
+    for after in [fewer, none] {
+        let changes = compare(&before, &after).unwrap();
+        assert_eq!(before.apply(&changes).unwrap(), after);
+        assert_eq!(after.apply(&changes.inverted()).unwrap(), before);
+    }
 }
 
 #[test]

@@ -5,14 +5,15 @@ use glam::{Quat, Vec3};
 use rikka_model_core::{MaterialId, NodeId};
 use rikka_rk3d::{
     Axes, Bone, Collider, ColliderShape, Constraint, ConstraintSource, ConstraintStage, ElementRef,
-    Expression, Gaze, GazeBy, GazeRange, KeyMaker, License, MaterialBind, MaterialOperation,
-    MaterialProperty, MorphBind, Owner, PartRef, Profile, Role, Rule, Scope, Suppression, Swing,
-    SwingLimit, SwingRange, TextureBind, WorldUp,
+    Expression, Gaze, GazeBy, GazeRange, KeyMaker, MaterialBind, MaterialOperation,
+    MaterialProperty, MorphBind, OwnView, Owner, PartRef, Profile, Role, Rule, Scope, Suppression,
+    Swing, SwingLimit, SwingRange, TextureBind, WorldUp,
 };
-use rikka_vrm::{self as vrm, ExtendedColliders, Vrm};
+use rikka_vrm::{self as vrm, ExtendedColliders, Vrm, VrmLegacy};
 
 use super::Reading;
 use super::faces::viseme;
+use crate::rights::{license_of, own_view_of};
 use crate::swinging::{SpringJoint, feel_of_vrm, limit_of_vrm};
 
 impl Reading<'_> {
@@ -24,11 +25,39 @@ impl Reading<'_> {
         if !source.meta.authors.is_empty() {
             self.document.info.authors.clone_from(&source.meta.authors);
         }
-        self.document.info.license = license_of(&source.meta);
+        let legacy = model.extensions.get::<VrmLegacy>();
+        let legacy = legacy.map(|legacy| &legacy.license);
+        self.document.info.license = Some(license_of(&source.meta, legacy));
+        self.vrm_own_views(source);
         self.vrm_expressions(source);
         self.document.body.definition.gaze = Some(gaze_of(&source.look_at));
         self.vrm_springs(source, model.extensions.get::<ExtendedColliders>());
         self.vrm_constraints(source);
+    }
+
+    fn vrm_own_views(&mut self, source: &Vrm) {
+        let mut views: BTreeMap<&PartRef, OwnView> = BTreeMap::new();
+        for (node, parts) in &self.nodes {
+            let mut annotations = source.first_person.iter();
+            let view = annotations
+                .find(|annotation| annotation.node == *node)
+                .map_or(OwnView::Auto, |annotation| own_view_of(annotation.kind));
+            for part in parts {
+                views
+                    .entry(part)
+                    .and_modify(|held| {
+                        if *held != view {
+                            *held = OwnView::Auto;
+                        }
+                    })
+                    .or_insert(view);
+            }
+        }
+        for (place, view) in views {
+            if let Some(part) = self.parts.get_mut(place) {
+                part.definition.own_view = view;
+            }
+        }
     }
 
     pub(super) fn morph_binds(&self, node: NodeId, target: u32, weight: f32) -> Vec<MorphBind> {
@@ -466,46 +495,6 @@ fn gaze_of(look_at: &vrm::LookAt) -> Gaze {
         down: range(look_at.vertical_down),
         up: range(look_at.vertical_up),
     }
-}
-
-fn license_of(meta: &vrm::Meta) -> Option<License> {
-    let may = |allowed: bool| match allowed {
-        true => "allowed",
-        false => "not allowed",
-    };
-    let mut terms = vec![
-        format!("May be worn by: {:?}", meta.avatar_permission),
-        format!("Commercial use: {:?}", meta.commercial_usage),
-        format!("Credit: {:?}", meta.credit_notation),
-        format!("Changes: {:?}", meta.modification),
-        format!("Passing on: {}", may(meta.allow_redistribution)),
-        format!("Violent use: {}", may(meta.allow_excessively_violent_usage)),
-        format!("Sexual use: {}", may(meta.allow_excessively_sexual_usage)),
-        format!(
-            "Political or religious use: {}",
-            may(meta.allow_political_or_religious_usage)
-        ),
-        format!(
-            "Antisocial or hateful use: {}",
-            may(meta.allow_antisocial_or_hate_usage)
-        ),
-    ];
-    let more = [
-        ("Copyright", &meta.copyright),
-        ("Contact", &meta.contact),
-        ("Licenses of others", &meta.third_party_licenses),
-        ("Further terms", &meta.other_license_url),
-    ];
-    for (what, value) in more {
-        if let Some(value) = value.as_deref().filter(|value| !value.is_empty()) {
-            terms.push(format!("{what}: {value}"));
-        }
-    }
-    Some(License {
-        name: "VRM".to_owned(),
-        url: Some(meta.license_url.clone()).filter(|url| !url.is_empty()),
-        terms: Some(terms.join("\n")),
-    })
 }
 
 const LEGACY_TAIL: f32 = 0.07;

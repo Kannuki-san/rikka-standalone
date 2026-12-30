@@ -244,11 +244,7 @@ fn pressed(from: &Path, name: &str) -> Result<Document> {
     document.info.id = ModelId::derived(Hasher::new().field(name.as_bytes()));
     document.info.name = name.to_owned();
     document.info.authors = vec!["VRoid Project, pixiv Inc.".to_owned()];
-    document.info.license = Some(License {
-        name: "CC0 1.0".to_owned(),
-        url: Some("https://creativecommons.org/publicdomain/zero/1.0/".to_owned()),
-        terms: None,
-    });
+    document.info.license = Some(License::named("CC0 1.0"));
     Ok(document)
 }
 

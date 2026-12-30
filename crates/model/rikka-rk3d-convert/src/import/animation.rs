@@ -1,8 +1,14 @@
+use std::collections::hash_map::Entry;
+
 use glam::{Mat3, Mat4, Quat, Vec3, Vec4};
 use rikka_model_core::{
     Animation as Source, Curve, Interpolation, PropertyTrack, Track, Transform, Weights,
 };
-use rikka_rk3d::{Animation, AnimationChannel, AnimationTarget, KeyInterpolation, KeyMaker};
+use rikka_rk3d::{
+    Animation, AnimationChannel, AnimationTarget, Array, ElementRef, Frames, KeyInterpolation,
+    KeyMaker,
+};
+use rustc_hash::FxHashMap;
 
 use super::Reading;
 
@@ -14,19 +20,67 @@ fn interpolation_of(interpolation: Interpolation) -> KeyInterpolation {
     }
 }
 
-fn values<T: Copy, const N: usize>(
+fn frames<T: Copy, const N: usize>(
     curve: &Curve<T>,
     value: impl Fn(T) -> [f32; N],
     tangent: impl Fn(T) -> [f32; N],
-) -> Vec<f32> {
+) -> Frames {
     let is_cubic = curve.interpolation == Interpolation::CubicSpline;
-    curve
-        .values
-        .iter()
-        .enumerate()
-        .flat_map(|(at, &held)| match is_cubic && at % 3 != 1 {
-            true => tangent(held),
-            false => value(held),
+    Frames {
+        times: curve.times.clone().into(),
+        values: curve
+            .values
+            .iter()
+            .enumerate()
+            .flat_map(|(at, &held)| match is_cubic && at % 3 != 1 {
+                true => tangent(held),
+                false => value(held),
+            })
+            .collect(),
+    }
+}
+
+struct Moved {
+    target: AnimationTarget,
+    interpolation: KeyInterpolation,
+    frames: Frames,
+}
+
+fn name_of(target: &AnimationTarget) -> String {
+    match target {
+        AnimationTarget::Translation { bone } => format!("{}-translation", bone.key),
+        AnimationTarget::Rotation { bone } => format!("{}-rotation", bone.key),
+        AnimationTarget::Scale { bone } => format!("{}-scale", bone.key),
+        AnimationTarget::Morph { morph } => format!("{}-morph", morph.key),
+        AnimationTarget::Expression { expression } => format!("{expression}-expression"),
+        AnimationTarget::Visibility { part } => format!("{}-visibility", part.part),
+        AnimationTarget::Number { name } => name.clone(),
+    }
+}
+
+fn channels(moved: Vec<Moved>) -> Vec<AnimationChannel> {
+    let mut places: FxHashMap<AnimationTarget, usize> = FxHashMap::default();
+    let mut distinct: Vec<Moved> = Vec::new();
+    for moved in moved {
+        if !moved.frames.fit(&moved.target, moved.interpolation) {
+            continue;
+        }
+        match places.entry(moved.target.clone()) {
+            Entry::Occupied(place) => distinct[*place.get()] = moved,
+            Entry::Vacant(place) => {
+                place.insert(distinct.len());
+                distinct.push(moved);
+            }
+        }
+    }
+    let mut keys = KeyMaker::new();
+    distinct
+        .into_iter()
+        .map(|moved| AnimationChannel {
+            key: keys.make(&name_of(&moved.target), "channel"),
+            target: moved.target,
+            interpolation: moved.interpolation,
+            frames: moved.frames,
         })
         .collect()
 }
@@ -35,19 +89,17 @@ impl Reading<'_> {
     pub(super) fn read_animations(&mut self) {
         let mut keys = KeyMaker::new();
         for (index, source) in self.model.animations.iter().enumerate() {
-            let mut animation = self.animation(source);
+            let mut moved = self.moved(source);
             if let Some(id) = self.model.animation_id(index) {
                 for channel in self.model.property_channels_of(id) {
-                    animation
-                        .channels
-                        .extend(self.property(channel.target, &channel.track));
+                    moved.extend(self.property(channel.target, &channel.track));
                 }
             }
-            animation.channels.retain(|channel| {
-                !channel.times.is_empty()
-                    && channel.times.is_sorted_by(|one, other| one < other)
-                    && channel.values.len() == channel.expected_values()
-            });
+            let animation = Animation {
+                name: source.name.clone(),
+                looping: false,
+                channels: channels(moved),
+            };
             if !animation.channels.is_empty() {
                 let key = keys.make(&source.name, &format!("animation-{}", index + 1));
                 self.document.animations.insert(key, animation);
@@ -55,16 +107,11 @@ impl Reading<'_> {
         }
     }
 
-    fn animation(&self, source: &Source) -> Animation {
-        let mut animation = Animation {
-            name: source.name.clone(),
-            ..Animation::default()
-        };
+    fn moved(&self, source: &Source) -> Vec<Moved> {
+        let mut all = Vec::new();
         for channel in &source.channels {
             if let Track::Weights(weights) = &channel.track {
-                animation
-                    .channels
-                    .extend(self.weights(channel.target, weights));
+                all.extend(self.weights(channel.target, weights));
                 continue;
             }
             let Some(at) = self.bones.index(channel.target) else {
@@ -72,14 +119,13 @@ impl Reading<'_> {
             };
             let bone = self.bones.place(at);
             let (above, own) = self.bones.frames(at);
-            animation
-                .channels
-                .push(moved(&channel.track, bone, above, own));
+            all.push(moved(&channel.track, bone, above, own));
         }
-        animation
+        all
     }
 
-    fn weights(&self, node: rikka_model_core::NodeId, weights: &Weights) -> Vec<AnimationChannel> {
+    fn weights(&self, node: rikka_model_core::NodeId, weights: &Weights) -> Vec<Moved> {
+        let times = Array::from(weights.times.clone());
         (0..weights.count)
             .flat_map(|target| {
                 let values: Vec<f32> = weights
@@ -89,78 +135,72 @@ impl Reading<'_> {
                     .step_by(weights.count.max(1))
                     .copied()
                     .collect();
+                let frames = Frames::new(times.clone(), values);
                 self.morph_binds(node, target as u32, 1.0)
                     .into_iter()
-                    .map(move |bind| AnimationChannel {
+                    .map(move |bind| Moved {
                         target: AnimationTarget::Morph { morph: bind.morph },
                         interpolation: interpolation_of(weights.interpolation),
-                        times: weights.times.clone(),
-                        values: values.clone(),
+                        frames: frames.clone(),
                     })
             })
             .collect()
     }
 
-    fn property(
-        &self,
-        node: rikka_model_core::NodeId,
-        track: &PropertyTrack,
-    ) -> Vec<AnimationChannel> {
+    fn property(&self, node: rikka_model_core::NodeId, track: &PropertyTrack) -> Vec<Moved> {
         match track {
             PropertyTrack::Visibility(switches) => self
                 .nodes
                 .get(&node)
                 .into_iter()
                 .flatten()
-                .map(|part| AnimationChannel {
+                .map(|part| Moved {
                     target: AnimationTarget::Visibility { part: part.clone() },
                     interpolation: KeyInterpolation::Step,
-                    times: switches.times.clone(),
-                    values: switches
-                        .values
-                        .iter()
-                        .map(|&shown| f32::from(shown))
-                        .collect(),
+                    frames: Frames {
+                        times: switches.times.clone().into(),
+                        values: switches
+                            .values
+                            .iter()
+                            .map(|&shown| f32::from(shown))
+                            .collect(),
+                    },
                 })
                 .collect(),
-            PropertyTrack::Number { name, curve } => vec![AnimationChannel {
+            PropertyTrack::Number { name, curve } => vec![Moved {
                 target: AnimationTarget::Number { name: name.clone() },
                 interpolation: interpolation_of(curve.interpolation),
-                times: curve.times.clone(),
-                values: curve.values.clone(),
+                frames: Frames::new(curve.times.clone(), curve.values.clone()),
             }],
             _ => Vec::new(),
         }
     }
 }
 
-fn moved(track: &Track, bone: rikka_rk3d::ElementRef, above: Mat4, own: Mat4) -> AnimationChannel {
+fn moved(track: &Track, bone: ElementRef, above: Mat4, own: Mat4) -> Moved {
     let turn = Transform::from_matrix(above).rotation;
     let linear = Mat3::from_mat4(above);
     let shrink = Transform::from_matrix(above).scale / Transform::from_matrix(own).scale;
     let rotated = |value: Quat| Vec4::from(turn * value).to_array();
     match track {
-        Track::Translation(curve) => AnimationChannel {
+        Track::Translation(curve) => Moved {
             target: AnimationTarget::Translation { bone },
             interpolation: interpolation_of(curve.interpolation),
-            times: curve.times.clone(),
-            values: values(
+            frames: frames(
                 curve,
                 |value| above.transform_point3(value).to_array(),
                 |tangent| (linear * tangent).to_array(),
             ),
         },
-        Track::Rotation(curve) => AnimationChannel {
+        Track::Rotation(curve) => Moved {
             target: AnimationTarget::Rotation { bone },
             interpolation: interpolation_of(curve.interpolation),
-            times: curve.times.clone(),
-            values: values(curve, rotated, rotated),
+            frames: frames(curve, rotated, rotated),
         },
-        Track::Scale(curve) => AnimationChannel {
+        Track::Scale(curve) => Moved {
             target: AnimationTarget::Scale { bone },
             interpolation: interpolation_of(curve.interpolation),
-            times: curve.times.clone(),
-            values: values(
+            frames: frames(
                 curve,
                 |value: Vec3| (value * shrink).to_array(),
                 |tangent: Vec3| (tangent * shrink).to_array(),

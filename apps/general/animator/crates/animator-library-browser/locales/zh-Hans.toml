@@ -46,11 +46,11 @@ medium = "中缩略图"
 large = "大缩略图"
 
 [animator.library.avatar]
-onlyAuthor = "虚拟形象使用：仅作者"
-onlySeparatelyLicensedPerson = "虚拟形象使用：仅获授权者"
+author = "虚拟形象使用：仅作者"
+licensed = "虚拟形象使用：仅获授权者"
 everyone = "虚拟形象使用：所有人"
 
 [animator.library.commercial]
-personalNonProfit = "商业使用：不允许"
-personalProfit = "商业使用：仅个人"
-corporation = "商业使用：允许"
+nobody = "商业使用：不允许"
+individuals = "商业使用：仅个人"
+everyone = "商业使用：允许"
