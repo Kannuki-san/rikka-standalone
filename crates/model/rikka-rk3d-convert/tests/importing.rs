@@ -222,6 +222,32 @@ fn long_chains_of_bones_with_one_name_are_read_promptly() {
 }
 
 #[test]
+fn many_small_morphs_are_read_promptly_and_exactly() {
+    const COUNT: usize = 100_000;
+    let mut source = imported(FOX);
+    let mesh = &mut source.meshes[0];
+    let moved = mesh.indices[0];
+    let delta = Vec3::new(0.1, 0.0, 1e-6);
+    mesh.morph_targets = (0..COUNT)
+        .map(|_| {
+            let mut target = MorphTarget::new("Twitch");
+            target.push(moved, delta, None);
+            target
+        })
+        .collect();
+    let held = from_model(&source, &FromModel::new("Fox")).unwrap();
+    let (_, part) = held.document.parts().next().unwrap();
+    let morphs = &part.mesh.morphs;
+    assert_eq!(morphs.len(), COUNT);
+    for morph in [&morphs[0], &morphs[COUNT - 1]] {
+        let [kept] = morph.shape.positions[..] else {
+            panic!("{:?}", morph.shape.positions);
+        };
+        assert!(kept.abs_diff_eq(delta, 1e-9), "{kept} is not {delta}");
+    }
+}
+
+#[test]
 fn props_stay_whole() {
     let converted = converted(FOX);
     let document = converted.document;

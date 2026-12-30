@@ -18,6 +18,7 @@ pub struct FromMesh {
     joint_names: Vec<String>,
     uv_map: String,
     color_attribute: String,
+    shape_keys: bool,
 }
 
 impl Default for FromMesh {
@@ -26,6 +27,7 @@ impl Default for FromMesh {
             joint_names: Vec::new(),
             uv_map: DEFAULT_UV_MAP.to_owned(),
             color_attribute: DEFAULT_COLOR_ATTRIBUTE.to_owned(),
+            shape_keys: true,
         }
     }
 }
@@ -49,26 +51,37 @@ impl FromMesh {
         self.color_attribute = name.into();
         self
     }
+
+    /// Whether morph targets become shape keys, each of which holds every point.
+    pub fn shape_keys(mut self, keeps: bool) -> FromMesh {
+        self.shape_keys = keeps;
+        self
+    }
 }
 
 #[derive(PartialEq, Eq, Hash)]
-struct PointKey {
+struct PointKey<'s> {
     position: [u32; 3],
     joints: [u16; 4],
     weights: [u32; 4],
-    deltas: Vec<[u32; 3]>,
+    shifts: &'s [Shift],
     influences: Vec<(u16, u32)>,
 }
 
-fn bits(values: &[f32]) -> impl Iterator<Item = u32> + '_ {
-    values.iter().map(|value| (value + 0.0).to_bits())
+#[derive(PartialEq, Eq, Hash)]
+struct Shift {
+    target: u32,
+    delta: [u32; 3],
+}
+
+fn bits(value: Vec3) -> [u32; 3] {
+    (value + 0.0).to_array().map(f32::to_bits)
 }
 
 impl Polymesh {
     #[must_use]
     pub fn from_mesh(mesh: &Mesh, options: &FromMesh) -> Polymesh {
         let vertices = &mesh.vertices;
-        let deltas = morph_deltas(mesh);
         let (vertex_points, offsets, corner_vertices, face_submeshes) = match usable_polygons(mesh)
         {
             Some(polygons) => (
@@ -78,7 +91,7 @@ impl Polymesh {
                 polygons.submeshes.clone(),
             ),
             None => {
-                let points = weld_vertices(mesh, &deltas);
+                let points = weld_vertices(mesh);
                 let all = mesh.indices.len() / 3;
                 let mut submesh_of = vec![0u32; all];
                 for (index, submesh) in mesh.submeshes.iter().enumerate() {
@@ -179,7 +192,9 @@ impl Polymesh {
             polymesh.add_color_attribute(options.color_attribute.clone(), Domain::Corner, colors);
         }
         polymesh.groups_from_skin(mesh, &first_vertex, &options.joint_names);
-        polymesh.keys_from_morphs(mesh, &first_vertex, &deltas);
+        if options.shape_keys {
+            polymesh.keys_from_morphs(mesh, &first_vertex, &vertex_points);
+        }
         if vertices.normals.len() == vertices.len() && !vertices.normals.is_empty() {
             let normals: Vec<Vec3> = corner_vertices
                 .iter()
@@ -230,20 +245,23 @@ impl Polymesh {
         self.vertex_groups.weights = weights;
     }
 
-    fn keys_from_morphs(&mut self, mesh: &Mesh, first_vertex: &[u32], deltas: &[Vec<Vec3>]) {
+    fn keys_from_morphs(&mut self, mesh: &Mesh, first_vertex: &[u32], vertex_points: &[u32]) {
         if mesh.morph_targets.is_empty() {
             return;
         }
         let basis = ShapeKey::new(BASIS, self.positions.clone());
         self.shape_keys.add(basis);
-        for (target, deltas) in mesh.morph_targets.iter().zip(deltas) {
-            let positions = first_vertex
-                .iter()
-                .zip(&self.positions)
-                .map(|(&vertex, &position)| {
-                    position + deltas.get(vertex as usize).copied().unwrap_or(Vec3::ZERO)
-                })
-                .collect();
+        for target in &mesh.morph_targets {
+            let mut positions = self.positions.clone();
+            for (&vertex, &delta) in target.vertices.iter().zip(&target.positions) {
+                let Some(&point) = vertex_points.get(vertex as usize) else {
+                    continue;
+                };
+                let point = point as usize;
+                if first_vertex[point] == vertex {
+                    positions[point] = self.positions[point] + delta;
+                }
+            }
             self.shape_keys
                 .add(ShapeKey::new(target.name.clone(), positions));
         }
@@ -316,47 +334,50 @@ fn usable_polygons(mesh: &Mesh) -> Option<&Polygons> {
     sound.then_some(polygons)
 }
 
-fn morph_deltas(mesh: &Mesh) -> Vec<Vec<Vec3>> {
+fn shifts_by_vertex(mesh: &Mesh) -> Vec<(u32, Shift)> {
     let count = mesh.vertices.len();
-    mesh.morph_targets
-        .iter()
-        .map(|target| {
-            let mut deltas = vec![Vec3::ZERO; count];
-            for (&vertex, &delta) in target.vertices.iter().zip(&target.positions) {
-                if let Some(slot) = deltas.get_mut(vertex as usize) {
-                    *slot = delta;
-                }
-            }
-            deltas
+    let targets = (0..).zip(&mesh.morph_targets);
+    let mut shifts: Vec<(u32, Shift)> = targets
+        .flat_map(|(target, held)| {
+            let moved = held.vertices.iter().zip(&held.positions);
+            moved.map(move |(&vertex, &delta)| {
+                let delta = bits(delta);
+                (vertex, Shift { target, delta })
+            })
         })
-        .collect()
+        .filter(|(vertex, _)| (*vertex as usize) < count)
+        .collect();
+    shifts.sort_by_key(|(vertex, shift)| (*vertex, shift.target));
+    shifts.dedup_by(|later, earlier| {
+        let is_same = (later.0, later.1.target) == (earlier.0, earlier.1.target);
+        if is_same {
+            earlier.1.delta = later.1.delta;
+        }
+        is_same
+    });
+    shifts.retain(|(_, shift)| shift.delta != [0; 3]);
+    shifts
 }
 
-fn weld_vertices(mesh: &Mesh, deltas: &[Vec<Vec3>]) -> Vec<u32> {
+fn weld_vertices(mesh: &Mesh) -> Vec<u32> {
     let vertices = &mesh.vertices;
+    let (moved, shifts): (Vec<u32>, Vec<Shift>) = shifts_by_vertex(mesh).into_iter().unzip();
+    let mut next_shift = 0;
     let mut points: FxHashMap<PointKey, u32> = FxHashMap::default();
     (0..vertices.len())
         .map(|vertex| {
             let influences = vertices.influences(vertex);
+            let first_shift = next_shift;
+            while moved.get(next_shift) == Some(&(vertex as u32)) {
+                next_shift += 1;
+            }
             let key = PointKey {
-                position: std::array::from_fn(|axis| {
-                    (vertices.positions[vertex][axis] + 0.0).to_bits()
-                }),
+                position: bits(vertices.positions[vertex]),
                 joints: influences.map_or([0; 4], |influences| influences.map(|(joint, _)| joint)),
                 weights: influences.map_or([0; 4], |influences| {
                     influences.map(|(_, weight)| (weight + 0.0).to_bits())
                 }),
-                deltas: deltas
-                    .iter()
-                    .map(|deltas| {
-                        let mut delta = [0u32; 3];
-                        for (slot, value) in delta.iter_mut().zip(bits(&deltas[vertex].to_array()))
-                        {
-                            *slot = value;
-                        }
-                        delta
-                    })
-                    .collect(),
+                shifts: &shifts[first_shift..next_shift],
                 influences: mesh
                     .detail
                     .iter()
