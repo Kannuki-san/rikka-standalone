@@ -98,6 +98,21 @@ impl Panes {
         }
     }
 
+    pub(crate) fn running_commands(&self) -> Vec<String> {
+        match self {
+            Self::Leaf(group) => group
+                .tabs()
+                .iter()
+                .filter_map(Tab::running_command)
+                .collect(),
+            Self::Split(split) => {
+                let mut running = split.first.running_commands();
+                running.extend(split.second.running_commands());
+                running
+            }
+        }
+    }
+
     pub(crate) fn locate_tab(&self, tab: u64) -> Option<(u64, usize)> {
         match self {
             Self::Leaf(group) => group.position_of(tab).map(|index| (group.id(), index)),

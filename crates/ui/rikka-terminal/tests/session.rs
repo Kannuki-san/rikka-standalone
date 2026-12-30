@@ -30,6 +30,21 @@ fn drop_terminates_child() {
 }
 
 #[test]
+fn only_a_command_in_the_foreground_counts_as_running() {
+    let _alone = alone();
+    let mut running = Running::start("set -m; echo idle; read line; cat");
+    running.wait_for("idle", Modifiers::NONE);
+    assert_eq!(running.session.running_command(), None);
+
+    running.click(Point::new(0.5, 0.5), Modifiers::NONE);
+    for key in [Key::Enter, Key::Char('o'), Key::Char('n'), Key::Enter] {
+        running.chord(key, Modifiers::NONE);
+    }
+    running.wait_for("on\non", Modifiers::NONE);
+    assert_eq!(running.session.running_command().as_deref(), Some("cat"));
+}
+
+#[test]
 fn focus_reports_follow_focus() {
     let _alone = alone();
     let mut running =

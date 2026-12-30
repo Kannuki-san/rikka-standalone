@@ -8,6 +8,12 @@ title = "ターミナル"
 [terminal.tab]
 untitled = "ターミナル"
 
+[terminal.closing]
+tab = "このタブを閉じますか？"
+window = "このウィンドウを閉じますか？"
+running = "実行中: {commands}。閉じると終了します。"
+close = "閉じる"
+
 [terminal.settings]
 title = "ターミナルの設定"
 appearance = "外観"

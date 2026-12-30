@@ -123,6 +123,10 @@ impl Tab {
         self.session.working_directory()
     }
 
+    pub(crate) fn running_command(&self) -> Option<String> {
+        self.session.running_command()
+    }
+
     pub(crate) fn open_find(&self) {
         let selection = self.session.selected_text();
         self.search.open(selection.as_deref());

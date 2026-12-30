@@ -10,6 +10,7 @@ use rikka_widgets::{
     ControlSize, DropTarget, Side, Tabs, column, find_bar, find_mark, pane, split, tabs,
 };
 
+use crate::closing::Closing;
 use crate::command::Command;
 use crate::following::follow;
 use crate::group::Group;
@@ -33,6 +34,8 @@ const RESIZE_STEP: f32 = 0.05;
 
 const STRIP_KEY: &str = "rikka.terminal.strip";
 
+const STAGE: &str = "rikka.terminal.stage";
+
 #[derive(State)]
 pub(crate) struct Terminal {
     #[untracked]
@@ -44,6 +47,7 @@ pub(crate) struct Terminal {
     config: Tracked<Config>,
     fullscreen: Tracked<bool>,
     error: Tracked<Option<String>>,
+    closing: Tracked<Option<Closing>>,
     #[untracked]
     next_tab: u64,
     #[untracked]
@@ -84,6 +88,7 @@ impl Terminal {
             sender,
             config: Tracked::new(Config::load()),
             error: Tracked::new(None),
+            closing: Tracked::new(None),
             next_tab: 0,
             next_node: 1,
             fullscreen: Tracked::new(false),
@@ -189,6 +194,37 @@ impl Terminal {
         }
     }
 
+    fn ask_to_close_tab(&mut self, group: u64, index: usize) {
+        let running = self.panes.group(group).and_then(|pane| {
+            let tab = pane.tabs().get(index)?;
+            Some(Closing::tab(tab.id(), tab.running_command()?))
+        });
+        match running {
+            Some(closing) => self.closing.set(Some(closing)),
+            None => self.close_tab(group, index),
+        }
+    }
+
+    fn ask_to_close_window(&mut self) {
+        let running = self.panes.running_commands();
+        match running.is_empty() {
+            true => request_window(WindowRequest::Close),
+            false => self.closing.set(Some(Closing::window(running))),
+        }
+    }
+
+    pub(crate) fn answer_closing(&mut self, closes: bool) {
+        if let Some(closing) = self.closing.take().filter(|_| closes) {
+            closing.close(self);
+        }
+    }
+
+    pub(crate) fn close_tab_of(&mut self, tab: u64) {
+        if let Some((group, index)) = self.panes.locate_tab(tab) {
+            self.close_tab(group, index);
+        }
+    }
+
     fn close_tab(&mut self, group: u64, index: usize) {
         let Some(pane) = self.panes.group_mut(group) else {
             return;
@@ -274,9 +310,14 @@ impl Terminal {
             Report::Title(title) => self.retitle(tab, Some(title)),
             Report::ResetTitle => self.retitle(tab, None),
             Report::Exited => {
-                if let Some((group, index)) = self.panes.locate_tab(tab) {
-                    self.close_tab(group, index);
+                if self
+                    .closing
+                    .as_ref()
+                    .is_some_and(|closing| closing.is_of(tab))
+                {
+                    self.closing.set(None);
                 }
+                self.close_tab_of(tab);
             }
         }
     }
@@ -325,7 +366,7 @@ impl Terminal {
             Command::DuplicateTab => self.duplicate_tab(),
             Command::CloseTab => {
                 if let Some(index) = self.panes.group(active).map(Group::active_index) {
-                    self.close_tab(active, index);
+                    self.ask_to_close_tab(active, index);
                 }
             }
             Command::NextTab | Command::PreviousTab => {
@@ -396,7 +437,15 @@ fn find(panes: &mut Panes, tab: u64, action: Action) {
 
 pub(crate) fn view(terminal: &Terminal) -> impl View {
     terminal.shape.read();
-    panes_view(&terminal.panes)
+    let stage = container(panes_view(&terminal.panes))
+        .fill()
+        .build()
+        .keyed(STAGE);
+    let prompt = terminal
+        .closing
+        .as_ref()
+        .map(|closing| closing.prompt(STAGE));
+    column_of(std::iter::once(stage).chain(prompt.into_iter().flatten())).fill()
 }
 
 fn shows_strip(tab_bar: TabBar, group: &Group) -> bool {
@@ -450,7 +499,7 @@ fn strip(terminal: &Terminal, group: &Group) -> Tabs {
     tabs(group.active_index())
         .items(group.tabs().iter().map(|tab| tab.strip(&untitled)))
         .on_select(move |terminal: &mut Terminal, index| terminal.select(id, index))
-        .on_close(move |terminal: &mut Terminal, index| terminal.close_tab(id, index))
+        .on_close(move |terminal: &mut Terminal, index| terminal.ask_to_close_tab(id, index))
         .on_new(move |terminal: &mut Terminal| terminal.open_tab(id))
         .transfers(
             Transfer::group(TAB_TRANSFER)
@@ -602,6 +651,7 @@ fn configured(window: Window<Terminal>) -> Window<Terminal> {
         .title_bar(|terminal: &Terminal| terminal.config.title_bar())
         .on_start(Terminal::start)
         .on_shape(Terminal::reshaped)
+        .on_close_request(Terminal::ask_to_close_window)
         .on_command(rikka_ui::Command::Preferences, |_: &mut Terminal| {
             settings::open();
         })

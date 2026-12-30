@@ -8,6 +8,12 @@ title = "Terminal"
 [terminal.tab]
 untitled = "Terminal"
 
+[terminal.closing]
+tab = "Close this tab?"
+window = "Close this window?"
+running = "Still running: {commands}. Closing stops it."
+close = "Close"
+
 [terminal.settings]
 title = "Terminal settings"
 appearance = "Appearance"
