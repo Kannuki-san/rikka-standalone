@@ -19,6 +19,7 @@ const MOST_PLAYER: f32 = 1280.0;
 const FACE: f32 = 44.0;
 const DESCRIPTION_LINES: f32 = 4.0;
 const DESCRIPTION_LINE: f32 = 22.0;
+const SHORTEST_LINE: usize = 40;
 
 pub(crate) fn view(bili: &Bili, bvid: &Bvid, part: u32) -> Element {
     let feeds = bili.here().feeds.seen();
@@ -203,7 +204,9 @@ fn info(bili: &Bili, detail: &Arc<VideoDetail>, part: u32) -> Vec<Element> {
         .any(),
     );
     parts.push(actions(detail, relation, part));
-    parts.push(description(bili, detail));
+    if says_something(detail.description.text()) {
+        parts.push(description(bili, detail));
+    }
     if !detail.tags.is_empty() {
         let tags: Vec<Element> = detail
             .tags
@@ -302,8 +305,21 @@ fn actions(detail: &Arc<VideoDetail>, relation: Relation, part: u32) -> Element 
     .any()
 }
 
+fn says_something(description: &str) -> bool {
+    !matches!(description.trim(), "" | "-")
+}
+
+fn may_overflow(description: &str) -> bool {
+    let lines: usize = description
+        .lines()
+        .map(|line| line.chars().count() / SHORTEST_LINE + 1)
+        .sum();
+    lines as f32 > DESCRIPTION_LINES
+}
+
 fn description(bili: &Bili, detail: &Arc<VideoDetail>) -> Element {
-    let open = *bili.here().description_open;
+    let foldable = may_overflow(detail.description.text());
+    let open = *bili.here().description_open || !foldable;
     let rendered = crate::translation::rich(
         &bili.translations,
         &crate::translation::description_item(detail.video.aid.get()),
@@ -324,16 +340,19 @@ fn description(bili: &Bili, detail: &Arc<VideoDetail>) -> Element {
     let content = column! {
         body;
         note;
-        button(text(match open {
-            true => tr!("bilibili.video.less"),
-            false => tr!("bilibili.video.more"),
-        }))
-        .ghost()
-        .small()
-        .on_press(|bili: &mut Bili| {
-            let open = !*bili.here().description_open;
-            bili.here_mut().description_open.set(open);
-        });
+        if foldable {
+            button(text(match open {
+                true => tr!("bilibili.video.less"),
+                false => tr!("bilibili.video.more"),
+            }))
+            .ghost()
+            .small()
+            .on_press(|bili: &mut Bili| {
+                motion::reshape();
+                let open = !*bili.here().description_open;
+                bili.here_mut().description_open.set(open);
+            });
+        }
     }
     .gap(Space::TIGHT)
     .fill_width();

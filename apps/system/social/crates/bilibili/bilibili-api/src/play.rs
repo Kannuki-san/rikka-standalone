@@ -114,6 +114,13 @@ impl Source {
         self.urls.first().map(String::as_str)
     }
 
+    fn mirror(&self, failed: usize) -> Option<&str> {
+        self.urls
+            .get(failed)
+            .or(self.urls.last())
+            .map(String::as_str)
+    }
+
     #[must_use]
     pub fn is_stale(&self) -> bool {
         let Some(deadline) = self.best().and_then(deadline) else {
@@ -190,6 +197,29 @@ pub struct PlayInfo {
 pub struct Pick<'a> {
     pub video: &'a VideoTrack,
     pub audio: Option<&'a AudioTrack>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Streams<'a> {
+    pub picture: &'a str,
+    pub sound: Option<&'a str>,
+    pub height: u32,
+}
+
+impl<'a> Pick<'a> {
+    fn streams(&self, failed: usize) -> Option<Streams<'a>> {
+        let sound = self.audio.map(|audio| &audio.source);
+        let picture = &self.video.source;
+        let mirrors = sound.map_or(0, |sound| sound.urls.len());
+        if failed >= picture.urls.len().max(mirrors) {
+            return None;
+        }
+        Some(Streams {
+            picture: picture.mirror(failed)?,
+            sound: sound.and_then(|sound| sound.mirror(failed)),
+            height: self.video.height,
+        })
+    }
 }
 
 impl PlayInfo {
@@ -322,6 +352,25 @@ impl PlayInfo {
             })
             .or(self.audios.first());
         Some(Pick { video, audio })
+    }
+
+    /// What to open after `failed` earlier streams did not work, until no mirror is left.
+    #[must_use]
+    pub fn streams(
+        &self,
+        ceiling: Option<u32>,
+        codecs: &[Codec],
+        sound: Sound,
+        failed: usize,
+    ) -> Option<Streams<'_>> {
+        match self.pick(ceiling, codecs, sound) {
+            Some(pick) => pick.streams(failed),
+            None => Some(Streams {
+                picture: self.progressive.as_ref()?.urls.get(failed)?,
+                sound: None,
+                height: 0,
+            }),
+        }
     }
 
     #[must_use]

@@ -64,3 +64,19 @@ fn peer_hosts_are_tried_last() {
     );
     assert!(pick.video.source.is_stale());
 }
+
+#[test]
+fn every_mirror_is_offered_once() {
+    let info = info();
+    let hosts: Vec<(bool, bool)> = (0..)
+        .map_while(|failed| info.streams(None, &[Codec::Avc], Sound::Standard, failed))
+        .map(|streams| {
+            let sound = streams.sound.expect("the video has sound");
+            (
+                streams.picture.contains("mcdn"),
+                sound.ends_with("30280.m4s"),
+            )
+        })
+        .collect();
+    assert_eq!(hosts, [(false, true), (true, true)]);
+}

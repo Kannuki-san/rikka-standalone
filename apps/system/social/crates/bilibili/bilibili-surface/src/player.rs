@@ -5,12 +5,12 @@ use std::time::{Duration, Instant};
 
 use bilibili_api::{
     Aid, Bvid, Chapter, Cid, Danmaku, LiveEvent, LivePlay, Mid, Mode, Owner, PlayInfo, PlayerInfo,
-    RoomId, Sound, Subtitle, SubtitleTrack,
+    RoomId, Sound, Streams, Subtitle, SubtitleTrack,
 };
 use bilibili_danmaku::{Item, Kind};
 use futures_channel::mpsc::UnboundedSender;
 use rikka_app::prelude::*;
-use rikka_movie::{Movie, MovieEvent};
+use rikka_movie::{Movie, MovieEvent, Soundtrack};
 use rikka_ui::Observers;
 
 use crate::preferences::Preferences;
@@ -103,6 +103,12 @@ impl Clock {
     }
 }
 
+#[derive(Clone, Copy, Default)]
+struct Mounted {
+    at: Duration,
+    playing: bool,
+}
+
 pub(crate) struct Player {
     pub(crate) subject: Subject,
     pub(crate) client: bilibili_client::Client,
@@ -110,6 +116,8 @@ pub(crate) struct Player {
     pub(crate) info: Option<Arc<PlayInfo>>,
     pub(crate) live: Option<Arc<LivePlay>>,
     movie: Option<Movie>,
+    mounted: Mounted,
+    failed_mirrors: usize,
     seen: Arc<Observers>,
     clock: Arc<Observers>,
     pub(crate) ceiling: Option<u32>,
@@ -157,6 +165,8 @@ impl Player {
             info: None,
             live: None,
             movie: None,
+            mounted: Mounted::default(),
+            failed_mirrors: 0,
             seen: Arc::new(Observers::new()),
             clock: Arc::new(Observers::new()),
             ceiling: preferences.choices.ceiling,
@@ -211,6 +221,7 @@ impl Player {
     ) {
         let at = self.pending.take().or(info.resume).unwrap_or_default();
         self.info = Some(Arc::new(info));
+        self.failed_mirrors = 0;
         self.status = Status::Ready;
         self.mount(at, true, preferences, heard);
     }
@@ -225,30 +236,51 @@ impl Player {
         let Some(info) = self.info.clone() else {
             return;
         };
-        let order = preferences.choices.codec.order();
-        let movie = match info.pick(self.ceiling, &order, Sound::Standard) {
-            Some(pick) => {
-                let Some(picture) = pick.video.source.best() else {
-                    self.status = Status::Failed(tr!("bilibili.player.no-stream").to_string());
-                    return;
-                };
-                let picture = bilibili_client::video_locator(picture);
-                match pick.audio.and_then(|audio| audio.source.best()) {
-                    Some(sound) => {
-                        Movie::with_soundtrack(picture, bilibili_client::video_locator(sound))
-                    }
-                    None => Movie::open(picture),
-                }
-            }
-            None => match info.progressive.as_ref().and_then(|source| source.best()) {
-                Some(url) => Movie::open(bilibili_client::video_locator(url)),
-                None => {
-                    self.status = Status::Failed(tr!("bilibili.player.no-stream").to_string());
-                    return;
-                }
-            },
+        let Some(streams) = self.streams(&info, preferences, self.failed_mirrors) else {
+            self.status = Status::Failed(tr!("bilibili.player.no-stream").to_string());
+            return;
         };
+        let picture = bilibili_client::video_locator(streams.picture);
+        let movie = match streams.sound {
+            Some(sound) => Movie::with_soundtrack(picture, bilibili_client::video_locator(sound)),
+            None => Movie::open(picture),
+        };
+        self.mounted = Mounted { at, playing };
         self.watch(movie, at, playing, heard);
+    }
+
+    fn streams<'a>(
+        &self,
+        info: &'a PlayInfo,
+        preferences: &Preferences,
+        failed: usize,
+    ) -> Option<Streams<'a>> {
+        let order = preferences.choices.codec.order();
+        info.streams(self.ceiling, &order, Sound::Standard, failed)
+    }
+
+    pub(crate) fn leave_failed_mirror(
+        &mut self,
+        preferences: &Preferences,
+        heard: &UnboundedSender<Heard>,
+    ) {
+        let (Some(movie), Some(info), false) = (&self.movie, self.info.clone(), self.is_live())
+        else {
+            return;
+        };
+        let failed = movie.picture() == VideoState::Failed
+            || matches!(movie.soundtrack(), Soundtrack::Unplayable(_));
+        let next = self.failed_mirrors + 1;
+        if !failed || self.streams(&info, preferences, next).is_none() {
+            return;
+        }
+        tracing::info!("a bilibili stream failed, trying mirror {next}");
+        self.failed_mirrors = next;
+        let Mounted { at, playing } = self.mounted;
+        let at = Some(movie.position())
+            .filter(|reached| !reached.is_zero())
+            .unwrap_or(at);
+        self.mount(at, playing, preferences, heard);
     }
 
     pub(crate) fn mount_live(&mut self, play: LivePlay, heard: &UnboundedSender<Heard>) {
@@ -324,6 +356,7 @@ impl Player {
         if let Some(movie) = self.movie.take() {
             movie.pause();
         }
+        self.failed_mirrors = 0;
         self.mount(at, playing, preferences, heard);
     }
 

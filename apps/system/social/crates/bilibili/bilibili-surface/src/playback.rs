@@ -36,6 +36,10 @@ impl Bili {
             stream(hearing, |bili: &mut Bili, heard: Heard| match heard {
                 Heard::Changed => {
                     skip_view();
+                    let heard = bili.heard.clone();
+                    if let Some(player) = bili.player.as_mut() {
+                        player.leave_failed_mirror(&bili.preferences, &heard);
+                    }
                     bili.announce();
                 }
                 Heard::Ended => {

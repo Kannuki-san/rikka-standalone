@@ -31,7 +31,7 @@ pub use message::{
 };
 pub use play::{
     AudioTrack, Codec, Locked, PLAY_REFERER, Pick, PlayInfo, Quality, Sound,
-    Source as StreamSource, VideoTrack,
+    Source as StreamSource, Streams, VideoTrack,
 };
 pub use request::{Body, Csrf, Method, Request, Signing};
 pub use user::{Folder, Me, Nav, Space, SpaceLive, SpaceOrder, UserCard};
