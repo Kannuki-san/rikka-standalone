@@ -34,6 +34,7 @@ fn main() -> rikka_app::Result<()> {
                 .size(1320.0, 840.0)
                 .min_size(980.0, 620.0)
                 .on_start(|desk: &mut Desk| desk.start())
+                .on_close_request(Desk::ask_to_close)
                 .caption(desk::caption_bar),
         )
         .run()

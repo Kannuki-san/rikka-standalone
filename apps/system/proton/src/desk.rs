@@ -16,6 +16,7 @@ use crate::{account, codes, drive, mail, pane, pass};
 
 const RAIL: f32 = 86.0;
 const LEAF: f32 = 60.0;
+const STAGE: &str = "proton-desk-stage";
 const SIGNING: &str = "desk.signing";
 const SIGNED: &str = "desk.signed";
 const RENEWAL: &str = "desk.renewal";
@@ -35,6 +36,7 @@ pub(crate) struct Desk {
     config: Config,
     product: Product,
     error: ErrorBanner,
+    closing: bool,
     #[state]
     signing: Signing,
     #[state]
@@ -48,6 +50,7 @@ impl Desk {
             config: Config::load(),
             product: Product::default(),
             error: ErrorBanner::default(),
+            closing: false,
             signing: Signing::new(),
             workspace: None,
         }
@@ -63,6 +66,20 @@ impl Desk {
                 desk.ready(storage);
             },
         );
+    }
+
+    pub(crate) fn ask_to_close(&mut self) {
+        self.closing = self.workspace.as_ref().is_some_and(Workspace::is_unsaved);
+        if !self.closing {
+            request_window(WindowRequest::Close);
+        }
+    }
+
+    fn answer_close(&mut self, accepted: bool) {
+        self.closing = false;
+        if accepted {
+            request_window(WindowRequest::Close);
+        }
     }
 
     pub(crate) fn signing(&self) -> &Signing {
@@ -494,8 +511,25 @@ pub(crate) fn view(desk: &Desk) -> impl View {
         } else {
             motion::through(SIGNING, signing::view(desk.signing()).grow(1.0));
         }
+        if desk.closing {
+            close_prompt();
+        }
     }
     .fill()
+    .build()
+    .keyed(STAGE)
+}
+
+fn close_prompt() -> Element {
+    confirm_prompt(
+        tr!("proton.close.title"),
+        tr!("proton.close.body"),
+        tr!("proton.close.accept"),
+        Desk::answer_close,
+    )
+    .keyed("proton-closing")
+    .centered_on(STAGE)
+    .build()
 }
 
 pub(crate) fn caption_bar(desk: &Desk) -> Option<CaptionBar> {

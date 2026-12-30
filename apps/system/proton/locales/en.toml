@@ -5,6 +5,11 @@ name = "English"
 [proton]
 title = "Proton"
 
+[proton.close]
+title = "Close without saving?"
+body = "A message or an item you’re editing hasn’t been saved."
+accept = "Close"
+
 [proton.product]
 mail = "Mail"
 drive = "Drive"

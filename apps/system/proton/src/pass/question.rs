@@ -25,12 +25,16 @@ pub(crate) enum Next {
 }
 
 impl Pass {
+    pub(crate) fn is_unsaved(&self) -> bool {
+        self.editor.as_ref().is_some_and(Editor::is_changed)
+    }
+
     pub(super) fn asks_before(&mut self, next: Next) -> bool {
-        let writes = self.editor.as_ref().is_some_and(Editor::is_changed);
-        if writes {
+        let unsaved = self.is_unsaved();
+        if unsaved {
             self.question = Some(Question::Discard(next));
         }
-        writes
+        unsaved
     }
 
     pub(super) fn ask_drop_vault(&mut self) {

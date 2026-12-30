@@ -303,8 +303,17 @@ impl Mail {
     }
 
     pub(crate) fn close_compose(&mut self) {
+        self.set_compose_aside();
+        self.reopen_unsaved();
+    }
+
+    fn drop_compose(&mut self) {
         self.compose = None;
         self.reopen_unsaved();
+    }
+
+    pub(crate) fn is_unsaved(&self) -> bool {
+        !self.set_aside.is_empty() || self.compose.as_ref().is_some_and(Compose::is_touched)
     }
 
     fn reopen_unsaved(&mut self) {
@@ -317,11 +326,11 @@ impl Mail {
 
     pub(crate) fn discard_draft(&mut self) {
         let Some(id) = self.compose.as_ref().and_then(Compose::draft_id) else {
-            self.close_compose();
+            self.drop_compose();
             return;
         };
 
-        self.close_compose();
+        self.drop_compose();
         let client = self.clients.mail();
         self.spawn(
             async move { Ok(proton_mailbox::discard_draft(&client, &id).await?) },

@@ -5,6 +5,11 @@ name = "简体中文"
 [proton]
 title = "Proton"
 
+[proton.close]
+title = "不保存就关闭？"
+body = "正在编辑的邮件或条目尚未保存。"
+accept = "关闭"
+
 [proton.product]
 mail = "邮件"
 drive = "云盘"

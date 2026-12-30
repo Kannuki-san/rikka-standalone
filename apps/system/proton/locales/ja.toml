@@ -5,6 +5,11 @@ name = "日本語"
 [proton]
 title = "Proton"
 
+[proton.close]
+title = "保存せずに閉じますか？"
+body = "編集中のメールまたは項目が保存されていません。"
+accept = "閉じる"
+
 [proton.product]
 mail = "メール"
 drive = "ドライブ"
