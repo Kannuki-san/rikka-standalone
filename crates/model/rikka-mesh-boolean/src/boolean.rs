@@ -99,8 +99,9 @@ impl<'a> Boolean<'a> {
                     operand: index,
                     error,
                 })?;
-            if !operand.transform.is_finite() {
-                return Err(Error::NonFiniteTransform { operand: index });
+            let mut points = operand.mesh.positions.iter();
+            if !points.all(|&point| operand.transform.transform_point3(point).is_finite()) {
+                return Err(Error::NonFiniteOperand { operand: index });
             }
         }
         if !(self.threshold >= 0.0 && self.threshold.is_finite()) {

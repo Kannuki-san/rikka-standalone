@@ -1,7 +1,7 @@
 use std::f32::consts::FRAC_PI_2;
 
 use glam::Mat4;
-use rikka_mesh_boolean::{Boolean, Operand, Operation, Solver};
+use rikka_mesh_boolean::{Boolean, Error, Operand, Operation, Solver};
 use rikka_polymesh::Polymesh;
 
 use crate::support::{Expected, assert_stats, cube, expect, grid, moved, placement, torus};
@@ -51,6 +51,27 @@ fn check_case(
             expected,
             &format!("{label} {solver:?} {operation:?}"),
         );
+    }
+}
+
+#[test]
+fn operands_with_points_that_are_nowhere_are_refused() {
+    let mut broken = cube();
+    broken.positions[3].y = f32::NAN;
+    let end = glam::Vec3::splat(f32::MAX);
+    let far = Mat4::from_translation(end) * Mat4::from_scale(end);
+    for solver in [Solver::Exact, Solver::Fast] {
+        for (mesh, transform) in [(&broken, Mat4::IDENTITY), (&cube(), far)] {
+            let refused = Boolean::new(Operation::Union)
+                .operand(&cube())
+                .operand(Operand::new(mesh).transform(transform))
+                .solver(solver)
+                .compute();
+            assert!(matches!(
+                refused,
+                Err(Error::NonFiniteOperand { operand: 1 })
+            ));
+        }
     }
 }
 

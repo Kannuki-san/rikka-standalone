@@ -21,8 +21,8 @@ pub enum Error {
         error: rikka_polymesh::Error,
     },
 
-    #[error("operand {operand} transform is not finite")]
-    NonFiniteTransform { operand: usize },
+    #[error("operand {operand} has a point that is not finite where it stands")]
+    NonFiniteOperand { operand: usize },
 
     #[error("threshold {0} is not a finite non-negative distance")]
     InvalidThreshold(f32),
