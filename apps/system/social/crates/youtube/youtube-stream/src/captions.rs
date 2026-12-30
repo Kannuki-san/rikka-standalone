@@ -63,7 +63,11 @@ impl Captions {
             if end <= start || end - start < TRANSITION {
                 continue;
             }
-            let previous = self.cues.last().map(|cue| cue.text.clone());
+            let previous = self
+                .cues
+                .last()
+                .filter(|cue| start <= cue.end.saturating_add(TRANSITION))
+                .map(|cue| cue.text.clone());
             let text: Vec<String> = lines
                 .map(plain)
                 .map(|line| line.trim().to_owned())
@@ -129,10 +133,10 @@ fn plain(line: &str) -> String {
             _ => {}
         }
     }
-    out.replace("&amp;", "&")
-        .replace("&lt;", "<")
+    out.replace("&lt;", "<")
         .replace("&gt;", ">")
         .replace("&nbsp;", " ")
         .replace("&quot;", "\"")
         .replace("&#39;", "'")
+        .replace("&amp;", "&")
 }

@@ -253,6 +253,8 @@ impl Tube {
     pub(crate) fn signed_out(&mut self) {
         self.youtube = guest();
         self.session = Session::Guest;
+        self.ratings.clear();
+        self.subscribed.clear();
         self.stop_bell();
         self.forget_details();
         self.each_view(Tube::reopen);
