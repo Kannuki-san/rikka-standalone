@@ -350,15 +350,9 @@ impl<'a> Renderer<'a> {
         }
         let mut isolated = Raster::new(canvas.bounds, canvas.channels);
         if let Some((rect, Some(color))) = &artboard {
-            let mut fill = Mask::new(canvas.bounds, 0.0);
-            for y in rect.top..rect.bottom {
-                for x in rect.left..rect.right {
-                    fill.set(x, y, 1.0);
-                }
-            }
             crate::composite::composite_color(
                 &mut isolated,
-                &fill,
+                &Mask::covering(canvas.bounds, *rect),
                 *color,
                 self.paint.painting(BlendMode::Normal),
                 1.0,
@@ -379,13 +373,7 @@ impl<'a> Renderer<'a> {
             },
         )?;
         if let Some((rect, _)) = &artboard {
-            let inside = *rect;
-            let mut clip = Mask::new(isolated.bounds, 0.0);
-            for y in inside.top..inside.bottom {
-                for x in inside.left..inside.right {
-                    clip.set(x, y, 1.0);
-                }
-            }
+            let clip = Mask::covering(isolated.bounds, *rect);
             isolated.multiply_alpha(&clip, self.paint.rows);
         }
         let mode = if mode == BlendMode::PassThrough {

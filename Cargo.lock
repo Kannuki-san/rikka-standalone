@@ -13446,6 +13446,7 @@ dependencies = [
 name = "rikka-psd-render"
 version = "0.1.0"
 dependencies = [
+ "rikka-color-lookup",
  "rikka-parallel",
  "rikka-psd",
  "rikka-simd",

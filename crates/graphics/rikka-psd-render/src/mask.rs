@@ -33,6 +33,17 @@ impl Mask {
         }
     }
 
+    pub(crate) fn covering(bounds: Rect, rect: Rect) -> Self {
+        let mut mask = Self::new(bounds, 0.0);
+        let inside = rect.intersection(&bounds);
+        for y in inside.top..inside.bottom {
+            for x in inside.left..inside.right {
+                mask.set(x, y, 1.0);
+            }
+        }
+        mask
+    }
+
     pub(crate) fn width(&self) -> usize {
         self.bounds.width() as usize
     }

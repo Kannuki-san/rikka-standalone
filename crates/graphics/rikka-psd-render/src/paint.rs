@@ -111,7 +111,7 @@ impl GradientLut {
                 ..
             } => {
                 let mut noise = Noise(*seed as u64 ^ 0x5851_f42d_4c95_7f2d);
-                let count = (4.0 + roughness * 28.0).round() as usize;
+                let count = (4.0 + roughness.clamp(0.0, 1.0) * 28.0).round() as usize;
                 let controls: Vec<([f64; 3], f64)> = (0..count.max(2))
                     .map(|_| {
                         let mut rgb = [0.0; 3];
