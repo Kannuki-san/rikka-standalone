@@ -1,3 +1,4 @@
+use std::fmt;
 use std::time::Duration;
 
 use http::{HeaderMap, StatusCode};
@@ -7,8 +8,8 @@ use crate::retry;
 
 pub(crate) const BODY_LIMIT: usize = 8 * 1024;
 
-#[derive(Debug, thiserror::Error)]
-#[error("HTTP {status} from {}", without_query(.url))]
+#[derive(thiserror::Error)]
+#[error("HTTP {status} from {}", without_query(.url.as_str()))]
 pub struct StatusError {
     status: StatusCode,
     url: Url,
@@ -16,11 +17,20 @@ pub struct StatusError {
     retry_after: Option<Duration>,
 }
 
-fn without_query(url: &Url) -> &str {
-    let whole = url.as_str();
-    whole
-        .split_once(['?', '#'])
-        .map_or(whole, |(address, _)| address)
+pub(crate) fn without_query(url: &str) -> &str {
+    url.split_once(['?', '#'])
+        .map_or(url, |(address, _)| address)
+}
+
+impl fmt::Debug for StatusError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("StatusError")
+            .field("status", &self.status)
+            .field("url", &without_query(self.url.as_str()))
+            .field("body", &self.body)
+            .field("retry_after", &self.retry_after)
+            .finish()
+    }
 }
 
 impl StatusError {

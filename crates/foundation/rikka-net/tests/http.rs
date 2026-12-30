@@ -233,6 +233,14 @@ async fn errors_and_debug_output_keep_secrets_out() {
         error.to_string(),
         format!("HTTP 404 Not Found from {url}/file")
     );
+    assert!(!format!("{error:?}").contains("hidden"), "{error:?}");
+
+    let malformed = Client::new()
+        .get("http://[broken/file?token=hidden")
+        .send()
+        .await
+        .unwrap_err();
+    assert!(!malformed.to_string().contains("hidden"), "{malformed}");
 
     let unreachable = Client::builder()
         .retry(RetryPolicy::never())
