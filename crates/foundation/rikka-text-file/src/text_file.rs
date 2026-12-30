@@ -37,12 +37,11 @@ impl TextFile {
             None => Decoder::new(),
         };
         let metadata = file.metadata()?;
-        let length = metadata.len();
-        let mut bytes =
-            Vec::with_capacity(usize::try_from(length.min(Self::LIMIT)).unwrap_or_default());
-        file.take(Self::LIMIT).read_to_end(&mut bytes)?;
-
-        let truncated = length > Self::LIMIT;
+        let expected = metadata.len().min(Self::LIMIT);
+        let mut bytes = Vec::with_capacity(usize::try_from(expected).unwrap_or_default());
+        let mut file = file.take(Self::LIMIT);
+        file.read_to_end(&mut bytes)?;
+        let truncated = file.limit() == 0 && file.into_inner().read(&mut [0])? > 0;
         let decoded = decoder.truncated(truncated).decode(bytes);
         Ok(TextFile {
             text: decoded.text,
