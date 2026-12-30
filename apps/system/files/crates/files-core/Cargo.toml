@@ -5,10 +5,7 @@ edition.workspace = true
 autotests = false
 
 [package.metadata.rikka]
-visibility = [
-    "apps/system/files/**",
-    "benchmarks/files",
-]
+visibility = ["apps/system/files/**"]
 platforms = ["linux"]
 
 [lints]

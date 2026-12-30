@@ -1,7 +1,7 @@
 use glam::Vec3;
 use physics_bench::{
-    Blueprint, BodyDef, BodyIndex, Box3d, Bullet, Engine, GRAVITY, Geometry, INTERNALS, JOINT_GRID,
-    Jolt, LARGE_PYRAMID, MANY_PYRAMIDS, Rapier, Rikka, SCENES, Setup, Size, Stage, TIME_STEP,
+    Blueprint, BodyDef, BodyIndex, Box3d, Bullet, Engine, GRAVITY, Geometry, JOINT_GRID, Jolt,
+    LARGE_PYRAMID, MANY_PYRAMIDS, Rapier, Rikka, SCENES, Setup, Size, Stage, TIME_STEP,
 };
 
 fn builds_and_steps<E: Engine>() {
@@ -117,20 +117,5 @@ fn rikka_is_deterministic_across_worker_counts() {
             stage.state_hash().expect("rikka should hash its state")
         };
         assert_eq!(hash(1), hash(3), "{} diverged across workers", scene.name);
-    }
-    for internal in INTERNALS {
-        let checksum = |workers| {
-            let mut workload = internal.create(workers).expect("workload should build");
-            for _ in 0..3 {
-                workload.step();
-            }
-            workload.checksum()
-        };
-        assert_eq!(
-            checksum(1),
-            checksum(3),
-            "{} diverged across workers",
-            internal.name
-        );
     }
 }

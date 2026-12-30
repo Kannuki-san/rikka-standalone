@@ -115,6 +115,17 @@ enum ShopTask {
         #[arg(last = true, help = "arguments for the program")]
         arguments: Vec<OsString>,
     },
+    #[command(about = "build benchmarks as releases are and run them here, one after another")]
+    Bench {
+        #[command(flatten)]
+        packages: Packages,
+        #[arg(long, help = "compile the benchmarks without running them")]
+        no_run: bool,
+        #[arg(help = "run only the benchmark of this name")]
+        name: Option<String>,
+        #[arg(last = true, help = "arguments for the benchmarks")]
+        arguments: Vec<OsString>,
+    },
     #[command(about = "build the documentation of public libraries, refusing warnings")]
     Doc {
         #[command(flatten)]
@@ -259,6 +270,15 @@ async fn run(arguments: Arguments) -> Result<bool> {
             variant,
             arguments,
         } => commands::run(&shop, &program, variant.variant(), &arguments).await,
+        ShopTask::Bench {
+            packages,
+            no_run,
+            name,
+            arguments,
+        } => {
+            let packages = &packages.packages;
+            commands::bench(&shop, packages, name.as_deref(), no_run, &arguments).await
+        }
         ShopTask::Doc { packages } => commands::document(&shop, &packages.packages).await,
         ShopTask::Engine { out } => commands::engine(&shop, &out).await,
         ShopTask::Conform => commands::conform(&shop),

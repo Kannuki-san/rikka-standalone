@@ -1,3 +1,4 @@
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -5,12 +6,14 @@ use std::process::Command;
 use std::sync::Arc;
 use std::time::Instant;
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, anyhow, bail};
 use serde::Serialize;
 
 use crate::engine::{Built, Engine, TestOptions, launcher};
 use crate::executor::{Executor, Local, LostBlobs, Remote};
-use crate::plan::{Cargo, Goal, Metadata, Plan, Platform, Variant, owners, violations};
+use crate::plan::{
+    Bench, Cargo, Goal, Metadata, Plan, Platform, Variant, benches, owners, violations,
+};
 use crate::protocol::reapi;
 use crate::settings::{self, Place};
 use crate::store::{Limits, Realm, Store, remove};
@@ -27,6 +30,7 @@ use format::formatted;
 const TOOLCHAIN_MISSING: &str =
     "the Nix toolchain is not described; run inside `nix develop`, which sets RIKKA_TOOLCHAIN";
 const PROGRAMS: &str = "target/rikka";
+const BENCHES: &str = "benches";
 const MANIFEST: &str = "programs.json";
 const ENGINE_VARIABLE: &str = "RIKKA_CHROMIUM_PATH";
 const ENGINE_USER: &str = "rikka-web";
@@ -284,13 +288,9 @@ pub(crate) async fn run(
     if variant.platform == Platform::Windows {
         bail!("programs built for Windows do not run here");
     }
-    let metadata = shop.metadata()?;
-    let mut programs = vec![program.to_owned()];
-    programs.extend(beside(&metadata, program)?);
-    let owners = owners(&metadata, &programs)?;
-    let goal = Goal::Build {
-        programs: programs.clone(),
-    };
+    let programs = vec![program.to_owned()];
+    let owners = owners(&shop.metadata()?, &programs)?;
+    let goal = Goal::Build { programs };
     let folder = shop
         .checkout
         .workspace
@@ -303,30 +303,140 @@ pub(crate) async fn run(
     let (_, placed) = shop
         .work(&goal, &variant, &owners, &options, async |engine, built| {
             place_programs(shop, engine, built, &variant, &folder).await?;
-            if !uses_engine(engine.plan()) || std::env::var_os(ENGINE_VARIABLE).is_some() {
-                return Ok(None);
+            place_reached_engine(shop, engine).await
+        })
+        .await?;
+    let Some(chromium) = placed else {
+        return Ok(false);
+    };
+    let error = Command::new(folder.join(program))
+        .args(arguments)
+        .envs(run_environment(shop, chromium)?)
+        .exec();
+    Err(error).with_context(|| format!("failed to start {program}"))
+}
+
+pub(crate) async fn bench(
+    shop: &Workshop,
+    packages: &[String],
+    name: Option<&str>,
+    no_run: bool,
+    arguments: &[OsString],
+) -> Result<bool> {
+    let metadata = shop.metadata()?;
+    let asked = benches(&metadata, packages, name)?;
+    let variant = Variant {
+        release: true,
+        ..Variant::default()
+    };
+    let options = TestOptions::default();
+    let place_of = |package: &str| {
+        shop.checkout
+            .workspace
+            .join(PROGRAMS)
+            .join(BENCHES)
+            .join(package)
+    };
+
+    let owning: BTreeSet<String> = asked.iter().map(|bench| bench.package.clone()).collect();
+    let names: BTreeSet<String> = asked.iter().map(|bench| bench.name.clone()).collect();
+    let goal = Goal::Bench {
+        benches: names.into_iter().collect(),
+    };
+    let owning: Vec<String> = owning.into_iter().collect();
+    let (_, placed) = shop
+        .work(&goal, &variant, &owning, &options, async |engine, built| {
+            let mut named = Vec::new();
+            for (unit, artifact) in &built.artifacts {
+                let package = &engine.plan().placed(*unit).name;
+                let path = place_of(package).join(&engine.plan().units[*unit].target.name);
+                shop.executor.place(&artifact.file, &path).await?;
+                named.extend(named_paths(&path)?);
             }
-            let place = shop.checkout.workspace.join(PROGRAMS).join("chromium");
-            place_engine(shop, &place).await?;
-            Ok(Some(place))
+            shop.checkout.realise(&Bundle::RUN_HERE, &named)?;
+            place_reached_engine(shop, engine).await
         })
         .await?;
     let Some(chromium) = placed else {
         return Ok(false);
     };
 
-    let shipped = shop.checkout.toolchain.shipped();
-    let named: Vec<PathBuf> = shipped
+    let accompanied: BTreeMap<&str, &[String]> = asked
+        .iter()
+        .filter(|bench| !bench.beside.is_empty())
+        .map(|bench| (bench.package.as_str(), bench.beside.as_slice()))
+        .collect();
+    for (package, programs) in accompanied {
+        let goal = Goal::Build {
+            programs: programs.to_vec(),
+        };
+        let owners = owners(&metadata, programs)?;
+        let folder = place_of(package);
+        let (_, placed) = shop
+            .work(&goal, &variant, &owners, &options, async |engine, built| {
+                place_programs(shop, engine, built, &variant, &folder).await
+            })
+            .await?;
+        if placed.is_none() {
+            return Ok(false);
+        }
+    }
+    if no_run {
+        return Ok(true);
+    }
+
+    let environment = run_environment(shop, chromium)?;
+    let mut failed = Vec::new();
+    for Bench {
+        package,
+        name,
+        folder,
+        ..
+    } in &asked
+    {
+        eprintln!("running {package}:{name}");
+        let status = Command::new(place_of(package).join(name))
+            .arg("--bench")
+            .args(arguments)
+            .current_dir(folder)
+            .env("CARGO_MANIFEST_DIR", folder)
+            .envs(environment.iter().cloned())
+            .status()
+            .with_context(|| format!("failed to start {package}:{name}"))?;
+        if !status.success() {
+            failed.push(format!("{package}:{name} ended with {status}"));
+        }
+    }
+    for failure in &failed {
+        eprintln!("error: {failure}");
+    }
+    Ok(failed.is_empty())
+}
+
+fn run_environment(shop: &Workshop, chromium: Option<PathBuf>) -> Result<Vec<(String, String)>> {
+    let mut environment = shop.checkout.toolchain.shipped();
+    let named: Vec<PathBuf> = environment
         .iter()
         .flat_map(|(_, path)| store_paths(path.as_bytes()))
         .collect();
     shop.checkout.realise(&[Bundle::Programs], &named)?;
-    let error = Command::new(folder.join(program))
-        .args(arguments)
-        .envs(shipped)
-        .envs(chromium.map(|place| (ENGINE_VARIABLE, place)))
-        .exec();
-    Err(error).with_context(|| format!("failed to start {program}"))
+    if let Some(place) = chromium {
+        let place = place
+            .into_os_string()
+            .into_string()
+            .map_err(|place| anyhow!("{} is not UTF-8", place.display()))?;
+        environment.push((ENGINE_VARIABLE.to_owned(), place));
+    }
+    Ok(environment)
+}
+
+async fn place_reached_engine(shop: &Workshop, engine: &Engine) -> Result<Option<PathBuf>> {
+    if !uses_engine(engine.plan()) || std::env::var_os(ENGINE_VARIABLE).is_some() {
+        return Ok(None);
+    }
+    let place = shop.checkout.workspace.join(PROGRAMS).join("chromium");
+    place_engine(shop, &place).await?;
+    Ok(Some(place))
 }
 
 async fn nothing(_: &Engine, _: &Built) -> Result<()> {
@@ -335,16 +445,6 @@ async fn nothing(_: &Engine, _: &Built) -> Result<()> {
 
 fn uses_engine(plan: &Plan) -> bool {
     (0..plan.units.len()).any(|unit| plan.placed(unit).name == ENGINE_USER)
-}
-
-fn beside(metadata: &Metadata, program: &str) -> Result<Vec<String>> {
-    let owner = owners(metadata, &[program.to_owned()])?;
-    Ok(metadata
-        .packages
-        .iter()
-        .filter(|package| package.is_ours() && owner.contains(&package.name))
-        .flat_map(|package| package.declared().beside)
-        .collect())
 }
 
 pub(crate) async fn engine(shop: &Workshop, out: &Path) -> Result<bool> {
@@ -400,13 +500,17 @@ async fn place_programs(
                 .collect(),
         });
         if variant.platform == Platform::Linux && variant.linkage == Linkage::Session {
-            let bytes = std::fs::read(&path)
-                .with_context(|| format!("failed to read {}", path.display()))?;
-            named.extend(store_paths(&bytes));
+            named.extend(named_paths(&path)?);
         }
     }
     shop.checkout.realise(&Bundle::RUN_HERE, &named)?;
     Ok(placed)
+}
+
+fn named_paths(program: &Path) -> Result<Vec<PathBuf>> {
+    let bytes =
+        std::fs::read(program).with_context(|| format!("failed to read {}", program.display()))?;
+    Ok(store_paths(&bytes))
 }
 
 async fn place_engine(shop: &Workshop, out: &Path) -> Result<()> {

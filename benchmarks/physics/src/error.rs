@@ -4,8 +4,6 @@ pub enum Error {
     Rigid(#[from] rikka_physics_rigid::Error),
     #[error("rikka geometry: {0}")]
     Geometry(#[from] rikka_physics_geometry::Error),
-    #[error("rikka worker pool: {0}")]
-    Workers(#[from] rikka_physics_core::Error),
     #[error("{engine} rejected the {what}")]
     Rejected {
         engine: &'static str,

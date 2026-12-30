@@ -24,7 +24,7 @@ pub(crate) struct Usage {
     pub(crate) runs: u64,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Memory {
     pub rss: u64,
     pub pss: u64,

@@ -1,5 +1,3 @@
-use std::time::Duration;
-
 use crate::blueprint::{BodyIndex, Pose};
 use crate::error::Result;
 use crate::scene::{Driver, Scene, Setup};
@@ -69,14 +67,6 @@ impl Stage {
 
     pub fn state_hash(&self) -> Option<u64> {
         self.world.state_hash()
-    }
-
-    pub fn enable_profile(&mut self) {
-        self.world.enable_profile();
-    }
-
-    pub fn profile(&self) -> Vec<(&'static str, Duration, u32)> {
-        self.world.profile()
     }
 }
 

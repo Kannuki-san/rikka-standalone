@@ -1,5 +1,3 @@
-use std::time::Duration;
-
 use crate::blueprint::{BodyDef, BodyIndex, JointDef, Pose};
 use crate::error::Result;
 
@@ -28,12 +26,6 @@ pub trait World {
 
     fn state_hash(&self) -> Option<u64> {
         None
-    }
-
-    fn enable_profile(&mut self) {}
-
-    fn profile(&self) -> Vec<(&'static str, Duration, u32)> {
-        Vec::new()
     }
 }
 

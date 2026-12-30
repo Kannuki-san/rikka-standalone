@@ -1,38 +1,55 @@
 use std::hint::black_box;
+use std::process::ExitCode;
 
-use divan::Bencher;
-use divan::counter::{BytesCount, ItemsCount};
+use bench_report::{BatchSize, Comparison, Mode, Result, Suite};
 use ipc_bench::{DBus, Seam, Socket, Transport, payload};
 
-const PAYLOADS: [usize; 3] = [16, 4096, 65536];
+const PAYLOADS: [(&str, usize); 3] = [("16-bytes", 16), ("4-kib", 4096), ("64-kib", 65536)];
 const PIPELINED: usize = 32;
 
-fn main() {
-    divan::main();
+fn main() -> ExitCode {
+    Suite::run("ipc", |suite| {
+        for (name, bytes) in PAYLOADS {
+            let text = payload(bytes);
+            suite.compare(&format!("round-trip/{name}"), Mode::Repeated, |case| {
+                round_trip::<Seam>(case, &text)?;
+                round_trip::<DBus>(case, &text)?;
+                round_trip::<Socket>(case, &text)
+            })?;
+        }
+        let text = payload(PAYLOADS[0].1);
+        suite.compare("pipelined/32-calls", Mode::Repeated, |case| {
+            pipelined::<Seam>(case, &text)?;
+            pipelined::<DBus>(case, &text)?;
+            pipelined::<Socket>(case, &text)
+        })?;
+        suite.compare("connect", Mode::Repeated, |case| {
+            connect::<Seam>(case)?;
+            connect::<DBus>(case)?;
+            connect::<Socket>(case)
+        })
+    })
 }
 
-#[divan::bench(types = [Seam, DBus, Socket], args = PAYLOADS)]
-fn round_trip<T: Transport>(bencher: Bencher, bytes: usize) {
+fn round_trip<T: Transport>(case: &mut Comparison<'_>, text: &str) -> Result<()> {
     let server = T::serve();
     let mut transport = T::connect(&server);
-    let text = payload(bytes);
-    bencher
-        .counter(BytesCount::new(2 * bytes))
-        .bench_local(|| transport.echo(black_box(&text)));
+    case.engine(T::NAME, |bencher| {
+        bencher.iter(|| transport.echo(black_box(text)));
+    })
 }
 
-#[divan::bench(types = [Seam, DBus, Socket])]
-fn pipelined<T: Transport>(bencher: Bencher) {
+fn pipelined<T: Transport>(case: &mut Comparison<'_>, text: &str) -> Result<()> {
     let server = T::serve();
     let mut transport = T::connect(&server);
-    let text = payload(PAYLOADS[0]);
-    bencher
-        .counter(ItemsCount::new(PIPELINED))
-        .bench_local(|| transport.echo_many(black_box(&text), PIPELINED));
+    case.engine(T::NAME, |bencher| {
+        bencher.iter(|| transport.echo_many(black_box(text), PIPELINED));
+    })
 }
 
-#[divan::bench(types = [Seam, DBus, Socket])]
-fn connect<T: Transport>(bencher: Bencher) {
+fn connect<T: Transport>(case: &mut Comparison<'_>) -> Result<()> {
     let server = T::serve();
-    bencher.bench_local(|| T::connect(&server));
+    case.engine(T::NAME, |bencher| {
+        bencher.iter_batched(|| (), |()| T::connect(&server), BatchSize::PerIteration);
+    })
 }

@@ -16,10 +16,10 @@ A Linux-only operating system built around its own Wayland compositor. This file
 
 ## Layout
 
-- Libraries live only in `crates/<layer>/rikka-<name>`, named after their folder; app-private ones in `apps/<group>/<app>/crates/`, grouped as `crates/<prefix>/<prefix>-<name>` with visibility per group where an app's crates span several prefixes (Social's services). Executables live only in `apps/system/` (Linux-only session apps), `apps/general/` (also Windows) and `system/` (compositor, shell, services).
-- Layers are each package's declared `visibility`, which `cargo rikka check` enforces: internal crates serve `crates/**`, `benchmarks/**` and `xtask/**`; app-private crates serve only their app; a crate without `visibility` is public. There is no facade crate.
+- Libraries live only in `crates/<layer>/rikka-<name>`, named after their folder; app-private ones in `apps/<group>/<app>/crates/`, grouped as `crates/<prefix>/<prefix>-<name>` with visibility per group where an app's crates span several prefixes (Social's services). Executables live only in `apps/system/` (Linux-only session apps), `apps/general/` (also Windows), `system/` (compositor, shell, services) and `tools/` (what developers run: the build tool and labs).
+- Layers are each package's declared `visibility`, which `cargo rikka check` enforces: internal crates serve `crates/**`, `benchmarks/**` and `xtask/**`, and `tools/**` where a tool needs one; app-private crates serve only their app; a crate without `visibility` is public. There is no facade crate.
 - `engine/chromium/` pins a release of the Chromium engine, which [rikka-chromium](https://github.com/project-rikka/rikka-chromium) builds on GitHub Actions. Change its protocol there first, then copy the `.proto` files into `rikka-engine-protocol` and adapt `rikka-web`; `chromium-follow` proposes both.
-- `benchmarks/` is a workspace of its own, with its own lock file, so comparators never reach the product. `bench-native` compiles the C and C++ ones from the archives their packages pin.
+- `benchmarks/` holds only comparisons with other projects' libraries, which are published. It is a workspace of its own, with its own lock file, so comparators never reach the product. `bench-native` compiles the C and C++ ones from the archives their packages pin.
 - Only `apps/general/` and the crates they reach build for Windows. Split platforms into `#[cfg(unix)]` / `#[cfg(windows)]` modules behind one API, take Windows APIs only from the `windows` crate, put platform dependencies in `[target.'cfg(…)'.dependencies]`, and give Linux-only packages `platforms = ["linux"]`.
 
 ## Comments
@@ -32,6 +32,13 @@ A Linux-only operating system built around its own Wayland compositor. This file
 - Test through the public API. Never widen visibility for a test; extract the logic into its own crate (an app's into an app-private crate).
 - Tests are hermetic, so none needs this machine's hardware; test through seams (fake devices, `rikka-test-bus`, the headless compositor). They run in their package's folder, each in a process and scratch tree of its own, and a result is reused until an input changes. `gpu = true` suites run on lavapipe, so they may not depend on vendor output or on Vulkan Video, DRM nodes or dmabufs.
 - Each test has 60 s (`limit` raises it). Near-identical cases are one table-driven test, big expected data lives in `tests/data/`, and shared helpers are `test-only` `rikka-test-*` crates.
+
+## Benchmarks
+
+- What measures only Rikka lives in `benches/` of the crate it measures, or of the topmost one when it measures several: a `[[bench]]` with `harness = false` in a package with `autobenches = false`. Shared helpers are in `rikka-test-bench`.
+- Every benchmark, internal or published, runs through `cargo rikka bench`, optimized as releases are and in its package's folder.
+- Published suites run through `bench_report::Suite`. A case is published in `benchmarks/report/src/pages/` or not measured at all, also where Rikka loses, and a test of the suite proves that the engines do the same work.
+- `benchmarks/README.md`, `benchmarks/charts/` and `benchmarks/results/` are generated; never edit them. `cargo rikka bench -- --record` in `benchmarks/` measures and rewrites them, `cargo rikka run render-results` only redraws, and a test keeps them fresh. Record on an idle machine and commit all three together.
 
 ## Motion
 
@@ -56,7 +63,9 @@ A Linux-only operating system built around its own Wayland compositor. This file
 | Run the compositor and shell in a window | `cargo xtask compositor` |
 | Run an app as a dev instance | `cargo xtask app <program>` |
 | Press random keys and buttons in a sandboxed program or desktop | `cargo xtask monkey [<program>] [--open <file>]` |
-| Benchmarks | in `benchmarks/`: `cargo rikka test`, `cargo rikka run --release <program>` |
+| Benchmark a crate | `cargo rikka bench -p <package> [<bench>] [-- <arguments>]` |
+| Compare with other projects | in `benchmarks/`: `cargo rikka test`, `cargo rikka bench -p <package> [<bench>] [-- <case>]` |
+| Record and publish the comparison | in `benchmarks/`: `cargo rikka bench -- --record` |
 | Websites | in `website/`: `npm run check`, `npm run dev:<site>` |
 | Release on GitHub Actions (the only way to make a version) | `cargo xtask release (--patch \| --minor \| --major \| --version <x.y.z>) [--dry-run]` |
 

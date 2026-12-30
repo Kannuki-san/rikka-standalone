@@ -15,7 +15,6 @@ test = false
 doctest = false
 
 [dependencies]
-rikka-test-fonts.workspace = true
 rikka-text-font.workspace = true
 skrifa.workspace = true
 ttf-parser.workspace = true

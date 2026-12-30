@@ -9,9 +9,7 @@ mod session;
 mod stats;
 mod supervised;
 
-use std::path::Path;
-
-use ui_scene::{FRAME_INTERVAL, Scenario};
+use ui_scene::Scenario;
 
 pub use error::Error;
 pub use framework::Framework;
@@ -22,11 +20,9 @@ pub use runner::Timing;
 pub use stats::FrameTimes;
 
 use runner::Runner;
-use session::{OUTPUT_HEIGHT, OUTPUT_WIDTH, Session};
+use session::Session;
 
 const STARTUP_LAUNCHES: usize = 5;
-
-const UNKNOWN: &str = "unknown";
 
 #[derive(Clone, Debug)]
 pub struct Plan {
@@ -36,13 +32,10 @@ pub struct Plan {
     pub timing: Timing,
 }
 
-pub fn run(compositor: &Path, plan: &Plan, progress: impl Fn(&str)) -> Result<Report, Error> {
-    let session = Session::start(compositor)?;
+pub fn run(plan: &Plan, progress: impl Fn(&str)) -> Result<Report, Error> {
+    let session = Session::start()?;
     let mut runner = Runner::new(&session, plan.timing)?;
-    let mut report = Report {
-        machine: machine(&plan.frameworks),
-        ..Report::default()
-    };
+    let mut report = Report::default();
     for repetition in 0..plan.repetitions {
         for scenario in &plan.scenarios {
             let launches = match scenario {
@@ -78,45 +71,4 @@ pub fn run(compositor: &Path, plan: &Plan, progress: impl Fn(&str)) -> Result<Re
         }
     }
     Ok(report)
-}
-
-fn machine(frameworks: &[Framework]) -> Vec<(String, String)> {
-    let cpu = std::fs::read_to_string("/proc/cpuinfo")
-        .ok()
-        .and_then(|cpuinfo| {
-            cpuinfo
-                .lines()
-                .find_map(|line| line.strip_prefix("model name"))
-                .and_then(|rest| rest.split_once(':'))
-                .map(|(_, name)| name.trim().to_owned())
-        })
-        .unwrap_or_else(|| UNKNOWN.to_owned());
-    let threads = std::thread::available_parallelism()
-        .map_or_else(|_| UNKNOWN.to_owned(), |threads| threads.to_string());
-    let kernel = std::fs::read_to_string("/proc/sys/kernel/osrelease")
-        .map_or_else(|_| UNKNOWN.to_owned(), |kernel| kernel.trim().to_owned());
-    let gpus = rikka_sysmon::gpu::Gpu::new()
-        .adapters()
-        .into_iter()
-        .map(|adapter| format!("{} ({})", adapter.name, adapter.driver))
-        .collect::<Vec<_>>()
-        .join(", ");
-    let mut machine = vec![
-        ("CPU".to_owned(), format!("{cpu}, {threads} threads")),
-        ("GPU".to_owned(), gpus),
-        ("Kernel".to_owned(), kernel),
-        (
-            "Display".to_owned(),
-            format!(
-                "rikka-compositor --headless {OUTPUT_WIDTH}x{OUTPUT_HEIGHT} at {:.0} Hz",
-                1.0 / FRAME_INTERVAL.as_secs_f64()
-            ),
-        ),
-    ];
-    machine.extend(
-        frameworks
-            .iter()
-            .map(|framework| (framework.name().to_owned(), framework.version().to_owned())),
-    );
-    machine
 }

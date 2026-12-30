@@ -1,83 +1,87 @@
-use divan::Bencher;
-use divan::counter::ItemsCount;
-use layout_bench::{Engine, Extent, Rikka, Scenario, Taffy, Yoga};
+use std::process::ExitCode;
 
-fn main() {
-    divan::main();
+use bench_report::{BatchSize, Comparison, Mode, Result, Suite};
+use layout_bench::{Engine, Extent, Rikka, SCENARIOS, Spec, Taffy, Yoga};
+
+const DISTINCT_CHANGES: u32 = 64;
+const CHANGE: f32 = 0.125;
+
+fn main() -> ExitCode {
+    Suite::run("layout", |suite| {
+        for scenario in SCENARIOS {
+            let spec = scenario.spec();
+            suite.compare(
+                &format!("build/{}", scenario.name),
+                Mode::Repeated,
+                |case| {
+                    build::<Rikka>(case, &spec)?;
+                    build::<Taffy>(case, &spec)?;
+                    build::<Yoga>(case, &spec)
+                },
+            )?;
+            suite.compare(
+                &format!("resize/{}", scenario.name),
+                Mode::Repeated,
+                |case| {
+                    resize::<Rikka>(case, &spec)?;
+                    resize::<Taffy>(case, &spec)?;
+                    resize::<Yoga>(case, &spec)
+                },
+            )?;
+            suite.compare(
+                &format!("edit-leaf/{}", scenario.name),
+                Mode::Repeated,
+                |case| {
+                    edit_leaf::<Rikka>(case, &spec)?;
+                    edit_leaf::<Taffy>(case, &spec)?;
+                    edit_leaf::<Yoga>(case, &spec)
+                },
+            )?;
+        }
+        Ok(())
+    })
 }
 
-fn build_and_compute<E: Engine>(bencher: Bencher, scenario: &Scenario) {
-    let spec = scenario.spec();
-    bencher
-        .counter(ItemsCount::new(spec.count()))
-        .bench_local(|| {
-            let mut engine = E::build(&spec);
-            engine.compute();
-            engine
-        });
-}
-
-fn relayout<E: Engine>(bencher: Bencher, scenario: &Scenario) {
-    let spec = scenario.spec();
-    let width = spec.root_extent().width;
-    let mut engine = E::build(&spec);
+fn laid_out<E: Engine>(spec: &Spec) -> E {
+    let mut engine = E::build(spec);
     engine.compute();
-    let mut wider = false;
-    bencher
-        .counter(ItemsCount::new(spec.count()))
-        .bench_local(|| {
-            wider = !wider;
-            engine.resize(if wider { width + 1.0 } else { width });
-            engine.compute();
-        });
+    engine
 }
 
-fn incremental<E: Engine>(bencher: Bencher, scenario: &Scenario) {
-    let spec = scenario.spec();
+fn changes() -> impl Iterator<Item = f32> {
+    (0..DISTINCT_CHANGES)
+        .cycle()
+        .map(|change| change as f32 * CHANGE)
+}
+
+fn build<E: Engine>(case: &mut Comparison<'_>, spec: &Spec) -> Result<()> {
+    case.engine(E::NAME, |bencher| {
+        bencher.iter_batched(|| (), |()| laid_out::<E>(spec), BatchSize::PerIteration);
+    })
+}
+
+fn resize<E: Engine>(case: &mut Comparison<'_>, spec: &Spec) -> Result<()> {
+    let width = spec.root_extent().width;
+    let mut engine = laid_out::<E>(spec);
+    let mut changes = changes();
+    case.engine(E::NAME, |bencher| {
+        bencher.iter(|| {
+            engine.resize(width + changes.next().expect("changes never end"));
+            engine.compute();
+        });
+    })
+}
+
+fn edit_leaf<E: Engine>(case: &mut Comparison<'_>, spec: &Spec) -> Result<()> {
     let leaves = spec.leaves();
     let leaf = leaves[leaves.len() / 2];
-    let mut engine = E::build(&spec);
-    engine.compute();
-    let mut grown = false;
-    bencher.bench_local(|| {
-        grown = !grown;
-        let width = if grown { 14.0 } else { 10.0 };
-        engine.resize_leaf(leaf, Extent::new(width, 10.0));
-        engine.compute();
-    });
-}
-
-macro_rules! scenarios {
-    ($($scenario:ident => $constant:ident),* $(,)?) => {
-        $(
-            mod $scenario {
-                use super::*;
-
-                #[divan::bench(types = [Rikka, Taffy, Yoga])]
-                fn build<E: Engine>(bencher: Bencher) {
-                    build_and_compute::<E>(bencher, &layout_bench::$constant);
-                }
-
-                #[divan::bench(types = [Rikka, Taffy, Yoga])]
-                fn resize<E: Engine>(bencher: Bencher) {
-                    relayout::<E>(bencher, &layout_bench::$constant);
-                }
-
-                #[divan::bench(types = [Rikka, Taffy, Yoga])]
-                fn edit_leaf<E: Engine>(bencher: Bencher) {
-                    incremental::<E>(bencher, &layout_bench::$constant);
-                }
-            }
-        )*
-    };
-}
-
-scenarios! {
-    stack_with_flex => STACK_WITH_FLEX,
-    align_stretch => ALIGN_STRETCH,
-    nested_flex => NESTED_FLEX,
-    huge_nested => HUGE_NESTED,
-    list => LIST,
-    tiles => TILES,
-    deep => DEEP,
+    let mut engine = laid_out::<E>(spec);
+    let mut changes = changes();
+    case.engine(E::NAME, |bencher| {
+        bencher.iter(|| {
+            let width = 10.0 + changes.next().expect("changes never end");
+            engine.resize_leaf(leaf, Extent::new(width, 10.0));
+            engine.compute();
+        });
+    })
 }

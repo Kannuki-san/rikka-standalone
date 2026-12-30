@@ -2,53 +2,43 @@
 name = "text-bench"
 version.workspace = true
 edition.workspace = true
-autobins = false
 autobenches = false
 autotests = false
-
-[package.metadata.rikka]
-test-only = true
 
 [lints]
 workspace = true
 
-[[bin]]
-name = "text-fonts"
-path = "benches/fonts.rs"
-test = false
+[[bench]]
+name = "fonts"
+harness = false
 
-[[bin]]
-name = "text-paragraphs"
-path = "benches/paragraphs.rs"
-test = false
+[[bench]]
+name = "paragraphs"
+harness = false
 
-[[bin]]
-name = "text-raster"
-path = "benches/raster.rs"
-test = false
+[[bench]]
+name = "raster"
+harness = false
 
-[[bin]]
-name = "text-shaping"
-path = "benches/shaping.rs"
-test = false
+[[bench]]
+name = "shaping"
+harness = false
 
-[[bin]]
-name = "text-unicode"
-path = "benches/unicode.rs"
-test = false
+[[bench]]
+name = "unicode"
+harness = false
 
 [[test]]
 name = "main"
 path = "tests/main.rs"
 
-[dependencies]
-divan.workspace = true
+[dev-dependencies]
+bench-report.workspace = true
 fontdue.workspace = true
 harfrust.workspace = true
 rikka-test-fonts.workspace = true
 rikka-text-font.workspace = true
 rikka-text-layout.workspace = true
-rikka-text-shape.workspace = true
 rikka-text-unicode.workspace = true
 skrifa.workspace = true
 swash.workspace = true

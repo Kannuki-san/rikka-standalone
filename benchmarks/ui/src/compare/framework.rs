@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use super::error::Error;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Framework {
     Rikka,
     Gpui,
@@ -61,8 +61,7 @@ impl Framework {
     }
 
     pub fn program(self) -> Result<PathBuf, Error> {
-        let own = std::env::current_exe().map_err(Error::Unplaced)?;
-        Ok(own.with_file_name(self.program_name()))
+        beside(self.program_name())
     }
 
     #[must_use]
@@ -71,19 +70,6 @@ impl Framework {
             Framework::Bui => vec![("BUI_GPU", "0".into())],
             Framework::BuiGpu => vec![("BUI_GPU", "1".into())],
             _ => Vec::new(),
-        }
-    }
-
-    #[must_use]
-    pub fn version(self) -> &'static str {
-        match self {
-            Framework::Rikka => "workspace",
-            Framework::Gpui => "gpui-pre 0.3.11 (wgpu 30)",
-            Framework::GpuiFast => "gpui-fast 0.1.13 (wgpu 30)",
-            Framework::Bui => "blenderui 0.5.0, CPU raster, Wayland",
-            Framework::BuiGpu => "blenderui 0.5.0, OpenGL 3.3 over GLX, XWayland",
-            Framework::Egui => "eframe 0.36.2 (wgpu 30)",
-            Framework::Iced => "iced 0.14.0 (wgpu 27)",
         }
     }
 
@@ -97,6 +83,11 @@ impl Framework {
             Framework::Iced => "ui-app-iced",
         }
     }
+}
+
+pub(crate) fn beside(program: &str) -> Result<PathBuf, Error> {
+    let own = std::env::current_exe().map_err(Error::Unplaced)?;
+    Ok(own.with_file_name(program))
 }
 
 impl fmt::Display for Framework {

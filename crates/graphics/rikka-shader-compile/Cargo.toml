@@ -2,6 +2,7 @@
 name = "rikka-shader-compile"
 version.workspace = true
 edition.workspace = true
+autobenches = false
 autotests = false
 
 [package.metadata.rikka.test.main]
@@ -20,6 +21,10 @@ workspace = true
 test = false
 doctest = false
 
+[[bench]]
+name = "materials"
+harness = false
+
 [[test]]
 name = "main"
 path = "tests/main.rs"
@@ -34,8 +39,12 @@ rikka-shader-graph.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
+rikka-gpu.workspace = true
 rikka-renderer.workspace = true
+rikka-shader-programs.workspace = true
 rikka-slang.workspace = true
+rikka-test-bench.workspace = true
 rikka-test-renderer-3d.workspace = true
 rikka-test-renderer.workspace = true
 rikka-types.workspace = true
+shaders-3d.workspace = true

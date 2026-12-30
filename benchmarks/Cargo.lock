@@ -697,6 +697,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "bench-report"
+version = "0.1.0"
+dependencies = [
+ "criterion",
+ "jiff 1.1.1",
+ "rikka-sysmon",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "toml 1.2.3+spec-1.1.0",
+]
+
+[[package]]
 name = "bit-set"
 version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1149,17 +1162,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "chardetng"
-version = "1.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "13de944a44b5064ee5d3a5ceccc49a41bfec50f2580e66f82e87703acdb88b53"
-dependencies = [
- "cfg-if",
- "encoding_rs",
- "memchr",
-]
-
-[[package]]
 name = "ciborium"
 version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1226,7 +1228,6 @@ checksum = "a0ed97c96ef4efb3cc84e09fa388df4463e7cc3224ec38d7b1d9e45749333590"
 dependencies = [
  "anstyle",
  "clap_lex",
- "terminal_size",
 ]
 
 [[package]]
@@ -1262,29 +1263,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "003f886bc4e2987729d10c1db3424e7f80809f3fc22dbc16c685738887cb37b8"
 dependencies = [
  "smithay-clipboard",
-]
-
-[[package]]
-name = "cloth-lab"
-version = "0.1.0"
-dependencies = [
- "glam 0.34.3",
- "rikka-gpu",
- "rikka-humanoid",
- "rikka-mmd",
- "rikka-model-core",
- "rikka-physics-bones",
- "rikka-physics-cloth",
- "rikka-physics-tailor",
- "rikka-png",
-]
-
-[[package]]
-name = "cloth_kernels"
-version = "0.1.0"
-dependencies = [
- "rikka-shader-build",
- "rikka-spirv",
 ]
 
 [[package]]
@@ -1376,30 +1354,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8f7f11958434c85b6efac08f8299dc08bd263184ce080232e2168940cda4368e"
 
 [[package]]
-name = "compositor-bench"
-version = "0.1.0"
-dependencies = [
- "libc",
- "rikka-compositor",
- "rikka-compositor-reactor",
- "rikka-gpu",
- "rikka-present",
- "rikka-renderer",
- "rikka-seam",
- "rikka-session",
- "rikka-sync",
- "rikka-test-display",
- "rikka-types",
- "rikka-wayland",
- "rikka-wayland-client",
- "rikka-window-view",
- "serde",
- "tempfile",
- "tracing",
- "tracing-subscriber",
-]
-
-[[package]]
 name = "concurrent-queue"
 version = "2.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1407,12 +1361,6 @@ checksum = "4ca0197aee26d1ae37445ee532fefce43251d24cc7c166799f4d46817f1d3973"
 dependencies = [
  "crossbeam-utils",
 ]
-
-[[package]]
-name = "condtype"
-version = "1.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "baf0a07a401f374238ab8e2f11a104d2851bf9ce711ec69804834de8af45c7af"
 
 [[package]]
 name = "console_error_panic_hook"
@@ -1929,31 +1877,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "divan"
-version = "0.1.21"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a405457ec78b8fe08b0e32b4a3570ab5dff6dd16eb9e76a5ee0a9d9cbd898933"
-dependencies = [
- "cfg-if",
- "clap",
- "condtype",
- "divan-macros",
- "libc",
- "regex-lite",
-]
-
-[[package]]
-name = "divan-macros"
-version = "0.1.21"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9556bc800956545d6420a640173e5ba7dfa82f38d3ea5a167eb555bc69ac3323"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 2.0.119",
-]
-
-[[package]]
 name = "dlib"
 version = "0.5.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2214,20 +2137,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "encoding_rs"
-version = "0.8.44"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "89253175e704ab869b04f9db224d38630e0211a53841a79181deae0889e169f5"
-dependencies = [
- "cfg-if",
- "core_detect",
- "multiversion_no_op",
- "rustversion",
- "scopeguard",
- "simdutf8",
-]
-
-[[package]]
 name = "endi"
 version = "1.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2473,54 +2382,6 @@ dependencies = [
  "libc",
  "thiserror 1.0.69",
  "winapi",
-]
-
-[[package]]
-name = "files-bench"
-version = "0.1.0"
-dependencies = [
- "files-core",
- "files-vfs",
- "rikka-file-operations",
- "rikka-mime",
- "rustix 1.1.6",
- "tempfile",
-]
-
-[[package]]
-name = "files-core"
-version = "0.1.0"
-dependencies = [
- "rikka-file-operations",
- "rikka-format",
- "rikka-mime",
- "rikka-open",
- "serde",
-]
-
-[[package]]
-name = "files-vfs"
-version = "0.1.0"
-dependencies = [
- "files-core",
- "rikka-file-admin",
- "rikka-file-operations",
- "rikka-mime",
- "rikka-parallel",
- "rikka-sync",
- "rikka-trash",
- "rikka-watch",
- "tracing",
-]
-
-[[package]]
-name = "filetime"
-version = "0.2.30"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e1255e7a9f1902190d4c10a75f2f7f495d3d3ce13e9ba26e6c48683a0f4dbed7"
-dependencies = [
- "cfg-if",
- "libc",
 ]
 
 [[package]]
@@ -4797,7 +4658,7 @@ dependencies = [
 name = "ipc_bench"
 version = "0.1.0"
 dependencies = [
- "divan",
+ "bench-report",
  "futures-util",
  "rikka-seam",
  "rikka-test-seam",
@@ -5051,14 +4912,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "kernels"
-version = "0.1.0"
-dependencies = [
- "rikka-shader-build",
- "rikka-spirv",
-]
-
-[[package]]
 name = "khronos-egl"
 version = "6.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5102,7 +4955,7 @@ name = "layout_bench"
 version = "0.1.0"
 dependencies = [
  "bench-native",
- "divan",
+ "bench-report",
  "rikka-ui",
  "taffy 0.16.1",
 ]
@@ -5434,12 +5287,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "mdream"
-version = "2.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bea3329ec299b7ee6640b014f12fb0949a5a8497f279810b62ddcd0d878847a8"
-
-[[package]]
 name = "memchr"
 version = "2.8.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5559,12 +5406,6 @@ dependencies = [
  "syn 2.0.119",
  "target-features",
 ]
-
-[[package]]
-name = "multiversion_no_op"
-version = "1.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "743fb55ba31b18fb1ecef6bdc9aa2743314978ac084044301a7eee33fb99a20d"
 
 [[package]]
 name = "naga"
@@ -5777,13 +5618,6 @@ dependencies = [
  "serde",
  "tauri-winrt-notification",
  "zbus 6.6.0",
-]
-
-[[package]]
-name = "nt-bench"
-version = "0.1.0"
-dependencies = [
- "windows 0.101.0",
 ]
 
 [[package]]
@@ -6584,17 +6418,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "paint-bench"
-version = "0.1.0"
-dependencies = [
- "rikka-image-edit",
- "rikka-paint-document",
- "rikka-parallel",
- "rikka-psd",
- "rikka-psd-render",
-]
-
-[[package]]
 name = "parking"
 version = "2.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6876,11 +6699,10 @@ name = "physics_bench"
 version = "0.1.0"
 dependencies = [
  "bench-native",
- "divan",
+ "bench-report",
  "glam 0.34.3",
  "rapier3d",
  "rikka-physics-collision",
- "rikka-physics-core",
  "rikka-physics-geometry",
  "rikka-physics-math",
  "rikka-physics-rigid",
@@ -7582,40 +7404,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "regex-lite"
-version = "0.1.9"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cab834c73d247e67f4fae452806d17d3c7501756d98c8808d7c9c7aa7d18f973"
-
-[[package]]
 name = "regex-syntax"
 version = "0.8.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
-
-[[package]]
-name = "render_bench"
-version = "0.1.0"
-dependencies = [
- "rikka-color-lookup",
- "rikka-gpu",
- "rikka-model",
- "rikka-model-gpu",
- "rikka-renderer",
- "rikka-renderer-3d",
- "rikka-shader-compile",
- "rikka-shader-graph",
- "rikka-shader-presets-gpu",
- "rikka-shader-programs",
- "rikka-slang",
- "rikka-sync",
- "rikka-test-renderer-3d",
- "rikka-text",
- "rikka-types",
- "shaders-3d",
- "tracing",
- "tracing-subscriber",
-]
 
 [[package]]
 name = "renderdoc-sys"
@@ -7715,21 +7507,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "rikka-blend"
-version = "0.1.0"
-dependencies = [
- "flate2",
- "rikka-image",
- "rikka-mesh-modifiers",
- "rikka-model-core",
- "rikka-parallel",
- "rikka-polymesh",
- "rikka-types",
- "rustc-hash 2.1.4",
- "zstd",
-]
-
-[[package]]
 name = "rikka-blur"
 version = "0.1.0"
 dependencies = [
@@ -7761,13 +7538,6 @@ dependencies = [
  "tracing",
  "zbus 6.6.0",
  "zruntime",
-]
-
-[[package]]
-name = "rikka-bvh"
-version = "0.1.0"
-dependencies = [
- "rikka-model-core",
 ]
 
 [[package]]
@@ -8222,65 +7992,12 @@ name = "rikka-embedded-fonts"
 version = "0.1.0"
 
 [[package]]
-name = "rikka-encoding"
-version = "0.1.0"
-dependencies = [
- "chardetng",
- "encoding_rs",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "rikka-fbx"
-version = "0.1.0"
-dependencies = [
- "base64",
- "flate2",
- "rikka-model-core",
- "rikka-parallel",
- "rustc-hash 2.1.4",
-]
-
-[[package]]
 name = "rikka-ffmpeg"
 version = "0.1.0"
 dependencies = [
  "libloading 0.9.1",
  "rikka-shipped",
  "thiserror 2.0.21",
-]
-
-[[package]]
-name = "rikka-figure"
-version = "0.1.0"
-dependencies = [
- "rikka-image-edit",
- "rikka-text",
- "rikka-types",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "rikka-file-admin"
-version = "0.1.0"
-dependencies = [
- "rikka-encoding",
- "rikka-file-admin-protocol",
- "rikka-file-operations",
- "rikka-text-file",
- "serde",
- "thiserror 2.0.21",
- "tracing",
- "zbus 6.6.0",
-]
-
-[[package]]
-name = "rikka-file-admin-protocol"
-version = "0.1.0"
-dependencies = [
- "rikka-file-operations",
- "serde",
- "zbus 6.6.0",
 ]
 
 [[package]]
@@ -8293,20 +8010,6 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
-]
-
-[[package]]
-name = "rikka-file-operations"
-version = "0.1.0"
-dependencies = [
- "futures-util",
- "rikka-format",
- "rikka-fs",
- "rikka-sync",
- "rikka-trash",
- "rustix 1.1.6",
- "thiserror 2.0.21",
- "tracing",
 ]
 
 [[package]]
@@ -8327,20 +8030,6 @@ dependencies = [
 [[package]]
 name = "rikka-fuzzy"
 version = "0.1.0"
-
-[[package]]
-name = "rikka-gltf"
-version = "0.1.0"
-dependencies = [
- "base64",
- "rikka-format",
- "rikka-image",
- "rikka-model-core",
- "rikka-parallel",
- "rustc-hash 2.1.4",
- "serde",
- "serde_json",
-]
 
 [[package]]
 name = "rikka-gpu"
@@ -8399,23 +8088,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "rikka-html"
-version = "0.1.0"
-dependencies = [
- "memchr",
- "thiserror 2.0.21",
- "url",
-]
-
-[[package]]
-name = "rikka-humanoid"
-version = "0.1.0"
-dependencies = [
- "rikka-model-core",
- "rikka-text-unicode",
-]
-
-[[package]]
 name = "rikka-i18n"
 version = "0.1.0"
 dependencies = [
@@ -8445,24 +8117,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "rikka-icons"
-version = "0.1.0"
-dependencies = [
- "rikka-dirs",
- "rikka-sync",
- "rikka-xdg",
- "rustix 1.1.6",
- "tracing",
-]
-
-[[package]]
-name = "rikka-ies"
-version = "0.1.0"
-dependencies = [
- "thiserror 2.0.21",
-]
-
-[[package]]
 name = "rikka-image"
 version = "0.1.0"
 dependencies = [
@@ -8478,25 +8132,6 @@ dependencies = [
  "thiserror 2.0.21",
  "tracing",
  "webp",
-]
-
-[[package]]
-name = "rikka-image-edit"
-version = "0.1.0"
-dependencies = [
- "bytemuck",
- "kernels",
- "moxcms 0.9.3",
- "rikka-color-lookup",
- "rikka-colorimetry",
- "rikka-gpu",
- "rikka-image",
- "rikka-spirv",
- "rikka-spline",
- "rikka-sync",
- "rikka-types",
- "thiserror 2.0.21",
- "tracing",
 ]
 
 [[package]]
@@ -8579,10 +8214,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "rikka-keyframe"
-version = "0.1.0"
-
-[[package]]
 name = "rikka-log"
 version = "0.1.0"
 dependencies = [
@@ -8593,87 +8224,8 @@ dependencies = [
 ]
 
 [[package]]
-name = "rikka-ltc"
-version = "0.1.0"
-dependencies = [
- "glam 0.34.3",
-]
-
-[[package]]
 name = "rikka-material-color"
 version = "0.1.0"
-
-[[package]]
-name = "rikka-mesh-bevel"
-version = "0.1.0"
-dependencies = [
- "glam 0.34.3",
- "rikka-mesh-edit",
- "rikka-polymesh",
- "rustc-hash 2.1.4",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "rikka-mesh-boolean"
-version = "0.1.0"
-dependencies = [
- "glam 0.34.3",
- "rikka-mesh-edit",
- "rikka-parallel",
- "rikka-polymesh",
- "rikka-spatial",
- "rustc-hash 2.1.4",
- "smallvec",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "rikka-mesh-edit"
-version = "0.1.0"
-dependencies = [
- "bitflags 2.13.2",
- "glam 0.34.3",
- "rikka-model-core",
- "rikka-parallel",
- "rikka-polymesh",
- "rikka-spatial",
- "rustc-hash 2.1.4",
- "smallvec",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "rikka-mesh-modifiers"
-version = "0.1.0"
-dependencies = [
- "bitflags 2.13.2",
- "glam 0.34.3",
- "rikka-file-format",
- "rikka-mesh-bevel",
- "rikka-mesh-boolean",
- "rikka-mesh-edit",
- "rikka-mesh-reduce",
- "rikka-model-core",
- "rikka-parallel",
- "rikka-polymesh",
- "rikka-spatial",
- "rustc-hash 2.1.4",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "rikka-mesh-reduce"
-version = "0.1.0"
-dependencies = [
- "bitflags 2.13.2",
- "glam 0.34.3",
- "rikka-mesh-edit",
- "rikka-polymesh",
- "rikka-spatial",
- "smallvec",
- "thiserror 2.0.21",
-]
 
 [[package]]
 name = "rikka-mime"
@@ -8683,73 +8235,6 @@ dependencies = [
  "rikka-dirs",
  "rikka-sync",
  "rikka-xml",
-]
-
-[[package]]
-name = "rikka-mmd"
-version = "0.1.0"
-dependencies = [
- "encoding_rs",
- "rikka-format",
- "rikka-keyframe",
- "rikka-model-core",
- "rikka-parallel",
- "rikka-png",
- "rikka-types",
- "rustc-hash 2.1.4",
-]
-
-[[package]]
-name = "rikka-model"
-version = "0.1.0"
-dependencies = [
- "rikka-blend",
- "rikka-bvh",
- "rikka-fbx",
- "rikka-gltf",
- "rikka-humanoid",
- "rikka-mmd",
- "rikka-model-core",
- "rikka-rk3d-convert",
- "rikka-stl",
- "rikka-unity",
- "rikka-vrm",
-]
-
-[[package]]
-name = "rikka-model-core"
-version = "0.1.0"
-dependencies = [
- "glam 0.34.3",
- "libc",
- "rikka-fs",
- "rikka-parallel",
- "rikka-sync",
- "rikka-types",
- "rustc-hash 2.1.4",
- "serde",
- "thiserror 2.0.21",
- "tracing",
- "windows 0.101.0",
-]
-
-[[package]]
-name = "rikka-model-gpu"
-version = "0.1.0"
-dependencies = [
- "rikka-gpu",
- "rikka-humanoid",
- "rikka-image",
- "rikka-model-core",
- "rikka-parallel",
- "rikka-renderer",
- "rikka-renderer-3d",
- "rikka-shader-presets",
- "rikka-shader-presets-gpu",
- "rikka-types",
- "rustc-hash 2.1.4",
- "thiserror 2.0.21",
- "tracing",
 ]
 
 [[package]]
@@ -8785,22 +8270,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "rikka-paint-document"
-version = "0.1.0"
-dependencies = [
- "rikka-figure",
- "rikka-fs",
- "rikka-gpu",
- "rikka-image",
- "rikka-image-edit",
- "rikka-psd",
- "rikka-psd-render",
- "rikka-sync",
- "rikka-types",
- "thiserror 2.0.21",
-]
-
-[[package]]
 name = "rikka-parallel"
 version = "0.1.0"
 dependencies = [
@@ -8813,37 +8282,6 @@ name = "rikka-path-data"
 version = "0.1.0"
 dependencies = [
  "rikka-types",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "rikka-physics-bones"
-version = "0.1.0"
-dependencies = [
- "glam 0.34.3",
- "rikka-humanoid",
- "rikka-mmd",
- "rikka-model-core",
- "rikka-physics-tailor",
- "rikka-physics-world",
- "rikka-spatial",
- "rikka-vrm",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "rikka-physics-cloth"
-version = "0.1.0"
-dependencies = [
- "bytemuck",
- "cloth_kernels",
- "glam 0.34.3",
- "rikka-gpu",
- "rikka-model-core",
- "rikka-physics-gpu",
- "rikka-physics-tailor",
- "rikka-renderer-3d",
- "rikka-sync",
  "thiserror 2.0.21",
 ]
 
@@ -8881,16 +8319,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "rikka-physics-gpu"
-version = "0.1.0"
-dependencies = [
- "bytemuck",
- "rikka-gpu",
- "rikka-spirv",
- "scan_kernels",
-]
-
-[[package]]
 name = "rikka-physics-math"
 version = "0.1.0"
 dependencies = [
@@ -8913,33 +8341,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "rikka-physics-tailor"
-version = "0.1.0"
-dependencies = [
- "glam 0.34.3",
- "rikka-humanoid",
- "rikka-model-core",
- "rikka-parallel",
- "rikka-spatial",
- "rustc-hash 2.1.4",
- "serde",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "rikka-physics-world"
-version = "0.1.0"
-dependencies = [
- "rikka-file-format",
- "rikka-physics-collision",
- "rikka-physics-core",
- "rikka-physics-geometry",
- "rikka-physics-math",
- "rikka-physics-rigid",
- "thiserror 2.0.21",
-]
-
-[[package]]
 name = "rikka-picture"
 version = "0.1.0"
 dependencies = [
@@ -8958,18 +8359,6 @@ dependencies = [
  "bytemuck",
  "rikka-deflate",
  "rikka-simd",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "rikka-polymesh"
-version = "0.1.0"
-dependencies = [
- "glam 0.34.3",
- "rikka-file-format",
- "rikka-model-core",
- "rikka-parallel",
- "rustc-hash 2.1.4",
  "thiserror 2.0.21",
 ]
 
@@ -9016,31 +8405,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "rikka-psd"
-version = "0.1.0"
-dependencies = [
- "flate2",
- "moxcms 0.9.3",
- "rikka-image-resample",
- "rikka-simd",
- "rikka-spline",
- "rikka-types",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "rikka-psd-render"
-version = "0.1.0"
-dependencies = [
- "rikka-parallel",
- "rikka-psd",
- "rikka-simd",
- "rikka-spline",
- "rikka-types",
- "rikka-vector",
-]
-
-[[package]]
 name = "rikka-renderer"
 version = "0.1.0"
 dependencies = [
@@ -9059,74 +8423,6 @@ dependencies = [
  "shaders-gpu",
  "smallvec",
  "tracing",
-]
-
-[[package]]
-name = "rikka-renderer-3d"
-version = "0.1.0"
-dependencies = [
- "bytemuck",
- "glam 0.34.3",
- "half",
- "rikka-gpu",
- "rikka-ies",
- "rikka-ltc",
- "rikka-renderer",
- "rikka-shader-programs",
- "rikka-slang",
- "rikka-spirv",
- "rikka-sync",
- "rikka-types",
- "rikka-vulkan",
- "rustc-hash 2.1.4",
- "serde",
- "shaders-3d",
- "shaders-gpu",
- "smallvec",
- "thiserror 2.0.21",
- "tracing",
-]
-
-[[package]]
-name = "rikka-rk3d"
-version = "0.1.0"
-dependencies = [
- "bytemuck",
- "getrandom 0.4.4",
- "glam 0.34.3",
- "rikka-deflate",
- "rikka-file-format",
- "rikka-fs",
- "rikka-model-core",
- "rikka-parallel",
- "rikka-polymesh",
- "rikka-spatial",
- "rikka-strict-zip",
- "rustc-hash 2.1.4",
- "serde",
- "serde_json",
- "sha2 0.11.3",
- "smallvec",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "rikka-rk3d-convert"
-version = "0.1.0"
-dependencies = [
- "glam 0.34.3",
- "rikka-humanoid",
- "rikka-mmd",
- "rikka-model-core",
- "rikka-physics-tailor",
- "rikka-polymesh",
- "rikka-rk3d",
- "rikka-spatial",
- "rikka-types",
- "rikka-unity",
- "rikka-vrm",
- "rustc-hash 2.1.4",
- "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -9233,57 +8529,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "rikka-shader-compile"
-version = "0.1.0"
-dependencies = [
- "rikka-renderer-3d",
- "rikka-shader-graph",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "rikka-shader-graph"
-version = "0.1.0"
-dependencies = [
- "rikka-slang",
- "rikka-sync",
- "rikka-types",
- "serde",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "rikka-shader-presets"
-version = "0.1.0"
-dependencies = [
- "rikka-shader-graph",
- "rikka-slang",
-]
-
-[[package]]
-name = "rikka-shader-presets-gpu"
-version = "0.1.0"
-dependencies = [
- "rikka-renderer-3d",
- "rikka-shader-build",
- "rikka-shader-graph",
- "rikka-shader-presets",
- "rikka-shader-programs",
- "rikka-spirv",
-]
-
-[[package]]
-name = "rikka-shader-programs"
-version = "0.1.0"
-dependencies = [
- "rikka-slang",
- "rikka-spirv",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
-]
-
-[[package]]
 name = "rikka-shipped"
 version = "0.1.0"
 
@@ -9292,53 +8537,11 @@ name = "rikka-simd"
 version = "0.1.0"
 
 [[package]]
-name = "rikka-slang"
-version = "0.1.0"
-dependencies = [
- "libc",
- "libloading 0.9.1",
- "rikka-spirv",
- "rikka-sync",
- "serde",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "rikka-spatial"
-version = "0.1.0"
-dependencies = [
- "glam 0.34.3",
- "smallvec",
- "thiserror 2.0.21",
-]
-
-[[package]]
 name = "rikka-spirv"
 version = "0.1.0"
 dependencies = [
  "rikka-types",
  "zstd",
-]
-
-[[package]]
-name = "rikka-spline"
-version = "0.1.0"
-
-[[package]]
-name = "rikka-stl"
-version = "0.1.0"
-dependencies = [
- "rikka-model-core",
- "rikka-types",
-]
-
-[[package]]
-name = "rikka-strict-zip"
-version = "0.1.0"
-dependencies = [
- "rikka-deflate",
- "rustc-hash 2.1.4",
- "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -9439,30 +8642,11 @@ dependencies = [
 ]
 
 [[package]]
-name = "rikka-test-display"
-version = "0.1.0"
-dependencies = [
- "rikka-compositor-reactor",
- "rikka-compositor-server",
- "rikka-sync",
- "rikka-wayland-client",
- "rustix 1.1.6",
-]
-
-[[package]]
 name = "rikka-test-fonts"
 version = "0.1.0"
 dependencies = [
  "rikka-dirs",
  "rikka-sync",
-]
-
-[[package]]
-name = "rikka-test-renderer-3d"
-version = "0.1.0"
-dependencies = [
- "rikka-renderer",
- "rikka-renderer-3d",
 ]
 
 [[package]]
@@ -9516,15 +8700,6 @@ name = "rikka-text-document"
 version = "0.1.0"
 dependencies = [
  "rikka-text-layout",
-]
-
-[[package]]
-name = "rikka-text-file"
-version = "0.1.0"
-dependencies = [
- "rikka-encoding",
- "rikka-fs",
- "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -9591,20 +8766,6 @@ dependencies = [
  "thiserror 2.0.21",
  "toml 1.2.3+spec-1.1.0",
  "tracing",
-]
-
-[[package]]
-name = "rikka-trash"
-version = "0.1.0"
-dependencies = [
- "jiff 1.1.1",
- "rikka-dirs",
- "rikka-format",
- "rikka-fs",
- "rikka-mounts",
- "rikka-open",
- "rustix 1.1.6",
- "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -9692,20 +8853,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "rikka-unity"
-version = "0.1.0"
-dependencies = [
- "crc32fast",
- "flate2",
- "rikka-colorimetry",
- "rikka-model-core",
- "rikka-sync",
- "rikka-types",
- "rustc-hash 2.1.4",
- "tar",
-]
-
-[[package]]
 name = "rikka-vector"
 version = "0.1.0"
 dependencies = [
@@ -9727,17 +8874,6 @@ dependencies = [
  "rustix 1.1.6",
  "thiserror 2.0.21",
  "tracing",
-]
-
-[[package]]
-name = "rikka-vrm"
-version = "0.1.0"
-dependencies = [
- "rikka-gltf",
- "rikka-humanoid",
- "rikka-model-core",
- "serde",
- "serde_json",
 ]
 
 [[package]]
@@ -9856,15 +8992,6 @@ name = "rikka-win32-identity"
 version = "0.1.0"
 dependencies = [
  "windows 0.101.0",
-]
-
-[[package]]
-name = "rikka-window-view"
-version = "0.1.0"
-dependencies = [
- "rikka-types",
- "rikka-wayland",
- "rikka-wayland-client",
 ]
 
 [[package]]
@@ -10025,14 +9152,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "93fc1dc3aaa9bfed95e02e6eadabb4baf7e3078b0bd1b4d7b6b0b68378900502"
 dependencies = [
  "winapi-util",
-]
-
-[[package]]
-name = "scan_kernels"
-version = "0.1.0"
-dependencies = [
- "rikka-shader-build",
- "rikka-spirv",
 ]
 
 [[package]]
@@ -10277,15 +9396,6 @@ name = "shaders"
 version = "0.1.0"
 dependencies = [
  "rikka-shader-build",
- "rikka-spirv",
-]
-
-[[package]]
-name = "shaders-3d"
-version = "0.1.0"
-dependencies = [
- "rikka-shader-build",
- "rikka-shader-programs",
  "rikka-spirv",
 ]
 
@@ -10644,19 +9754,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6ce2be8dc25455e1f91df71bfa12ad37d7af1092ae736f3a6cd0e37bc7810596"
 
 [[package]]
-name = "startup_bench"
-version = "0.1.0"
-dependencies = [
- "rikka-gpu",
- "rikka-i18n",
- "rikka-icons",
- "rikka-renderer",
- "rikka-text-catalog",
- "rikka-xdg",
- "tempfile",
-]
-
-[[package]]
 name = "static_assertions"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -10829,17 +9926,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "tar"
-version = "0.4.47"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "371538b942cd836601a670383ddda29bd103594ebfeec5b0aa66e3de8365287c"
-dependencies = [
- "filetime",
- "libc",
- "xattr",
-]
-
-[[package]]
 name = "target-features"
 version = "0.1.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -10879,26 +9965,15 @@ dependencies = [
 ]
 
 [[package]]
-name = "terminal_size"
-version = "0.4.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "230a1b821ccbd75b185820a1f1ff7b14d21da1e442e22c0863ea5f08771a8874"
-dependencies = [
- "rustix 1.1.6",
- "windows-sys 0.61.2",
-]
-
-[[package]]
 name = "text-bench"
 version = "0.1.0"
 dependencies = [
- "divan",
+ "bench-report",
  "fontdue",
  "harfrust 0.16.2",
  "rikka-test-fonts",
  "rikka-text-font",
  "rikka-text-layout",
- "rikka-text-shape",
  "rikka-text-unicode",
  "skrifa 0.50.0",
  "swash",
@@ -10925,7 +10000,6 @@ dependencies = [
 name = "text_parsers"
 version = "0.1.0"
 dependencies = [
- "rikka-test-fonts",
  "rikka-text-font",
  "skrifa 0.50.0",
  "ttf-parser",
@@ -11477,19 +10551,19 @@ dependencies = [
 name = "ui-bench"
 version = "0.1.0"
 dependencies = [
- "divan",
- "rikka-gpu",
- "rikka-renderer",
- "rikka-theme",
- "rikka-ui",
- "rikka-widgets",
+ "bench-report",
  "rustix 1.1.6",
- "serde_json",
- "tracing",
- "ui_compare",
  "ui_frontends",
- "ui_rikka_views",
  "ui_scene",
+]
+
+[[package]]
+name = "ui-compositor"
+version = "0.1.0"
+dependencies = [
+ "rikka-compositor",
+ "rikka-gpu-drivers",
+ "rikka-heap",
 ]
 
 [[package]]
@@ -11497,16 +10571,15 @@ name = "ui_compare"
 version = "0.1.0"
 dependencies = [
  "async-io",
+ "bench-report",
  "futures-util",
  "libc",
  "rikka-nvml",
  "rikka-seam",
  "rikka-session",
- "rikka-sysmon",
  "rikka-types",
  "rikka-virtual-input",
  "rustix 1.1.6",
- "serde",
  "tempfile",
  "ui_scene",
 ]
@@ -12051,15 +11124,6 @@ dependencies = [
  "log",
  "once_cell",
  "pkg-config",
-]
-
-[[package]]
-name = "web-bench"
-version = "0.1.0"
-dependencies = [
- "mdream",
- "rikka-html",
- "url",
 ]
 
 [[package]]
@@ -13515,16 +12579,6 @@ name = "x11rb-protocol"
 version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "acf4d1bc32aa46eec18caa634ec3cf4c05bfa151f12b93b510b15190f69a1ca8"
-
-[[package]]
-name = "xattr"
-version = "1.7.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "963d6fab92d5504b971dc8bd90ca743c2575e590bc8071ea5bc571598667ae08"
-dependencies = [
- "libc",
- "rustix 1.1.6",
-]
 
 [[package]]
 name = "xcb"

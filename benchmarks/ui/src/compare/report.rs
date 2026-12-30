@@ -1,8 +1,9 @@
 use std::fmt;
 
-use serde::Serializer;
+use bench_report::{Case, Measured, Unit};
 use ui_scene::Scenario;
 
+use super::Plan;
 use super::framework::Framework;
 use super::measurement::{Hover, Idle, Measurement, Startup, Steady};
 use super::process::Memory;
@@ -10,27 +11,26 @@ use super::stats::{median, spread};
 
 const MIB: f64 = 1_048_576.0;
 
-#[derive(Clone, Debug, serde::Serialize)]
+const NANOSECONDS: f64 = 1e6;
+
+#[derive(Clone, Debug)]
 pub struct Record {
     pub framework: Framework,
-    #[serde(serialize_with = "by_name")]
     pub scenario: Scenario,
     pub repetition: usize,
     pub measurement: Measurement,
 }
 
-#[derive(Clone, Debug, serde::Serialize)]
+#[derive(Clone, Debug)]
 pub struct Failure {
     pub framework: Framework,
-    #[serde(serialize_with = "by_name")]
     pub scenario: Scenario,
     pub repetition: usize,
     pub error: String,
 }
 
-#[derive(Clone, Debug, Default, serde::Serialize)]
+#[derive(Clone, Debug, Default)]
 pub struct Report {
-    pub machine: Vec<(String, String)>,
     pub records: Vec<Record>,
     pub failures: Vec<Failure>,
 }
@@ -38,9 +38,60 @@ pub struct Report {
 #[derive(Debug)]
 pub struct Markdown<'a> {
     report: &'a Report,
-    scenarios: &'a [Scenario],
-    frameworks: &'a [Framework],
+    plan: &'a Plan,
 }
+
+struct Metric {
+    folder: &'static str,
+    unit: Unit,
+    read: fn(&Measurement) -> Option<f64>,
+}
+
+const METRICS: [Metric; 5] = [
+    Metric {
+        folder: "start",
+        unit: Unit::Nanoseconds,
+        read: |measurement| match measurement {
+            Measurement::Startup(startup) => Some(startup.first_frame_ms * NANOSECONDS),
+            _ => None,
+        },
+    },
+    Metric {
+        folder: "frame",
+        unit: Unit::Nanoseconds,
+        read: |measurement| match measurement {
+            Measurement::Steady(steady) => Some(steady.cpu_ms_per_frame * NANOSECONDS),
+            Measurement::Hover(hover) => Some(hover.cpu_ms_per_move * NANOSECONDS),
+            _ => None,
+        },
+    },
+    Metric {
+        folder: "rate",
+        unit: Unit::FramesPerSecond,
+        read: |measurement| match measurement {
+            Measurement::Steady(steady) => Some(steady.fps),
+            _ => None,
+        },
+    },
+    Metric {
+        folder: "memory",
+        unit: Unit::Bytes,
+        read: |measurement| match measurement {
+            Measurement::Startup(startup) => Some(startup.memory.pss as f64),
+            Measurement::Idle(idle) => Some(idle.memory.pss as f64),
+            _ => None,
+        },
+    },
+    Metric {
+        folder: "gpu-memory",
+        unit: Unit::Bytes,
+        read: |measurement| match measurement {
+            Measurement::Startup(startup) => startup.gpu_memory.map(|bytes| bytes as f64),
+            Measurement::Idle(idle) => idle.gpu_memory.map(|bytes| bytes as f64),
+            _ => None,
+        },
+    },
+];
 
 struct Row<'a> {
     framework: Framework,
@@ -49,39 +100,72 @@ struct Row<'a> {
 
 impl Report {
     #[must_use]
-    pub fn markdown<'a>(
-        &'a self,
-        scenarios: &'a [Scenario],
-        frameworks: &'a [Framework],
-    ) -> Markdown<'a> {
-        Markdown {
-            report: self,
-            scenarios,
-            frameworks,
+    pub fn markdown<'a>(&'a self, plan: &'a Plan) -> Markdown<'a> {
+        Markdown { report: self, plan }
+    }
+
+    #[must_use]
+    pub fn cases(&self, plan: &Plan) -> Vec<Case> {
+        let mut cases = Vec::new();
+        for metric in &METRICS {
+            for scenario in &plan.scenarios {
+                let measured: Vec<Measured> = plan
+                    .frameworks
+                    .iter()
+                    .filter_map(|framework| self.measured(metric, *framework, *scenario))
+                    .collect();
+                if !measured.is_empty() {
+                    cases.push(Case {
+                        id: format!("{}/{scenario}", metric.folder),
+                        unit: metric.unit,
+                        measured,
+                    });
+                }
+            }
         }
+        cases
+    }
+
+    fn measured(
+        &self,
+        metric: &Metric,
+        framework: Framework,
+        scenario: Scenario,
+    ) -> Option<Measured> {
+        let values: Vec<f64> = self
+            .of(framework, scenario)
+            .filter_map(metric.read)
+            .collect();
+        if values.is_empty() {
+            return None;
+        }
+        let (low, high) = spread(values.iter().copied());
+        Some(Measured {
+            engine: framework.name().to_owned(),
+            value: median(values),
+            low,
+            high,
+        })
+    }
+
+    fn of(&self, framework: Framework, scenario: Scenario) -> impl Iterator<Item = &Measurement> {
+        self.records
+            .iter()
+            .filter(move |record| record.framework == framework && record.scenario == scenario)
+            .map(|record| &record.measurement)
     }
 }
 
 impl fmt::Display for Markdown<'_> {
     fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
-        for (name, value) in &self.report.machine {
-            writeln!(out, "- {name}: {value}")?;
-        }
-        for scenario in self.scenarios {
+        for scenario in &self.plan.scenarios {
             let rows: Vec<Row<'_>> = self
+                .plan
                 .frameworks
                 .iter()
                 .map(|framework| Row {
                     framework: *framework,
-                    runs: self
-                        .report
-                        .records
-                        .iter()
-                        .filter(|record| {
-                            record.framework == *framework && record.scenario == *scenario
-                        })
-                        .map(|record| &record.measurement)
-                        .collect(),
+                    runs: self.report.of(*framework, *scenario).collect(),
                 })
                 .filter(|row| !row.runs.is_empty())
                 .collect();
@@ -239,8 +323,4 @@ fn gpu_mb(values: impl Iterator<Item = Option<u64>>) -> String {
         true => "–".to_owned(),
         false => format!("{:.0}", median(known)),
     }
-}
-
-fn by_name<S: Serializer>(scenario: &Scenario, serializer: S) -> Result<S::Ok, S::Error> {
-    serializer.collect_str(scenario)
 }

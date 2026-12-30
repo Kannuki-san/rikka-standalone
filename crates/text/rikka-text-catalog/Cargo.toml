@@ -2,6 +2,7 @@
 name = "rikka-text-catalog"
 version.workspace = true
 edition.workspace = true
+autobenches = false
 autotests = false
 
 [package.metadata.rikka]
@@ -17,6 +18,10 @@ workspace = true
 [lib]
 test = false
 doctest = false
+
+[[bench]]
+name = "loading"
+harness = false
 
 [[test]]
 name = "main"
@@ -34,6 +39,10 @@ rikka-text-unicode.workspace = true
 rikka-xml.workspace = true
 rustc-hash.workspace = true
 thiserror.workspace = true
+
+[dev-dependencies]
+rikka-test-bench.workspace = true
+tempfile.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 rikka-types.workspace = true

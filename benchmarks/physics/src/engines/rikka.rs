@@ -1,5 +1,4 @@
 use std::collections::HashMap;
-use std::time::Duration;
 
 use glam::Vec3;
 use rikka_physics_collision::{Filter, Material};
@@ -185,18 +184,5 @@ impl World for RikkaWorld {
 
     fn state_hash(&self) -> Option<u64> {
         Some(self.world.state_hash())
-    }
-
-    fn enable_profile(&mut self) {
-        self.world.profile_mut().set_enabled(true);
-    }
-
-    fn profile(&self) -> Vec<(&'static str, Duration, u32)> {
-        self.world
-            .profile()
-            .entries()
-            .iter()
-            .map(|entry| (entry.name, entry.duration, entry.count))
-            .collect()
     }
 }

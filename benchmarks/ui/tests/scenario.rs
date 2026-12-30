@@ -21,7 +21,7 @@ fn scrolling_bounces_between_the_list_ends() {
 
 #[test]
 fn scenario_names_round_trip_between_driver_and_apps() {
-    for scenario in Scenario::all() {
+    for scenario in Scenario::ALL {
         assert_eq!(
             scenario.to_string().parse::<Scenario>().ok(),
             Some(scenario)

@@ -15,9 +15,11 @@ use tempfile::TempDir;
 use ui_scene::monotonic_ns;
 
 use super::error::Error;
-use super::framework::Display;
+use super::framework::{Display, beside};
 use super::process::children_named;
 use super::supervised::Supervised;
+
+const COMPOSITOR: &str = "ui-compositor";
 
 pub(crate) const OUTPUT_WIDTH: u32 = 1920;
 
@@ -79,7 +81,8 @@ pub(crate) struct Shown {
 }
 
 impl Session {
-    pub(crate) fn start(compositor: &Path) -> Result<Session, Error> {
+    pub(crate) fn start() -> Result<Session, Error> {
+        let compositor = beside(COMPOSITOR)?;
         let root = tempfile::Builder::new()
             .prefix("ui-bench-")
             .tempdir()
@@ -96,11 +99,9 @@ impl Session {
             std::env::set_var("XDG_RUNTIME_DIR", &runtime);
             std::env::set_var("WAYLAND_DISPLAY", &socket);
         }
-        let mut command = Command::new(compositor);
+        let mut command = Command::new(&compositor);
         command
-            .arg(format!("--headless={OUTPUT_WIDTH}x{OUTPUT_HEIGHT}"))
-            .arg("--no-shell")
-            .arg("--socket")
+            .args([OUTPUT_WIDTH, OUTPUT_HEIGHT].map(|side| side.to_string()))
             .arg(&socket)
             .env("RUST_LOG", "info")
             .envs(scratch_variables(root.path()))
@@ -109,7 +110,7 @@ impl Session {
             .stderr(Stdio::piped());
         let mut compositor_child =
             Supervised::spawn(&mut command).map_err(|source| Error::Spawn {
-                program: compositor.to_owned(),
+                program: compositor,
                 source,
             })?;
         let stderr = compositor_child

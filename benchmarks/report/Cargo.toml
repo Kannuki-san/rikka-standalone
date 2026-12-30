@@ -1,0 +1,37 @@
+[package]
+name = "bench-report"
+version.workspace = true
+edition.workspace = true
+autotests = false
+
+[package.metadata.rikka.test.main]
+inputs = [
+    "benchmarks/README.md",
+    "benchmarks/charts",
+    "benchmarks/results",
+]
+
+[lints]
+workspace = true
+
+[lib]
+test = false
+doctest = false
+
+[[bin]]
+name = "render-results"
+path = "src/main.rs"
+test = false
+
+[[test]]
+name = "main"
+path = "tests/main.rs"
+
+[dependencies]
+criterion.workspace = true
+jiff.workspace = true
+rikka-sysmon.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+toml.workspace = true

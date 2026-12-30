@@ -44,7 +44,7 @@ impl SeamServer {
 }
 
 impl Transport for Seam {
-    const NAME: &'static str = "rikka-seam";
+    const NAME: &'static str = "rikka";
 
     type Server = SeamServer;
 

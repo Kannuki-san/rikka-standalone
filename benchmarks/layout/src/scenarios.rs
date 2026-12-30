@@ -113,20 +113,12 @@ fn deep() -> Spec {
     )
 }
 
-pub const STACK_WITH_FLEX: Scenario = Scenario::new("stack_with_flex", stack_with_flex);
-pub const ALIGN_STRETCH: Scenario = Scenario::new("align_stretch", align_stretch);
-pub const NESTED_FLEX: Scenario = Scenario::new("nested_flex", nested_flex);
-pub const HUGE_NESTED: Scenario = Scenario::new("huge_nested", huge_nested);
-pub const LIST: Scenario = Scenario::new("list", list);
-pub const TILES: Scenario = Scenario::new("tiles", tiles);
-pub const DEEP: Scenario = Scenario::new("deep", deep);
-
 pub const SCENARIOS: &[Scenario] = &[
-    STACK_WITH_FLEX,
-    ALIGN_STRETCH,
-    NESTED_FLEX,
-    HUGE_NESTED,
-    LIST,
-    TILES,
-    DEEP,
+    Scenario::new("stack-with-flex", stack_with_flex),
+    Scenario::new("align-stretch", align_stretch),
+    Scenario::new("nested-flex", nested_flex),
+    Scenario::new("huge-nested", huge_nested),
+    Scenario::new("list", list),
+    Scenario::new("tiles", tiles),
+    Scenario::new("deep", deep),
 ];

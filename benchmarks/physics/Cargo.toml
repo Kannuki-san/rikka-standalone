@@ -2,7 +2,6 @@
 name = "physics_bench"
 version.workspace = true
 edition.workspace = true
-autobins = false
 autobenches = false
 autotests = false
 
@@ -26,30 +25,25 @@ path = "src/lib.rs"
 test = false
 doctest = false
 
-[[bin]]
-name = "physics-internals"
-path = "benches/internals.rs"
-test = false
-
-[[bin]]
+[[bench]]
 name = "rigid"
-path = "benches/rigid.rs"
-test = false
+harness = false
 
 [[test]]
 name = "main"
 path = "tests/main.rs"
 
 [dependencies]
-divan.workspace = true
 glam.workspace = true
 rapier3d.workspace = true
 rikka-physics-collision.workspace = true
-rikka-physics-core.workspace = true
 rikka-physics-geometry.workspace = true
 rikka-physics-math.workspace = true
 rikka-physics-rigid.workspace = true
 thiserror.workspace = true
+
+[dev-dependencies]
+bench-report.workspace = true
 
 [build-dependencies]
 bench-native.workspace = true

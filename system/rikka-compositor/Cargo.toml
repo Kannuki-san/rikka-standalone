@@ -2,6 +2,7 @@
 name = "rikka-compositor"
 version.workspace = true
 edition.workspace = true
+autobenches = false
 autotests = false
 
 [package.metadata.rikka]
@@ -18,6 +19,10 @@ workspace = true
 [lib]
 test = false
 doctest = false
+
+[[bench]]
+name = "frame-cost"
+harness = false
 
 [[bin]]
 name = "rikka-compositor"
@@ -104,7 +109,9 @@ tracing.workspace = true
 zbus.workspace = true
 
 [dev-dependencies]
+libc.workspace = true
 rikka-clipboard.workspace = true
+rikka-test-bench.workspace = true
 rikka-test-display.workspace = true
 rikka-test-property.workspace = true
 rikka-virtual-input.workspace = true

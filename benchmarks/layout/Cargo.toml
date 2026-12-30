@@ -2,7 +2,6 @@
 name = "layout_bench"
 version.workspace = true
 edition.workspace = true
-autobins = false
 autobenches = false
 autotests = false
 
@@ -18,19 +17,20 @@ path = "src/lib.rs"
 test = false
 doctest = false
 
-[[bin]]
+[[bench]]
 name = "layout"
-path = "benches/layout.rs"
-test = false
+harness = false
 
 [[test]]
 name = "main"
 path = "tests/main.rs"
 
 [dependencies]
-divan.workspace = true
 rikka-ui.workspace = true
 taffy.workspace = true
+
+[dev-dependencies]
+bench-report.workspace = true
 
 [build-dependencies]
 bench-native.workspace = true

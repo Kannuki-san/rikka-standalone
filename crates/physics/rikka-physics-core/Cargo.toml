@@ -2,6 +2,7 @@
 name = "rikka-physics-core"
 version.workspace = true
 edition.workspace = true
+autobenches = false
 autotests = false
 
 [package.metadata.rikka]
@@ -18,6 +19,10 @@ workspace = true
 test = false
 doctest = false
 
+[[bench]]
+name = "workers"
+harness = false
+
 [[test]]
 name = "main"
 path = "tests/main.rs"
@@ -29,3 +34,6 @@ rikka-physics-math.workspace = true
 rikka-simd.workspace = true
 rikka-sync.workspace = true
 thiserror.workspace = true
+
+[dev-dependencies]
+rikka-test-bench.workspace = true

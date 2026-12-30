@@ -53,6 +53,7 @@ pub(crate) enum Goal {
     Build { programs: Vec<String> },
     Check,
     Test { compile_only: bool },
+    Bench { benches: Vec<String> },
     Document,
 }
 
@@ -131,6 +132,11 @@ impl Goal {
                     .collect()
             }
             Self::Test { .. } => ["test", "--no-run", "--tests"].map(str::to_owned).to_vec(),
+            Self::Bench { benches } => ["bench", "--no-run", "-Zpanic-abort-tests"]
+                .map(str::to_owned)
+                .into_iter()
+                .chain(benches.iter().map(|bench| format!("--bench={bench}")))
+                .collect(),
             Self::Document => vec!["build".to_owned(), "--lib".to_owned()],
         };
         let featured = variant
@@ -148,7 +154,7 @@ impl Goal {
                 .iter()
                 .map(|package| format!("--package={package}")),
         );
-        if variant.release {
+        if variant.release && !matches!(self, Self::Bench { .. }) {
             command.push("--release".to_owned());
         }
         if variant.platform == Platform::Windows {
@@ -227,6 +233,46 @@ fn runs_on<'a>(
     runs
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Bench {
+    pub(crate) package: String,
+    pub(crate) name: String,
+    pub(crate) folder: PathBuf,
+    pub(crate) beside: Vec<String>,
+}
+
+pub(crate) fn benches(
+    metadata: &Metadata,
+    asked: &[String],
+    name: Option<&str>,
+) -> Result<Vec<Bench>> {
+    let selected = select(metadata, asked, Platform::Linux)?;
+    let mut found = Vec::new();
+    for package in &metadata.packages {
+        if !package.is_ours() || !selected.contains(&package.name) {
+            continue;
+        }
+        for target in &package.targets {
+            if target.is("bench") && name.is_none_or(|name| target.name == name) {
+                found.push(Bench {
+                    package: package.name.clone(),
+                    name: target.name.clone(),
+                    folder: package.root()?.to_owned(),
+                    beside: package.declared().beside,
+                });
+            }
+        }
+    }
+    if found.is_empty() {
+        match name {
+            Some(name) => bail!("no asked package has a benchmark {name}"),
+            None => bail!("no asked package has a benchmark"),
+        }
+    }
+    found.sort_by(|a, b| (&a.package, &a.name).cmp(&(&b.package, &b.name)));
+    Ok(found)
+}
+
 pub(crate) fn owners(metadata: &Metadata, programs: &[String]) -> Result<Vec<String>> {
     let mut owners = BTreeSet::new();
     for program in programs {
@@ -265,7 +311,7 @@ impl Plan {
             .into_iter()
             .filter(|&root| {
                 let unit = &units[root];
-                unit.mode != Mode::Test || unit.target.is("test") || unit.target.is("bench")
+                !unit.has_test_harness() || unit.target.is("test")
             })
             .collect();
         let order = order(&units, &roots)?;
@@ -490,7 +536,7 @@ fn place_packages(
     let needed: HashSet<&str> = units.iter().map(|unit| unit.pkg_id.as_str()).collect();
     let tested: HashSet<&str> = units
         .iter()
-        .filter(|unit| unit.mode == Mode::Test || unit.target.is("bench"))
+        .filter(|unit| unit.mode == Mode::Test)
         .map(|unit| unit.pkg_id.as_str())
         .collect();
     let wanted: Vec<(usize, &Package)> = metadata

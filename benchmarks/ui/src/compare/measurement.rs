@@ -1,7 +1,7 @@
 use super::process::Memory;
 use super::stats::FrameTimes;
 
-#[derive(Clone, Debug, serde::Serialize)]
+#[derive(Clone, Debug)]
 pub struct Steady {
     pub fps: f64,
     pub cpu_ms_per_frame: f64,
@@ -13,7 +13,7 @@ pub struct Steady {
     pub server_ms_per_frame: f64,
 }
 
-#[derive(Clone, Debug, serde::Serialize)]
+#[derive(Clone, Debug)]
 pub struct Idle {
     pub cpu_percent: f64,
     pub wakeups_per_second: f64,
@@ -22,7 +22,7 @@ pub struct Idle {
     pub server_percent: f64,
 }
 
-#[derive(Clone, Debug, serde::Serialize)]
+#[derive(Clone, Debug)]
 pub struct Hover {
     pub cpu_percent: f64,
     pub cpu_ms_per_move: f64,
@@ -31,7 +31,7 @@ pub struct Hover {
     pub server_percent: f64,
 }
 
-#[derive(Clone, Debug, serde::Serialize)]
+#[derive(Clone, Debug)]
 pub struct Startup {
     pub first_frame_ms: f64,
     pub window: (i32, i32),
@@ -39,7 +39,7 @@ pub struct Startup {
     pub gpu_memory: Option<u64>,
 }
 
-#[derive(Clone, Debug, serde::Serialize)]
+#[derive(Clone, Debug)]
 pub enum Measurement {
     Steady(Steady),
     Idle(Idle),

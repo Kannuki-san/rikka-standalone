@@ -2665,6 +2665,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "cloth-lab"
+version = "0.1.0"
+dependencies = [
+ "glam",
+ "rikka-gpu",
+ "rikka-humanoid",
+ "rikka-mmd",
+ "rikka-model-core",
+ "rikka-physics-bones",
+ "rikka-physics-cloth",
+ "rikka-physics-tailor",
+ "rikka-png",
+]
+
+[[package]]
 name = "cloth_kernels"
 version = "0.1.0"
 dependencies = [
@@ -4302,9 +4317,11 @@ dependencies = [
  "rikka-mime",
  "rikka-parallel",
  "rikka-sync",
+ "rikka-test-bench",
  "rikka-trash",
  "rikka-watch",
  "rustix 1.1.6",
+ "tempfile",
  "tracing",
 ]
 
@@ -6947,6 +6964,13 @@ dependencies = [
  "rikka-notifications",
  "rikka-open",
  "tracing",
+]
+
+[[package]]
+name = "nt-frames"
+version = "0.1.0"
+dependencies = [
+ "windows",
 ]
 
 [[package]]
@@ -9976,6 +10000,7 @@ version = "0.1.0"
 dependencies = [
  "arc-swap",
  "jiff 1.1.1",
+ "libc",
  "rikka-activation",
  "rikka-animation",
  "rikka-appearance",
@@ -10030,6 +10055,7 @@ dependencies = [
  "rikka-settings",
  "rikka-symbols",
  "rikka-sync",
+ "rikka-test-bench",
  "rikka-test-display",
  "rikka-test-property",
  "rikka-text",
@@ -10703,6 +10729,7 @@ dependencies = [
  "rikka-format",
  "rikka-fs",
  "rikka-sync",
+ "rikka-test-bench",
  "rikka-trash",
  "rustix 1.1.6",
  "tempfile",
@@ -10889,6 +10916,7 @@ name = "rikka-html"
 version = "0.1.0"
 dependencies = [
  "memchr",
+ "rikka-test-bench",
  "rikka-test-property",
  "thiserror 2.0.21",
  "url",
@@ -10912,6 +10940,7 @@ dependencies = [
  "rikka-i18n-catalog",
  "rikka-i18n-macros",
  "rikka-sync",
+ "rikka-test-bench",
  "rikka-types",
  "tempfile",
  "tracing",
@@ -10941,6 +10970,7 @@ version = "0.1.0"
 dependencies = [
  "rikka-dirs",
  "rikka-sync",
+ "rikka-test-bench",
  "rikka-xdg",
  "rustix 1.1.6",
  "tempfile",
@@ -12620,9 +12650,11 @@ dependencies = [
  "rikka-gpu",
  "rikka-image",
  "rikka-image-edit",
+ "rikka-parallel",
  "rikka-psd",
  "rikka-psd-render",
  "rikka-sync",
+ "rikka-test-bench",
  "rikka-test-property",
  "rikka-types",
  "thiserror 2.0.21",
@@ -12739,6 +12771,7 @@ dependencies = [
  "rikka-physics-math",
  "rikka-simd",
  "rikka-sync",
+ "rikka-test-bench",
  "thiserror 2.0.21",
 ]
 
@@ -12824,6 +12857,7 @@ dependencies = [
  "rikka-physics-core",
  "rikka-physics-geometry",
  "rikka-physics-math",
+ "rikka-test-bench",
  "thiserror 2.0.21",
 ]
 
@@ -13588,6 +13622,7 @@ dependencies = [
  "rikka-simd",
  "rikka-spirv",
  "rikka-sync",
+ "rikka-test-bench",
  "rikka-test-property",
  "rikka-test-renderer",
  "rikka-text",
@@ -13612,14 +13647,19 @@ dependencies = [
  "rikka-gpu",
  "rikka-ies",
  "rikka-ltc",
+ "rikka-model",
+ "rikka-model-gpu",
  "rikka-renderer",
+ "rikka-shader-presets-gpu",
  "rikka-shader-programs",
  "rikka-slang",
  "rikka-spirv",
  "rikka-sync",
  "rikka-test-alloc",
+ "rikka-test-bench",
  "rikka-test-renderer",
  "rikka-test-renderer-3d",
+ "rikka-text",
  "rikka-types",
  "rikka-vulkan",
  "rustc-hash 2.1.4",
@@ -13629,6 +13669,7 @@ dependencies = [
  "smallvec",
  "thiserror 2.0.21",
  "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]
@@ -13978,13 +14019,17 @@ dependencies = [
 name = "rikka-shader-compile"
 version = "0.1.0"
 dependencies = [
+ "rikka-gpu",
  "rikka-renderer",
  "rikka-renderer-3d",
  "rikka-shader-graph",
+ "rikka-shader-programs",
  "rikka-slang",
+ "rikka-test-bench",
  "rikka-test-renderer",
  "rikka-test-renderer-3d",
  "rikka-types",
+ "shaders-3d",
  "thiserror 2.0.21",
 ]
 
@@ -14441,6 +14486,10 @@ name = "rikka-test-alloc"
 version = "0.1.0"
 
 [[package]]
+name = "rikka-test-bench"
+version = "0.1.0"
+
+[[package]]
 name = "rikka-test-bus"
 version = "0.1.0"
 
@@ -14634,12 +14683,14 @@ dependencies = [
  "rikka-fs",
  "rikka-parallel",
  "rikka-sync",
+ "rikka-test-bench",
  "rikka-text-font",
  "rikka-text-unicode",
  "rikka-types",
  "rikka-xml",
  "rustc-hash 2.1.4",
  "rustix 1.1.6",
+ "tempfile",
  "thiserror 2.0.21",
  "windows",
 ]
@@ -14913,6 +14964,7 @@ dependencies = [
  "regex",
  "rikka-animation",
  "rikka-clipboard-core",
+ "rikka-gpu",
  "rikka-heap",
  "rikka-i18n",
  "rikka-input",
@@ -14921,12 +14973,14 @@ dependencies = [
  "rikka-simd",
  "rikka-symbols",
  "rikka-sync",
+ "rikka-test-bench",
  "rikka-test-property",
  "rikka-text",
  "rikka-text-document",
  "rikka-theme",
  "rikka-types",
  "rikka-ui-macros",
+ "rikka-widgets",
  "rustc-hash 2.1.4",
  "smallvec",
  "tokio",

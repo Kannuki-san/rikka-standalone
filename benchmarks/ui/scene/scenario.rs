@@ -30,18 +30,27 @@ impl fmt::Display for ScenarioError {
 impl std::error::Error for ScenarioError {}
 
 impl Scenario {
-    #[must_use]
-    pub fn all() -> Vec<Scenario> {
-        let mut all = vec![Scenario::Startup];
-        for count in CELL_COUNTS {
-            for motion in Motion::ALL {
-                all.push(Scenario::Cells { count, motion });
-            }
-        }
-        all.push(Scenario::Scroll);
-        all.push(Scenario::Hover);
-        all
-    }
+    pub const ALL: [Scenario; 7] = [
+        Scenario::Startup,
+        Scenario::Cells {
+            count: 1000,
+            motion: Motion::Idle,
+        },
+        Scenario::Cells {
+            count: 1000,
+            motion: Motion::One,
+        },
+        Scenario::Cells {
+            count: 1000,
+            motion: Motion::Anim,
+        },
+        Scenario::Cells {
+            count: 3000,
+            motion: Motion::Anim,
+        },
+        Scenario::Scroll,
+        Scenario::Hover,
+    ];
 
     pub fn from_args() -> Result<Scenario, ScenarioError> {
         let name = std::env::args().nth(1).unwrap_or_default();

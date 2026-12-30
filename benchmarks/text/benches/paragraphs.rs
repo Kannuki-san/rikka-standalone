@@ -1,28 +1,42 @@
 use std::hint::black_box;
 use std::path::PathBuf;
+use std::process::ExitCode;
 
-use divan::Bencher;
-use divan::counter::CharsCount;
+use bench_report::{Comparison, Mode, Result, Suite};
+use rikka_text_layout::ShapedParagraph;
 use text_paragraphs::{CosmicParagraphs, ParleyParagraphs, RikkaParagraphs};
 use text_samples::paragraph_cases;
 
-fn main() {
-    divan::main();
-}
-
-fn names() -> Vec<&'static str> {
-    paragraph_cases().iter().map(|case| case.name).collect()
-}
-
-fn text(name: &str) -> String {
-    paragraph_cases()
-        .into_iter()
-        .find(|case| case.name == name)
-        .expect("paragraph case should exist")
-        .text
+fn main() -> ExitCode {
+    Suite::run("text-paragraphs", |suite| {
+        for sample in paragraph_cases() {
+            let fonts = RikkaParagraphs::new().font_files(&sample.text);
+            suite.compare(
+                &format!("shape-and-lay/{}", sample.name),
+                Mode::Repeated,
+                |case| {
+                    shape_and_lay::<Rikka>(case, &fonts, &sample.text)?;
+                    shape_and_lay::<CosmicParagraphs>(case, &fonts, &sample.text)?;
+                    shape_and_lay::<ParleyParagraphs>(case, &fonts, &sample.text)
+                },
+            )?;
+            suite.compare(
+                &format!("relayout/{}", sample.name),
+                Mode::Repeated,
+                |case| {
+                    relayout::<Rikka>(case, &fonts, &sample.text)?;
+                    relayout::<CosmicParagraphs>(case, &fonts, &sample.text)?;
+                    relayout::<ParleyParagraphs>(case, &fonts, &sample.text)
+                },
+            )?;
+        }
+        Ok(())
+    })
 }
 
 trait Typesetter {
+    const NAME: &'static str;
+
     fn new(fonts: &[PathBuf]) -> Self;
 
     fn shape_and_lay(&mut self, text: &str) -> usize;
@@ -32,11 +46,13 @@ trait Typesetter {
 
 struct Rikka {
     paragraphs: RikkaParagraphs,
-    shaped: Option<rikka_text_layout::ShapedParagraph>,
+    shaped: Option<ShapedParagraph>,
 }
 
 impl Typesetter for Rikka {
-    fn new(_fonts: &[PathBuf]) -> Self {
+    const NAME: &'static str = "rikka";
+
+    fn new(_: &[PathBuf]) -> Self {
         Self {
             paragraphs: RikkaParagraphs::new(),
             shaped: None,
@@ -56,60 +72,62 @@ impl Typesetter for Rikka {
     }
 }
 
-struct Cosmic(CosmicParagraphs);
+impl Typesetter for CosmicParagraphs {
+    const NAME: &'static str = "cosmic-text";
 
-impl Typesetter for Cosmic {
     fn new(fonts: &[PathBuf]) -> Self {
-        Self(CosmicParagraphs::new(fonts))
+        CosmicParagraphs::new(fonts)
     }
 
     fn shape_and_lay(&mut self, text: &str) -> usize {
-        self.0.shape_and_lay(text)
+        CosmicParagraphs::shape_and_lay(self, text)
     }
 
     fn relay(&mut self, wide: bool) -> usize {
-        self.0.lay(wide)
+        self.lay(wide)
     }
 }
 
-struct Parley(ParleyParagraphs);
+impl Typesetter for ParleyParagraphs {
+    const NAME: &'static str = "parley";
 
-impl Typesetter for Parley {
     fn new(fonts: &[PathBuf]) -> Self {
-        Self(ParleyParagraphs::new(fonts))
+        ParleyParagraphs::new(fonts)
     }
 
     fn shape_and_lay(&mut self, text: &str) -> usize {
-        self.0.shape_and_lay(text)
+        ParleyParagraphs::shape_and_lay(self, text)
     }
 
     fn relay(&mut self, wide: bool) -> usize {
-        self.0.lay(wide)
+        self.lay(wide)
     }
 }
 
-fn fonts(text: &str) -> Vec<PathBuf> {
-    RikkaParagraphs::new().font_files(text)
+fn warmed<T: Typesetter>(fonts: &[PathBuf], text: &str) -> T {
+    let mut typesetter = T::new(fonts);
+    typesetter.shape_and_lay(text);
+    typesetter
 }
 
-#[divan::bench(types = [Rikka, Cosmic, Parley], args = names())]
-fn shape_and_lay<T: Typesetter>(bencher: Bencher, name: &str) {
-    let text = text(name);
-    let mut typesetter = T::new(&fonts(&text));
-    typesetter.shape_and_lay(&text);
-    bencher
-        .counter(CharsCount::of_str(&text))
-        .bench_local(|| typesetter.shape_and_lay(black_box(&text)));
+fn shape_and_lay<T: Typesetter>(
+    case: &mut Comparison<'_>,
+    fonts: &[PathBuf],
+    text: &str,
+) -> Result<()> {
+    let mut typesetter: T = warmed(fonts, text);
+    case.engine(T::NAME, |bencher| {
+        bencher.iter(|| typesetter.shape_and_lay(black_box(text)));
+    })
 }
 
-#[divan::bench(types = [Rikka, Cosmic, Parley], args = names())]
-fn relayout<T: Typesetter>(bencher: Bencher, name: &str) {
-    let text = text(name);
-    let mut typesetter = T::new(&fonts(&text));
-    typesetter.shape_and_lay(&text);
+fn relayout<T: Typesetter>(case: &mut Comparison<'_>, fonts: &[PathBuf], text: &str) -> Result<()> {
+    let mut typesetter: T = warmed(fonts, text);
     let mut wide = false;
-    bencher.counter(CharsCount::of_str(&text)).bench_local(|| {
-        wide = !wide;
-        typesetter.relay(wide)
-    });
+    case.engine(T::NAME, |bencher| {
+        bencher.iter(|| {
+            wide = !wide;
+            typesetter.relay(wide)
+        });
+    })
 }

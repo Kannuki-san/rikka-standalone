@@ -1,69 +1,49 @@
-use std::sync::LazyLock;
+use std::process::ExitCode;
 
-use divan::Bencher;
-use divan::counter::ItemsCount;
-use physics_bench::{Box3d, Bullet, Engine, Jolt, Rapier, Rikka, Scene, Size, Stage};
+use bench_report::{BatchSize, Comparison, Mode, Result, Suite};
+use physics_bench::{Box3d, Bullet, Engine, Jolt, Rapier, Rikka, SCENES, Scene, Size, Stage};
 
-static SIZE: LazyLock<Size> = LazyLock::new(Size::from_args);
+const SAMPLES: Mode = Mode::OncePerSample { samples: 10 };
 
-fn main() {
-    divan::main();
+fn main() -> ExitCode {
+    Suite::run("physics", |suite| {
+        let cores = suite.physical_cores()?;
+        for scene in SCENES {
+            suite.compare(&format!("one-thread/{}", scene.name), SAMPLES, |case| {
+                simulate::<Rikka>(case, scene, 1)?;
+                simulate::<Box3d>(case, scene, 1)?;
+                simulate::<Jolt>(case, scene, 1)?;
+                simulate::<Rapier>(case, scene, 1)?;
+                simulate::<Bullet>(case, scene, 1)
+            })?;
+        }
+        for scene in SCENES {
+            suite.compare(&format!("all-cores/{}", scene.name), SAMPLES, |case| {
+                simulate::<Rikka>(case, scene, cores)?;
+                simulate::<Box3d>(case, scene, cores)?;
+                simulate::<Jolt>(case, scene, cores)?;
+                simulate::<Rapier>(case, scene, cores)
+            })?;
+        }
+        Ok(())
+    })
 }
 
-fn worker_counts() -> Vec<usize> {
-    SIZE.worker_counts()
-}
-
-fn simulate<E: Engine>(bencher: Bencher, scene: &Scene, workers: usize) {
-    let timed = scene.steps(*SIZE) - 1;
-    bencher
-        .counter(ItemsCount::new(timed))
-        .with_inputs(|| {
-            let mut stage = Stage::new::<E>(scene, *SIZE, workers).expect("scene should build");
-            stage.step().expect("first step should run");
-            stage
-        })
-        .bench_local_values(|mut stage| {
-            stage.run(timed).expect("scene should step");
-            stage
-        });
-}
-
-macro_rules! scenes {
-    ($($scene:ident => $constant:ident),* $(,)?) => {
-        $(
-            mod $scene {
-                use super::*;
-
-                #[divan::bench(
-                    types = [Rikka, Box3d, Jolt, Rapier],
-                    args = worker_counts(),
-                    sample_count = 5,
-                    sample_size = 1,
-                )]
-                fn threaded<E: Engine>(bencher: Bencher, workers: usize) {
-                    simulate::<E>(bencher, &physics_bench::$constant, workers);
-                }
-
-                #[divan::bench(sample_count = 5, sample_size = 1)]
-                fn bullet(bencher: Bencher) {
-                    simulate::<Bullet>(bencher, &physics_bench::$constant, 1);
-                }
-            }
-        )*
-    };
-}
-
-scenes! {
-    convex_pile => CONVEX_PILE,
-    joint_grid => JOINT_GRID,
-    junkyard => JUNKYARD,
-    large_pyramid => LARGE_PYRAMID,
-    large_world => LARGE_WORLD,
-    many_pyramids => MANY_PYRAMIDS,
-    spinner => SPINNER,
-    trees100 => TREES100,
-    trees50 => TREES50,
-    trees25 => TREES25,
-    washer => WASHER,
+fn simulate<E: Engine>(case: &mut Comparison<'_>, scene: &Scene, workers: usize) -> Result<()> {
+    let timed = scene.steps(Size::Full) - 1;
+    case.engine_over(E::NAME, timed, |bencher| {
+        bencher.iter_batched(
+            || {
+                let mut stage =
+                    Stage::new::<E>(scene, Size::Full, workers).expect("scene should build");
+                stage.step().expect("first step should run");
+                stage
+            },
+            |mut stage| {
+                stage.run(timed).expect("scene should step");
+                stage
+            },
+            BatchSize::PerIteration,
+        );
+    })
 }

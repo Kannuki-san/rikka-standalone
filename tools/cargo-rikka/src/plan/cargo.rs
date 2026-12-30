@@ -29,6 +29,12 @@ pub(crate) struct Unit {
     pub(crate) dependencies: Vec<Dependency>,
 }
 
+impl Unit {
+    pub(crate) fn has_test_harness(&self) -> bool {
+        self.mode == Mode::Test && !self.target.is("bench")
+    }
+}
+
 #[derive(Debug, Deserialize)]
 pub(crate) struct Target {
     pub(crate) kind: Vec<String>,

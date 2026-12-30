@@ -1,26 +1,47 @@
 use std::hint::black_box;
+use std::process::ExitCode;
 
-use divan::Bencher;
-use divan::counter::ItemsCount;
+use bench_report::{Comparison, Mode, Result, Suite};
 use rikka_test_fonts::find_loaded_font;
 use rikka_text_font::{Font, FontFile, GlyphId, Location, Tag};
-use text_parsers::{FONT_CASES, FontCase, font_case, installed_font_cases};
+use text_parsers::{FONT_CASES, FontCase};
 use text_raster::{
     FreeType, PreparedMasks, RikkaMasks, SwashMasks, raster_glyphs, subpixel_offset,
 };
 
-const SIZES: [u32; 5] = [12, 16, 24, 48, 96];
+const SIZES: [u32; 2] = [16, 48];
 
-fn main() {
-    divan::main();
-}
-
-fn static_instances() -> Vec<&'static str> {
-    FONT_CASES
-        .iter()
-        .filter(|case| case.weight.is_none() && find_loaded_font(case.file).is_some())
-        .map(|case| case.name)
-        .collect()
+fn main() -> ExitCode {
+    Suite::run("text-raster", |suite| {
+        for case in FONT_CASES {
+            let subject = Subject::new(case);
+            for ppem in SIZES {
+                suite.compare(
+                    &format!("font/{}-{ppem}", case.name),
+                    Mode::Repeated,
+                    |compared| {
+                        rasterize::<Rikka>(compared, &subject, ppem)?;
+                        rasterize::<Swash>(compared, &subject, ppem)?;
+                        rasterize::<Freetype>(compared, &subject, ppem)
+                    },
+                )?;
+            }
+            if case.weight.is_some() {
+                continue;
+            }
+            for ppem in SIZES {
+                suite.compare(
+                    &format!("prepared/{}-{ppem}", case.name),
+                    Mode::Repeated,
+                    |compared| {
+                        rasterize::<RikkaPrepared>(compared, &subject, ppem)?;
+                        rasterize::<Fontdue>(compared, &subject, ppem)
+                    },
+                )?;
+            }
+        }
+        Ok(())
+    })
 }
 
 struct Subject {
@@ -32,9 +53,8 @@ struct Subject {
 }
 
 impl Subject {
-    fn new(name: &str) -> Self {
-        let case = font_case(name).expect("font case should exist");
-        let data = find_loaded_font(case.file).expect("font should be installed");
+    fn new(case: FontCase) -> Self {
+        let data = find_loaded_font(case.file).expect("the font is installed");
         let font = FontFile::new(data)
             .and_then(|file| file.face(case.index))
             .expect("font should parse");
@@ -54,14 +74,29 @@ impl Subject {
 }
 
 trait Rasterizer {
+    const NAME: &'static str;
+
     fn new(subject: &Subject) -> Self;
 
     fn render(&mut self, subject: &Subject, ppem: f32) -> usize;
 }
 
+fn rasterize<R: Rasterizer>(
+    compared: &mut Comparison<'_>,
+    subject: &Subject,
+    ppem: u32,
+) -> Result<()> {
+    let mut rasterizer = R::new(subject);
+    compared.engine(R::NAME, |bencher| {
+        bencher.iter(|| rasterizer.render(subject, black_box(ppem as f32)));
+    })
+}
+
 struct Rikka(RikkaMasks);
 
 impl Rasterizer for Rikka {
+    const NAME: &'static str = "rikka";
+
     fn new(subject: &Subject) -> Self {
         Self(RikkaMasks::new().location(subject.location.clone()))
     }
@@ -82,6 +117,8 @@ impl Rasterizer for Rikka {
 struct RikkaPrepared(PreparedMasks);
 
 impl Rasterizer for RikkaPrepared {
+    const NAME: &'static str = "rikka";
+
     fn new(subject: &Subject) -> Self {
         Self(PreparedMasks::new(
             &subject.font,
@@ -98,6 +135,8 @@ impl Rasterizer for RikkaPrepared {
 struct Fontdue(fontdue::Font);
 
 impl Rasterizer for Fontdue {
+    const NAME: &'static str = "fontdue";
+
     fn new(subject: &Subject) -> Self {
         let settings = fontdue::FontSettings {
             collection_index: subject.case.index,
@@ -124,6 +163,8 @@ struct Swash {
 }
 
 impl Rasterizer for Swash {
+    const NAME: &'static str = "swash";
+
     fn new(subject: &Subject) -> Self {
         Self {
             masks: SwashMasks::new().weight(subject.case.weight),
@@ -145,6 +186,8 @@ impl Rasterizer for Swash {
 struct Freetype(FreeType);
 
 impl Rasterizer for Freetype {
+    const NAME: &'static str = "freetype";
+
     fn new(subject: &Subject) -> Self {
         Self(
             FreeType::open(subject.data, subject.case.index)
@@ -156,18 +199,4 @@ impl Rasterizer for Freetype {
     fn render(&mut self, subject: &Subject, ppem: f32) -> usize {
         self.0.render_all(&subject.glyphs, ppem)
     }
-}
-
-#[divan::bench(types = [Rikka, Swash, Freetype], consts = SIZES, args = installed_font_cases())]
-fn rasterize<R: Rasterizer, const PPEM: u32>(bencher: Bencher, name: &str) {
-    let subject = Subject::new(name);
-    let mut rasterizer = R::new(&subject);
-    bencher
-        .counter(ItemsCount::new(subject.glyphs.len()))
-        .bench_local(|| rasterizer.render(&subject, black_box(PPEM as f32)));
-}
-
-#[divan::bench(types = [RikkaPrepared, Fontdue], consts = SIZES, args = static_instances())]
-fn rasterize_prepared<R: Rasterizer, const PPEM: u32>(bencher: Bencher, name: &str) {
-    rasterize::<R, PPEM>(bencher, name);
 }

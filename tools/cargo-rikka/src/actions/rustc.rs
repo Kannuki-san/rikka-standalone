@@ -164,10 +164,7 @@ pub(crate) fn compile(
 
     let mut action = Action::new(label(unit, placed, emit), arguments);
     action.outputs = vec![output.clone()];
-    match (
-        &placed.tests,
-        unit.mode == Mode::Test || unit.target.is("bench"),
-    ) {
+    match (&placed.tests, unit.mode == Mode::Test) {
         (Some(tests), true) => {
             action.lend(&placed.folder, tests)?;
             action.borrow(&placed.borrowed)?;
@@ -220,7 +217,8 @@ fn described_crate(plan: &Plan, index: usize, emit: Emit) -> Result<Vec<String>>
         .to_owned(),
     ];
     match unit.mode {
-        Mode::Test => arguments.push("--test".to_owned()),
+        Mode::Test if unit.has_test_harness() => arguments.push("--test".to_owned()),
+        Mode::Test => arguments.push("--cfg=test".to_owned()),
         _ => {
             let kinds = &unit.target.crate_types;
             let is_rust_library = |kind: &&String| matches!(kind.as_str(), "lib" | "rlib");
@@ -259,7 +257,7 @@ fn code_flags(plan: &Plan, toolchain: &Toolchain, index: usize, emit: Emit) -> V
     let unit = &plan.units[index];
     let profile = &unit.profile;
     let id = &plan.ids[index];
-    let test = unit.mode == Mode::Test;
+    let test = unit.has_test_harness();
     let mut flags: Vec<String> = EVERY_CRATE.map(str::to_owned).to_vec();
     flags.push(format!("--remap-path-prefix={ROOT}=."));
     flags.push(format!("-Cmetadata={id}"));
@@ -331,7 +329,7 @@ fn code_flags(plan: &Plan, toolchain: &Toolchain, index: usize, emit: Emit) -> V
 
 fn uses_cranelift(unit: &Unit) -> bool {
     unit.profile.codegen_backend.as_deref() == Some(CRANELIFT)
-        && unit.mode != Mode::Test
+        && !unit.has_test_harness()
         && unit.platform.is_none()
 }
 

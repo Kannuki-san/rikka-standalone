@@ -2,6 +2,18 @@
 name = "ui_compare"
 version.workspace = true
 edition.workspace = true
+autobenches = false
+
+[package.metadata.rikka]
+beside = [
+    "ui-app-bui",
+    "ui-app-egui",
+    "ui-app-gpui",
+    "ui-app-gpui-fast",
+    "ui-app-iced",
+    "ui-app-rikka",
+    "ui-compositor",
+]
 
 [lints]
 workspace = true
@@ -11,17 +23,20 @@ path = "lib.rs"
 test = false
 doctest = false
 
+[[bench]]
+name = "apps"
+harness = false
+
 [dependencies]
 async-io.workspace = true
+bench-report.workspace = true
 futures-util.workspace = true
 libc.workspace = true
 rikka-nvml.workspace = true
 rikka-seam.workspace = true
 rikka-session.workspace = true
-rikka-sysmon.workspace = true
 rikka-types.workspace = true
 rikka-virtual-input.workspace = true
 rustix.workspace = true
-serde.workspace = true
 tempfile.workspace = true
 ui_scene.workspace = true

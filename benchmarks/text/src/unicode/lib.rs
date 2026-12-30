@@ -41,10 +41,6 @@ pub fn unicode_cases() -> Vec<UnicodeCase> {
     cases
 }
 
-pub fn unicode_case(name: &str) -> Option<UnicodeCase> {
-    unicode_cases().into_iter().find(|case| case.name == name)
-}
-
 fn bounded(text: &str, mut starts: Vec<usize>) -> Vec<usize> {
     starts.push(0);
     starts.push(text.len());

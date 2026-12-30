@@ -2,6 +2,7 @@
 name = "rikka-html"
 version.workspace = true
 edition.workspace = true
+autobenches = false
 autotests = false
 
 [lints]
@@ -10,6 +11,10 @@ workspace = true
 [lib]
 test = false
 doctest = false
+
+[[bench]]
+name = "articles"
+harness = false
 
 [[test]]
 name = "main"
@@ -21,4 +26,5 @@ thiserror.workspace = true
 url.workspace = true
 
 [dev-dependencies]
+rikka-test-bench.workspace = true
 rikka-test-property.workspace = true

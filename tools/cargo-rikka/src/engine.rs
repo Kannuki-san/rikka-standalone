@@ -135,7 +135,7 @@ impl Engine {
             Goal::Test {
                 compile_only: false,
             } => self.test(&nodes, options, &mut built).await?,
-            Goal::Test { compile_only: true } | Goal::Build { .. } => {
+            Goal::Test { compile_only: true } | Goal::Build { .. } | Goal::Bench { .. } => {
                 for &root in &shop.plan.roots {
                     let pending = nodes[root]
                         .object
@@ -543,12 +543,21 @@ impl Shop {
         action: &Action,
         finished: &Finished,
     ) -> Result<Artifact, Halt> {
-        if emit != Emit::Object || finished.exit_code != 0 {
-            let shown = diagnostics::read(&finished.stderr).shown;
-            progress::print(&shown);
-        }
+        let shown = match emit != Emit::Object || finished.exit_code != 0 {
+            true => diagnostics::read(&finished.stderr).shown,
+            false => String::new(),
+        };
+        progress::print(&shown);
         if finished.exit_code != 0 {
-            return Err(failed(anyhow!("{} failed", action.label)));
+            return Err(failed(match shown.is_empty() {
+                true => anyhow!(
+                    "{} ended with {} and explained nothing: {}",
+                    action.label,
+                    finished.exit_code,
+                    finished.stderr.trim()
+                ),
+                false => anyhow!("{} failed", action.label),
+            }));
         }
         let path = rustc::output(&self.plan, index, emit);
         let file = finished

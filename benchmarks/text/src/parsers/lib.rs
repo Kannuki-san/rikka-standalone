@@ -1,4 +1,3 @@
-use rikka_test_fonts::find_loaded_font;
 use rikka_text_font::{Font, FontFile, GlyphId, Location, OutlineScratch, OutlineSink, Tag};
 use skrifa::instance::{Location as SkrifaLocation, Size};
 use skrifa::outline::{DrawSettings, OutlinePen};
@@ -35,18 +34,6 @@ pub const FONT_CASES: [FontCase; 3] = [
         weight: None,
     },
 ];
-
-pub fn font_case(name: &str) -> Option<FontCase> {
-    FONT_CASES.into_iter().find(|case| case.name == name)
-}
-
-pub fn installed_font_cases() -> Vec<&'static str> {
-    FONT_CASES
-        .iter()
-        .filter(|case| find_loaded_font(case.file).is_some())
-        .map(|case| case.name)
-        .collect()
-}
 
 pub fn codepoints() -> Vec<u32> {
     (0x21u32..0x7F).chain(0x4E00..0x4E00 + IDEOGRAPHS).collect()

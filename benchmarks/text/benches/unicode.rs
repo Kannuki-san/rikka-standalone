@@ -1,152 +1,91 @@
 use std::hint::black_box;
+use std::process::ExitCode;
 
-use divan::Bencher;
-use divan::counter::BytesCount;
+use bench_report::{Mode, Suite};
+use rikka_text_unicode::{Bidi, TextAnalysis};
 use text_unicode::{
     icu_graphemes, icu_lines, icu_nfc, icu_nfd, icu_words, rikka_bidi, rikka_graphemes,
-    rikka_lines, rikka_nfc, rikka_nfd, rikka_words, unicode_case, unicode_cases, unicode_rs_bidi,
+    rikka_lines, rikka_nfc, rikka_nfd, rikka_words, unicode_cases, unicode_rs_bidi,
     unicode_rs_graphemes, unicode_rs_lines, unicode_rs_nfc, unicode_rs_nfd, unicode_rs_words,
 };
 
-fn main() {
-    divan::main();
+type Run = fn(&str) -> usize;
+
+struct Operation {
+    name: &'static str,
+    engines: [(&'static str, Run); 3],
 }
 
-fn names() -> Vec<&'static str> {
-    unicode_cases().iter().map(|case| case.name).collect()
-}
+const OPERATIONS: [Operation; 5] = [
+    Operation {
+        name: "graphemes",
+        engines: [
+            ("rikka", |text| rikka_graphemes(text).len()),
+            ("icu4x", |text| icu_graphemes(text).len()),
+            ("unicode-rs", |text| unicode_rs_graphemes(text).len()),
+        ],
+    },
+    Operation {
+        name: "words",
+        engines: [
+            ("rikka", |text| rikka_words(text).len()),
+            ("icu4x", |text| icu_words(text).len()),
+            ("unicode-rs", |text| unicode_rs_words(text).len()),
+        ],
+    },
+    Operation {
+        name: "line-breaks",
+        engines: [
+            ("rikka", |text| rikka_lines(text).len()),
+            ("icu4x", |text| icu_lines(text).len()),
+            ("unicode-rs", |text| unicode_rs_lines(text).len()),
+        ],
+    },
+    Operation {
+        name: "nfc",
+        engines: [
+            ("rikka", |text| rikka_nfc(text).len()),
+            ("icu4x", |text| icu_nfc(text).len()),
+            ("unicode-rs", |text| unicode_rs_nfc(text).len()),
+        ],
+    },
+    Operation {
+        name: "nfd",
+        engines: [
+            ("rikka", |text| rikka_nfd(text).len()),
+            ("icu4x", |text| icu_nfd(text).len()),
+            ("unicode-rs", |text| unicode_rs_nfd(text).len()),
+        ],
+    },
+];
 
-fn text(name: &str) -> String {
-    unicode_case(name).expect("unicode case should exist").text
-}
-
-trait Unicode {
-    fn graphemes(text: &str) -> usize;
-
-    fn words(text: &str) -> usize;
-
-    fn lines(text: &str) -> usize;
-
-    fn nfc(text: &str) -> usize;
-
-    fn nfd(text: &str) -> usize;
-}
-
-struct Rikka;
-
-impl Unicode for Rikka {
-    fn graphemes(text: &str) -> usize {
-        rikka_graphemes(text).len()
-    }
-
-    fn words(text: &str) -> usize {
-        rikka_words(text).len()
-    }
-
-    fn lines(text: &str) -> usize {
-        rikka_lines(text).len()
-    }
-
-    fn nfc(text: &str) -> usize {
-        rikka_nfc(text).len()
-    }
-
-    fn nfd(text: &str) -> usize {
-        rikka_nfd(text).len()
-    }
-}
-
-struct Icu4x;
-
-impl Unicode for Icu4x {
-    fn graphemes(text: &str) -> usize {
-        icu_graphemes(text).len()
-    }
-
-    fn words(text: &str) -> usize {
-        icu_words(text).len()
-    }
-
-    fn lines(text: &str) -> usize {
-        icu_lines(text).len()
-    }
-
-    fn nfc(text: &str) -> usize {
-        icu_nfc(text).len()
-    }
-
-    fn nfd(text: &str) -> usize {
-        icu_nfd(text).len()
-    }
-}
-
-struct UnicodeRs;
-
-impl Unicode for UnicodeRs {
-    fn graphemes(text: &str) -> usize {
-        unicode_rs_graphemes(text).len()
-    }
-
-    fn words(text: &str) -> usize {
-        unicode_rs_words(text).len()
-    }
-
-    fn lines(text: &str) -> usize {
-        unicode_rs_lines(text).len()
-    }
-
-    fn nfc(text: &str) -> usize {
-        unicode_rs_nfc(text).len()
-    }
-
-    fn nfd(text: &str) -> usize {
-        unicode_rs_nfd(text).len()
-    }
-}
-
-fn run(bencher: Bencher, name: &str, operation: fn(&str) -> usize) {
-    let text = text(name);
-    bencher
-        .counter(BytesCount::of_str(&text))
-        .bench_local(|| operation(black_box(&text)));
-}
-
-#[divan::bench(types = [Rikka, Icu4x, UnicodeRs], args = names())]
-fn graphemes<U: Unicode>(bencher: Bencher, name: &str) {
-    run(bencher, name, U::graphemes);
-}
-
-#[divan::bench(types = [Rikka, Icu4x, UnicodeRs], args = names())]
-fn words<U: Unicode>(bencher: Bencher, name: &str) {
-    run(bencher, name, U::words);
-}
-
-#[divan::bench(types = [Rikka, Icu4x, UnicodeRs], args = names())]
-fn line_breaks<U: Unicode>(bencher: Bencher, name: &str) {
-    run(bencher, name, U::lines);
-}
-
-#[divan::bench(types = [Rikka, Icu4x, UnicodeRs], args = names())]
-fn nfc<U: Unicode>(bencher: Bencher, name: &str) {
-    run(bencher, name, U::nfc);
-}
-
-#[divan::bench(types = [Rikka, Icu4x, UnicodeRs], args = names())]
-fn nfd<U: Unicode>(bencher: Bencher, name: &str) {
-    run(bencher, name, U::nfd);
-}
-
-#[divan::bench(args = names())]
-fn bidi_rikka(bencher: Bencher, name: &str) {
-    let text = text(name);
-    let mut bidi = rikka_text_unicode::Bidi::new();
-    let mut analysis = rikka_text_unicode::TextAnalysis::new();
-    bencher
-        .counter(BytesCount::of_str(&text))
-        .bench_local(|| rikka_bidi(&mut bidi, &mut analysis, black_box(&text)));
-}
-
-#[divan::bench(args = names())]
-fn bidi_unicode_rs(bencher: Bencher, name: &str) {
-    run(bencher, name, unicode_rs_bidi);
+fn main() -> ExitCode {
+    Suite::run("text-unicode", |suite| {
+        for sample in unicode_cases() {
+            let text = sample.text.as_str();
+            for operation in &OPERATIONS {
+                suite.compare(
+                    &format!("{}/{}", operation.name, sample.name),
+                    Mode::Repeated,
+                    |case| {
+                        for (engine, run) in operation.engines {
+                            case.engine(engine, |bencher| bencher.iter(|| run(black_box(text))))?;
+                        }
+                        Ok(())
+                    },
+                )?;
+            }
+            suite.compare(&format!("bidi/{}", sample.name), Mode::Repeated, |case| {
+                let mut bidi = Bidi::new();
+                let mut analysis = TextAnalysis::new();
+                case.engine("rikka", |bencher| {
+                    bencher.iter(|| rikka_bidi(&mut bidi, &mut analysis, black_box(text)));
+                })?;
+                case.engine("unicode-rs", |bencher| {
+                    bencher.iter(|| unicode_rs_bidi(black_box(text)));
+                })
+            })?;
+        }
+        Ok(())
+    })
 }

@@ -66,7 +66,7 @@ struct Uses {
 impl Unused {
     pub(crate) fn add(&mut self, plan: &Plan, index: usize, unused: &[String]) {
         let unit = &plan.units[index];
-        let kind = usize::from(unit.mode == Mode::Test || unit.target.is("bench"));
+        let kind = usize::from(unit.mode == Mode::Test);
         let uses = self.packages.entry(plan.placed(index).index).or_default();
         for dependency in &unit.dependencies {
             if !plan.is_linkable(dependency.index) {

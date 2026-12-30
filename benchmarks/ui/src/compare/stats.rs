@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct FrameTimes {
     pub frames: usize,
     pub p50_ms: f64,

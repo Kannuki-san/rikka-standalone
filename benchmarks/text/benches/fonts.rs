@@ -1,30 +1,69 @@
 use std::hint::black_box;
+use std::process::ExitCode;
 
-use divan::Bencher;
-use divan::counter::ItemsCount;
+use bench_report::{Comparison, Mode, Result, Suite};
 use rikka_test_fonts::find_loaded_font;
 use rikka_text_font::FontFile;
-use text_parsers::{
-    FontCase, RikkaParser, SkrifaParser, TtfParser, codepoints, font_case, installed_font_cases,
-};
+use text_parsers::{FONT_CASES, FontCase, RikkaParser, SkrifaParser, TtfParser, codepoints};
 use text_raster::{FreeType, raster_glyphs};
 
-fn main() {
-    divan::main();
-}
-
-fn subject(name: &str) -> (FontCase, &'static [u8]) {
-    let case = font_case(name).expect("font case should exist");
-    (
-        case,
-        find_loaded_font(case.file).expect("font should be installed"),
-    )
+fn main() -> ExitCode {
+    Suite::run("text-fonts", |suite| {
+        for case in FONT_CASES {
+            let data = find_loaded_font(case.file).expect("the font is installed");
+            if case.weight.is_none() {
+                suite.compare(
+                    &format!("parse/{}", case.name),
+                    Mode::Repeated,
+                    |compared| {
+                        parse::<RikkaParser>(compared, data, &case)?;
+                        parse::<SkrifaParser>(compared, data, &case)?;
+                        parse::<TtfParser>(compared, data, &case)?;
+                        compared.engine("freetype", |bencher| {
+                            bencher.iter(|| FreeType::open(black_box(data), case.index).is_some());
+                        })
+                    },
+                )?;
+                suite.compare(
+                    &format!("characters/{}", case.name),
+                    Mode::Repeated,
+                    |compared| {
+                        characters::<RikkaParser>(compared, data, &case)?;
+                        characters::<SkrifaParser>(compared, data, &case)?;
+                        characters::<TtfParser>(compared, data, &case)
+                    },
+                )?;
+            }
+            suite.compare(
+                &format!("outlines/{}", case.name),
+                Mode::Repeated,
+                |compared| {
+                    outlines::<RikkaParser>(compared, data, &case)?;
+                    outlines::<SkrifaParser>(compared, data, &case)?;
+                    outlines::<TtfParser>(compared, data, &case)?;
+                    freetype_outlines(compared, data, &case)
+                },
+            )?;
+            suite.compare(
+                &format!("advances/{}", case.name),
+                Mode::Repeated,
+                |compared| {
+                    advances::<RikkaParser>(compared, data, &case)?;
+                    advances::<SkrifaParser>(compared, data, &case)?;
+                    advances::<TtfParser>(compared, data, &case)
+                },
+            )?;
+        }
+        Ok(())
+    })
 }
 
 trait Parser: Sized {
+    const NAME: &'static str;
+
     type Glyph: Copy;
 
-    fn open(data: &'static [u8], case: &FontCase) -> Self;
+    fn open(data: &'static [u8], case: &FontCase) -> Option<Self>;
 
     fn parse(data: &'static [u8], index: u32) -> usize;
 
@@ -35,119 +74,83 @@ trait Parser: Sized {
     fn advances(&self, glyphs: &[Self::Glyph]) -> Vec<f32>;
 }
 
-struct Rikka(RikkaParser);
+macro_rules! parser {
+    ($parser:ident, $name:literal, $glyph:ty) => {
+        impl Parser for $parser {
+            const NAME: &'static str = $name;
 
-impl Parser for Rikka {
-    type Glyph = rikka_text_font::GlyphId;
+            type Glyph = $glyph;
 
-    fn open(data: &'static [u8], case: &FontCase) -> Self {
-        Self(RikkaParser::open(data, case).expect("rikka-text-font should read the font"))
-    }
+            fn open(data: &'static [u8], case: &FontCase) -> Option<Self> {
+                $parser::open(data, case)
+            }
 
-    fn parse(data: &'static [u8], index: u32) -> usize {
-        RikkaParser::parse(data, index)
-    }
+            fn parse(data: &'static [u8], index: u32) -> usize {
+                $parser::parse(data, index)
+            }
 
-    fn glyphs(&self, codepoints: &[u32]) -> Vec<Self::Glyph> {
-        self.0.glyphs(codepoints)
-    }
+            fn glyphs(&self, codepoints: &[u32]) -> Vec<Self::Glyph> {
+                $parser::glyphs(self, codepoints)
+            }
 
-    fn outlines(&mut self, glyphs: &[Self::Glyph]) -> usize {
-        self.0.outlines(glyphs)
-    }
+            fn outlines(&mut self, glyphs: &[Self::Glyph]) -> usize {
+                $parser::outlines(self, glyphs)
+            }
 
-    fn advances(&self, glyphs: &[Self::Glyph]) -> Vec<f32> {
-        self.0.advances(glyphs)
-    }
+            fn advances(&self, glyphs: &[Self::Glyph]) -> Vec<f32> {
+                $parser::advances(self, glyphs)
+            }
+        }
+    };
 }
 
-struct Skrifa(SkrifaParser);
+parser!(RikkaParser, "rikka", rikka_text_font::GlyphId);
+parser!(SkrifaParser, "skrifa", skrifa::GlyphId);
+parser!(TtfParser, "ttf-parser", ttf_parser::GlyphId);
 
-impl Parser for Skrifa {
-    type Glyph = skrifa::GlyphId;
-
-    fn open(data: &'static [u8], case: &FontCase) -> Self {
-        Self(SkrifaParser::open(data, case).expect("skrifa should read the font"))
-    }
-
-    fn parse(data: &'static [u8], index: u32) -> usize {
-        SkrifaParser::parse(data, index)
-    }
-
-    fn glyphs(&self, codepoints: &[u32]) -> Vec<Self::Glyph> {
-        self.0.glyphs(codepoints)
-    }
-
-    fn outlines(&mut self, glyphs: &[Self::Glyph]) -> usize {
-        self.0.outlines(glyphs)
-    }
-
-    fn advances(&self, glyphs: &[Self::Glyph]) -> Vec<f32> {
-        self.0.advances(glyphs)
-    }
+fn opened<P: Parser>(data: &'static [u8], case: &FontCase) -> P {
+    P::open(data, case).expect("every parser reads the font")
 }
 
-struct Ttf(TtfParser);
-
-impl Parser for Ttf {
-    type Glyph = ttf_parser::GlyphId;
-
-    fn open(data: &'static [u8], case: &FontCase) -> Self {
-        Self(TtfParser::open(data, case).expect("ttf-parser should read the font"))
-    }
-
-    fn parse(data: &'static [u8], index: u32) -> usize {
-        TtfParser::parse(data, index)
-    }
-
-    fn glyphs(&self, codepoints: &[u32]) -> Vec<Self::Glyph> {
-        self.0.glyphs(codepoints)
-    }
-
-    fn outlines(&mut self, glyphs: &[Self::Glyph]) -> usize {
-        self.0.outlines(glyphs)
-    }
-
-    fn advances(&self, glyphs: &[Self::Glyph]) -> Vec<f32> {
-        self.0.advances(glyphs)
-    }
+fn parse<P: Parser>(
+    compared: &mut Comparison<'_>,
+    data: &'static [u8],
+    case: &FontCase,
+) -> Result<()> {
+    compared.engine(P::NAME, |bencher| {
+        bencher.iter(|| P::parse(black_box(data), case.index));
+    })
 }
 
-#[divan::bench(types = [Rikka, Skrifa, Ttf], args = installed_font_cases())]
-fn parse<P: Parser>(bencher: Bencher, name: &str) {
-    let (case, data) = subject(name);
-    bencher.bench_local(|| P::parse(black_box(data), case.index));
-}
-
-#[divan::bench(args = installed_font_cases())]
-fn parse_freetype(bencher: Bencher, name: &str) {
-    let (case, data) = subject(name);
-    bencher.bench_local(|| FreeType::open(black_box(data), case.index).is_some());
-}
-
-#[divan::bench(types = [Rikka, Skrifa, Ttf], args = installed_font_cases())]
-fn map_characters<P: Parser>(bencher: Bencher, name: &str) {
-    let (case, data) = subject(name);
-    let parser = P::open(data, &case);
+fn characters<P: Parser>(
+    compared: &mut Comparison<'_>,
+    data: &'static [u8],
+    case: &FontCase,
+) -> Result<()> {
+    let parser: P = opened(data, case);
     let codepoints = codepoints();
-    bencher
-        .counter(ItemsCount::new(codepoints.len()))
-        .bench_local(|| parser.glyphs(black_box(&codepoints)).len());
+    compared.engine(P::NAME, |bencher| {
+        bencher.iter(|| parser.glyphs(black_box(&codepoints)).len());
+    })
 }
 
-#[divan::bench(types = [Rikka, Skrifa, Ttf], args = installed_font_cases())]
-fn outlines<P: Parser>(bencher: Bencher, name: &str) {
-    let (case, data) = subject(name);
-    let mut parser = P::open(data, &case);
+fn outlines<P: Parser>(
+    compared: &mut Comparison<'_>,
+    data: &'static [u8],
+    case: &FontCase,
+) -> Result<()> {
+    let mut parser: P = opened(data, case);
     let glyphs = parser.glyphs(&codepoints());
-    bencher
-        .counter(ItemsCount::new(glyphs.len()))
-        .bench_local(|| parser.outlines(black_box(&glyphs)));
+    compared.engine(P::NAME, |bencher| {
+        bencher.iter(|| parser.outlines(black_box(&glyphs)));
+    })
 }
 
-#[divan::bench(args = installed_font_cases())]
-fn outlines_freetype(bencher: Bencher, name: &str) {
-    let (case, data) = subject(name);
+fn freetype_outlines(
+    compared: &mut Comparison<'_>,
+    data: &'static [u8],
+    case: &FontCase,
+) -> Result<()> {
     let font = FontFile::new(data)
         .and_then(|file| file.face(case.index))
         .expect("font should parse");
@@ -155,22 +158,24 @@ fn outlines_freetype(bencher: Bencher, name: &str) {
     let mut freetype = FreeType::open(data, case.index)
         .expect("FreeType should read the font")
         .weight(case.weight);
-    bencher
-        .counter(ItemsCount::new(glyphs.len()))
-        .bench_local(|| {
+    compared.engine("freetype", |bencher| {
+        bencher.iter(|| {
             glyphs
                 .iter()
                 .map(|&glyph| freetype.outline_segments(glyph))
                 .sum::<usize>()
         });
+    })
 }
 
-#[divan::bench(types = [Rikka, Skrifa, Ttf], args = installed_font_cases())]
-fn advances<P: Parser>(bencher: Bencher, name: &str) {
-    let (case, data) = subject(name);
-    let parser = P::open(data, &case);
+fn advances<P: Parser>(
+    compared: &mut Comparison<'_>,
+    data: &'static [u8],
+    case: &FontCase,
+) -> Result<()> {
+    let parser: P = opened(data, case);
     let glyphs = parser.glyphs(&codepoints());
-    bencher
-        .counter(ItemsCount::new(glyphs.len()))
-        .bench_local(|| parser.advances(black_box(&glyphs)).len());
+    compared.engine(P::NAME, |bencher| {
+        bencher.iter(|| parser.advances(black_box(&glyphs)).len());
+    })
 }
