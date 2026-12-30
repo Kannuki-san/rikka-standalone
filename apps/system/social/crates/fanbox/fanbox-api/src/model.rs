@@ -49,13 +49,16 @@ pub struct Post {
 
 impl Post {
     #[must_use]
-    pub fn with_like(&self) -> Post {
-        let mut liked = self.clone();
-        if !liked.liked {
-            liked.liked = true;
-            liked.likes += 1;
+    pub fn with_like(&self, liked: bool) -> Post {
+        let mut changed = self.clone();
+        if changed.liked != liked {
+            changed.liked = liked;
+            changed.likes = match liked {
+                true => changed.likes + 1,
+                false => changed.likes.saturating_sub(1),
+            };
         }
-        liked
+        changed
     }
 }
 
