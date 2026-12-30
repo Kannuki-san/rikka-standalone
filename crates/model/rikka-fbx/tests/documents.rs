@@ -1,7 +1,9 @@
 use std::sync::Arc;
 
 use rikka_model_core::glam::{Vec3, Vec4};
-use rikka_model_core::{Alpha, Import, MemoryResolver, Model, Shading, TextureChannel, Track};
+use rikka_model_core::{
+    Alpha, Error, Import, Limit, MemoryResolver, Model, Shading, TextureChannel, Track,
+};
 
 use crate::support::{TEXTURE, read, registry, written};
 
@@ -124,6 +126,60 @@ fn repeated_connections_add_a_morph_target_once() {
     );
     let model = read("face.fbx", text.into_bytes());
     assert_eq!(model.meshes[0].morph_targets.len(), 1);
+}
+
+#[test]
+fn one_curve_driving_every_node_is_held_once_and_counted() {
+    const NODES: usize = 1000;
+    let document = |keys: usize| {
+        let times: Vec<String> = (0..keys).map(|key| (key * 1_000_000).to_string()).collect();
+        let values = vec!["0"; keys].join(",");
+        let mut objects = String::new();
+        let mut connections = String::new();
+        for node in 0..NODES {
+            let (model, driver) = (1000 + node, 100_000 + node);
+            objects += &format!(
+                "\tModel: {model}, \"Model::n{node}\", \"Null\" {{\n\t}}\n\
+                 \tAnimationCurveNode: {driver}, \"AnimCurveNode::T\", \"\" {{\n\t}}\n"
+            );
+            connections += &format!(
+                "\tC: \"OO\",{driver},2\n\
+                 \tC: \"OP\",{driver},{model},\"Lcl Translation\"\n\
+                 \tC: \"OP\",3,{driver},\"d|X\"\n"
+            );
+        }
+        let text = format!(
+            "; FBX 7.4.0 project file\n\
+            FBXHeaderExtension:  {{\n\tFBXVersion: 7400\n}}\n\
+            Objects:  {{\n\
+            \tAnimationStack: 1, \"AnimStack::take\", \"\" {{\n\t}}\n\
+            \tAnimationLayer: 2, \"AnimLayer::base\", \"\" {{\n\t}}\n\
+            \tAnimationCurve: 3, \"AnimCurve::\", \"\" {{\n\
+            \t\tKeyTime: *{keys} {{\n\t\t\ta: {}\n\t\t}}\n\
+            \t\tKeyValueFloat: *{keys} {{\n\t\t\ta: {values}\n\t\t}}\n\
+            \t}}\n\
+            {objects}\
+            }}\n\
+            Connections:  {{\n\tC: \"OO\",2,1\n{connections}}}\n",
+            times.join(",")
+        );
+        Import::named_bytes("shared.fbx", text.into_bytes(), registry()).run()
+    };
+
+    let model = document(2).expect("the document is read");
+    assert_eq!(model.animations[0].channels.len(), NODES);
+    let crowded = document(40_000);
+    assert!(
+        matches!(
+            crowded,
+            Err(Error::LimitsExceeded {
+                limit: Limit::Keyframes,
+                ..
+            })
+        ),
+        "{:?}",
+        crowded.err()
+    );
 }
 
 #[test]

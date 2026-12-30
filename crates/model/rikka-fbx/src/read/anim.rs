@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use rikka_model_core::glam::{Quat, Vec3};
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -50,6 +52,9 @@ pub(crate) fn read(
     takes.extend(legacy(records, ktime));
     for batch in takes.chunks(TAKES_PER_CHECKPOINT) {
         ctx.checkpoint()?;
+        for take in batch {
+            take.charge(shaped, ctx)?;
+        }
         let baked = PARALLEL.map(batch, |take| bake(take, scene, shaped));
         for (animation, properties) in baked.into_iter().flatten() {
             let id = builder.add_animation(animation);
@@ -72,7 +77,7 @@ pub(crate) fn read(
 
 #[derive(Clone, Default)]
 struct Driven {
-    curves: [Option<Keyframes>; 3],
+    curves: [Option<Arc<Keyframes>>; 3],
     defaults: [Option<f32>; 3],
 }
 
@@ -89,7 +94,16 @@ impl Driven {
     }
 
     fn times(&self) -> impl Iterator<Item = f64> + '_ {
-        self.curves.iter().flatten().flat_map(Keyframes::times)
+        self.curves.iter().flatten().flat_map(|curve| curve.times())
+    }
+
+    fn longest(&self, take: &Take) -> usize {
+        self.curves
+            .iter()
+            .flatten()
+            .map(|curve| curve.times().filter(|time| take.covers(*time)).count())
+            .max()
+            .unwrap_or(0)
     }
 }
 
@@ -132,7 +146,41 @@ struct Take {
     layers: Vec<Layer>,
 }
 
+impl Take {
+    fn covers(&self, time: f64) -> bool {
+        self.start.is_none_or(|start| time >= start)
+            && self.stop.is_none_or(|stop| time <= stop)
+            && time.is_finite()
+    }
+
+    fn charge(
+        &self,
+        shaped: &FxHashMap<i64, BlendShapeSlot>,
+        ctx: &mut ImportCtx<'_>,
+    ) -> Result<()> {
+        let mut moved: FxHashMap<i64, usize> = FxHashMap::default();
+        let mut weighted: FxHashMap<NodeId, usize> = FxHashMap::default();
+        for layer in &self.layers {
+            for (target, driven) in &layer.driven {
+                for (property, driven) in driven {
+                    let keys = driven.longest(self);
+                    let (known, width) = match shaped.get(target) {
+                        Some(shape) if property == DEFORM => {
+                            (weighted.entry(shape.node).or_default(), shape.count)
+                        }
+                        _ => (moved.entry(*target).or_default(), 1),
+                    };
+                    ctx.charge_keyframes(keys.saturating_sub(*known).saturating_mul(width))?;
+                    *known = keys.max(*known);
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
 fn modern(graph: &Graph<'_>, ktime: i64) -> Vec<Take> {
+    let mut read: FxHashMap<i64, Arc<Keyframes>> = FxHashMap::default();
     let mut takes = Vec::new();
     for stack in graph
         .objects()
@@ -183,7 +231,9 @@ fn modern(graph: &Graph<'_>, ktime: i64) -> Vec<Take> {
                 for (curve, property) in graph.sources(node.id) {
                     if curve.kind == "AnimationCurve" {
                         driven.curves[slot(property.unwrap_or_default())] =
-                            Some(Keyframes::read(curve.node, ktime));
+                            Some(Arc::clone(read.entry(curve.id).or_insert_with(|| {
+                                Arc::new(Keyframes::read(curve.node, ktime))
+                            })));
                     }
                 }
                 for (target, property) in graph.destinations(node.id) {
@@ -255,7 +305,7 @@ fn curves(channel: &Node, ktime: i64) -> Driven {
     let single = channel.child("Key").is_some() || channel.child("Default").is_some();
     if single {
         driven.defaults[0] = channel.child_number("Default").map(|value| value as f32);
-        driven.curves[0] = Some(Keyframes::read_legacy(channel, ktime, version));
+        driven.curves[0] = Some(Arc::new(Keyframes::read_legacy(channel, ktime, version)));
         return driven;
     }
     for (index, axis_channel) in channel.children_named("Channel").enumerate().take(3) {
@@ -270,7 +320,11 @@ fn curves(channel: &Node, ktime: i64) -> Driven {
         driven.defaults[at] = axis_channel
             .child_number("Default")
             .map(|value| value as f32);
-        driven.curves[at] = Some(Keyframes::read_legacy(axis_channel, ktime, version));
+        driven.curves[at] = Some(Arc::new(Keyframes::read_legacy(
+            axis_channel,
+            ktime,
+            version,
+        )));
     }
     driven
 }
@@ -578,9 +632,7 @@ fn blend(
 }
 
 fn span(times: &mut Vec<f64>, take: &Take) -> Option<f64> {
-    let first = take.start.unwrap_or(f64::NEG_INFINITY);
-    let last = take.stop.unwrap_or(f64::INFINITY);
-    times.retain(|time| *time >= first && *time <= last && time.is_finite());
+    times.retain(|time| take.covers(*time));
     if let Some(start) = take.start {
         times.push(start);
     }
