@@ -1,15 +1,11 @@
 name: nix
-description: Installs Nix with the rikka Cachix cache as a substituter, first freeing the runner's disk unless asked not to.
+description: Installs Nix with the rikka Cachix cache as a substituter, first freeing the runner's disk.
 
 inputs:
   build-cache:
     description: a name under which to keep what `cargo rikka` built for later runs; empty keeps nothing
     required: false
     default: ""
-  free-disk:
-    description: whether to delete the runner's preinstalled toolchains (about 90 s) for jobs that build or store large trees
-    required: false
-    default: "true"
   cachix-token:
     description: a Cachix token, to push everything the job builds to the rikka cache
     required: false
@@ -19,7 +15,6 @@ runs:
   using: composite
   steps:
     - name: Free disk space
-      if: inputs.free-disk == 'true'
       shell: bash
       run: sudo rm -rf /usr/share/dotnet /usr/share/swift /usr/local/lib/android /usr/local/.ghcup /opt/ghc /opt/hostedtoolcache
 

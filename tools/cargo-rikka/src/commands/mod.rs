@@ -61,7 +61,6 @@ pub(crate) struct Tests {
     pub(crate) no_run: bool,
     pub(crate) show_output: bool,
     pub(crate) system_gpu: bool,
-    pub(crate) junit: Option<PathBuf>,
     pub(crate) features: Vec<String>,
     pub(crate) arguments: Vec<String>,
 }
@@ -265,10 +264,6 @@ pub(crate) async fn test(shop: &Workshop, packages: &[String], tests: Tests) -> 
     let (built, _) = shop
         .work(&goal, &variant, packages, &options, nothing)
         .await?;
-    if let Some(path) = &tests.junit {
-        std::fs::write(path, report::junit(&built.tests))
-            .with_context(|| format!("failed to write {}", path.display()))?;
-    }
     Ok(built.failures == 0)
 }
 

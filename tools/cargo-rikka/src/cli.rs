@@ -95,8 +95,6 @@ enum ShopTask {
             help = "run GPU suites on this machine's GPU instead of the software renderer (local builds)"
         )]
         system_gpu: bool,
-        #[arg(long, help = "write a JUnit report")]
-        junit: Option<PathBuf>,
         #[arg(
             long,
             value_delimiter = ',',
@@ -238,7 +236,6 @@ async fn run(arguments: Arguments) -> Result<bool> {
             no_run,
             show_output,
             system_gpu,
-            junit,
             features,
             name,
             arguments,
@@ -251,7 +248,6 @@ async fn run(arguments: Arguments) -> Result<bool> {
                     no_run,
                     show_output,
                     system_gpu,
-                    junit,
                     features,
                     arguments: name.into_iter().chain(arguments).collect(),
                 },

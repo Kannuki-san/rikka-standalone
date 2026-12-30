@@ -57,7 +57,7 @@ pub(crate) struct TestOptions {
 #[derive(Clone, Debug)]
 pub(crate) struct Tested {
     pub(crate) label: String,
-    pub(crate) outcomes: Vec<(Outcome, Option<String>)>,
+    pub(crate) outcomes: Vec<Outcome>,
 }
 
 #[derive(Debug, Default)]
@@ -269,7 +269,7 @@ impl Engine {
         for pending in pending {
             match pending.await {
                 Ok(tested) => {
-                    if tested.outcomes.iter().any(|(outcome, _)| !outcome.passed()) {
+                    if tested.outcomes.iter().any(|outcome| !outcome.passed()) {
                         built.failures += 1;
                     }
                     built.tests.push(tested);
@@ -713,12 +713,8 @@ impl Shop {
             store.remember_passed(&key, &passed)?;
         }
         let logs = finished.folders.values().next();
-        let mut tested = Tested {
-            label: action.label.clone(),
-            outcomes: Vec::new(),
-        };
         outcomes.sort_by_key(|outcome| outcome.log);
-        for outcome in outcomes {
+        for outcome in &outcomes {
             let wants_log = show_output || !outcome.passed();
             let log = match logs.filter(|_| wants_log) {
                 Some(logs) => self.log(logs, outcome.log).await?,
@@ -738,9 +734,11 @@ impl Shop {
                     log.trim_end()
                 ));
             }
-            tested.outcomes.push((outcome, log));
         }
-        Ok(tested)
+        Ok(Tested {
+            label: action.label.clone(),
+            outcomes,
+        })
     }
 
     async fn log(&self, logs: &Folder, number: usize) -> Result<Option<String>> {
