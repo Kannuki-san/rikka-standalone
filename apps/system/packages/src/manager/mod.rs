@@ -258,12 +258,15 @@ impl Manager {
         let cancel = self.reading_options.renew();
         spawn_blocking(
             move || Options::open(platform::SYSTEM, &cache, &cancel),
-            |manager: &mut Manager, read: nixpkgs_search::Result<Options>| match read {
-                Ok(options) => {
+            |manager: &mut Manager, read: nixpkgs_search::Result<Options>| match unless_cancelled(
+                read,
+            ) {
+                Some(Ok(options)) => {
                     manager.options = Some(options);
                     manager.merge_declared();
                 }
-                Err(error) => manager.error = Some(error.into()),
+                Some(Err(error)) => manager.error = Some(error.into()),
+                None => skip_view(),
             },
         );
     }
@@ -583,6 +586,12 @@ impl Manager {
         }
         if matches!(self.index, Index::Failed(_)) {
             self.open_index();
+        }
+        if self.options.is_none() {
+            self.read_options();
+        }
+        if self.modules.is_none() {
+            self.read_declared();
         }
     }
 

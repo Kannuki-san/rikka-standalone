@@ -218,7 +218,9 @@ fn notice(manager: &Manager) -> (Notice, StatusPage) {
     if let Some(error) = &manager.error {
         return (
             Notice::Error,
-            status_page(MaterialSymbol::ERROR, error.to_string()).tint(palette().danger),
+            status_page(MaterialSymbol::ERROR, error.to_string())
+                .tint(palette().danger)
+                .action(retry_button()),
         );
     }
     let typed = match manager.section {
@@ -248,11 +250,7 @@ fn indexing(index: &Index) -> Option<(Notice, StatusPage)> {
                 Notice::Failed,
                 status_page(MaterialSymbol::ERROR, error.to_string())
                     .tint(palette().danger)
-                    .action(
-                        button(text(tr!("packages.action.retry")))
-                            .small()
-                            .on_press(|manager: &mut Manager| manager.retry()),
-                    ),
+                    .action(retry_button()),
             ));
         }
         Index::Building(stage) => *stage,
@@ -334,11 +332,15 @@ fn unreachable(manager: &Manager) -> Option<Element> {
             MaterialSymbol::ERROR,
             palette().warning,
             error.to_string(),
-            button(text(tr!("packages.action.retry")))
-                .small()
-                .on_press(|manager: &mut Manager| manager.retry()),
+            retry_button(),
         ),
     ))
+}
+
+fn retry_button() -> Button {
+    button(text(tr!("packages.action.retry")))
+        .small()
+        .on_press(|manager: &mut Manager| manager.retry())
 }
 
 fn refused(manager: &Manager) -> Option<Element> {
