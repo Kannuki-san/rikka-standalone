@@ -534,6 +534,25 @@ fn changes_apply_and_lead_back() {
 }
 
 #[test]
+fn branches_without_conflicts_join() {
+    let base = sample();
+    let pair = |source: &mut Source| (edits(source), edits(source));
+    check(pair, |(first, second)| {
+        let (mut ours, mut theirs) = (base.clone(), base.clone());
+        edit(&mut ours, &first);
+        edit(&mut theirs, &second);
+        let branches = compare_branches(&base, &ours, &theirs).unwrap();
+        if branches.conflicts.is_empty() {
+            let joined = ours.apply(&branches.theirs);
+            assert!(
+                !matches!(joined, Err(PatchError::Conflict { .. })),
+                "{joined:?}"
+            );
+        }
+    });
+}
+
+#[test]
 fn changes_apply_beside_unrelated_edits() {
     let base = sample();
     let mut ours = base.clone();
