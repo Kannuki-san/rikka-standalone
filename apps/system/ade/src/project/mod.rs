@@ -43,12 +43,13 @@ use rikka_app::prelude::*;
 
 pub(crate) const QUIET: Duration = Duration::from_millis(400);
 
+pub(crate) use act::dispose;
 pub(crate) use handle::ProjectHandle;
 pub(crate) use hub::{hub, titled};
-pub(crate) use library::Library;
+pub(crate) use library::{Library, Scope, search as search_threads};
 pub(crate) use realm::{Realm, chat_root, clear_temporary, leftovers, name_of, remove_folder};
 pub(crate) use renaming::Renaming;
 pub(crate) use screens::{CANVAS, toggle as screens_toggle};
 pub(crate) use sidebar::toggle as sidebar_toggle;
-pub(crate) use state::{Project, glance};
+pub(crate) use state::{Project, discard, glance};
 pub(crate) use view::{heading, place, tool_details_toggle, view};

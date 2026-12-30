@@ -2,6 +2,7 @@ mod crew;
 mod format;
 mod journal;
 mod name;
+mod script;
 mod writer;
 
 use rikka_sync::Mutex;
@@ -18,6 +19,7 @@ pub use crew::Crew;
 pub(crate) use crew::{Member, Standing};
 pub(crate) use format::{BLOBS, JOURNAL, Line, restored};
 pub use name::named;
+pub use script::Script;
 
 use format::{META, read_summary};
 use writer::{Entry, Keeper, WriterState};

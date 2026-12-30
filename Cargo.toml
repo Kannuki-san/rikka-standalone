@@ -86,6 +86,7 @@ ade-picture-tools = { path = "apps/system/ade/crates/ade-picture-tools" }
 ade-picture-workshop = { path = "apps/system/ade/crates/ade-picture-workshop" }
 ade-prompt = { path = "apps/system/ade/crates/ade-prompt" }
 ade-scope = { path = "apps/system/ade/crates/ade-scope" }
+ade-search = { path = "apps/system/ade/crates/ade-search" }
 ade-shaders = { path = "apps/system/ade/crates/ade-shaders" }
 ade-shelf = { path = "apps/system/ade/crates/ade-shelf" }
 ade-skill = { path = "apps/system/ade/crates/ade-skill" }

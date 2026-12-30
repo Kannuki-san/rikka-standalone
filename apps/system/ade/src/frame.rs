@@ -418,12 +418,16 @@ fn bar(workbench: &Workbench, frame: FrameId) -> Option<CaptionBar> {
                             .label()
                             .medium()
                             .no_wrap();
-                        project::place();
+                        project::place(frame);
                     }
                     .gap(Space::SNUG)
                     .align_items(Align::Center),
                 ))
-                .center(scope_keyed(id, Projects::project_of, project::heading()))
+                .center(scope_keyed(
+                    id,
+                    Projects::project_of,
+                    project::heading(frame),
+                ))
                 .trailing(
                     row! {
                         project::tool_details_toggle(workbench);

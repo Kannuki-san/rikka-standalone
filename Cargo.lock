@@ -470,6 +470,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "ade-search"
+version = "0.1.0"
+dependencies = [
+ "ade-thread",
+ "rikka-parallel",
+ "rikka-text-unicode",
+ "tempfile",
+ "tracing",
+]
+
+[[package]]
 name = "ade-shaders"
 version = "0.1.0"
 dependencies = [
@@ -481,9 +492,6 @@ dependencies = [
 [[package]]
 name = "ade-shelf"
 version = "0.1.0"
-dependencies = [
- "rikka-fuzzy",
-]
 
 [[package]]
 name = "ade-skill"
@@ -8691,6 +8699,7 @@ dependencies = [
  "ade-paths",
  "ade-prompt",
  "ade-scope",
+ "ade-search",
  "ade-shelf",
  "ade-skill",
  "ade-stage",

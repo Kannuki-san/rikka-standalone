@@ -13,10 +13,11 @@ use rikka_widgets::{Lift, Reordered, Transfer, drop_zone};
 
 use crate::frame;
 use crate::labels;
+use crate::project::library;
 use crate::project::realm::{Realm, chat_root, name_of};
 use crate::project::sidebar::{Line, Standing};
 use crate::project::state::Project;
-use crate::workbench::{self, FrameId, ProjectId, Workbench};
+use crate::workbench::{FrameId, ProjectId, Workbench};
 
 const TREE: &str = "ade-shelf";
 const GROUP: &str = "ade-project";
@@ -83,6 +84,7 @@ pub(super) fn view(workbench: &Workbench, here: &Project, frame: FrameId) -> Ele
         targets,
         selected,
     } = tree;
+    let selected = selected.filter(|_| !library::is_shown(workbench, frame));
     let targets: Rc<[Target]> = targets.into();
     let lifting = Rc::clone(&targets);
     let reordering = Rc::clone(&targets);
@@ -343,20 +345,13 @@ fn pinned_row(
 }
 
 fn pinned_menu(pin: &Pin, live: Option<ProjectId>, shown: &[Pin], at: usize) -> Vec<MenuItem> {
-    let unpinning = pin.clone();
     let moving = pin.clone();
     let [up, down] = shifting(shown, at, move |workbench, before| {
         workbench.move_pin(&moving, before);
     });
-    let mut items = vec![
-        menu_item(tr!("ade.shelf.unpin"))
-            .icon(MaterialSymbol::KEEP_OFF)
-            .on_press(move |workbench: &mut Workbench| workbench.unpin(&unpinning)),
-        up,
-        down,
-    ];
-    if let Some(id) = live {
-        items.extend([menu_separator(), deleting(pin, id)]);
+    let mut items = vec![pinning(pin, true), up, down];
+    if live.is_some() {
+        items.extend([menu_separator(), deleting(pin)]);
     }
     items
 }
@@ -650,14 +645,12 @@ fn thread(line: &Line<'_>, pin: &Pin, live: Option<ProjectId>, frame: FrameId) -
         .depth(depth_in(&pin.project))
         .trailing(labels::time_ago(line.thread.sent_at()));
     let item = match live {
-        Some(id) => {
+        Some(_) => {
             let doomed = pin.clone();
             item.on_action(
                 MaterialSymbol::DELETE,
                 tr!("ade.shelf.delete"),
-                move |_: &mut Workbench| {
-                    delete(id, doomed.clone());
-                },
+                move |workbench: &mut Workbench| workbench.delete([doomed.clone()]),
             )
         }
         None => item,
@@ -671,7 +664,19 @@ fn thread(line: &Line<'_>, pin: &Pin, live: Option<ProjectId>, frame: FrameId) -
     )
 }
 
-fn renaming(pin: &Pin, frame: FrameId, named: &Rc<str>) -> MenuItem {
+pub(super) fn pinning(pin: &Pin, is_pinned: bool) -> MenuItem {
+    let pin = pin.clone();
+    match is_pinned {
+        true => menu_item(tr!("ade.shelf.unpin"))
+            .icon(MaterialSymbol::KEEP_OFF)
+            .on_press(move |workbench: &mut Workbench| workbench.unpin(&pin)),
+        false => menu_item(tr!("ade.shelf.pin"))
+            .icon(MaterialSymbol::KEEP)
+            .on_press(move |workbench: &mut Workbench| workbench.pin(pin.clone())),
+    }
+}
+
+pub(super) fn renaming(pin: &Pin, frame: FrameId, named: &Rc<str>) -> MenuItem {
     let (pin, named) = (pin.clone(), Rc::clone(named));
     menu_item(tr!("ade.shelf.rename"))
         .icon(MaterialSymbol::EDIT)
@@ -686,34 +691,18 @@ fn thread_menu(
     frame: FrameId,
     named: &Rc<str>,
 ) -> Vec<MenuItem> {
-    let pinning = pin.clone();
-    let mut items = vec![
-        menu_item(tr!("ade.shelf.pin"))
-            .icon(MaterialSymbol::KEEP)
-            .on_press(move |workbench: &mut Workbench| workbench.pin(pinning.clone())),
-    ];
-    if let Some(id) = live {
-        items.extend([
-            renaming(pin, frame, named),
-            menu_separator(),
-            deleting(pin, id),
-        ]);
+    let mut items = vec![pinning(pin, false)];
+    if live.is_some() {
+        items.extend([renaming(pin, frame, named), menu_separator(), deleting(pin)]);
     }
     items
 }
 
-fn deleting(pin: &Pin, id: ProjectId) -> MenuItem {
+fn deleting(pin: &Pin) -> MenuItem {
     let doomed = pin.clone();
     menu_item(tr!("ade.shelf.delete"))
         .icon(MaterialSymbol::DELETE)
-        .on_press(move |_: &mut Workbench| delete(id, doomed.clone()))
-}
-
-fn delete(id: ProjectId, pin: Pin) {
-    workbench::within(id, move |project, setup| {
-        project.delete(pin.thread.clone());
-        setup.config.unpin(&pin.project, &pin.thread);
-    });
+        .on_press(move |workbench: &mut Workbench| workbench.delete([doomed.clone()]))
 }
 
 fn reading(root: &Path) -> ListItem {
@@ -742,6 +731,9 @@ fn pick(workbench: &mut Workbench, frame: FrameId, target: Option<Target>) {
         Some(Target::Project(root)) if scope_key::<ProjectId>() != workbench.live(&root) => {
             workbench.show(frame, root);
         }
+        Some(Target::Project(_)) if library::is_shown(workbench, frame) => {
+            workbench.close_library(frame);
+        }
         Some(Target::Extent(root, extent)) => workbench.extend(root, extent),
         Some(Target::Library(root)) => workbench.open_library(frame, root),
         Some(Target::Section | Target::Project(_) | Target::Nothing) | None => skip_view(),
@@ -749,7 +741,9 @@ fn pick(workbench: &mut Workbench, frame: FrameId, target: Option<Target>) {
 }
 
 pub(super) fn choose(workbench: &mut Workbench, frame: FrameId, pin: Pin) {
-    match scope_key::<ProjectId>() == workbench.live(&pin.project) {
+    workbench.close_library(frame);
+    let here = scope_key::<ProjectId>();
+    match here.is_some() && here == workbench.live(&pin.project) {
         true => {
             workbench.work_here(|project, setup| project.choose(pin.thread, setup));
         }

@@ -18,6 +18,3 @@ doctest = false
 [[test]]
 name = "main"
 path = "tests/main.rs"
-
-[dependencies]
-rikka-fuzzy.workspace = true

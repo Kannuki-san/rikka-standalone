@@ -1,16 +1,19 @@
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::Duration;
 
 use ade_config::Pin;
+use ade_search::Index;
 use ade_shelf::Extent;
 use ade_thread::Summary;
 use rikka_app::prelude::*;
 use rikka_llm_accounts::AccountsChanged;
+use rikka_sync::Mutex;
 
 use crate::frame::Doors;
-use crate::project::{self, Library, Project, ProjectHandle, Realm, Renaming};
+use crate::project::{self, Library, Project, ProjectHandle, Realm, Renaming, Scope};
 use crate::roster::Roster;
 use crate::screen::Screen;
 use crate::settings::{Section, Settings};
@@ -18,6 +21,7 @@ use crate::setup::Setup;
 
 const RETIRE_AFTER: Duration = Duration::from_secs(10 * 60);
 const RETIRING: &str = "ade-retire";
+const FORGETTING: &str = "ade-forget-index";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub(crate) struct ProjectId(u64);
@@ -160,6 +164,8 @@ pub(crate) struct Workbench {
     glances: Tracked<BTreeMap<PathBuf, Rc<[Summary]>>>,
     extents: Tracked<BTreeMap<PathBuf, Extent>>,
     libraries: Tracked<BTreeMap<FrameId, Library>>,
+    #[untracked]
+    index: Arc<Mutex<Index>>,
     renamings: Tracked<BTreeMap<FrameId, Renaming>>,
     untrusted: Tracked<BTreeMap<FrameId, Untrusted>>,
     #[untracked]
@@ -180,6 +186,7 @@ impl Workbench {
             glances: Tracked::default(),
             extents: Tracked::default(),
             libraries: Tracked::default(),
+            index: Arc::default(),
             renamings: Tracked::default(),
             untrusted: Tracked::default(),
             doors,
@@ -328,7 +335,26 @@ impl Workbench {
             skip_view();
             return;
         }
-        self.glances.insert(root, listed.into());
+        let arrived = self.glances.insert(root, listed.into()).is_none();
+        if arrived {
+            self.threads_arrived();
+        }
+    }
+
+    pub(crate) fn threads_arrived(&mut self) {
+        if self.libraries.is_empty() {
+            return;
+        }
+        for library in self.libraries.values_mut() {
+            library.read_more();
+        }
+        self.search_again();
+    }
+
+    fn search_again(&self) {
+        for frame in self.libraries.keys() {
+            project::search_threads(self, *frame);
+        }
     }
 
     pub(crate) fn show(&mut self, frame: FrameId, root: PathBuf) {
@@ -337,6 +363,11 @@ impl Workbench {
 
     pub(crate) fn begin_in(&mut self, frame: FrameId, root: PathBuf) {
         self.open(frame, root, Entrance::Fresh);
+    }
+
+    pub(crate) fn begin_here(&mut self, frame: FrameId) {
+        self.close_library(frame);
+        self.work_here(|project, setup| project.begin(setup));
     }
 
     pub(crate) fn begin_chat(&mut self, frame: FrameId) {
@@ -376,6 +407,7 @@ impl Workbench {
 
     fn open(&mut self, frame: FrameId, root: PathBuf, entrance: Entrance) {
         self.untrusted.remove(&frame);
+        self.close_library(frame);
         let realm = Realm::of(&root);
         if realm == Realm::Chat
             && let Err(error) = std::fs::create_dir_all(&root)
@@ -412,6 +444,7 @@ impl Workbench {
             None => self.revive(frame, root)?,
         };
         if let Some(other) = self.roster.shown_in(id).filter(|other| *other != frame) {
+            self.close_library(other);
             self.roster.raise(other);
             return Some(id);
         }
@@ -449,7 +482,9 @@ impl Workbench {
         self.setup_mut().config.remove_project(root);
         self.glances.remove(root);
         self.extents.remove(root);
-        self.libraries.retain(|_, library| library.root() != root);
+        for library in self.libraries.values_mut() {
+            library.leave(root);
+        }
         self.renamings
             .retain(|_, renaming| renaming.pin().project != root);
         let Some(id) = self.live(root) else {
@@ -483,7 +518,85 @@ impl Workbench {
     }
 
     pub(crate) fn open_library(&mut self, frame: FrameId, root: PathBuf) {
-        self.libraries.insert(frame, Library::new(root));
+        let scope = Scope::Within(root);
+        if let Some(library) = self.library_mut(frame) {
+            library.turn_to(scope);
+            return;
+        }
+        self.libraries.insert(frame, Library::new(scope));
+        project::search_threads(self, frame);
+    }
+
+    pub(crate) fn index(&self) -> Arc<Mutex<Index>> {
+        Arc::clone(&self.index)
+    }
+
+    fn forget_index(&mut self) {
+        if self.libraries.is_empty() {
+            project::dispose(std::mem::take(&mut self.index));
+        }
+        skip_view();
+    }
+
+    pub(crate) fn delete(&mut self, doomed: impl IntoIterator<Item = Pin>) {
+        let mut threads: BTreeMap<PathBuf, Vec<String>> = BTreeMap::new();
+        for pin in doomed {
+            if self.is_pinned(&pin.project, &pin.thread) {
+                self.unpin(&pin);
+            }
+            threads.entry(pin.project).or_default().push(pin.thread);
+        }
+        for (root, threads) in threads {
+            match self.live(&root) {
+                Some(id) => within(id, move |project, _| project.delete_all(&threads)),
+                None => self.discard(root, threads),
+            }
+        }
+        act_unscoped(|workbench: &mut Workbench| {
+            workbench.search_again();
+            workbench.forget_index();
+        });
+    }
+
+    fn discard(&mut self, root: PathBuf, threads: Vec<String>) {
+        let kept: Rc<[Summary]> = self
+            .glance(&root)
+            .unwrap_or_default()
+            .iter()
+            .filter(|summary| !threads.iter().any(|thread| thread == summary.id()))
+            .cloned()
+            .collect();
+        self.glances.insert(root.clone(), kept);
+        let threads: Arc<[String]> = threads.into();
+        let discarding = (root.clone(), Arc::clone(&threads));
+        unscoped(|| {
+            spawn_blocking(
+                move || project::discard(&discarding.0, &discarding.1),
+                move |workbench: &mut Workbench, discarded: Result<(), String>| {
+                    if let Err(reason) = discarded {
+                        workbench.report_undeleted(&reason);
+                    }
+                    workbench.discarded(&root, &threads);
+                },
+            );
+        });
+    }
+
+    fn report_undeleted(&mut self, reason: &str) {
+        tracing::warn!(%reason, "failed to delete threads");
+        for library in self.libraries.values_mut() {
+            library.report(tr!("ade.library.undeleted", reason = reason).into());
+        }
+    }
+
+    fn discarded(&mut self, root: &Path, threads: &Arc<[String]>) {
+        match self.live(root) {
+            Some(id) => {
+                let threads = Arc::clone(threads);
+                within(id, move |project, _| project.delete_all(&threads));
+            }
+            None => glance(root.to_owned()),
+        }
     }
 
     pub(crate) fn renaming(&self, frame: FrameId) -> Option<&Renaming> {
@@ -503,7 +616,15 @@ impl Workbench {
     }
 
     pub(crate) fn close_library(&mut self, frame: FrameId) {
+        if !self.libraries.contains_key(&frame) {
+            return;
+        }
         self.libraries.remove(&frame);
+        unscoped(|| {
+            after_keyed(FORGETTING, RETIRE_AFTER, |workbench: &mut Workbench| {
+                workbench.forget_index();
+            });
+        });
     }
 
     pub(crate) fn retire_later(&self, id: ProjectId) {
@@ -541,7 +662,7 @@ impl Workbench {
 
     pub(crate) fn hide(&mut self, frame: FrameId) {
         self.untrusted.remove(&frame);
-        self.libraries.remove(&frame);
+        self.close_library(frame);
         self.renamings.remove(&frame);
         if self.roster.frame(frame).map(|shown| shown.screen()) == Some(Screen::Settings) {
             self.settings.leave();
