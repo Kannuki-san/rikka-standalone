@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
-use rikka_watch::{Change, ChangeKind, Event, Reach, Watcher};
+use rikka_watch::{Change, Event, Reach, Watcher};
 
 use crate::sink::Sink;
 
@@ -91,9 +91,6 @@ fn run(watcher: Watcher, receiver: &Receiver<Command>, quiet: Duration, sink: &S
 
         match commands {
             Some(Command::Changed(change)) => {
-                if change.kind == ChangeKind::Removed {
-                    folders.disarm(&change.path);
-                }
                 changed_folders.extend(folders.touched(&change.path));
                 if !changed_folders.is_empty() {
                     deadline.get_or_insert_with(|| Instant::now() + quiet * MAX_DELAY_INTERVALS);
@@ -101,14 +98,14 @@ fn run(watcher: Watcher, receiver: &Receiver<Command>, quiet: Duration, sink: &S
                 continue;
             }
             Some(Command::Lost) => {
-                if !folders.wanted.is_empty() {
-                    changed_folders.extend(folders.wanted.iter().cloned());
+                if !folders.watched.is_empty() {
+                    changed_folders.extend(folders.watched.iter().cloned());
                     deadline.get_or_insert_with(|| Instant::now() + quiet * MAX_DELAY_INTERVALS);
                 }
                 continue;
             }
             Some(Command::SetFolders(wanted)) => {
-                folders.want(wanted);
+                folders.watch(wanted);
                 continue;
             }
             Some(Command::Stop) => return,
@@ -116,9 +113,8 @@ fn run(watcher: Watcher, receiver: &Receiver<Command>, quiet: Duration, sink: &S
         }
 
         deadline = None;
-        let mut changed = std::mem::take(&mut changed_folders);
+        let changed = std::mem::take(&mut changed_folders);
         if !changed.is_empty() {
-            changed.extend(folders.arm());
             sink(changed);
         }
     }
@@ -126,56 +122,40 @@ fn run(watcher: Watcher, receiver: &Receiver<Command>, quiet: Duration, sink: &S
 
 struct Folders {
     watcher: Watcher,
-    wanted: BTreeSet<PathBuf>,
-    armed: BTreeSet<PathBuf>,
+    watched: BTreeSet<PathBuf>,
 }
 
 impl Folders {
     fn new(watcher: Watcher) -> Folders {
         Folders {
             watcher,
-            wanted: BTreeSet::new(),
-            armed: BTreeSet::new(),
+            watched: BTreeSet::new(),
         }
     }
 
-    fn want(&mut self, wanted: BTreeSet<PathBuf>) {
-        for stale in self.armed.difference(&wanted) {
+    fn watch(&mut self, wanted: BTreeSet<PathBuf>) {
+        for stale in self.watched.difference(&wanted) {
             self.watcher.unwatch(stale);
         }
-        self.armed.retain(|folder| wanted.contains(folder));
-        self.wanted = wanted;
-        self.arm();
-    }
-
-    fn arm(&mut self) -> BTreeSet<PathBuf> {
-        let armed: BTreeSet<PathBuf> = self
-            .wanted
-            .difference(&self.armed)
-            .filter(|folder| match self.watcher.watch(folder, Reach::Contents) {
-                Ok(()) => true,
-                Err(error) => {
+        let is_watched = |folder: &PathBuf| {
+            if self.watched.contains(folder) {
+                return true;
+            }
+            let watched = self.watcher.watch(folder, Reach::Contents);
+            watched
+                .inspect_err(|error| {
                     tracing::debug!(%error, path = %folder.display(), "failed to watch folder");
-                    false
-                }
-            })
-            .cloned()
-            .collect();
-        self.armed.extend(armed.iter().cloned());
-        armed
-    }
-
-    fn disarm(&mut self, folder: &Path) {
-        if self.armed.remove(folder) {
-            self.watcher.unwatch(folder);
-        }
+                })
+                .is_ok()
+        };
+        self.watched = wanted.into_iter().filter(is_watched).collect();
     }
 
     fn touched(&self, path: &Path) -> impl Iterator<Item = PathBuf> {
         [path]
             .into_iter()
             .chain(path.parent())
-            .filter(|folder| self.wanted.contains(*folder))
+            .filter(|folder| self.watched.contains(*folder))
             .map(Path::to_owned)
     }
 }

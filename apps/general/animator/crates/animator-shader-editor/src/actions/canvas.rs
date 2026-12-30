@@ -214,13 +214,16 @@ impl dyn Workshop + '_ {
         });
     }
 
-    pub(crate) fn detach(&mut self, from: PortRef, to: PortRef) {
+    pub(crate) fn detach(&mut self, connections: &[Connection]) {
         let scope = self.shader().scope();
-        self.edit_graph(None, |graph, library| {
-            graph
-                .edit(library, scope.clone())
-                .detach(from.clone(), to.clone())
-        });
+        let edits = connections
+            .iter()
+            .map(|connection| Edit::Detach {
+                scope: scope.clone(),
+                connection: connection.clone(),
+            })
+            .collect();
+        self.edit_graph(None, |graph, library| batch(graph, library, edits));
     }
 
     pub(crate) fn delete(&mut self, selection: &Selection) {

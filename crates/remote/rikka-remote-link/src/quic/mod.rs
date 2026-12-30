@@ -1,3 +1,4 @@
+mod connect;
 mod controller;
 mod identity;
 #[cfg(target_os = "linux")]
@@ -21,6 +22,7 @@ use socket2::{Domain, Protocol, Socket, Type};
 
 use crate::error::LinkError;
 
+pub use connect::connect;
 pub use identity::{Pin, ServerIdentity};
 pub use verify::Trust;
 

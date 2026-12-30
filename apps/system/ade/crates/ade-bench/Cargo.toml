@@ -21,6 +21,7 @@ path = "tests/main.rs"
 
 [dependencies]
 rikka-image-edit.workspace = true
+rikka-sync.workspace = true
 rikka-tool.workspace = true
 rikka-types.workspace = true
 tracing.workspace = true

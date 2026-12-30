@@ -2,6 +2,8 @@ use std::path::PathBuf;
 
 use rikka_remote_wire::DecodeError;
 
+use crate::quic::Pin;
+
 #[derive(Debug, thiserror::Error)]
 pub enum LinkError {
     #[error("bad certificate: {0}")]
@@ -17,6 +19,10 @@ pub enum LinkError {
     Quic(String),
     #[error("cannot open the endpoint: {0}")]
     Endpoint(std::io::Error),
+    #[error("the server has no address")]
+    NoAddress,
+    #[error("the server shows another identity than before")]
+    PinChanged(Pin),
     #[error("cannot connect: {0}")]
     Connect(#[from] quinn::ConnectError),
     #[error("the connection failed: {0}")]

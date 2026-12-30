@@ -125,6 +125,7 @@ pub(crate) fn catalog(desk: Desk<'_>, menu: CanvasMenu) -> Element {
         .placeholder(tr!("animator.shader.search"))
         .control_size(ControlSize::Small)
         .autofocus(true)
+        .claims_focus(true)
         .on_change(desk.act(|studio| studio.pick_catalog(None)))
         .on_submit(desk.act(move |studio| {
             if let Some(kind) = first.clone() {

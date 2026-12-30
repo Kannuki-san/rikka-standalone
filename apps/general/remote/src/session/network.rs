@@ -7,9 +7,8 @@ use std::time::{Duration, Instant};
 use bytes::Bytes;
 use rikka_remote_clipboard::{ClipboardSync, Outgoing};
 use rikka_remote_link::{
-    Assembler, Chain, FeedbackBuilder, FrameReport, InputSender, LinkError, SERVER_NAME, Trust,
-    VideoFrame, client_config, client_endpoint, open_clipboard_stream, read_clipboard_data,
-    read_message,
+    Assembler, Chain, FeedbackBuilder, FrameReport, InputSender, LinkError, VideoFrame,
+    client_endpoint, connect, open_clipboard_stream, read_clipboard_data, read_message,
 };
 use rikka_remote_wire::{
     Chroma, ClientDatagram, ClientMessage, Codec, DecodeError, Decoder, Depth, EndReason,
@@ -141,23 +140,15 @@ async fn open(
     commands: &mut mpsc::UnboundedReceiver<Command>,
     reports: Reports,
 ) -> Result<Option<(Live, Messages)>, SessionError> {
-    let address = resolve(&target.address).await?;
-    let trust = match target.pin {
-        Some(pin) => Trust::pinned(pin),
-        None => Trust::first_use(),
-    };
-    let connecting = endpoint
-        .connect_with(client_config(&trust)?, address, SERVER_NAME)
-        .map_err(LinkError::from)?;
-    let connection = match tokio::time::timeout(CONNECT_PATIENCE, connecting).await {
-        Ok(Ok(connection)) => connection,
-        Ok(Err(error)) => {
-            if let (true, Some(seen)) = (trust.mismatched(), trust.seen()) {
-                reports(Report::PinChanged { seen });
-                return Ok(None);
-            }
-            return Err(LinkError::from(error).into());
+    let addresses = resolve(&target.address).await?;
+    let connecting = connect(endpoint, addresses, target.pin);
+    let (connection, pin) = match tokio::time::timeout(CONNECT_PATIENCE, connecting).await {
+        Ok(Ok(connected)) => connected,
+        Ok(Err(LinkError::PinChanged(seen))) => {
+            reports(Report::PinChanged { seen });
+            return Ok(None);
         }
+        Ok(Err(error)) => return Err(error.into()),
         Err(_) => return Err(SessionError::Silent),
     };
     let (send, recv) = connection.open_bi().await.map_err(LinkError::from)?;
@@ -169,11 +160,7 @@ async fn open(
         platform: std::env::consts::OS.to_owned(),
     });
     match next(&mut messages).await? {
-        ServerMessage::Welcome { host, user, .. } => reports(Report::Connected {
-            host,
-            user,
-            pin: trust.seen(),
-        }),
+        ServerMessage::Welcome { host, user, .. } => reports(Report::Connected { host, user, pin }),
         ServerMessage::Ended(reason) => {
             reports(Report::Ended(reason));
             return Ok(None);
@@ -241,13 +228,15 @@ async fn open(
     )))
 }
 
-async fn resolve(address: &str) -> Result<SocketAddr, SessionError> {
-    let mut found = tokio::net::lookup_host(address)
+async fn resolve(address: &str) -> Result<Vec<SocketAddr>, SessionError> {
+    let found: Vec<SocketAddr> = tokio::net::lookup_host(address)
         .await
-        .map_err(|error| SessionError::Resolve(address.to_owned(), error))?;
-    found
-        .next()
-        .ok_or_else(|| SessionError::Unresolved(address.to_owned()))
+        .map_err(|error| SessionError::Resolve(address.to_owned(), error))?
+        .collect();
+    match found.is_empty() {
+        true => Err(SessionError::Unresolved(address.to_owned())),
+        false => Ok(found),
+    }
 }
 
 async fn password(

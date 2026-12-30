@@ -1314,11 +1314,12 @@ impl Widget for Screen {
                         }
                     }
                     Some(Grab::Fastener) => {
-                        if let Some(aim) = &self.fasteners
-                            && let Some((fastener, closed)) = state.fastener.release(aim)
-                        {
-                            let gesture = Gesture::Fasten(aim.figure, fastener, closed);
-                            ctx.call(&self.on_gesture, (gesture,));
+                        if let Some(aim) = &self.fasteners {
+                            let released = state.fastener.release(aim, &mut self.stage());
+                            if let Some((fastener, closed)) = released {
+                                let gesture = Gesture::Fasten(aim.figure, fastener, closed);
+                                ctx.call(&self.on_gesture, (gesture,));
+                            }
                         }
                     }
                     Some(Grab::Paint) => self.end_stroke(state, ctx),
@@ -1396,6 +1397,7 @@ impl Widget for Screen {
             && self.aim == other.aim
             && self.marked == other.marked
             && self.speakers == other.speakers
+            && self.fasteners == other.fasteners
             && self.resolution == other.resolution
             && self.tracing == other.tracing
             && self.lettering.global == other.lettering.global

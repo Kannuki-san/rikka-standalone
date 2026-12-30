@@ -16,6 +16,7 @@ pub(crate) struct SpotDrag {
     world: Vec3,
     follow: Follow,
     attaching: bool,
+    moved: bool,
 }
 
 impl SpotDrag {
@@ -40,6 +41,7 @@ impl SpotDrag {
             world: placed.world,
             follow,
             attaching: modifiers.control,
+            moved: false,
         };
         drag.start = drag.offset();
         Some(drag)
@@ -53,7 +55,12 @@ impl SpotDrag {
         self.attaching
     }
 
+    pub(crate) fn has_moved(&self) -> bool {
+        self.moved
+    }
+
     pub(crate) fn advance(&mut self, lens: &Lens, at: Point) -> Vec3 {
+        self.moved = true;
         self.world = self.follow.advance(lens, at);
         self.offset()
     }

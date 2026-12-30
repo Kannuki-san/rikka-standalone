@@ -154,9 +154,9 @@ impl Chat for AdeChat {
         Handler::new(act(|project| project.stop()))
     }
 
-    fn attached() -> Handler<(Attached,)> {
-        Handler::new(given(|project, attached: Attached| {
-            project.attach_all(attached);
+    fn attached(thread: String) -> Handler<(Attached,)> {
+        Handler::new(given(move |project, attached: Attached| {
+            project.attach_all(&thread, attached);
         }))
     }
 

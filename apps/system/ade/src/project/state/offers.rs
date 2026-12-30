@@ -40,8 +40,8 @@ impl Project {
         self.offers.dismiss();
     }
 
-    pub(in crate::project) fn attach_all(&mut self, attached: Attached) {
-        if self.watching().is_some() || attached.is_empty() {
+    pub(in crate::project) fn attach_all(&mut self, thread: &str, attached: Attached) {
+        if attached.is_empty() {
             skip_view();
             return;
         }
@@ -50,9 +50,13 @@ impl Project {
             typed,
             refused,
         } = attached;
-        self.attached.extend(attachments);
-        if let Some(typed) = typed {
-            self.draft.insert(&typed);
+        if self.open_thread() == thread {
+            self.attached.extend(attachments);
+            if let Some(typed) = typed {
+                self.draft.insert(&typed);
+            }
+        } else {
+            self.drafts.add(thread, attachments, typed.as_deref());
         }
         if let Some(reason) = refused {
             self.report_error(Arc::from(reason), None);

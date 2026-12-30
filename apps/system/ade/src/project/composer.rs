@@ -106,7 +106,7 @@ fn controls(workbench: &Workbench) -> Element {
         }),
     };
     row! {
-        attach::<AdeChat>(!watching);
+        attach::<AdeChat>(project.open_thread(), !watching);
         if !models.is_empty() {
             models.trigger::<AdeChat>(project.picking_models(), MODELS);
         }

@@ -88,7 +88,7 @@ pub trait Chat: Labels {
 
     fn stop() -> Handler;
 
-    fn attached() -> Handler<(Attached,)>;
+    fn attached(thread: String) -> Handler<(Attached,)>;
 
     fn unattach() -> Handler<(usize,)>;
 

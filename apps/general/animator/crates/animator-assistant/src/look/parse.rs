@@ -18,6 +18,14 @@ const MATERIAL: &str = "material:";
 const PRESET: &str = "preset:";
 const CLASS: &str = "class:";
 const ALL: &str = "all";
+const EDITS: [&[&str]; 6] = [
+    &["add", "name", "at", "values"],
+    &["remove"],
+    &["connect", "to"],
+    &["disconnect", "from"],
+    &["set", "value"],
+    &["unset"],
+];
 
 fn wrong(what: &str, expected: &str, found: &Json) -> ArgumentError {
     ArgumentError::WrongType {
@@ -205,13 +213,10 @@ fn field<'a>(
 }
 
 fn graph_op(op: &BTreeMap<String, Json>) -> Parsed<GraphOp> {
-    let allowed: &[&str] = if op.contains_key("add") {
-        &["add", "name", "at", "values"]
-    } else if op.contains_key("connect") || op.contains_key("set") {
-        &["connect", "set", "to", "value"]
-    } else {
-        &["remove", "disconnect", "from", "unset"]
-    };
+    let allowed = EDITS
+        .into_iter()
+        .find(|fields| op.contains_key(fields[0]))
+        .unwrap_or_default();
     if let Some(stray) = op.keys().find(|key| !allowed.contains(&key.as_str())) {
         return Err(unknown(
             "edit field",

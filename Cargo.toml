@@ -1084,6 +1084,9 @@ codegen-backend = "llvm"
 [profile.dev.package.rikka-svg]
 codegen-backend = "llvm"
 
+[profile.dev.package.rikka-sync]
+codegen-backend = "llvm"
+
 [profile.dev.package.rikka-test-property]
 codegen-backend = "llvm"
 

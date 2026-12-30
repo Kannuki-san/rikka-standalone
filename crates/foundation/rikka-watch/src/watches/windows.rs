@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::ffi::OsString;
 use std::io;
 use std::os::windows::ffi::{OsStrExt as _, OsStringExt as _};
@@ -38,6 +38,8 @@ const RECORD_HEADER: usize = 12;
 pub struct Watches {
     ready: Arc<OwnedHandle>,
     spots: HashMap<PathBuf, Box<Spot>>,
+    lost: BTreeMap<PathBuf, Reach>,
+    anchors: HashMap<PathBuf, Box<Spot>>,
 }
 
 struct Spot {
@@ -69,6 +71,8 @@ impl Watches {
         Ok(Watches {
             ready: Arc::new(unsafe { OwnedHandle::from_raw_handle(event.0) }),
             spots: HashMap::new(),
+            lost: BTreeMap::new(),
+            anchors: HashMap::new(),
         })
     }
 
@@ -96,27 +100,18 @@ impl Watches {
                 _ => return Err(Error::NotFound(path.to_path_buf())),
             },
         };
-        let failed = |source: io::Error| Error::Watch {
-            path: path.to_path_buf(),
-            source,
-        };
-        let mut spot = Box::new(Spot {
-            directory: open_directory(&folder).map_err(failed)?,
-            path: folder,
-            root: path.to_path_buf(),
-            only,
-            reach,
-            ready: Arc::clone(&self.ready),
-            overlapped: OVERLAPPED::default(),
-            buffer: vec![0; BUFFER_WORDS].into_boxed_slice(),
-            pending: false,
-        });
-        spot.issue().map_err(failed)?;
+        let spot =
+            Spot::open(&self.ready, folder, path, only, reach).map_err(|source| Error::Watch {
+                path: path.to_path_buf(),
+                source,
+            })?;
         self.spots.insert(path.to_path_buf(), spot);
+        self.lost.remove(path);
         Ok(())
     }
 
     pub fn unwatch(&mut self, path: &Path) {
+        self.lost.remove(path);
         self.spots.remove(path);
     }
 
@@ -146,11 +141,72 @@ impl Watches {
                     gone.push(root.clone());
                 }
             }
+            let mut is_unsettled = !gone.is_empty();
             for root in gone {
-                self.spots.remove(&root);
+                if let Some(spot) = self.spots.remove(&root) {
+                    self.lost.insert(root, spot.reach);
+                }
             }
-            if !progressed {
+            self.anchors.retain(|_, anchor| {
+                let is_there = match anchor.complete() {
+                    Completion::Pending => return true,
+                    Completion::Gone => false,
+                    Completion::Records(_) | Completion::Overflow | Completion::Aborted => {
+                        anchor.issue().is_ok()
+                    }
+                };
+                is_unsettled = true;
+                is_there
+            });
+            if is_unsettled {
+                self.settle(&mut events);
+            }
+            if !progressed && !is_unsettled {
                 return Ok(events);
+            }
+        }
+    }
+
+    fn settle(&mut self, events: &mut Vec<Event>) {
+        let mut anchors = std::mem::take(&mut self.anchors);
+        for (root, reach) in std::mem::take(&mut self.lost) {
+            loop {
+                let above = tree::nearest_above(&root);
+                if let Some(above) = above {
+                    self.anchor(above, anchors.remove(above));
+                }
+                if self.watch(&root, reach).is_ok() {
+                    events.extend(tree::appeared(&root, reach));
+                    break;
+                }
+                if tree::nearest_above(&root) == above {
+                    self.lost.insert(root, reach);
+                    break;
+                }
+            }
+        }
+        if self.lost.is_empty() {
+            self.anchors.clear();
+        }
+    }
+
+    fn anchor(&mut self, folder: &Path, held: Option<Box<Spot>>) {
+        if self.anchors.contains_key(folder) {
+            return;
+        }
+        let anchor = held.map_or_else(
+            || {
+                let above = folder.to_path_buf();
+                Spot::open(&self.ready, above, folder, None, Reach::Entries)
+            },
+            Ok,
+        );
+        match anchor {
+            Ok(anchor) => {
+                self.anchors.insert(folder.to_path_buf(), anchor);
+            }
+            Err(error) => {
+                tracing::debug!(%error, path = %folder.display(), "failed to await a lost folder");
             }
         }
     }
@@ -172,6 +228,28 @@ impl std::fmt::Debug for Watches {
 }
 
 impl Spot {
+    fn open(
+        ready: &Arc<OwnedHandle>,
+        folder: PathBuf,
+        root: &Path,
+        only: Option<OsString>,
+        reach: Reach,
+    ) -> io::Result<Box<Spot>> {
+        let mut spot = Box::new(Spot {
+            directory: open_directory(&folder)?,
+            path: folder,
+            root: root.to_path_buf(),
+            only,
+            reach,
+            ready: Arc::clone(ready),
+            overlapped: OVERLAPPED::default(),
+            buffer: vec![0; BUFFER_WORDS].into_boxed_slice(),
+            pending: false,
+        });
+        spot.issue()?;
+        Ok(spot)
+    }
+
     fn issue(&mut self) -> io::Result<()> {
         self.overlapped = OVERLAPPED {
             hEvent: raw(self.ready.as_handle()),

@@ -324,18 +324,24 @@ fn range_editor(reach: Reach, parameter: &ParameterDecl) -> Option<Element> {
                     .decimals(3)
                     .control_size(ControlSize::Small)
                     .on_commit(reach.act_with(move |studio, value: f32| {
-                        let mut range = decl.range.unwrap_or(Bounds {
+                        let range = decl.range.unwrap_or(Bounds {
                             low: 0.0,
                             high: 1.0,
                         });
-                        match index {
-                            0 => range.low = value,
-                            _ => range.high = value,
-                        }
+                        let range = match index {
+                            0 => Bounds {
+                                low: value,
+                                high: range.high.max(value),
+                            },
+                            _ => Bounds {
+                                low: range.low.min(value),
+                                high: value,
+                            },
+                        };
                         set(ParameterDecl {
                             range: Some(range),
                             ..decl.clone()
-                        })(studio)
+                        })(studio);
                     }))
                     .width(RANGE)
                     .any(),

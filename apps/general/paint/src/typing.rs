@@ -25,15 +25,25 @@ pub(crate) struct Draft {
     pub(crate) document: TextDocument,
     pub(crate) origin: (i32, i32),
     pub(crate) editing: Option<FigureId>,
+    style: Lettering,
 }
 
 impl Draft {
     pub(crate) fn lettering(&self, letters: &Letters, color: Color) -> Lettering {
-        letters.lettering(self.document.text(), self.origin, color)
+        self.lettered(self.document.text(), letters, color)
     }
 
     pub(crate) fn display_lettering(&self, letters: &Letters, color: Color) -> Lettering {
-        letters.lettering(text_with_preedit(&self.document), self.origin, color)
+        self.lettered(text_with_preedit(&self.document), letters, color)
+    }
+
+    fn lettered(&self, text: String, letters: &Letters, color: Color) -> Lettering {
+        letters.applied_to(&Lettering {
+            text,
+            origin: self.origin,
+            color,
+            ..self.style.clone()
+        })
     }
 }
 
@@ -47,6 +57,7 @@ impl Typing {
             document: TextDocument::new(""),
             origin,
             editing: None,
+            style: Lettering::default(),
         });
         self.0.observers.changed();
     }
@@ -58,6 +69,7 @@ impl Typing {
             document,
             origin: lettering.origin,
             editing: Some(figure),
+            style: lettering.clone(),
         });
         self.0.observers.changed();
     }

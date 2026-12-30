@@ -20,16 +20,23 @@ pub(crate) struct EngineBook {
 
 impl EngineBook {
     pub(crate) fn load(&self, store: &Store, profiles: impl IntoIterator<Item = ProfileId>) {
-        let mut loaded = self.profiles.borrow_mut();
         for profile in profiles {
-            match store.profile_settings::<EngineSettings>(profile) {
-                Ok(Some(settings)) => {
-                    loaded.insert(profile, settings);
-                }
-                Ok(None) => {}
-                Err(error) => tracing::warn!(%error, "failed to read profile settings"),
+            if let Err(error) = self.read(store, profile) {
+                tracing::warn!(%error, "failed to read profile settings");
             }
         }
+    }
+
+    fn read(&self, store: &Store, profile: ProfileId) -> browser_store::Result<()> {
+        let settings = store.profile_settings::<EngineSettings>(profile)?;
+        self.profiles
+            .borrow_mut()
+            .insert(profile, settings.unwrap_or_default());
+        Ok(())
+    }
+
+    fn is_read(&self, profile: ProfileId) -> bool {
+        self.profiles.borrow().contains_key(&profile)
     }
 
     fn get(&self, profile: ProfileId) -> EngineSettings {
@@ -130,6 +137,12 @@ impl Browser {
         change: impl FnOnce(&mut EngineSettings),
     ) {
         let book = &self.services().engine_settings;
+        if !book.is_read(profile)
+            && let Err(error) = book.read(&self.store(), profile)
+        {
+            tracing::warn!(%error, "kept unreadable profile settings unchanged");
+            return;
+        }
         let before = book.get(profile);
         let mut after = before.clone();
         change(&mut after);

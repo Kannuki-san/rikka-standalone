@@ -304,6 +304,8 @@ fn writing<C: Chat>(writing: Writing<'_>) -> impl View + use<C> {
         watching,
         recalled,
     } = writing;
+    let pasted_in = thread.to_owned();
+    let dropped_in = thread.to_owned();
     let body = column! {
         if !attached.is_empty() {
             motion::unfold(
@@ -328,12 +330,14 @@ fn writing<C: Chat>(writing: Writing<'_>) -> impl View + use<C> {
             .fits_text(SHORTEST..=TALLEST)
             .on_change(C::offer())
             .on_submit(C::send())
-            .on_paste(|mime_types: Vec<String>| match attaching::pasted_kind(&mime_types) {
-                Some(content) => {
-                    spawn_blocking(move || attaching::pasted::<C>(content), C::attached());
-                    true
-                }
-                None => false,
+            .on_paste(move |mime_types: Vec<String>| {
+                let pasted = attaching::pasted_kind(&mime_types).filter(|_| !watching);
+                let Some(content) = pasted else {
+                    return false;
+                };
+                let attached = C::attached(pasted_in.clone());
+                spawn_blocking(move || attaching::pasted::<C>(content), attached);
+                true
             })
             .on_key(walking::<C>(Walking {
                 picked,
@@ -348,8 +352,9 @@ fn writing<C: Chat>(writing: Writing<'_>) -> impl View + use<C> {
     .fill_width();
     drop_zone(body)
         .accepts(move |offer: &DragOffer| (!watching).then(|| attaching::accepts(offer)).flatten())
-        .on_drop(|offer: DragOffer, _: DragAction| {
-            spawn_blocking(move || attaching::dropped::<C>(&offer), C::attached());
+        .on_drop(move |offer: DragOffer, _: DragAction| {
+            let attached = C::attached(dropped_in.clone());
+            spawn_blocking(move || attaching::dropped::<C>(&offer), attached);
         })
         .fill_width()
 }
@@ -432,14 +437,16 @@ fn stop<C: Chat>() -> Button {
         .on_press(C::stop())
 }
 
-pub fn attach<C: Chat>(enabled: bool) -> Button {
+pub fn attach<C: Chat>(thread: &str, enabled: bool) -> Button {
+    let thread = thread.to_owned();
     button(icon(MaterialSymbol::ADD).extent(Length::px(GLYPH)))
         .icon_only()
         .ghost()
         .enabled(enabled)
-        .on_press(|| {
+        .on_press(move || {
             let parent = window_identifier();
-            spawn_blocking(move || attaching::chosen::<C>(parent), C::attached());
+            let attached = C::attached(thread.clone());
+            spawn_blocking(move || attaching::chosen::<C>(parent), attached);
         })
 }
 

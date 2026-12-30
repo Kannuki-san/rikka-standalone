@@ -137,6 +137,8 @@ pub enum Problem {
     Duplicate(String),
     #[error("parameter {0}: the default does not fit its kind")]
     DefaultMismatch(String),
+    #[error("parameter {0}: the range begins above its end")]
+    EmptyRange(String),
     #[error("parameter {0}: the role does not fit its kind")]
     RoleMismatch(String),
     #[error("parameter {0}: the name is reserved")]

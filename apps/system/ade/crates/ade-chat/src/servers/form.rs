@@ -28,7 +28,7 @@ pub(crate) fn form(draft: &Draft, checked: &Result<Server, Fault>) -> impl View 
         column! {
             labelled(
                 tr!("chat.servers.name"),
-                entry(draft.name(), tr!("chat.servers.name-hint")).autofocus(true),
+                entry(draft.name(), tr!("chat.servers.name-hint")).autofocus(true).claims_focus(true),
             );
             segmented(draft.kind().at())
                 .segments(Kind::ALL.map(Kind::title))

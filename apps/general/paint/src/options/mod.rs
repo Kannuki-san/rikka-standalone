@@ -1,6 +1,5 @@
 mod bar;
 
-use rikka_app::prelude::Color;
 use rikka_figure::{Lettering, TextAlign};
 use rikka_image_edit::{Brush, GradientShape, ShapeStyle};
 use rikka_paint_document::{Combine, Flood, FloodMode, LayerId, Source};
@@ -177,22 +176,20 @@ impl Letters {
         }
     }
 
-    pub(crate) fn lettering(&self, text: String, origin: (i32, i32), color: Color) -> Lettering {
+    pub(crate) fn applied_to(&self, lettering: &Lettering) -> Lettering {
         Lettering {
-            text,
             font: self.font.clone(),
             size: self.size,
-            weight: match self.bold {
-                true => Lettering::BOLD,
-                false => Lettering::REGULAR,
+            weight: match (self.bold, lettering.weight >= Lettering::BOLD) {
+                (true, false) => Lettering::BOLD,
+                (false, true) => Lettering::REGULAR,
+                (true, true) | (false, false) => lettering.weight,
             },
             italic: self.italic,
             align: self.align,
             wrap_width: self.wraps.then_some(self.box_width),
             antialias: self.antialias,
-            color,
-            origin,
-            ..Lettering::default()
+            ..lettering.clone()
         }
     }
 }
