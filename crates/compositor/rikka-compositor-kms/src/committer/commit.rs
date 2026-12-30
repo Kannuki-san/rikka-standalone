@@ -65,10 +65,14 @@ impl Worker {
             return;
         }
         let support = self.async_support();
-        let moved = self.cursors.pending(crtc);
-        let Some(screen) = self.screens.get(&crtc) else {
+        let mut moved = self.cursors.peek(crtc);
+        let Some(screen) = self.screens.get_mut(&crtc) else {
             return;
         };
+        if moved == Some(None) {
+            screen.follow_cursor(&self.cursors);
+            moved = None;
+        }
         let decision = decide(&screen.commit_state(Timestamp::now(), support, moved));
         let decision = match wake {
             WakeReason::Requested => decision,
@@ -266,7 +270,7 @@ impl Worker {
         let support = self.async_support();
         let screen = self.screens.get_mut(&crtc)?;
         screen.follow_cursor(&self.cursors);
-        let commit_state = screen.commit_state(now, support, false);
+        let commit_state = screen.commit_state(now, support, None);
         let ready = screen.queue.iter().rposition(|queued| {
             queued.signaled
                 && eligible(
@@ -330,7 +334,7 @@ impl Worker {
             && frame
                 .as_ref()
                 .is_some_and(|frame| frame.flip == Flip::Async);
-        let with_cursor = !tears && (screen.cursor.dirty || screen.modeset);
+        let with_cursor = !tears && (screen.modeset || screen.changes_cursor(None));
         let (mut commit, cursor) = screen.commit(shown, with_cursor);
         let damage_blob = match (&frame, screen.setup.primary.damage_clips) {
             (Some(frame), Some(_)) => damaged(&self.fd, &damage, frame),
@@ -366,7 +370,7 @@ impl Worker {
     }
 
     pub(super) fn pretest(&mut self, crtc: CrtcId) {
-        let moved = self.cursors.pending(crtc);
+        let moved = self.cursors.peek(crtc);
         let support = self.async_support();
         let Some(screen) = self.screens.get_mut(&crtc) else {
             return;
@@ -378,7 +382,7 @@ impl Worker {
             && screen
                 .commit_state(Timestamp::now(), support, moved)
                 .async_content;
-        let with_cursor = !tears && (screen.cursor.dirty || moved);
+        let with_cursor = !tears && screen.changes_cursor(moved);
         let (commit, _) = screen.commit(Some(&queued.present.primary), with_cursor);
         let config = commit.config(tears);
         if screen.validated.lookup(&config) || screen.async_refused.lookup(&config) {

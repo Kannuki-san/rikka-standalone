@@ -81,11 +81,13 @@ impl Gamma {
 #[derive(Debug, Default)]
 pub(super) struct Cursor {
     pub(super) image: Option<CursorImage>,
-    pub(super) at: Option<(i32, i32)>,
+    pub(super) at: CursorPlace,
     pub(super) dirty: bool,
     pub(super) shown: Option<CursorImage>,
     pub(super) rejected: bool,
 }
+
+pub(super) type CursorPlace = Option<(i32, i32)>;
 
 impl Screen {
     pub(super) fn new(setup: Setup, cursor: Cursor, gamma: Gamma) -> Self {
@@ -168,6 +170,22 @@ impl Screen {
         }
     }
 
+    pub(super) fn changes_cursor(&self, moved: Option<CursorPlace>) -> bool {
+        if self.cursor_plane().is_none() || (!self.cursor.dirty && moved.is_none()) {
+            return false;
+        }
+        let is_wanted = self.cursor.image.is_some() && moved.unwrap_or(self.cursor.at).is_some();
+        is_wanted || self.scans_cursor()
+    }
+
+    fn scans_cursor(&self) -> bool {
+        let coming = self
+            .in_flight
+            .as_ref()
+            .and_then(|in_flight| in_flight.cursor.as_ref());
+        coming.unwrap_or(&self.cursor.shown).is_some()
+    }
+
     fn flips_asynchronously(&self, supported: bool) -> bool {
         supported && !self.modeset && !self.vrr_dirty && !self.gamma.dirty && self.front.is_some()
     }
@@ -176,7 +194,7 @@ impl Screen {
         &self,
         now: Timestamp,
         support: AsyncSupport,
-        moved: bool,
+        moved: Option<CursorPlace>,
     ) -> CommitState {
         let latest_ready = self.queue.iter().rev().find(|queued| queued.signaled);
         let content = match (latest_ready, self.queue.back()) {
@@ -189,7 +207,7 @@ impl Screen {
             },
             (None, None) => Content::None,
         };
-        let cursor_dirty = (self.cursor.dirty || moved) && self.cursor_plane().is_some();
+        let cursor_dirty = self.changes_cursor(moved);
         CommitState {
             now,
             timing: self.timing(),

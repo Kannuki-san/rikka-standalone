@@ -63,6 +63,10 @@ impl CursorSlots {
             .is_some_and(|slot| slot.pending.load(Ordering::Acquire))
     }
 
+    pub(crate) fn peek(&self, crtc: CrtcId) -> Option<Option<(i32, i32)>> {
+        self.pending(crtc).then(|| self.position(crtc))
+    }
+
     pub(crate) fn take(&self, crtc: CrtcId) -> Option<Option<(i32, i32)>> {
         let slot = self.slot(crtc)?;
         slot.pending
