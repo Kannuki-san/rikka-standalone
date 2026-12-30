@@ -1,6 +1,7 @@
 use files_core::Location;
 use rikka_app::prelude::*;
 
+use crate::listing;
 use crate::manager;
 use crate::tab::Tab;
 use crate::window::{Dialog, WindowState};
@@ -82,8 +83,12 @@ impl WindowState {
     }
 
     pub(crate) fn close_if_no_tabs(&mut self) {
-        if self.tabs.is_empty() {
-            request_window(WindowRequest::Close);
+        if !self.tabs.is_empty() {
+            return;
+        }
+        match self.jobs.showing() {
+            Some(_) => self.open_tab(listing::home(), true),
+            None => request_window(WindowRequest::Close),
         }
     }
 }
