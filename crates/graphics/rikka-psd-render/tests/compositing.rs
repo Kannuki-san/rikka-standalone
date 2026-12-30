@@ -86,6 +86,24 @@ fn an_artboard_larger_than_any_canvas_covers_it() {
 }
 
 #[test]
+fn faint_groups_in_faint_groups_are_drawn_promptly() {
+    const LEVELS: i32 = 24;
+    let mut node: Node = solid("base", Rect::new(0, 0, 32, 32), [64, 128, 191, 255]).into();
+    let mut shown = 1.0;
+    for _ in 0..LEVELS {
+        let mut group = Group::new("faint").with_children(vec![node]);
+        group.set_blend_mode(BlendMode::PassThrough);
+        group.layer.set_fill_opacity(0.98);
+        shown *= group.layer.fill_opacity();
+        node = group.into();
+    }
+    let image = render_rgba(&document(32, 32, vec![node])).unwrap();
+    let expected = (shown * 255.0).round() as u8;
+    let got = pixel(&image, 16, 16);
+    assert!(close(got, [64, 128, 191, expected]), "{got:?}");
+}
+
+#[test]
 fn numbers_of_fills_and_lookups_reserve_nothing() {
     let mut noisy = Layer::new("noise");
     let gradient = Descriptor::new("Grdn")

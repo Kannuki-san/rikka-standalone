@@ -1,8 +1,10 @@
 mod backdrop;
+mod shapes;
 
 use std::borrow::Cow;
 use std::cell::RefCell;
 use std::ops::Range;
+use std::rc::Rc;
 
 use rikka_psd::{
     BlendMode, BlendRange, ChannelId, ChannelRows, Document, Effects, FillContent, Group, Knockout,
@@ -23,6 +25,7 @@ use crate::vector;
 use rikka_parallel::Threads;
 
 pub use backdrop::Backdrop;
+use shapes::Shapes;
 
 const BAND: usize = 64;
 
@@ -40,6 +43,7 @@ pub struct Renderer<'a> {
     light: Light,
     effects_visible: bool,
     spare: RefCell<Option<Vec<f32>>>,
+    shapes: Shapes,
 }
 
 impl std::fmt::Debug for Renderer<'_> {
@@ -88,6 +92,7 @@ impl<'a> Renderer<'a> {
             light,
             effects_visible,
             spare: RefCell::new(None),
+            shapes: Shapes::default(),
         }
     }
 
@@ -305,23 +310,12 @@ impl<'a> Renderer<'a> {
                 return self.draw_through(group, canvas, knockouts);
             }
             let mut target = canvas.clone();
-            let isolated_shape = if fill < 1.0 || !clips.is_empty() {
-                let initial = Raster::new(canvas.bounds, canvas.channels);
-                let mut children_raster = Raster::new(canvas.bounds, canvas.channels);
-                self.draw_nodes(
-                    &group.children,
-                    &mut children_raster,
-                    &Knockouts {
-                        initial: &initial,
-                        deep: knockouts.deep,
-                        adjustment_clip: None,
-                    },
-                )?;
-                Some(children_raster.alpha_mask())
-            } else {
-                None
+            let _nested = self.shapes.nested();
+            let isolated_shape = match fill < 1.0 || !clips.is_empty() {
+                true => Some(self.isolated_shape(group, canvas, knockouts.deep)?),
+                false => None,
             };
-            let clip = match (isolated_shape.as_ref(), knockouts.adjustment_clip) {
+            let clip = match (isolated_shape.as_deref(), knockouts.adjustment_clip) {
                 (Some(shape), Some(outer)) => {
                     let mut combined = shape.clone();
                     combined.multiply(outer);
@@ -392,6 +386,24 @@ impl<'a> Renderer<'a> {
             canvas,
             knockouts,
         )
+    }
+
+    fn isolated_shape(&self, group: &Group, canvas: &Raster, deep: &Raster) -> Result<Rc<Mask>> {
+        if let Some(held) = self.shapes.get(group, canvas.bounds) {
+            return Ok(held);
+        }
+        let initial = Raster::new(canvas.bounds, canvas.channels);
+        let mut children = initial.clone();
+        self.draw_nodes(
+            &group.children,
+            &mut children,
+            &Knockouts {
+                initial: &initial,
+                deep,
+                adjustment_clip: None,
+            },
+        )?;
+        Ok(self.shapes.keep(group, children.alpha_mask()))
     }
 
     fn draw_through(
