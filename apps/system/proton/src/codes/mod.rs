@@ -19,6 +19,7 @@ use crate::workspace::{ProductState, Workspace, WorkspaceId};
 
 const TICK: Duration = Duration::from_secs(1);
 const TICK_KEY: &str = "codes.tick";
+const STAGE: &str = "proton-codes-stage";
 const PENDING: Table<Vec<StoredCode>> = Table::new("app.codes.pending");
 
 #[derive(Debug, State)]
@@ -36,6 +37,7 @@ pub(crate) struct Codes {
     started: bool,
     error: ErrorBanner,
     place: Place,
+    dropping: Option<Dropping>,
     #[state]
     form: Option<Form>,
 }
@@ -60,6 +62,7 @@ impl Codes {
             started: false,
             error: ErrorBanner::default(),
             place: Place::default(),
+            dropping: None,
             form: None,
         };
         codes.recall();
@@ -191,7 +194,20 @@ impl Codes {
         self.sync();
     }
 
-    pub(crate) fn drop_code(&mut self, id: &str) {
+    pub(crate) fn ask_drop(&mut self, id: &str) {
+        self.dropping = self.store.get(id).map(|code| Dropping {
+            id: id.to_owned(),
+            title: code.title().to_owned(),
+        });
+    }
+
+    fn answer_drop(&mut self, accepted: bool) {
+        if let Some(dropping) = self.dropping.take().filter(|_| accepted) {
+            self.drop_code(&dropping.id);
+        }
+    }
+
+    fn drop_code(&mut self, id: &str) {
         self.store.remove(id);
         self.keep_kept();
         self.sync();
@@ -269,6 +285,12 @@ impl Codes {
     }
 }
 
+#[derive(Debug)]
+struct Dropping {
+    id: String,
+    title: String,
+}
+
 struct Recalled {
     synced: Result<Vec<StoredCode>, Failure>,
     pending: Vec<StoredCode>,
@@ -293,8 +315,23 @@ pub(crate) fn view(codes: &Codes) -> impl View {
             }
         }
         .grow(1.0);
+        codes.dropping.as_ref().map(drop_prompt);
     }
     .fill()
+    .build()
+    .keyed(STAGE)
+}
+
+fn drop_prompt(dropping: &Dropping) -> Element {
+    confirm_prompt(
+        tr!("proton.codes.drop-title", name = dropping.title.as_str()),
+        tr!("proton.codes.drop-body"),
+        tr!("proton.codes.drop"),
+        Codes::answer_drop,
+    )
+    .keyed("proton-codes-dropping")
+    .centered_on(STAGE)
+    .build()
 }
 
 impl ProductState for Codes {
