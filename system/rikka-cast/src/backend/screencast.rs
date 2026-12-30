@@ -2,13 +2,13 @@ use std::sync::Arc;
 
 use rikka_portal_backend::{CANCELLED, ENDED, Helper, HelperOutcome, SUCCESS};
 use zbus::interface;
-use zbus::object_server::ObjectServer;
-use zbus::{OwnedObjectPath, OwnedVariant};
+use zbus::object_server::{ObjectServer, SignalEmitter};
+use zbus::{Connection, OwnedObjectPath, OwnedVariant};
 
-use crate::backend::cast::Cast;
+use crate::backend::cast::{Cast, Started};
 use crate::backend::options::{self, SelectOptions, SourceSelection};
 use crate::backend::results::{CreateSessionResults, EmptyResults, StartResults};
-use crate::backend::session::{Session, Sessions};
+use crate::backend::session::{Session, Sessions, unexport};
 use crate::protocol::{Answer, Persist};
 
 const VERSION: u32 = 6;
@@ -52,6 +52,17 @@ impl ScreenCast {
     }
 }
 
+async fn announce_end(connection: &Connection, session: &OwnedObjectPath) {
+    let told = match SignalEmitter::new(connection, session) {
+        Ok(emitter) => Session::closed(&emitter).await,
+        Err(error) => Err(error),
+    };
+    if let Err(error) = told {
+        tracing::warn!("cannot tell that session {session} ended: {error}");
+    }
+    unexport(connection.object_server(), session).await;
+}
+
 #[interface(name = "org.freedesktop.impl.portal.ScreenCast")]
 impl ScreenCast {
     async fn create_session(
@@ -85,9 +96,7 @@ impl ScreenCast {
 
         let Some(selection) = options.into_selection() else {
             self.sessions.close(&session_handle);
-            if let Err(error) = server.remove::<Session, _>(&session_handle).await {
-                tracing::warn!("cannot unexport session {session_handle}: {error}");
-            }
+            unexport(server, &session_handle).await;
             return (ENDED, EmptyResults::default());
         };
         match self.sessions.select(&session_handle, selection) {
@@ -103,9 +112,10 @@ impl ScreenCast {
         app_id: String,
         parent_window: String,
         options: std::collections::HashMap<String, OwnedVariant>,
-        #[zbus(object_server)] server: &ObjectServer,
+        #[zbus(connection)] connection: &Connection,
     ) -> (u32, StartResults) {
         drop((parent_window, options));
+        let server = connection.object_server();
 
         let Some(mut selection) = self.sessions.selection(&session_handle) else {
             return (ENDED, StartResults::default());
@@ -117,7 +127,11 @@ impl ScreenCast {
             return (CANCELLED, StartResults::default());
         };
 
-        let (cast, streams) = loop {
+        let Started {
+            cast,
+            streams,
+            ending,
+        } = loop {
             match Cast::start(answer.sources.clone(), selection.cursor, app_id.clone()).await {
                 Ok(started) => break started,
                 Err(error) if !selection.restore.is_empty() => {
@@ -143,9 +157,18 @@ impl ScreenCast {
             false => Persist::No,
         };
         let results = StartResults::new(&streams, persist);
+        let cast_id = cast.id();
         if !self.sessions.attach_cast(&session_handle, cast) {
             return (ENDED, StartResults::default());
         }
+        let (sessions, connection) = (Arc::clone(&self.sessions), connection.clone());
+        zruntime::spawn(async move {
+            ending.wait().await;
+            if sessions.close_after(&session_handle, cast_id) {
+                announce_end(&connection, &session_handle).await;
+            }
+        })
+        .detach();
         (SUCCESS, results)
     }
 
