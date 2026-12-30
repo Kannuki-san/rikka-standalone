@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use bilibili_api::{Credentials, Error, Me, Mid, Poll, QrCode, Request, Result};
-use rikka_account_book::{Accounts, FolderSecret, Record, Vault};
+use rikka_account_book::{Accounts, FolderSecret, Record, Renewals, Vault};
 use rikka_secrets::schema;
 use rikka_sync::Mutex;
 use serde::{Deserialize, Serialize};
@@ -73,12 +73,11 @@ fn secret(folder: &Path) -> FolderSecret {
 }
 
 fn keeper(folder: &Path) -> Keeper {
-    let secret = secret(folder);
+    let renewals = Renewals::new(secret(folder), LABEL);
     Arc::new(move |credentials: &Credentials| {
-        let secret = secret.clone();
-        let credentials = credentials.clone();
+        let saving = renewals.save(credentials);
         handle().spawn(async move {
-            if let Err(error) = secret.renew(LABEL, &credentials).await {
+            if let Err(error) = saving.await {
                 tracing::warn!("failed to keep the renewed bilibili sign-in: {error}");
             }
         });

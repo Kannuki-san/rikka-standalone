@@ -21,11 +21,14 @@ path = "tests/main.rs"
 [dependencies]
 rikka-fs.workspace = true
 rikka-secrets.workspace = true
+rikka-sync.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+tokio.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
 rikka-test-keyring.workspace = true
 tempfile.workspace = true
+tokio.workspace = true

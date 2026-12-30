@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use rikka_account_book::FolderSecret;
+use rikka_account_book::{FolderSecret, Renewals};
 use rikka_net::{
     Client as Http, HeaderMap, Method as HttpMethod, RequestBuilder, Response, header,
 };
@@ -15,6 +15,8 @@ use twitter_web::{
 pub(crate) const USER_AGENT: &str = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36";
 const BEARER: &str = "Bearer AAAAAAAAAAAAAAAAAAAAANRILgAAAAAAnNwIzUejRCOuH5E6I8xnZz4puTs%3D1Zv7ttfk8LF81IUq16cHjhLTvJu4FA33AGWWjCpTnA";
 const TRANSACTION_LIFETIME: Duration = Duration::from_secs(60 * 60);
+const TRANSACTION_RETRY: Duration = Duration::from_secs(60);
+pub(crate) const SECRET_LABEL: &str = "X session";
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 const UPLOAD_TIMEOUT: Duration = Duration::from_secs(300);
 
@@ -28,9 +30,24 @@ pub(crate) enum Payload {
 pub(crate) struct Session {
     http: Http,
     cookies: Mutex<Cookies>,
-    secret: Option<FolderSecret>,
+    renewals: Option<Renewals>,
     language: String,
-    transaction: tokio::sync::Mutex<Option<(Transaction, Instant)>>,
+    transaction: tokio::sync::Mutex<Option<Prepared>>,
+}
+
+struct Prepared {
+    transaction: Option<Transaction>,
+    made: Instant,
+}
+
+impl Prepared {
+    fn is_stale(&self) -> bool {
+        let lifetime = match self.transaction {
+            Some(_) => TRANSACTION_LIFETIME,
+            None => TRANSACTION_RETRY,
+        };
+        self.made.elapsed() > lifetime
+    }
 }
 
 impl Session {
@@ -47,7 +64,7 @@ impl Session {
         Ok(Session {
             http,
             cookies: Mutex::new(cookies),
-            secret,
+            renewals: secret.map(|secret| Renewals::new(secret, SECRET_LABEL)),
             language: language.to_owned(),
             transaction: tokio::sync::Mutex::new(None),
         })
@@ -199,8 +216,8 @@ impl Session {
     }
 
     fn absorb(&self, headers: &HeaderMap) {
-        let mut changed = false;
-        {
+        let saving = {
+            let mut changed = false;
             let mut cookies = self.cookies.lock();
             for value in headers.get_all(header::SET_COOKIE) {
                 let Ok(value) = value.to_str() else {
@@ -217,12 +234,14 @@ impl Session {
                 cookies.set(name, value);
                 changed = true;
             }
-        }
-        if changed && let Some(secret) = &self.secret {
-            let secret = secret.clone();
-            let cookies = self.cookies();
+            self.renewals
+                .as_ref()
+                .filter(|_| changed)
+                .map(|renewals| renewals.save(&*cookies))
+        };
+        if let Some(saving) = saving {
             tokio::spawn(async move {
-                if let Err(error) = secret.renew("X session", &cookies).await {
+                if let Err(error) = saving.await {
                     tracing::warn!("failed to keep rotated X cookies: {error}");
                 }
             });
@@ -231,19 +250,18 @@ impl Session {
 
     async fn transaction_id(&self, method: &str, path: &str) -> Option<String> {
         let mut slot = self.transaction.lock().await;
-        let stale = slot
-            .as_ref()
-            .is_none_or(|(_, made)| made.elapsed() > TRANSACTION_LIFETIME);
-        if stale {
-            match self.load_transaction().await {
-                Ok(transaction) => *slot = Some((transaction, Instant::now())),
-                Err(error) => {
-                    tracing::warn!("failed to prepare transaction ids: {error}");
-                    *slot = None;
-                }
-            }
+        if slot.as_ref().is_none_or(Prepared::is_stale) {
+            let transaction = self
+                .load_transaction()
+                .await
+                .inspect_err(|error| tracing::warn!("failed to prepare transaction ids: {error}"))
+                .ok();
+            *slot = Some(Prepared {
+                transaction,
+                made: Instant::now(),
+            });
         }
-        let (transaction, _) = slot.as_ref()?;
+        let transaction = slot.as_ref()?.transaction.as_ref()?;
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_or(0, |since| since.as_millis() as u64);

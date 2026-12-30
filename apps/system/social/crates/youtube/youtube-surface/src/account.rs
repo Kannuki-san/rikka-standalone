@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use rikka_account_book::{FolderSecret, Vault};
+use rikka_account_book::{FolderSecret, Renewals, Vault};
 use rikka_app::prelude::*;
 use rikka_innertube::{Cookies, Innertube, Jar, Keep, Keeping, PROOF};
 use rikka_web::{CloseReason, Event, SignInPortal, UserContent};
@@ -36,15 +36,13 @@ pub(crate) enum Session {
     },
 }
 
-struct Keyring {
-    folder: PathBuf,
-}
+struct Keyring(Renewals);
 
 impl Keep for Keyring {
     fn keep(&self, cookies: Cookies) -> Keeping {
-        let secret = secret(&self.folder);
+        let saving = self.0.save(&cookies);
         Box::pin(async move {
-            if let Err(error) = secret.renew(LABEL, &cookies).await {
+            if let Err(error) = saving.await {
                 tracing::warn!("failed to save YouTube cookies: {error}");
             }
         })
@@ -84,12 +82,7 @@ async fn account_of(tube: &Arc<Innertube>) -> Result<Account, String> {
 }
 
 fn innertube(folder: &Path, cookies: Cookies) -> rikka_innertube::Result<Arc<Innertube>> {
-    let jar = Jar::new(
-        cookies,
-        Keyring {
-            folder: folder.to_owned(),
-        },
-    )?;
+    let jar = Jar::new(cookies, Keyring(Renewals::new(secret(folder), LABEL)))?;
     Ok(Arc::new(Innertube::new(Tube::locale(), Some(jar))))
 }
 

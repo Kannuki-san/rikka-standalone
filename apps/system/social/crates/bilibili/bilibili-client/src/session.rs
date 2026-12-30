@@ -125,8 +125,8 @@ impl Session {
     }
 
     fn keep(&self) {
-        if let (Some(keeper), Some(credentials)) = (&self.keeper, self.credentials()) {
-            keeper(&credentials);
+        if let (Some(keeper), Some(account)) = (&self.keeper, &self.account) {
+            keeper(&account.lock());
         }
     }
 

@@ -57,7 +57,7 @@ impl Jar {
 
     pub async fn absorb(&self, set: &[String]) {
         let this_year = this_year();
-        let changed = {
+        let keeping = {
             let mut cookies = self.cookies.lock();
             let mut changed = false;
             for line in set {
@@ -69,10 +69,10 @@ impl Jar {
                     None => false,
                 };
             }
-            changed.then(|| cookies.clone())
+            changed.then(|| self.keeper.keep(cookies.clone()))
         };
-        if let Some(cookies) = changed {
-            self.keeper.keep(cookies).await;
+        if let Some(keeping) = keeping {
+            keeping.await;
         }
     }
 }
