@@ -35,6 +35,7 @@ rikka-nt-home.workspace = true
 rikka-nt-shortcut.workspace = true
 rikka-open.workspace = true
 rikka-power-profiles.workspace = true
+rikka-watch.workspace = true
 rikka-xdg.workspace = true
 rustix.workspace = true
 serde.workspace = true

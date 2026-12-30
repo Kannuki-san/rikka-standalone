@@ -18,6 +18,12 @@ pub struct Association {
     pub executable: String,
 }
 
+fn is_of_desktop(scheme: &str) -> bool {
+    OF_DESKTOP
+        .iter()
+        .any(|known| known.eq_ignore_ascii_case(scheme))
+}
+
 fn is_scheme(name: &str) -> bool {
     let is_allowed =
         |letter: char| letter.is_ascii_alphanumeric() || matches!(letter, '+' | '-' | '.');
@@ -82,19 +88,24 @@ impl Registry {
         let mut schemes = BTreeSet::new();
         for root in self.class_roots() {
             for name in self.changed_below(&root) {
-                let scheme = name.to_ascii_lowercase();
                 let is_offered = is_scheme(&name)
-                    && !OF_DESKTOP.contains(&scheme.as_str())
+                    && !is_of_desktop(&name)
                     && self
                         .value(&format!("{root}\\{name}"), URL_PROTOCOL)
                         .is_some()
                     && self.open_command(&name).is_some();
                 if is_offered {
-                    schemes.insert(scheme);
+                    schemes.insert(name.to_ascii_lowercase());
                 }
             }
         }
         schemes.into_iter().collect()
+    }
+
+    pub(crate) fn program_behind(&self, address: &str) -> Option<String> {
+        let (scheme, _) = address.split_once(':')?;
+        let (program, _) = self.opener(address).filter(|_| !is_of_desktop(scheme))?;
+        Some(program)
     }
 
     /// The program that opens `address`, and what it is started with.

@@ -12111,6 +12111,7 @@ dependencies = [
  "rikka-nt-shortcut",
  "rikka-open",
  "rikka-power-profiles",
+ "rikka-watch",
  "rikka-xdg",
  "rustix 1.1.6",
  "serde",
@@ -12315,6 +12316,7 @@ dependencies = [
 name = "rikka-nt-shortcut"
 version = "0.1.0"
 dependencies = [
+ "rikka-encoding",
  "rikka-test-property",
  "thiserror 2.0.21",
 ]

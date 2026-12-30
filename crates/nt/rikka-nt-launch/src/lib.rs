@@ -11,6 +11,7 @@ mod launcher;
 mod logs;
 mod processes;
 mod runs;
+mod shortcuts;
 mod supervise;
 mod target;
 

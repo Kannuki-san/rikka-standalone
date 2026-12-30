@@ -121,7 +121,7 @@ fn program(page: &WindowsApps, reading: &Reading, program: &Program) -> Element 
         line(
             picture(reading, program),
             program.name.clone(),
-            program.executable.clone(),
+            program.target.as_str().to_owned(),
             actions,
         );
         collapsible(details).lead(Space::SNUG).fill_width();
@@ -141,7 +141,9 @@ fn details(reading: &Reading, program: &Program) -> impl View {
                 page.change_program(listed.clone(), move |program| program.is_in_launcher = is_on);
             }),
         );
-        options::of_program(reading, program);
+        if program.target.executable().is_some() {
+            options::of_program(reading, program);
+        }
         if program.origin == ProgramOrigin::Added {
             row! {
                 spacer().grow(1.0);

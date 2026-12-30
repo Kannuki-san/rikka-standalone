@@ -1,7 +1,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use rikka_nt_home::{Drive, Installation, split_arguments, split_command};
+use rikka_nt_home::{Drive, Installation, ProgramTarget, split_arguments, split_command};
 use rikka_nt_shortcut::ShellLink;
 use tempfile::TempDir;
 
@@ -118,14 +118,20 @@ impl Target {
             Invocation::Program { id, arguments } => {
                 let program = installation.config.program(id);
                 let program = program.ok_or_else(|| Error::NoProgram(id.clone()))?;
-                let missing = || Error::Missing(program.executable.clone());
-                let path = drive.host_path(&program.executable).ok_or_else(missing)?;
+                let mut target = match &program.target {
+                    ProgramTarget::Executable(executable) => {
+                        let missing = || Error::Missing(executable.clone());
+                        let path = drive.host_path(executable).ok_or_else(missing)?;
+                        Self::of_file(&drive, &path, split_arguments(&program.arguments))?
+                    }
+                    ProgramTarget::Address(address) => {
+                        Self::of_link(installation, &drive, address)?
+                    }
+                };
                 let files = arguments
                     .iter()
                     .map(|argument| shown_file(&drive, argument));
-                let mut all = split_arguments(&program.arguments);
-                all.extend(files);
-                let mut target = Self::of_file(&drive, &path, all)?;
+                target.arguments.extend(files);
                 let folder = program.working_folder.as_deref();
                 let folder = folder.and_then(|folder| drive.host_path(folder));
                 if let Some(folder) = folder.filter(|folder| folder.is_dir()) {

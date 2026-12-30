@@ -81,11 +81,11 @@ impl Registry {
                 read => read.at(&path).map(Some),
             }
         };
+        let journal = read(journal::NAME)?.unwrap_or_default();
         let mut all = match read(changes::NAME)? {
             Some(bytes) => changes::all(&Hive::new(bytes)?.root()?)?,
             None => Vec::new(),
         };
-        let journal = read(journal::NAME)?.unwrap_or_default();
         all.extend(journal::decode_all(journal::records(&journal)));
         let software = match &installation.base {
             Some(base) => {

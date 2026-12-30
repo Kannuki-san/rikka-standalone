@@ -137,13 +137,48 @@ impl Settings {
     }
 }
 
+/// What starts a program.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ProgramTarget {
+    /// Its file, as Windows names it.
+    Executable(String),
+    /// An address another program opens, as a store has them for its games.
+    Address(String),
+}
+
+impl ProgramTarget {
+    #[must_use]
+    pub fn executable(&self) -> Option<&str> {
+        match self {
+            Self::Executable(executable) => Some(executable),
+            Self::Address(_) => None,
+        }
+    }
+
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        match self {
+            Self::Executable(text) | Self::Address(text) => text,
+        }
+    }
+
+    pub(crate) fn is_same(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Executable(one), Self::Executable(other)) => one.eq_ignore_ascii_case(other),
+            (one, other) => one == other,
+        }
+    }
+}
+
 /// How a program came to be listed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum ProgramOrigin {
     /// The person added it.
     Added,
-    /// It has a shortcut in the start menu, and goes with that.
+    /// It has a shortcut in the start menu or on the desktop, and goes with
+    /// that.
     StartMenu,
 }
 
@@ -152,8 +187,8 @@ pub enum ProgramOrigin {
 pub struct Program {
     pub id: String,
     pub name: String,
-    /// Its path as Windows names it.
-    pub executable: String,
+    #[serde(flatten)]
+    pub target: ProgramTarget,
     pub arguments: String,
     pub working_folder: Option<String>,
     pub origin: ProgramOrigin,
@@ -191,7 +226,9 @@ impl Config {
     #[must_use]
     pub fn settings_of(&self, executable: &str) -> Option<&ProgramSettings> {
         let is_meant = |known: &&Program| {
-            known.executable.eq_ignore_ascii_case(executable) && !known.settings.is_empty()
+            let own = known.target.executable();
+            own.is_some_and(|own| own.eq_ignore_ascii_case(executable))
+                && !known.settings.is_empty()
         };
         self.programs
             .iter()
@@ -205,17 +242,18 @@ impl Config {
 
     /// Lists a program the person chose, and returns its identifier.
     pub fn add_program(&mut self, name: &str, executable: String, arguments: String) -> String {
+        let target = ProgramTarget::Executable(executable);
         let known = self
             .programs
             .iter()
-            .find(|known| known.runs(&executable, &arguments));
+            .find(|known| known.runs(&target, &arguments));
         if let Some(known) = known {
             return known.id.clone();
         }
         self.insert(Program {
             id: String::new(),
             name: name.to_owned(),
-            executable,
+            target,
             arguments,
             working_folder: None,
             origin: ProgramOrigin::Added,
@@ -240,8 +278,10 @@ impl Config {
 }
 
 impl Program {
-    pub(crate) fn runs(&self, executable: &str, arguments: &str) -> bool {
-        self.executable.eq_ignore_ascii_case(executable) && self.arguments == arguments
+    /// Whether it is the one with this target and these arguments.
+    #[must_use]
+    pub fn runs(&self, target: &ProgramTarget, arguments: &str) -> bool {
+        self.target.is_same(target) && self.arguments == arguments
     }
 }
 

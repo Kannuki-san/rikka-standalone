@@ -1,3 +1,4 @@
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::mpsc;
@@ -5,7 +6,7 @@ use std::thread;
 use std::time::Duration;
 
 use rikka_dirs::Paths;
-use rikka_nt_home::{Bases, Home, Installation, ProgramSettings};
+use rikka_nt_home::{Bases, Home, IconChoice, Installation, ProgramSettings, ProgramTarget};
 
 use crate::acquaintances::Acquaintances;
 use crate::components::Component;
@@ -15,6 +16,7 @@ use crate::invocation::Invocation;
 use crate::logs;
 use crate::processes::{self, WindowsProcess};
 use crate::runs::{Purpose, RunRecord, Runs};
+use crate::shortcuts::ShortcutFolders;
 use crate::supervise::{Plan, install, supervise};
 use crate::target::{Programs, Target, scheme_of};
 
@@ -29,6 +31,12 @@ pub enum Preparation {
     Windows,
     /// What most programs count on is being installed.
     Runtimes { done: usize, total: usize },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Absent {
+    Forgotten,
+    Unshown,
 }
 
 /// How a run ended.
@@ -243,12 +251,24 @@ impl Launcher {
         Ok(())
     }
 
-    /// Runs something and watches over it until it is done, then takes in what
-    /// it changed.
+    /// Runs something and watches over it until it is done. The desktop shows
+    /// the shortcuts it makes as they come, and all else it changed at the end.
     pub fn run(&self, invocation: &Invocation) -> Result<Exit> {
-        let exit = self.run_found(invocation, |installation| {
-            Target::find(installation, invocation)
-        })?;
+        let run = || {
+            self.run_found(invocation, |installation| {
+                Target::find(installation, invocation)
+            })
+        };
+        let exit = if *invocation == Invocation::Prepare {
+            run()?
+        } else {
+            let take_in = || {
+                if let Err(error) = self.take_in(Absent::Unshown) {
+                    tracing::warn!(%error, "failed to take in shortcuts");
+                }
+            };
+            ShortcutFolders::of(&self.home.read()?).during(take_in, run)?
+        };
         self.refresh()?;
         accepted(invocation, exit)
     }
@@ -306,7 +326,9 @@ impl Launcher {
             if let Purpose::Program(program) = &purpose
                 && let Some(played) = config.program_mut(program)
             {
-                played.play_seconds += elapsed.as_secs();
+                if matches!(played.target, ProgramTarget::Executable(_)) {
+                    played.play_seconds += elapsed.as_secs();
+                }
                 played.last_played = Some(jiff::Timestamp::now().as_second());
             }
         })?;
@@ -316,13 +338,23 @@ impl Launcher {
     /// Lists the programs that have shortcuts now, and has the desktop show
     /// them.
     pub fn refresh(&self) -> Result<Installation> {
-        let discovered = self.home.read()?.discover();
+        self.take_in(Absent::Forgotten)
+    }
+
+    fn take_in(&self, absent: Absent) -> Result<Installation> {
+        let _alone = self.home.lock_refresh()?;
+        let installation = self.home.read()?;
+        let registry = installation.registry()?;
+        let discovered = installation.discover(&registry);
         let mut forgotten = Vec::new();
         let installation = self.home.update(|config| {
-            (_, forgotten) = config.follow(&discovered);
+            if absent == Absent::Forgotten {
+                forgotten = config.forget_absent(&discovered);
+            }
+            config.list(&discovered);
         })?;
         for program in &forgotten {
-            let _ = std::fs::remove_file(installation.icon(program));
+            let _ = fs::remove_file(installation.icon(program));
         }
         for program in &installation.config.programs {
             if installation.icon(&program.id).is_file() {
@@ -330,27 +362,21 @@ impl Launcher {
             }
             let found = discovered
                 .iter()
-                .find(|found| found.executable.eq_ignore_ascii_case(&program.executable));
+                .find(|found| program.runs(&found.target, &found.arguments));
             let own = || {
-                let path = installation.drive().host_path(&program.executable)?;
-                Some((path, rikka_nt_home::IconChoice::Index(0)))
+                let path = installation
+                    .drive()
+                    .host_path(program.target.executable()?)?;
+                Some((path, IconChoice::Index(0)))
             };
-            let icon = found.map(|found| found.icon.clone()).or_else(own);
+            let icon = found.and_then(|found| found.icon.clone()).or_else(own);
             if let Some((file, choice)) = icon
                 && let Err(error) = installation.save_icon(&program.id, &file, choice)
             {
                 tracing::debug!(program = program.name, %error, "failed to keep icon");
             }
         }
-        let (associations, schemes) = match installation.registry() {
-            Ok(registry) => (registry.associations(), registry.schemes()),
-            Err(error) => {
-                tracing::warn!(%error, "failed to read associations");
-                Default::default()
-            }
-        };
-        self.entries
-            .follow(&installation, &associations, &schemes)?;
+        self.entries.follow(&installation, &registry, &discovered)?;
         Ok(installation)
     }
 

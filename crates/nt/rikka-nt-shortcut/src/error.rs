@@ -1,8 +1,8 @@
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum Error {
-    #[error("not a shell link")]
+    #[error("not a shortcut")]
     Foreign,
-    #[error("the shell link is truncated")]
+    #[error("the shortcut is truncated")]
     Truncated,
 }
 
