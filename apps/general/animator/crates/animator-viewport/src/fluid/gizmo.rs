@@ -72,7 +72,7 @@ impl Gizmo {
         at: Point,
     ) -> Option<Gesture> {
         self.snapped = None;
-        let drag = self.drag.take()?;
+        let drag = self.drag.take().filter(SpotDrag::has_moved)?;
         let aiming = aiming?;
         let lens = Lens::new(aiming.view_projection, rect);
         let setting = drag.setting();
