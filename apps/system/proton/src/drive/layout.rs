@@ -34,7 +34,12 @@ impl Column {
                 96.0,
                 200.0,
             ),
-            Column::Kind => ("proton.drive.column-kind", "", 72.0, 240.0),
+            Column::Kind => (
+                "proton.drive.column-kind",
+                "application/octet-stream",
+                72.0,
+                240.0,
+            ),
             Column::Size => ("proton.drive.column-size", "1000.0 MiB", 64.0, 140.0),
         };
 

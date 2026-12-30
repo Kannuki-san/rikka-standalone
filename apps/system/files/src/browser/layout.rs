@@ -27,7 +27,7 @@ impl Column {
         let (ceiling, widest) = match self {
             Self::Name => (520.0, ""),
             Self::Modified => (200.0, "0000/00/00 00:00"),
-            Self::Kind => (240.0, ""),
+            Self::Kind => (240.0, "application/octet-stream"),
             Self::Size => (140.0, "1000.0 MiB"),
         };
 
