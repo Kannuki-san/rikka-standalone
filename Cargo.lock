@@ -13553,6 +13553,7 @@ dependencies = [
  "rikka-remote-wire",
  "rikka-simd",
  "rikka-sync",
+ "rikka-test-bench",
  "rikka-test-property",
  "rikka-types",
  "rustls",
