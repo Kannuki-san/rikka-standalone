@@ -74,10 +74,6 @@ impl Displays {
         self.draft != self.session
     }
 
-    fn monitor(&self) -> Option<&Monitor> {
-        self.draft.get(self.selected_index()?)
-    }
-
     fn selected_index(&self) -> Option<usize> {
         let slug = self.selected.as_deref()?;
         self.draft.iter().position(|monitor| monitor.slug == slug)
@@ -140,14 +136,13 @@ impl Displays {
         let session = store.as_ref().map(Store::monitors).unwrap_or_default();
         let unchanged = self.store.is_ok() && store.is_ok() && session == self.session;
         self.store = store.map_err(Unavailable::Failed);
-        self.session = session;
-        let rebuilt = self.rebuild_finished();
         self.watch();
-        let changed = !unchanged || rebuilt;
-        if changed {
-            motion::reshape();
+        if unchanged {
+            return false;
         }
-        changed
+        motion::reshape();
+        self.rebase(session);
+        true
     }
 
     fn watch(&mut self) {
@@ -170,23 +165,25 @@ impl Displays {
         }
     }
 
-    fn rebuild_finished(&mut self) -> bool {
-        let same = self.draft.len() == self.session.len()
-            && self
-                .draft
-                .iter()
-                .zip(&self.session)
-                .all(|(draft, session)| draft.slug == session.slug);
-        if !same {
-            self.draft = self.session.clone();
+    fn rebase(&mut self, session: Vec<Monitor>) {
+        let edited: Vec<Monitor> = std::mem::take(&mut self.draft)
+            .into_iter()
+            .filter(|draft| !self.session.contains(draft))
+            .collect();
+        self.draft = session
+            .iter()
+            .map(|monitor| {
+                edited
+                    .iter()
+                    .find(|draft| draft.slug == monitor.slug)
+                    .unwrap_or(monitor)
+                    .clone()
+            })
+            .collect();
+        self.session = session;
+        if self.selected_index().is_none() {
+            self.selected = self.draft.first().map(|monitor| monitor.slug.clone());
         }
-        let mut reselected = false;
-        if self.monitor().is_none() {
-            let first = self.draft.first().map(|monitor| monitor.slug.clone());
-            reselected = first != self.selected;
-            self.selected = first;
-        }
-        !same || reselected
     }
 
     fn brighten(&mut self, nits: f64) {

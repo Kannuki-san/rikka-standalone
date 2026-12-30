@@ -151,6 +151,7 @@ noticed = "来自后台任务的通知"
 rest = "…另外 {count} 行"
 busy = "/{command} 需等当前回答完成后才能运行。"
 unrestored = "有些文件未能恢复：{reason}"
+unsent = "发送前已切换到其他会话，消息已保存为草稿。"
 
 [ade.chat.amend]
 cancel = "取消"

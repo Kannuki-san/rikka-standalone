@@ -4,7 +4,36 @@ use rikka_widgets::row;
 use crate::menus::{self, Menus};
 use crate::shell::Shell;
 
+const STAGE: &str = "browser-stage";
+const LEAVING: &str = "browser-leaving";
+
 pub(crate) fn view(shell: &Shell) -> Element {
+    let stage = component(|shell: &Shell| shell, stage)
+        .fill()
+        .build()
+        .keyed(STAGE);
+    let leaving = shell.leaving.map(|_| leaving(shell)).unwrap_or_default();
+    column_of(std::iter::once(stage).chain(leaving))
+        .fill()
+        .build()
+}
+
+fn leaving(shell: &Shell) -> Vec<Element> {
+    confirm_prompt(
+        tr!("browser.downloads.leaving"),
+        tr!(
+            "browser.downloads.leaving-detail",
+            count = shell.running_downloads()
+        ),
+        tr!("browser.downloads.leave"),
+        Shell::answer_leaving,
+    )
+    .keyed(LEAVING)
+    .centered_on(STAGE)
+    .with_scrim()
+}
+
+fn stage(shell: &Shell) -> Element {
     if shell.little() {
         return crate::little::view(shell);
     }

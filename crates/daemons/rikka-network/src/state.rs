@@ -109,12 +109,17 @@ impl Network {
         self.send(Request::Radio(on));
     }
 
-    pub fn join(&self, point: &AccessPoint, passphrase: String) {
+    pub fn join(&self, point: &AccessPoint, passphrase: String) -> Joining {
         let request = match &point.saved {
-            Some(uuid) => Request::Activate {
-                uuid: uuid.clone(),
-                device: Some(point.device.clone()),
-            },
+            Some(uuid) => {
+                if let Some(renewed) = renewed(&self.state(), point, &passphrase) {
+                    self.send(Request::Save(Box::new(renewed)));
+                }
+                Request::Activate {
+                    uuid: uuid.clone(),
+                    device: Some(point.device.clone()),
+                }
+            }
             None => Request::Join(Box::new(Join {
                 device: point.device.clone(),
                 network: JoinTarget::Visible(point.id.clone()),
@@ -125,6 +130,7 @@ impl Network {
             })),
         };
         self.send(request);
+        Joining::new(point.ssid.clone(), point.device.clone())
     }
 
     pub fn accept(&self, invitation: &Invitation) -> Result<Joining, Unjoinable> {
@@ -145,11 +151,7 @@ impl Network {
             Some(point) if point.in_use => return Ok(joining),
             Some(point) if point.security.needs_account() => return Err(Unjoinable::NeedsAccount),
             Some(point) if point.saved.is_some() => {
-                if let Some(renewed) = renewed(&state, point, invitation) {
-                    self.send(Request::Save(Box::new(renewed)));
-                }
-                self.join(point, String::new());
-                return Ok(joining);
+                return Ok(self.join(point, invitation.passphrase.clone()));
             }
             Some(point) => (JoinTarget::Visible(point.id.clone()), point.security),
             None if invitation.hidden => (
@@ -185,11 +187,11 @@ impl Network {
     }
 }
 
-fn renewed(state: &State, point: &AccessPoint, invitation: &Invitation) -> Option<Profile> {
-    if invitation.passphrase.is_empty() || !point.security.needs_passphrase() {
+fn renewed(state: &State, point: &AccessPoint, passphrase: &str) -> Option<Profile> {
+    if passphrase.is_empty() || !point.security.needs_passphrase() {
         return None;
     }
     let mut profile = state.snapshot.profile(point.saved.as_deref()?)?.clone();
-    profile.security.as_mut()?.passphrase = Some(invitation.passphrase.clone());
+    profile.security.as_mut()?.passphrase = Some(passphrase.to_owned());
     Some(profile)
 }

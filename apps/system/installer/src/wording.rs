@@ -6,11 +6,25 @@ use installer_core::{
 use installer_sys::{Blocker, Stage};
 use rikka_app::prelude::*;
 use rikka_languages::Language;
+use rikka_network::Failure;
 
 use crate::partitions::{DialogIssue, Kind};
 
 pub(crate) fn size(size: ByteSize) -> String {
     rikka_format::format_bytes(size.bytes())
+}
+
+pub(crate) fn join_failure(failure: Failure) -> String {
+    let reason = match failure {
+        Failure::Secrets => tr!("installer.network.failure.secrets"),
+        Failure::Handshake => tr!("installer.network.failure.handshake"),
+        Failure::Address => tr!("installer.network.failure.address"),
+        Failure::Missing => tr!("installer.network.failure.missing"),
+        Failure::None | Failure::Carrier | Failure::Other => {
+            tr!("installer.network.failure.dropped")
+        }
+    };
+    reason.to_string()
 }
 
 pub(crate) fn step(step: Step) -> Label {

@@ -101,6 +101,9 @@ delete = "删除"
 confirm-run = "要运行此程序吗？"
 confirm-run-detail = "“{name}”是一个程序。仅在信任其来源时才运行。"
 run = "运行"
+confirm-leave = "要停止处理文件吗？"
+confirm-leave-detail = "关闭此窗口会停止正在进行的操作。全部完成后，窗口会自动关闭。"
+leave = "停止并关闭"
 
 [files.trash]
 confirm = "要清空回收站吗？"
@@ -146,6 +149,7 @@ selected = "已选择 {total} 个中的 {count} 个"
 selected-size = "已选择 {total} 个中的 {count} 个（{size}）"
 
 [files.job]
+others = "{status}，另有 {count} 项正在进行"
 copy = "正在复制"
 move = "正在移动"
 trash = "正在移到回收站"

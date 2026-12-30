@@ -93,6 +93,7 @@ impl WindowState {
                     self.fail(wording::launch(&error));
                 }
             }
+            Some(Dialog::ConfirmLeave) => request_window(WindowRequest::Close),
             Some(Dialog::Compress(_)) => self.pack(),
             Some(Dialog::Convert(_)) => self.convert_chosen(),
             Some(Dialog::CompressVideo(_)) => self.compress_video(),
@@ -112,6 +113,14 @@ impl WindowState {
 
     pub(super) fn job_finished(&mut self, finished: Finished) {
         let Finished { outcome, after } = finished;
+        let is_leaving = matches!(self.dialog.showing(), Some(Dialog::ConfirmLeave))
+            && self.jobs.showing().is_none();
+        if is_leaving {
+            self.dialog.dismiss();
+            if outcome.failures.is_empty() {
+                request_window(WindowRequest::Close);
+            }
+        }
         let retry = match after {
             After::Nothing => None,
             After::Retry(asking) => Some(asking),

@@ -61,6 +61,7 @@ subject = "件名"
 "to-hint" = "宛先"
 "no-recipient" = "宛先を入力してください。"
 "unopenable-link" = "このリンクは開けません。"
+"unread-file" = "{name} を添付できませんでした: {reason}"
 
 [proton.mail.folder]
 inbox = "受信トレイ"

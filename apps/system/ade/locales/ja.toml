@@ -151,6 +151,7 @@ noticed = "バックグラウンドジョブからの通知"
 rest = "…ほか {count} 行"
 busy = "/{command} は応答の完了後に実行できます。"
 unrestored = "元に戻せなかったファイルがあります: {reason}"
+unsent = "送信前に会話が切り替わったため、メッセージを下書きに残しました。"
 
 [ade.chat.amend]
 cancel = "キャンセル"

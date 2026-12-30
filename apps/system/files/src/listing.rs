@@ -5,14 +5,29 @@ use files_core::{Entry, FolderKind, Location};
 use files_vfs::{Change, ListOptions, Watch};
 use rikka_app::prelude::*;
 use rikka_file_operations::Store;
+use rikka_mime::Database;
 use rikka_ui::{IntoHandler, State, spawn_blocking};
 
+use crate::browser::Row;
 use crate::services::{Services, ViewOption};
 use crate::tab::{Listed, Tab};
 use crate::wording;
 
 pub(crate) const CHANGE_DEBOUNCE: Duration = Duration::from_millis(400);
 pub(crate) const LOADING_GRACE: Duration = Duration::from_millis(500);
+
+pub(crate) type Described = (Entry, Arc<Row>);
+
+pub(crate) fn described(mime: &Database, entries: Vec<Entry>) -> Vec<Described> {
+    mime.set_language(&rikka_i18n::current_locale().to_string());
+    entries
+        .into_iter()
+        .map(|entry| {
+            let row = Arc::new(Row::build(&entry, describe(mime, &entry)));
+            (entry, row)
+        })
+        .collect()
+}
 
 pub(crate) fn home() -> Location {
     rikka_dirs::home().map_or_else(|| Location::from_path("/"), Location::from_path)
@@ -29,12 +44,14 @@ pub(crate) fn typed(services: &Services, text: &str) -> Result<Location, String>
 
 pub(crate) fn read<M>(
     services: &Services,
-    at: &Location,
+    tab: &mut Tab,
     done: impl IntoHandler<(Listed,), (), M>,
 ) {
     let vfs = Arc::clone(&services.vfs);
+    let mime = Arc::clone(&services.mime);
     let views = Arc::clone(&services.folder_views);
-    let at = at.clone();
+    let ticket = tab.start_reading();
+    let at = tab.at().clone();
     let options = ListOptions {
         show_hidden: services.is_on(ViewOption::Hidden),
         ..ListOptions::default()
@@ -53,8 +70,9 @@ pub(crate) fn read<M>(
             let kind = named.unwrap_or_else(|| FolderKind::detect(&entries));
             let remembered = views.recall(&at);
             Listed {
+                ticket,
                 at,
-                entries,
+                described: described(&mime, entries),
                 failure,
                 denied,
                 kind,
@@ -109,8 +127,8 @@ fn watch<S: State>(
         .ok()
 }
 
-pub(crate) fn describe(services: &Services, entry: &Entry) -> String {
-    wording::kind(services.mime.describe(&entry.mime), entry.extension())
+pub(crate) fn describe(mime: &Database, entry: &Entry) -> String {
+    wording::kind(mime.describe(&entry.mime), entry.extension())
 }
 
 pub(crate) struct Transferred {

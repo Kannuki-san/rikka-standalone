@@ -1,8 +1,6 @@
 use files_core::Location;
-use files_find::{Finished, Options, Query, Search, Sink};
+use files_find::{Batch, Finder, Options, Query, Report, Round};
 use rikka_ui::TextDocument;
-
-const BATCH: usize = 32;
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Scope {
@@ -14,9 +12,7 @@ pub(crate) struct Scope {
 pub(crate) struct Finding {
     text: TextDocument,
     searched: u64,
-    walk: Option<Search>,
-    pending: Vec<Location>,
-    running: bool,
+    finder: Finder,
 }
 
 impl Finding {
@@ -43,8 +39,7 @@ impl Finding {
         &mut self,
         at: &Location,
         scope: Scope,
-        sink: Sink,
-        over: Finished,
+        report: impl Fn(Report) + Send + Sync + 'static,
     ) -> bool {
         let typed = self.text.text();
         let query = Query {
@@ -58,44 +53,35 @@ impl Finding {
                 ..Options::default()
             },
         };
-        self.stop();
-        if query.is_empty() {
-            return false;
-        }
-        self.running = true;
-        self.walk = Some(files_find::start(at, &query, sink, over));
-        true
+        self.finder.start(at, &query, report)
     }
 
-    pub(crate) fn found(&mut self, at: Location) -> bool {
-        self.pending.push(at);
-        self.pending.len() >= BATCH
-    }
-
-    pub(crate) fn take(&mut self) -> Vec<Location> {
-        std::mem::take(&mut self.pending)
-    }
-
-    pub(crate) fn finished(&mut self) {
-        self.running = false;
-    }
-
-    pub(crate) fn stop(&mut self) {
-        self.walk = None;
-        self.pending.clear();
-        self.running = false;
+    pub(crate) fn hear(&mut self, report: Report) -> Option<Batch> {
+        self.finder.hear(report)
     }
 
     pub(crate) fn clear(&mut self) {
-        self.stop();
+        self.finder.stop();
         self.text.set_text("");
     }
 
-    pub(crate) fn is_running(&self) -> bool {
-        self.running
+    pub(crate) fn round(&self) -> Round {
+        self.finder.round()
     }
 
-    pub(crate) fn waiting(&self) -> usize {
-        self.pending.len()
+    pub(crate) fn is_current(&self, round: Round) -> bool {
+        self.finder.is_current(round)
+    }
+
+    pub(crate) fn is_active(&self) -> bool {
+        self.finder.is_active()
+    }
+
+    pub(crate) fn is_running(&self) -> bool {
+        self.finder.is_running()
+    }
+
+    pub(crate) fn count(&self) -> usize {
+        self.finder.count()
     }
 }

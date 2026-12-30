@@ -22,6 +22,7 @@ use crate::setup::Setup;
 use super::Project;
 
 struct Collected {
+    thread: String,
     root: PathBuf,
     ask: Ask,
     catalogs: Option<Catalogs>,
@@ -265,10 +266,11 @@ impl Project {
         if needs_mcp(&self.hub, &ask) {
             self.sending.set(true);
             let hub = self.hub.clone();
+            let thread = self.open.to_string();
             spawn(
                 async move { gather::<AdeChat>(&hub, ask).await },
-                given_with_setup(|project, setup, gathered: Result<Gathered, String>| {
-                    project.fetched(gathered, setup);
+                given_with_setup(move |project, setup, gathered: Result<Gathered, String>| {
+                    project.fetched(&thread, gathered, setup);
                 }),
             );
             return;
@@ -281,7 +283,10 @@ impl Project {
         self.collect(ask, Attached::default(), mentions);
     }
 
-    fn fetched(&mut self, gathered: Result<Gathered, String>, setup: &mut Setup) {
+    fn fetched(&mut self, thread: &str, gathered: Result<Gathered, String>, setup: &mut Setup) {
+        if self.abandoned_sending(thread) {
+            return;
+        }
         match gathered {
             Ok(Gathered {
                 ask,
@@ -303,13 +308,27 @@ impl Project {
         }
     }
 
+    fn abandoned_sending(&mut self, thread: &str) -> bool {
+        if *self.open == thread {
+            return false;
+        }
+        self.sending.set(false);
+        if thread.is_empty() || self.threads.is_listed(thread) {
+            let thread = Some(thread).filter(|thread| !thread.is_empty());
+            self.report_error(tr!("ade.chat.unsent").into(), thread.map(str::to_owned));
+        }
+        true
+    }
+
     fn collect(&mut self, ask: Ask, attached: Attached, mentions: Vec<String>) {
         self.sending.set(true);
         let running = self.is_running();
         let root = self.selected_root();
         let realm = self.realm;
+        let thread = self.open.to_string();
         spawn_blocking(
             move || Collected {
+                thread,
                 catalogs: (!running).then(|| Catalogs::find(realm, &root)),
                 mentioned: match mentions.is_empty() {
                     true => attached,
@@ -326,6 +345,7 @@ impl Project {
 
     fn collected(&mut self, collected: Collected, setup: &mut Setup) {
         let Collected {
+            thread,
             root,
             ask,
             catalogs,
@@ -333,6 +353,9 @@ impl Project {
         } = collected;
         if let Some(catalogs) = catalogs {
             self.catalogued(&root, catalogs, setup);
+        }
+        if self.abandoned_sending(&thread) {
+            return;
         }
         self.sending.set(false);
         self.asked(setup, ask, mentioned);
@@ -353,6 +376,7 @@ impl Project {
         }
         let mut attached = (*self.attached).clone();
         attached.extend(mentioned);
+        let said = ask.text().to_owned();
         let ask = ask.with_attachments(attached);
 
         let sent = match self.is_running() {
@@ -362,10 +386,19 @@ impl Project {
         match sent {
             Ok(()) => {
                 self.error_message.set(None);
-                self.draft.reset("");
+                self.clear_said(&said);
                 self.attached.clear();
             }
             Err(start_failed) => self.start_failed(start_failed),
+        }
+    }
+
+    fn clear_said(&mut self, said: &str) {
+        let draft = self.draft.text();
+        match draft.trim_start().strip_prefix(said).map(str::trim) {
+            Some("") => self.draft.reset(""),
+            Some(since) => self.draft.set_text(since),
+            None => {}
         }
     }
 

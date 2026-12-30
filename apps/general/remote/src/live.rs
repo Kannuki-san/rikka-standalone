@@ -43,6 +43,7 @@ struct Remembered {
 }
 
 pub(crate) struct Live {
+    pub(crate) session: u64,
     link: Link,
     feed: Feed,
     pub(crate) host: Host,
@@ -65,8 +66,9 @@ pub(crate) struct Live {
 }
 
 impl Live {
-    pub(crate) fn new(link: Link, host: Host) -> Live {
+    pub(crate) fn new(session: u64, link: Link, host: Host) -> Live {
         Live {
+            session,
             feed: link.feed(),
             link,
             host,

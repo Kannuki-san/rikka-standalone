@@ -151,6 +151,7 @@ noticed = "Message from a background job"
 rest = "…and {count, plural, one {# more line} other {# more lines}}"
 busy = "/{command} is available after the current answer finishes."
 unrestored = "Some files couldn’t be restored: {reason}"
+unsent = "The conversation was left before the message was sent. It’s kept as a draft."
 
 [ade.chat.amend]
 cancel = "Cancel"

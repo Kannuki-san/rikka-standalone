@@ -409,6 +409,9 @@ copy-link-to-text = "選択箇所へのリンクをコピー"
 reload-frame = "フレームを再読み込み"
 
 [browser.downloads]
+leaving = "ダウンロードを中止しますか？"
+leaving-detail = "{count, plural, other {# 件のダウンロードが進行中です}}。ブラウザーを閉じると中止されます。"
+leave = "中止して閉じる"
 title = "ダウンロード"
 show-all = "すべて表示"
 empty = "ダウンロードはありません"

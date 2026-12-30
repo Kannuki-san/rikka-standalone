@@ -6,6 +6,7 @@ use std::sync::mpsc::{Receiver, SyncSender, TryRecvError, channel, sync_channel}
 use animator_sound::{Poses, Source};
 use animator_stage::{PanoramaRecorder, Recorder, Replica, StageError};
 use animator_transport::MixLayout;
+use rikka_fs::Replace;
 use rikka_renderer::{Readback, Renderer};
 use rikka_types::PixelSize;
 use rikka_video::{AudioConfig, EncoderConfig, VideoEncoder};
@@ -112,31 +113,37 @@ pub(crate) fn run(
     report: &Reporter,
     cancel: &Arc<AtomicBool>,
 ) {
-    let path = request.path.clone();
+    report(match write(request, staged, report, cancel) {
+        Ok(Some(summary)) => Report::Finished(summary),
+        Ok(None) => Report::Cancelled,
+        Err(error) => Report::Failed(error),
+    });
+}
+
+fn write(
+    request: Request,
+    staged: &Receiver<Replica>,
+    report: &Reporter,
+    cancel: &Arc<AtomicBool>,
+) -> Result<Option<Summary>, ExportError> {
+    let draft = Replace::new(&request.path)
+        .keep_extension()
+        .stage()
+        .map_err(ExportError::Write)?;
+    let path = request.path;
+    let request = Request {
+        path: draft.path().to_path_buf(),
+        ..request
+    };
     let ended = match request.export.encoding.target {
         Target::Video => film(request, staged, report, cancel),
         Target::Audio => tape(request, staged, report, cancel),
+    }?;
+    let Some(summary) = ended else {
+        return Ok(None);
     };
-    let last = match ended {
-        Ok(Some(summary)) => Report::Finished(summary),
-        Ok(None) => {
-            discard(&path);
-            Report::Cancelled
-        }
-        Err(error) => {
-            discard(&path);
-            Report::Failed(error)
-        }
-    };
-    report(last);
-}
-
-fn discard(path: &std::path::Path) {
-    if let Err(error) = std::fs::remove_file(path)
-        && error.kind() != std::io::ErrorKind::NotFound
-    {
-        tracing::warn!(%error, path = %path.display(), "cannot remove partial export");
-    }
+    draft.commit().map_err(ExportError::Write)?;
+    Ok(Some(Summary { path, ..summary }))
 }
 
 pub(crate) fn open_recorder(

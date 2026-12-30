@@ -1,8 +1,10 @@
 use ade_thread::{Summary, Thread, Unseen};
 
+use crate::occupancy::Occupancy;
 use crate::project::realm::Lifetime;
 use crate::project::runner::Runner;
 use crate::project::sidebar::{Line, Standing};
+use crate::project::workspace::Workspace;
 
 use super::Project;
 
@@ -44,13 +46,21 @@ impl Project {
             .unwrap_or_default()
     }
 
-    pub(super) fn is_occupied(&self) -> bool {
-        self.runners.iter().any(|(thread, runner)| {
-            runner.is_occupied()
-                || runner.is_busy()
-                || runner.asking().is_some()
-                || self.cut_short.contains(thread)
-        })
+    pub(super) fn occupancy(&self) -> Occupancy {
+        let workspaces = || self.workspaces.values();
+        Occupancy {
+            answering: self.runners.iter().any(|(thread, runner)| {
+                runner.is_occupied()
+                    || runner.is_busy()
+                    || runner.asking().is_some()
+                    || self.cut_short.contains(thread)
+            }),
+            moving_files: workspaces().any(Workspace::is_busy),
+            edits: workspaces()
+                .map(|workspace| workspace.viewer().edits())
+                .max()
+                .unwrap_or_default(),
+        }
     }
 
     pub(crate) fn set_visible(&mut self, visible: bool) {

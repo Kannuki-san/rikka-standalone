@@ -1,9 +1,9 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use rikka_proton_mail::{Event, LabelId, SystemLabel};
 
-use crate::ask::Ask;
+use crate::ask::{Ask, PAGE};
 use crate::folder::{Folder, Kind};
 use crate::ops::Listing;
 use crate::row::{Row, RowId};
@@ -50,6 +50,7 @@ pub struct Mailbox {
     listed: bool,
     folder_rows: HashMap<LabelId, Arc<Vec<Row>>>,
     page: u32,
+    least_next: u32,
     more: bool,
 }
 
@@ -64,6 +65,7 @@ impl Mailbox {
             listed: false,
             folder_rows: HashMap::new(),
             page: 0,
+            least_next: 1,
             more: false,
         }
     }
@@ -110,8 +112,11 @@ impl Mailbox {
         self.more = !self.rows.is_empty();
     }
 
-    pub fn clear_folder_cache(&mut self) {
+    /// Has the next first page replace whatever is listed, for when rows come to mean something
+    /// else.
+    pub fn forget_listings(&mut self) {
         self.folder_rows.clear();
+        self.listed = false;
     }
 
     #[must_use]
@@ -129,9 +134,12 @@ impl Mailbox {
         self.rows.iter().position(|row| &row.id == id)
     }
 
+    /// The page to ask for next: the one after the last read, or an earlier one when rows left
+    /// the list since and moved the later ones up.
     #[must_use]
-    pub fn page(&self) -> u32 {
-        self.page
+    pub fn next_page(&self) -> u32 {
+        let held = u32::try_from(self.rows.len()).unwrap_or(u32::MAX) / PAGE;
+        held.min(self.page + 1).max(self.least_next)
     }
 
     #[must_use]
@@ -150,22 +158,49 @@ impl Mailbox {
         }
     }
 
+    /// Takes in a page. The first page of the listing already shown renews its newest rows and
+    /// leaves the older ones that were read in standing.
     pub fn apply_listing(&mut self, listing: Listing, ask: &Ask) {
-        self.more = listing.more;
-        self.page = ask.page;
-        self.query = Query::of(ask);
+        let query = Query::of(ask);
+        let renews = self.listed && self.query == query && self.page > 0;
+        self.query = query;
         self.listed = true;
-        match ask.is_first() {
-            true => self.rows = Arc::new(listing.rows),
-            false => {
-                let rows = Arc::make_mut(&mut self.rows);
-                for row in listing.rows {
-                    if !rows.iter().any(|existing| existing.id == row.id) {
-                        rows.push(row);
-                    }
-                }
+        if !ask.is_first() {
+            self.more = listing.more;
+            self.page = self.page.max(ask.page);
+            let rows = Arc::make_mut(&mut self.rows);
+            let before = rows.len();
+            let known: HashSet<RowId> = rows.iter().map(|row| row.id.clone()).collect();
+            rows.extend(
+                listing
+                    .rows
+                    .into_iter()
+                    .filter(|row| !known.contains(&row.id)),
+            );
+            if rows.len() == before {
+                self.least_next = ask.page + 1;
             }
+            return;
         }
+        self.least_next = 1;
+        let mut rows = listing.rows;
+        if renews
+            && listing.more
+            && let Some(oldest) = rows.last().map(|row| row.time)
+        {
+            let renewed: HashSet<&RowId> = rows.iter().map(|row| &row.id).collect();
+            let older: Vec<Row> = self
+                .rows
+                .iter()
+                .filter(|row| row.time <= oldest && !renewed.contains(&row.id))
+                .cloned()
+                .collect();
+            rows.extend(older);
+        } else {
+            self.more = listing.more;
+            self.page = 0;
+        }
+        self.rows = Arc::new(rows);
     }
 
     pub fn load_cached(&mut self, folder: &LabelId, rows: Vec<Row>) -> bool {
@@ -205,6 +240,23 @@ impl Mailbox {
         }
     }
 
+    fn drop_deleted(&mut self, event: &Event) {
+        let messages = event
+            .messages
+            .iter()
+            .filter(|change| change.is_deleted())
+            .map(|change| RowId::Message(change.id().clone()));
+        let conversations = event
+            .conversations
+            .iter()
+            .filter(|change| change.is_deleted())
+            .map(|change| RowId::Conversation(change.id().clone()));
+        let deleted: Vec<RowId> = messages.chain(conversations).collect();
+        if self.rows.iter().any(|row| deleted.contains(&row.id)) {
+            self.remove(&deleted);
+        }
+    }
+
     pub fn remove(&mut self, ids: &[RowId]) {
         Arc::make_mut(&mut self.rows).retain(|row| !ids.contains(&row.id));
     }
@@ -224,6 +276,7 @@ impl Mailbox {
             };
         }
 
+        self.drop_deleted(event);
         let listing = !event.messages.is_empty() || !event.conversations.is_empty();
         let counts = match grouped {
             true => event.conversation_counts.as_deref(),

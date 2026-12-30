@@ -47,11 +47,13 @@ impl Shell {
         }
         tab_entry.internal.set(None);
         tab_entry.visit_tracker.set_cause(cause);
-        match tab_entry.page().view() {
+        match tab_entry.page().view().filter(|view| view.is_open()) {
             Some(view) => view.load(destination),
             None => {
                 tab_entry.meta.url.set(destination);
                 tab_entry.set_page(Page::Unloaded);
+                drop(model);
+                self.forget_crash(tab);
             }
         }
     }
@@ -107,6 +109,12 @@ impl Shell {
     }
 
     pub(crate) fn reload(&mut self, bypassing_cache: bool) {
+        if let Some(tab) = self.active_tab()
+            && self.view_of(tab).is_some_and(|view| !view.is_open())
+        {
+            self.reload_crashed(tab);
+            return;
+        }
         match (
             self.active_session_with_cause(Cause::Reload),
             bypassing_cache,

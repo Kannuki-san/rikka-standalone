@@ -101,6 +101,14 @@ refused = "无法连接：{reason}"
 unavailable = "网络不可用：{reason}"
 demo-refused = "密码太短"
 
+[installer.network.failure]
+secrets = "密码不正确"
+handshake = "无法登录网络"
+address = "无法获取 IP 地址"
+dropped = "连接已断开"
+missing = "找不到网络或 Wi-Fi 设备"
+silent = "网络没有响应"
+
 [installer.region]
 title = "区域"
 keyboard = "键盘"

@@ -44,7 +44,7 @@ impl Shell {
         self.page_left_fullscreen(tab);
     }
 
-    fn forget_crash(&mut self, tab: TabId) {
+    pub(crate) fn forget_crash(&mut self, tab: TabId) {
         if let Some(tab_requests) = self
             .browser()
             .page_services()
@@ -55,7 +55,7 @@ impl Shell {
         }
     }
 
-    fn reload_crashed(&mut self, tab: TabId) {
+    pub(crate) fn reload_crashed(&mut self, tab: TabId) {
         self.forget_crash(tab);
         let mut model = self.browser().edit();
         let Some(tab_entry) = model.tab_mut(tab) else {

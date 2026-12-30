@@ -65,6 +65,28 @@ fn session_round_trips() {
 }
 
 #[test]
+fn session_is_saved_again_after_a_locked_database_refused_it() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("browser.sqlite");
+    let store = Store::open(&path).unwrap();
+    let (_, space) = support::space(&store, "Home");
+    store.flush().unwrap();
+
+    let other = rusqlite::Connection::open(&path).unwrap();
+    other.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let refused = tab(&store, "https://refused.example/", None);
+    store.save_session(session(space, vec![refused], 0));
+    assert!(store.flush().is_err());
+    other.execute_batch("ROLLBACK").unwrap();
+
+    let later = tab(&store, "https://later.example/", None);
+    let later = session(space, vec![later], 0);
+    store.save_session(later.clone());
+    store.flush().unwrap();
+    assert_eq!(store.load_session().unwrap(), later);
+}
+
+#[test]
 fn closed_tab_pops_without_flush() {
     let store = Store::in_memory().unwrap();
     let (_, space) = support::space(&store, "Home");

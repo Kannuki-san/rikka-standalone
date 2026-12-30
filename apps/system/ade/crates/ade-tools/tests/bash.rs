@@ -1,9 +1,12 @@
+use std::io::Read;
 use std::time::Duration;
 
-use ade_tools::{BASH, JOB};
+use ade_tools::{BASH, JOB, end_commands};
 use rikka_llm::json;
 
 use crate::support::Project;
+
+const PATIENCE: Duration = Duration::from_secs(10);
 
 #[tokio::test]
 async fn command_runs_in_project_and_returns_output() {
@@ -69,24 +72,89 @@ async fn long_output_is_saved_to_log() {
     assert!(project.only_log().ends_with("20000\n"));
 }
 
+struct Held {
+    command: String,
+    began: std::sync::mpsc::Receiver<()>,
+    ended: std::sync::mpsc::Receiver<()>,
+}
+
+impl Held {
+    fn within(project: &Project) -> Held {
+        let held = project.at("held");
+        let made = std::process::Command::new("mkfifo")
+            .arg(&held)
+            .status()
+            .expect("failed to run mkfifo");
+        assert!(made.success());
+        let command = format!("exec 3> {}; echo >&3; sleep 30", held.display());
+        let (begins, began) = std::sync::mpsc::channel();
+        let (ends, ended) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let mut pipe = std::fs::File::open(held).expect("failed to open the fifo");
+            pipe.read_exact(&mut [0]).expect("failed to read the fifo");
+            let _ = begins.send(());
+            pipe.read_to_end(&mut Vec::new())
+                .expect("failed to read the fifo");
+            let _ = ends.send(());
+        });
+        Held {
+            command,
+            began,
+            ended,
+        }
+    }
+
+    fn expect_begun(&self) {
+        self.began
+            .recv_timeout(PATIENCE)
+            .expect("the command never began");
+    }
+
+    fn expect_ended(&self) {
+        self.ended
+            .recv_timeout(PATIENCE)
+            .expect("the command carried on");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn dropping_the_tools_ends_a_background_command() {
+    let project = Project::open();
+    let held = Held::within(&project);
+    project
+        .call(BASH, json!({ "command": held.command, "background": true }))
+        .await
+        .expect("call input should parse");
+    held.expect_begun();
+
+    drop(project);
+
+    held.expect_ended();
+}
+
 #[tokio::test]
+async fn ending_the_commands_waits_for_no_task() {
+    let project = Project::open();
+    let held = Held::within(&project);
+    project
+        .call(BASH, json!({ "command": held.command, "background": true }))
+        .await
+        .expect("call input should parse");
+    held.expect_begun();
+
+    end_commands();
+
+    held.expect_ended();
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn dropped_call_kills_command() {
     let project = Project::open();
-    let held = project.at("held");
-    let made = std::process::Command::new("mkfifo")
-        .arg(&held)
-        .status()
-        .expect("failed to run mkfifo");
-    assert!(made.success());
-    let command = format!("exec 3> {}; sleep 30", held.display());
-    let reader = tokio::task::spawn_blocking(move || {
-        let mut pipe = std::fs::File::open(held).expect("failed to open the fifo");
-        std::io::Read::read_to_end(&mut pipe, &mut Vec::new())
-    });
+    let held = Held::within(&project);
 
     let outcome = tokio::time::timeout(
         Duration::from_millis(200),
-        project.call(BASH, json!({ "command": command })),
+        project.call(BASH, json!({ "command": held.command })),
     )
     .await;
 
@@ -94,11 +162,7 @@ async fn dropped_call_kills_command() {
         outcome.is_err(),
         "the command ended before it was let go of"
     );
-    tokio::time::timeout(Duration::from_secs(10), reader)
-        .await
-        .expect("the command carried on after the call ended")
-        .expect("the reader panicked")
-        .expect("failed to read the fifo");
+    held.expect_ended();
     assert_eq!(project.toolbox().jobs().running(), 0);
 }
 

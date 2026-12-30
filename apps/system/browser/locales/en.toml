@@ -409,6 +409,9 @@ copy-link-to-text = "Copy link to highlight"
 reload-frame = "Reload frame"
 
 [browser.downloads]
+leaving = "Stop downloading?"
+leaving-detail = "{count, plural, one {# download is} other {# downloads are}} still running and will stop if you close the browser."
+leave = "Stop and close"
 title = "Downloads"
 show-all = "Show all"
 empty = "No downloads"

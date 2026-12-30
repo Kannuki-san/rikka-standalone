@@ -7,7 +7,7 @@ use rikka_app::prelude::*;
 use rikka_ui::spawn_blocking;
 
 use crate::browser::Row;
-use crate::browsing::{After, Asking, Browsing};
+use crate::browsing::{After, Asking};
 use crate::devices::Command;
 use crate::window::{Compressing, Dialog, WindowState};
 use crate::wording;
@@ -15,26 +15,29 @@ use crate::wording;
 pub(crate) const LEVELS: [Level; 3] = [Level::Balanced, Level::Fastest, Level::Best];
 
 impl WindowState {
-    pub(super) fn browse(&self, archive: Location, password: Option<String>) {
+    pub(super) fn browse(&self, id: u64, archive: Location, password: Option<String>) {
         let vfs = Arc::clone(&self.services.vfs);
         let archive_location = archive.clone();
         spawn_blocking(
             move || vfs.browse(&archive_location, password.as_deref()),
-            move |window: &mut WindowState, opened| window.browsing(archive.clone(), opened),
+            move |window: &mut WindowState, opened| window.browsing(id, archive.clone(), opened),
         );
     }
 
-    fn browsing(&mut self, archive: Location, opened: Result<Location, files_vfs::Error>) {
-        if self.tabs.is_empty() {
+    fn browsing(&mut self, id: u64, archive: Location, opened: Result<Location, files_vfs::Error>) {
+        let Some(tab) = self.tabs.by_id_mut(id) else {
             return;
-        }
-        self.tabs.active_mut().stop_loading();
+        };
+        tab.stop_loading();
         match opened {
-            Ok(inside) => self.navigate_active(inside),
+            Ok(inside) => self.go(id, inside),
             Err(files_vfs::Error::Locked { wrong, .. }) => {
-                self.ask_password(Asking::Browse { archive }, wrong);
+                self.ask_password(Asking::Browse { tab: id, archive }, wrong);
             }
-            Err(error) => self.fail(wording::failure(&error)),
+            Err(error) => {
+                motion::reshape();
+                tab.fail(wording::failure(&error));
+            }
         }
     }
 
@@ -79,7 +82,7 @@ impl WindowState {
                 id,
                 passphrase: password,
             }),
-            Asking::Browse { archive } => self.browse(archive, Some(password)),
+            Asking::Browse { tab, archive } => self.browse(tab, archive, Some(password)),
             Asking::Extract { archive, beside } => self.unpack(archive, beside, Some(password)),
         }
     }

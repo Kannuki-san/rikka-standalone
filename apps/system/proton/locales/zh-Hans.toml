@@ -61,6 +61,7 @@ subject = "主题"
 "to-hint" = "收件人"
 "no-recipient" = "请添加收件人。"
 "unopenable-link" = "无法打开此链接。"
+"unread-file" = "无法添加附件 {name}：{reason}"
 
 [proton.mail.folder]
 inbox = "收件箱"

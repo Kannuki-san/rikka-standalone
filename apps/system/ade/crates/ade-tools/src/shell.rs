@@ -6,10 +6,8 @@ use std::time::Duration;
 
 use rikka_prompt::Prompt;
 use rikka_types::CancelToken;
-use rustix::io::Errno;
-use rustix::process::{Pid, Signal, kill_process_group};
 use tokio::io::{AsyncRead, AsyncReadExt};
-use tokio::process::{Child, Command};
+use tokio::process::Command;
 use tokio::sync::Notify;
 use tokio::time::Instant;
 
@@ -21,6 +19,7 @@ use crate::logs::Log;
 use crate::machine::Entry;
 use crate::masks::Masking;
 use crate::output_buffer::OutputBuffer;
+use crate::process_group::ProcessGroup;
 use crate::sandbox::Sandbox;
 use crate::secrets::Secrets;
 
@@ -151,6 +150,7 @@ impl Running {
             }
         };
 
+        let group = ProcessGroup::led_by(&child);
         let mut out = child.stdout.take().expect("stdout should be piped");
         let mut err = child.stderr.take().expect("stderr should be piped");
         let reading = Arc::clone(&self.trail);
@@ -164,18 +164,18 @@ impl Running {
 
         let watching = self.clone();
         tokio::spawn(async move {
-            let leader = leader(&child);
             let killing = watching.killing.clone();
 
             let ended = tokio::select! {
                 () = killing.cancelled() => {
-                    if let Some(leader) = leader {
-                        kill_group(leader);
+                    if let Some(group) = &group {
+                        group.kill();
                     }
                     child.wait().await
                 }
                 ended = child.wait() => ended,
             };
+            drop(group);
 
             if tokio::time::timeout(FLUSHING, &mut draining).await.is_err() {
                 draining.abort();
@@ -289,41 +289,6 @@ impl Drop for KillOnDrop {
         if let Some(running) = self.0.take() {
             running.kill();
         }
-    }
-}
-
-pub(crate) struct KillGroupOnDrop(Option<Pid>);
-
-impl KillGroupOnDrop {
-    pub(crate) fn new(child: &Child) -> KillGroupOnDrop {
-        KillGroupOnDrop(leader(child))
-    }
-
-    pub(crate) fn disarm(&mut self) {
-        self.0 = None;
-    }
-}
-
-impl Drop for KillGroupOnDrop {
-    fn drop(&mut self) {
-        if let Some(leader) = self.0.take() {
-            kill_group(leader);
-        }
-    }
-}
-
-fn leader(child: &Child) -> Option<Pid> {
-    child
-        .id()
-        .and_then(|leader| i32::try_from(leader).ok())
-        .and_then(Pid::from_raw)
-}
-
-fn kill_group(leader: Pid) {
-    if let Err(error) = kill_process_group(leader, Signal::KILL)
-        && error != Errno::SRCH
-    {
-        tracing::warn!("failed to kill a command: {error}");
     }
 }
 

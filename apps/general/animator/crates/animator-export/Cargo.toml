@@ -25,6 +25,7 @@ animator-sound.workspace = true
 animator-stage.workspace = true
 animator-transport.workspace = true
 rikka-audio-decode.workspace = true
+rikka-fs.workspace = true
 rikka-gpu.workspace = true
 rikka-i18n.workspace = true
 rikka-model.workspace = true
