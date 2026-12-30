@@ -99,6 +99,7 @@ freeform_shape = "フリーハンド図形"
 objects = "オブジェクト選択"
 
 [paint.start]
+new = "新しい画像…"
 open = "画像を開く…"
 recent = "最近使った画像"
 

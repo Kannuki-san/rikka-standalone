@@ -99,6 +99,7 @@ freeform_shape = "Freeform shape"
 objects = "Select objects"
 
 [paint.start]
+new = "New picture…"
 open = "Open a picture…"
 recent = "Recent pictures"
 

@@ -99,6 +99,7 @@ freeform_shape = "自由形状"
 objects = "选择对象"
 
 [paint.start]
+new = "新建图片…"
 open = "打开图片…"
 recent = "最近的图片"
 
