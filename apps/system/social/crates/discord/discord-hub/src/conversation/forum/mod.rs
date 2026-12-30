@@ -87,6 +87,10 @@ impl Forum {
         self.posting.set(false);
     }
 
+    pub(crate) fn is_writing_in(&self, seat: &Seat) -> bool {
+        *self.writing && self.seat.as_ref() == Some(seat)
+    }
+
     pub fn refill(&mut self) {
         let filled = !self.title.text().trim().is_empty()
             && (!self.body.text().trim().is_empty() || !self.uploads.is_empty());

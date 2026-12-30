@@ -89,6 +89,7 @@ impl Chat {
 
     fn posted(&mut self, key: &str, forum: &ChannelId, posted: discord_core::Result<Channel>) {
         let seat = (key.to_owned(), *forum);
+        let watched = self.conversation().shown() == Some(&seat);
         let state = &mut self.conversation_mut().forum;
         if state.seat.as_ref() != Some(&seat) {
             return;
@@ -97,7 +98,9 @@ impl Chat {
             Ok(thread) => {
                 state.cancel();
                 state.seat = None;
-                self.open_thread(key, thread);
+                if watched {
+                    self.open_thread(key, thread);
+                }
             }
             Err(error) => {
                 state.posting.set(false);

@@ -6,6 +6,7 @@ use rikka_clipboard::URI_LIST;
 use rikka_ui::{DragAction, DragOffer};
 
 use crate::chat::Chat;
+use crate::conversation::Seat;
 use crate::conversation::composer::complete::Offers;
 use crate::conversation::composer::uploads::{Attach, PickedFiles};
 use crate::conversation::composer::{Replying, complete, uploads, write_emoji};
@@ -244,11 +245,14 @@ impl Chat {
     }
 
     pub fn attach(&mut self, to: Attach) {
+        let Some(seat) = self.conversation().shown().cloned() else {
+            return;
+        };
         let parent = window_identifier();
         spawn_blocking(
             move || uploads::chosen(parent),
             move |chat: &mut Chat, picked: PickedFiles| {
-                chat.attached(to, picked);
+                chat.attached(&seat, to, picked);
             },
         );
     }
@@ -258,55 +262,55 @@ impl Chat {
         if uploads::picture_offered(&offered).is_none() && !files {
             return false;
         }
-        if !self.may_attach() {
+        let Some(seat) = self.attachable() else {
             return false;
-        }
+        };
         spawn_blocking(
             move || uploads::pasted(offered),
-            move |chat: &mut Chat, picked: PickedFiles| chat.attached(to, picked),
+            move |chat: &mut Chat, picked: PickedFiles| chat.attached(&seat, to, picked),
         );
         true
     }
 
     pub fn drop_into(&mut self, to: Attach, offer: DragOffer, _action: DragAction) {
-        if !self.may_attach() {
+        let Some(seat) = self.attachable() else {
             return;
-        }
+        };
         spawn_blocking(
             move || uploads::dropped(&offer),
-            move |chat: &mut Chat, picked: PickedFiles| chat.attached(to, picked),
+            move |chat: &mut Chat, picked: PickedFiles| chat.attached(&seat, to, picked),
         );
     }
 
-    fn may_attach(&self) -> bool {
-        let Some((key, channel)) = self.conversation().shown() else {
-            return false;
-        };
+    fn attachable(&self) -> Option<Seat> {
+        let seat @ (key, channel) = self.conversation().shown()?;
         self.linked(key)
             .and_then(|linked| linked.channel(channel))
             .is_some_and(|channel_info| channel_info.abilities.contains(Abilities::ATTACH))
+            .then(|| seat.clone())
     }
 
-    pub(crate) fn attached(&mut self, to: Attach, picked: PickedFiles) {
-        let Some((key, _)) = self.conversation().shown().cloned() else {
-            return;
-        };
-        let Some(limits) = self.linked(&key).map(|linked| linked.client().limits()) else {
+    fn attached(&mut self, seat: &Seat, to: Attach, picked: PickedFiles) {
+        let Some(limits) = self.linked(&seat.0).map(|linked| linked.client().limits()) else {
             return;
         };
         let conversation = self.conversation_mut();
-        let mut refused = picked.refused;
         match to {
-            Attach::Message => {
-                let composer = &mut conversation.composer;
-                let mut next = composer.next_upload;
-                let (admitted, more) =
-                    uploads::admit(&composer.uploads, picked.uploads, limits, &mut next);
-                composer.next_upload = next;
-                refused.extend(more);
-                composer.admit(admitted, refused);
+            Attach::Message if conversation.shown() == Some(seat) => {
+                conversation.composer.admit(picked, limits);
             }
-            Attach::Post => conversation.forum.attached(picked.uploads, refused, limits),
+            Attach::Message => {
+                let refused = conversation.composer.admit_away(seat, picked, limits);
+                if !refused.is_empty() {
+                    conversation.complain(refused.join("\n"));
+                }
+            }
+            Attach::Post if conversation.forum.is_writing_in(seat) => {
+                conversation
+                    .forum
+                    .attached(picked.uploads, picked.refused, limits);
+            }
+            Attach::Post => {}
         }
     }
 }
