@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use rikka_blend::BlendImporter;
-use rikka_model_core::{Confidence, Import, Importer, Warning};
+use rikka_model_core::{Confidence, Error, Import, Importer, Warning};
 
 use crate::support::{asset, registry};
 
@@ -102,15 +102,32 @@ impl Written {
     }
 
     fn block(&mut self, code: &[u8; 4], address: u64, layout: u32, body: &[u8]) {
+        self.rows(code, address, layout, 1, body);
+    }
+
+    fn rows(&mut self, code: &[u8; 4], address: u64, layout: u32, count: u32, body: &[u8]) {
         self.0.extend_from_slice(code);
         self.0.extend_from_slice(&(body.len() as u32).to_le_bytes());
         self.0.extend_from_slice(&address.to_le_bytes());
         self.0.extend_from_slice(&layout.to_le_bytes());
-        self.0.extend_from_slice(&1_u32.to_le_bytes());
+        self.0.extend_from_slice(&count.to_le_bytes());
         self.0.extend_from_slice(body);
     }
 
-    fn finish(mut self) -> Vec<u8> {
+    fn finish(self) -> Vec<u8> {
+        self.finish_with(
+            &["*parent", "type", "transflag"],
+            &[("int", 4), ("Object", 16)],
+            &[(1, &[(1, 0), (0, 1), (0, 2)])],
+        )
+    }
+
+    fn finish_with(
+        mut self,
+        names: &[&str],
+        types: &[(&str, u16)],
+        structs: &[(u16, &[(u16, u16)])],
+    ) -> Vec<u8> {
         let mut dna = b"SDNA".to_vec();
         let mut section = |tag: &[u8; 4], entries: &[&str]| {
             dna.resize(dna.len().next_multiple_of(4), 0);
@@ -123,18 +140,127 @@ impl Written {
                 dna.push(0);
             }
         };
-        section(b"NAME", &["*parent", "type", "transflag"]);
-        section(b"TYPE", &["int", "Object"]);
+        section(b"NAME", names);
+        section(
+            b"TYPE",
+            &types.iter().map(|(name, _)| *name).collect::<Vec<_>>(),
+        );
         section(b"TLEN", &[]);
-        dna.extend([4_u16, 16].iter().flat_map(|size| size.to_le_bytes()));
+        dna.extend(types.iter().flat_map(|(_, size)| size.to_le_bytes()));
+        dna.resize(dna.len().next_multiple_of(4), 0);
         dna.extend_from_slice(b"STRC");
-        dna.extend_from_slice(&1_u32.to_le_bytes());
-        let object = [1_u16, 3, 1, 0, 0, 1, 0, 2];
-        dna.extend(object.iter().flat_map(|word| word.to_le_bytes()));
+        dna.extend_from_slice(&(structs.len() as u32).to_le_bytes());
+        for &(kind, members) in structs {
+            dna.extend_from_slice(&kind.to_le_bytes());
+            dna.extend_from_slice(&(members.len() as u16).to_le_bytes());
+            for (kind, name) in members {
+                dna.extend_from_slice(&kind.to_le_bytes());
+                dna.extend_from_slice(&name.to_le_bytes());
+            }
+        }
         self.block(b"DNA1", 1, 0, &dna);
         self.block(b"ENDB", 0, 0, &[]);
         self.0
     }
+}
+
+#[test]
+fn members_without_elements_are_not_read() {
+    let mut file = Written::new();
+    let object = [0x2000_u64.to_le_bytes(), 1_u64.to_le_bytes()].concat();
+    let mesh = [0x3000_u64.to_le_bytes(), 3_u64.to_le_bytes()].concat();
+    file.block(b"OB\0\0", 0x1000, 0, &object);
+    file.block(b"ME\0\0", 0x2000, 1, &mesh);
+    file.block(b"DATA", 0x3000, 2, &[0; 36]);
+    let file = file.finish_with(
+        &[
+            "*data",
+            "type",
+            "transflag",
+            "*mvert",
+            "totvert",
+            "pad",
+            "co[3]",
+            "flag[0]",
+        ],
+        &[
+            ("char", 1),
+            ("int", 4),
+            ("float", 4),
+            ("Object", 16),
+            ("Mesh", 16),
+            ("MVert", 12),
+        ],
+        &[
+            (3, &[(4, 0), (1, 1), (1, 2)]),
+            (4, &[(5, 3), (1, 4), (1, 5)]),
+            (5, &[(2, 6), (0, 7)]),
+        ],
+    );
+    let model = Import::named_bytes("empty.blend", file, registry())
+        .run()
+        .expect("the points are read");
+    assert_eq!(model.nodes.len(), 1);
+}
+
+#[test]
+fn layers_sharing_one_block_are_refused() {
+    const POINTS: usize = 1 << 20;
+    const LAYERS: u32 = 2000;
+    const FLOAT3: u32 = 48;
+    let mut file = Written::new();
+    let object = [0x2000_u64.to_le_bytes(), 1_u64.to_le_bytes()].concat();
+    let mesh = [
+        0x3000_u64.to_le_bytes(),
+        u64::from(LAYERS).to_le_bytes(),
+        (POINTS as u64).to_le_bytes(),
+    ]
+    .concat();
+    let layers: Vec<u8> = (0..LAYERS)
+        .flat_map(|layer| {
+            let name = format!("l{layer:07}");
+            [
+                &u64::from(FLOAT3).to_le_bytes(),
+                &0x4000_u64.to_le_bytes(),
+                name.as_bytes(),
+            ]
+            .concat()
+        })
+        .collect();
+    file.block(b"OB\0\0", 0x1000, 0, &object);
+    file.block(b"ME\0\0", 0x2000, 1, &mesh);
+    file.rows(b"DATA", 0x3000, 3, LAYERS, &layers);
+    file.block(b"DATA", 0x4000, 0, &vec![0; POINTS * 12]);
+    let file = file.finish_with(
+        &[
+            "*data", "type", "pad", "vdata", "totvert", "*layers", "totlayer", "name[8]",
+        ],
+        &[
+            ("char", 1),
+            ("int", 4),
+            ("Object", 16),
+            ("Mesh", 24),
+            ("CustomData", 16),
+            ("CustomDataLayer", 24),
+        ],
+        &[
+            (2, &[(3, 0), (1, 1), (1, 2)]),
+            (3, &[(4, 3), (1, 4), (1, 2)]),
+            (4, &[(5, 5), (1, 6), (1, 2)]),
+            (5, &[(1, 1), (1, 2), (0, 0), (0, 7)]),
+        ],
+    );
+    let read = Import::named_bytes("layers.blend", file, registry()).run();
+    assert!(matches!(read, Err(Error::Damaged(_))), "{read:?}");
+}
+
+#[test]
+fn structures_with_endless_names_are_refused() {
+    let name = "n".repeat(1 << 20);
+    let structs: Vec<(u16, &[(u16, u16)])> = vec![(1, &[(0, 0)]); 1 << 16];
+    let file = Written::new().finish_with(&[&name], &[("int", 4), (&name, 4)], &structs);
+    let read = Import::named_bytes("names.blend", file, registry()).run();
+    assert!(matches!(read, Err(Error::Damaged(_))), "{read:?}");
 }
 
 #[test]
