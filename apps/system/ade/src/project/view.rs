@@ -9,7 +9,7 @@ use rikka_widgets::{column, find_bar, find_mark, row};
 use crate::caption_button::caption_button;
 use crate::frame;
 use crate::labels;
-use crate::project::act::{act, with_setup};
+use crate::project::act::act;
 use crate::project::chat::AdeChat;
 use crate::project::realm::{Lifetime, Realm};
 use crate::project::runner::Runner;
@@ -22,7 +22,6 @@ use crate::workbench::{FrameId, Workbench};
 const FIND: &str = "ade-conversation-find";
 const PALETTE: &str = "ade-palette-mark";
 const PALETTE_SHOWN: &str = "ade-palette";
-const LIBRARY_SHOWN: &str = "ade-library";
 const RENAMING_SHOWN: &str = "ade-renaming";
 const PALETTE_INSET: f32 = 24.0;
 const PALETTE_DROP: f32 = 72.0;
@@ -44,12 +43,11 @@ pub(crate) fn view(frame: FrameId) -> impl View {
         .fill_width();
         row! {
             component_with(|workbench: &Workbench| workbench, frame, sidebar::beside);
-            component(|project: &Project| project, desk);
+            component_with(|workbench: &Workbench| workbench, frame, stage);
         }
         .grow(1.0)
         .fill_width();
         component(|project: &Project| project, summoned_palette);
-        component_with(|workbench: &Workbench| workbench, frame, summoned_library);
         component_with(|workbench: &Workbench| workbench, frame, summoned_renaming);
     }
     .fill();
@@ -67,7 +65,7 @@ pub(crate) fn view(frame: FrameId) -> impl View {
         .on_chord(
             Key::Char('n'),
             Modifiers::CONTROL,
-            with_setup(|project, setup| project.begin(setup)),
+            move |workbench: &mut Workbench| workbench.begin_here(frame),
         )
         .on_chord(
             Key::Char('b'),
@@ -107,14 +105,6 @@ fn dropped(name: &'static str, panel: Element) -> Element {
         .anchored(Anchor::new(PALETTE, AnchorEdge::BelowStart).offset(0.0, PALETTE_DROP))
 }
 
-fn summoned_library(workbench: &Workbench, frame: &FrameId) -> Option<Element> {
-    let summoned = workbench.library(*frame)?;
-    Some(dropped(
-        LIBRARY_SHOWN,
-        library::view(workbench, summoned, *frame),
-    ))
-}
-
 fn summoned_renaming(workbench: &Workbench, frame: &FrameId) -> Option<Element> {
     let summoned = workbench.renaming(*frame)?;
     Some(dropped(RENAMING_SHOWN, renaming::view(summoned, *frame)))
@@ -133,22 +123,32 @@ pub(crate) fn tool_details_toggle(workbench: &Workbench) -> impl View {
     )
 }
 
-pub(crate) fn heading() -> Element {
-    component(
-        |project: &Project| project,
-        |project: &Project| {
-            container(project.heading().map(|heading| {
+fn uncovered(workbench: &Workbench, frame: FrameId) -> Option<&Project> {
+    workbench
+        .here()
+        .filter(|_| !library::is_shown(workbench, frame))
+}
+
+pub(crate) fn heading(frame: FrameId) -> Element {
+    component_with(
+        |workbench: &Workbench| workbench,
+        frame,
+        |workbench: &Workbench, frame: &FrameId| {
+            let heading = uncovered(workbench, *frame).and_then(Project::heading);
+            container(heading.map(|heading| {
                 motion::swap(heading.to_string(), text(heading).label().muted().no_wrap())
             }))
         },
     )
 }
 
-pub(crate) fn place() -> Element {
-    component(
-        |project: &Project| project,
-        |project: &Project| {
-            container(project.place().map(|worktree| {
+pub(crate) fn place(frame: FrameId) -> Element {
+    component_with(
+        |workbench: &Workbench| workbench,
+        frame,
+        |workbench: &Workbench, frame: &FrameId| {
+            let place = uncovered(workbench, *frame).and_then(Project::place);
+            container(place.map(|worktree| {
                 motion::swap(
                     worktree.to_string(),
                     row! {
@@ -163,6 +163,17 @@ pub(crate) fn place() -> Element {
             }))
         },
     )
+}
+
+fn stage(workbench: &Workbench, frame: &FrameId) -> impl View {
+    let (page, pane) = match library::is_shown(workbench, *frame) {
+        true => (
+            0usize,
+            component_with(|workbench: &Workbench| workbench, *frame, library::page),
+        ),
+        false => (1, component(|project: &Project| project, desk)),
+    };
+    page_stack(page, pane).grow(1.0).fill_height()
 }
 
 fn desk(project: &Project) -> impl View {

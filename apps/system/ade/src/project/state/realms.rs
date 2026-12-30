@@ -60,7 +60,7 @@ impl Project {
 
     pub(super) fn discard_temporary(&mut self, thread: String) {
         if self.lifetime_of(&thread) == Lifetime::Temporary {
-            self.delete(thread);
+            self.delete_all(&[thread]);
         }
     }
 

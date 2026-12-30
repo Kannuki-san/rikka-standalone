@@ -18,7 +18,7 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::sync::Arc;
+use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
 use ade_chat::{Detail, Draft, Drafts, Models, Offers, Picking, Transcript};
@@ -39,7 +39,7 @@ use crate::project::git::Git;
 use crate::project::handle::ProjectHandle;
 use crate::project::palette::Palette;
 use crate::project::places::Places;
-use crate::project::realm::{Lifetime, Realm};
+use crate::project::realm::{Lifetime, Realm, chat_folder, remove_folder};
 use crate::project::runner::Runner;
 use crate::project::runners::Runners;
 use crate::project::screens::Screens;
@@ -52,7 +52,7 @@ use crate::project::workspace::Workspace;
 use crate::project::worktree::{Making, canonical_path};
 use crate::roster::Roster;
 use crate::setup::Setup;
-use crate::workbench::ProjectId;
+use crate::workbench::{ProjectId, Workbench};
 
 const MINUTE: Duration = Duration::from_secs(60);
 const AGE: &str = "ade-minute";
@@ -106,6 +106,8 @@ pub(crate) struct Project {
     troubles: Vec<String>,
     #[untracked]
     store: Option<Store>,
+    #[untracked]
+    doomed: BTreeSet<String>,
     #[state]
     threads: Threads,
     loaded: Tracked<bool>,
@@ -170,6 +172,7 @@ impl Project {
             unreached: BTreeSet::new(),
             troubles: Vec::new(),
             store: None,
+            doomed: BTreeSet::new(),
             threads: Threads::default(),
             loaded: Tracked::new(false),
             open: Tracked::default(),
@@ -389,13 +392,16 @@ impl Project {
     fn recalled(&mut self, recalled: Result<(Store, Vec<Summary>), String>, setup: &Setup) {
         self.loaded.set(true);
         match recalled {
-            Ok((store, listed)) => {
+            Ok((store, mut listed)) => {
                 let handle = self.handle.clone();
                 store.watch(move |error_message| {
                     let message: Arc<str> =
                         tr!("ade.chat.unwritable", reason = &error_message.to_string()).into();
                     handle.say(move |project| project.report_error(message, None));
                 });
+                let doomed = std::mem::take(&mut self.doomed);
+                doomed.iter().for_each(|thread| store.discard(thread));
+                listed.retain(|summary| !doomed.contains(summary.id()));
                 let temporary = &self.temporary;
                 for thread in self.threads.loaded() {
                     if !temporary.contains(thread.id()) {
@@ -409,6 +415,7 @@ impl Project {
                 }
                 self.store = Some(store);
                 self.threads.recall(listed);
+                act_unscoped(|workbench: &mut Workbench| workbench.threads_arrived());
                 if self.open.is_empty() && self.realm == Realm::Project {
                     let first = self.threads.first();
                     self.show(first, setup);
@@ -524,6 +531,27 @@ pub(crate) fn glance(project: &Path) -> Vec<Summary> {
             Vec::new()
         }
     }
+}
+
+pub(crate) fn discard(project: &Path, threads: &[String]) -> Result<(), String> {
+    let kept = kept_in(project)?;
+    let store = Store::open(&kept).map_err(|error| error.to_string())?;
+    let (report, failures) = mpsc::channel();
+    store.watch(move |error| {
+        let _unheard = report.send(error.to_string());
+    });
+    for thread in threads {
+        store.discard(thread);
+    }
+    drop(store);
+    if Realm::of(project) == Realm::Chat {
+        threads
+            .iter()
+            .filter(|thread| !kept.join(thread).exists())
+            .filter_map(|thread| chat_folder(thread, Lifetime::Kept))
+            .for_each(|folder| remove_folder(&folder));
+    }
+    failures.try_iter().next().map_or(Ok(()), Err)
 }
 
 fn read_thread(store: &Store, id: &str) -> Result<Box<Thread>, String> {

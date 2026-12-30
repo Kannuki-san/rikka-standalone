@@ -1,4 +1,5 @@
 use std::hash::Hash;
+use std::ops::Range;
 use std::rc::Rc;
 use std::time::Instant;
 
@@ -8,7 +9,7 @@ use rikka_types::{Color, Key, Point, PointerButton, Rect};
 use rikka_ui::text::{Label, TextRun};
 use rikka_ui::{
     Action, Behavior, Element, Event, EventCtx, Handler, IconSource, IntoHandler, Layout, Length,
-    PaintCtx, Styled, Tooltip, View, Widget, hash_of, motion,
+    PaintCtx, Styled, TextSpan, Tooltip, View, Widget, font, hash_of, motion,
 };
 
 use crate::control::ControlSize;
@@ -37,6 +38,9 @@ const ACTION: &str = "action";
 const ACTION_LAYER: &str = "action.layer";
 const ACTION_INK: &str = "action.ink";
 const LEADING: &str = "leading";
+const CHECK: &str = "check";
+const CHECK_GUTTER: &str = "check.gutter";
+const FOUND: &str = "found";
 
 #[derive(Clone, Debug, PartialEq)]
 struct Tag {
@@ -55,7 +59,9 @@ struct RowAction {
 #[derive(Clone)]
 pub struct ListItem {
     label: Label,
+    found: Rc<[Range<usize>]>,
     secondary: Option<Label>,
+    secondary_found: Rc<[Range<usize>]>,
     trailing: Option<Label>,
     tags: Vec<Tag>,
     action: Option<RowAction>,
@@ -79,7 +85,9 @@ pub struct ListItem {
 pub fn list_item(label: impl Into<Label>) -> ListItem {
     ListItem {
         label: label.into(),
+        found: Rc::default(),
         secondary: None,
+        secondary_found: Rc::default(),
         trailing: None,
         tags: Vec::new(),
         action: None,
@@ -111,6 +119,18 @@ pub fn list_header(label: impl Into<Label>) -> ListItem {
 impl ListItem {
     pub fn secondary(mut self, secondary: impl Into<Label>) -> Self {
         self.secondary = Some(secondary.into());
+        self
+    }
+
+    /// Marks these byte ranges of the label as what a search found.
+    pub fn found(mut self, ranges: impl Into<Rc<[Range<usize>]>>) -> Self {
+        self.found = ranges.into();
+        self
+    }
+
+    /// Marks these byte ranges of the secondary line as what a search found.
+    pub fn secondary_found(mut self, ranges: impl Into<Rc<[Range<usize>]>>) -> Self {
+        self.secondary_found = ranges.into();
         self
     }
 
@@ -247,7 +267,9 @@ impl ListItem {
 
     fn looks_like(&self, other: &ListItem) -> bool {
         self.label == other.label
+            && self.found == other.found
             && self.secondary == other.secondary
+            && self.secondary_found == other.secondary_found
             && self.trailing == other.trailing
             && self.tags == other.tags
             && self.action == other.action
@@ -323,12 +345,15 @@ impl Metrics {
         row.x() + choice::ROW_PADDING
     }
 
-    fn chevron_x(&self, row: Rect, item: &ListItem) -> f32 {
-        let gutter = match self.checks {
+    fn check_gutter(&self) -> f32 {
+        match self.checks {
             true => self.size.indicator() + self.size.gap(),
             false => 0.0,
-        };
-        self.check_x(row) + gutter + item.depth as f32 * self.indent()
+        }
+    }
+
+    fn chevron_x(&self, row: Rect, item: &ListItem) -> f32 {
+        self.check_x(row) + self.check_gutter() + item.depth as f32 * self.indent()
     }
 
     fn icon_x(&self, row: Rect, item: &ListItem) -> f32 {
@@ -418,6 +443,7 @@ pub(crate) struct RowState {
     hot_action: bool,
     held_action: bool,
     spun: Option<Instant>,
+    check: Option<CheckState>,
     mark: MarkMotion,
     leading: Swap<Leading>,
 }
@@ -473,6 +499,52 @@ impl Row {
             );
         });
         Some((target, shown))
+    }
+
+    fn paint_check(&self, state: &mut RowState, ctx: &mut PaintCtx<'_>, row: Rect) {
+        if self.item.check.is_some() {
+            state.check = self.item.check;
+        }
+        let shown = ctx.presence(
+            CHECK,
+            self.item.check.is_some(),
+            motion::POP,
+            motion::POP_OUT,
+        );
+        let RowState { check, mark, .. } = state;
+        let Some(check) = check.filter(|_| shown > 0.0) else {
+            return;
+        };
+        let box_rect = self.metrics.check_box(row);
+        ctx.popped(shown, box_rect.center(), |ctx| {
+            mark.paint(ctx, check, box_rect, self.item.enabled);
+        });
+    }
+
+    fn beside_check(&self, ctx: &mut PaintCtx<'_>, row: Rect) -> Rect {
+        let gutter = self.metrics.check_gutter();
+        let shift = ctx.animate_curve(CHECK_GUTTER, gutter, motion::MORPH) - gutter;
+        Rect::new(row.x() + shift, row.y(), row.width() - shift, row.height())
+    }
+
+    fn marks(&self, ctx: &mut PaintCtx<'_>) -> [Vec<TextSpan>; 2] {
+        let found = [&self.item.found, &self.item.secondary_found];
+        if found.iter().all(|ranges| ranges.is_empty()) {
+            return [Vec::new(), Vec::new()];
+        }
+        let theme = ctx.theme();
+        let ink = match self.selected {
+            true => theme.palette().on_selection,
+            false => theme.palette().accent,
+        };
+        let ink = theme.dim(ink, !self.item.enabled);
+        let ink = ctx.animate_curve(FOUND, ink, motion::COLOR);
+        found.map(|ranges| {
+            ranges
+                .iter()
+                .map(|range| TextSpan::new(range.clone()).weight(font::BOLD).color(ink))
+                .collect()
+        })
     }
 
     fn paint_leading(
@@ -597,10 +669,8 @@ impl Widget for Row {
         let meta_color = theme_dim(palette.text_muted, ctx);
         let font_size = self.metrics.size.font_size(ctx.theme());
 
-        if let Some(check) = self.item.check {
-            let box_rect = self.metrics.check_box(row);
-            state.mark.paint(ctx, check, box_rect, self.item.enabled);
-        }
+        self.paint_check(state, ctx, row);
+        let row = self.beside_check(ctx, row);
         if let Some(expanded) = self.item.expanded {
             let rect = self
                 .metrics
@@ -626,12 +696,16 @@ impl Widget for Row {
             None => self.paint_ends(ctx, row, x, meta_color),
         };
 
-        let label = TextRun::new(self.item.label.clone(), font_size).no_wrap();
+        let [found, secondary_found] = self.marks(ctx);
+        let label = TextRun::new(self.item.label.clone(), font_size)
+            .no_wrap()
+            .spans(found);
         match &self.item.secondary {
             None => draw_cell(ctx, row, x, width, label, label_color),
             Some(secondary) => {
-                let secondary =
-                    TextRun::new(secondary.clone(), font_size * SECONDARY_FONT).no_wrap();
+                let secondary = TextRun::new(secondary.clone(), font_size * SECONDARY_FONT)
+                    .no_wrap()
+                    .spans(secondary_found);
                 let top = row.center().y - (label.line_height + secondary.line_height) / 2.0;
                 let first = Rect::new(x, top, width, label.line_height);
                 let second = Rect::new(x, top + label.line_height, width, secondary.line_height);

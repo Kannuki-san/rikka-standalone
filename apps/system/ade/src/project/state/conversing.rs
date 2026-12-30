@@ -648,18 +648,31 @@ impl Project {
         Ok(true)
     }
 
-    pub(crate) fn delete(&mut self, thread: String) {
-        let desk = self.runners.remove(&thread).map(|mut runner| {
-            runner.halt();
-            runner.into_desk()
-        });
-        let folder = self.release_folder(&thread);
-        self.forget(&thread);
+    pub(crate) fn delete_all(&mut self, threads: &[String]) {
+        let (open, rest): (Vec<_>, Vec<_>) =
+            threads.iter().partition(|thread| **thread == *self.open);
+        let mut left = Vec::new();
+        for thread in rest.into_iter().chain(open) {
+            let desk = self.runners.remove(thread).map(|mut runner| {
+                runner.halt();
+                runner.into_desk()
+            });
+            let folder = self.release_folder(thread);
+            self.forget(thread);
+            if desk.is_some() || folder.is_some() {
+                left.push((desk, folder));
+            }
+        }
+        if left.is_empty() {
+            return;
+        }
         spawn_blocking(
             move || {
-                drop(desk);
-                if let Some(folder) = folder {
-                    remove_folder(&folder);
+                for (desk, folder) in left {
+                    drop(desk);
+                    if let Some(folder) = folder {
+                        remove_folder(&folder);
+                    }
                 }
             },
             |(): ()| skip_view(),
@@ -667,8 +680,11 @@ impl Project {
     }
 
     fn forget(&mut self, thread: &str) {
-        if let Some(store) = self.store.as_ref() {
-            store.discard(thread);
+        match self.store.as_ref() {
+            Some(store) => store.discard(thread),
+            None => {
+                self.doomed.insert(thread.to_owned());
+            }
         }
         self.threads.forget(thread);
         self.drafts.forget(thread);

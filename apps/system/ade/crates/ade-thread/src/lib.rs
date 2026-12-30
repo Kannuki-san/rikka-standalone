@@ -40,7 +40,7 @@ pub use reply::Reply;
 pub use round::Round;
 pub use run::{QueuedAsk, RunOutcome};
 pub use side_effect::SideEffect;
-pub use store::{Crew, Store, named};
+pub use store::{Crew, Script, Store, named};
 pub use subagent::Subagent;
 pub use subagents::Subagents;
 pub use thread::{Summary, Thread, Unseen};

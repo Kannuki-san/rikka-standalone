@@ -29,6 +29,7 @@ ade-memory.workspace = true
 ade-paths.workspace = true
 ade-prompt.workspace = true
 ade-scope.workspace = true
+ade-search.workspace = true
 ade-shelf.workspace = true
 ade-skill.workspace = true
 ade-stage.workspace = true
