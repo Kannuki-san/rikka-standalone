@@ -1,6 +1,8 @@
 mod classic;
 mod games;
 pub mod import;
+mod kit;
+mod parts;
 mod styles;
 
 pub use styles::layers;

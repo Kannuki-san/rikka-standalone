@@ -126,9 +126,7 @@ impl<'a> ModelDrawing<'a> {
                     .material
                     .map_or(0, |id| gpu.model().material(id).render_order());
                 let layers = layers
-                    | described.material.map_or(0, |id| {
-                        materials::character_layers(gpu.model().material(id))
-                    });
+                    | materials::character_layers(described.material.and_then(|id| gpu.class(id)));
                 for (pass_material, pickable) in [(material, true)]
                     .into_iter()
                     .chain(outline.map(|outline| (outline, false)))

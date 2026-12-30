@@ -2,6 +2,7 @@ mod grip;
 mod load;
 mod orbit;
 mod scene;
+mod shading;
 mod tried;
 mod tryout;
 
@@ -13,7 +14,8 @@ use std::time::Duration;
 use rikka_dialog::{Chooser, ChooserResponse};
 use rikka_model::rk3d::BODY;
 use rikka_model::{Error, Member, Model, ModelFile};
-use rikka_renderer_3d::ViewportConfig;
+use rikka_model_gpu::ModelLook;
+use rikka_renderer_3d::{Antialiasing, ViewportConfig};
 use rikka_sync::{Mutex, MutexGuard};
 use rikka_types::{CancelToken, WindowIdentifier, saturating_seconds};
 use rikka_ui::{
@@ -28,6 +30,7 @@ use rikka_widgets::{
 use crate::figure::grip::Grip;
 use crate::figure::load::{Loaded, Purpose, Shown};
 use crate::figure::scene::Scene;
+use crate::figure::shading::LOOKS;
 use crate::figure::tried::{Tried, TryoutError};
 use crate::figure::tryout::Tryout;
 use crate::player::{Player, Ticker};
@@ -37,12 +40,14 @@ use crate::wording;
 
 const TICK: Duration = Duration::from_millis(120);
 const PICKER_WIDTH: f32 = 170.0;
+const LOOK_WIDTH: f32 = 110.0;
 
 #[derive(Debug)]
 pub(crate) struct Figure {
     file: ModelFile,
     motion: Motion,
     cast: Option<ModelFile>,
+    look: Option<ModelLook>,
     request: u64,
     state: State,
     deck: Deck,
@@ -120,13 +125,18 @@ impl Outfit {
 impl Figure {
     pub(crate) fn open(path: &Path, motion: bool) -> Self {
         let scene: scene::Shared = Arc::new(Mutex::new(Scene::new()));
-        let viewport = Viewport3d::with_config(ViewportConfig::default().identity(false));
+        let viewport = Viewport3d::with_config(
+            ViewportConfig::default()
+                .identity(false)
+                .antialiasing(Antialiasing::Temporal),
+        );
         viewport.set_scene(scene::Drawn(Arc::clone(&scene)));
 
         Self {
             file: ModelFile::new(path),
             motion: Motion::awaited(motion),
             cast: None,
+            look: None,
             request: 0,
             state: State::Reading,
             deck: Deck {
@@ -195,6 +205,7 @@ impl Figure {
                 if info.animations.len() > 1 {
                     motion::advance("picker", picker(info));
                 }
+                look_picker(self.scene().look());
                 tryout_toggle(self.scene().tryout().is_some());
                 tool(
                     MaterialSymbol::FIT_SCREEN,
@@ -320,9 +331,10 @@ impl Figure {
         };
         let cancel = self.cancel.clone();
         let scene = Arc::clone(&self.deck.scene);
+        let look = self.look;
         let is_tried_out = self.scene().tryout().is_some();
         spawn_blocking(
-            move || load::read(&file, known, purpose, is_tried_out, &scene, cancel),
+            move || load::read(&file, known, purpose, look, is_tried_out, &scene, cancel),
             move |view: &mut FileView, read: Result<Loaded, Error>| {
                 view.on_figure(|figure| figure.loaded(request, read));
             },
@@ -361,6 +373,7 @@ impl Figure {
             members,
             member,
         } = shown;
+        let look = self.look.unwrap_or(ready.character.fitting);
         let model = ready.prepared.model();
         let animations: Vec<Label> = model
             .animations
@@ -387,6 +400,7 @@ impl Figure {
         };
 
         let mut scene = self.scene();
+        scene.set_look(look);
         let uploaded = match kept {
             Some(_) => scene.replace(ready, chosen),
             None => {
@@ -483,6 +497,12 @@ impl Figure {
         self.deck.seen.changed();
         self.follow();
         true
+    }
+
+    fn choose_look(&mut self, look: ModelLook) {
+        self.look = Some(look);
+        self.scene().set_look(look);
+        request_frame();
     }
 
     fn pick(&self) {
@@ -603,6 +623,23 @@ fn tryout_toggle(is_on: bool) -> impl View {
         });
     })
     .tooltip(tr!("file-view.tryout.open"))
+}
+
+fn look_picker(look: ModelLook) -> impl View {
+    combo(LOOKS.iter().position(|known| *known == look))
+        .options(LOOKS.map(|look| match look {
+            ModelLook::Anime => tr!("file-view.figure.shading.toon"),
+            ModelLook::Imported => tr!("file-view.figure.shading.standard"),
+        }))
+        .on_select(|view: &mut FileView, chosen| {
+            view.on_figure(|figure| {
+                figure.choose_look(LOOKS[chosen]);
+                true
+            });
+        })
+        .control_size(ControlSize::Small)
+        .width(LOOK_WIDTH)
+        .tooltip(tr!("file-view.figure.shading.title"))
 }
 
 fn wardrobe(info: &ModelInfo) -> impl View {

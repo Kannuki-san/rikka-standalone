@@ -41,6 +41,14 @@ impl Orbit {
         }
     }
 
+    pub(crate) fn yaw(&self) -> f32 {
+        self.yaw
+    }
+
+    pub(crate) fn radius(&self) -> f32 {
+        self.radius
+    }
+
     pub(crate) fn turn(&mut self, x: f32, y: f32) {
         self.yaw -= x * TURN_PER_PIXEL;
         self.pitch = (self.pitch + y * TURN_PER_PIXEL).clamp(-PITCH_LIMIT, PITCH_LIMIT);

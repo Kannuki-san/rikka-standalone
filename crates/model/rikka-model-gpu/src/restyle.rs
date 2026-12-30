@@ -13,7 +13,7 @@ use crate::gpu_model::GpuModel;
 #[derive(Debug)]
 pub struct Restyle {
     template: MaterialTemplate,
-    materials: Vec<Option<GpuMaterial>>,
+    materials: Vec<GpuMaterial>,
     fallback: Option<GpuMaterial>,
     reclaimer: Reclaimer,
 }
@@ -26,19 +26,14 @@ impl Restyle {
 
     pub(crate) fn material(&self, material: Option<MaterialId>) -> Option<GpuMaterial> {
         material
-            .and_then(|id| self.materials.get(id.index()).copied().flatten())
+            .and_then(|id| self.materials.get(id.index()).copied())
             .or(self.fallback)
     }
 }
 
 impl Drop for Restyle {
     fn drop(&mut self) {
-        for material in self
-            .materials
-            .drain(..)
-            .chain([self.fallback.take()])
-            .flatten()
-        {
+        for material in self.materials.drain(..).chain(self.fallback.take()) {
             self.reclaimer.material(material);
         }
     }
@@ -61,31 +56,17 @@ impl GpuModel {
     }
 
     pub fn restyle(&self, renderer: &mut Renderer, template: &MaterialTemplate) -> Result<Restyle> {
-        self.restyle_where(renderer, template, |_| true)
-    }
-
-    fn restyle_where(
-        &self,
-        renderer: &mut Renderer,
-        template: &MaterialTemplate,
-        chosen: impl Fn(usize) -> bool,
-    ) -> Result<Restyle> {
         let mut restyle = Restyle {
             template: template.clone(),
-            materials: Vec::with_capacity(self.model().materials.len()),
+            materials: Vec::with_capacity(self.dresses().len()),
             fallback: None,
             reclaimer: self.reclaimer(),
         };
-        for index in 0..self.model().materials.len() {
-            let material = match chosen(index) {
-                true => {
-                    let desc = self.bases()[index].original.to_template(template);
-                    let created = renderer.three().create_material(desc);
-                    Some(created.map_err(Error::material)?)
-                }
-                false => None,
-            };
-            restyle.materials.push(material);
+        for dress in self.dresses() {
+            let created = renderer
+                .three()
+                .create_material(dress.original.to_template(template));
+            restyle.materials.push(created.map_err(Error::material)?);
         }
         Ok(restyle)
     }

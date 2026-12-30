@@ -2,10 +2,11 @@ use std::sync::Arc;
 
 use rikka_model::mmd::Vmd;
 use rikka_model::{Error, Import, Member, Model, ModelFile, registry};
-use rikka_model_gpu::{Prepared, UploadOptions};
+use rikka_model_gpu::{ModelLook, Prepared, UploadOptions};
 use rikka_types::CancelToken;
 
 use crate::figure::scene::{Ready, Shared};
+use crate::figure::shading::Character;
 use crate::figure::tried::Tried;
 
 #[derive(Debug)]
@@ -29,6 +30,7 @@ pub(crate) fn read(
     file: &ModelFile,
     known: Vec<Member>,
     purpose: Purpose,
+    look: Option<ModelLook>,
     is_tried_out: bool,
     scene: &Shared,
     cancel: CancelToken,
@@ -51,13 +53,21 @@ pub(crate) fn read(
     let model = Arc::new(model);
     let compute = scene.lock().compute();
     let trial = is_tried_out.then(|| Tried::new(Arc::clone(&model), compute));
-    let mut prepared = Prepared::new(model, &UploadOptions::default());
+    let character = Character::of(&model);
+    let options = UploadOptions::default()
+        .look(look.unwrap_or(character.fitting))
+        .outlining(true);
+    let mut prepared = Prepared::new(model, &options);
     let uploads = scene.lock().uploads();
     if let Some(uploads) = uploads {
         prepared.create_textures(&uploads);
     }
     Ok(Loaded::Figure(Box::new(Shown {
-        ready: Ready { prepared, trial },
+        ready: Ready {
+            prepared,
+            character,
+            trial,
+        },
         members,
         member,
     })))

@@ -2,7 +2,7 @@ use rikka_model_core::glam::Vec3;
 use rikka_renderer::TextureId as GpuTexture;
 use rikka_renderer_3d::{
     BuiltinTemplate, Cull, FACE_LAYER, HAIR_LAYER, MaterialDesc, MaterialState, MaterialTemplate,
-    NITS_PER_RADIANCE_UNIT, SEE_THROUGH_LAYER, TextureBinding, Value,
+    NITS_PER_RADIANCE_UNIT, SEE_THROUGH_LAYER, Value,
 };
 use rikka_shader_presets::import::{self, Class, SphereMode, Tint};
 
@@ -12,6 +12,7 @@ use rikka_model_core::{
 };
 use rikka_model_core::{Model, Sampler, TextureChannel, TextureId};
 
+use crate::look::{self, ModelLook};
 use crate::textures::{Encoding, Picture};
 
 pub(crate) const MMD: &str = "mmd";
@@ -20,7 +21,7 @@ pub(crate) const MTOON: &str = "mtoon";
 const SEE_THROUGH_AMOUNT: f32 = 0.35;
 const SEE_THROUGH_REACH: f32 = 0.08;
 
-type Described = rikka_renderer_3d::Result<MaterialDesc>;
+pub(crate) type Described = rikka_renderer_3d::Result<MaterialDesc>;
 
 const HAIR_CUTOFF: f32 = 0.5;
 
@@ -67,7 +68,7 @@ pub(crate) struct LayerBindings {
 }
 
 impl Bindings {
-    fn named(&self, shading: Shading) -> Vec<(&'static str, Binding)> {
+    pub(crate) fn named(&self, shading: Shading) -> Vec<(&'static str, Binding)> {
         let layers = &self.layers;
         match shading {
             Shading::Pbr(_) => vec![
@@ -272,57 +273,13 @@ pub(crate) fn template(material: &Material) -> MaterialTemplate {
                 ToonFlavor::Mmd => MMD,
                 ToonFlavor::MToon => MTOON,
             };
-            rikka_shader_presets_gpu::template(key)
-                .unwrap_or_else(|| panic!("the {key} shader preset is prebuilt"))
+            look::prebuilt(key)
         }
     }
-}
-
-pub(crate) fn describe(
-    material: &Material,
-    bindings: &Bindings,
-    filtering: impl Fn(Sampler) -> rikka_gpu::Filtering,
-) -> Described {
-    let template = template(material);
-    let schema = template.schema();
-    let mut desc = MaterialDesc::new(&template)
-        .state(state(material))
-        .alpha_cutoff(cutoff(material));
-    if let Some(class) = material.surface()
-        && schema.presets().contains(class_preset(class).preset())
-    {
-        desc = desc.preset(class_preset(class).preset())?;
-    }
-    let known = |name: &str| schema.parameter(name).is_some();
-    for (name, value) in values(material, bindings.orm.texture.is_some()) {
-        if known(name) {
-            desc.set(name, value)?;
-        }
-    }
-    for (name, binding) in bindings.named(material.shading) {
-        if !known(name) {
-            continue;
-        }
-        let texture = binding
-            .texture
-            .map(|texture| TextureBinding::new(texture, filtering(binding.sampler)));
-        desc.set(name, texture)?;
-    }
-    Ok(desc)
-}
-
-pub(crate) fn describe_outline(
-    material: &Material,
-    bindings: &Bindings,
-    filtering: impl Fn(Sampler) -> rikka_gpu::Filtering,
-) -> Described {
-    Ok(describe(material, bindings, filtering)?
-        .state(outline_state(material))
-        .hull())
 }
 
 pub(crate) fn fallback() -> Described {
-    describe(&Material::default(), &Bindings::default(), |_| {
+    ModelLook::Imported.describe(&Material::default(), None, &Bindings::default(), |_| {
         rikka_gpu::Filtering::LinearRepeat
     })
 }
@@ -369,8 +326,8 @@ pub(crate) fn outlined(material: &Material) -> bool {
     }
 }
 
-pub(crate) fn outline_state(material: &Material) -> MaterialState {
-    state(material).cull(Cull::Front).shadows(false, false)
+pub(crate) fn has_authored_lines(model: &Model) -> bool {
+    model.materials.iter().any(outlined)
 }
 
 pub fn class_preset(surface: ToonSurface) -> Class {
@@ -387,8 +344,8 @@ pub fn class_preset(surface: ToonSurface) -> Class {
     }
 }
 
-pub(crate) fn character_layers(material: &Material) -> u32 {
-    match material.surface() {
+pub(crate) fn character_layers(surface: Option<ToonSurface>) -> u32 {
+    match surface {
         Some(ToonSurface::Hair) => HAIR_LAYER,
         Some(ToonSurface::Face | ToonSurface::Mouth | ToonSurface::Blush) => FACE_LAYER,
         Some(ToonSurface::Eye | ToonSurface::Lash) => SEE_THROUGH_LAYER,
@@ -414,7 +371,7 @@ fn unlit_values(material: &Material, surface: ToonSurface) -> Vec<(&'static str,
     values
 }
 
-fn placement_values(material: &Material) -> [(&'static str, Value); 3] {
+pub(crate) fn placement_values(material: &Material) -> [(&'static str, Value); 3] {
     let uv = material.uv_transform;
     [
         ("uv_offset", uv.offset.into()),
@@ -423,7 +380,7 @@ fn placement_values(material: &Material) -> [(&'static str, Value); 3] {
     ]
 }
 
-fn see_through_values(surface: ToonSurface) -> [(&'static str, Value); 2] {
+pub(crate) fn see_through_values(surface: ToonSurface) -> [(&'static str, Value); 2] {
     let amount = match surface {
         ToonSurface::Eye | ToonSurface::Lash => SEE_THROUGH_AMOUNT,
         _ => 0.0,
@@ -524,7 +481,7 @@ fn pbr_values(material: &Material, pbr: &Pbr, has_orm: bool) -> Vec<(&'static st
     ]
 }
 
-fn toon_values(material: &Material, toon: &Toon) -> Vec<(&'static str, Value)> {
+pub(crate) fn toon_values(material: &Material, toon: &Toon) -> Vec<(&'static str, Value)> {
     let base = match toon.flavor {
         ToonFlavor::Mmd => (material.base_color.truncate() - toon.ambient)
             .max(Vec3::ZERO)

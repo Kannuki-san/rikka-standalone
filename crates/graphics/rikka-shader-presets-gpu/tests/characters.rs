@@ -15,6 +15,8 @@ fn procedural_face_shot(renderer: &mut Renderer, azimuth: f32, elevation: f32) -
         anime("face")
             .with("base_color", Vec4::ONE)
             .and_then(|desc| desc.with("shade_color", Vec3::splat(0.3)))
+            .and_then(|desc| desc.with("shade_authored", 1.0))
+            .and_then(|desc| desc.with("nose_shadow", 0.0))
             .expect("face parameters"),
     );
     let mut frame = frame(Some(looked()));

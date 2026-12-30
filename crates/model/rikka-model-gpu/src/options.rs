@@ -1,10 +1,16 @@
 use rikka_gpu::Filtering;
 
+use crate::look::ModelLook;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[must_use]
 pub struct UploadOptions {
     pub anisotropic: bool,
     pub max_texture_size: Option<u32>,
+    pub look: ModelLook,
+    /// Bakes what outlines need into every mesh that some [`ModelLook`] outlines, so that the
+    /// look may change later.
+    pub outlining: bool,
 }
 
 impl Default for UploadOptions {
@@ -12,6 +18,8 @@ impl Default for UploadOptions {
         Self {
             anisotropic: true,
             max_texture_size: None,
+            look: ModelLook::Imported,
+            outlining: false,
         }
     }
 }
@@ -28,6 +36,16 @@ impl UploadOptions {
 
     pub fn max_texture_size(mut self, size: Option<u32>) -> Self {
         self.max_texture_size = size;
+        self
+    }
+
+    pub fn look(mut self, look: ModelLook) -> Self {
+        self.look = look;
+        self
+    }
+
+    pub fn outlining(mut self, outlining: bool) -> Self {
+        self.outlining = outlining;
         self
     }
 

@@ -3,7 +3,8 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use rikka_file_kind::{Media, probe};
-use rikka_file_view::{FileView, Start};
+use rikka_file_view::{CATALOGS, FileView, Start};
+use rikka_i18n::I18n;
 use rikka_renderer::Scene;
 use rikka_theme::Theme;
 use rikka_types::Size;
@@ -12,6 +13,9 @@ use rikka_widgets::column;
 
 const VIEW: Size = Size::new(400.0, 300.0);
 const SQUARE: &[u8] = b"<svg xmlns='http://www.w3.org/2000/svg' width='10' height='10'/>";
+const MIKU: &[u8] = include_bytes!("../../../model/rikka-mmd/assets/mmd/miku.pmx");
+const PART: &[u8] = b"solid part\n facet normal 0 0 1\n  outer loop\n   vertex 0 0 0\n   \
+    vertex 1 0 0\n   vertex 0 1 0\n  endloop\n endfacet\nendsolid part\n";
 
 struct Window {
     ui: TypedUi<FileView>,
@@ -77,6 +81,7 @@ fn page(view: &FileView) -> impl View {
             Some(_) => "displayed",
             None => "missing",
         });
+        view.detail();
     }
     .fill()
 }
@@ -117,6 +122,29 @@ fn drawing_follows_its_document() {
 
     window.act(|view| view.redraw(Arc::from(SQUARE)));
     assert!(window.shows("displayed"));
+}
+
+#[test]
+fn figures_open_in_toon_and_parts_in_their_own_shading() {
+    I18n::builder()
+        .embedded(CATALOGS)
+        .locale("en")
+        .install()
+        .expect("the catalogs are valid");
+    let folder = tempfile::tempdir().expect("a scratch folder");
+    for (name, bytes, shading) in [
+        ("figure.pmx", MIKU, "\"Toon\""),
+        ("part.stl", PART, "\"Standard\""),
+    ] {
+        let path = folder.path().join(name);
+        std::fs::write(&path, bytes).expect("a model to write");
+        let media = probe(&path)
+            .expect("a readable file")
+            .expect("a known format");
+        let view = FileView::open(&path, media, Start::Paused).expect("a model opens");
+        let window = Window::open(view);
+        assert!(window.shows(shading), "{name}");
+    }
 }
 
 #[test]

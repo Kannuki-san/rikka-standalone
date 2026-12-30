@@ -268,13 +268,16 @@ pub fn porosity(builder: &mut Builder<'_>) -> Wire {
     let mut decl = ParameterDecl::float(POROSITY, 0.85)
         .with_range(0.0, 1.0)
         .with_group("wetness");
-    decl.presets = classed(&[
-        (&[Class::Cloth, Class::Stocking], 0.85),
-        (&[Class::Hair], 0.6),
-        (&[Class::Lash], 0.5),
-        (&[Class::Eye, Class::Mouth], 0.0),
-        (&[Class::Skin, Class::Face, Class::Blush], 0.3),
-    ]);
+    decl.presets = classed(
+        &[
+            (&[Class::Cloth, Class::Stocking], 0.85),
+            (&[Class::Hair], 0.6),
+            (&[Class::Lash], 0.5),
+            (&[Class::Eye, Class::Mouth], 0.0),
+            (&[Class::Skin, Class::Face, Class::Blush], 0.3),
+        ],
+        Literal::Float,
+    );
     builder.parameter(decl)
 }
 
@@ -286,13 +289,14 @@ pub fn skin_reject(builder: &mut Builder<'_>) -> Wire {
     )
 }
 
-pub fn classed(values: &[(&[Class], f32)]) -> Vec<Preset> {
+pub fn classed<V: Copy>(values: &[(&[Class], V)], literal: impl Fn(V) -> Literal) -> Vec<Preset> {
     values
         .iter()
         .flat_map(|(classes, value)| {
-            classes.iter().map(|class| Preset {
+            let value = literal(*value);
+            classes.iter().map(move |class| Preset {
                 name: class.preset().to_owned(),
-                value: Literal::Float(*value),
+                value,
             })
         })
         .collect()

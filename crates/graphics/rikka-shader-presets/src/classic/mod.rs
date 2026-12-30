@@ -4,18 +4,14 @@ use rikka_shader_graph::{Error, Graph, Library};
 
 use crate::{Family, Preset};
 
-use self::character::{Style, character};
+use self::character::{Flavor, character};
 
 fn mmd(library: &Library) -> Result<Graph, Error> {
-    character(library, Style::MMD)
+    character(library, Flavor::Mmd)
 }
 
 fn mtoon(library: &Library) -> Result<Graph, Error> {
-    character(library, Style::MTOON)
-}
-
-fn anime(library: &Library) -> Result<Graph, Error> {
-    character(library, Style::ANIME)
+    character(library, Flavor::Mtoon)
 }
 
 pub(crate) fn presets() -> Vec<Preset> {
@@ -33,13 +29,6 @@ pub(crate) fn presets() -> Vec<Preset> {
             summary: "VRM MToon 1.0: shade color and texture, shading shift and toony, GI equalization, parametric and matcap rim, emission, outlines in world or screen width, uv animation.",
             family: Family::Classic,
             build: mtoon,
-        },
-        Preset {
-            key: "anime",
-            title: "Anime",
-            summary: "MMD and MToon in one graph with anime figure touches that start at zero: hair shadow on the face, procedural face shadow, skin scatter bands, strand highlights and a depth rim.",
-            family: Family::Stylized,
-            build: anime,
         },
     ]
 }

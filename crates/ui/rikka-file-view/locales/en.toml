@@ -29,6 +29,11 @@ unmoved = "This motion has no effect on this model."
 unsupported_version = "{format} version {version} isn’t supported."
 required_extensions = "This file requires extensions that aren’t supported: {extensions}"
 
+[file-view.figure.shading]
+title = "Shading"
+toon = "Toon"
+standard = "Standard"
+
 [file-view.figure.limit]
 file_bytes = "This file is too large to open ({actual}, limit {allowed})."
 resource_bytes = "A file used by this model is too large to open ({actual}, limit {allowed})."

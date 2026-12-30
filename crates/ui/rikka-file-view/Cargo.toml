@@ -7,6 +7,9 @@ autotests = false
 [package.metadata.rikka]
 platforms = ["linux"]
 
+[package.metadata.rikka.test.main]
+inputs = ["crates/model/rikka-mmd/assets/mmd/miku.pmx"]
+
 [lints]
 workspace = true
 
