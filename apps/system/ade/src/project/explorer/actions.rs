@@ -425,7 +425,7 @@ fn settle_moves(explorer: &mut Explorer, parts: &mut WorkspaceParts<'_>, moved: 
     }
     parts.viewer.moved(moved, parts.git);
     parts.refresh(moved.iter().flat_map(|Moved { from, to }| {
-        [from.parent(), to.parent()]
+        [from.parent(), to.parent(), Some(to.as_path())]
             .into_iter()
             .flatten()
             .map(Path::to_path_buf)
