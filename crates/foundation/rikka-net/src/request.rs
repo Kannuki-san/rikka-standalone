@@ -15,6 +15,7 @@ use crate::progress::{Progress, ProgressCallback};
 use crate::reporter::Reporter;
 use crate::response::Response;
 use crate::retry::RetryPolicy;
+use crate::status_error::without_query;
 use crate::upload::Form;
 
 pub struct RequestBuilder {
@@ -219,8 +220,16 @@ impl RequestBuilder {
 
 impl fmt::Debug for RequestBuilder {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let request = match &self.inner {
+            Ok(builder) => builder.try_clone().map(reqwest::RequestBuilder::build),
+            Err(_) => None,
+        };
+        let request = request.and_then(std::result::Result::ok);
+        let url = request.as_ref().map(|request| request.url().as_str());
         f.debug_struct("RequestBuilder")
-            .field("request", &self.inner)
+            .field("method", &request.as_ref().map(reqwest::Request::method))
+            .field("url", &url.map(without_query))
+            .field("error", &self.inner.as_ref().err())
             .field("body", &self.body)
             .finish_non_exhaustive()
     }
