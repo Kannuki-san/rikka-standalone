@@ -12,11 +12,13 @@ use rikka_widgets::column;
 
 use crate::bar;
 use crate::open_file::OpenFile;
-use crate::screen::Screen;
+use crate::screen::{Screen, Written};
 use crate::watching::Watching;
 
 const LISTING: &str = "viewer.listing";
 const REREADING: &str = "viewer.rereading";
+const STAGE: &str = "viewer.stage";
+const LEAVING: &str = "viewer.leaving";
 
 #[derive(Debug, State)]
 pub(crate) struct Viewer {
@@ -28,8 +30,15 @@ pub(crate) struct Viewer {
     navigations: u64,
     choosing: bool,
     notice: Option<Label>,
+    leaving: Option<Leaving>,
     #[untracked]
     watching: Option<Watching>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Leaving {
+    Asking,
+    Saving,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -60,6 +69,7 @@ impl Viewer {
             navigations: 0,
             choosing: false,
             notice: None,
+            leaving: None,
             watching: None,
         }
     }
@@ -183,6 +193,41 @@ impl Viewer {
 
     fn dismiss_notice(&mut self) {
         self.notice = None;
+    }
+
+    pub(crate) fn ask_to_close(&mut self) {
+        match self.screen.unsaved() {
+            true => {
+                self.leaving.get_or_insert(Leaving::Asking);
+            }
+            false => request_window(WindowRequest::Close),
+        }
+    }
+
+    fn answer_leaving(&mut self, answer: Unsaved) {
+        match answer {
+            Unsaved::Cancel => self.leaving = None,
+            Unsaved::Discard => request_window(WindowRequest::Close),
+            Unsaved::Save => {
+                self.leaving = Some(Leaving::Saving);
+                self.screen.save();
+            }
+        }
+    }
+
+    pub(crate) fn written(&mut self, written: Written) {
+        let Some(page) = self.screen.page_of(&written.path) else {
+            return skip_view();
+        };
+        page.saved(written);
+        if self
+            .leaving
+            .take_if(|leaving| *leaving == Leaving::Saving)
+            .is_some()
+            && !self.screen.unsaved()
+        {
+            request_window(WindowRequest::Close);
+        }
     }
 
     pub(crate) fn follow(&mut self, target: &str) {
@@ -347,5 +392,18 @@ pub(crate) fn view(viewer: &Viewer) -> impl View {
             screen.find(Action::Close)
         });
     }
-    stage.fill()
+    let prompt = viewer.leaving.map(|leaving| {
+        unsaved_prompt(
+            viewer.file.name(),
+            leaving == Leaving::Saving,
+            Viewer::answer_leaving,
+        )
+        .keyed(LEAVING)
+        .centered_on(STAGE)
+        .with_scrim()
+    });
+    column_of(
+        std::iter::once(stage.fill().build().keyed(STAGE)).chain(prompt.into_iter().flatten()),
+    )
+    .fill()
 }

@@ -33,6 +33,14 @@ enum Saved {
 }
 
 #[derive(Debug)]
+pub(crate) struct Written {
+    pub(crate) path: PathBuf,
+    format: rikka_text_file::Result<Format>,
+    access: Access,
+    revision: u64,
+}
+
+#[derive(Debug)]
 pub(crate) struct Page {
     path: PathBuf,
     document: TextDocument,
@@ -77,11 +85,15 @@ impl Page {
         }
         let path = self.path.clone();
         spawn_blocking(
-            move || TextFile::read(&path),
-            |screen: &mut Screen, read| {
-                if let Some(page) = screen.page() {
-                    page.read(read);
-                }
+            move || {
+                let read = TextFile::read(&path);
+                (path, read)
+            },
+            |screen: &mut Screen, (path, read): (PathBuf, io::Result<TextFile>)| match screen
+                .page_of(&path)
+            {
+                Some(page) if page.read.is_none() => page.read(read),
+                _ => skip_view(),
             },
         );
     }
@@ -119,6 +131,7 @@ impl Page {
             return;
         };
         self.saving = true;
+        let revision = self.document.revision();
         let path = self.path.clone();
         let text = self
             .document
@@ -126,12 +139,13 @@ impl Page {
             .join(&self.document.text())
             .into_owned();
         spawn_blocking(
-            move || write(&path, &text, read.format, access),
-            move |screen: &mut Screen, written| {
-                if let Some(page) = screen.page() {
-                    page.saved(written, access);
-                }
+            move || Written {
+                format: write(&path, &text, read.format, access),
+                path,
+                access,
+                revision,
             },
+            Viewer::written,
         );
     }
 
@@ -139,12 +153,14 @@ impl Page {
         self.read.is_some_and(|read| !read.truncated) && !self.saving && self.document.is_modified()
     }
 
-    fn saved(&mut self, written: rikka_text_file::Result<Format>, access: Access) {
+    pub(crate) fn saved(&mut self, written: Written) {
         self.saving = false;
-        self.saved = Some(match (written, self.read.as_mut()) {
+        self.saved = Some(match (written.format, self.read.as_mut()) {
             (Ok(format), Some(read)) => {
-                self.document.mark_saved();
-                self.access = access;
+                if self.document.revision() == written.revision {
+                    self.document.mark_saved();
+                }
+                self.access = written.access;
                 let converted = format != read.format;
                 read.format = format;
                 match converted {
@@ -156,6 +172,10 @@ impl Page {
             (Err(rikka_text_file::Error::Io(error)), _) if Admin::can_lift(&error) => Saved::Denied,
             (Err(error), _) => Saved::Failed(error.to_string()),
         });
+    }
+
+    pub(crate) fn path(&self) -> &Path {
+        &self.path
     }
 
     pub(crate) fn unsaved(&self) -> bool {
