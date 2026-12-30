@@ -11,11 +11,12 @@ const FEATURES: [&str; 2] = ["--extra-experimental-features", "nix-command flake
 
 const QUIET: &str = "--quiet";
 
-pub(crate) fn installable(system: &str) -> String {
+#[must_use]
+pub fn installable(system: &str) -> String {
     format!("{NIXPKGS}#legacyPackages.{system}")
 }
 
-pub(crate) fn run<S: AsRef<OsStr>>(arguments: &[S], cancel: &Cancel) -> Result<Vec<u8>> {
+pub fn run<S: AsRef<OsStr>>(arguments: &[S], cancel: &Cancel) -> Result<Vec<u8>> {
     if cancel.is_stopped() {
         return Err(Error::Cancelled);
     }
@@ -83,7 +84,14 @@ fn error_message(stderr: &[u8]) -> String {
         .to_owned()
 }
 
-pub(crate) fn quoted(text: &str) -> String {
+#[must_use]
+pub fn list<S: AsRef<str>>(texts: &[S]) -> String {
+    let quoted: Vec<String> = texts.iter().map(|text| quoted(text.as_ref())).collect();
+    format!("[ {} ]", quoted.join(" "))
+}
+
+#[must_use]
+pub fn quoted(text: &str) -> String {
     let mut out = String::with_capacity(text.len() + 2);
     out.push('"');
     for ch in text.chars() {

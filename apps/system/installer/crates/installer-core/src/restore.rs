@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use rikka_backup::Configured;
 use rikka_nix_edit::{AttrPath, Document, Entry, Expr, Set};
 use rikka_nixos_layout::input::{ADDONS_OPTION, StartupKeyboard};
-use rikka_nixos_layout::{Module, Packages};
+use rikka_nixos_layout::{Caches, Module, Packages, Sources};
 
 use crate::{
     answers::Answers,
@@ -38,6 +38,20 @@ pub struct Restored {
 }
 
 impl Restored {
+    pub fn caches(&self) -> Result<Caches> {
+        let sources = self
+            .modules
+            .iter()
+            .find(|configured| configured.module == Module::Sources);
+        let Some(sources) = sources else {
+            return Ok(Caches::new());
+        };
+        let document = Document::parse(sources.text.clone())?;
+        let sources =
+            Sources::read(&document).map_err(|error| Error::Restore(error.to_string()))?;
+        Ok(sources.caches())
+    }
+
     pub fn prefill(&self, answers: &mut Answers) -> Result<()> {
         let documents: BTreeMap<Module, Document> = self
             .modules

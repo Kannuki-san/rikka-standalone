@@ -35,6 +35,15 @@ pub(crate) fn strip(
     .fill_width()
 }
 
+pub(crate) fn busy(label: Label) -> impl View {
+    row! {
+        spinner().extent(Length::px(SPINNER));
+        text(label).caption().muted();
+    }
+    .gap(Space::SNUG)
+    .align_items(Align::Center)
+}
+
 pub(crate) fn working(stage: Stage) -> impl View {
     let label = match stage {
         Stage::Requested => tr!("packages.work.authorising"),
@@ -54,6 +63,26 @@ pub(crate) fn card(content: impl View) -> impl View {
         .radius(Corner::Panel)
         .padding(Space::NORMAL)
         .fill_width()
+}
+
+pub(crate) fn link(page: String) -> impl View {
+    button(
+        row! {
+            icon(MaterialSymbol::LINK).extent(Length::px(15.0));
+            text(page.clone()).caption().no_wrap();
+        }
+        .gap(Space::SNUG)
+        .align_items(Align::Center),
+    )
+    .ghost()
+    .small()
+    .on_press(move || browse(&page))
+}
+
+fn browse(page: &str) {
+    if let Err(error) = rikka_open::open_link(page) {
+        tracing::warn!(%error, page, "failed to open homepage");
+    }
 }
 
 fn detail_row(title: Label, value: String) -> impl View {

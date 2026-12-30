@@ -9,14 +9,18 @@ use crate::apps;
 use crate::command::{self, Stream};
 use crate::directory::Directory;
 use crate::error::{Error, Result};
-use crate::flake_lock::FlakeLock;
+use crate::kept_file::KeptFile;
+use crate::repository::NewFiles;
 use crate::site::Site;
+use crate::sources;
 
 const DEFAULT_PROFILE: &str = "/nix/var/nix/profiles/default/bin";
 
 const SYSTEM_PROFILE: &str = "/nix/var/nix/profiles/system";
 
-const LOG_FORMAT: [&str; 2] = ["--log-format", "internal-json"];
+const FLAKE_LOCK: &str = "flake.lock";
+
+pub(crate) const LOG_FORMAT: [&str; 2] = ["--log-format", "internal-json"];
 
 const CONFIGURATION_NAMES: &str =
     r#"configurations: builtins.concatStringsSep "\n" (builtins.attrNames configurations)"#;
@@ -69,24 +73,30 @@ fn apply(files: &[ModuleFile], action: Action, site: &Site, report: &mut dyn Rep
         };
         return restored(error, directory.restore());
     }
+    let new_files = NewFiles::of(&directory, site);
+    if let Some(new_files) = &new_files {
+        new_files.show_to_nix(site, report);
+    }
 
     report.step(Step::Rebuilding);
     match rebuild(action, site, report) {
         Ok(()) => settled(action, site, report),
         Err(error) if reached_the_system(action, report) => modified(error),
-        Err(error) => restored(error, directory.restore()),
+        Err(error) => {
+            if let Some(new_files) = &new_files {
+                new_files.forget(site, report);
+            }
+            restored(error, directory.restore())
+        }
     }
 }
 
 fn update(action: Action, site: &Site, report: &mut dyn Report) -> Ending {
-    let lock = match FlakeLock::open(&site.flake) {
-        Ok(lock) => lock,
-        Err(source) => {
-            return untouched(Error::Read {
-                path: site.flake.join("flake.lock").display().to_string(),
-                source,
-            });
-        }
+    let opened =
+        KeptFile::open(&site.flake, FLAKE_LOCK).and_then(|lock| Ok((lock, sources::open(site)?)));
+    let (lock, sources) = match opened {
+        Ok(opened) => opened,
+        Err(error) => return untouched(error),
     };
 
     report.step(Step::Locking);
@@ -95,21 +105,20 @@ fn update(action: Action, site: &Site, report: &mut dyn Report) -> Ending {
         .args(["flake", "update", "--flake"])
         .arg(&site.flake)
         .args(LOG_FORMAT);
-    if let Err(source) = lock.owner().run_as(&mut command) {
-        return untouched(Error::Spawn {
-            program: "nix".to_owned(),
-            source,
-        });
+    if let Err(error) = lock.owner().run_as(&mut command) {
+        return untouched(error);
     }
-    let outcome = run_reported(command, report).and_then(|()| {
-        report.step(Step::Rebuilding);
-        rebuild(action, site, report)
-    });
+    let outcome = run_reported(command, report)
+        .and_then(|()| sources::follow(&sources, site, report))
+        .and_then(|()| {
+            report.step(Step::Rebuilding);
+            rebuild(action, site, report)
+        });
 
     match outcome {
         Ok(()) => settled(action, site, report),
         Err(error) if reached_the_system(action, report) => modified(error),
-        Err(error) => restored(error, lock.restore()),
+        Err(error) => restored(error, lock.restore().and(sources.restore())),
     }
 }
 
@@ -147,6 +156,7 @@ fn rebuild(action: Action, site: &Site, report: &mut dyn Report) -> Result<()> {
         .args([action.argument(), "--flake", &target])
         .arg("--no-reexec")
         .args(LOG_FORMAT);
+    sources::trust_caches(&mut command, site)?;
     run_reported(command, report)
 }
 
@@ -184,13 +194,13 @@ fn reached_the_system(action: Action, report: &dyn Report) -> bool {
     action.activates() && report.is_activating()
 }
 
-fn run_reported(command: Command, report: &mut dyn Report) -> Result<()> {
+pub(crate) fn run_reported(command: Command, report: &mut dyn Report) -> Result<()> {
     let program = command.get_program().to_string_lossy().into_owned();
     let status = command::run(command, &mut |_, line| report.output(line))?;
     succeeded(&program, status)
 }
 
-fn succeeded(program: &str, status: ExitStatus) -> Result<()> {
+pub(crate) fn succeeded(program: &str, status: ExitStatus) -> Result<()> {
     match status.success() {
         true => Ok(()),
         false => Err(Error::ExitStatus {
@@ -200,7 +210,7 @@ fn succeeded(program: &str, status: ExitStatus) -> Result<()> {
     }
 }
 
-fn program(site: &Site, name: &str) -> Command {
+pub(crate) fn program(site: &Site, name: &str) -> Command {
     program_at(site, &site.programs.join(name))
 }
 

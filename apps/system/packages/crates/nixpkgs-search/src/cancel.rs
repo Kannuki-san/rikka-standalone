@@ -34,7 +34,8 @@ impl Cancel {
         self.0.stopped.load(Ordering::SeqCst)
     }
 
-    pub(crate) fn token(&self) -> CancelToken {
+    #[must_use]
+    pub fn token(&self) -> CancelToken {
         self.0.token.clone()
     }
 

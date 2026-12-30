@@ -1,6 +1,6 @@
 use std::cmp::Ordering;
 use std::fs::File;
-use std::io::BufReader;
+use std::io::{BufReader, Read};
 use std::path::Path;
 
 use brotli_decompressor::Decompressor;
@@ -11,12 +11,13 @@ use crate::error::{Error, Result};
 use crate::file::{self, Contents, Details, Span};
 use crate::import;
 use crate::package::Package;
+use crate::rank::Rank;
 use crate::search_index::{self, SearchIndex};
 
 const BROTLI_BUFFER: usize = 1 << 16;
 const READ_BUFFER: usize = 1 << 20;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Id(u32);
 
 #[derive(Clone, Copy, Debug)]
@@ -41,8 +42,21 @@ impl Catalog {
     pub fn import(from: &Path, release: &str, into: &Path, cancel: &CancelToken) -> Result<Self> {
         let read_error = Error::read(from);
         let compressed = File::open(from).map_err(&read_error)?;
-        let reader =
-            BufReader::with_capacity(READ_BUFFER, Decompressor::new(compressed, BROTLI_BUFFER));
+        Self::build(
+            Decompressor::new(compressed, BROTLI_BUFFER),
+            release,
+            into,
+            cancel,
+        )
+    }
+
+    pub fn build(
+        index: impl Read,
+        release: &str,
+        into: &Path,
+        cancel: &CancelToken,
+    ) -> Result<Self> {
+        let reader = BufReader::with_capacity(READ_BUFFER, index);
         let mut imported = import::read(reader, cancel)?;
         imported.records.sort_by_cached_key(|record| {
             (
@@ -140,8 +154,12 @@ impl Catalog {
     }
 
     #[must_use]
-    pub fn search(&self, text: &str) -> Vec<Id> {
-        self.search_index.search(text).into_iter().map(Id).collect()
+    pub fn search(&self, text: &str) -> Vec<(Rank, Id)> {
+        self.search_index
+            .search(text)
+            .into_iter()
+            .map(|(rank, id)| (rank, Id(id)))
+            .collect()
     }
 
     pub fn package(&self, id: Id) -> Result<Package> {

@@ -3,9 +3,11 @@ mod command;
 mod directory;
 mod error;
 mod files;
-mod flake_lock;
+mod kept_file;
 mod owner;
+mod repository;
 mod site;
+mod sources;
 mod task;
 
 pub use directory::Directory;

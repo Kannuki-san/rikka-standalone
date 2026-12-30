@@ -30,7 +30,10 @@ impl Modules {
 
     pub fn read(directory: impl AsRef<Path>) -> Result<Self> {
         let directory = directory.as_ref();
-        let mut documents = BTreeMap::from([(Module::Root, Module::Root.blank())]);
+        let mut documents: BTreeMap<Module, Document> = Module::FIXED
+            .into_iter()
+            .map(|module| (module, module.blank()))
+            .collect();
         for module in Module::ALL {
             let path = directory.join(module.file_name());
             let document = match std::fs::read_to_string(&path) {

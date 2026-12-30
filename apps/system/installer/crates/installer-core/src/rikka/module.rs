@@ -14,7 +14,7 @@ pub(crate) trait RenderModule {
 impl RenderModule for Module {
     fn render(self, answers: &Answers) -> Result<String> {
         let body = match self {
-            Self::Root => return Ok(self.blank().to_string()),
+            Self::Root | Self::SourceLoader => return Ok(self.blank().to_string()),
             Self::Apps => apps::body(answers),
             Self::Boot => boot::body(answers)?,
             Self::Desktop => desktop::body(answers)?,
@@ -22,7 +22,7 @@ impl RenderModule for Module {
             Self::Integration => integration::body(),
             Self::Nix => nix::body(answers),
             Self::Packages => packages::body(),
-            Self::Settings => Set::new(),
+            Self::Settings | Self::Sources => Set::new(),
             Self::System => system::body(answers),
         };
         if let Some(restored) = &answers.restored

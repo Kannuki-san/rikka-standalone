@@ -1,15 +1,18 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use nixpkgs_search::{Cancel, Catalog, Package, Result};
+use nixpkgs_search::{Cancel, Package, Result};
 use rikka_app::prelude::*;
 
 use crate::cancel_guard::CancelGuard;
 use crate::listing::{Row, Rows};
+use crate::stock::{Item, Stock};
 
 #[derive(Debug)]
 pub(super) struct Search {
     query: TextDocument,
+    scope: Option<Arc<str>>,
+    stock: Stock,
     found: Rows,
     landed: String,
     everything: Option<Rows>,
@@ -24,6 +27,8 @@ impl Search {
     pub(super) fn new() -> Self {
         Self {
             query: TextDocument::new(""),
+            scope: None,
+            stock: Stock::default(),
             found: Rows::default(),
             landed: String::new(),
             everything: None,
@@ -44,6 +49,19 @@ impl Search {
         (!text.trim().is_empty()).then_some(text)
     }
 
+    pub(super) fn scope(&self) -> Option<&Arc<str>> {
+        self.scope.as_ref()
+    }
+
+    pub(super) fn set_scope(&mut self, scope: Option<Arc<str>>) {
+        self.scope = scope;
+        self.everything = None;
+    }
+
+    pub(super) fn stock(&self) -> &Stock {
+        &self.stock
+    }
+
     pub(super) fn found(&self) -> &Rows {
         &self.found
     }
@@ -52,22 +70,30 @@ impl Search {
         &self.landed
     }
 
-    pub(super) fn show_all(&mut self, catalog: &Catalog) {
+    pub(super) fn show_all(&mut self, stock: &Stock) {
+        let scope = self.scope.as_ref();
         let everything = self
             .everything
-            .get_or_insert_with(|| Arc::new(catalog.ids().map(Row::Cataloged).collect()));
+            .get_or_insert_with(|| rows(stock.everything(scope)));
         self.found = Arc::clone(everything);
+        self.stock = stock.clone();
         self.landed.clear();
     }
 
     pub(super) fn reset(&mut self) {
-        self.everything = None;
+        self.restocked();
+        self.stock = Stock::default();
         self.found = Rows::default();
         self.landed.clear();
     }
 
-    pub(super) fn set_found(&mut self, landed: String, found: Rows) {
+    pub(super) fn restocked(&mut self) {
+        self.everything = None;
+    }
+
+    pub(super) fn set_found(&mut self, landed: String, stock: Stock, found: Rows) {
         self.landed = landed;
+        self.stock = stock;
         self.found = found;
     }
 
@@ -115,12 +141,10 @@ impl Search {
     }
 }
 
-pub(super) fn found(catalog: &Catalog, text: &str) -> Rows {
-    Arc::new(
-        catalog
-            .search(text)
-            .into_iter()
-            .map(Row::Cataloged)
-            .collect(),
-    )
+pub(super) fn found(stock: &Stock, text: &str, scope: Option<&Arc<str>>) -> Rows {
+    rows(stock.search(text, scope))
+}
+
+fn rows(items: Vec<Item>) -> Rows {
+    Arc::new(items.into_iter().map(Row::Stocked).collect())
 }

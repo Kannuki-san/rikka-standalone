@@ -32,10 +32,10 @@ impl ListingView {
         }
         let selected = self
             .selected
-            .and_then(|at| self.listing.attribute(at))
-            .map(str::to_owned);
+            .and_then(|at| self.listing.line(at))
+            .map(|line| line.package_id());
         self.listing = listing;
-        self.selected = selected.and_then(|attribute| self.listing.position(&attribute));
+        self.selected = selected.and_then(|package| self.listing.position(&package));
         match self.selected {
             Some(at) => self.package = self.listing.package(at)?,
             None => self.package = None,

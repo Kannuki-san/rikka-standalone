@@ -6,6 +6,7 @@ use installer_core::{
 };
 
 use rikka_backup::{HOME_STATE, PENDING};
+use rikka_nixos_layout::{Caches, cache_options};
 
 use crate::{backups::mounted_drives, command::Command, error::Result, host::Host, stage::Stage};
 
@@ -377,6 +378,10 @@ impl Run<'_> {
     fn nixos_install(&mut self) -> Result<()> {
         self.lock_flake()?;
 
+        let restored = match &self.answers.restored {
+            Some(restored) => restored.caches()?,
+            None => Caches::new(),
+        };
         let flake = format!(
             "{}#{}",
             on_target(Location::standard().flake()),
@@ -391,7 +396,8 @@ impl Run<'_> {
                 "--no-root-passwd",
                 "--no-channel-copy",
             ])
-            .args(BINARY_CACHE.nix_options());
+            .args(BINARY_CACHE.nix_options())
+            .args(cache_options(&restored));
 
         self.log(format!("$ {command}"));
         self.log("Building the system; this can take a long time".to_owned());

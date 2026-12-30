@@ -203,10 +203,10 @@ fn named(files: Vec<(String, String, String)>) -> Result<Vec<ModuleFile>, Error>
     let mut named: Vec<ModuleFile> = Vec::with_capacity(files.len());
     for (module, base, contents) in files {
         let module = match Module::from_name(&module) {
-            Some(Module::Root) => {
+            Some(module) if module.is_fixed() => {
                 return Err(Error::Invalid(format!(
                     "{} is written by rikka-nixctl itself",
-                    Module::Root.file_name()
+                    module.file_name()
                 )));
             }
             Some(module) => module,

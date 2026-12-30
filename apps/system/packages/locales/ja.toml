@@ -4,7 +4,7 @@ name = "日本語"
 
 [packages]
 title = "パッケージ"
-search = "nixpkgs を名前や説明で検索"
+search = "パッケージを名前や説明で検索"
 found = "{count} 件"
 channel = "nixpkgs {name}"
 
@@ -17,6 +17,7 @@ indexing = "パッケージ一覧を準備中…"
 [packages.section]
 search = "検索"
 installed = "インストール済み"
+repositories = "リポジトリ"
 generations = "世代"
 apps = "Rikka のアプリ"
 
@@ -24,6 +25,7 @@ apps = "Rikka のアプリ"
 catalog = "パッケージ索引が空です。"
 search = "「{query}」に一致するパッケージはありません。"
 installed = "インストール済みのパッケージはありません。"
+repositories = "リポジトリはありません。"
 generations = "システム世代がありません。"
 apps = "このシステムでは Rikka のアプリを利用できません。配布版の Rikka をインストールすると利用できます。"
 
@@ -42,6 +44,11 @@ update = "システムを更新"
 roll-back = "この世代に戻す"
 retry = "再試行"
 close = "閉じる"
+add = "追加"
+cancel = "キャンセル"
+search-flakehub = "FlakeHub で検索"
+browse = "{count} 個のパッケージを見る"
+remove-repository = "リポジトリを削除"
 
 [packages.plan]
 title = "適用待ちの変更"
@@ -49,6 +56,13 @@ adding = "インストール"
 removing = "削除"
 and-more = "{listed}  ほか {count} 件"
 settings = "必要な設定"
+system = "システム全体に影響する変更"
+feature = "システム機能: {name}"
+kernel = "カーネル: {name}"
+cache = "ビルド済みファイルの提供元を信頼: {name}"
+held = "この版に固定"
+checking = "ビルドできるか確認中…"
+problem = "{name} はビルドできません: {reason}"
 
 [packages.needs]
 group = "{name} グループに参加"
@@ -64,6 +78,7 @@ current = "使用中"
 
 [packages.detail]
 unknown = "nixpkgs にないため、次のビルドは失敗します。"
+not-in-repository = "リポジトリ {name} で見つかりません。"
 name = "名前"
 licences = "ライセンス"
 main-program = "コマンド"
@@ -77,3 +92,50 @@ unfree = "非自由"
 
 [packages.apps]
 required = "常にインストール"
+
+[packages.repositories]
+entry = "URL を貼り付けるか、名前で検索"
+added = "追加済み"
+recommended = "おすすめ"
+found = "FlakeHub の検索結果"
+searching = "FlakeHub を検索中…"
+none-found = "一致なし"
+in-use = "使用中"
+cache-only = "ビルド済みファイルの提供元"
+packages = "パッケージ {count} 個"
+features = "システム機能 {count} 個"
+kernels = "カーネル {count} 種類"
+
+[packages.adding]
+looking = "{name} の中身を確認中…"
+unknown = "Rikka が確認していないリポジトリです。発行者を信頼できる場合だけ追加してください。"
+cache-risk = "鍵の持ち主は、システムのどの部品でも置き換えられます。発行者を信頼できる場合だけ追加してください。"
+
+[packages.repository]
+reading = "リポジトリを読み込み中…"
+updated = "更新: {when}"
+leaving = "適用すると、このリポジトリから入れたものがすべて消えます。"
+features = "システム機能"
+features-risk = "管理者権限で動きます。"
+more = "ほか {count} 個"
+kernel = "カーネル"
+own-kernel = "システムの設定に従う"
+kernel-restart = "再起動後に切り替わります。"
+prebuilt = "ビルド済みファイルを使う"
+prebuilt-risk = "鍵の持ち主は、システムのどの部品でも置き換えられます。オフにすると、このコンピューターでビルドします。"
+key-changed = "提供元の鍵が変わりました。新しい鍵も信頼するには、オフにしてからオンにしてください。"
+hold = "この版に固定"
+hold-effect = "システムを更新しても、このリポジトリは更新しません。"
+
+[packages.recommended]
+aagl = "原神、崩壊：スターレイル、ゼンレスゾーンゼロなどの非公式ランチャー"
+nix-gaming = "osu! や Wine、低遅延オーディオなどのゲーム向けパッケージ"
+nur = "ユーザーが公開しているパッケージ集。このコンピューターでビルドします"
+zen-browser = "Firefox ベースの Web ブラウザー"
+llm-agents = "Claude Code や Codex などの AI コーディングツール。毎日更新"
+spicetify = "Spotify の見た目と機能のカスタマイズ"
+nix-citizen = "Star Citizen のランチャーと関連ツール"
+nixpkgs-xr = "VR・AR 向けの最新パッケージ"
+cachyos-kernel = "応答性を重視した CachyOS カーネル"
+chaotic-nyx = "Mesa などの開発版と CachyOS カーネル"
+nixos-hardware = "機種ごとのハードウェア設定"

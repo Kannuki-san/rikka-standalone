@@ -17,13 +17,14 @@ use crate::preference::Preference;
 
 const FORMAT: JsonFormat = JsonFormat::new("rikka-backup");
 
-pub const PORTABLE: [Module; 7] = [
+pub const PORTABLE: [Module; 8] = [
     Module::Apps,
     Module::Ime,
     Module::Integration,
     Module::Nix,
     Module::Packages,
     Module::Settings,
+    Module::Sources,
     Module::System,
 ];
 

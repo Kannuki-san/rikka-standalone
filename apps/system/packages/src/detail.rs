@@ -4,18 +4,24 @@ use rikka_widgets::column;
 
 use crate::listing::Line;
 use crate::manager::Manager;
-use crate::pane::{card, details};
+use crate::package_id::PackageId;
+use crate::pane::{card, details, link};
 
-pub(crate) fn view(line: &Line<'_>, package: Option<&Package>, busy: bool) -> impl View {
+pub(crate) fn view(
+    line: &Line<'_>,
+    package: Option<&Package>,
+    repository: Option<String>,
+    busy: bool,
+) -> impl View {
     let body = match package {
         None => column! {
-            header(line);
+            header(line, repository);
             actions(line, busy);
-            status_page(MaterialSymbol::SEARCH_OFF, tr!("packages.detail.unknown"))
+            status_page(MaterialSymbol::SEARCH_OFF, missing(line))
                 .tint(palette().warning);
         },
         Some(found) => column! {
-            header(line);
+            header(line, repository);
             actions(line, busy);
             if !found.description.is_empty() {
                 text(found.description.clone())
@@ -41,9 +47,16 @@ pub(crate) fn view(line: &Line<'_>, package: Option<&Package>, busy: bool) -> im
     .fill()
 }
 
-fn header(line: &Line<'_>) -> impl View {
+fn missing(line: &Line<'_>) -> Label {
+    match line.source {
+        Some(source) => tr!("packages.detail.not-in-repository", name = &**source),
+        None => tr!("packages.detail.unknown"),
+    }
+}
+
+fn header(line: &Line<'_>, repository: Option<String>) -> impl View {
     column! {
-        text(line.attribute.to_owned()).title().semibold();
+        text(line.title.to_owned()).title().semibold();
         row! {
             if !line.version.is_empty() {
                 text(line.version.to_owned()).label().muted();
@@ -57,6 +70,9 @@ fn header(line: &Line<'_>) -> impl View {
             if line.unfree {
                 badge(tr!("packages.detail.unfree")).tint(palette().warning);
             }
+            if let Some(repository) = repository {
+                badge(repository);
+            }
         }
         .gap(Space::SNUG)
         .align_items(Align::Center);
@@ -69,7 +85,7 @@ fn actions(line: &Line<'_>, busy: bool) -> impl View {
     row! {
         motion::swap(line.mark.is_included(), choice(line, busy));
         if line.mark.is_pending() {
-            motion::unfold("revert", revert(line.attribute.to_owned(), busy));
+            motion::unfold("revert", revert(line.package_id(), busy));
         }
     }
     .gap(Space::SNUG)
@@ -77,24 +93,24 @@ fn actions(line: &Line<'_>, busy: bool) -> impl View {
 }
 
 fn choice(line: &Line<'_>, busy: bool) -> Button {
-    let attribute = line.attribute.to_owned();
+    let package = line.package_id();
     match line.mark.is_included() {
         true => button(text(tr!("packages.action.remove")))
             .danger()
             .enabled(!busy)
-            .on_press(move |manager: &mut Manager| manager.exclude(&attribute)),
+            .on_press(move |manager: &mut Manager| manager.exclude(&package)),
         false => button(text(tr!("packages.action.install")))
             .primary()
             .enabled(!busy)
-            .on_press(move |manager: &mut Manager| manager.include(&attribute)),
+            .on_press(move |manager: &mut Manager| manager.include(&package)),
     }
 }
 
-fn revert(attribute: String, busy: bool) -> Button {
+fn revert(package: PackageId, busy: bool) -> Button {
     button(text(tr!("packages.action.revert")))
         .ghost()
         .enabled(!busy)
-        .on_press(move |manager: &mut Manager| manager.revert(&attribute))
+        .on_press(move |manager: &mut Manager| manager.revert(&package))
 }
 
 fn metadata(found: &Package) -> Option<impl View> {
@@ -189,26 +205,6 @@ fn homepages(found: &Package) -> Option<impl View> {
         .gap(Space::TIGHT)
         .fill_width(),
     )
-}
-
-fn link(page: String) -> impl View {
-    button(
-        row! {
-            icon(MaterialSymbol::LINK).extent(Length::px(15.0));
-            text(page.clone()).caption().no_wrap();
-        }
-        .gap(Space::SNUG)
-        .align_items(Align::Center),
-    )
-    .ghost()
-    .small()
-    .on_press(move || browse(&page))
-}
-
-fn browse(page: &str) {
-    if let Err(error) = rikka_open::open_link(page) {
-        tracing::warn!(%error, page, "failed to open homepage");
-    }
 }
 
 fn joined<'a>(entries: impl Iterator<Item = &'a str>) -> String {

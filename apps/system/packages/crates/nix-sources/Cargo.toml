@@ -1,0 +1,36 @@
+[package]
+name = "nix-sources"
+version.workspace = true
+edition.workspace = true
+autotests = false
+
+[package.metadata.rikka]
+visibility = ["apps/system/packages/**"]
+platforms = ["linux"]
+
+[lints]
+workspace = true
+
+[lib]
+test = false
+doctest = false
+
+[[test]]
+name = "main"
+path = "tests/main.rs"
+
+[dependencies]
+nixpkgs-catalog.workspace = true
+nixpkgs-search.workspace = true
+rikka-file-format.workspace = true
+rikka-fs.workspace = true
+rikka-net.workspace = true
+rikka-nix.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+rikka-test-nix.workspace = true
+tempfile.workspace = true

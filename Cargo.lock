@@ -6837,6 +6837,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "nix-sources"
+version = "0.1.0"
+dependencies = [
+ "nixpkgs-catalog",
+ "nixpkgs-search",
+ "rikka-file-format",
+ "rikka-fs",
+ "rikka-net",
+ "rikka-nix",
+ "rikka-test-nix",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tracing",
+]
+
+[[package]]
 name = "nixctl-task"
 version = "0.1.0"
 dependencies = [
@@ -6874,6 +6892,7 @@ dependencies = [
  "rikka-fs",
  "rikka-net",
  "rikka-sync",
+ "rikka-test-nix",
  "rikka-xml",
  "serde",
  "serde_json",
@@ -12538,6 +12557,7 @@ dependencies = [
 name = "rikka-packages"
 version = "0.1.0"
 dependencies = [
+ "nix-sources",
  "nixpkgs-search",
  "rikka-app",
  "rikka-dirs",
@@ -14496,6 +14516,13 @@ dependencies = [
  "rikka-mesh-edit",
  "rikka-polymesh",
  "rikka-types",
+]
+
+[[package]]
+name = "rikka-test-nix"
+version = "0.1.0"
+dependencies = [
+ "rikka-sync",
 ]
 
 [[package]]

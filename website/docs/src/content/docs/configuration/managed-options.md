@@ -22,3 +22,14 @@ definitions have the same priority, so NixOS reports a conflict.
 
 Lists such as `environment.systemPackages` are merged with your own and do not
 conflict.
+
+## Third-party repositories
+
+Packages keeps the repositories your system uses in `rikka/sources.nix`. For each one,
+Rikka adds its packages to `environment.systemPackages`, imports the NixOS modules you
+switch on and enables their options, and adds its binary caches to
+`nix.settings.substituters` and `nix.settings.trusted-public-keys`. A kernel you choose
+there overrides `boot.kernelPackages`.
+
+Each repository is pinned to one revision in that file, not in `flake.lock`. Updating
+from the Packages app moves the pins; `nix flake update` does not.

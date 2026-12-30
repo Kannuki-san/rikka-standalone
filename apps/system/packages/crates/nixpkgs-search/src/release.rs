@@ -1,11 +1,11 @@
 use std::path::Path;
 use std::sync::Arc;
-use std::time::Duration;
 
 use rikka_net::blocking::Client;
-use rikka_net::{ClientBuilder, Flow, StatusCode, Url};
+use rikka_net::{Flow, StatusCode, Url};
 
 use crate::cancel::Cancel;
+use crate::client::client_builder;
 use crate::error::{Error, Result};
 use crate::pin::{self, Pin};
 use crate::stage::Stage;
@@ -14,18 +14,11 @@ const RELEASE_BUCKET: &str = "https://nix-releases.s3.amazonaws.com/";
 const RELEASES: &str = "https://releases.nixos.org/";
 const CHANNELS: &str = "https://channels.nixos.org/";
 const INDEX: &str = "packages.json.br";
-const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
-const READ_TIMEOUT: Duration = Duration::from_secs(30);
 
 pub(crate) type Report = Arc<dyn Fn(Stage) + Send + Sync>;
 
 pub(crate) fn client() -> Result<Client> {
-    let client = ClientBuilder::new()
-        .compression(false)
-        .connect_timeout(CONNECT_TIMEOUT)
-        .read_timeout(READ_TIMEOUT)
-        .build()?;
-    Ok(client.blocking())
+    Ok(client_builder().compression(false).build()?.blocking())
 }
 
 #[derive(Clone, Debug)]

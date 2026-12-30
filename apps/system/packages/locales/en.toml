@@ -4,7 +4,7 @@ name = "English"
 
 [packages]
 title = "Packages"
-search = "Search nixpkgs by name or description"
+search = "Search packages by name or description"
 found = "{count} packages"
 channel = "nixpkgs {name}"
 
@@ -17,6 +17,7 @@ indexing = "Preparing the package list…"
 [packages.section]
 search = "Search"
 installed = "Installed"
+repositories = "Repositories"
 generations = "Generations"
 apps = "Rikka apps"
 
@@ -24,6 +25,7 @@ apps = "Rikka apps"
 catalog = "The package index is empty."
 search = "No packages match “{query}”."
 installed = "No packages installed."
+repositories = "No repositories."
 generations = "No system generations."
 apps = "Rikka apps aren’t available on this system. Install the Rikka distribution to use them."
 
@@ -42,6 +44,11 @@ update = "Update the system"
 roll-back = "Roll back"
 retry = "Try again"
 close = "Close"
+add = "Add"
+cancel = "Cancel"
+search-flakehub = "Search FlakeHub"
+browse = "Browse {count} packages"
+remove-repository = "Remove repository"
 
 [packages.plan]
 title = "Pending changes"
@@ -49,6 +56,13 @@ adding = "To install"
 removing = "To remove"
 and-more = "{listed}  and {count} more"
 settings = "Required settings"
+system = "Changes to the whole system"
+feature = "System feature: {name}"
+kernel = "Kernel: {name}"
+cache = "Trust prebuilt files from {name}"
+held = "Keep this version"
+checking = "Checking whether it can be built…"
+problem = "{name} can’t be built: {reason}"
 
 [packages.needs]
 group = "Join the {name} group"
@@ -64,6 +78,7 @@ current = "In use"
 
 [packages.detail]
 unknown = "Not in nixpkgs. The next build will fail."
+not-in-repository = "Not found in the repository {name}."
 name = "Name"
 licences = "Licenses"
 main-program = "Command"
@@ -77,3 +92,50 @@ unfree = "Unfree"
 
 [packages.apps]
 required = "Always installed"
+
+[packages.repositories]
+entry = "Paste a URL or search by name"
+added = "Added"
+recommended = "Recommended"
+found = "FlakeHub results"
+searching = "Searching FlakeHub…"
+none-found = "No matches"
+in-use = "In use"
+cache-only = "Source of prebuilt files"
+packages = "{count} packages"
+features = "{count} system features"
+kernels = "{count} kernels"
+
+[packages.adding]
+looking = "Checking what {name} offers…"
+unknown = "Rikka hasn’t reviewed this repository. Add it only if you trust its publisher."
+cache-risk = "Whoever holds the key can replace any part of the system. Add it only if you trust its publisher."
+
+[packages.repository]
+reading = "Reading the repository…"
+updated = "Updated: {when}"
+leaving = "Applying removes everything installed from this repository."
+features = "System features"
+features-risk = "These run with administrator rights."
+more = "{count} more"
+kernel = "Kernel"
+own-kernel = "Follow the system’s settings"
+kernel-restart = "Takes effect after a restart."
+prebuilt = "Use prebuilt files"
+prebuilt-risk = "Whoever holds the key can replace any part of the system. When off, this computer builds everything itself."
+key-changed = "The publisher changed its key. To trust the new one too, turn this off and on again."
+hold = "Keep this version"
+hold-effect = "System updates leave this repository alone."
+
+[packages.recommended]
+aagl = "Unofficial launchers for Genshin Impact, Honkai: Star Rail, Zenless Zone Zero and more"
+nix-gaming = "Packages for gaming, such as osu!, Wine and low-latency audio"
+nur = "Packages published by users, built on this computer"
+zen-browser = "A web browser based on Firefox"
+llm-agents = "AI coding tools such as Claude Code and Codex, updated daily"
+spicetify = "Customize how Spotify looks and works"
+nix-citizen = "A launcher and tools for Star Citizen"
+nixpkgs-xr = "The newest packages for VR and AR"
+cachyos-kernel = "The CachyOS kernel, tuned for responsiveness"
+chaotic-nyx = "Development versions of Mesa and more, and the CachyOS kernel"
+nixos-hardware = "Hardware settings for specific computer models"

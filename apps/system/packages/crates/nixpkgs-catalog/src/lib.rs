@@ -15,4 +15,5 @@ pub use error::{Error, Result};
 pub use license::License;
 pub use maintainer::Maintainer;
 pub use package::Package;
+pub use rank::Rank;
 pub use team::Team;

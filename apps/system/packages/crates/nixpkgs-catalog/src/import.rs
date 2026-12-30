@@ -15,6 +15,7 @@ use crate::maintainer::Maintainer;
 use crate::team::Team;
 
 const PACKAGES: &str = "packages";
+const USER_REPOSITORIES: &str = "nur.repos.";
 const CANCELLED: &str = "cancelled";
 const CHECKED_EVERY: usize = 4096;
 
@@ -138,7 +139,7 @@ impl<'de> Visitor<'de> for Index<'_, '_> {
     type Value = bool;
 
     fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("the packages.json a NixOS channel publishes")
+        f.write_str("the packages.json a NixOS channel or the Nix User Repository publishes")
     }
 
     fn visit_map<M: MapAccess<'de>>(self, mut map: M) -> Result<bool, M::Error> {
@@ -146,6 +147,12 @@ impl<'de> Visitor<'de> for Index<'_, '_> {
         while let Some(key) = map.next_key::<String>()? {
             if key == PACKAGES {
                 map.next_value_seed(Packages(&mut *self.0))?;
+                has_packages = true;
+            } else if let Some(attribute) = key.strip_prefix(USER_REPOSITORIES) {
+                let raw: Raw = map.next_value()?;
+                self.0
+                    .add(attribute.to_owned(), raw)
+                    .map_err(de::Error::custom)?;
                 has_packages = true;
             } else {
                 map.next_value::<IgnoredAny>()?;
@@ -224,21 +231,35 @@ struct Meta {
 }
 
 #[derive(Deserialize)]
-struct Person {
-    #[serde(default)]
-    name: Option<String>,
-    #[serde(default)]
-    github: Option<String>,
-    #[serde(default)]
-    email: Option<String>,
+#[serde(untagged)]
+enum Person {
+    Named(String),
+    Described {
+        #[serde(default)]
+        name: Option<String>,
+        #[serde(default)]
+        github: Option<String>,
+        #[serde(default)]
+        email: Option<String>,
+    },
 }
 
 impl Person {
     fn into_maintainer(self) -> Maintainer {
-        Maintainer {
-            name: self.name.unwrap_or_default(),
-            github: self.github.unwrap_or_default(),
-            email: self.email.unwrap_or_default(),
+        match self {
+            Self::Named(name) => Maintainer {
+                name,
+                ..Maintainer::default()
+            },
+            Self::Described {
+                name,
+                github,
+                email,
+            } => Maintainer {
+                name: name.unwrap_or_default(),
+                github: github.unwrap_or_default(),
+                email: email.unwrap_or_default(),
+            },
         }
     }
 }

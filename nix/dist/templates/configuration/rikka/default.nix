@@ -10,6 +10,7 @@
     ./nix.nix
     ./packages.nix
     ./settings.nix
+    (import ./load-sources.nix (import ./sources.nix))
     ./system.nix
   ];
 }
