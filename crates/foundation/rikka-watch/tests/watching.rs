@@ -87,6 +87,85 @@ fn tree_follows_folders_made_and_moved_after_watching() {
 }
 
 #[test]
+fn folder_made_again_is_followed_again() {
+    let root = tempfile::tempdir().unwrap();
+    let above = root.path().join("project");
+    let folder = above.join("notes");
+    std::fs::create_dir_all(&folder).unwrap();
+    for reach in [Reach::Contents, Reach::Tree] {
+        let mut watches = Watches::new().unwrap();
+        watches.watch(&folder, reach).unwrap();
+
+        std::fs::remove_dir_all(&above).unwrap();
+        assert!(saw(&changes(&mut watches), &folder, ChangeKind::Removed));
+
+        let early = folder.join("early.txt");
+        std::fs::create_dir(&above).unwrap();
+        std::fs::create_dir(&folder).unwrap();
+        std::fs::write(&early, "x").unwrap();
+        let seen = changes(&mut watches);
+        assert!(saw(&seen, &folder, ChangeKind::Created), "{seen:?}");
+        assert!(saw(&seen, &early, ChangeKind::Created), "{seen:?}");
+
+        let late = folder.join("late.txt");
+        std::fs::write(&late, "x").unwrap();
+        let seen = changes(&mut watches);
+        assert!(saw(&seen, &late, ChangeKind::Written), "{seen:?}");
+    }
+}
+
+#[test]
+fn replaced_file_and_folder_moved_away_are_followed_by_path() {
+    let root = tempfile::tempdir().unwrap();
+    let file = root.path().join("kept.txt");
+    let folder = root.path().join("folder");
+    std::fs::write(&file, "one").unwrap();
+    std::fs::create_dir(&folder).unwrap();
+    let mut watches = Watches::new().unwrap();
+    watches.watch(&file, Reach::Contents).unwrap();
+    watches.watch(&folder, Reach::Contents).unwrap();
+
+    let written = root.path().join("written.txt");
+    std::fs::write(&written, "two").unwrap();
+    std::fs::rename(&written, &file).unwrap();
+    let away = root.path().join("away");
+    std::fs::rename(&folder, &away).unwrap();
+    let seen = changes(&mut watches);
+    assert!(saw(&seen, &file, ChangeKind::Created), "{seen:?}");
+    assert!(saw(&seen, &folder, ChangeKind::Removed), "{seen:?}");
+
+    std::fs::write(away.join("elsewhere.txt"), "x").unwrap();
+    assert!(changes(&mut watches).is_empty());
+    std::fs::write(&file, "three").unwrap();
+    std::fs::create_dir(&folder).unwrap();
+    let seen = changes(&mut watches);
+    assert!(saw(&seen, &file, ChangeKind::Written), "{seen:?}");
+    assert!(saw(&seen, &folder, ChangeKind::Created), "{seen:?}");
+}
+
+#[test]
+fn unwatched_folder_is_not_followed_when_made_again() {
+    let root = tempfile::tempdir().unwrap();
+    let (left, right) = (root.path().join("left"), root.path().join("right"));
+    let mut watches = Watches::new().unwrap();
+    watches.watch(root.path(), Reach::Contents).unwrap();
+    for folder in [&left, &right] {
+        std::fs::create_dir(folder).unwrap();
+        watches.watch(folder, Reach::Contents).unwrap();
+        std::fs::remove_dir(folder).unwrap();
+    }
+    changes(&mut watches);
+    watches.unwatch(&left);
+    watches.unwatch(root.path());
+    changes(&mut watches);
+
+    std::fs::create_dir(&left).unwrap();
+    std::fs::create_dir(&right).unwrap();
+    let seen = changes(&mut watches);
+    assert_eq!(seen, [(right, ChangeKind::Created)]);
+}
+
+#[test]
 fn unwatch_stops_reports_and_missing_path_is_not_found() {
     let folder = tempfile::tempdir().unwrap();
     let mut watches = Watches::new().unwrap();

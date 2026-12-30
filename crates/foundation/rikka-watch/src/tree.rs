@@ -2,6 +2,9 @@ use std::collections::HashSet;
 use std::fs::{FileType, Metadata};
 use std::path::{Path, PathBuf};
 
+use crate::event::{Change, ChangeKind, Event};
+use crate::reach::Reach;
+
 #[derive(Debug, Default)]
 pub(crate) struct Walk {
     pub(crate) folders: Vec<PathBuf>,
@@ -35,6 +38,31 @@ pub(crate) fn walk(root: &Path) -> Walk {
         walk.folders.push(folder);
     }
     walk
+}
+
+pub(crate) fn nearest_above(path: &Path) -> Option<&Path> {
+    path.ancestors().skip(1).find(|above| above.is_dir())
+}
+
+pub(crate) fn appeared(root: &Path, reach: Reach) -> impl Iterator<Item = Event> {
+    let within = match reach {
+        Reach::Tree => {
+            let Walk { folders, files } = walk(root);
+            folders.into_iter().chain(files).collect()
+        }
+        Reach::Uses | Reach::Entries | Reach::Contents => {
+            let entries = std::fs::read_dir(root).into_iter().flatten().flatten();
+            entries.map(|entry| entry.path()).collect::<Vec<_>>()
+        }
+    };
+    let root = root.to_path_buf();
+    let below: Vec<PathBuf> = within.into_iter().filter(|path| *path != root).collect();
+    std::iter::once(root).chain(below).map(|path| {
+        Event::Changed(Change {
+            path,
+            kind: ChangeKind::Created,
+        })
+    })
 }
 
 #[cfg(unix)]
