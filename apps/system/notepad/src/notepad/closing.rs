@@ -83,7 +83,13 @@ impl Notepad {
         if !matches!(&self.prompt, Some(Prompt::Unsaved(queue)) if queue.awaits_save_of(note)) {
             return;
         }
+        let has_later_edits = self.note(note).is_some_and(Note::is_modified);
         match saved {
+            true if has_later_edits => {
+                if !self.save_note(note) {
+                    self.prompt = None;
+                }
+            }
             true => {
                 self.drop_note(note);
                 self.ask_next();
