@@ -325,9 +325,24 @@ impl Settings {
 }
 pub(crate) fn view(settings: &Settings) -> impl View {
     let entries = settings.entries();
-    split_view(nav(settings, &entries), body(settings))
+    let pages = split_view(nav(settings, &entries), body(settings))
         .heading(section::title(settings.section))
-        .shows(settings.at(&entries).unwrap_or(0))
+        .shows(settings.at(&entries).unwrap_or(0));
+    let stage = container(pages).fill().build().keyed(STAGE);
+    let prompt = settings.leaving.then(leaving_prompt);
+    column_of(std::iter::once(stage).chain(prompt.into_iter().flatten())).fill()
+}
+
+fn leaving_prompt() -> Vec<Element> {
+    confirm_prompt(
+        tr!("settings.pending.leaving"),
+        tr!("settings.pending.leaving-detail"),
+        tr!("settings.pending.leave"),
+        Settings::answer_leaving,
+    )
+    .keyed(LEAVING)
+    .centered_on(STAGE)
+    .with_scrim()
 }
 
 fn nav(settings: &Settings, entries: &[Entry]) -> impl View {
@@ -359,7 +374,7 @@ fn nav(settings: &Settings, entries: &[Entry]) -> impl View {
 
 fn body(settings: &Settings) -> impl View {
     let pending = &settings.pending;
-    let content = column! {
+    column! {
         waiting(settings);
         if !(section::needs(settings.section) == Needs::Nixos && pending.unavailable().is_some()) {
             match settings.section {
@@ -393,22 +408,7 @@ fn body(settings: &Settings) -> impl View {
         }
     }
     .gap(Space::ROOMY)
-    .fill_width();
-    let mut layers = vec![content.build().keyed(STAGE)];
-    if settings.leaving {
-        layers.extend(
-            confirm_prompt(
-                tr!("settings.pending.leaving"),
-                tr!("settings.pending.leaving-detail"),
-                tr!("settings.pending.leave"),
-                Settings::answer_leaving,
-            )
-            .keyed(LEAVING)
-            .centered_on(STAGE)
-            .with_scrim(),
-        );
-    }
-    column_of(layers).fill_width()
+    .fill_width()
 }
 
 fn waiting(settings: &Settings) -> Option<Element> {
