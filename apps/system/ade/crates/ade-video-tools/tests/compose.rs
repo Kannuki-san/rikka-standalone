@@ -1,4 +1,6 @@
-use ade_video_tools::{ClipRef, Provided, order};
+use ade_video_tools::{
+    ClipRef, Provided, SubtitleFormat, captions, order, subtitles as subtitle_file,
+};
 use rikka_video_project::{
     Art, ClipId, MixField, PlacementField, Project, Property, Source, Stream, Streams,
 };
@@ -102,6 +104,33 @@ fn captions_share_one_layer_in_front() {
     };
     assert_eq!(lettering.text, "Hello");
     assert!(lettering.wrap_width.is_some());
+}
+
+#[test]
+fn captions_come_back_from_the_files_they_are_written_to() {
+    let (project, _) = laid(10);
+    let project = composed(
+        &project,
+        json!({
+            "name": "Captions",
+            "steps": [{
+                "op": "item.captions",
+                "lines": [
+                    {"text": "Q&A <3\n\nsoon", "from": 0, "to": 30},
+                    {"text": "World", "from": 30, "to": 60},
+                ]
+            }]
+        }),
+    )
+    .project;
+    for format in [SubtitleFormat::SubRip, SubtitleFormat::WebVtt] {
+        let file = subtitle_file(&project, None, format).expect("the captions");
+        let read = captions(&file).expect("two captions");
+        let texts: Vec<&str> = read.iter().map(|caption| caption.text.as_str()).collect();
+        assert_eq!(texts, ["Q&A <3\nsoon", "World"], "{file}");
+    }
+    let vtt = subtitle_file(&project, None, SubtitleFormat::WebVtt).expect("the captions");
+    assert!(vtt.contains("Q&amp;A &lt;3"), "{vtt}");
 }
 
 #[test]

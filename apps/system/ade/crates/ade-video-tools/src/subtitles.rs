@@ -33,6 +33,21 @@ impl SubtitleFormat {
             SubtitleFormat::WebVtt => '.',
         }
     }
+
+    fn written(self, text: &str) -> String {
+        let lines = text.lines().map(str::trim_end);
+        let text = lines
+            .filter(|line| !line.is_empty())
+            .collect::<Vec<&str>>()
+            .join("\n");
+        match self {
+            SubtitleFormat::SubRip => text,
+            SubtitleFormat::WebVtt => text
+                .replace('&', "&amp;")
+                .replace('<', "&lt;")
+                .replace('>', "&gt;"),
+        }
+    }
 }
 
 pub(crate) fn read(path: &Path) -> Parsed<Vec<Caption>> {
@@ -43,16 +58,22 @@ pub(crate) fn read(path: &Path) -> Parsed<Vec<Caption>> {
 }
 
 pub fn captions(text: &str) -> Parsed<Vec<Caption>> {
-    let text = text.trim_start_matches('\u{feff}').replace("\r\n", "\n");
-    let captions: Vec<Caption> = text.split("\n\n").filter_map(cue).collect();
+    let lines: Vec<&str> = text.trim_start_matches('\u{feff}').lines().collect();
+    let captions: Vec<Caption> = lines
+        .split(|line| line.trim().is_empty())
+        .filter_map(cue)
+        .collect();
     match captions.is_empty() {
         true => Err("the file holds no timed captions".to_owned()),
         false => Ok(captions),
     }
 }
 
-fn cue(block: &str) -> Option<Caption> {
-    let mut lines = block.lines().skip_while(|line| !line.contains("-->"));
+fn cue(block: &[&str]) -> Option<Caption> {
+    let mut lines = block
+        .iter()
+        .copied()
+        .skip_while(|line| !line.contains("-->"));
     let (from, to) = lines.next()?.split_once("-->")?;
     let from = seconds(from.trim())?;
     let to = seconds(to.split_whitespace().next()?)?;
@@ -76,18 +97,29 @@ fn seconds(stamp: &str) -> Option<f64> {
 
 fn plain(line: &str) -> String {
     let mut text = String::with_capacity(line.len());
-    let mut tagged = false;
-    for letter in line.chars() {
-        match (letter, tagged) {
-            ('<', _) => tagged = true,
-            ('>', true) => tagged = false,
-            (letter, false) => text.push(letter),
-            (_, true) => {}
-        }
+    let mut rest = line;
+    while let Some((before, after)) = rest.split_once('<') {
+        text.push_str(before);
+        rest = match after.split_once('>') {
+            Some((tag, after)) if is_tag(tag) => after,
+            _ => {
+                text.push('<');
+                after
+            }
+        };
     }
+    text.push_str(rest);
     text.replace("&lt;", "<")
         .replace("&gt;", ">")
         .replace("&amp;", "&")
+}
+
+fn is_tag(tag: &str) -> bool {
+    let named = tag.strip_prefix('/').unwrap_or(tag);
+    let is_timestamp = named.starts_with(|first: char| first.is_ascii_digit())
+        && named.contains(':')
+        && seconds(named).is_some();
+    is_timestamp || named.starts_with(|first: char| first.is_ascii_alphabetic())
 }
 
 /// The text items of `layer`, or of the layer that holds the most of them, as a
@@ -138,7 +170,7 @@ pub fn subtitles(
             index + 1,
             stamp(*from, format),
             stamp(*to, format),
-            text.trim()
+            format.written(text)
         ));
     }
     Ok(file)
