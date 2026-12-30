@@ -12128,6 +12128,7 @@ dependencies = [
  "rikka-nt-abi",
  "rikka-nt-assembly",
  "rikka-nt-etl",
+ "rikka-nt-executive",
  "rikka-nt-files",
  "rikka-nt-hid",
  "rikka-nt-hive",
@@ -12163,6 +12164,7 @@ dependencies = [
  "rikka-nt-home",
  "rikka-nt-shortcut",
  "rikka-open",
+ "rikka-watch",
  "rikka-xdg",
  "rustix 1.1.6",
  "serde",
@@ -12210,6 +12212,10 @@ dependencies = [
 [[package]]
 name = "rikka-nt-measures"
 version = "0.1.0"
+dependencies = [
+ "rikka-nt-abi",
+ "smallvec",
+]
 
 [[package]]
 name = "rikka-nt-media"
@@ -12363,6 +12369,7 @@ dependencies = [
 name = "rikka-nt-shortcut"
 version = "0.1.0"
 dependencies = [
+ "rikka-encoding",
  "rikka-test-property",
  "thiserror 2.0.21",
 ]

@@ -10,7 +10,7 @@ use rikka_wayland_client::wl_pointer::{self, Axis, ButtonState, WlPointer};
 use rikka_wayland_client::wl_seat::{self, Capability, WlSeat};
 use rikka_wayland_client::wl_shm;
 use rikka_wayland_client::wl_surface::WlSurface;
-use rikka_wayland_client::wl_touch::WlTouch;
+use rikka_wayland_client::wl_touch::{self, WlTouch};
 use rikka_wayland_client::wp_pointer_warp_v1::WpPointerWarpV1;
 use rikka_wayland_client::wp_viewport::WpViewport;
 use rikka_wayland_client::xdg_toplevel::{ResizeEdge, XdgToplevel};
@@ -21,7 +21,7 @@ use rikka_wayland_client::zwp_relative_pointer_manager_v1::ZwpRelativePointerMan
 use rikka_wayland_client::zwp_relative_pointer_v1::{self, ZwpRelativePointerV1};
 use rustix::fs::MemfdFlags;
 
-use super::floating::{Float, SCRIM};
+use super::floating::{Float, OUTSIDE, SCRIM};
 use super::stretch::Stretch;
 use super::toplevel::Shown;
 use super::worker::{Globals, State};
@@ -131,10 +131,23 @@ impl Seat {
                 }
             }
         });
-        events.on::<WlPointer>(|state, _, event| {
-            state.seat.pointed(&state.globals, &state.windows, event);
+        events.on::<WlPointer>(|state, _, event| match event {
+            wl_pointer::Event::Button {
+                state: Ok(ButtonState::Pressed),
+                ..
+            } if state.seat.hovered == OUTSIDE => state.pressed_outside(),
+            wl_pointer::Event::Button { .. }
+            | wl_pointer::Event::AxisValue120 { .. }
+            | wl_pointer::Event::Axis { .. }
+                if state.seat.hovered == OUTSIDE => {}
+            event => state.seat.pointed(&state.globals, &state.windows, event),
         });
         events.on::<WlTouch>(|state, _, event| {
+            if let wl_touch::Event::Down { surface, .. } = &event
+                && surface.key::<u32>() == Some(OUTSIDE)
+            {
+                return state.pressed_outside();
+            }
             let State { seat, windows, .. } = state;
             seat.fingers.told(event, |window, x, y| {
                 let shown = windows.get(&window);
@@ -183,7 +196,7 @@ impl Seat {
                 }
                 self.apply_pointer(globals);
                 let at = self.stretch(windows).pixel(surface_x, surface_y);
-                input::pointer_moved(self.hovered, at);
+                input::pointer_entered(self.hovered, at);
             }
             wl_pointer::Event::Leave { .. } => {
                 self.hovered = 0;
@@ -254,7 +267,7 @@ impl Seat {
                 self.focused = surface.key::<u32>().unwrap_or_default();
                 if self.focused == SCRIM {
                     let mut floats = windows.values().filter_map(Shown::float);
-                    self.focused = floats.find_map(Float::owner).unwrap_or_default();
+                    self.focused = floats.find_map(Float::menu_owner).unwrap_or_default();
                 }
                 input::focus_changed(self.focused);
             }

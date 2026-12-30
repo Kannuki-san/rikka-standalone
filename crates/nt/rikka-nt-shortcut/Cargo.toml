@@ -23,6 +23,7 @@ name = "main"
 path = "tests/main.rs"
 
 [dependencies]
+rikka-encoding.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]

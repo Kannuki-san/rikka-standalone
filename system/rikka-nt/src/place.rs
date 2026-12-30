@@ -97,6 +97,19 @@ impl Chooser for Choices {
         let own = program.and_then(|program| config.settings_of(program));
         preferences(&own.map_or_else(|| config.settings.clone(), |own| config.settings.with(own)))
     }
+
+    fn language(&self, number: u16) -> Option<Language> {
+        rikka_nt_home::Language::from_number(number).map(language)
+    }
+}
+
+fn language(language: rikka_nt_home::Language) -> Language {
+    let [ansi, oem] = language.code_pages();
+    Language {
+        locale: language.number().into(),
+        ansi,
+        oem,
+    }
 }
 
 fn card(place: &str) -> Option<[u8; 3]> {
@@ -109,14 +122,7 @@ fn preferences(settings: &Settings) -> Preferences {
     let variables = settings.variables.iter();
     let modes = settings.compatibility.map(OlderWindows::layer);
     Preferences {
-        language: settings.language.map(|language| {
-            let [ansi, oem] = language.code_pages();
-            Language {
-                locale: language.number().into(),
-                ansi,
-                oem,
-            }
-        }),
+        language: settings.language.map(language),
         scale: settings.scale.map(|percent| f64::from(percent) / 100.0),
         card: settings.gpu.as_deref().and_then(card),
         has_hdr: settings.hdr,

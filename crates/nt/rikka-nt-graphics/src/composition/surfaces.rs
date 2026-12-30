@@ -17,7 +17,7 @@ use crate::fences::{self, Fence};
 use crate::gpu::{Device, Error, Timeline};
 use crate::kmt::structures;
 use crate::latency;
-use crate::swapchain::{self, Changes, Destination, Pace, Place};
+use crate::swapchain::{self, Changes, Destination, Pace, Place, Placement};
 
 const KIND: &str = "CompositionSurface";
 const IS_OPAQUE: u32 = 3;
@@ -204,7 +204,7 @@ pub(crate) struct Shown {
     pub(crate) to: Destination,
     pub(crate) interval: u32,
     pub(crate) consumed: Option<ObjectRef>,
-    pub(crate) place: Option<Place>,
+    pub(crate) placement: Option<Placement>,
     color_space: u32,
     mastering: Option<Mastering>,
     pub(crate) changes: Changes,
@@ -222,17 +222,17 @@ impl Shown {
         color_space: u32,
         kept: Kept,
     ) -> Self {
-        let place = source
-            .map(|[left, top, right, bottom]| Place {
+        let placement = source.and_then(|[left, top, right, bottom]| {
+            Placement::alone(Place {
                 source: [left, top, right, bottom],
                 target: [0, 0, right - left, bottom - top],
             })
-            .filter(|place| place.target[2] > 0 && place.target[3] > 0);
+        });
         Self {
             to: surface.destination(),
             interval: 0,
             consumed: None,
-            place,
+            placement,
             color_space,
             mastering: None,
             changes: Changes::default(),
@@ -600,7 +600,16 @@ pub(crate) fn present(request: User<Present>) -> Reply {
             .cloned();
         (Destination::Window(window), binding.unwrap_or_default())
     };
-    let is_in_window = matches!(to, Destination::Window(_));
+    let placement = match to {
+        Destination::Window(window) if asked.flags & HAS_AREAS == HAS_AREAS => {
+            let place = Place {
+                source: asked.source_area,
+                target: asked.target_area,
+            };
+            Placement::in_window(window, place)
+        }
+        _ => None,
+    };
     let shown = Shown {
         _kept: None,
         to,
@@ -615,10 +624,7 @@ pub(crate) fn present(request: User<Present>) -> Reply {
         } else {
             None
         },
-        place: (is_in_window && asked.flags & HAS_AREAS == HAS_AREAS).then_some(Place {
-            source: asked.source_area,
-            target: asked.target_area,
-        }),
+        placement,
         color_space: if is_flipped {
             request
                 .cast::<u8>()

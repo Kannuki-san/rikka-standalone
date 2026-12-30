@@ -28,7 +28,7 @@ pub(super) fn initialize(
     casing_table_size: User<u64>,
 ) -> Reply {
     base.write(map(Table::Locale)?.address)?;
-    locale.write(Process::current().nls.default_locale())?;
+    locale.write(Process::current().nls.system_locale())?;
     if let Some(size) = casing_table_size.given() {
         size.write(map(Table::Case)?.len)?;
     }
@@ -67,12 +67,17 @@ pub(super) fn interface_registry(_flags: u32, _len: User<u32>, _to: u64) -> Repl
     Err(NtStatus::OBJECT_NAME_NOT_FOUND)
 }
 
-pub(super) fn default_locale(_is_user: Flag, locale: User<u32>) -> Reply {
-    locale.write(Process::current().nls.default_locale())?;
+pub(super) fn default_locale(Flag(is_of_person): Flag, locale: User<u32>) -> Reply {
+    let nls = &Process::current().nls;
+    locale.write(if is_of_person {
+        nls.person_locale()
+    } else {
+        nls.system_locale()
+    })?;
     DONE
 }
 
 pub(super) fn default_language(language: User<u16>) -> Reply {
-    language.write(Process::current().nls.default_locale() as u16)?;
+    language.write(Process::current().nls.person_locale() as u16)?;
     DONE
 }

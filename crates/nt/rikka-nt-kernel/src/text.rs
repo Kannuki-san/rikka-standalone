@@ -12,7 +12,7 @@ pub fn from_utf16_bytes(bytes: &[u8]) -> Result<String, NtStatus> {
     String::from_utf16(&units_of(bytes)).map_err(|_| NtStatus::OBJECT_NAME_INVALID)
 }
 
-fn units_of(bytes: &[u8]) -> Vec<u16> {
+pub(crate) fn units_of(bytes: &[u8]) -> Vec<u16> {
     let (units, _) = bytes.as_chunks();
     units.iter().map(|unit| u16::from_le_bytes(*unit)).collect()
 }

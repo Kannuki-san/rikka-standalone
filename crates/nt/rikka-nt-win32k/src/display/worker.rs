@@ -39,13 +39,14 @@ use rustc_hash::FxHashMap;
 use super::awake::Awake;
 use super::colors::Colors;
 use super::dragging::Dragging;
+use super::floating::Scrim;
 use super::moments::Moments;
 use super::pictures::{Gallery, Tools, Wall, of_wall_key, wall_key};
 use super::seat::Seat;
 use super::stretch::{Stretch, size_asked};
 use super::toplevel::{Asked, Opening, Shell, Shown};
 use super::writing::Writing;
-use super::{Command, Features, Link, PlacedLayer, Role};
+use super::{Command, Features, Keyboard, Link, PlacedLayer, Role};
 use crate::geometry::Rect;
 use crate::input::{self, Hold};
 use crate::metrics::Screen;
@@ -77,6 +78,7 @@ pub(super) struct Globals {
 pub(super) struct State {
     pub(super) globals: Globals,
     pub(super) windows: HashMap<u32, Shown>,
+    pub(super) outside: Option<Scrim>,
     pub(super) seat: Seat,
     pub(super) writing: Writing,
     pub(super) dragging: Dragging,
@@ -125,6 +127,7 @@ pub(super) fn start() -> Result<(Arc<Link>, Features), Error> {
         moments: Moments::new(&display, &route),
         globals,
         windows: HashMap::new(),
+        outside: None,
         screen: super::HEADLESS,
         logical_size: None,
         modifiers: Vec::new(),
@@ -446,6 +449,22 @@ impl State {
         }
     }
 
+    fn hear_outside(&mut self) {
+        match &self.outside {
+            Some(outside) => outside.take_presses(),
+            None => self.outside = Scrim::outside(&self.globals),
+        }
+    }
+
+    pub(super) fn pressed_outside(&self) {
+        if let Some(outside) = &self.outside {
+            outside.let_presses_through(&self.globals);
+        }
+        for shown in self.windows.values().filter(|shown| shown.ends_outside()) {
+            shown.release_keyboard();
+        }
+    }
+
     fn obey(&mut self, command: Command) {
         match command {
             Command::Show {
@@ -454,6 +473,16 @@ impl State {
                 title,
                 contents,
             } => {
+                if let Role::Floating(floating) = &role {
+                    if let Some(shown) = self.windows.get_mut(&window)
+                        && { shown.float() }.is_some_and(|float| float.takes_keyboard_as(floating))
+                    {
+                        return shown.move_float(&self.globals, contents, floating.at);
+                    }
+                    if floating.keyboard == Keyboard::OwnUntilPressedOutside {
+                        self.hear_outside();
+                    }
+                }
                 let opening = Opening {
                     key: window,
                     title: &title,
@@ -493,6 +522,9 @@ impl State {
                 self.seat.forget(window);
                 self.awake.forget(window);
                 self.windows.remove(&window);
+                if !self.windows.values().any(Shown::ends_outside) {
+                    self.outside = None;
+                }
             }
             Command::Title(window, title) => {
                 if let Some(Shell::Toplevel { toplevel, .. }) =

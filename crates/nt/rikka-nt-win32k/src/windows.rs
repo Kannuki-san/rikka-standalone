@@ -101,6 +101,7 @@ pub(crate) struct Window {
     pub(crate) help: u32,
     pub(crate) affinity: u32,
     pub(crate) is_hidden_by_owner: bool,
+    pub(crate) stands_on_desktop: bool,
     pub(crate) awaits_size: bool,
     pub(crate) world: World,
     pub(crate) dots: Dots,
@@ -443,6 +444,7 @@ impl Windows {
             help: 0,
             affinity: 0,
             is_hidden_by_owner: false,
+            stands_on_desktop: false,
             awaits_size: false,
             world: World::current(),
             dots: self.fineness.dots(World::current()),
@@ -798,6 +800,12 @@ impl Windows {
             x: window.rect.left + part.left,
             y: window.rect.top + part.top,
         })
+    }
+
+    pub(crate) fn stands_on_desktop(&self, handle: u32) -> bool {
+        self.all
+            .get(&handle)
+            .is_some_and(|window| window.stands_on_desktop && window.style & STYLE_VISIBLE != 0)
     }
 
     pub(crate) fn under(&self, point: Point) -> Option<u32> {

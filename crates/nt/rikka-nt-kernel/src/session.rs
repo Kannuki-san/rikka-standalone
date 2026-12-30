@@ -37,6 +37,7 @@ use crate::library;
 use crate::logon::{Logon, known_account};
 use crate::memory::AddressSpace;
 use crate::narrow::Library;
+use crate::nls::CodePages;
 use crate::objects::{Namespace, Object, SyncDevice};
 use crate::parts::Parts;
 use crate::ports::Messages;
@@ -96,6 +97,7 @@ pub(crate) struct Session {
     pub(crate) logon: Logon,
     pub(crate) tracing: Tracing,
     pub(crate) default_contexts: DefaultContexts,
+    pub(crate) code_pages: CodePages,
     pub(crate) themes: Themes,
     pub(crate) compatibility: Compatibility,
     pub(crate) atoms: Atoms,
@@ -267,6 +269,7 @@ impl Session {
             logon: Logon::default(),
             tracing: Tracing::new(),
             default_contexts: DefaultContexts::default(),
+            code_pages: CodePages::default(),
             themes: Themes::default(),
             compatibility: Compatibility::default(),
             cache: place.cache.parent().unwrap_or(Path::new("/")).to_owned(),

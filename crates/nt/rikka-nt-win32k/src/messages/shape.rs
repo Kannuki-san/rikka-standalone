@@ -27,7 +27,7 @@ pub(super) struct Structure {
 #[derive(Clone, Copy, Debug)]
 pub(super) enum Shape {
     Words,
-    Letter,
+    Letter { leads_high: bool },
     Structure(Structure),
     Creation,
     ChildCreation,
@@ -82,9 +82,10 @@ pub(super) fn of(number: u32, style: u32) -> Shape {
         0x002c => structure(16, 0x20, true),
         0x002d => structure(11, 0x20, false),
         0x0039 => structure(9, 0x38, false),
-        0x002f | 0x00cc | 0x0102 | 0x0103 | 0x0106 | 0x0107 | 0x010f | 0x0120 | 0x0286 => {
-            Shape::Letter
+        0x002f | 0x00cc | 0x0102 | 0x0103 | 0x0106 | 0x0107 | 0x0120 => {
+            Shape::Letter { leads_high: false }
         }
+        0x010f | 0x0286 => Shape::Letter { leads_high: true },
         0x0046 => structure(22, 0x28, true),
         0x0047 => structure(17, 0x28, false),
         0x004a => Shape::Data,

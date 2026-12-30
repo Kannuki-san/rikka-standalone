@@ -1,5 +1,6 @@
 use rikka_nt_abi::{Plain, UnicodeString};
 use rikka_nt_kernel::subsystem::{User, set_last_error};
+use rikka_nt_measures::key::{state_word, state_word_now};
 
 use super::session;
 use crate::cursors::{CursorData, Look, Wanted};
@@ -7,16 +8,11 @@ use crate::geometry::{Point, Rect};
 use crate::input::{
     Button, WM_MOUSEHWHEEL, WM_MOUSEWHEEL, point_at, press_button, press_key, press_text,
 };
-use crate::keyboard::{HELD, KeyStates, ScanCode, TOGGLED, Typed};
+use crate::keyboard::{KeyStates, ScanCode, Typed};
 use crate::mouse::{self, Tracking};
 use crate::session::Session;
 use crate::text::{NameOrAtom, read_name, write_terminated};
 use crate::threads;
-
-fn state_word(state: u8) -> i16 {
-    let held = if state & HELD != 0 { i16::MIN } else { 0 };
-    held | i16::from(state & TOGGLED)
-}
 
 pub(super) fn key_state(key: u32) -> i16 {
     session()
@@ -28,7 +24,7 @@ pub(super) fn key_state(key: u32) -> i16 {
 
 pub(super) fn key_state_now(key: u32) -> i16 {
     session().map_or(0, |session| {
-        state_word(session.input.keys()[key as u8 as usize]) & i16::MIN
+        state_word_now(session.input.keys()[key as u8 as usize])
     })
 }
 

@@ -28,6 +28,7 @@ rikka-mounts.workspace = true
 rikka-nt-abi.workspace = true
 rikka-nt-assembly.workspace = true
 rikka-nt-etl.workspace = true
+rikka-nt-executive.workspace = true
 rikka-nt-files.workspace = true
 rikka-nt-hid.workspace = true
 rikka-nt-hive.workspace = true

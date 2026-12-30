@@ -1,5 +1,6 @@
 use rikka_nt_image::FlatImage;
 use rikka_nt_kernel::subsystem::windows_image;
+use rikka_nt_measures::key::{HELD, TOGGLED};
 
 pub(crate) const VK_PACKET: u8 = 0xe7;
 pub(crate) const VK_SHIFT: u8 = 0x10;
@@ -23,8 +24,6 @@ const ALT_BIT: u8 = 4;
 const FOLLOWS_CAPS_LOCK: u8 = 1;
 
 pub(crate) type KeyStates = [u8; 256];
-pub(crate) const HELD: u8 = 0x80;
-pub(crate) const TOGGLED: u8 = 0x01;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct ScanCode(pub(crate) u16);

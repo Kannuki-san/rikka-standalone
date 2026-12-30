@@ -4,12 +4,13 @@ use rikka_clipboard_core::{
     COPIED_FILES, Offer, PNG, SECRET, SECRET_HINT, TEXT_TYPES, URI_LIST, dib as pictures, files_in,
     hdrop, html_format, offers_files, text_mime,
 };
-use rikka_nt_kernel::subsystem::{User, host_path, windows_path};
+use rikka_nt_kernel::subsystem::{CodePage, User, host_path, windows_path};
 use rikka_open::{path_to_uri, uri_to_path};
 
 use super::{BITMAP, DIB, DIB_WITH_PROFILE, FIRST_NAMED, TEXT_ANSI, TEXT_OEM, TEXT_UNICODE};
 use crate::gdi::{Format, GdiObject, Surface, dib, insert_surface};
 use crate::session::Session;
+use crate::text::read_letters;
 
 const FILES: u32 = 15;
 const DIB_HEADER_LEN: usize = 40;
@@ -123,14 +124,22 @@ impl Given<'_> {
         }
     }
 
-    pub(crate) fn render(&self, session: &Session, names: Names, mime: &str) -> Option<Vec<u8>> {
+    pub(crate) fn render(
+        &self,
+        session: &Session,
+        names: Names,
+        mime: &str,
+        letters: CodePage<'_>,
+    ) -> Option<Vec<u8>> {
         let source = self.source_of(session, names, mime)?;
         if mime == SECRET_HINT {
             return Some(SECRET.as_bytes().to_vec());
         }
         let bytes = (self.read)(source)?;
         match source {
-            TEXT_UNICODE | TEXT_ANSI | TEXT_OEM => Some(text_from(source, &bytes).into_bytes()),
+            TEXT_UNICODE | TEXT_ANSI | TEXT_OEM => {
+                Some(text_from(source, letters, &bytes).into_bytes())
+            }
             DIB | DIB_WITH_PROFILE | BITMAP => png_from_dib(&bytes),
             FILES => {
                 let paths = hdrop::to_paths(&bytes);
@@ -247,7 +256,12 @@ pub(crate) fn to_format(
     }
 }
 
-fn text_from(format: u32, bytes: &[u8]) -> String {
+pub(super) fn terminated_text(letters: CodePage<'_>, bytes: &[u8]) -> String {
+    let end = bytes.iter().position(|byte| *byte == 0);
+    read_letters(letters, &bytes[..end.unwrap_or(bytes.len())])
+}
+
+fn text_from(format: u32, letters: CodePage<'_>, bytes: &[u8]) -> String {
     let text = if format == TEXT_UNICODE {
         let units = bytes
             .as_chunks()
@@ -257,8 +271,7 @@ fn text_from(format: u32, bytes: &[u8]) -> String {
         let units = units.take_while(|unit| *unit != 0).collect::<Vec<_>>();
         String::from_utf16_lossy(&units)
     } else {
-        let end = bytes.iter().position(|byte| *byte == 0);
-        crate::text::from_ansi(&bytes[..end.unwrap_or(bytes.len())])
+        terminated_text(letters, bytes)
     };
     text.replace("\r\n", "\n")
 }

@@ -422,6 +422,15 @@ impl Canvas {
         }
     }
 
+    pub(super) fn replaced(&self, session: &Session, area: Rect, operation: RasterOperation) {
+        if let Some(window) = self.window
+            && !operation.uses_destination()
+        {
+            session.display.paint_over(window, &area, &self.clip);
+        }
+        self.touched(session, area);
+    }
+
     pub(crate) fn fill(
         &self,
         session: &Session,
@@ -433,7 +442,11 @@ impl Canvas {
             return;
         }
         self.lay(area, paint, operation);
-        self.touched(session, area);
+        if !operation.uses_pattern() || paint.is_everywhere() {
+            self.replaced(session, area, operation);
+        } else {
+            self.touched(session, area);
+        }
     }
 
     pub(super) fn lay(&self, area: Rect, paint: &Paint, operation: RasterOperation) {

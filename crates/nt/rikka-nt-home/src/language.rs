@@ -95,4 +95,11 @@ impl Language {
         let mut all = Self::ALL.iter().copied();
         all.find(|language| language.tag().eq_ignore_ascii_case(tag))
     }
+
+    /// The one of a number, as `LCID`.
+    #[must_use]
+    pub fn from_number(number: u16) -> Option<Self> {
+        let mut all = Self::ALL.iter().copied();
+        all.find(|language| language.number() == number)
+    }
 }

@@ -2,14 +2,15 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use rikka_nt_kernel::subsystem::system_language;
+use rikka_nt_kernel::subsystem::person_language;
+use rikka_nt_measures::key::{HELD, TOGGLED};
 use rikka_nt_shared::{Mutex, Private};
 
 use crate::foreign::{ForeignKeymap, Stroke};
 use crate::geometry::{Point, Rect};
 use crate::keyboard::{
-    AMERICAN, HELD, KeyStates, Layout, ScanCode, TOGGLED, VK_CAPITAL, VK_CONTROL, VK_F10, VK_MENU,
-    VK_NUMLOCK, VK_PACKET, VK_SHIFT, identifier_in, layout_for,
+    AMERICAN, KeyStates, Layout, ScanCode, VK_CAPITAL, VK_CONTROL, VK_F10, VK_MENU, VK_NUMLOCK,
+    VK_PACKET, VK_SHIFT, identifier_in, layout_for,
 };
 use crate::layout::server_info;
 use crate::messages::{
@@ -67,12 +68,19 @@ pub(crate) enum Hold {
     Locked,
 }
 
+#[derive(Clone, Copy, Debug)]
+struct Call {
+    at: Point,
+    entered: Option<Point>,
+}
+
 #[derive(Debug)]
 struct Devices {
     keys: KeyStates,
     layout: Option<Arc<Layout>>,
     pointer: Point,
     surface: u32,
+    call: Option<Call>,
     trail: VecDeque<(Point, u32)>,
     confines: Option<Rect>,
     is_placed: bool,
@@ -114,6 +122,7 @@ impl InputState {
                 layout: None,
                 pointer: Point::default(),
                 surface: 0,
+                call: None,
                 trail: VecDeque::new(),
                 confines: None,
                 is_placed: false,
@@ -128,6 +137,27 @@ impl InputState {
 
     pub(crate) fn pointer(&self) -> Point {
         self.devices.lock().pointer
+    }
+
+    pub(crate) fn surface(&self) -> u32 {
+        self.devices.lock().surface
+    }
+
+    pub(crate) fn called_at(&self) -> Option<Point> {
+        self.devices.lock().call.map(|call| call.at)
+    }
+
+    pub(crate) fn call_from_taskbar(&self, at: Point) {
+        let mut devices = self.devices.lock();
+        devices.note_pointer(at);
+        devices.call = Some(Call { at, entered: None });
+    }
+
+    fn end_call(&self) {
+        let mut devices = self.devices.lock();
+        if let Some(entered) = devices.call.take().and_then(|call| call.entered) {
+            devices.note_pointer(entered);
+        }
     }
 
     pub(crate) fn trail(&self) -> Vec<(Point, u32)> {
@@ -162,6 +192,7 @@ impl InputState {
         {
             let mut devices = self.devices.lock();
             devices.surface = surface;
+            devices.call = None;
             devices.note_pointer(point);
         }
         point_at(session, WM_MOUSEMOVE, 0);
@@ -266,7 +297,7 @@ impl InputState {
         let mut devices = self.devices.lock();
         if devices.layout.is_none() {
             let (name, language) = AMERICAN;
-            let language = identifier_in(language, system_language());
+            let language = identifier_in(language, person_language());
             devices.layout = Layout::load(name, language).map(Arc::new);
         }
         devices.layout.clone()
@@ -401,18 +432,32 @@ pub(crate) fn point_at(session: &Session, number: u32, data: u16) {
 
 pub(super) const WHOLE_SCREEN: u32 = u32::MAX;
 
+pub(super) fn pointer_entered(surface: u32, at: Point) {
+    follow_pointer(surface, at, true);
+}
+
 pub(super) fn pointer_moved(surface: u32, at: Point) {
+    follow_pointer(surface, at, false);
+}
+
+fn follow_pointer(surface: u32, at: Point, is_entering: bool) {
     let _shared = Private::leave();
     let Some(session) = session() else {
         return;
     };
-    let origin = if surface == WHOLE_SCREEN {
-        Some(Point::default())
+    let place = if surface == WHOLE_SCREEN {
+        Some((Point::default(), true))
     } else {
-        session.windows.lock().shown_origin(surface)
+        let windows = session.windows.lock();
+        let origin = windows.shown_origin(surface);
+        origin.map(|origin| (origin, windows.stands_on_desktop(surface)))
     };
-    let Some(origin) = origin else {
+    let Some((origin, is_on_desktop)) = place else {
         return;
+    };
+    let at = Point {
+        x: origin.x + at.x,
+        y: origin.y + at.y,
     };
     {
         let mut devices = session.input.devices.lock();
@@ -420,10 +465,14 @@ pub(super) fn pointer_moved(surface: u32, at: Point) {
         if devices.hold == Hold::Locked {
             return;
         }
-        devices.note_pointer(Point {
-            x: origin.x + at.x,
-            y: origin.y + at.y,
-        });
+        if !is_on_desktop {
+            if is_entering && let Some(call) = &mut devices.call {
+                call.entered = Some(at);
+                return;
+            }
+            devices.call = None;
+        }
+        devices.note_pointer(at);
     }
     point_at(session, WM_MOUSEMOVE, 0);
 }
@@ -459,7 +508,13 @@ pub(super) fn pointer_shifted(measured: (f64, f64), way: (f64, f64)) {
 pub(super) fn pointer_left() {
     let _shared = Private::leave();
     if let Some(session) = session() {
-        session.input.devices.lock().surface = 0;
+        {
+            let mut devices = session.input.devices.lock();
+            devices.surface = 0;
+            if let Some(call) = &mut devices.call {
+                call.entered = None;
+            }
+        }
         if let Some(left) = session.threads.point(0) {
             left.queue.post_input(Input::PointerLeft);
         }
@@ -480,6 +535,9 @@ pub(super) fn button(code: u32, is_pressed: bool) {
         }
     };
     if let Some(session) = session() {
+        if is_pressed {
+            session.input.end_call();
+        }
         press_button(session, button, is_pressed);
     }
 }
@@ -517,6 +575,7 @@ pub(super) fn wheel(delta: i32, is_horizontal: bool) {
         } else {
             (WM_MOUSEWHEEL, TURNED)
         };
+        session.input.end_call();
         let report = MouseReport::pressed(reported, delta as i16 as u16);
         raw::report(session, Report::Mouse(report));
         point_at(session, number, delta as i16 as u16);
@@ -686,6 +745,9 @@ pub(super) fn key(code: u32, is_pressed: bool) {
     let Some(session) = session() else {
         return;
     };
+    if is_pressed {
+        session.input.end_call();
+    }
     let foreign = {
         let _private = Private::enter();
         let mut foreign = FOREIGN.lock();
@@ -765,7 +827,7 @@ pub(super) fn keymap_changed(keymap: &str) {
     };
     let known = layout_for(keymap);
     let (name, language) = known.unwrap_or(AMERICAN);
-    let language = identifier_in(language, system_language());
+    let language = identifier_in(language, person_language());
     let layout = Layout::load(name, language).map(Arc::new);
     {
         let _private = Private::enter();

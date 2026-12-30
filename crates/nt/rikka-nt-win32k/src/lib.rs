@@ -22,7 +22,6 @@ mod events;
 mod foreign;
 mod frame;
 mod gdi;
-mod geometry;
 mod handles;
 mod heap;
 mod hooks;
@@ -60,18 +59,19 @@ use std::collections::HashMap;
 use rikka_nt_abi::NtStatus;
 use rikka_nt_kernel::Subsystem;
 use rikka_nt_kernel::subsystem::{Entry, Keeper, ObjectRef, Presence, User};
+use rikka_nt_measures::geometry;
 
 pub use crate::dragging::{
     DragEvent, EFFECT_COPY, EFFECT_LINK, EFFECT_MOVE, FILES, Offered, Picture, Position, Taker,
     Target, answer_drag, bitmap_bytes, cancel_drag, clipboard_format, drag_events, drop_files,
     finish_drag, inside_of, receive_drags, render_drag, start_drag,
 };
-pub use crate::geometry::Point;
 pub use crate::taskbar::{
-    WM_WATCHED_GONE, icon_picture, open_taskbar, point_on_screen, post_message, process_of_window,
-    serve_taskbar, watch_window,
+    WM_WATCHED_GONE, call_from_taskbar, icon_picture, open_taskbar, post_message,
+    process_of_window, serve_taskbar, watch_window,
 };
 pub use crate::writing::{Composition, Field, arrived, attend, receive_compositions, show_caret};
+pub use rikka_nt_measures::geometry::Point;
 
 use crate::session::Session;
 

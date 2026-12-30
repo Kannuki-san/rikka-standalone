@@ -41,6 +41,12 @@ pub trait Screen: Send + Sync + 'static {
     /// How large the client area of a window is.
     fn size(&self, window: u64) -> Option<[u32; 2]>;
 
+    /// Notes that a program puts a picture into an area of the client area of a
+    /// window, by the left, upper, right and lower edge, and tells what shows
+    /// pictures now. Asked in the order in which the program presents and
+    /// paints, for what it paints over a picture shows instead of it.
+    fn cover(&self, window: u64, area: [i32; 4]) -> Option<Covered>;
+
     /// How round the corners of the client area are.
     fn corner_radius(&self, window: u64) -> f32;
 
@@ -63,6 +69,16 @@ pub trait Screen: Send + Sync + 'static {
 
     /// Shows the next picture of a surface that is among those of a window.
     fn show_layer(&self, window: u64, surface: u32, frame: Frame) -> bool;
+}
+
+/// What of the client area of a window shows pictures rather than what its
+/// program painted.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Covered {
+    /// How large the client area is.
+    pub size: [u32; 2],
+    /// The left, upper, right and lower edge of that part, if it is not all.
+    pub part: Option<[i32; 4]>,
 }
 
 /// Where the pictures of a surface show in the client area of a window.
@@ -287,8 +303,8 @@ pub struct Frame {
     pub coloring: Coloring,
     /// Whether the display may leave it out for a newer one.
     pub is_replaceable: bool,
-    /// The left, upper, right and lower edge of the only part the program ever
-    /// showed something in, if that is not all.
+    /// The left, upper, right and lower edge of the part that shows pictures
+    /// rather than what the program painted, if that is not all.
     pub covered: Option<[i32; 4]>,
 }
 
@@ -358,7 +374,7 @@ pub(crate) struct Swapchain {
     pace: Arc<Pace>,
     number: u64,
     latest: Option<usize>,
-    covered: [i32; 4],
+    covered: Option<[i32; 4]>,
     is_drawn_to: bool,
 }
 
@@ -398,40 +414,11 @@ fn modifiers(device: &Device, format: vk::Format, wanted: &[u64]) -> Vec<u64> {
     found
 }
 
-impl Swapchain {
-    fn uncovers(&self) -> bool {
-        let [left, top, right, bottom] = self.covered;
-        let is_empty = right <= left || bottom <= top;
-        !is_empty && self.covered != Place::whole(self.extent).target
-    }
-
-    fn cover(&mut self, [left, top, right, bottom]: [i32; 4]) {
-        let whole = Place::whole(self.extent).target;
-        let new = [
-            left.max(0),
-            top.max(0),
-            right.min(whole[2]),
-            bottom.min(whole[3]),
-        ];
-        let known = self.covered;
-        self.covered = if known[2] <= known[0] {
-            new
-        } else {
-            [
-                known[0].min(new[0]),
-                known[1].min(new[1]),
-                known[2].max(new[2]),
-                known[3].max(new[3]),
-            ]
-        };
-    }
-}
-
-pub(crate) fn cover(to: Destination, area: [i32; 4]) {
+pub(crate) fn cover(to: Destination, part: Option<[i32; 4]>) {
     if let Some(shared) = shared()
         && let Some(swapchain) = shared.all.lock().get_mut(&to)
     {
-        swapchain.cover(area);
+        swapchain.covered = part;
     }
 }
 
@@ -565,7 +552,7 @@ impl Swapchain {
             pace: Arc::default(),
             number: 0,
             latest: None,
-            covered: [0; 4],
+            covered: None,
             is_drawn_to: false,
         })
     }
@@ -714,7 +701,7 @@ fn finish_after(
         pace: swapchain.pace.clone(),
         coloring: swapchain.coloring,
         is_replaceable: false,
-        covered: swapchain.uncovers().then_some(swapchain.covered),
+        covered: swapchain.covered,
     })
 }
 
@@ -817,7 +804,7 @@ pub(crate) fn latest(to: Destination) -> Option<Frame> {
         pace: swapchain.pace.clone(),
         coloring: swapchain.coloring,
         is_replaceable: false,
-        covered: swapchain.uncovers().then_some(swapchain.covered),
+        covered: swapchain.covered,
     })
 }
 
@@ -900,31 +887,39 @@ impl Place {
     }
 }
 
-pub(crate) fn place_in_window(
-    to: Destination,
-    extent: vk::Extent2D,
-    asked: Option<Place>,
-) -> (vk::Extent2D, Place) {
-    let whole = Place::whole(extent);
-    let Some(asked) = asked else {
-        return (extent, whole);
-    };
-    let [left, top, right, bottom] = asked.target;
-    let size = match to {
-        Destination::Window(window) => SCREEN.get().and_then(|screen| screen.size(window)),
-        Destination::Surface { .. } => {
-            let size = [right - left, bottom - top].map(|len| len.max(0) as u32);
-            Some(size)
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Placement {
+    place: Place,
+    covered: Covered,
+}
+
+impl Placement {
+    pub(crate) fn in_window(window: u64, place: Place) -> Option<Self> {
+        let covered = screen()?.cover(window, place.target)?;
+        (!covered.size.contains(&0)).then_some(Self { place, covered })
+    }
+
+    pub(crate) fn alone(place: Place) -> Option<Self> {
+        let [left, top, right, bottom] = place.target;
+        let size = [right - left, bottom - top].map(|side| side.max(0) as u32);
+        let covered = Covered { size, part: None };
+        (!size.contains(&0)).then_some(Self { place, covered })
+    }
+
+    pub(crate) fn covered(&self) -> Option<[i32; 4]> {
+        self.covered.part
+    }
+
+    pub(crate) fn settle(&self, extent: vk::Extent2D) -> (vk::Extent2D, Place) {
+        let whole = Place::whole(extent);
+        let [width, height] = self.covered.size;
+        let [left, top, right, bottom] = self.place.target;
+        let covers = left <= 0 && top <= 0 && right >= width as i32 && bottom >= height as i32;
+        if covers && self.place.source == whole.source {
+            (extent, whole)
+        } else {
+            (vk::Extent2D { width, height }, self.place)
         }
-    };
-    let Some([width, height]) = size.filter(|size| !size.contains(&0)) else {
-        return (extent, whole);
-    };
-    let covers = left <= 0 && top <= 0 && right >= width as i32 && bottom >= height as i32;
-    if covers && asked.source == whole.source {
-        (extent, whole)
-    } else {
-        (vk::Extent2D { width, height }, asked)
     }
 }
 

@@ -1,9 +1,13 @@
 use std::fs;
+use std::process::Command;
+use std::sync::mpsc;
+use std::thread;
+use std::time::Duration;
 
-use rikka_nt_hive::Change;
 use rikka_nt_launch::{Error, Invocation};
+use rikka_xdg::Watch;
 
-use crate::support::Place;
+use crate::support::{Place, opens};
 
 const FIRST: [&str; 2] = ["--with-children", "--window"];
 
@@ -95,24 +99,9 @@ fn the_desktop_shows_what_is_listed() {
 
 #[test]
 fn addresses_reach_the_program_that_opens_them() {
-    const CLASS: &str = "\\REGISTRY\\MACHINE\\SOFTWARE\\Classes\\game";
     let place = Place::new();
     let drive = place.installation().drive_folder();
-    let set = |path: &str, name: &str, value: &str| Change::SetValue {
-        path: path.to_owned(),
-        name: name.to_owned(),
-        kind: 1,
-        data: value
-            .encode_utf16()
-            .chain([0])
-            .flat_map(u16::to_le_bytes)
-            .collect(),
-    };
-    let command = "\"C:\\Game.exe\" --open=\"%1\"";
-    place.settle(&[
-        set(CLASS, "URL Protocol", ""),
-        set(&format!("{CLASS}\\shell\\open\\command"), "", command),
-    ]);
+    place.settle(&opens("game", "\"C:\\Game.exe\" --open=\"%1\""));
     fs::write(drive.join("Game.exe"), "MZ").expect("a program");
 
     place.launcher.refresh().expect("it shows");
@@ -144,6 +133,82 @@ fn addresses_reach_the_program_that_opens_them() {
         .launcher
         .run(&Invocation::Link("other://x".to_owned()));
     assert!(matches!(unknown, Err(Error::NoOpener(scheme)) if scheme == "other"));
+}
+
+#[test]
+fn games_of_a_store_show_while_it_runs_and_start_through_it() {
+    const PATIENCE: Duration = Duration::from_secs(30);
+    const STORE: &str = "#!/bin/sh
+here=${0%/*}
+desktop=\"$here/windows/drive_c/Users/Public/Desktop\"
+shortcut() { printf '[InternetShortcut]\\r\\nURL=store://run/7\\r\\n' > \"$desktop/Game.url\"; }
+proceed() { read -r _ < \"$here/proceed\"; }
+mkdir -p \"$desktop\"
+shortcut
+proceed
+rm \"$desktop/Game.url\"
+proceed
+shortcut
+proceed
+";
+    let place = Place::new();
+    let drive = place.installation().drive_folder();
+    place.settle(&opens("store", "\"C:\\Store.exe\" -- \"%1\""));
+    fs::write(drive.join("Store.exe"), "MZ").expect("a program");
+    let script = fs::read_to_string(place.path("rikka-nt")).expect("a script");
+    place.run_with(STORE);
+    let applications = place.path("applications");
+    fs::create_dir_all(&applications).expect("a folder");
+    let (changed, changes) = mpsc::channel();
+    let _watch = Watch::folder(&applications, move || {
+        let _ = changed.send(());
+    })
+    .expect("it is watched");
+
+    let made = Command::new("mkfifo").arg(place.path("proceed")).status();
+    assert!(made.expect("mkfifo runs").success());
+    let proceed = || fs::write(place.path("proceed"), "").expect("the store goes on");
+
+    let own = "rikka-windows-game.desktop";
+    let await_shown = |is_shown: bool| {
+        while applications.join(own).exists() != is_shown {
+            changes.recv_timeout(PATIENCE).expect("the desktop follows");
+        }
+    };
+    thread::scope(|scope| {
+        let store = scope.spawn(|| {
+            let store = Invocation::Command("C:\\Store.exe".to_owned());
+            place.launcher.run(&store)
+        });
+        await_shown(true);
+        let home = place.launcher.home();
+        let chosen = home.update(|config| config.programs[0].name = "Mine".to_owned());
+        chosen.expect("it is kept");
+        proceed();
+        await_shown(false);
+        proceed();
+        await_shown(true);
+        assert!(!store.is_finished());
+        proceed();
+        store.join().expect("no panic").expect("it ran");
+    });
+    let lines = place.lines(&format!("applications/{own}"));
+    for line in ["Name=Mine", "Exec=rikka windows run --program game"] {
+        assert!(lines.iter().any(|known| known == line), "{lines:?}");
+    }
+
+    place.run_with(&script);
+    let game = Invocation::Program {
+        id: "game".to_owned(),
+        arguments: Vec::new(),
+    };
+    place.launcher.run(&game).expect("it starts");
+    let expected = [FIRST[0], FIRST[1], "C:\\Store.exe", "--", "store://run/7"];
+    assert_eq!(place.lines("arguments"), expected);
+
+    fs::remove_file(drive.join("Users/Public/Desktop/Game.url")).expect("it is removed");
+    place.launcher.refresh().expect("it shows");
+    assert!(!applications.join(own).exists());
 }
 
 #[test]

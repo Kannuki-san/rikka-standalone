@@ -25,7 +25,8 @@ pub struct Preferences {
     /// else as large as the display wants it.
     pub scale: Option<f64>,
     /// The language of the person's programs, else the one Windows was
-    /// installed in.
+    /// installed in. Without it, a program whose own texts need other code
+    /// pages gets those.
     pub language: Option<Language>,
     /// The card that comes first, by its bus, device and function.
     pub card: Option<[u8; 3]>,
@@ -52,6 +53,9 @@ pub trait Chooser: Send + Sync {
 
     /// The preferences of a program that has its own, or else the usual ones.
     fn preferences(&self, program: Option<&str>) -> Preferences;
+
+    /// The language of a number, as `LCID`.
+    fn language(&self, number: u16) -> Option<Language>;
 }
 
 impl Default for Preferences {
@@ -102,6 +106,11 @@ pub(crate) fn adopt(program: Option<&str>) {
     if let Some(chooser) = CHOOSER.get() {
         let _ = OWN.set(chooser.preferences(program));
     }
+}
+
+pub(crate) fn language_of_number(number: u16) -> Option<Language> {
+    let _private = Private::enter();
+    CHOOSER.get()?.language(number)
 }
 
 pub(crate) fn preferences_of(program: &str) -> Preferences {

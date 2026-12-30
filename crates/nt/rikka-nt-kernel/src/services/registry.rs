@@ -334,6 +334,7 @@ pub(super) fn query_value(
         tracing::trace!(path = key.path, name, "no such value");
         NtStatus::OBJECT_NAME_NOT_FOUND
     })?;
+    let value = Process::current().nls.as_told(&key, value);
     value_record(class, value)?.reply(to, len, returned)
 }
 
@@ -355,6 +356,7 @@ pub(super) fn enumerate_value(
     let value = key
         .value_at(index as usize)
         .ok_or(NtStatus::NO_MORE_ENTRIES)?;
+    let value = Process::current().nls.as_told(&key, value);
     value_record(class, value)?.reply(to, len, returned)
 }
 
@@ -596,6 +598,7 @@ pub(super) fn query_several_values(
         let value = key
             .value(&read_text(User::new(name))?)
             .ok_or(NtStatus::OBJECT_NAME_NOT_FOUND)?;
+        let value = Process::current().nls.as_told(&key, value);
         let at = used.next_multiple_of(4);
         used = at + value.data.len();
         if used <= room {

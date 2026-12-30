@@ -1,3 +1,5 @@
+//! Points, rectangles and regions of windows, in pixels.
+
 use std::ops::Range;
 
 use rikka_nt_abi::Plain;
@@ -11,20 +13,22 @@ pub struct Point {
     pub y: i32,
 }
 
+/// `RECT`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[repr(C)]
-pub(crate) struct Rect {
-    pub(crate) left: i32,
-    pub(crate) top: i32,
-    pub(crate) right: i32,
-    pub(crate) bottom: i32,
+pub struct Rect {
+    pub left: i32,
+    pub top: i32,
+    pub right: i32,
+    pub bottom: i32,
 }
 
 unsafe impl Plain for Point {}
 unsafe impl Plain for Rect {}
 
 impl Rect {
-    pub(crate) fn new(left: i32, top: i32, right: i32, bottom: i32) -> Self {
+    #[must_use]
+    pub fn new(left: i32, top: i32, right: i32, bottom: i32) -> Self {
         Self {
             left,
             top,
@@ -33,7 +37,8 @@ impl Rect {
         }
     }
 
-    pub(crate) fn from_size(left: i32, top: i32, width: i32, height: i32) -> Self {
+    #[must_use]
+    pub fn from_size(left: i32, top: i32, width: i32, height: i32) -> Self {
         Self::new(
             left,
             top,
@@ -42,26 +47,32 @@ impl Rect {
         )
     }
 
-    pub(crate) fn width(&self) -> i32 {
+    #[must_use]
+    pub fn width(&self) -> i32 {
         self.right.saturating_sub(self.left)
     }
 
-    pub(crate) fn height(&self) -> i32 {
+    #[must_use]
+    pub fn height(&self) -> i32 {
         self.bottom.saturating_sub(self.top)
     }
 
-    pub(crate) fn origin(&self) -> Point {
+    /// The left upper corner.
+    #[must_use]
+    pub fn origin(&self) -> Point {
         Point {
             x: self.left,
             y: self.top,
         }
     }
 
-    pub(crate) fn is_empty(&self) -> bool {
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
         self.left >= self.right || self.top >= self.bottom
     }
 
-    pub(crate) fn offset(&self, by: Point) -> Self {
+    #[must_use]
+    pub fn offset(&self, by: Point) -> Self {
         Self::new(
             self.left.saturating_add(by.x),
             self.top.saturating_add(by.y),
@@ -70,7 +81,9 @@ impl Rect {
         )
     }
 
-    pub(crate) fn inset(&self, by: Rect) -> Self {
+    /// What is left without a margin along each edge.
+    #[must_use]
+    pub fn inset(&self, by: Rect) -> Self {
         Self::new(
             self.left + by.left,
             self.top + by.top,
@@ -79,11 +92,23 @@ impl Rect {
         )
     }
 
-    pub(crate) fn contains(&self, point: Point) -> bool {
+    #[must_use]
+    pub fn contains(&self, point: Point) -> bool {
         (self.left..self.right).contains(&point.x) && (self.top..self.bottom).contains(&point.y)
     }
 
-    pub(crate) fn intersection(&self, other: &Self) -> Self {
+    /// Whether an edge passes within `reach` of a point, as one of a menu does
+    /// where that was opened. Deep inside there is none.
+    #[must_use]
+    pub fn has_edge_near(&self, point: Point, reach: i32) -> bool {
+        let margin = Self::new(reach, reach, reach, reach);
+        let outward = Self::new(-reach, -reach, -reach, -reach);
+        self.inset(outward).contains(point) && !self.inset(margin).contains(point)
+    }
+
+    /// What both have in common, or the default if that is nothing.
+    #[must_use]
+    pub fn intersection(&self, other: &Self) -> Self {
         let common = Self::new(
             self.left.max(other.left),
             self.top.max(other.top),
@@ -97,7 +122,9 @@ impl Rect {
         }
     }
 
-    pub(crate) fn union(&self, other: &Self) -> Self {
+    /// The smallest rectangle around both; an empty one adds nothing.
+    #[must_use]
+    pub fn union(&self, other: &Self) -> Self {
         if self.is_empty() {
             return *other;
         }
@@ -112,7 +139,9 @@ impl Rect {
         )
     }
 
-    pub(crate) fn normalized(&self) -> Self {
+    /// The same rectangle with its edges in order.
+    #[must_use]
+    pub fn normalized(&self) -> Self {
         Self::new(
             self.left.min(self.right),
             self.top.min(self.bottom),
@@ -123,7 +152,9 @@ impl Rect {
 }
 
 impl Point {
-    pub(crate) fn negated(self) -> Self {
+    /// The way back.
+    #[must_use]
+    pub fn negated(self) -> Self {
         Self {
             x: -self.x,
             y: -self.y,
@@ -131,8 +162,9 @@ impl Point {
     }
 }
 
+/// Any area, as rectangles that do not overlap.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) struct Region {
+pub struct Region {
     parts: Parts,
 }
 
@@ -151,31 +183,36 @@ impl From<Rect> for Region {
 }
 
 impl Region {
-    pub(crate) fn is_empty(&self) -> bool {
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
         self.parts.is_empty()
     }
 
-    pub(crate) fn parts(&self) -> &[Rect] {
+    #[must_use]
+    pub fn parts(&self) -> &[Rect] {
         &self.parts
     }
 
-    pub(crate) fn bounds(&self) -> Rect {
+    /// The smallest rectangle around all of it.
+    #[must_use]
+    pub fn bounds(&self) -> Rect {
         self.parts
             .iter()
             .fold(Rect::default(), |bounds, part| bounds.union(part))
     }
 
-    pub(crate) fn contains(&self, point: Point) -> bool {
+    #[must_use]
+    pub fn contains(&self, point: Point) -> bool {
         self.parts.iter().any(|part| part.contains(point))
     }
 
-    pub(crate) fn offset(&mut self, by: Point) {
+    pub fn offset(&mut self, by: Point) {
         for part in &mut self.parts {
             *part = part.offset(by);
         }
     }
 
-    pub(crate) fn subtract(&mut self, hole: &Rect) {
+    pub fn subtract(&mut self, hole: &Rect) {
         if hole.is_empty() {
             return;
         }
@@ -200,13 +237,13 @@ impl Region {
         self.parts = left;
     }
 
-    pub(crate) fn subtract_region(&mut self, holes: &Self) {
+    pub fn subtract_region(&mut self, holes: &Self) {
         for hole in &holes.parts {
             self.subtract(hole);
         }
     }
 
-    pub(crate) fn add(&mut self, rect: Rect) {
+    pub fn add(&mut self, rect: Rect) {
         if rect.is_empty() {
             return;
         }
@@ -217,7 +254,9 @@ impl Region {
         self.parts.append(&mut fresh.parts);
     }
 
-    pub(crate) fn from_runs(runs: impl IntoIterator<Item = Rect>) -> Self {
+    /// The region of runs that do not overlap, given row by row from the top.
+    #[must_use]
+    pub fn from_runs(runs: impl IntoIterator<Item = Rect>) -> Self {
         let mut parts = Parts::new();
         let mut row_above: Range<usize> = 0..0;
         let mut row_start = 0;
@@ -246,20 +285,21 @@ impl Region {
         Self { parts }
     }
 
-    pub(crate) fn add_region(&mut self, other: &Self) {
+    pub fn add_region(&mut self, other: &Self) {
         for part in &other.parts {
             self.add(*part);
         }
     }
 
-    pub(crate) fn clip(&mut self, bounds: &Rect) {
+    /// Takes away what lies outside the bounds.
+    pub fn clip(&mut self, bounds: &Rect) {
         for part in &mut self.parts {
             *part = part.intersection(bounds);
         }
         self.parts.retain(|part| !part.is_empty());
     }
 
-    pub(crate) fn intersect_region(&mut self, other: &Self) {
+    pub fn intersect_region(&mut self, other: &Self) {
         let mut common = Parts::new();
         for part in &self.parts {
             for with in &other.parts {

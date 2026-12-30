@@ -5,17 +5,21 @@ use std::path::PathBuf;
 
 use rikka_nt_abi::NtStatus;
 use rikka_nt_abi::layout::peb;
+use rikka_nt_executive::CodePage;
 use rikka_nt_shared::Mutex;
 
 use crate::cpu::User;
 use crate::memory::{AddressSpace, Kind, Placement, Protect, Source, View};
 use crate::preferences::{Language, preferences};
-use crate::registry::Registry;
-use crate::text::from_utf16_bytes;
+use crate::registry::{Key, KeyValue, Registry};
+use crate::session::Session;
+use crate::text::{from_utf16_bytes, to_utf16_bytes, units_of};
 use crate::volume::Volume;
 use crate::{Error, Result};
 
 const SETTINGS: &str = "\\REGISTRY\\MACHINE\\SYSTEM\\CurrentControlSet\\Control\\Nls";
+const ANSI: &str = "ACP";
+const OEM: &str = "OEMCP";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Table {
@@ -44,6 +48,11 @@ impl Table {
         };
         Some(format!("Windows\\System32\\{file}"))
     }
+
+    fn place(self, volume: &Volume) -> Result<PathBuf, NtStatus> {
+        let path = self.path().ok_or(NtStatus::OBJECT_NAME_NOT_FOUND)?;
+        Ok(volume.resolve(&path))
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -52,9 +61,37 @@ pub(crate) struct Mapping {
     pub(crate) len: u64,
 }
 
+#[derive(Debug, Default)]
+pub(crate) struct CodePages(Mutex<HashMap<u16, CodePage<'static>>>);
+
+impl CodePages {
+    fn get(&self, volume: &Volume, number: u16) -> Result<CodePage<'static>> {
+        if number == CodePage::UTF8.number() {
+            return Ok(CodePage::UTF8);
+        }
+        let mut known = self.0.lock();
+        if let Some(page) = known.get(&number) {
+            return Ok(*page);
+        }
+        let path = Table::CodePage(number).place(volume)?;
+        let bytes = std::fs::read(volume.layers().actual(&path));
+        let bytes = bytes.map_err(|source| Error::Read {
+            path: path.clone(),
+            source,
+        })?;
+        let page = CodePage::of(units_of(&bytes).leak()).ok_or(Error::CodePage(path))?;
+        known.insert(number, page);
+        Ok(page)
+    }
+}
+
 #[derive(Debug)]
 pub(crate) struct Nls {
-    language: Language,
+    person: u32,
+    system: Language,
+    of_texts: Option<Language>,
+    is_as_installed: bool,
+    letters: CodePage<'static>,
     mapped: Mutex<HashMap<Table, Mapping>>,
 }
 
@@ -74,40 +111,94 @@ impl Language {
         };
         Ok(Self {
             locale: setting("Language", "InstallLanguage", 16)?,
-            ansi: code_page("ACP")?,
-            oem: code_page("OEMCP")?,
+            ansi: code_page(ANSI)?,
+            oem: code_page(OEM)?,
         })
     }
 }
 
 impl Nls {
-    pub(crate) fn new(registry: &Registry, is_for_session: bool) -> Result<Self> {
-        let chosen = preferences().language.filter(|_| !is_for_session);
-        let language = match chosen {
-            Some(language) => language,
-            None => Language::installed(registry)?,
-        };
+    pub(crate) fn of_session(session: &Session) -> Result<Self> {
+        let installed = Language::installed(&session.registry)?;
+        Self::new(session, installed, installed, None)
+    }
+
+    pub(crate) fn of_program(
+        session: &Session,
+        of_texts: impl FnOnce() -> Option<Language>,
+    ) -> Result<Self> {
+        let installed = Language::installed(&session.registry)?;
+        if let Some(chosen) = preferences().language {
+            return Self::new(session, installed, chosen, None);
+        }
+        let of_texts = of_texts().filter(|language| language.ansi != installed.ansi);
+        Self::new(session, installed, installed, of_texts)
+    }
+
+    fn new(
+        session: &Session,
+        installed: Language,
+        person: Language,
+        of_texts: Option<Language>,
+    ) -> Result<Self> {
+        let system = of_texts.unwrap_or(person);
         Ok(Self {
-            language,
+            person: person.locale,
+            system,
+            of_texts,
+            is_as_installed: (system.ansi, system.oem) == (installed.ansi, installed.oem),
+            letters: session.code_pages.get(&session.volume, system.ansi)?,
             mapped: Mutex::default(),
         })
     }
 
-    pub(crate) fn default_locale(&self) -> u32 {
-        self.language.locale
+    pub(crate) fn person_locale(&self) -> u32 {
+        self.person
     }
 
-    pub(crate) fn code_page(&self) -> u16 {
-        self.language.ansi
+    pub(crate) fn system_locale(&self) -> u32 {
+        self.system.locale
     }
 
-    pub(crate) fn files_of_letters(&self, volume: &Volume) -> [PathBuf; 3] {
-        let Language { ansi, oem, .. } = self.language;
-        let tables = [Table::CodePage(ansi), Table::CodePage(oem), Table::Case];
-        tables.map(|table| {
-            let path = volume.resolve(&table.path().unwrap_or_default());
-            volume.layers().actual(&path).into_owned()
-        })
+    pub(crate) fn language_of_texts(&self) -> Option<Language> {
+        self.of_texts
+    }
+
+    pub(crate) fn letters(&self) -> CodePage<'static> {
+        self.letters
+    }
+
+    pub(crate) fn as_told(&self, key: &Key, value: KeyValue) -> KeyValue {
+        const CODE_PAGES: &str =
+            "\\REGISTRY\\MACHINE\\SYSTEM\\ControlSet001\\Control\\Nls\\CodePage";
+        if self.is_as_installed {
+            return value;
+        }
+        let page = match &value.name {
+            name if name.eq_ignore_ascii_case(ANSI) => self.system.ansi,
+            name if name.eq_ignore_ascii_case(OEM) => self.system.oem,
+            _ => return value,
+        };
+        if !key.path.eq_ignore_ascii_case(CODE_PAGES) {
+            return value;
+        }
+        KeyValue {
+            data: to_utf16_bytes(&format!("{page}\0")),
+            ..value
+        }
+    }
+
+    pub(crate) fn files_of_letters(&self, volume: &Volume) -> Result<[PathBuf; 3], NtStatus> {
+        let Language { ansi, oem, .. } = self.system;
+        let file = |table: Table| {
+            let path = table.place(volume)?;
+            Ok(volume.layers().actual(&path).into_owned())
+        };
+        Ok([
+            file(Table::CodePage(ansi))?,
+            file(Table::CodePage(oem))?,
+            file(Table::Case)?,
+        ])
     }
 
     pub(crate) fn map(
@@ -120,8 +211,7 @@ impl Nls {
         if let Some(&mapping) = mapped.get(&table) {
             return Ok(mapping);
         }
-        let path = table.path().ok_or(NtStatus::OBJECT_NAME_NOT_FOUND)?;
-        let path = volume.resolve(&path);
+        let path = table.place(volume)?;
         let read = |source| Error::Read {
             path: path.clone(),
             source,
@@ -159,21 +249,16 @@ impl Nls {
         volume: &Volume,
         block: u64,
     ) -> Result<()> {
+        let Language { ansi, oem, .. } = self.system;
         for (offset, table) in [
-            (
-                peb::ANSI_CODE_PAGE_DATA,
-                Table::CodePage(self.language.ansi),
-            ),
-            (peb::OEM_CODE_PAGE_DATA, Table::CodePage(self.language.oem)),
+            (peb::ANSI_CODE_PAGE_DATA, Table::CodePage(ansi)),
+            (peb::OEM_CODE_PAGE_DATA, Table::CodePage(oem)),
             (peb::CASE_TABLE_DATA, Table::Case),
         ] {
             let mapping = self.map(memory, volume, table)?;
             User::new(block + offset as u64).write(mapping.address)?;
         }
-        for (offset, page) in [
-            (peb::ACTIVE_CODE_PAGE, self.language.ansi),
-            (peb::OEM_CODE_PAGE, self.language.oem),
-        ] {
+        for (offset, page) in [(peb::ACTIVE_CODE_PAGE, ansi), (peb::OEM_CODE_PAGE, oem)] {
             User::new(block + offset as u64).write(page)?;
         }
         Ok(())

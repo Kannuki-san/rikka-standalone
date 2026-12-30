@@ -36,12 +36,18 @@ pub(crate) struct Item {
 
 impl Item {
     pub(crate) fn is_separator(&self) -> bool {
+        self.kind & TYPE_SEPARATOR != 0
+    }
+
+    pub(crate) fn separate_if_empty(&mut self) {
         let is_empty = self.text.as_ref().is_none_or(|text| text.is_empty())
             && self.bitmap == 0
             && self.submenu == 0
             && self.identifier == 0
             && self.kind & TYPE_OWNER_DRAWN == 0;
-        self.kind & TYPE_SEPARATOR != 0 || is_empty
+        if is_empty {
+            self.kind |= TYPE_SEPARATOR;
+        }
     }
 
     pub(crate) fn is_enabled(&self) -> bool {

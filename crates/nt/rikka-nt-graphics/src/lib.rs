@@ -37,5 +37,6 @@ pub use shared::{
     Backing, Held, Order, Place, Shareable, Shared, SharedMemory, SharedSignal, Turns,
 };
 pub use swapchain::{
-    Frame, Layer, Mode, NextPicture, Pace, Picture, Screen, render_node, screen, set_screen,
+    Covered, Frame, Layer, Mode, NextPicture, Pace, Picture, Screen, render_node, screen,
+    set_screen,
 };

@@ -4,7 +4,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use rikka_mime::Database;
-use rikka_nt_home::{Association, Installation, Program};
+use rikka_nt_home::{Association, Discovered, Installation, Program, Registry};
 use rikka_xdg::DesktopFile;
 
 use crate::error::{At, Result};
@@ -49,9 +49,12 @@ fn remove(path: &Path) -> Result<()> {
 }
 
 fn mime_types(database: &Database, program: &Program, all: &[Association]) -> Vec<String> {
+    let Some(executable) = program.target.executable() else {
+        return Vec::new();
+    };
     let own = all
         .iter()
-        .filter(|known| known.executable.eq_ignore_ascii_case(&program.executable));
+        .filter(|known| known.executable.eq_ignore_ascii_case(executable));
     let types: BTreeSet<String> = own
         .flat_map(|known| database.for_name(Path::new(&format!("file.{}", known.extension))))
         .map(|mime| mime.as_str().to_owned())
@@ -95,8 +98,10 @@ impl Entries {
         if icon.is_file() {
             file = file.icon(icon.to_string_lossy());
         }
-        let executable = program.executable.rsplit('\\').next().unwrap_or_default();
-        file = file.startup_wm_class(executable.to_lowercase());
+        if let Some(executable) = program.target.executable() {
+            let name = executable.rsplit('\\').next().unwrap_or_default();
+            file = file.startup_wm_class(name.to_lowercase());
+        }
         if !mime_types.is_empty() {
             file = file.opens(mime_types);
         }
@@ -119,20 +124,20 @@ impl Entries {
     pub(crate) fn follow(
         &self,
         installation: &Installation,
-        all: &[Association],
-        schemes: &[String],
+        registry: &Registry,
+        discovered: &[Discovered],
     ) -> Result<()> {
-        self.follow_links(schemes)?;
+        self.follow_links(&registry.schemes())?;
+        let associations = registry.associations();
         let config = &installation.config;
-        let shown = config
-            .programs
-            .iter()
-            .filter(|program| program.is_in_launcher && !program.is_hidden);
+        let shown = config.programs.iter().filter(|program| {
+            program.is_in_launcher && !program.is_hidden && program.is_present(discovered)
+        });
         let database = Database::load();
         let mut kept = Vec::new();
         for program in shown {
             let path = self.path(&program.id);
-            let types = mime_types(&database, program, all);
+            let types = mime_types(&database, program, &associations);
             let file = Self::describe(installation, program, &types);
             write(&path, &file.to_string())?;
             kept.push(path);

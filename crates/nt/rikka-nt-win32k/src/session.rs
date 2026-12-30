@@ -7,8 +7,7 @@ use rikka_nt_abi::layout::peb;
 use rikka_nt_graphics::Light;
 use rikka_nt_image::Resources;
 use rikka_nt_kernel::subsystem::{
-    SharedMemory, User, code_page, process_environment, process_id, translated_image,
-    window_routines,
+    SharedMemory, User, process_environment, process_id, translated_image, window_routines,
 };
 use rikka_nt_shared::Mutex;
 
@@ -37,6 +36,7 @@ use crate::position::WindowPosition;
 use crate::services::Parameters;
 use crate::stations::Stations;
 use crate::taskbar::Taskbar;
+use crate::text::has_wide_letters;
 use crate::threads::Threads;
 use crate::windows::{NewWindow, STYLE_CLIP_CHILDREN, STYLE_POPUP, STYLE_VISIBLE, Windows};
 use crate::worlds::{World, Worlds};
@@ -166,6 +166,7 @@ impl Session {
     }
 
     pub(crate) fn enter(&self) -> Result<(), NtStatus> {
+        const FLAGS: u32 = server_info::HAS_LOOKS | server_info::HAS_WRITERS;
         static IS_IN: OnceLock<Result<(), NtStatus>> = OnceLock::new();
         *IS_IN.get_or_init(|| {
             let handles = process_environment() + peb::GDI_HANDLES as u64;
@@ -173,16 +174,12 @@ impl Session {
             self.display.open();
             self.is_screen_known.get_or_init(|| {
                 self.describe_screen();
-                let wide = if matches!(code_page(), 932 | 936 | 949 | 950) {
-                    server_info::HAS_WIDE_LETTERS
-                } else {
-                    0
-                };
-                let flags = server_info::HAS_LOOKS | server_info::HAS_WRITERS | wide;
-                for world in World::ALL {
-                    self.shared.of(world).put(server_info::FLAGS, flags);
-                }
+                self.shared.put(server_info::FLAGS, FLAGS);
             });
+            if has_wide_letters() {
+                let flags = FLAGS | server_info::HAS_WIDE_LETTERS;
+                self.shared.put(server_info::FLAGS, flags);
+            }
             Ok(())
         })
     }

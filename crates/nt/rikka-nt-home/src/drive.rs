@@ -28,6 +28,10 @@ fn below<'a>(root: &Path, parts: impl Iterator<Item = &'a str>) -> (PathBuf, boo
     (path, is_there)
 }
 
+fn parts(path: &str) -> impl Iterator<Item = &str> {
+    path.split(['\\', '/']).filter(|part| !part.is_empty())
+}
+
 impl Drive {
     pub fn new(top: PathBuf, base: Option<PathBuf>) -> Self {
         Self { top, base }
@@ -49,13 +53,12 @@ impl Drive {
             return Some(path.into());
         }
         let (drive, rest) = path.split_once(':')?;
-        let parts = || rest.split(['\\', '/']).filter(|part| !part.is_empty());
         match drive.to_ascii_lowercase().as_str() {
-            "z" => Some(below(Path::new("/"), parts()).0),
+            "z" => Some(below(Path::new("/"), parts(rest)).0),
             "c" => {
-                let (own, is_there) = below(&self.top, parts());
+                let (own, is_there) = below(&self.top, parts(rest));
                 let base = self.base.as_ref().filter(|_| !is_there);
-                let installed = base.map(|base| below(base, parts()));
+                let installed = base.map(|base| below(base, parts(rest)));
                 Some(match installed {
                     Some((path, true)) => path,
                     _ => own,
@@ -63,6 +66,14 @@ impl Drive {
             }
             _ => None,
         }
+    }
+
+    pub(crate) fn own_path(&self, path: &str) -> Option<PathBuf> {
+        let path = self.expanded(path);
+        let (drive, rest) = path.split_once(':')?;
+        drive
+            .eq_ignore_ascii_case("c")
+            .then(|| below(&self.top, parts(rest)).0)
     }
 
     /// How Windows names a file.

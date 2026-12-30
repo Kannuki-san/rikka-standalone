@@ -1,0 +1,39 @@
+{
+  "format": "rikka-windows",
+  "version": 1,
+  "content": {
+    "base": null,
+    "is_ready": false,
+    "has_runtimes": false,
+    "settings": {
+      "scale": null,
+      "gpu": null,
+      "hdr": true,
+      "dlss": true,
+      "reflex": true,
+      "frame_limit": null,
+      "shows_frame_rate": false,
+      "performance_mode": true,
+      "language": null,
+      "compatibility": null,
+      "variables": [],
+      "detailed_log": false
+    },
+    "programs": [
+      {
+        "id": "game",
+        "name": "Game",
+        "executable": "C:\\Game.exe",
+        "arguments": "-w",
+        "working_folder": null,
+        "origin": "added",
+        "is_hidden": false,
+        "is_in_launcher": true,
+        "play_seconds": 0,
+        "last_played": null,
+        "settings": {}
+      }
+    ],
+    "startup": []
+  }
+}

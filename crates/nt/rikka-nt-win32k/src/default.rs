@@ -1,5 +1,6 @@
 use rikka_nt_abi::NtStatus;
 use rikka_nt_kernel::subsystem::User;
+use rikka_nt_measures::key::HELD;
 
 use crate::activation;
 use crate::child_frame::{self, Edge};
@@ -9,7 +10,7 @@ use crate::events::{self, event, object};
 use crate::frame;
 use crate::gdi::{Paint as Fill, RasterOperation, Target, from_color_ref};
 use crate::geometry::{Point, Rect, Region};
-use crate::keyboard::{HELD, VK_F10, VK_MENU};
+use crate::keyboard::{VK_F10, VK_MENU};
 use crate::menus;
 use crate::messages::{
     Message, WM_ACTIVATE, WM_CANCELMODE, WM_CLOSE, WM_ERASEBKGND, WM_GETICON, WM_KEYDOWN,

@@ -94,7 +94,7 @@ pub(super) fn locale(_layout: u64, to: User<LocaleInformation>) -> bool {
         information = LocaleInformation {
             layout,
             flags: 0,
-            code_page: rikka_nt_kernel::subsystem::code_page().into(),
+            code_page: rikka_nt_kernel::subsystem::code_page().number().into(),
             charset: u32::from(crate::gdi::typography::system_charset()),
             name: [0; 16],
             ..information

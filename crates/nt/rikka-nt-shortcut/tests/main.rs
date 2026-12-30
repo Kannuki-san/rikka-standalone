@@ -1,4 +1,4 @@
-use rikka_nt_shortcut::{Error, IconLocation, ShellLink};
+use rikka_nt_shortcut::{Error, IconLocation, InternetShortcut, ShellLink};
 use rikka_test_property::Property;
 
 const CLSID: [u8; 16] = [
@@ -176,6 +176,58 @@ fn falls_back_to_item_ids_and_environment_block() {
             index: 3
         })
     );
+}
+
+#[test]
+fn reads_shortcuts_to_addresses() {
+    let of_steam = "[{000214A0-0000-0000-C000-000000000046}]\r\nProp3=19,0\r\n\
+        [InternetShortcut]\r\nIDList=\r\nIconIndex=0\r\n\
+        URL=steam://rungameid/2357570\r\n\
+        IconFile=C:\\Program Files (x86)\\Steam\\steam\\games\\c0.ico\r\n";
+    let expected = InternetShortcut {
+        address: "steam://rungameid/2357570".to_owned(),
+        working_dir: None,
+        icon: Some(IconLocation {
+            path: "C:\\Program Files (x86)\\Steam\\steam\\games\\c0.ico".to_owned(),
+            index: 0,
+        }),
+    };
+    let wide = of_steam.encode_utf16().flat_map(u16::to_le_bytes);
+    let encodings = [
+        of_steam.as_bytes().to_vec(),
+        [&[0xef, 0xbb, 0xbf], of_steam.as_bytes()].concat(),
+        [0xff, 0xfe].into_iter().chain(wide).collect(),
+    ];
+    for bytes in encodings {
+        assert_eq!(InternetShortcut::parse(&bytes), Ok(expected.clone()));
+    }
+
+    let loose = b"[other]\nURL=a://1\n[internetshortcut]\nurl = \"b://2?c=d\"\n\
+        workingdirectory=C:\\Games\niconfile=a.dll\niconindex=-7\n[last]\nURL=e://3\n";
+    assert_eq!(
+        InternetShortcut::parse(loose),
+        Ok(InternetShortcut {
+            address: "b://2?c=d".to_owned(),
+            working_dir: Some("C:\\Games".to_owned()),
+            icon: Some(IconLocation {
+                path: "a.dll".to_owned(),
+                index: -7,
+            }),
+        })
+    );
+
+    let japanese = b"[InternetShortcut]\nURL=a://1\nIconFile=C:\\\x83\x51\x81\x5b\x83\x80\\\x90\x56\x82\xb5\x82\xa2\x89\xe6\x91\x9c.ico\n";
+    let icon = InternetShortcut::parse(japanese).unwrap().icon.unwrap();
+    assert_eq!(icon.path, "C:\\ゲーム\\新しい画像.ico");
+
+    for foreign in [
+        &b""[..],
+        b"URL=a://1",
+        b"[InternetShortcut]\nURL=\n",
+        b"[InternetShortcut]\n[other]\nURL=a://1",
+    ] {
+        assert_eq!(InternetShortcut::parse(foreign), Err(Error::Foreign));
+    }
 }
 
 #[test]

@@ -14,6 +14,7 @@ use crate::installation::Installation;
 const FORMAT: JsonFormat = JsonFormat::new("rikka-windows");
 const CONFIG: &str = "windows.json";
 const LOCK: &str = "windows.lock";
+const REFRESH_LOCK: &str = "refresh.lock";
 const FOLDER: &str = "windows";
 pub(crate) const DRIVE: &str = "drive_c";
 const BASES: &str = "bases";
@@ -114,7 +115,7 @@ impl Home {
 
     /// Changes what is known of it, alone among all processes.
     pub fn update(&self, change: impl FnOnce(&mut Config)) -> Result<Installation> {
-        let _alone = self.lock()?;
+        let _alone = self.lock(LOCK)?;
         let before = self.config()?;
         let mut config = before.clone();
         change(&mut config);
@@ -171,15 +172,21 @@ impl Home {
             config.has_runtimes = false;
             config.startup.clear();
             config.programs.retain(|program| {
-                program.origin == ProgramOrigin::Added && !program.executable.starts_with("C:")
+                program.origin == ProgramOrigin::Added && !program.target.as_str().starts_with("C:")
             });
         })?;
         self.begin()
     }
 
-    fn lock(&self) -> Result<File> {
+    /// Waits until no other process compares the list of programs with their
+    /// shortcuts, and keeps others from it for as long as the file is open.
+    pub fn lock_refresh(&self) -> Result<File> {
+        self.lock(REFRESH_LOCK)
+    }
+
+    fn lock(&self, name: &str) -> Result<File> {
         fs::create_dir_all(&self.folder).at(&self.folder)?;
-        let path = self.folder.join(LOCK);
+        let path = self.folder.join(name);
         let file = File::create(&path).at(&path)?;
         flock(&file, FlockOperation::LockExclusive)
             .map_err(io::Error::from)

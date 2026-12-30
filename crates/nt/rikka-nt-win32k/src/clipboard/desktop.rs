@@ -135,11 +135,9 @@ impl Clipboard {
 
     fn take_over(&self, session: &Session, offered: &[String]) {
         let formats = exchange::formats_of(session, Names::of(session), offered);
-        let entries = formats.into_iter().map(|(format, mime)| Entry {
-            format,
-            contents: Contents::Offered(mime),
-            is_made: false,
-        });
+        let entries = formats
+            .into_iter()
+            .map(|(format, mime)| Entry::new(format, Contents::Offered(mime), false));
         let entries = entries.collect();
         let mut state = self.state.lock();
         state.entries = entries;
@@ -203,7 +201,9 @@ impl Clipboard {
                 WAITING.lock().push(reader);
                 continue;
             }
-            let bytes = given.render(session, names, &reader.mime);
+            let bytes = self
+                .origin_of(source)
+                .and_then(|(letters, _)| given.render(session, names, &reader.mime, letters));
             send_to(reader.to, bytes.unwrap_or_default());
         }
     }

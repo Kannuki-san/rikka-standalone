@@ -14,6 +14,25 @@ ls \"$here/runs\" > \"$here/runs-then\"
 exit 3
 ";
 
+pub(crate) fn opens(scheme: &str, command: &str) -> [Change; 2] {
+    let class = format!("\\REGISTRY\\MACHINE\\SOFTWARE\\Classes\\{scheme}");
+    let set = |path: String, name: &str, value: &str| Change::SetValue {
+        path,
+        name: name.to_owned(),
+        kind: 1,
+        data: value
+            .encode_utf16()
+            .chain([0])
+            .flat_map(u16::to_le_bytes)
+            .collect(),
+    };
+    let command_key = format!("{class}\\shell\\open\\command");
+    [
+        set(class, "URL Protocol", ""),
+        set(command_key, "", command),
+    ]
+}
+
 pub(crate) struct Place {
     folder: TempDir,
     pub(crate) launcher: Launcher,
@@ -24,8 +43,6 @@ impl Place {
         let folder = tempfile::tempdir().expect("a folder");
         let at = |name: &str| folder.path().join(name);
         let runtime = at("rikka-nt");
-        fs::write(&runtime, RUNTIME).expect("a script");
-        fs::set_permissions(&runtime, fs::Permissions::from_mode(0o755)).expect("it runs");
         let launcher = Launcher::at(Folders {
             home: at("windows"),
             bases: vec![at("bases")],
@@ -57,7 +74,15 @@ impl Place {
         };
         fs::write(config.join("SOFTWARE"), software.to_bytes()).expect("a hive");
         bases.adopt(&base, &manifest).expect("a base");
-        Self { folder, launcher }
+        let place = Self { folder, launcher };
+        place.run_with(RUNTIME);
+        place
+    }
+
+    pub(crate) fn run_with(&self, script: &str) {
+        let runtime = self.path("rikka-nt");
+        fs::write(&runtime, script).expect("a script");
+        fs::set_permissions(&runtime, fs::Permissions::from_mode(0o755)).expect("it runs");
     }
 
     pub(crate) fn installation(&self) -> Installation {

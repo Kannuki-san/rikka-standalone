@@ -59,7 +59,7 @@ enum Task {
     Signal(Arc<Fence>, u64),
     Present {
         resource: &'static Resource,
-        shown: Shown,
+        shown: Box<Shown>,
     },
 }
 
@@ -768,6 +768,7 @@ pub(super) fn wait(slot: Slot<CommandQueue>, request: User<FenceOperation>) {
 impl CommandQueue {
     pub(super) fn present(&self, resource: &'static Resource, shown: Shown) {
         const MOST_AHEAD: u64 = 6;
+        let shown = Box::new(shown);
         self.line.push(Task::Present { resource, shown });
         self.line.wait_for(MOST_AHEAD);
     }

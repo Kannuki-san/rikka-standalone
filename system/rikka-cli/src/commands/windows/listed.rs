@@ -1,7 +1,7 @@
 use std::io::{self, Write};
 
 use rikka_format::{format_duration, format_timestamp};
-use rikka_nt_home::{Drive, Installation, Program, Software};
+use rikka_nt_home::{Drive, Installation, Program, ProgramTarget, Software};
 use rikka_nt_launch::{Component, WindowsProcess};
 use serde::Serialize;
 
@@ -64,7 +64,8 @@ impl Report for Standing {
 pub(super) struct ProgramRow {
     id: String,
     name: String,
-    executable: String,
+    #[serde(flatten)]
+    target: ProgramTarget,
     play_seconds: u64,
     last_played: Option<i64>,
 }
@@ -73,7 +74,7 @@ pub(super) fn programs(programs: Vec<Program>) -> Listed<ProgramRow, 5> {
     let row = |program: Program| ProgramRow {
         id: program.id,
         name: program.name,
-        executable: program.executable,
+        target: program.target,
         play_seconds: program.play_seconds,
         last_played: program.last_played,
     };
@@ -84,7 +85,7 @@ pub(super) fn programs(programs: Vec<Program>) -> Listed<ProgramRow, 5> {
             [
                 row.id.clone(),
                 row.name.clone(),
-                row.executable.clone(),
+                row.target.as_str().to_owned(),
                 format_duration(std::time::Duration::from_secs(row.play_seconds)),
                 row.last_played.map(format_timestamp).unwrap_or_default(),
             ]

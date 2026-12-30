@@ -5,24 +5,26 @@ use std::path::{Path, PathBuf};
 use rikka_image::{Image, Png};
 use rikka_nt_files::person_name;
 use rikka_nt_program::{Executable, IconChoice};
-use rikka_nt_shortcut::ShellLink;
+use rikka_nt_shortcut::{IconLocation, InternetShortcut, ShellLink};
 
 use crate::bases::Base;
-use crate::config::{Config, Program, ProgramOrigin, ProgramSettings};
+use crate::config::{Config, Program, ProgramOrigin, ProgramSettings, ProgramTarget};
 use crate::error::{At, Result};
 use crate::installation::Installation;
+use crate::registry::Registry;
 
-const FOLDERS: [&str; 4] = [
+const MENUS: [&str; 2] = [
     "%ProgramData%\\Microsoft\\Windows\\Start Menu\\Programs",
     "%APPDATA%\\Microsoft\\Windows\\Start Menu\\Programs",
-    "%PUBLIC%\\Desktop",
-    "%USERPROFILE%\\Desktop",
 ];
+const DESKTOPS: [&str; 2] = ["%PUBLIC%\\Desktop", "%USERPROFILE%\\Desktop"];
 const STARTUP: &str = "Startup";
 const DEEPEST: usize = 6;
 const LARGEST_EXECUTABLE: u64 = 512 << 20;
+const LARGEST_SHORTCUT: u64 = 1 << 20;
 const ICON_SIZE: u32 = 256;
 const LINK: &str = "lnk";
+const INTERNET_SHORTCUT: &str = "url";
 const COMPANIONS: [&str; 6] = [
     "unins",
     "uninstall",
@@ -36,11 +38,17 @@ const COMPANIONS: [&str; 6] = [
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Discovered {
     pub name: String,
-    pub executable: String,
+    pub target: ProgramTarget,
     pub arguments: String,
     pub working_folder: Option<String>,
     /// The file with its picture, and which of those in it.
-    pub icon: (PathBuf, IconChoice),
+    pub icon: Option<(PathBuf, IconChoice)>,
+}
+
+/// Whether a file is named as shortcuts are.
+#[must_use]
+pub fn is_shortcut(path: &Path) -> bool {
+    has_extension(path, LINK) || has_extension(path, INTERNET_SHORTCUT)
 }
 
 fn is_companion(name: &str) -> bool {
@@ -53,7 +61,7 @@ fn has_extension(path: &Path, wanted: &str) -> bool {
         .is_some_and(|extension| extension.eq_ignore_ascii_case(wanted))
 }
 
-fn find_links(folder: &Path, depth: usize, links: &mut Vec<PathBuf>) {
+fn find_shortcuts(folder: &Path, depth: usize, shortcuts: &mut Vec<PathBuf>) {
     let entries = fs::read_dir(folder).into_iter().flatten().flatten();
     let mut paths: Vec<_> = entries.map(|entry| entry.path()).collect();
     paths.sort();
@@ -63,32 +71,55 @@ fn find_links(folder: &Path, depth: usize, links: &mut Vec<PathBuf>) {
             .is_some_and(|name| name.eq_ignore_ascii_case(STARTUP));
         if path.is_dir() {
             if depth < DEEPEST && !is_startup {
-                find_links(&path, depth + 1, links);
+                find_shortcuts(&path, depth + 1, shortcuts);
             }
-        } else if has_extension(&path, LINK) {
-            links.push(path);
+        } else if is_shortcut(&path) {
+            shortcuts.push(path);
         }
     }
 }
 
 impl Installation {
+    /// The folders of the start menu, which need not exist yet. Shortcuts are
+    /// at any depth.
+    #[must_use]
+    pub fn menus(&self) -> Vec<PathBuf> {
+        self.own_folders(MENUS)
+    }
+
+    /// The folders shown on the desktop, which need not exist yet.
+    #[must_use]
+    pub fn desktops(&self) -> Vec<PathBuf> {
+        self.own_folders(DESKTOPS)
+    }
+
+    fn own_folders(&self, folders: [&str; 2]) -> Vec<PathBuf> {
+        let drive = self.drive();
+        folders
+            .iter()
+            .filter_map(|folder| drive.own_path(folder))
+            .collect()
+    }
+
     /// The programs shortcuts lead to that were not there from the start.
     #[must_use]
-    pub fn discover(&self) -> Vec<Discovered> {
-        let drive = self.drive();
-        let mut links = Vec::new();
-        for folder in FOLDERS {
-            let folder = drive.host_path(folder);
-            if let Some(folder) = folder.filter(|folder| folder.starts_with(drive.folder())) {
-                find_links(&folder, 0, &mut links);
-            }
+    pub fn discover(&self, registry: &Registry) -> Vec<Discovered> {
+        let mut shortcuts = Vec::new();
+        for folder in self.menus().iter().chain(&self.desktops()) {
+            find_shortcuts(folder, 0, &mut shortcuts);
         }
-        links.retain(|link| !self.is_from_start(link));
+        shortcuts.retain(|shortcut| !self.is_from_start(shortcut));
         let mut found: Vec<Discovered> = Vec::new();
-        for program in links.iter().filter_map(|link| self.read_link(link)) {
+        let programs = shortcuts.iter().filter_map(|shortcut| {
+            if has_extension(shortcut, LINK) {
+                self.read_link(shortcut)
+            } else {
+                self.read_internet_shortcut(shortcut, registry)
+            }
+        });
+        for program in programs {
             let is_known = found.iter().any(|known| {
-                known.executable.eq_ignore_ascii_case(&program.executable)
-                    && known.arguments == program.arguments
+                known.target.is_same(&program.target) && known.arguments == program.arguments
             });
             if !is_known {
                 found.push(program);
@@ -106,9 +137,30 @@ impl Installation {
             .is_some_and(|(own, base)| base.join("Users/Default").join(own).exists())
     }
 
+    fn icon_at(&self, location: &IconLocation) -> Option<(PathBuf, IconChoice)> {
+        let path = self.drive().host_path(&location.path)?;
+        let choice = IconChoice::from_location(location.index);
+        path.is_file().then_some((path, choice))
+    }
+
+    fn read_internet_shortcut(&self, path: &Path, registry: &Registry) -> Option<Discovered> {
+        let shortcut = InternetShortcut::parse(&read_shortcut(path)?).ok()?;
+        let opener = registry.program_behind(&shortcut.address)?;
+        if !self.drive().host_path(&opener)?.is_file() {
+            return None;
+        }
+        Some(Discovered {
+            name: path.file_stem()?.to_string_lossy().into_owned(),
+            target: ProgramTarget::Address(shortcut.address),
+            arguments: String::new(),
+            working_folder: shortcut.working_dir,
+            icon: shortcut.icon.and_then(|icon| self.icon_at(&icon)),
+        })
+    }
+
     fn read_link(&self, path: &Path) -> Option<Discovered> {
         let drive = self.drive();
-        let link = ShellLink::parse(&fs::read(path).ok()?).ok()?;
+        let link = ShellLink::parse(&read_shortcut(path)?).ok()?;
         let name = path.file_stem()?.to_string_lossy().into_owned();
         let target = link.target.clone().or_else(|| {
             let relative = link.relative_path.as_deref()?.replace('\\', "/");
@@ -120,17 +172,13 @@ impl Installation {
         if !is_program || is_companion(&name) || is_companion(&file) {
             return None;
         }
-        let icon = link.icon.as_ref().and_then(|icon| {
-            let path = drive.host_path(&icon.path)?;
-            let choice = IconChoice::from_location(icon.index);
-            path.is_file().then_some((path, choice))
-        });
+        let icon = link.icon.as_ref().and_then(|icon| self.icon_at(icon));
         Some(Discovered {
             name,
-            executable: drive.windows_path(&executable),
+            target: ProgramTarget::Executable(drive.windows_path(&executable)),
             arguments: link.arguments.unwrap_or_default(),
             working_folder: link.working_dir,
-            icon: icon.unwrap_or((executable, IconChoice::Index(0))),
+            icon: icon.or(Some((executable, IconChoice::Index(0)))),
         })
     }
 
@@ -154,31 +202,41 @@ impl Installation {
     }
 }
 
+impl Program {
+    /// Whether the person added it or it still has a shortcut.
+    #[must_use]
+    pub fn is_present(&self, discovered: &[Discovered]) -> bool {
+        self.origin == ProgramOrigin::Added
+            || discovered
+                .iter()
+                .any(|found| self.runs(&found.target, &found.arguments))
+    }
+}
+
 impl Config {
-    /// Lists programs that have shortcuts now, and forgets those whose
-    /// shortcuts are gone. Gives the identifiers of the new and the forgotten.
-    pub fn follow(&mut self, discovered: &[Discovered]) -> (Vec<String>, Vec<String>) {
-        let mut forgotten = Vec::new();
-        self.programs.retain(|program| {
-            let is_kept = program.origin == ProgramOrigin::Added
-                || discovered
-                    .iter()
-                    .any(|found| program.runs(&found.executable, &found.arguments));
-            if !is_kept {
-                forgotten.push(program.id.clone());
-            }
-            is_kept
-        });
+    /// Forgets programs whose shortcuts are gone, with all the person chose
+    /// for them. Gives their identifiers.
+    pub fn forget_absent(&mut self, discovered: &[Discovered]) -> Vec<String> {
+        let is_absent = |program: &mut Program| !program.is_present(discovered);
+        self.programs
+            .extract_if(.., is_absent)
+            .map(|program| program.id)
+            .collect()
+    }
+
+    /// Lists programs that have shortcuts now. Gives the identifiers of the
+    /// new ones.
+    pub fn list(&mut self, discovered: &[Discovered]) -> Vec<String> {
         let mut added = Vec::new();
         for found in discovered {
-            let is_known = |known: &Program| known.runs(&found.executable, &found.arguments);
+            let is_known = |known: &Program| known.runs(&found.target, &found.arguments);
             if self.programs.iter().any(is_known) {
                 continue;
             }
             added.push(self.insert(Program {
                 id: String::new(),
                 name: found.name.clone(),
-                executable: found.executable.clone(),
+                target: found.target.clone(),
                 arguments: found.arguments.clone(),
                 working_folder: found.working_folder.clone(),
                 origin: ProgramOrigin::StartMenu,
@@ -189,8 +247,12 @@ impl Config {
                 settings: ProgramSettings::default(),
             }));
         }
-        (added, forgotten)
+        added
     }
+}
+
+fn read_shortcut(path: &Path) -> Option<Vec<u8>> {
+    rikka_fs::read_at_most(path, LARGEST_SHORTCUT).ok()
 }
 
 fn read_executable(path: &Path) -> io::Result<Vec<u8>> {

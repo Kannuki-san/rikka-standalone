@@ -127,20 +127,25 @@ pub fn post_message(window: u32, number: u32, wide: u64, long: u64) {
     }
 }
 
-/// Puts the pointer where the desktop says it is, for programs to find it
-/// there, and returns the pixel.
-pub fn point_on_screen((x, y): (i32, i32)) -> Point {
+/// Puts the pointer where the desktop says its taskbar was pressed, for the
+/// program of `window` to find it there, and returns the pixel as that program
+/// counts them. What the program opens at it stands there on the desktop.
+pub fn call_from_taskbar(window: u32, (x, y): (i32, i32)) -> Point {
     let _shared = Private::leave();
     let Ok(session) = Session::current() else {
         return Point::default();
     };
-    let grain = session.display.grain();
+    let world = {
+        let windows = session.windows.lock();
+        windows.get(window).map(|window| window.world)
+    };
+    let grain = session.display.fineness().grain(world.unwrap_or_default());
     let pixel = |side: i32| (f64::from(side) / grain).round() as i32;
     let at = Point {
         x: pixel(x),
         y: pixel(y),
     };
-    crate::input::note_pointer(session, at);
+    session.input.call_from_taskbar(at);
     at
 }
 

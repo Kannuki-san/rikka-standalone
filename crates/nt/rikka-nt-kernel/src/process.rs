@@ -1,6 +1,5 @@
 use std::collections::BTreeMap;
 use std::convert::Infallible;
-use std::ops::Range;
 use std::os::fd::AsRawFd;
 use std::path::Path;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
@@ -527,8 +526,16 @@ fn prepare(birth: Birth) -> Result<(&'static Process, Arc<Thread>)> {
     let headers = program.headers();
     let block = write_environment_block(&memory, &program, image_base, api_sets, parameters)?;
     User::new(block + peb::SESSION_ID as u64).write(session_of(&birth.token))?;
-    let tested = describe_assemblies(session, &memory, &program, mapped, block)?;
-    let nls = Nls::new(&session.registry, is_system || birth.is_servant)?;
+    let laid_out = unsafe { std::slice::from_raw_parts(mapped.start as *const u8, mapped.len()) };
+    let resources = Resources::of(laid_out, headers);
+    let tested = describe_assemblies(session, &memory, &program, resources, block)?;
+    let nls = if is_system || birth.is_servant {
+        Nls::of_session(session)?
+    } else {
+        let own = || preferences::language_of_number(resources?.language()?);
+        let inherited = || session.process(birth.parent)?.nls.language_of_texts();
+        Nls::of_program(session, || own().or_else(inherited))?
+    };
     nls.describe(&memory, &session.volume, block)?;
     let narrow = if is_narrow {
         narrow::describe_process(&memory, block)?;
@@ -632,7 +639,7 @@ fn describe_assemblies(
     session: &Session,
     memory: &AddressSpace,
     program: &LoadedImage,
-    mapped: Range<usize>,
+    resources: Option<Resources<'_>>,
     block: u64,
 ) -> Result<Tested> {
     let machine = program.machine_of_process();
@@ -648,9 +655,7 @@ fn describe_assemblies(
     let place = session.volume.layers().actual(program.path());
     let mut beside = place.as_os_str().to_owned();
     beside.push(".manifest");
-    let bytes = unsafe { std::slice::from_raw_parts(mapped.start as *const u8, mapped.len()) };
-    let inside = Resources::of(bytes, program.headers())
-        .and_then(|resources| resources.find(assemblies::MANIFEST_KIND, None));
+    let inside = resources.and_then(|resources| resources.find(assemblies::MANIFEST_KIND, None));
     let (text, path) = match (inside, std::fs::read(&beside)) {
         (Some(text), _) => (text.to_vec(), shown.clone()),
         (None, Ok(text)) => (text, format!("{shown}.manifest")),

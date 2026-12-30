@@ -1,6 +1,9 @@
 mod color;
 mod contact;
+mod cover;
 mod device;
 mod font;
+mod geometry;
 mod halftone;
+mod key;
 mod scroll;
