@@ -110,7 +110,7 @@ pub(super) fn apply(working: &mut Working<'_>, step: &SoundStep) -> Parsed<()> {
             by,
             ramp,
         } => {
-            let ramp = ramp.frames(working.project.rate())?.max(0);
+            let ramp = ramp.frames(working.project.rate())?.max(1);
             let spoken = spoken(working, under)?;
             let factor = 10f32.powf(by / 20.0);
             for clip in clips {
@@ -235,12 +235,12 @@ fn ducking_keys(
     let mut keys: Vec<(i64, f32)> = Vec::new();
     for span in spans {
         let points = [
-            (span.start - ramp, base),
-            (span.start, ducked),
-            (span.end - 1, ducked),
-            (span.end - 1 + ramp, base),
+            (span.start > clip.start).then_some((span.start - ramp, base)),
+            Some((span.start, ducked)),
+            Some((span.end - 1, ducked)),
+            (span.end < clip.end).then_some((span.end - 1 + ramp, base)),
         ];
-        for (at, volume) in points {
+        for (at, volume) in points.into_iter().flatten() {
             let at = at.clamp(clip.start, last);
             match keys.last_mut() {
                 Some((before, value)) if *before >= at => *value = volume,

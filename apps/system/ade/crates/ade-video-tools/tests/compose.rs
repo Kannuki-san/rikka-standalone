@@ -213,6 +213,42 @@ fn ducking_keys_the_music_under_speech() {
 }
 
 #[test]
+fn music_stays_ducked_when_speech_reaches_its_edges() {
+    let (project, clips) = laid(10);
+    let [music, speech] = [clips[0].number(), clips[1].number()];
+    let low = 10f32.powf(-0.6);
+    let ducked = |shift: i64, ramp: i64| {
+        composed(
+            &project,
+            json!({"name": "Duck", "steps": [
+                {"op": "clip.move", "clips": [speech], "by": shift, "layers": 1},
+                {"op": "sound.duck", "clips": [music], "under": [speech], "by": -12, "ramp": ramp},
+            ]}),
+        )
+        .project
+    };
+    let volume = |project: &Project, frame| {
+        let (_, clip) = project.locate(clips[0]).expect("kept");
+        clip.mix_at(frame).expect("sound").volume
+    };
+    for ramp in [5, 0] {
+        let through_the_end = ducked(-20, ramp);
+        assert!((volume(&through_the_end, 20) - 1.0).abs() < 1e-3);
+        for frame in [30, 40, 49] {
+            let heard = volume(&through_the_end, frame);
+            assert!(
+                (heard - low).abs() < 1e-3,
+                "{heard} at {frame}, ramp {ramp}"
+            );
+        }
+    }
+    let throughout = ducked(-50, 5);
+    for frame in [0, 25, 49] {
+        assert!((volume(&throughout, frame) - low).abs() < 1e-3);
+    }
+}
+
+#[test]
 fn normalising_sets_the_volume_from_the_measured_loudness() {
     let (project, clips) = laid(10);
     let mut given = Provided::default();
