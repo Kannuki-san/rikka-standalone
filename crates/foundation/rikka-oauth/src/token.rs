@@ -40,7 +40,7 @@ impl Token {
             id_token: Some(text(&body, "id_token")),
             expires_at: lifetime
                 .filter(|seconds| *seconds > 0)
-                .map(|seconds| rikka_types::unix_seconds() + seconds),
+                .map(|seconds| rikka_types::unix_seconds().saturating_add(seconds)),
         };
         Token::new(stored, body)
     }

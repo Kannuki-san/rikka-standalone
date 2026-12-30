@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 use futures_util::StreamExt;
-use rikka_net::{CancelToken, Client, Error, Proxy, RetryPolicy, StatusCode};
+use rikka_net::{CancelToken, Client, Error, Proxy, Redirect, RetryPolicy, StatusCode};
 use serde::{Deserialize, Serialize};
 
 use crate::support::{Request, response, spawn};
@@ -307,4 +307,40 @@ async fn public_client_refuses_addresses_off_the_internet() {
         .get_text(&url)
         .await
         .expect("other clients reach local servers");
+}
+
+#[tokio::test]
+async fn same_origin_redirects_never_carry_a_key_elsewhere() {
+    let elsewhere = spawn(|request: Request| {
+        Some(response(
+            200,
+            &[],
+            request.header("x-api-key").unwrap_or_default().as_bytes(),
+        ))
+    })
+    .await;
+    let origin = spawn(move |request: Request| {
+        let target = match request.path.as_str() {
+            "/near" => "/here".to_owned(),
+            "/far" => elsewhere.clone(),
+            _ => return Some(response(200, &[], b"arrived")),
+        };
+        Some(response(307, &[("location", &target)], b""))
+    })
+    .await;
+    let client = Client::builder()
+        .redirect(Redirect::SameOrigin(5))
+        .build()
+        .expect("a client");
+    let ask = |path: &str| {
+        client
+            .get(format!("{origin}{path}"))
+            .header("x-api-key", "secret")
+            .send()
+    };
+
+    let near = ask("/near").await.expect("the redirect is followed");
+    assert_eq!(near.text().await.expect("a body"), "arrived");
+    let far = ask("/far").await;
+    assert!(matches!(far, Err(Error::ForeignRedirect)), "{far:?}");
 }

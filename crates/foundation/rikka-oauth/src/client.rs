@@ -173,7 +173,7 @@ impl ClientBuilder {
         }
 
         Ok(Client {
-            http: http::client()?,
+            http: http::credential_client()?,
             token_endpoint: endpoint(&self.token_endpoint)?,
             id: self.id,
             secret: self.secret,
