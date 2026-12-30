@@ -1,3 +1,5 @@
+use std::fmt;
+
 use bytes::Bytes;
 use futures_util::{SinkExt, StreamExt, stream};
 use tokio_tungstenite::tungstenite::Message as TungsteniteMessage;
@@ -8,12 +10,12 @@ use crate::error::{Error, Result};
 use crate::ready_state::ReadyState;
 use crate::reconnect::Reconnect;
 use crate::retry::RetryPolicy;
+use crate::status_error::without_query;
 use crate::websocket::close_frame::CloseFrame;
 use crate::websocket::connector::{Connector, Socket};
 use crate::websocket::heartbeat::Heartbeat;
 use crate::websocket::message::Message;
 
-#[derive(Debug)]
 pub struct WebSocket {
     connector: Connector,
     socket: Option<Socket>,
@@ -24,6 +26,16 @@ pub struct WebSocket {
     cancel: Option<CancelToken>,
     closed: bool,
     graceful: bool,
+}
+
+impl fmt::Debug for WebSocket {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("WebSocket")
+            .field("url", &without_query(self.connector.url.as_str()))
+            .field("protocol", &self.protocol)
+            .field("state", &self.state())
+            .finish_non_exhaustive()
+    }
 }
 
 enum Received {

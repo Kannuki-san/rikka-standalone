@@ -1,3 +1,4 @@
+use std::fmt;
 use std::time::Duration;
 
 use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
@@ -7,6 +8,7 @@ use crate::client::Client;
 use crate::error::{Error, Result};
 use crate::request_options::{RequestOptions, request_option_methods};
 use crate::retry::RetryPolicy;
+use crate::status_error::without_query;
 use crate::websocket::connector::Connector;
 use crate::websocket::handle::SocketHandle;
 use crate::websocket::heartbeat::Heartbeat;
@@ -17,7 +19,6 @@ const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(30);
 const HEARTBEAT_TIMEOUT: Duration = Duration::from_secs(10);
 const MESSAGE_LIMIT: usize = 64 << 20;
 
-#[derive(Debug)]
 pub struct WebSocketBuilder {
     client: Client,
     url: Result<Url>,
@@ -27,6 +28,16 @@ pub struct WebSocketBuilder {
     heartbeat: Option<(Duration, Duration)>,
     reconnect: Option<RetryPolicy>,
     on_reconnect: Vec<Message>,
+}
+
+impl fmt::Debug for WebSocketBuilder {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let url = self.url.as_ref().map(|url| without_query(url.as_str()));
+        f.debug_struct("WebSocketBuilder")
+            .field("url", &url)
+            .field("options", &self.options)
+            .finish_non_exhaustive()
+    }
 }
 
 impl WebSocketBuilder {

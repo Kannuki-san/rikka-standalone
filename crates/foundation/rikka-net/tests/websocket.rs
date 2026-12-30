@@ -41,6 +41,20 @@ async fn sends_and_receives_messages() {
 }
 
 #[tokio::test]
+async fn debug_output_keeps_secrets_out() {
+    let url = spawn_echo().await;
+    let builder = Client::new()
+        .websocket(format!("{url}/?token=hidden"))
+        .protocols(["hidden"])
+        .send_on_reconnect([Message::text("hidden")]);
+    assert!(!format!("{builder:?}").contains("hidden"), "{builder:?}");
+
+    let builder = builder.protocols(std::iter::empty::<String>());
+    let socket = builder.connect().await.expect("the handshake succeeds");
+    assert!(!format!("{socket:?}").contains("hidden"), "{socket:?}");
+}
+
+#[tokio::test]
 async fn reconnect_replays_subscriptions() {
     let (url, connections) = spawn_dropping().await;
 

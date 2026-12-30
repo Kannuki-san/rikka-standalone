@@ -222,13 +222,9 @@ async fn errors_and_debug_output_keep_secrets_out() {
     let shown = format!("{request:?}").replace("signature=hidden", "");
     assert!(!shown.contains("hidden"), "{shown}");
 
-    let error = request
-        .send()
-        .await
-        .unwrap()
-        .error_for_status()
-        .await
-        .unwrap_err();
+    let response = request.send().await.unwrap();
+    assert!(!format!("{response:?}").contains("hidden"), "{response:?}");
+    let error = response.error_for_status().await.unwrap_err();
     assert_eq!(
         error.to_string(),
         format!("HTTP 404 Not Found from {url}/file")
@@ -315,6 +311,24 @@ async fn public_client_refuses_addresses_off_the_internet() {
         .get_text(&url)
         .await
         .expect("other clients reach local servers");
+}
+
+#[tokio::test]
+async fn a_redirect_tells_no_address_it_came_from() {
+    let elsewhere = spawn(|request: Request| {
+        Some(response(
+            200,
+            &[],
+            request.header("referer").unwrap_or_default().as_bytes(),
+        ))
+    })
+    .await;
+    let origin = spawn(move |_| Some(response(302, &[("location", &elsewhere)], b""))).await;
+    let told = Client::new()
+        .get_text(format!("{origin}/file?signature=secret"))
+        .await
+        .expect("the redirect is followed");
+    assert_eq!(told, "");
 }
 
 #[tokio::test]
