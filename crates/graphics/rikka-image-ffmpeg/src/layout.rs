@@ -231,11 +231,10 @@ impl Limits {
         if width > self.max_width || height > self.max_height {
             return Err(over);
         }
-        let bytes = u64::from(width) * u64::from(height) * layout.bytes_per_pixel() as u64;
-        if bytes > self.max_bytes || bytes > isize::MAX as u64 {
-            return Err(over);
-        }
-        Ok(bytes)
+        (u64::from(width) * u64::from(height))
+            .checked_mul(layout.bytes_per_pixel() as u64)
+            .filter(|&bytes| bytes <= self.max_bytes.min(isize::MAX as u64))
+            .ok_or(over)
     }
 
     pub(crate) fn admit_total(&self, width: u32, height: u32, bytes: u64) -> Result<()> {

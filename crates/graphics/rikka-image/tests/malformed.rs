@@ -50,6 +50,62 @@ fn png_checksums_bombs_and_giant_headers_are_refused() {
     ));
 }
 
+#[test]
+fn pictures_whose_size_in_bytes_overflows_are_refused() {
+    const WINDOW: &[u8] = b"displayWindow\0box2i\0\x10\0\0\0";
+    let mut picture = std::fs::read("tests/fixtures/half.exr").unwrap();
+    let at = picture
+        .windows(WINDOW.len())
+        .position(|window| window == WINDOW)
+        .unwrap();
+    let last = (1 << 30) - 1;
+    let window = [0, 0, last, last].map(i32::to_le_bytes);
+    picture[at + WINDOW.len()..][..16].copy_from_slice(window.as_flattened());
+    for limited in [read(&picture), read(&picture).no_alloc_limit()] {
+        let refused = limited.decode();
+        assert!(
+            matches!(refused, Err(Error::LimitsExceeded(_))),
+            "{refused:?}"
+        );
+    }
+}
+
+#[test]
+fn bytes_after_an_animation_are_passed_over() {
+    let whole = std::fs::read("tests/fixtures/animated.jxl").unwrap();
+    let frames = read(&whole).animation().unwrap().frame_count();
+    let boxed = |parts: &[Vec<u8>]| {
+        let mut file = atom(b"JXL ", b"\r\n\x87\n");
+        file.extend(atom(b"ftyp", b"jxl \0\0\0\0jxl "));
+        file.extend(parts.concat());
+        file
+    };
+    let (first, second) = whole.split_at(whole.len() / 2);
+    let files = [
+        whole.clone(),
+        boxed(&[atom(b"jxlc", &whole)]),
+        boxed(&[
+            atom(b"jxlp", &[&[0, 0, 0, 0], first].concat()),
+            atom(b"jxlp", &[&[0x80, 0, 0, 1], second].concat()),
+        ]),
+    ];
+    let endless = b"\0\0\0\0free\0";
+    for (file, trailing) in [
+        (0, &b"\0"[..]),
+        (0, b"\xFF"),
+        (0, b"\0\0\0\x0CJXL"),
+        (0, b"trailing"),
+        (1, b""),
+        (1, endless),
+        (2, b""),
+        (2, endless),
+    ] {
+        let longer = [&files[file], trailing].concat();
+        let animation = read(&longer).animation().unwrap();
+        assert_eq!(animation.frame_count(), frames, "{file} {trailing:?}");
+    }
+}
+
 fn atom(kind: &[u8; 4], body: &[u8]) -> Vec<u8> {
     let mut out = (body.len() as u32 + 8).to_be_bytes().to_vec();
     out.extend_from_slice(kind);

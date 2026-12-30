@@ -6,6 +6,7 @@ use crate::error::{Error, Result};
 use crate::fetch::Fetch;
 use crate::ffmpeg::decoder::Decoder;
 use crate::ffmpeg::store::Converter;
+use crate::jxl::container::Boxed;
 use crate::jxl::header::{ImageHeader, Ticks};
 use crate::jxl::{FORMAT, container, open, store};
 use crate::layout::{Layout, Limits, Picture};
@@ -14,8 +15,8 @@ const NANOS_PER_SECOND: u128 = 1_000_000_000;
 
 #[derive(Debug)]
 pub(crate) struct Playback<'d> {
-    data: &'d [u8],
-    sent: bool,
+    codestream: Boxed<'d>,
+    sent: usize,
     image: ImageHeader,
     ticks: Ticks,
     plays: Option<u32>,
@@ -33,8 +34,8 @@ impl<'d> Playback<'d> {
         let (width, height) = image.displayed();
         limits.admit(width, height, Layout::Rgba8)?;
         Ok(Some(Playback {
-            data,
-            sent: false,
+            codestream: Boxed::new(data)?,
+            sent: 0,
             decoder: open(&image)?,
             image,
             ticks: timing.ticks,
@@ -58,7 +59,7 @@ impl<'d> Playback<'d> {
 
     pub(crate) fn next_frame(&mut self, rgba: &mut Vec<u8>) -> Result<Option<Duration>> {
         let Playback {
-            data,
+            codestream,
             sent,
             image,
             ticks,
@@ -67,12 +68,9 @@ impl<'d> Playback<'d> {
             canvas,
             ..
         } = self;
-        let mut packets = std::iter::from_fn(|| match *sent {
-            true => None,
-            false => {
-                *sent = true;
-                Some(Ok((0, *data)))
-            }
+        let mut packets = codestream.packets().skip(*sent).map(|packet| {
+            *sent += 1;
+            Ok((0, packet))
         });
         let Some(frame) = decoder.next(&mut packets)? else {
             return Ok(None);
