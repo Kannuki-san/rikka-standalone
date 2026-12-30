@@ -4280,6 +4280,7 @@ dependencies = [
  "rikka-dirs",
  "rikka-fs",
  "tempfile",
+ "tracing",
 ]
 
 [[package]]
