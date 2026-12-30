@@ -1,12 +1,13 @@
 use rikka_nt_abi::{Plain, UnicodeString};
 use rikka_nt_kernel::subsystem::{User, set_last_error};
+use rikka_nt_measures::key::HELD;
 
 use super::{session, window};
 use crate::accelerators::{Accelerator, Modifiers, Stroke};
 use crate::create;
 use crate::geometry::{Point, Rect};
 use crate::handles::HandleKind;
-use crate::keyboard::{HELD, VK_CONTROL, VK_MENU, VK_SHIFT};
+use crate::keyboard::{VK_CONTROL, VK_MENU, VK_SHIFT};
 use crate::menus::{self, Item, Mark, Popup, Position, STATE_DEFAULT};
 use crate::messages::{Message, WM_CHAR, WM_KEYDOWN, WM_SYSCHAR, WM_SYSKEYDOWN, send};
 use crate::position::{

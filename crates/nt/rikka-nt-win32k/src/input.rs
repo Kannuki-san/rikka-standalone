@@ -3,13 +3,14 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use rikka_nt_kernel::subsystem::system_language;
+use rikka_nt_measures::key::{HELD, TOGGLED};
 use rikka_nt_shared::{Mutex, Private};
 
 use crate::foreign::{ForeignKeymap, Stroke};
 use crate::geometry::{Point, Rect};
 use crate::keyboard::{
-    AMERICAN, HELD, KeyStates, Layout, ScanCode, TOGGLED, VK_CAPITAL, VK_CONTROL, VK_F10, VK_MENU,
-    VK_NUMLOCK, VK_PACKET, VK_SHIFT, identifier_in, layout_for,
+    AMERICAN, KeyStates, Layout, ScanCode, VK_CAPITAL, VK_CONTROL, VK_F10, VK_MENU, VK_NUMLOCK,
+    VK_PACKET, VK_SHIFT, identifier_in, layout_for,
 };
 use crate::layout::server_info;
 use crate::messages::{

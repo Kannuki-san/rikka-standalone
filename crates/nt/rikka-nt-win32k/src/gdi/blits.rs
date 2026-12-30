@@ -190,6 +190,8 @@ fn copy_picture(
         let mut surface = canvas.surface.lock();
         let source = Grid::of_picture(picture);
         show_upright(gdi, canvas, &mut surface, &mapping, source, code);
+        drop(surface);
+        canvas.replaced(session, mapping.target, RasterOperation::from_code(code));
     } else {
         let operation = RasterOperation::from_code(code);
         let paint = gdi.selected_brush(canvas);
@@ -200,8 +202,8 @@ fn copy_picture(
                 let (x, y) = mapping.source_of(x, y)?;
                 Some(picture.at(x, y))
             });
+        canvas.touched(session, mapping.target);
     }
-    canvas.touched(session, mapping.target);
 }
 
 fn show_upright(
@@ -236,7 +238,7 @@ fn copy_given(
         if !surface.overlaps(given) {
             show_upright(gdi, canvas, &mut surface, &mapping, source, code);
             drop(surface);
-            canvas.touched(session, mapping.target);
+            canvas.replaced(session, mapping.target, RasterOperation::from_code(code));
             return;
         }
     }
@@ -305,7 +307,7 @@ fn stretch(
         {
             show_upright(gdi, &canvas, &mut surface, &mapping, grid, code);
             drop((surface, source));
-            canvas.touched(session, mapping.target);
+            canvas.replaced(session, mapping.target, RasterOperation::from_code(code));
             return true;
         }
         let mut picture = {

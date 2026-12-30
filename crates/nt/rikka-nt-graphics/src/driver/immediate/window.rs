@@ -231,12 +231,16 @@ fn copy_to_window(
     let [width, height] = texture.size(0);
     let extent = vk::Extent2D { width, height };
     let device = context.device;
-    let (extent, place) = swapchain::place_in_window(shown.to, extent, shown.place);
+    let (extent, place) = shown.placement.map_or_else(
+        || (extent, Place::whole(extent)),
+        |placement| placement.settle(extent),
+    );
     let coloring = shown.coloring(texture.format.raw);
     let Some(pending) = swapchain::begin_with(device, shown.to, extent, coloring)? else {
         return context.submit(&[], &[]).map(drop);
     };
-    swapchain::cover(shown.to, place.target);
+    let covered = shown.placement.and_then(|placement| placement.covered());
+    swapchain::cover(shown.to, covered);
     {
         let phase = if film.is_some() {
             Phase::Pixels

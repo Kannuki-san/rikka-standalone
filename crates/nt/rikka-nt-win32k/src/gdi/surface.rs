@@ -104,6 +104,10 @@ impl RasterOperation {
         self.0 >> 4 != self.0 & 0x0f
     }
 
+    pub(crate) fn uses_destination(self) -> bool {
+        self.0 >> 1 & 0x55 != self.0 & 0x55
+    }
+
     pub(crate) fn apply(self, pattern: u32, source: u32, destination: u32) -> u32 {
         match self {
             Self::SOURCE_COPY => return source,
@@ -495,6 +499,14 @@ pub(crate) enum Paint {
 }
 
 impl Paint {
+    pub(super) fn is_everywhere(&self) -> bool {
+        match self {
+            Self::None => false,
+            Self::Solid(_) => true,
+            Self::Pattern { pixels, .. } => pixels.iter().all(Option::is_some),
+        }
+    }
+
     pub(crate) fn at(&self, x: i32, y: i32) -> Option<u32> {
         match self {
             Self::None => None,

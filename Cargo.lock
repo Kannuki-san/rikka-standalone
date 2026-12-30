@@ -12158,6 +12158,10 @@ dependencies = [
 [[package]]
 name = "rikka-nt-measures"
 version = "0.1.0"
+dependencies = [
+ "rikka-nt-abi",
+ "smallvec",
+]
 
 [[package]]
 name = "rikka-nt-media"

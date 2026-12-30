@@ -1,4 +1,4 @@
-use rikka_nt_graphics::{ColorSpace, Frame, Layer, Light, Mode, Screen};
+use rikka_nt_graphics::{ColorSpace, Covered, Frame, Layer, Light, Mode, Screen};
 use rikka_nt_kernel::subsystem::preferences;
 
 use crate::display::{HEADLESS, PlacedLayer};
@@ -43,6 +43,23 @@ impl Screen for WindowScreen {
         let windows = session.windows.lock();
         let client = windows.get(windows.resolve(window as u32)?)?.client;
         Some([client.width(), client.height()].map(|side| side.max(0) as u32))
+    }
+
+    fn cover(&self, window: u64, [left, top, right, bottom]: [i32; 4]) -> Option<Covered> {
+        let session = Session::current().ok()?;
+        let (shown, target, client) = {
+            let windows = session.windows.lock();
+            let target = windows.resolve(window as u32)?;
+            let shown = windows.top_level(target);
+            let corner = windows.get(shown)?.rect.origin().negated();
+            (shown, target, windows.get(target)?.client.offset(corner))
+        };
+        let area = Rect::new(left, top, right, bottom);
+        let part = session.display.present_over(shown, target, client, area);
+        Some(Covered {
+            size: [client.width(), client.height()].map(|side| side.max(0) as u32),
+            part: part.map(|part| [part.left, part.top, part.right, part.bottom]),
+        })
     }
 
     fn corner_radius(&self, window: u64) -> f32 {

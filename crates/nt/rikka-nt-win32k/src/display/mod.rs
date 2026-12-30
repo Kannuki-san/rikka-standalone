@@ -18,12 +18,13 @@ use std::sync::Arc;
 use rikka_nt_abi::NtStatus;
 use rikka_nt_graphics::{ColorSpace, Frame, Light};
 use rikka_nt_kernel::subsystem::{process_id, wants_display};
+use rikka_nt_measures::cover::Cover;
 use rikka_nt_shared::{Descriptor, Mutex, OnceLock};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::dragging::Start;
 use crate::gdi::{Format, Surface};
-use crate::geometry::{Point, Rect};
+use crate::geometry::{Point, Rect, Region};
 use crate::input::Hold;
 use crate::metrics::Screen;
 use crate::windows::Look;
@@ -191,6 +192,7 @@ pub(crate) struct Display {
     homes: Mutex<FxHashMap<u32, u32>>,
     surfaces: Mutex<FxHashMap<u32, Arc<Mutex<Surface>>>>,
     pictured: Mutex<FxHashSet<u32>>,
+    covers: Mutex<FxHashMap<u32, FxHashMap<u32, Cover>>>,
     chosen: Mutex<Option<Chosen>>,
 }
 
@@ -385,6 +387,11 @@ impl Display {
         self.homes.lock().remove(&window);
         self.surfaces.lock().remove(&window);
         self.pictured.lock().remove(&window);
+        let mut covers = self.covers.lock();
+        covers.remove(&window);
+        for within in covers.values_mut() {
+            within.remove(&window);
+        }
     }
 
     pub(crate) fn set_title(&self, window: u32, title: String) {
@@ -519,6 +526,31 @@ impl Display {
 
     pub(crate) fn note_pictures(&self, window: u32) -> bool {
         !self.has_pictures(window) && self.pictured.lock().insert(window)
+    }
+
+    pub(crate) fn present_over(
+        &self,
+        window: u32,
+        target: u32,
+        client: Rect,
+        area: Rect,
+    ) -> Option<Rect> {
+        let mut covers = self.covers.lock();
+        let within = covers.entry(window).or_default();
+        within.entry(target).or_default().present(client, area)
+    }
+
+    pub(crate) fn paint_over(&self, window: u32, area: &Rect, clip: &Region) {
+        let mut covers = self.covers.lock();
+        for cover in covers
+            .get_mut(&window)
+            .into_iter()
+            .flat_map(FxHashMap::values_mut)
+        {
+            for part in clip.parts() {
+                cover.paint(&part.intersection(area));
+            }
+        }
     }
 
     pub(crate) fn set_parts(&self, window: u32, parts: Vec<Part>) {

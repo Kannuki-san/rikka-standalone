@@ -3,7 +3,10 @@
 
 pub mod color;
 pub mod contact;
+pub mod cover;
 pub mod device;
 pub mod font;
+pub mod geometry;
 pub mod halftone;
+pub mod key;
 pub mod scroll;
