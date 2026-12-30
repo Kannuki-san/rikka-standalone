@@ -1,6 +1,5 @@
-use rikka_encoding::Encoding;
 use rikka_nt_abi::{NtStatus, Plain, UnicodeString};
-use rikka_nt_kernel::subsystem::{User, code_page, copy_in, copy_out, from_utf16_bytes};
+use rikka_nt_kernel::subsystem::{CodePage, User, code_page, copy_in, copy_out, from_utf16_bytes};
 
 const IS_ANSI: u32 = 1 << 31;
 const TEXT_LIMIT: usize = 0x10_0000;
@@ -21,34 +20,39 @@ pub(crate) enum NameOrAtom {
     Atom(u16),
 }
 
-fn ansi() -> &'static Encoding {
-    use rikka_encoding::*;
+pub(crate) fn has_wide_letters() -> bool {
+    code_page().leads().is_some()
+}
 
-    match code_page() {
-        874 => WINDOWS_874,
-        932 => SHIFT_JIS,
-        936 => GBK,
-        949 => EUC_KR,
-        950 => BIG5,
-        1250 => WINDOWS_1250,
-        1251 => WINDOWS_1251,
-        1253 => WINDOWS_1253,
-        1254 => WINDOWS_1254,
-        1255 => WINDOWS_1255,
-        1256 => WINDOWS_1256,
-        1257 => WINDOWS_1257,
-        1258 => WINDOWS_1258,
-        65001 => UTF_8,
-        _ => WINDOWS_1252,
+pub(crate) fn to_ansi_within(text: &str, room: usize) -> Vec<u8> {
+    let mut narrower = code_page().narrower();
+    let mut bytes = Vec::with_capacity(text.len().min(room));
+    for unit in text.encode_utf16() {
+        let letter = narrower.next(unit);
+        if bytes.len() + letter.len() > room {
+            return bytes;
+        }
+        bytes.extend_from_slice(&letter);
     }
+    bytes
 }
 
 pub(crate) fn to_ansi(text: &str) -> Vec<u8> {
-    ansi().encode(text).0.into_owned()
+    to_ansi_within(text, usize::MAX)
 }
 
 pub(crate) fn from_ansi(bytes: &[u8]) -> String {
-    ansi().decode_without_bom_handling(bytes).0.into_owned()
+    read_letters(code_page(), bytes)
+}
+
+pub(crate) fn read_letters(page: CodePage<'_>, bytes: &[u8]) -> String {
+    let mut widener = page.widener();
+    let mut units = Vec::with_capacity(bytes.len());
+    for byte in bytes {
+        units.extend_from_slice(&widener.next(*byte));
+    }
+    units.extend_from_slice(&widener.finish());
+    String::from_utf16_lossy(&units)
 }
 
 impl LargeString {
@@ -84,8 +88,7 @@ pub(crate) fn write_terminated(
         return Ok(0);
     }
     if is_ansi {
-        let mut bytes = to_ansi(text);
-        bytes.truncate(capacity - 1);
+        let mut bytes = to_ansi_within(text, capacity - 1);
         let len = bytes.len();
         bytes.push(0);
         copy_out(at, &bytes)?;

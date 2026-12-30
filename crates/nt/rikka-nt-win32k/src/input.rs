@@ -2,7 +2,7 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use rikka_nt_kernel::subsystem::system_language;
+use rikka_nt_kernel::subsystem::person_language;
 use rikka_nt_measures::key::{HELD, TOGGLED};
 use rikka_nt_shared::{Mutex, Private};
 
@@ -297,7 +297,7 @@ impl InputState {
         let mut devices = self.devices.lock();
         if devices.layout.is_none() {
             let (name, language) = AMERICAN;
-            let language = identifier_in(language, system_language());
+            let language = identifier_in(language, person_language());
             devices.layout = Layout::load(name, language).map(Arc::new);
         }
         devices.layout.clone()
@@ -827,7 +827,7 @@ pub(super) fn keymap_changed(keymap: &str) {
     };
     let known = layout_for(keymap);
     let (name, language) = known.unwrap_or(AMERICAN);
-    let language = identifier_in(language, system_language());
+    let language = identifier_in(language, person_language());
     let layout = Layout::load(name, language).map(Arc::new);
     {
         let _private = Private::enter();

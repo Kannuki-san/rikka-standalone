@@ -18,6 +18,8 @@ pub enum Error {
         path: PathBuf,
         source: rikka_nt_hive::Error,
     },
+    #[error("{0} is not a usable code page")]
+    CodePage(PathBuf),
     #[error("registry has no usable {0}")]
     Setting(&'static str),
     #[error("{0} is missing from the Windows files")]

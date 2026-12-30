@@ -140,6 +140,7 @@ fn apply(item: &mut Item, given: &ItemInformation, text: Option<String>) {
     if has(TEXT) || has(KIND) && given.kind & IS_BITMAP == 0 {
         item.text = text;
     }
+    item.separate_if_empty();
 }
 
 pub(super) fn set_item(

@@ -5,12 +5,12 @@ pub(crate) const RELOCATIONS: u32 = 0x3000;
 pub(crate) const IMAGE_SIZE: u32 = 0x4000;
 
 const PE: usize = 0x80;
-const OPTIONAL: usize = PE + 24;
+pub(crate) const OPTIONAL: usize = PE + 24;
 const OPTIONAL_LEN: usize = 240;
 const SECTIONS: usize = OPTIONAL + OPTIONAL_LEN;
 const FILE_ALIGNMENT: usize = 0x200;
 
-fn put(bytes: &mut [u8], at: usize, value: &[u8]) {
+pub(crate) fn put(bytes: &mut [u8], at: usize, value: &[u8]) {
     bytes[at..at + value.len()].copy_from_slice(value);
 }
 

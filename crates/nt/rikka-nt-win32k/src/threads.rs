@@ -190,7 +190,7 @@ pub(crate) fn attach(session: &'static Session) -> Result<(), NtStatus> {
     let layout = session.input.layout();
     let layout = layout.map_or(0, |layout| u64::from(layout.identifier));
     client_field(client_info::KEYBOARD_LAYOUT).write(layout)?;
-    client_field(client_info::CODE_PAGE).write(code_page())?;
+    client_field(client_info::CODE_PAGE).write(code_page().number())?;
     const NO_DEVICE_CONTEXT: u64 = u64::MAX;
     const FULL: u32 = 0x4d8;
     let wide = thread_environment();

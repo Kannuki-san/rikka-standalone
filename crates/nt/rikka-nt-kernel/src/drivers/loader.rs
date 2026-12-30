@@ -402,7 +402,7 @@ impl Loader {
         const ALIGNMENT: usize = 8;
         let files = Process::current()
             .nls
-            .files_of_letters(&Session::current().volume);
+            .files_of_letters(&Session::current().volume)?;
         let files = files.map(|path| read(&path));
         let mut told = Vec::new();
         let mut letters = Vec::new();

@@ -4,7 +4,7 @@ use std::os::fd::OwnedFd;
 use std::sync::{Arc, OnceLock};
 
 use rikka_nt_kernel::subsystem::{
-    DriverFunction, current_thread_id, driver_functions, find_global_atom, process_id,
+    DriverFunction, code_page, current_thread_id, driver_functions, find_global_atom, process_id,
 };
 use rikka_nt_shared::{Mutex, Private};
 
@@ -431,7 +431,7 @@ pub fn render_drag(
 ) -> Option<Vec<u8>> {
     let session = Session::current().ok()?;
     let given = Given { formats, read };
-    given.render(session, Names::of(session), mime)
+    given.render(session, Names::of(session), mime, code_page())
 }
 
 /// The pixels of a bitmap as those of a `DIB`.

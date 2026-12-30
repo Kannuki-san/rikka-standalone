@@ -11,6 +11,7 @@ use std::sync::{Arc, PoisonError, RwLock, Weak};
 
 use rikka_nt_abi::layout::{narrow_teb, teb};
 use rikka_nt_abi::{Handle, NtStatus, ObjectAttributes};
+pub use rikka_nt_executive::CodePage;
 use rikka_nt_image::{FlatImage, Image};
 use rikka_nt_shared::Private;
 
@@ -777,14 +778,19 @@ pub fn last_component(attributes: User<ObjectAttributes>) -> Result<String, NtSt
     Ok(path.rsplit('\\').next().unwrap_or_default().to_owned())
 }
 
-/// The language Windows was installed in, by the number of its locale.
+/// The language of the person, by the number of its locale.
+pub fn person_language() -> u16 {
+    Process::current().nls.person_locale() as u16
+}
+
+/// The language of texts that are not Unicode, by the number of its locale.
 pub fn system_language() -> u16 {
-    Process::current().nls.default_locale() as u16
+    Process::current().nls.system_locale() as u16
 }
 
 /// The code page of texts that are not Unicode.
-pub fn code_page() -> u16 {
-    Process::current().nls.code_page()
+pub fn code_page() -> CodePage<'static> {
+    Process::current().nls.letters()
 }
 
 /// The security identifier of the person, as it lies in memory.

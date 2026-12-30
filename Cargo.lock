@@ -12075,6 +12075,7 @@ dependencies = [
  "rikka-nt-abi",
  "rikka-nt-assembly",
  "rikka-nt-etl",
+ "rikka-nt-executive",
  "rikka-nt-files",
  "rikka-nt-hid",
  "rikka-nt-hive",

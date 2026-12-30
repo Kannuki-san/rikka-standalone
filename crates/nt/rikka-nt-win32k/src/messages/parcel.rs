@@ -7,7 +7,7 @@ use super::shape::{self, Shape, Structure, callback};
 use super::{Message, WM_GETTEXT, bytes_of};
 use crate::geometry::Rect;
 use crate::position::WindowPosition;
-use crate::text::{from_ansi, read_terminated, to_ansi, write_terminated};
+use crate::text::{from_ansi, read_terminated, to_ansi, to_ansi_within, write_terminated};
 
 const RECT_LEN: usize = size_of::<Rect>();
 const CREATION_LEN: usize = 0x50;
@@ -112,21 +112,23 @@ fn decoded(bytes: &[u8], is_ansi: bool) -> String {
     from_utf16_bytes_lossy(bytes)
 }
 
-fn letter_count(text: &str, is_ansi: bool) -> u64 {
-    if is_ansi {
-        to_ansi(text).len() as u64
-    } else {
-        text.encode_utf16().count() as u64
-    }
-}
-
-fn converted_letter(letter: u64, from_ansi_program: bool) -> u64 {
+fn converted_letter(letter: u64, from_ansi_program: bool, leads_high: bool) -> u64 {
+    let ordered = |pair: u16| {
+        if leads_high && pair > 0xff {
+            pair.swap_bytes()
+        } else {
+            pair
+        }
+    };
     if from_ansi_program {
-        let letter = from_ansi(&[letter as u8]);
+        let bytes = ordered(letter as u16).to_le_bytes();
+        let len = if bytes[1] == 0 { 1 } else { 2 };
+        let letter = from_ansi(&bytes[..len]);
         letter.encode_utf16().next().map_or(0, u64::from)
     } else {
         let letter = String::from_utf16_lossy(&[letter as u16]);
-        to_ansi(&letter).first().map_or(0, |byte| u64::from(*byte))
+        let bytes = to_ansi(&letter).into_iter().rev();
+        ordered(bytes.fold(0, |pair, byte| pair << 8 | u16::from(byte))).into()
     }
 }
 
@@ -223,8 +225,8 @@ impl Parcel {
             ..Self::words(number, wide, long)
         };
         match shape {
-            Shape::Letter if is_ansi != wants_ansi => {
-                parcel.wide = converted_letter(wide, is_ansi);
+            Shape::Letter { leads_high } if is_ansi != wants_ansi => {
+                parcel.wide = converted_letter(wide, is_ansi, leads_high);
             }
             _ => match parcel.payload_of(shape) {
                 Ok(payload) => parcel.payload = payload,
@@ -246,7 +248,7 @@ impl Parcel {
             return Ok(Payload::Nothing);
         }
         Ok(match shape {
-            Shape::Words | Shape::Letter | Shape::TextLen => Payload::Nothing,
+            Shape::Words | Shape::Letter { .. } | Shape::TextLen => Payload::Nothing,
             Shape::Structure(shape) => Payload::Structure(shape, copied_len(long, shape.len)?),
             Shape::Creation => {
                 let bytes = copied(long)?;
@@ -473,10 +475,18 @@ impl Parcel {
                 return Ok(written as u64);
             }
             Payload::LineOut(room, text) => {
-                let bytes = encoded(text, self.is_ansi);
-                let room = usize::from(*room) * letter_len(self.is_ansi);
-                copy_out(self.long, &bytes[..bytes.len().min(room)])?;
-                return Ok(letter_count(text, self.is_ansi).min(room as u64));
+                let letter_len = letter_len(self.is_ansi);
+                let room = usize::from(*room) * letter_len;
+                let mut bytes = if self.is_ansi {
+                    to_ansi_within(text, room)
+                } else {
+                    to_utf16_bytes(text)
+                };
+                bytes.truncate(room);
+                let written = bytes.len() / letter_len;
+                bytes.resize((bytes.len() + 2).min(room), 0);
+                copy_out(self.long, &bytes)?;
+                return Ok(written as u64);
             }
             Payload::NumbersOut(numbers) => {
                 for (number, at) in numbers.iter().zip([self.wide, self.long]) {
@@ -498,5 +508,9 @@ impl Parcel {
 }
 
 pub(super) fn text_len(text: &str, is_ansi: bool) -> u64 {
-    letter_count(text, is_ansi)
+    if is_ansi {
+        to_ansi(text).len() as u64
+    } else {
+        text.encode_utf16().count() as u64
+    }
 }

@@ -11,6 +11,7 @@ use super::gdi;
 use super::objects::bytes_of;
 use super::writing::Spacing;
 use crate::geometry::Point;
+use crate::text::has_wide_letters;
 
 fn font_of(dc: u32) -> Option<Arc<Font>> {
     gdi()?.selected_font(dc)
@@ -72,25 +73,38 @@ impl Ruler {
     }
 }
 
+const WESTERN: (u16, u8) = (1252, 0);
+const CHARSETS: [(u16, u8); 15] = [
+    WESTERN,
+    (874, 222),
+    (932, 128),
+    (936, 134),
+    (949, 129),
+    (950, 136),
+    (1250, 238),
+    (1251, 204),
+    (1253, 161),
+    (1254, 162),
+    (1255, 177),
+    (1256, 178),
+    (1257, 186),
+    (1258, 163),
+    (1361, 130),
+];
+
 pub(crate) fn system_charset() -> u8 {
-    const WESTERN: u8 = 0;
-    match code_page() {
-        874 => 222,
-        932 => 128,
-        936 => 134,
-        949 => 129,
-        950 => 136,
-        1250 => 238,
-        1251 => 204,
-        1253 => 161,
-        1254 => 162,
-        1255 => 177,
-        1256 => 178,
-        1257 => 186,
-        1258 => 163,
-        1361 => 130,
-        _ => WESTERN,
+    let system = code_page().number();
+    let known = CHARSETS.iter().find(|(page, _)| *page == system);
+    known.unwrap_or(&WESTERN).1
+}
+
+fn page_of(charset: u8) -> u16 {
+    let system = code_page().number();
+    if charset == WESTERN.1 && has_wide_letters() {
+        return system;
     }
+    let known = CHARSETS.iter().find(|(_, known)| *known == charset);
+    known.map_or(system, |(page, _)| *page)
 }
 
 fn charset_of(font: &Font, wanted: u8) -> u8 {
@@ -594,7 +608,9 @@ pub(crate) fn file_data(
 }
 
 pub(crate) fn dc_charset(dc: u32) -> u32 {
-    let charset = text_charset(dc, User::new(0), 0) << 16 | u32::from(code_page());
+    let page = font_of(dc).map(|font| page_of(font.wanted.charset));
+    let page = page.unwrap_or_else(|| code_page().number());
+    let charset = text_charset(dc, User::new(0), 0) << 16 | u32::from(page);
     if let Some(dc) = gdi().and_then(|gdi| gdi.dc(dc)) {
         let _ = dc.lock().keep_charset(charset);
     }

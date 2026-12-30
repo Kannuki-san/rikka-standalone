@@ -4,10 +4,11 @@ pub(crate) mod exchange;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use rikka_nt_kernel::subsystem::{current_thread_id, system_language};
+use rikka_encoding::to_utf16_bytes;
+use rikka_nt_kernel::subsystem::{CodePage, code_page, current_thread_id, system_language};
 use rikka_nt_shared::{Condvar, Mutex};
 
-use self::exchange::{bitmap_from_dib, dib_from_bitmap};
+use self::exchange::{bitmap_from_dib, dib_from_bitmap, terminated_text};
 use crate::messages::{post, send};
 use crate::session::Session;
 
@@ -39,6 +40,25 @@ struct Entry {
     format: u32,
     contents: Contents,
     is_made: bool,
+    letters: CodePage<'static>,
+    language: u16,
+}
+
+impl Entry {
+    fn new(format: u32, contents: Contents, is_made: bool) -> Self {
+        Self {
+            format,
+            contents,
+            is_made,
+            letters: code_page(),
+            language: system_language(),
+        }
+    }
+
+    fn is_made_for_others(&self) -> bool {
+        let is_text = matches!(self.format, TEXT_ANSI | TEXT_OEM | TEXT_UNICODE);
+        self.is_made && is_text && self.letters.number() != code_page().number()
+    }
 }
 
 #[derive(Debug, Default)]
@@ -195,18 +215,20 @@ impl Clipboard {
             .iter_mut()
             .find(|entry| entry.format == format)
         {
-            entry.contents = contents;
+            *entry = Entry::new(format, contents, entry.is_made);
         } else {
-            state.entries.push(Entry {
-                format,
-                contents,
-                is_made,
-            });
+            state.entries.push(Entry::new(format, contents, is_made));
         }
         if !is_promised && !is_made {
             state.is_changed = true;
             state.sequence += 1;
         }
+    }
+
+    fn origin_of(&self, format: u32) -> Option<(CodePage<'static>, u16)> {
+        let state = self.state.lock();
+        let entry = state.entries.iter().find(|entry| entry.format == format)?;
+        Some((entry.letters, entry.language))
     }
 
     fn own_formats(&self) -> Vec<u32> {
@@ -239,10 +261,10 @@ impl Clipboard {
             BITMAP | DIB | DIB_WITH_PROFILE => &[format, DIB, BITMAP, DIB_WITH_PROFILE],
             _ => &[format],
         };
-        candidates
-            .iter()
-            .copied()
-            .find(|format| state.entries.iter().any(|entry| entry.format == *format))
+        candidates.iter().copied().find(|format| {
+            let mut entries = state.entries.iter();
+            entries.any(|entry| entry.format == *format && !entry.is_made_for_others())
+        })
     }
 
     fn contents(&self, session: &Session, format: u32) -> Option<Contents> {
@@ -288,12 +310,15 @@ impl Clipboard {
     }
 
     pub(crate) fn get(&self, session: &Session, format: u32) -> Option<(u32, u64, bool)> {
-        let is_locale = format == LOCALE && self.source_of(TEXT_UNICODE).is_some();
         let source = self.source_of(format);
         let contents = match source {
             Some(source) => self.contents(session, source)?,
-            None if is_locale => {
-                let locale = u32::from(system_language()).to_le_bytes();
+            None if format == LOCALE => {
+                let language = match self.source_of(TEXT_UNICODE)? {
+                    TEXT_UNICODE => system_language(),
+                    text => self.origin_of(text)?.1,
+                };
+                let locale = u32::from(language).to_le_bytes();
                 Contents::Memory(Arc::new(locale.to_vec()))
             }
             None => return None,
@@ -310,6 +335,12 @@ impl Clipboard {
             (DIB | DIB_WITH_PROFILE, BITMAP, Contents::Handle(bitmap)) => {
                 let bytes = dib_from_bitmap(session, bitmap as u32)?;
                 memory(DIB, Arc::new(bytes))
+            }
+            (TEXT_UNICODE, TEXT_ANSI, Contents::Memory(bytes)) => {
+                let (letters, _) = self.origin_of(TEXT_ANSI)?;
+                let text = terminated_text(letters, &bytes);
+                let bytes = to_utf16_bytes(&format!("{text}\0"));
+                memory(TEXT_UNICODE, Arc::new(bytes))
             }
             (_, source, Contents::Memory(bytes)) => memory(source, bytes),
             (_, source, Contents::Handle(handle)) => Some((source, handle, false)),
