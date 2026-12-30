@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 
-use serde::{Deserialize, Serialize};
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value};
 
 pub(crate) mod khr;
@@ -222,7 +223,11 @@ pub(crate) struct Mesh {
     pub(crate) weights: Vec<f32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) name: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        deserialize_with = "understood",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub(crate) extras: Option<MeshExtras>,
 }
 
@@ -783,6 +788,13 @@ pub(crate) struct TextureTransform {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) tex_coord: Option<u32>,
 }
+
+fn understood<'de, D: Deserializer<'de>, T: DeserializeOwned>(
+    deserializer: D,
+) -> Result<Option<T>, D::Error> {
+    Value::deserialize(deserializer).map(|value| serde_json::from_value(value).ok())
+}
+
 fn triangles() -> u32 {
     TRIANGLES
 }

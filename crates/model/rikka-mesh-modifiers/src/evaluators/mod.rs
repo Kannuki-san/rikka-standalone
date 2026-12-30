@@ -160,8 +160,7 @@ pub(crate) fn run(
         ModifierKind::Mirror(mirror) => mirror::evaluate(mirror, mesh, scope),
         ModifierKind::Subdivision(subdivision) => {
             let cached = slot.map(|slot| &mut slot.subdivision);
-            subdivision::evaluate(subdivision, mesh, scope, cached);
-            Ok(())
+            subdivision::evaluate(subdivision, mesh, scope, cached)
         }
         ModifierKind::Solidify(solidify) => solidify::evaluate(solidify, mesh, scope),
         ModifierKind::Array(array) => {

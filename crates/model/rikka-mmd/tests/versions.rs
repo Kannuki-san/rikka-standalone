@@ -488,6 +488,24 @@ fn sample_round_trips_as_pmx_2_0() {
 }
 
 #[test]
+fn collision_groups_stay_among_the_sixteen_there_are() {
+    let model = synthetic(|document| {
+        document.rigid_bodies[0].group = 200;
+        document.soft_bodies.push(PmxSoftBody {
+            group: 16,
+            ..soft_body()
+        });
+    });
+    let again = native(export(&model, Pmx21Exporter).unwrap()).unwrap();
+    let read = pmx(&again);
+    assert_eq!(
+        (read.rigid_bodies[0].group, read.rigid_bodies[1].group),
+        (15, 1)
+    );
+    assert_eq!(read.soft_bodies[0].group, 15);
+}
+
+#[test]
 fn invalid_documents_are_refused_on_write() {
     let cases: [(&str, Edit); 5] = [
         ("anchor body", |pmx| {

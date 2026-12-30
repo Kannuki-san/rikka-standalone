@@ -7,6 +7,7 @@ autotests = false
 [package.metadata.rikka.test.main]
 inputs = [
     "crates/model/rikka-fbx/assets/knight.fbx",
+    "crates/model/rikka-fbx/assets/polygons.fbx",
     "crates/model/rikka-gltf/assets/fox.glb",
     "crates/model/rikka-mmd/assets/mmd/miku.pmx",
     "crates/model/rikka-vrm/assets/avatar.vrm",
@@ -42,4 +43,5 @@ thiserror.workspace = true
 rikka-fbx.workspace = true
 rikka-gltf.workspace = true
 rikka-physics-bones.workspace = true
+rikka-test-property.workspace = true
 tempfile.workspace = true

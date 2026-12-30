@@ -1,4 +1,4 @@
-use rikka_model_core::glam::{Vec3, Vec4};
+use rikka_model_core::glam::{Quat, Vec3, Vec4};
 use rikka_rk3d::{
     AnimationChannel, AnimationTarget, Approval, ApprovalState, ColorStop, Document, Garment, Key,
     KeyMaker, Modifier, ModifierOperation, NaturalShape, Paint, PaintNode, Problem, Profile, Rule,
@@ -204,6 +204,15 @@ fn contradictions_are_found() {
                 smooth: true,
             };
         }),
+        ("endless lattice", Problem::InvalidValue, |document| {
+            modifiers(document)[1].operation = ModifierOperation::Lattice {
+                center: Vec3::ZERO,
+                turn: Quat::IDENTITY,
+                size: Vec3::ONE,
+                resolution: [u32::MAX; 3],
+                points: Vec::new(),
+            };
+        }),
         ("broken cage", Problem::BrokenMesh, |document| {
             let skirt = document.part_mut(&part("uniform/skirt")).unwrap();
             let cage = &mut skirt.construction.as_mut().unwrap().cage;
@@ -275,6 +284,19 @@ fn keys_are_checked_and_made_from_names() {
     let long = maker.make(&"x".repeat(80), "");
     let longer = maker.make(&"x".repeat(80), "");
     assert_ne!(long, longer);
+}
+
+#[test]
+fn many_elements_of_one_name_get_their_keys_promptly() {
+    const COUNT: usize = 100_000;
+    let mut maker = KeyMaker::new();
+    let last = (0..COUNT).map(|_| maker.make("Cube", "")).last();
+    assert_eq!(last, Some(key(&format!("cube-{COUNT}"))));
+    let long = "x".repeat(80);
+    let made: std::collections::BTreeSet<Key> = (0..COUNT)
+        .map(|at| maker.make(&format!("{long}{at}"), ""))
+        .collect();
+    assert_eq!(made.len(), COUNT);
 }
 
 #[test]

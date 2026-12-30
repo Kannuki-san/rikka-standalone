@@ -223,6 +223,11 @@ impl Mesh {
         if self.face_materials.iter().all(|&slot| slot == 0) {
             self.face_materials = Array::new();
         }
+        for map in &mut self.uv_maps {
+            if map.pins.iter().all(|&pin| pin == 0) {
+                map.pins = Array::new();
+            }
+        }
         self
     }
 

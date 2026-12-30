@@ -123,7 +123,7 @@ impl std::fmt::Debug for Thumbnail {
 
 impl Thumbnail {
     pub fn from_rgb8(width: u32, height: u32, rgb: &[u8]) -> Result<Self> {
-        if rgb.len() != width as usize * height as usize * 3 {
+        if width == 0 || rgb.len() != width as usize * height as usize * 3 {
             return Err(Error::Planes("thumbnail pixels do not match the size"));
         }
         let stride = Self::stride(width);
@@ -145,7 +145,10 @@ impl Thumbnail {
     pub fn raw_rgb8(&self) -> Option<Vec<u8>> {
         let stride = Self::stride(self.width);
         let height = self.height as usize;
-        if self.format != ThumbnailFormat::Raw || self.data.len() < stride.checked_mul(height)? {
+        if self.format != ThumbnailFormat::Raw
+            || self.width == 0
+            || self.data.len() < stride.checked_mul(height)?
+        {
             return None;
         }
         let row = self.width as usize * 3;
@@ -339,8 +342,8 @@ impl Resources {
             if length % 2 == 1 && reader.remaining() > 0 {
                 reader.skip(1)?;
             }
-            let raw = body.rest().to_vec();
-            let data = decode(id, &mut body).unwrap_or(ResourceData::Raw(raw));
+            let raw = body.rest();
+            let data = decode(id, &mut body).unwrap_or_else(|_| ResourceData::Raw(raw.to_vec()));
             items.push(Resource {
                 signature,
                 id,
@@ -597,7 +600,7 @@ fn encode(data: &ResourceData, writer: &mut Writer) -> Result<()> {
             writer.u32(thumbnail.width);
             writer.u32(thumbnail.height);
             writer.u32(stride as u32);
-            writer.u32((stride * thumbnail.height as usize) as u32);
+            writer.u32((stride as u32).wrapping_mul(thumbnail.height));
             writer.u32(thumbnail.data.len() as u32);
             writer.u16(24);
             writer.u16(1);

@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use futures_util::future::join_all;
+use futures_util::stream::{self, StreamExt};
 use rikka_llm::wire;
 use rikka_llm::{Error, Result};
 use rikka_net::{Client, HeaderMap, StatusCode, Url};
@@ -13,6 +13,8 @@ const SHOW: &str = "/api/show";
 
 const TIMEOUT: Duration = Duration::from_secs(30);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+
+const ASKED_TOGETHER: usize = 8;
 
 const ARCHITECTURE: &str = "general.architecture";
 const CONTEXT_LENGTH: &str = "context_length";
@@ -56,7 +58,7 @@ impl Ollama {
     }
 
     pub(crate) async fn described(&self, models: Vec<Offered>) -> Vec<Offered> {
-        join_all(models.into_iter().map(|offered| async move {
+        let described = models.into_iter().map(|offered| async move {
             match self.show(offered.id()).await {
                 Ok(described) => offered.described(described),
                 Err(error) => {
@@ -64,8 +66,11 @@ impl Ollama {
                     offered
                 }
             }
-        }))
-        .await
+        });
+        stream::iter(described)
+            .buffered(ASKED_TOGETHER)
+            .collect()
+            .await
     }
 
     async fn show(&self, model: &str) -> Result<Described> {

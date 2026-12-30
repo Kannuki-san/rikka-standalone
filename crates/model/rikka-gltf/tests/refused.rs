@@ -199,6 +199,21 @@ fn endless_warnings_are_cut_short() {
 }
 
 #[test]
+fn scenes_of_very_many_nodes_are_read_promptly() {
+    const NODES: usize = 1_000_000;
+    let mut nodes: Vec<String> = (1..NODES)
+        .map(|child| format!(r#"{{"children":[{child}]}}"#))
+        .collect();
+    nodes.push("{}".to_owned());
+    let nodes = nodes.join(",");
+    let document = format!(r#"{{ "asset": {{ "version": "2.0" }}, "nodes": [{nodes}] }}"#);
+    let model = Import::named_bytes("model.gltf", document.into_bytes(), registry())
+        .run()
+        .expect("the nodes are read");
+    assert_eq!((model.nodes.len(), model.roots.len()), (NODES, 1));
+}
+
+#[test]
 fn nodes_sharing_one_mesh_stop_at_the_byte_limit() {
     let weights = vec!["0"; 1000].join(",");
     let nodes = vec![r#"{ "mesh": 0 }"#; 1000].join(",");

@@ -1,4 +1,6 @@
-use std::fs;
+use std::fs::{self, File};
+use std::io::Write;
+use std::os::fd::OwnedFd;
 
 use rikka_encoding::{EUC_JP, SHIFT_JIS, UTF_8};
 use rikka_text_file::{Format, Stamp, TextFile};
@@ -43,6 +45,19 @@ fn oversized_file_reads_truncated() {
     assert!(read.truncated);
     assert_eq!(read.text.len(), limit);
     assert_eq!(read.format, Format::new(UTF_8, false));
+}
+
+#[test]
+fn files_that_do_not_tell_their_length_read_truncated() {
+    let limit = usize::try_from(TextFile::LIMIT).unwrap();
+    for (length, truncated) in [(limit, false), (limit + 1, true)] {
+        let (reader, mut writer) = std::io::pipe().unwrap();
+        let writing = std::thread::spawn(move || writer.write_all(&vec![b'a'; length]));
+        let file = File::from(OwnedFd::from(reader));
+        let read = TextFile::from_file(file, None).expect("a readable file");
+        assert_eq!((read.text.len(), read.truncated), (limit, truncated));
+        writing.join().unwrap().unwrap();
+    }
 }
 
 #[test]

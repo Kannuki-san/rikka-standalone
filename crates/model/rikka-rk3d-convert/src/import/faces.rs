@@ -113,10 +113,9 @@ impl Reading<'_> {
 
     pub(super) fn categorize(&mut self, places: &[MorphPlace], category: MorphCategory) {
         for place in places {
-            let morphs = self.parts.get_mut(&place.part);
-            let mut morphs = morphs.into_iter().flat_map(|part| &mut part.mesh.morphs);
-            if let Some(held) = morphs.find(|held| held.key == place.morph) {
-                held.category = category;
+            let part = self.parts.get_mut(&place.part);
+            if let Some(morph) = part.and_then(|part| part.mesh.morphs.get_mut(place.index)) {
+                morph.category = category;
             }
         }
     }
@@ -145,7 +144,7 @@ impl Reading<'_> {
 
     fn morph(&self, place: &MorphPlace) -> Option<&Morph> {
         let part = self.parts.get(&place.part)?;
-        part.mesh.morph(place.morph.as_str())
+        part.mesh.morphs.get(place.index)
     }
 
     fn head_bones(&self) -> FxHashSet<Key> {

@@ -8,7 +8,7 @@ use rustc_hash::FxHashMap;
 
 use super::animation::Clock;
 use super::armature::{self, Channel, Skeleton};
-use super::material::Library;
+use super::material::{Library, slot_count};
 use super::modifier::{self, Notes, Scope};
 use super::motion::Motion;
 use super::scene::{self, OB_ARMATURE, OB_CAMERA, OB_EMPTY, OB_LAMP, OB_MESH, Stage};
@@ -449,11 +449,7 @@ fn geometry<'a>(
 }
 
 fn material_slots<'a>(object: &Record<'a>, data: &Record<'a>) -> Vec<Option<Record<'a>>> {
-    let count = object
-        .int("totcol")
-        .unwrap_or(0)
-        .max(data.int("totcol").unwrap_or(0))
-        .max(0) as usize;
+    let count = slot_count(object).max(slot_count(data));
     let object_materials = object.pointers("mat");
     let data_materials = data.pointers("mat");
     let bits = object.raw("matbits").unwrap_or_default();

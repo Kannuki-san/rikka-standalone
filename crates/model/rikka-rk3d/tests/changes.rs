@@ -1,8 +1,9 @@
-use rikka_model_core::glam::{Vec2, Vec3};
+use rikka_model_core::glam::{Vec2, Vec3, Vec4};
 use rikka_polymesh::Domain;
 use rikka_rk3d::{
-    Document, Frames, Key, MeshPlace, ModifierOperation, PartMaterial, PatchError, Step, compare,
-    compare_branches,
+    Attribute, AttributeValues, ColorDeltas, CornerDeltas, Document, EdgeFlags, ElementKind,
+    Frames, InBetween, Key, MeshPlace, ModifierOperation, PartMaterial, PatchError, Skinning, Step,
+    Weights, compare, compare_branches,
 };
 use rikka_test_property::{Source, check};
 use serde_json::json;
@@ -232,6 +233,19 @@ fn deleted_point_does_not_touch_its_neighbours() {
 }
 
 #[test]
+fn every_pinned_corner_of_a_face_changes() {
+    let before = sample();
+    let mut after = before.clone();
+    let mesh = &mut torso(&mut after).mesh;
+    let mut polymesh = mesh.to_polymesh();
+    polymesh.uv_pins_mut("base").fill(true);
+    *mesh = mesh.with_edits(&polymesh).unwrap();
+    let changes = compare(&before, &after).unwrap();
+    assert_eq!(before.apply(&changes).unwrap(), after);
+    assert_eq!(after.apply(&changes.inverted()).unwrap(), before);
+}
+
+#[test]
 fn list_edits_name_their_items() {
     let before = sample();
     let mut after = before.clone();
@@ -261,7 +275,7 @@ fn list_edits_name_their_items() {
 type Edits = Vec<(u8, usize)>;
 
 fn edits(source: &mut Source) -> Edits {
-    source.vec(1..=5, |source| (source.int(0..=13u8), source.below(1000)))
+    source.vec(1..=5, |source| (source.int(0..=24u8), source.below(1000)))
 }
 
 fn edit(document: &mut Document, edits: &Edits) {
@@ -359,7 +373,142 @@ fn edit(document: &mut Document, edits: &Edits) {
                     path.points.edit().reverse();
                 }
             }
-            _ => document.body.skeleton.bones[2].translation += Vec3::X,
+            13 => document.body.skeleton.bones[2].translation += Vec3::X,
+            14 => {
+                let mesh = &mut torso(document).mesh;
+                let drawn = mesh.drawn_faces().into_iter();
+                let mut order: Vec<u32> = drawn.map(|face| mesh.faces[face as usize]).collect();
+                let by = seed % order.len();
+                order.rotate_left(by);
+                if order.is_sorted() {
+                    order.clear();
+                }
+                mesh.draw_order = order.into();
+            }
+            15 => {
+                let mesh = &mut torso(document).mesh;
+                if mesh.face_count() > 2 {
+                    let gone = mesh.faces[seed % mesh.face_count()];
+                    *mesh = mesh.with_faces(|face| face != gone);
+                }
+            }
+            16 => {
+                let flags = &mut torso(document).mesh.edge_flags;
+                if !flags.is_empty() {
+                    let at = seed % flags.len();
+                    flags.edit()[at] ^= EdgeFlags::SHARP.bits();
+                }
+            }
+            17 => {
+                let mesh = &mut torso(document).mesh;
+                let face = mesh.faces[seed % mesh.face_count()];
+                let mut flat = mesh.flat_faces.to_vec();
+                match flat.binary_search(&face) {
+                    Ok(at) => drop(flat.remove(at)),
+                    Err(at) => flat.insert(at, face),
+                }
+                mesh.flat_faces = flat.into();
+            }
+            18 => {
+                let mesh = &mut torso(document).mesh;
+                let mut codes = mesh.skinning.to_vec();
+                codes.resize(mesh.point_count(), 0);
+                let at = seed % codes.len();
+                if codes[at] != Skinning::Spherical as u8 {
+                    codes[at] ^= Skinning::DualQuaternion as u8;
+                }
+                if codes.iter().all(|&code| code == 0) {
+                    codes.clear();
+                }
+                mesh.skinning = codes.into();
+            }
+            19 => {
+                let mesh = &mut torso(document).mesh;
+                let mut scales = mesh.outline_scale.to_vec();
+                scales.resize(mesh.point_count(), 1.0);
+                let at = seed % scales.len();
+                scales[at] = (seed % 3) as f32;
+                if scales.iter().all(|&scale| scale == 1.0) {
+                    scales.clear();
+                }
+                mesh.outline_scale = scales.into();
+            }
+            20 => {
+                let mesh = &mut torso(document).mesh;
+                let points = mesh.point_count();
+                let weights = mesh.weights.as_mut().unwrap();
+                let rows: Vec<Vec<(u16, f32)>> = (0..points)
+                    .map(|point| match point == seed % points {
+                        true => vec![((seed % weights.joints.len()) as u16, 0.5)],
+                        false => weights.row(point).collect(),
+                    })
+                    .collect();
+                *weights = Weights::from_rows(weights.joints.clone(), rows);
+            }
+            21 => {
+                let smile = torso(document).mesh.morphs.iter_mut();
+                let smile = smile.filter(|morph| morph.key == key("smile"));
+                for morph in smile {
+                    if morph.between.remove(&key("half")).is_none() {
+                        let half = InBetween {
+                            weight: 0.25,
+                            shape: morph.shape.clone(),
+                        };
+                        morph.between.insert(key("half"), half);
+                    }
+                }
+            }
+            22 => {
+                let mesh = &mut torso(document).mesh;
+                if mesh.attributes.remove(&key("paint")).is_none() {
+                    let paint = Attribute {
+                        name: "paint".to_owned(),
+                        on: ElementKind::Corner,
+                        values: AttributeValues::Bool(
+                            (0..mesh.corner_count())
+                                .map(|corner| u8::from(corner % 3 == 0))
+                                .collect(),
+                        ),
+                    };
+                    mesh.attributes.insert(key("paint"), paint);
+                }
+            }
+            23 => {
+                let mesh = &mut torso(document).mesh;
+                let on = match mesh.colors[0].on {
+                    ElementKind::Point => ElementKind::Corner,
+                    _ => ElementKind::Point,
+                };
+                let mut corners = mesh.corner_ids();
+                corners.sort_unstable();
+                corners.truncate(1 + seed % 5);
+                let tint = match on {
+                    ElementKind::Point => ColorDeltas::Points {
+                        points: mesh.points[..1].to_vec().into(),
+                        values: vec![Vec4::X].into(),
+                    },
+                    _ => ColorDeltas::Corners(CornerDeltas {
+                        values: vec![Vec4::Y; corners.len()].into(),
+                        corners: corners.into(),
+                    }),
+                };
+                for morph in &mut mesh.morphs {
+                    let between = morph.between.values_mut();
+                    let shapes = between.map(|between| &mut between.shape);
+                    for shape in shapes.chain([&mut morph.shape]) {
+                        if !shape.colors.is_empty() {
+                            shape.colors.insert(key("tint"), tint.clone());
+                        }
+                    }
+                }
+                let count = mesh.element_count(on);
+                mesh.colors[0].on = on;
+                mesh.colors[0].values = (0..count).map(|at| Vec4::splat((at % 7) as f32)).collect();
+            }
+            _ => {
+                torso(document).definition.materials.reverse();
+                document.body.skeleton.groups[0].bones.reverse();
+            }
         }
     }
 }
@@ -381,6 +530,25 @@ fn changes_apply_and_lead_back() {
             restored.fingerprint().unwrap(),
             before.fingerprint().unwrap()
         );
+    });
+}
+
+#[test]
+fn branches_without_conflicts_join() {
+    let base = sample();
+    let pair = |source: &mut Source| (edits(source), edits(source));
+    check(pair, |(first, second)| {
+        let (mut ours, mut theirs) = (base.clone(), base.clone());
+        edit(&mut ours, &first);
+        edit(&mut theirs, &second);
+        let branches = compare_branches(&base, &ours, &theirs).unwrap();
+        if branches.conflicts.is_empty() {
+            let joined = ours.apply(&branches.theirs);
+            assert!(
+                !matches!(joined, Err(PatchError::Conflict { .. })),
+                "{joined:?}"
+            );
+        }
     });
 }
 

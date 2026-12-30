@@ -448,7 +448,7 @@ fn project(
         }
     };
     let origins: Vec<Vec3> = match (over_normal, shrinkwrap.subsurf_levels) {
-        (true, levels) if levels > 0 => limit_positions(mesh, u32::from(levels)),
+        (true, levels) if levels > 0 => limit_positions(mesh, u32::from(levels))?,
         _ => mesh.positions.clone(),
     };
     let normals = over_normal.then(|| shading_point_normals(mesh));

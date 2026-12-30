@@ -483,6 +483,28 @@ fn png() -> Vec<u8> {
 }
 
 #[test]
+fn meshes_may_carry_any_extras() {
+    for extras in [
+        r#""made by hand""#,
+        "[1, 2]",
+        "null",
+        r#"{ "targetNames": null, "level": 3 }"#,
+        r#"{ "targetNames": [1, 2] }"#,
+    ] {
+        let document = format!(
+            r#"{{
+              "asset": {{ "version": "2.0" }},
+              "meshes": [{{ "primitives": [], "extras": {extras} }}],
+              "nodes": [{{ "mesh": 0 }}],
+              "scenes": [{{ "nodes": [0] }}]
+            }}"#
+        );
+        let read = Import::named_bytes("extras.gltf", document.into_bytes(), registry()).run();
+        assert!(read.is_ok(), "{extras}: {read:?}");
+    }
+}
+
+#[test]
 fn third_party_document_reads_correctly() {
     let mut buffer: Vec<u8> = Vec::new();
     for position in [Vec3::ZERO, Vec3::X, Vec3::Y, Vec3::new(1.0, 1.0, 0.0)] {

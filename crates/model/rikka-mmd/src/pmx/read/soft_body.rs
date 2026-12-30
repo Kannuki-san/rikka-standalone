@@ -5,7 +5,7 @@ use crate::pmx::soft_body::{
     PmxSoftBodyIterations, PmxSoftBodyMaterial, PmxSoftBodyShape,
 };
 
-use super::wire::{Header, index, named, vertex_index};
+use super::wire::{Header, index, named, read_group, vertex_index};
 
 const SOFT_BODY: usize = 142;
 const ANCHOR: usize = 3;
@@ -31,7 +31,7 @@ pub(super) fn read_soft_bodies(
                 "soft body \"{name}\" names material {material} of {materials}"
             )));
         }
-        let group = reader.u8()?;
+        let group = read_group(reader)?;
         let collision_mask = reader.u16()?;
         let flags = PmxSoftBodyFlags(reader.u8()?);
         let bending_distance = reader.i32()?;

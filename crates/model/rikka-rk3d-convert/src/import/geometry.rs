@@ -1,9 +1,11 @@
+use std::collections::BTreeMap;
+
 use glam::{Mat3, Mat4, Vec2, Vec3};
-use rikka_model_core::{Mesh as ModelMesh, Model, NodeId, SkinId};
+use rikka_model_core::{Mesh as ModelMesh, Model, MorphTarget, NodeId, SkinId};
 use rikka_polymesh::{FromMesh, Polymesh};
 use rikka_rk3d::{
-    CornerDeltas, CornerId, InBetween, Key, KeyMaker, Lineage, Mesh, MorphShape, PartRef, Skinning,
-    Spherical,
+    CornerDeltas, CornerId, InBetween, Key, KeyMaker, Lineage, Mesh, Morph, MorphShape, PartRef,
+    Skinning, Spherical,
 };
 use rustc_hash::FxHashMap;
 
@@ -14,6 +16,7 @@ use crate::skinning::{blended, normal_matrix};
 pub(super) struct MorphPlace {
     pub(super) part: PartRef,
     pub(super) morph: Key,
+    pub(super) index: usize,
 }
 
 pub(super) struct Whole {
@@ -37,14 +40,6 @@ impl Placing<'_> {
             return None;
         }
         self.place(&mut mesh, node, held.skin);
-        let names: Vec<String> = mesh
-            .morph_targets
-            .iter()
-            .map(|target| target.name.clone())
-            .collect();
-        for (index, target) in mesh.morph_targets.iter_mut().enumerate() {
-            target.name = format!("m{index}");
-        }
         let joints: Vec<String> = held
             .skin
             .map(|skin| {
@@ -64,7 +59,10 @@ impl Placing<'_> {
             .map(|detail| detail.uv_name.clone())
             .filter(|name| !name.is_empty())
             .unwrap_or_else(|| "UVMap".to_owned());
-        let options = FromMesh::new().joint_names(joints).uv_map(uv_name);
+        let options = FromMesh::new()
+            .joint_names(joints)
+            .uv_map(uv_name)
+            .shape_keys(false);
         let mut polymesh = Polymesh::from_mesh(&mesh, &options);
         if drop_collapsed(&mut mesh, &polymesh.corner_verts) {
             if mesh.indices.is_empty() {
@@ -74,7 +72,7 @@ impl Placing<'_> {
         }
         let mut result = Mesh::from_polymesh(&polymesh, lineage);
         let corners = Corners::new(&mesh, &result);
-        self.name_morphs(&mut result, &names);
+        corners.morphs(&mesh, &mut result);
         corners.betweens(&mesh, &mut result);
         if !result.normals.is_empty() {
             corners.normals(&mesh, &mut result);
@@ -90,14 +88,6 @@ impl Placing<'_> {
             point_vertices: corners.point_vertices,
             corner_vertices: corners.vertices,
         })
-    }
-
-    fn name_morphs(&self, mesh: &mut Mesh, names: &[String]) {
-        let mut keys = KeyMaker::new();
-        for (index, (morph, name)) in mesh.morphs.iter_mut().zip(names).enumerate() {
-            morph.key = keys.make(name, &format!("morph-{}", index + 1));
-            morph.name.clone_from(name);
-        }
     }
 
     fn place(&self, mesh: &mut ModelMesh, node: NodeId, skin: Option<SkinId>) {
@@ -253,6 +243,7 @@ struct Corners {
     vertices: Vec<u32>,
     ids: Vec<CornerId>,
     point_vertices: Vec<u32>,
+    vertex_points: Vec<Option<u32>>,
 }
 
 impl Corners {
@@ -262,14 +253,17 @@ impl Corners {
             None => source.indices.clone(),
         };
         let mut point_vertices = vec![0; mesh.point_count()];
+        let mut vertex_points = vec![None; source.vertices.len()];
         for (&point, &vertex) in mesh.corners.iter().zip(&vertices).rev() {
             point_vertices[point as usize] = vertex;
+            vertex_points[vertex as usize] = Some(point);
         }
         Corners {
             vertex_count: source.vertices.len(),
             ids: mesh.corner_ids(),
             vertices,
             point_vertices,
+            vertex_points,
         }
     }
 
@@ -302,36 +296,48 @@ impl Corners {
         }
     }
 
+    fn moved_points(&self, mesh: &Mesh, target: &MorphTarget) -> MorphShape {
+        let moved = target.vertices.iter().zip(&target.positions);
+        let mut moved: BTreeMap<u32, Vec3> = moved
+            .filter_map(|(&vertex, &delta)| {
+                let point = self.vertex_points.get(vertex as usize).copied()??;
+                Some((mesh.points[point as usize], delta))
+            })
+            .collect();
+        moved.retain(|_, delta| *delta != Vec3::ZERO);
+        MorphShape {
+            points: moved.keys().copied().collect(),
+            positions: moved.values().copied().collect(),
+            ..MorphShape::default()
+        }
+    }
+
+    fn morphs(&self, source: &ModelMesh, mesh: &mut Mesh) {
+        let mut keys = KeyMaker::new();
+        let targets = source.morph_targets.iter().enumerate();
+        mesh.morphs = targets
+            .map(|(index, target)| {
+                let key = keys.make(&target.name, &format!("morph-{}", index + 1));
+                Morph {
+                    shape: self.moved_points(mesh, target),
+                    ..Morph::new(key, target.name.clone())
+                }
+            })
+            .collect();
+    }
+
     fn betweens(&self, source: &ModelMesh, mesh: &mut Mesh) {
         let Some(detail) = &source.detail else {
             return;
         };
         for between in &detail.betweens {
-            let moved: FxHashMap<u32, Vec3> = between
-                .shape
-                .vertices
-                .iter()
-                .copied()
-                .zip(between.shape.positions.iter().copied())
-                .collect();
-            let rows: Vec<(u32, Vec3)> = mesh
-                .points
-                .iter()
-                .zip(&self.point_vertices)
-                .filter_map(|(id, vertex)| Some((*id, *moved.get(vertex)?)))
-                .filter(|(_, delta)| *delta != Vec3::ZERO)
-                .collect();
+            let shape = self.moved_points(mesh, &between.shape);
             let Some(morph) = mesh.morphs.get_mut(between.target as usize) else {
                 continue;
             };
             let mut keys = KeyMaker::with_taken(morph.between.keys());
             let percent = (between.weight * 100.0).round();
             let key = keys.make(&format!("at-{percent}"), "between");
-            let shape = MorphShape {
-                points: rows.iter().map(|(id, _)| *id).collect(),
-                positions: rows.iter().map(|(_, delta)| *delta).collect(),
-                ..MorphShape::default()
-            };
             if between.weight > 0.0 && between.weight < 1.0 {
                 let weight = between.weight;
                 morph.between.insert(key, InBetween { weight, shape });

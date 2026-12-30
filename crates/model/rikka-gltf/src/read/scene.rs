@@ -32,6 +32,7 @@ pub(crate) fn read(
     }
 
     let mut claimed = vec![false; document.nodes.len()];
+    let mut attached = Vec::new();
     for (index, described) in document.nodes.iter().enumerate() {
         ctx.checkpoint()?;
         let parent = NodeId(index as u32);
@@ -48,9 +49,10 @@ pub(crate) fn read(
                 )));
                 continue;
             }
-            builder.attach(parent, NodeId(*child));
+            attached.push((parent, NodeId(*child)));
         }
     }
+    builder.attach_all(attached);
 
     let known_lights = lights(document).len();
     for (index, described) in document.nodes.iter().enumerate() {

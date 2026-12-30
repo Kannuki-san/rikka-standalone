@@ -1,12 +1,14 @@
 use glam::{Quat, Vec3};
 use rikka_mmd::{
-    Pmx, PmxBlend, PmxBoneFlags, PmxDisplayTarget, PmxLimits, PmxMaterialOffset, PmxOffsets,
+    Pmx, PmxBlend, PmxBoneFlags, PmxDisplayTarget, PmxGroupOffset, PmxLimits, PmxMaterialOffset,
+    PmxMorph, PmxOffsets,
 };
-use rikka_model_core::MaterialId;
+use rikka_model_core::{MaterialId, Warning};
 use rikka_rk3d::{
     BoneBind, BoneGroup, ConstraintStage, ElementRef, Expression, ExpressionBind, IkLimits, IkLink,
     Key, KeyMaker, MaterialBind, MaterialOperation, MaterialProperty, Names, Owner, Rule, Scope,
 };
+use rustc_hash::FxHashSet;
 
 use super::Reading;
 use super::faces::{category, listing};
@@ -20,6 +22,47 @@ pub(super) fn english_names(name: &str) -> Names {
             Names::from([(key, name.to_owned())])
         }
     }
+}
+
+fn loops_of(morphs: &[PmxMorph]) -> FxHashSet<(usize, usize)> {
+    #[derive(Clone, Copy)]
+    enum Mark {
+        New,
+        Open,
+        Done,
+    }
+    let added = |morph: usize| match &morphs[morph].offsets {
+        PmxOffsets::Group(offsets) => offsets.iter(),
+        _ => [].iter(),
+    };
+    let mut marks = vec![Mark::New; morphs.len()];
+    let mut loops = FxHashSet::default();
+    for start in 0..morphs.len() {
+        if !matches!(marks[start], Mark::New) {
+            continue;
+        }
+        marks[start] = Mark::Open;
+        let mut path = vec![(start, added(start))];
+        while let Some((morph, rest)) = path.last_mut() {
+            let morph = *morph;
+            let Some(offset) = rest.next() else {
+                marks[morph] = Mark::Done;
+                path.pop();
+                continue;
+            };
+            match marks.get(offset.morph) {
+                Some(Mark::New) => {
+                    marks[offset.morph] = Mark::Open;
+                    path.push((offset.morph, added(offset.morph)));
+                }
+                Some(Mark::Open) => {
+                    loops.insert((morph, offset.morph));
+                }
+                Some(Mark::Done) | None => {}
+            }
+        }
+    }
+    loops
 }
 
 pub(super) fn order_of(layer: i32, index: usize) -> i32 {
@@ -79,6 +122,7 @@ impl Reading<'_> {
     }
 
     fn pmx_expressions(&mut self, source: &Pmx, keys: &[Key]) {
+        let loops = loops_of(&source.morphs);
         for (index, morph) in source.morphs.iter().enumerate() {
             let mut expression = Expression {
                 roles: vec![listing(morph.panel)],
@@ -94,8 +138,17 @@ impl Reading<'_> {
                     morph.name
                 )),
                 PmxOffsets::Group(offsets) => {
+                    let is_looping =
+                        |offset: &PmxGroupOffset| loops.contains(&(index, offset.morph));
+                    if offsets.iter().any(is_looping) {
+                        self.warnings.push(Warning::Repaired(format!(
+                            "morph \"{}\" no longer adds up to itself",
+                            morph.name
+                        )));
+                    }
                     expression.expressions = offsets
                         .iter()
+                        .filter(|offset| !is_looping(offset))
                         .filter_map(|offset| {
                             Some(ExpressionBind {
                                 expression: keys.get(offset.morph)?.clone(),

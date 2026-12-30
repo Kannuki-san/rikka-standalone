@@ -461,6 +461,48 @@ fn run(name: &str, fixtures: &[rikka_test_meshes::Fixture], stacks: usize) {
     sweep.finish();
 }
 
+fn scatter(mesh: &mut Polymesh, rng: &mut Rng) {
+    let share = rng.pick(&[0.02, 0.3, 1.0]);
+    for position in &mut mesh.positions {
+        if rng.chance(share) {
+            position[rng.below(3)] = rng.pick(&[
+                f32::NAN,
+                f32::INFINITY,
+                f32::NEG_INFINITY,
+                f32::MAX,
+                1.0e30,
+                1.0e-40,
+            ]);
+        }
+    }
+}
+
+#[test]
+fn modifiers_end_on_points_that_are_nowhere() {
+    const CASES: u64 = 4000;
+    let fixtures = corpus();
+    let mut sweep = Sweep::new("scattered corpus");
+    for case in 0..CASES {
+        let mut rng = Rng::new(case);
+        let stack = [Modifier::new("Modifier", kind(&mut rng))];
+        let fixture = &fixtures[rng.below(fixtures.len())];
+        let mut mesh = fixture.mesh.clone();
+        let mut target = fixtures[rng.below(fixtures.len())].mesh.clone();
+        for mesh in [&mut mesh, &mut target] {
+            if rng.flip() {
+                scatter(mesh, &mut rng);
+            }
+        }
+        let world = world(&mut rng, &target);
+        let label = format!("{:?} on {}", stack[0].kind, fixture.name);
+        sweep.run(&label, || {
+            let evaluated = evaluate(&mesh, &stack, &world, Purpose::Viewport);
+            check_polymesh(&evaluated.mesh, false)
+        });
+    }
+    sweep.finish();
+}
+
 #[test]
 fn modifier_stacks_survive_corpus() {
     run("modifier corpus", &corpus(), STACKS);

@@ -219,7 +219,8 @@ async fn errors_and_debug_output_keep_secrets_out() {
         .get(format!("{url}/file?signature=hidden"))
         .header("cookie", "session=hidden")
         .header("authorization", "hidden");
-    let shown = format!("{request:?}").replace("signature=hidden", "");
+    let shown = format!("{request:?}");
+    assert!(shown.contains(&format!("{url}/file")), "{shown}");
     assert!(!shown.contains("hidden"), "{shown}");
 
     let response = request.send().await.unwrap();

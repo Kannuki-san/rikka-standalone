@@ -124,22 +124,24 @@ impl Reading<'_> {
         }
         let mut part = Part::new(definition, mesh);
         let weights = &self.model.node(node).morph_weights;
-        for (index, key) in whole.morphs.iter().enumerate() {
-            let Some(morph) = part.mesh.morphs.iter_mut().find(|morph| morph.key == *key) else {
+        let targets: FxHashMap<&Key, u32> = whole.morphs.iter().zip(0..).collect();
+        for (index, morph) in part.mesh.morphs.iter_mut().enumerate() {
+            let Some(&target) = targets.get(&morph.key) else {
                 continue;
             };
-            let value = weights.get(index).copied().unwrap_or(0.0);
+            let value = weights.get(target as usize).copied().unwrap_or(0.0);
             if value.is_finite() {
                 morph.default = value;
                 morph.min = value.min(0.0);
                 morph.max = value.max(1.0);
             }
             self.morphs
-                .entry((node, index as u32))
+                .entry((node, target))
                 .or_default()
                 .push(MorphPlace {
                     part: place.clone(),
-                    morph: key.clone(),
+                    morph: morph.key.clone(),
+                    index,
                 });
         }
         self.nodes.entry(node).or_default().push(place.clone());

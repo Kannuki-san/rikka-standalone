@@ -1,4 +1,6 @@
+use glam::Vec3;
 use rikka_mesh_modifiers::{BoundaryShape, Solidify, SolidifyMode, ThicknessMode};
+use rikka_polymesh::Polymesh;
 
 use crate::compare::{MeshData, assert_mesh, assert_order};
 use crate::support::{
@@ -61,6 +63,33 @@ fn complex_solidify_matches_blender() {
         assert_mesh(&evaluated, &expected);
         assert_order(&evaluated, &expected);
     }
+}
+
+#[test]
+fn the_shell_of_a_big_mesh_joins_its_group() {
+    const SIDE: u32 = 700;
+    let positions = (0..SIDE * SIDE)
+        .map(|point| Vec3::new((point % SIDE) as f32, (point / SIDE) as f32, 0.0))
+        .collect();
+    let faces = (0..SIDE - 1).flat_map(|row| {
+        (0..SIDE - 1).map(move |column| {
+            let at = row * SIDE + column;
+            [at, at + 1, at + 1 + SIDE, at + SIDE]
+        })
+    });
+    let mut mesh = Polymesh::from_polygons(positions, faces);
+    let shell = mesh.vertex_groups.add("Shell");
+    let solidify = Solidify {
+        thickness: 0.1,
+        shell_vertex_group: String::from("Shell"),
+        ..Solidify::default()
+    };
+    let evaluated = run(&mesh, solidify).mesh;
+    let marked = (0..evaluated.point_count())
+        .filter(|&point| evaluated.vertex_groups.weight(point, shell) == 1.0)
+        .count();
+    assert_eq!(evaluated.point_count(), mesh.point_count() * 2);
+    assert_eq!(marked, mesh.point_count());
 }
 
 #[test]

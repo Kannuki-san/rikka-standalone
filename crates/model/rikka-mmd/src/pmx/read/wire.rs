@@ -25,6 +25,7 @@ const DISPLAY_FRAME: usize = 13;
 const DISPLAY_TARGET: usize = 2;
 const RIGID_BODY: usize = 70;
 const JOINT: usize = 107;
+const LAST_GROUP: u8 = 15;
 
 pub(super) struct PmxFile {
     pub(super) pmx: Pmx,
@@ -610,6 +611,10 @@ fn read_display_frames(
     Ok(frames)
 }
 
+pub(super) fn read_group(reader: &mut ByteReader<'_>) -> Result<u8> {
+    Ok(reader.u8()?.min(LAST_GROUP))
+}
+
 fn read_rigid_bodies(reader: &mut ByteReader<'_>, header: &Header) -> Result<Vec<PmxRigidBody>> {
     let count = reader.count(RIGID_BODY, "rigid bodies")?;
     let mut bodies = Vec::with_capacity(count);
@@ -619,7 +624,7 @@ fn read_rigid_bodies(reader: &mut ByteReader<'_>, header: &Header) -> Result<Vec
             name,
             english_name,
             bone: index(reader, header.sizes.bone)?,
-            group: reader.u8()?,
+            group: read_group(reader)?,
             collision_mask: reader.u16()?,
             shape: PmxShape::from_byte(reader.u8()?),
             size: reader.vec3()?,

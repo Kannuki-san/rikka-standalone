@@ -201,6 +201,22 @@ async fn download_rejects_checksum_mismatch() {
 }
 
 #[tokio::test]
+async fn unfinished_downloads_keep_no_query_on_disk() {
+    let url = spawn(|_| Some(truncated(200, &[], &BODY[..8], BODY.len()))).await;
+    let directory = TempDir::new().expect("a temporary directory");
+    let destination = directory.path().join("payload.bin");
+    Client::new()
+        .download(format!("{url}/file?signature=hidden"), &destination)
+        .retry(RetryPolicy::never())
+        .start()
+        .await
+        .expect_err("the body is cut short");
+    let kept = std::fs::read_to_string(directory.path().join("payload.bin.part.meta"))
+        .expect("the download can be resumed");
+    assert!(!kept.contains("hidden"), "{kept}");
+}
+
+#[tokio::test]
 async fn download_stops_on_cancel() {
     let url = spawn(|_| Some(response(200, &[], BODY))).await;
     let directory = TempDir::new().expect("a temporary directory");

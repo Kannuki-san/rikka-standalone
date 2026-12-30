@@ -87,6 +87,7 @@ pub(crate) fn build(dom: &Dom, sources: &Sources<'_>) -> Result<Tree> {
         filters: HashMap::new(),
         building: Vec::new(),
         pictures: HashMap::new(),
+        linked: HashMap::new(),
         context_paint: None,
         glyphs: None,
         uses: 0,
@@ -139,6 +140,7 @@ struct Builder<'b> {
     filters: HashMap<NodeId, Cached<Filter>>,
     building: Vec<NodeId>,
     pictures: HashMap<NodeId, Option<PictureContent>>,
+    linked: HashMap<&'b str, Option<PictureContent>>,
     context_paint: Option<ContextPaint>,
     glyphs: Option<Glyphs>,
     uses: usize,
@@ -769,11 +771,15 @@ impl<'b> Builder<'b> {
 
     fn picture(&mut self, node: NodeId) -> Option<PictureContent> {
         let (dom, sources) = (self.dom, self.sources);
+        let linked = &mut self.linked;
         let content = self.pictures.entry(node).or_insert_with(|| {
             let href = dom.attribute(node, "href")?;
             match sources.prefetched {
                 Some(prefetched) => prefetched.get(href).cloned().flatten(),
-                None => picture(href, sources),
+                None => {
+                    let content = linked.entry(href);
+                    content.or_insert_with(|| picture(href, sources)).clone()
+                }
             }
         });
         let content = content.clone()?;
