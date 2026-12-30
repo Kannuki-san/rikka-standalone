@@ -84,7 +84,8 @@ impl Row {
     ) {
         let attribute = TextRun::new(line.title.to_owned(), TITLE)
             .medium()
-            .no_wrap();
+            .no_wrap()
+            .ellipsized();
         let width = measure_text(&attribute, None).width;
         ctx.clipped(RoundedRect::new(rect, 0.0), |ctx| {
             ctx.draw_text(rect, attribute, palette.ink(self.selected));
@@ -97,7 +98,7 @@ impl Row {
             (rect.max_x() - x).max(0.0),
             rect.size.height,
         );
-        let version = secondary(line.version);
+        let version = secondary(line.version).ellipsized();
         ctx.clipped(RoundedRect::new(room, 0.0), |ctx| {
             ctx.draw_text(room, version, palette.text_muted);
         });
@@ -168,7 +169,7 @@ impl Widget for Row {
             &line,
             Rect::new(left, top, (right - GAP - left).max(0.0), 18.0),
         );
-        let description = secondary(line.description);
+        let description = secondary(line.description).ellipsized();
         let room = Rect::new(left, bottom, (right - GAP - left).max(0.0), 16.0);
         ctx.clipped(RoundedRect::new(room, 0.0), |ctx| {
             ctx.draw_text(room, description, palette.text_muted);
