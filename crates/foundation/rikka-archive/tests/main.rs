@@ -1,3 +1,4 @@
+mod damaged;
 mod encryption;
 mod filenames;
 mod options;
