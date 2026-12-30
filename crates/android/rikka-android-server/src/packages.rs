@@ -4,20 +4,23 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use rikka_android_home::Edition;
 use rikka_android_package::{
-    AppFiles, Declared, Duty, Manifest, Package, Resources, Selection, Signer, Value,
+    AppFiles, Declared, Duty, Manifest, Package, Resources, Selection, Value,
 };
 use rikka_android_root::{APP_START, SYSTEM};
 use rikka_android_types::{
     ActivityInfo, ApplicationInfo, ComponentInfo, PackageInfo, PermissionInfo, ProviderInfo,
     ServiceInfo, Signature, SigningInfo,
 };
-use rikka_types::{hex, unix_millis};
+use rikka_types::unix_millis;
 
 use crate::drafts::Draft;
 use crate::google;
+use crate::libraries::Libraries;
+use crate::signing::{Capability, Signing};
 use crate::store::Store;
-use crate::{Device, Error, Keeper, Result};
+use crate::{Device, Error, Keeper, Result, System};
 
 pub(crate) const ANDROID: &str = "android";
 pub(crate) const ANY_USER_GRANT: u32 = 1000;
@@ -57,8 +60,8 @@ const SIGNATURE: i32 = 2;
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 struct Record {
     user: u32,
-    certificates: Vec<String>,
-    scheme: i32,
+    #[serde(flatten)]
+    signing: Signing,
     granted: BTreeSet<String>,
     #[serde(default)]
     refusals: BTreeMap<String, u32>,
@@ -75,8 +78,7 @@ pub(crate) struct Examined {
     pub(crate) files: AppFiles,
     duties: Vec<Duty>,
     processor: Option<&'static str>,
-    certificates: Vec<String>,
-    scheme: i32,
+    signing: Signing,
 }
 
 impl Examined {
@@ -101,8 +103,7 @@ impl Examined {
             duties: duties_of(files.duties(&selection), &name),
             files,
             processor,
-            certificates: certificates(&signers),
-            scheme: signers.first().map_or(0, |signer| signer.scheme),
+            signing: Signing::of(&signers),
         })
     }
 
@@ -135,6 +136,7 @@ struct Definition {
 #[derive(Debug)]
 pub(crate) struct Packages {
     data: PathBuf,
+    libraries: Libraries,
     installed: BTreeMap<String, Arc<Installed>>,
     permissions: BTreeMap<String, Definition>,
     users: BTreeMap<String, u32>,
@@ -154,6 +156,7 @@ impl Packages {
         fs::create_dir_all(data.join(APPS))?;
         let mut packages = Self {
             data: data.to_owned(),
+            libraries: Libraries::load(android)?,
             installed: BTreeMap::new(),
             permissions: BTreeMap::new(),
             users,
@@ -184,11 +187,20 @@ impl Packages {
             }
         }
         packages.known_users.save(&packages.users)?;
-        for (name, record) in records {
+        for (name, mut record) in records {
             let files = package_files(&packages.data.join(APPS).join(&name));
             match AppFiles::open(&files, &selection, &PROCESSORS) {
                 Ok(mut files) => {
                     let duties = duties_of(files.duties(&selection), &name);
+                    match files.signers().map(|signers| Signing::of(&signers)) {
+                        Ok(signing) if signing.trusts(&record.signing, Capability::Update) => {
+                            record.signing = signing;
+                        }
+                        Ok(_) => {}
+                        Err(error) => {
+                            tracing::warn!(%error, name, "failed to read who signed app");
+                        }
+                    }
                     packages.insert(&files, duties, record);
                 }
                 Err(error) => tracing::warn!(%error, name, "failed to read installed app"),
@@ -221,8 +233,7 @@ impl Packages {
         self.permissions.extend(definitions(manifest));
         let record = Record {
             user,
-            certificates: certificates(&signers),
-            scheme: signers.first().map_or(0, |signer| signer.scheme),
+            signing: Signing::of(&signers),
             granted: manifest.requested_permissions.iter().cloned().collect(),
             refusals: BTreeMap::new(),
             installed_at: 0,
@@ -241,6 +252,7 @@ impl Packages {
             .contains(NATIVE_PROCESSOR)
             .then_some(NATIVE_PROCESSOR);
         complete(&mut application, manifest, user, inside, folder, processor);
+        self.libraries.link(&mut application, manifest);
         if processor.is_some() {
             let libraries = format!("{inside}!/lib/{NATIVE_PROCESSOR}");
             application.native_library_dir = Some(libraries);
@@ -271,6 +283,7 @@ impl Packages {
             &folder,
             processor,
         );
+        self.libraries.link(&mut application, manifest);
         let splits: Vec<_> = package.files().filter_map(|(split, _)| split).collect();
         if !splits.is_empty() {
             let files = splits
@@ -297,6 +310,10 @@ impl Packages {
             .insert(manifest.package.clone(), Arc::new(app));
     }
 
+    pub(crate) fn libraries(&self) -> &Libraries {
+        &self.libraries
+    }
+
     pub(crate) fn user_of(&mut self, package: &str) -> u32 {
         if let Some(user) = self.users.get(package) {
             return *user;
@@ -311,8 +328,14 @@ impl Packages {
 
     pub(crate) fn check(&self, examined: &Examined) -> Result<()> {
         let name = &examined.files.manifest().package;
+        if google::is_forged(name, &examined.signing) {
+            return Err(Error::Forged(name.clone()));
+        }
         let is_foreign = self.installed.get(name).is_some_and(|before| {
-            before.is_system() || before.record.certificates != examined.certificates
+            let is_update = examined
+                .signing
+                .trusts(&before.record.signing, Capability::Update);
+            before.is_system() || !is_update
         });
         match is_foreign {
             true => Err(Error::OtherSigner(name.clone())),
@@ -335,9 +358,8 @@ impl Packages {
             Some(before) => before.record.clone(),
             None => Record {
                 user,
-                certificates: examined.certificates.clone(),
-                scheme: 0,
-                granted: match google::is_replacement(&examined.certificates) {
+                signing: Signing::default(),
+                granted: match google::is_replacement(&examined.signing) {
                     true => manifest.requested_permissions.iter().cloned().collect(),
                     false => BTreeSet::new(),
                 },
@@ -349,7 +371,7 @@ impl Packages {
             },
         };
         let record = Record {
-            scheme: examined.scheme,
+            signing: examined.signing.clone(),
             updated_at: now(),
             installer: installer.map(str::to_owned).or(record.installer),
             ..record
@@ -361,26 +383,30 @@ impl Packages {
     }
 
     fn settle_grants(&mut self) {
-        let is_settled = |app: &Installed, name: &String| {
+        let is_settled = |app: &Installed, is_google: bool, name: &String| {
             let Some(known) = self.permissions.get(name) else {
                 return false;
             };
-            match known.info.protection_level & PROTECTION_MASK {
-                NORMAL => true,
-                SIGNATURE => {
-                    let definer = self.installed.get(&known.package);
-                    definer.is_some_and(|definer| definer.has_signer_of(app))
-                }
-                _ => false,
+            let level = known.info.protection_level & PROTECTION_MASK;
+            if [NORMAL, DANGEROUS].contains(&level) {
+                return level == NORMAL;
             }
+            let definer = self.installed.get(&known.package);
+            definer.is_some_and(|definer| {
+                is_google && (definer.is_system() || definer.google().is_some())
+                    || level == SIGNATURE && definer.is_kin_of(app, Capability::Permission)
+            })
         };
         let settled: Vec<_> = self
             .installed
             .iter()
             .filter(|(_, app)| !app.is_system())
             .map(|(name, app)| {
+                let is_google = app.google().is_some();
                 let requested = app.manifest.requested_permissions.iter();
-                let settled = requested.filter(|name| is_settled(app, name)).cloned();
+                let settled = requested
+                    .filter(|name| is_settled(app, is_google, name))
+                    .cloned();
                 (name.clone(), Vec::from_iter(settled))
             })
             .collect();
@@ -476,6 +502,12 @@ impl Packages {
     }
 }
 
+impl System {
+    pub(crate) fn app_folder(&self, package: &str) -> PathBuf {
+        self.place.data.join(APPS).join(package)
+    }
+}
+
 pub(crate) fn remove_folders(data: &Path, keeper: &dyn Keeper, package: &str) -> io::Result<()> {
     let app = match fs::remove_dir_all(data.join(APPS).join(package)) {
         Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
@@ -501,13 +533,6 @@ fn apex_app_folders(android: &Path) -> impl Iterator<Item = String> {
         let name = package.file_name().to_string_lossy().into_owned();
         ["app", "priv-app"].map(|kind| format!("{APEX}/{name}/{kind}"))
     })
-}
-
-fn certificates(signers: &[Signer]) -> Vec<String> {
-    signers
-        .iter()
-        .map(|signer| hex::encode(&signer.certificate))
-        .collect()
 }
 
 fn definitions(manifest: &Manifest) -> impl Iterator<Item = (String, Definition)> {
@@ -577,15 +602,6 @@ fn complete(
         application.target_sdk
     ));
     application.security_info_user = some(":complete".to_owned());
-    let files: Vec<_> = manifest
-        .used_libraries
-        .iter()
-        .filter(|(library, _)| {
-            library.starts_with("org.apache.") || library.starts_with("android.")
-        })
-        .map(|(library, _)| Some(format!("/system/framework/{library}.jar")))
-        .collect();
-    application.shared_library_files = (!files.is_empty()).then_some(files);
 }
 
 pub(crate) fn label(
@@ -612,19 +628,28 @@ impl Installed {
         }
     }
 
+    pub(crate) fn google(&self) -> Option<Edition> {
+        google::edition(self.name(), &self.record.signing)
+    }
+
     pub(crate) fn duties(&self) -> &[Duty] {
         &self.duties
     }
 
-    pub(crate) fn shown_certificates(&self) -> Vec<Vec<u8>> {
-        match google::shown_certificate(&self.manifest, &self.record.certificates) {
-            Some(shown) => vec![shown],
-            None => {
-                let own = self.record.certificates.iter();
-                own.filter_map(|certificate| hex::decode(certificate).ok())
-                    .collect()
-            }
-        }
+    fn replaced_certificate(&self) -> Option<Vec<Vec<u8>>> {
+        let shown = google::shown_certificate(&self.manifest, &self.record.signing);
+        shown.map(|shown| vec![shown])
+    }
+
+    pub(crate) fn known_certificates(&self) -> Vec<Vec<u8>> {
+        let signing = &self.record.signing;
+        self.replaced_certificate()
+            .or_else(|| signing.history())
+            .unwrap_or_else(|| signing.certificates())
+    }
+
+    pub(crate) fn own_certificates(&self) -> Vec<Vec<u8>> {
+        self.record.signing.certificates()
     }
 
     pub(crate) fn installer(&self) -> Option<&str> {
@@ -675,8 +700,8 @@ impl Installed {
         self.provider_of(authority).is_some()
     }
 
-    pub(crate) fn has_signer_of(&self, other: &Self) -> bool {
-        self.record.certificates == other.record.certificates
+    pub(crate) fn is_kin_of(&self, other: &Self, with: Capability) -> bool {
+        self.record.signing.is_kin_of(&other.record.signing, with)
     }
 
     pub(crate) fn is_made_with_unity(&self) -> bool {
@@ -773,9 +798,11 @@ impl Installed {
                     .collect()
             })
         }
-        let signatures = || -> Vec<_> {
-            let shown = self.shown_certificates().into_iter();
-            shown
+        let own = &self.record.signing;
+        let replaced = self.replaced_certificate();
+        let signatures = |certificates: Vec<Vec<u8>>| -> Vec<_> {
+            certificates
+                .into_iter()
                 .map(|certificate| Some(Signature { certificate }))
                 .collect()
         };
@@ -810,11 +837,17 @@ impl Installed {
                     |name: &String| REQUIRED | if self.is_granted(name) { GRANTED } else { 0 };
                 requested.iter().map(flag).collect()
             }),
-            signatures: is_asked(SIGNATURES).then(signatures),
+            signatures: is_asked(SIGNATURES)
+                .then(|| signatures(replaced.clone().unwrap_or_else(|| own.oldest()))),
             signing: is_asked(SIGNING).then(|| SigningInfo {
-                signatures: Some(signatures()),
-                scheme: self.record.scheme,
-                past: None,
+                past: match replaced {
+                    Some(_) => None,
+                    None => own.history().map(signatures),
+                },
+                scheme: own.scheme(),
+                signatures: Some(signatures(
+                    replaced.clone().unwrap_or_else(|| own.certificates()),
+                )),
             }),
             install_location: -1,
             compile_sdk: self.application.compile_sdk,

@@ -8,7 +8,7 @@ use rikka_android_session::{App, Candidate, Permission};
 use rikka_android_types::{ActivityInfo, Bundle, ComponentName, Intent, Uri, Variant};
 use tempfile::TempDir;
 
-use crate::activity_task_manager::Beginning;
+use crate::activity_task_manager::{Beginning, NEW_TASK};
 use crate::drafts::Draft;
 use crate::packages::{
     ANY_USER_GRANT, Examined, Installed, TRANSLATED_PROCESSOR, is_asked_for, label, make_folders,
@@ -25,7 +25,6 @@ const BROWSABLE: &str = "android.intent.category.BROWSABLE";
 const PACKAGE_ADDED: &str = "android.intent.action.PACKAGE_ADDED";
 const PACKAGE_REMOVED: &str = "android.intent.action.PACKAGE_REMOVED";
 const UID_EXTRA: &str = "android.intent.extra.UID";
-const NEW_TASK: i32 = 0x1000_0000;
 const COMMON_SCHEMES: [&str; 7] = ["http", "https", "mailto", "file", "content", "tel", "sms"];
 
 const USUAL_TYPES: [&str; 25] = [
@@ -165,6 +164,7 @@ impl System {
             is_running,
             types: app.file_types(),
             is_translated: app.application.primary_abi.as_deref() == Some(TRANSLATED_PROCESSOR),
+            google: app.google(),
         }
     }
 
@@ -174,7 +174,7 @@ impl System {
         app.ok_or_else(|| Error::NotInstalled(package.to_owned()))
     }
 
-    fn own_apps(&self) -> Vec<Arc<Installed>> {
+    pub(crate) fn own_apps(&self) -> Vec<Arc<Installed>> {
         let packages = self.packages.lock();
         let own = packages.all().filter(|app| !app.is_system());
         own.cloned().collect()
@@ -213,7 +213,7 @@ impl System {
     /// What a package file would install, or why it cannot.
     pub fn inspect(&self, file: &Path) -> Result<Candidate> {
         let device = self.device.lock().clone();
-        let unpacked = self.unpack(file)?;
+        let unpacked = self.unpack(&[file.to_owned()])?;
         let packages = &unpacked.contents.packages;
         let examined = Examined::of(packages, &device)?;
         self.packages.lock().check(&examined)?;
@@ -241,9 +241,9 @@ impl System {
         })
     }
 
-    /// Installs a package file, or updates the app in it.
-    pub fn install(self: &Arc<Self>, file: &Path) -> Result<App> {
-        let unpacked = self.unpack(file)?;
+    /// Installs the app that package files make up, or updates it.
+    pub fn install(self: &Arc<Self>, files: &[PathBuf]) -> Result<App> {
+        let unpacked = self.unpack(files)?;
         let draft = self.draft(&unpacked.contents.packages)?;
         let app = self.install_draft(draft, None)?;
         self.share_expansions(app.name(), &unpacked.contents.expansions)?;
@@ -271,10 +271,16 @@ impl System {
         Ok(app)
     }
 
-    fn unpack(&self, file: &Path) -> Result<Unpacked> {
+    fn unpack(&self, files: &[PathBuf]) -> Result<Unpacked> {
         let folder = self.work_folder()?;
+        let mut contents = Contents::default();
+        for file in files {
+            let found = rikka_android_package::unpack(file, folder.path())?;
+            contents.packages.extend(found.packages);
+            contents.expansions.extend(found.expansions);
+        }
         Ok(Unpacked {
-            contents: rikka_android_package::unpack(file, folder.path())?,
+            contents,
             _folder: folder,
         })
     }

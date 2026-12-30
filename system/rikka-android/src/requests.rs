@@ -54,7 +54,7 @@ impl Requests {
         match request {
             Request::Apps => value(Ok(system.apps())),
             Request::Inspect { file } => value(system.inspect(&file)),
-            Request::Install { file } => value(system.install(&file)),
+            Request::Install { files } => value(system.install(&files)),
             Request::Uninstall { package } => value(system.uninstall(&package)),
             Request::Open { package } => value(system.open(&package)),
             Request::OpenFiles { package, files } => value(system.open_files(&package, &files)),
@@ -65,6 +65,7 @@ impl Requests {
                 permission,
                 is_granted,
             } => value(system.grant(&package, &permission, is_granted)),
+            Request::GoogleDevice => value(system.google_device()),
             Request::Stop { package } => {
                 system.stop(package.as_deref());
                 Ok(Value::Null)

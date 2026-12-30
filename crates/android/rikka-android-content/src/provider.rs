@@ -140,7 +140,7 @@ fn read_asking(data: &mut Reader, caller: Caller) -> rikka_android_binder::Resul
         let _process = data.i32()?;
         let _user = data.i32()?;
         let _device = data.i32()?;
-        data.string8()
+        data.optional_string()
     })?;
     Ok(Asking { caller, package })
 }

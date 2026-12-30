@@ -6,6 +6,7 @@ pub(crate) type Result<T, E = Error> = std::result::Result<T, E>;
 pub(crate) enum Refusal {
     KeyNotFound = 7,
     InvalidKey = 4,
+    PermissionDenied = 6,
     UnsupportedPurpose = -2,
     IncompatiblePurpose = -3,
     UnsupportedAlgorithm = -4,
@@ -18,6 +19,8 @@ pub(crate) enum Refusal {
     InvalidArgument = -38,
     InvalidNonce = -52,
     UnsupportedCurve = -61,
+    ChallengeMissing = -63,
+    CannotAttestIds = -66,
     NoSuchHardware = -68,
     Unimplemented = -100,
     Unknown = -1000,

@@ -149,6 +149,7 @@ fn signer(bytes: &[u8], statement: &[u8]) -> Result<Signer> {
     Ok(Signer {
         certificate: found.ok_or(Error::Signature)?.to_vec(),
         scheme: SCHEME,
+        past: Vec::new(),
     })
 }
 

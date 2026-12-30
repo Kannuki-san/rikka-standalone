@@ -662,8 +662,37 @@ impl Parcelable for SharedLibraryInfo {
         List::<Text>::write(&self.certificate_digests, parcel);
     }
 
-    fn read(_: &mut Reader) -> Result<Self> {
-        Err(Error::Parcel)
+    fn read(parcel: &mut Reader) -> Result<Self> {
+        let nobody = |parcel: &mut Reader| match parcel.len()? {
+            None | Some(0) => Ok(()),
+            Some(_) => Err(Error::Parcel),
+        };
+        let path = parcel.string8()?;
+        let package_name = parcel.string8()?;
+        let code_paths = parcel.optional(|parcel| parcel.list(Reader::string8))?;
+        let name = parcel.string8()?;
+        let version = parcel.i64()?;
+        let kind = parcel.i32()?;
+        if parcel.string()? != VERSIONED_PACKAGE {
+            return Err(Error::Parcel);
+        }
+        let declaring_package = VersionedPackage::read(parcel)?;
+        nobody(parcel)?;
+        let dependencies = List::<Maybe<Self>>::read(parcel)?;
+        let is_native = parcel.bool()?;
+        nobody(parcel)?;
+        Ok(Self {
+            path,
+            package_name,
+            code_paths,
+            name,
+            version,
+            kind,
+            declaring_package,
+            dependencies,
+            is_native,
+            certificate_digests: List::<Text>::read(parcel)?,
+        })
     }
 }
 

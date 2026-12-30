@@ -3,8 +3,9 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use rikka_archive::{ExtractOptions, LinkTargets};
-use rikka_net::{CancelToken, Checksum, Flow, Overwrite, blocking};
+use rikka_net::{CancelToken, Flow};
 
+use crate::download::fetch;
 use crate::error::{At, Error, Result};
 use crate::home::lock;
 use crate::{Home, Release};
@@ -35,7 +36,7 @@ impl Progress {
     }
 }
 
-fn clear(path: &Path) -> Result<()> {
+pub(crate) fn clear(path: &Path) -> Result<()> {
     let removed = match path.is_dir() {
         true => fs::remove_dir_all(path),
         false => fs::remove_file(path),
@@ -67,30 +68,20 @@ impl Home {
         self.check_space(release)?;
         let archive = releases.join(format!("{}{ARCHIVE}", release.name));
         if !archive.exists() {
-            let checksum = Checksum::sha256(&release.sha256).map_err(Error::Download)?;
-            let told = on_progress.clone();
-            let total = release.bytes;
-            let transfer = blocking::Client::default()
-                .download(release.url.as_str(), &archive)
-                .checksum(checksum)
-                .overwrite(Overwrite::Replace)
-                .resume(true)
-                .cancel_token(cancel.clone())
-                .on_progress(move |progress| {
+            let (told, total) = (on_progress.clone(), release.bytes);
+            fetch(
+                &release.url,
+                &archive,
+                &release.sha256,
+                cancel,
+                move |progress| {
                     told(Progress {
                         stage: Stage::Downloading,
                         done: progress.transferred,
                         total: progress.total.unwrap_or(total),
                     });
-                    Flow::Continue
-                })
-                .spawn();
-            transfer
-                .join()
-                .map_err(|error| match cancel.is_cancelled() {
-                    true => Error::Cancelled,
-                    false => Error::Download(error),
-                })?;
+                },
+            )?;
         }
 
         let folder = releases.join(&release.name);

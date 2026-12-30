@@ -16,9 +16,11 @@ use crate::activity_task_manager::into_exception;
 use crate::documents;
 use crate::installer::{INSTALLS, Installer};
 use crate::packages::{Installed, NO_DETAILS};
+use crate::signing::Capability;
 use crate::system::FEATURES;
 
 const DEFAULT_ONLY: i64 = 1 << 16;
+const WITH_DISABLED: i64 = 1 << 9;
 const GRANTED: i32 = 0;
 const DENIED: i32 = -1;
 const SAME_SIGNERS: i32 = 0;
@@ -69,12 +71,14 @@ impl System {
         &self,
         intent: &Intent,
         mime_type: Option<&str>,
-        needs_default: bool,
+        flags: i64,
         parts: impl Fn(&Installed) -> &[rikka_android_package::Declared<T>],
         component: impl Fn(&T) -> &ComponentInfo,
         answer: impl Fn(&Installed, &T) -> Answer,
     ) -> Vec<Found> {
         let intent = intent.selector.as_deref().unwrap_or(intent);
+        let needs_default = flags & DEFAULT_ONLY != 0;
+        let with_disabled = flags & WITH_DISABLED != 0;
         let packages = self.packages.lock();
         let mut found = Vec::new();
         for app in packages.all() {
@@ -83,12 +87,12 @@ impl System {
                 (None, Some(package)) => package == app.name(),
                 (None, None) => true,
             };
-            if !is_meant || !app.application.is_enabled {
+            if !is_meant || !(with_disabled || app.application.is_enabled) {
                 continue;
             }
             for part in parts(app)
                 .iter()
-                .filter(|part| app.is_enabled(component(&part.info)))
+                .filter(|part| with_disabled || app.is_enabled(component(&part.info)))
             {
                 let best = match &intent.component {
                     Some(name) if is_named(component(&part.info), name) => Some((None, 0)),
@@ -124,17 +128,11 @@ impl System {
         found
     }
 
-    fn activities(
-        &self,
-        intent: &Intent,
-        mime_type: Option<&str>,
-        needs_default: bool,
-        flags: i64,
-    ) -> Vec<Found> {
+    fn activities(&self, intent: &Intent, mime_type: Option<&str>, flags: i64) -> Vec<Found> {
         self.find(
             intent,
             mime_type,
-            needs_default,
+            flags,
             |app| &app.manifest.activities,
             |info: &ActivityInfo| &info.component,
             |app, info| Answer::Activity(Box::new(app.activity(info, flags))),
@@ -146,10 +144,11 @@ impl System {
         intent: &Intent,
         mime_type: Option<&str>,
     ) -> Vec<ActivityInfo> {
-        let needs_default = intent.component.is_none();
-        let found = self
-            .activities(intent, mime_type, needs_default, NO_DETAILS)
-            .into_iter();
+        let flags = match intent.component {
+            Some(_) => NO_DETAILS,
+            None => DEFAULT_ONLY,
+        };
+        let found = self.activities(intent, mime_type, flags).into_iter();
         found
             .filter_map(|found| match found.answer {
                 Answer::Activity(info) => Some(*info),
@@ -162,7 +161,7 @@ impl System {
         self.find(
             intent,
             mime_type,
-            false,
+            flags,
             |app| &app.manifest.receivers,
             |info: &ActivityInfo| &info.component,
             |app, info| Answer::Activity(Box::new(app.activity(info, flags))),
@@ -173,7 +172,7 @@ impl System {
         self.find(
             intent,
             mime_type,
-            false,
+            flags,
             |app| &app.manifest.services,
             |info: &ServiceInfo| &info.component,
             |app, info| Answer::Service(app.service(info, flags)),
@@ -236,12 +235,12 @@ fn list(found: Vec<Found>) -> Option<ParceledList> {
 
 fn is_signed_by(app: &Installed, certificate: Option<&[u8]>, kind: i32) -> bool {
     const AS_SHA256: i32 = 1;
-    let shown = app.shown_certificates();
-    let mut shown = shown.iter();
+    let known = app.known_certificates();
+    let mut known = known.iter();
     certificate.is_some_and(|wanted| {
-        shown.any(|shown| match kind {
-            AS_SHA256 => Sha256::digest(shown).as_slice() == wanted,
-            _ => shown == wanted,
+        known.any(|known| match kind {
+            AS_SHA256 => Sha256::digest(known).as_slice() == wanted,
+            _ => known == wanted,
         })
     })
 }
@@ -350,12 +349,7 @@ impl IPackageManager for PackageManager {
         let Some(intent) = intent else {
             return Ok(None);
         };
-        let found = self.0.activities(
-            &intent,
-            mime_type.as_deref(),
-            flags & DEFAULT_ONLY != 0,
-            flags,
-        );
+        let found = self.0.activities(&intent, mime_type.as_deref(), flags);
         Ok(found.into_iter().next().map(Found::into_info))
     }
 
@@ -367,11 +361,7 @@ impl IPackageManager for PackageManager {
         flags: i64,
         _: i32,
     ) -> Result<Option<ParceledList>> {
-        let needs_default = flags & DEFAULT_ONLY != 0;
-        let found = intent.map(|intent| {
-            self.0
-                .activities(&intent, mime_type.as_deref(), needs_default, flags)
-        });
+        let found = intent.map(|intent| self.0.activities(&intent, mime_type.as_deref(), flags));
         Ok(list(found.unwrap_or_default()))
     }
 
@@ -414,7 +404,7 @@ impl IPackageManager for PackageManager {
         let found = self.0.find(
             &intent,
             mime_type.as_deref(),
-            false,
+            flags,
             |app| &app.manifest.providers,
             |info: &ProviderInfo| &info.component,
             |app, info| Answer::Provider(app.provider(info, flags)),
@@ -513,7 +503,7 @@ impl IPackageManager for PackageManager {
         let [one, other] = [one, other].map(|name| self.app(name.as_deref()));
         let is_same = one
             .zip(other)
-            .is_some_and(|(one, other)| one.has_signer_of(&other));
+            .is_some_and(|(one, other)| one.is_kin_of(&other, Capability::Permission));
         Ok(if is_same { SAME_SIGNERS } else { OTHER_SIGNERS })
     }
 
@@ -577,13 +567,7 @@ impl IPackageManager for PackageManager {
     }
 
     fn get_system_shared_library_names(&self, _: Caller) -> Result<Vec<String>> {
-        const LIBRARIES: [&str; 4] = [
-            "android.test.base",
-            "android.test.mock",
-            "android.test.runner",
-            "org.apache.http.legacy",
-        ];
-        Ok(LIBRARIES.map(str::to_owned).to_vec())
+        Ok(self.0.packages.lock().libraries().names())
     }
 
     fn get_component_enabled_setting(
@@ -742,9 +726,7 @@ impl IPackageManager for PackageManager {
         };
         intent.component = None;
         intent.package = Some(name.package.clone());
-        let found = self
-            .0
-            .activities(&intent, mime_type.as_deref(), false, NO_DETAILS);
+        let found = self.0.activities(&intent, mime_type.as_deref(), NO_DETAILS);
         Ok(found.iter().any(|found| match &found.answer {
             Answer::Activity(info) => is_named(&info.component, &name),
             _ => false,

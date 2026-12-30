@@ -25,4 +25,4 @@ pub use manifest::{Declared, Feature, Manifest, Provider};
 pub use package::Package;
 pub use read::Value;
 pub use resources::{Picture, Resources, Selection};
-pub use signature::Signer;
+pub use signature::{Predecessor, Signer};

@@ -130,6 +130,19 @@ impl Material {
         }
     }
 
+    pub(crate) fn curve(&self) -> Option<EcCurve> {
+        match self {
+            Self::Aes(_) | Self::Hmac(_) | Self::Rsa(_) => None,
+            Self::P256(_) => Some(EcCurve::P_256),
+            Self::P384(_) => Some(EcCurve::P_384),
+            Self::P521(_) => Some(EcCurve::P_521),
+        }
+    }
+
+    pub(crate) fn is_pair(&self) -> bool {
+        !matches!(self, Self::Aes(_) | Self::Hmac(_))
+    }
+
     pub(crate) fn public(&self) -> Result<Option<Vec<u8>>> {
         let invalid = |_| Refusal::Unknown;
         let document = match self {

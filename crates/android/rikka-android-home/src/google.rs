@@ -1,126 +1,114 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use rikka_net::{CancelToken, Checksum, Flow, Overwrite, blocking};
-use serde::Deserialize;
+use rikka_net::{CancelToken, blocking};
+use serde::{Deserialize, Serialize};
 
+use crate::download::fetch;
 use crate::error::{At as _, Error, Result};
+use crate::{catalogue, microg};
 
-const NEWEST: &str = "https://api.github.com/repos/microg/GmsCore/releases/latest";
-const FORMAT: &str = "application/vnd.github+json";
-const DIGEST: &str = "sha256:";
+const LONGEST_OFFER: usize = 16 << 20;
 
-/// A release of microG, free software that stands in for Google's services on
-/// which many apps rely.
+/// Who makes the services many apps rely on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Edition {
+    /// Google, with the Play Store.
+    Google,
+    /// microG, free software that stands in for Google's.
+    MicroG,
+}
+
+/// The services of Google that many apps rely on, or what stands in for them,
+/// as they are downloaded.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GoogleServices {
+    pub edition: Edition,
     pub version: String,
-    files: Vec<Asset>,
+    pub(crate) packages: Vec<Package>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-struct Asset {
-    name: String,
-    browser_download_url: String,
-    size: u64,
-    digest: Option<String>,
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Package {
+    pub(crate) name: &'static str,
+    pub(crate) files: Vec<Asset>,
 }
 
-#[derive(Debug, Deserialize)]
-struct Release {
-    tag_name: String,
-    assets: Vec<Asset>,
-}
-
-fn is_file_of(name: &str, package: &str) -> bool {
-    let rest = name
-        .strip_prefix(package)
-        .and_then(|rest| rest.strip_prefix('-'));
-    let number = rest.and_then(|rest| rest.strip_suffix(".apk"));
-    number.is_some_and(|number| number.bytes().all(|digit| digit.is_ascii_digit()))
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Asset {
+    pub(crate) name: String,
+    pub(crate) url: String,
+    pub(crate) bytes: u64,
+    pub(crate) sha256: String,
 }
 
 impl GoogleServices {
-    /// The packages it consists of, the one with the services first.
-    pub const PACKAGES: [&'static str; 2] = ["com.google.android.gms", "com.android.vending"];
+    /// The package apps ask for the services.
+    pub const SERVICES: &'static str = "com.google.android.gms";
+    /// The package of the store.
+    pub const STORE: &'static str = "com.android.vending";
+    /// The package with what Google's own services keep about the device.
+    pub const FRAMEWORK: &'static str = "com.google.android.gsf";
 
-    /// Asks for the newest release.
-    pub fn newest() -> Result<Self> {
-        let release = blocking::Client::default()
-            .get(NEWEST)
-            .header("accept", FORMAT)
+    /// Asks for the newest ones.
+    pub fn newest(edition: Edition) -> Result<Self> {
+        let url = match edition {
+            Edition::Google => catalogue::ADDRESS,
+            Edition::MicroG => microg::NEWEST,
+        };
+        let answer = blocking::Client::default()
+            .get(url)
             .send()
             .and_then(|answer| answer.error_for_status())
-            .and_then(|answer| answer.bytes())
+            .and_then(|answer| answer.bytes_limited(LONGEST_OFFER))
             .map_err(Error::Download)?;
-        Self::read(&release)
-    }
-
-    /// Understands how GitHub describes a release.
-    pub fn read(release: &[u8]) -> Result<Self> {
-        let release: Release = serde_json::from_slice(release).map_err(Error::Described)?;
-        let files = Self::PACKAGES.map(|package| {
-            let mut assets = release.assets.iter();
-            let found = assets.find(|asset| is_file_of(&asset.name, package));
-            found.cloned().ok_or(Error::Incomplete(package))
-        });
-        Ok(Self {
-            version: release.tag_name.trim_start_matches('v').to_owned(),
-            files: files.into_iter().collect::<Result<_>>()?,
-        })
+        match edition {
+            Edition::Google => Self::read_catalogue(&answer, catalogue::KEY),
+            Edition::MicroG => Self::read_release(&answer),
+        }
     }
 
     /// How much is downloaded.
     #[must_use]
     pub fn bytes(&self) -> u64 {
-        self.files.iter().map(|file| file.size).sum()
+        let files = self.packages.iter().flat_map(|package| &package.files);
+        files.map(|file| file.bytes).sum()
     }
 
-    /// Whether an app with its services is of this release.
+    /// Whether they are to take the place of an installed version. The Play
+    /// Store updates Google's own ones by itself.
     #[must_use]
-    pub fn is_installed(&self, version: Option<&str>) -> bool {
-        version.is_some_and(|version| version.trim_start_matches('v').starts_with(&self.version))
+    pub fn updates(&self, installed: &str) -> bool {
+        self.edition == Edition::MicroG
+            && !installed.trim_start_matches('v').starts_with(&self.version)
     }
 
-    /// Downloads its packages into a folder, and tells of the share that is
-    /// there.
+    /// Downloads the files of each package into a folder, in the order they are
+    /// to be installed in, and tells of the share that is there.
     pub fn download(
         &self,
         folder: &Path,
         cancel: &CancelToken,
         on_progress: impl Fn(f32) + Clone + Send + 'static,
-    ) -> Result<Vec<PathBuf>> {
-        fs::create_dir_all(folder).at(folder)?;
+    ) -> Result<Vec<Vec<PathBuf>>> {
         let total = self.bytes().max(1) as f32;
         let mut before = 0;
-        let mut files = Vec::new();
-        for file in &self.files {
-            let path = folder.join(&file.name);
-            let digest = file
-                .digest
-                .as_deref()
-                .and_then(|digest| digest.strip_prefix(DIGEST));
-            let digest = digest.ok_or(Error::Unverifiable)?;
-            let (told, start) = (on_progress.clone(), before);
-            let transfer = blocking::Client::default()
-                .download(file.browser_download_url.as_str(), &path)
-                .checksum(Checksum::sha256(digest).map_err(Error::Download)?)
-                .overwrite(Overwrite::Replace)
-                .cancel_token(cancel.clone())
-                .on_progress(move |progress| {
+        let mut packages = Vec::new();
+        for package in &self.packages {
+            let folder = folder.join(package.name);
+            fs::create_dir_all(&folder).at(&folder)?;
+            let mut paths = Vec::new();
+            for file in &package.files {
+                let path = folder.join(&file.name);
+                let (told, start) = (on_progress.clone(), before);
+                fetch(&file.url, &path, &file.sha256, cancel, move |progress| {
                     told((start + progress.transferred) as f32 / total);
-                    Flow::Continue
-                })
-                .spawn();
-            transfer
-                .join()
-                .map_err(|error| match cancel.is_cancelled() {
-                    true => Error::Cancelled,
-                    false => Error::Download(error),
                 })?;
-            before += file.size;
-            files.push(path);
+                before += file.bytes;
+                paths.push(path);
+            }
+            packages.push(paths);
         }
-        Ok(files)
+        Ok(packages)
     }
 }

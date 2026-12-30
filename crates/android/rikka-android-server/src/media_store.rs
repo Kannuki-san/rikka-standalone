@@ -72,7 +72,7 @@ impl System {
         let system = Arc::downgrade(self);
         let begun = thread::Builder::new()
             .name(THREAD.to_owned())
-            .spawn(move || follow(&system, &Remote(provider), &looks));
+            .spawn(move || follow(&system, &Remote::new(provider), &looks));
         if let Err(error) = begun {
             tracing::error!(%error, "failed to look for media");
         }

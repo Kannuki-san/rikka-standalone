@@ -3,12 +3,12 @@ mod listed;
 use std::io::{self, IsTerminal as _, Write as _};
 
 use cli_command::AndroidCommand;
-use rikka_android_home::{CancelToken, GoogleServices, Home, Progress, Release, Stage};
-use rikka_android_session::Session;
+use rikka_android_home::{CancelToken, Edition, GoogleServices, Home, Progress, Release, Stage};
+use rikka_android_session::{Adding, Session};
 use rikka_dirs::Paths;
 
 use self::listed::{Standing, apps, permissions};
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::printer::Printer;
 
 pub(super) fn run(command: AndroidCommand, printer: Printer) -> Result<()> {
@@ -20,7 +20,7 @@ pub(super) fn run(command: AndroidCommand, printer: Printer) -> Result<()> {
         AndroidCommand::Apps => return printer.report(&apps(session.apps()?)),
         AndroidCommand::Install { files } => {
             for file in files {
-                let app = session.install(&file)?;
+                let app = session.install(&[file])?;
                 writeln!(io::stdout().lock(), "{}", app.package)?;
             }
         }
@@ -34,8 +34,19 @@ pub(super) fn run(command: AndroidCommand, printer: Printer) -> Result<()> {
         AndroidCommand::Allow { app, permission } => session.grant(&app, &permission, true)?,
         AndroidCommand::Deny { app, permission } => session.grant(&app, &permission, false)?,
         AndroidCommand::Stop { app } => session.stop(app.as_deref())?,
-        AndroidCommand::AddGoogleServices => add_google_services(&session)?,
+        AndroidCommand::AddGoogleServices { microg } => {
+            let edition = if microg {
+                Edition::MicroG
+            } else {
+                Edition::Google
+            };
+            add_google_services(&session, edition)?;
+        }
         AndroidCommand::RemoveGoogleServices => session.remove_google_services()?,
+        AndroidCommand::GoogleDevice => {
+            let device = session.google_device()?.ok_or(Error::NoGoogleDevice)?;
+            writeln!(io::stdout().lock(), "{device}")?;
+        }
         AndroidCommand::Folder => {
             writeln!(io::stdout().lock(), "{}", home.data().display())?;
         }
@@ -43,12 +54,18 @@ pub(super) fn run(command: AndroidCommand, printer: Printer) -> Result<()> {
     Ok(())
 }
 
-fn add_google_services(session: &Session) -> Result<()> {
+fn add_google_services(session: &Session, edition: Edition) -> Result<()> {
     let shows_progress = io::stderr().is_terminal();
-    let services = GoogleServices::newest()?;
-    session.add_google_services(&services, &CancelToken::new(), move |fraction| {
-        if shows_progress {
-            eprint!("\rDownloading: {:3.0}%   ", fraction * 100.0);
+    let services = GoogleServices::newest(edition)?;
+    session.add_google_services(&services, &CancelToken::new(), move |adding| {
+        if !shows_progress {
+            return;
+        }
+        match adding {
+            Adding::Downloading(fraction) => {
+                eprint!("\rDownloading: {:3.0}%   ", fraction * 100.0);
+            }
+            Adding::Installing => eprint!("\rInstalling…            "),
         }
     })?;
     if shows_progress {

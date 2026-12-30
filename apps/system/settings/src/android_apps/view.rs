@@ -5,7 +5,7 @@ use rikka_app::prelude::*;
 use rikka_widgets::{column, row};
 
 use super::component::{AndroidApps, Reading, Unfolded};
-use super::google::{google, is_part};
+use super::google::google;
 use crate::notice::{acting_notice, notice};
 
 const ICON: f32 = 32.0;
@@ -23,13 +23,18 @@ pub(crate) fn view(page: &AndroidApps) -> impl View {
             None => motion::swap("settings-android-apps-loading", waiting()),
             Some(reading) if !reading.is_installed => motion::swap(
                 "settings-android-apps-absent",
-                acting_notice(
-                    MaterialSymbol::DOWNLOAD,
-                    palette().accent,
-                    tr!("settings.android-apps.absent"),
-                    tr!("settings.android-apps.prepare"),
-                    AndroidApps::prepare,
-                ),
+                column! {
+                    acting_notice(
+                        MaterialSymbol::DOWNLOAD,
+                        palette().accent,
+                        tr!("settings.android-apps.absent"),
+                        tr!("settings.android-apps.prepare"),
+                        AndroidApps::prepare,
+                    );
+                    google(page, reading);
+                }
+                .gap(Space::ROOMY)
+                .fill_width(),
             ),
             Some(reading) => motion::swap(
                 "settings-android-apps-present",
@@ -60,7 +65,7 @@ fn apps(page: &AndroidApps, reading: &Reading) -> impl View {
     let known: Vec<Element> = reading
         .apps
         .iter()
-        .filter(|app| !is_part(app))
+        .filter(|app| app.google.is_none())
         .map(|app| entry(app, page.unfolded(&app.package)))
         .collect();
     section(

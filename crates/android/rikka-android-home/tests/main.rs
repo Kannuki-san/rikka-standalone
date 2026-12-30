@@ -39,6 +39,21 @@ fn a_release_that_is_there_is_not_downloaded() {
 }
 
 #[test]
+fn downloads_leave_nothing_behind() {
+    let folder = tempfile::tempdir().unwrap();
+    let home = Home::new(folder.path().join("home"), folder.path().join("run"));
+    let left = home.downloads().unwrap().folder().to_owned();
+    assert!(!left.exists());
+    fs::create_dir_all(left.join("of a run that was killed")).unwrap();
+    let downloads = home.downloads().unwrap();
+    assert_eq!(downloads.folder(), left);
+    assert_eq!(fs::read_dir(&left).unwrap().count(), 0);
+    fs::write(left.join("file"), "contents").unwrap();
+    drop(downloads);
+    assert!(!left.exists());
+}
+
+#[test]
 fn the_pinned_release_names_its_file_and_digest() {
     let release = Release::pinned();
     assert!(release.url.contains(&release.name));

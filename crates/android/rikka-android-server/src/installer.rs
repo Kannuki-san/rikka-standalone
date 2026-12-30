@@ -10,6 +10,7 @@ use rikka_android_binder::{
     Binder, Caller, CharSequence, Error, Exception, ParcelFile, Parcelable as _, Reader, Result,
     Writer,
 };
+use rikka_android_home::{Edition, GoogleServices};
 use rikka_android_interfaces::android::content::pm::{
     IPackageInstaller, IPackageInstallerCallbackProxy, IPackageInstallerSession,
     IPackageInstallerSessionServer,
@@ -205,9 +206,12 @@ fn report_with(
 }
 
 impl System {
-    fn is_of_android(&self, user: u32) -> bool {
+    fn asks_by_itself(&self, user: u32) -> bool {
         let packages = self.packages.lock();
-        packages.of_user(user).any(|app| app.is_system())
+        packages.of_user(user).any(|app| {
+            let is_store = app.name() == GoogleServices::STORE;
+            app.is_system() || is_store && app.google() == Some(Edition::Google)
+        })
     }
 
     fn label_or_name(&self, package: &str) -> String {
@@ -248,7 +252,7 @@ impl System {
             .as_ref()
             .is_some_and(|app| app.installer() == Some(&session.installer));
         let is_approved = session.approved.as_ref() == Some(&package);
-        if !is_own_update && !is_approved && !self.is_of_android(session.user) {
+        if !is_own_update && !is_approved && !self.asks_by_itself(session.user) {
             let device = self.device.lock().clone();
             let name = label(&manifest.application, files.resources(), &device);
             let question = Question::Install {
@@ -271,7 +275,7 @@ impl System {
 
     pub(crate) fn uninstall_for(self: &Arc<Self>, package: &str, user: u32) -> Outcome {
         let is_own = self.package_of(user).as_deref() == Some(package);
-        if !self.is_of_android(user) || is_own {
+        if !self.asks_by_itself(user) || is_own {
             let question = Question::Uninstall {
                 app: self.label_or_name(package),
                 icon: self.icon_file(package),
@@ -513,7 +517,7 @@ impl IPackageInstallerSession for OpenSession {
                     is_update,
                 };
                 let over = system.handle_of(session.user);
-                let is_approved = system.is_of_android(session.user)
+                let is_approved = system.asks_by_itself(session.user)
                     || !system.desk.ask(&question, over.as_deref()).is_empty();
                 let outcome = match is_approved {
                     true => (SUCCESS, "approved".to_owned()),

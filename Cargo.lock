@@ -9036,6 +9036,8 @@ dependencies = [
 name = "rikka-android-home"
 version = "0.1.0"
 dependencies = [
+ "aws-lc-rs",
+ "base64 0.23.1",
  "rikka-archive",
  "rikka-dirs",
  "rikka-file-format",
@@ -9152,10 +9154,12 @@ dependencies = [
  "rikka-android-desktop",
  "rikka-android-files",
  "rikka-android-gralloc",
+ "rikka-android-home",
  "rikka-android-interfaces",
  "rikka-android-keyboard",
  "rikka-android-keystore",
  "rikka-android-package",
+ "rikka-android-properties",
  "rikka-android-resolver",
  "rikka-android-root",
  "rikka-android-session",

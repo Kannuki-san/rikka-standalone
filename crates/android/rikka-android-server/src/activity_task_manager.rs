@@ -14,6 +14,7 @@ use crate::account_choices::AccountWish;
 use crate::activities::{Activity, ResultTo, Stage, Task, Token};
 use crate::errands::{Errand, is_for_settings};
 use crate::packages::ANY_USER_GRANT;
+use crate::pending_intents::{self, Firing};
 use crate::pickers::{chooser_target, desktop_choices, finding};
 use crate::questions::{REQUEST_PERMISSIONS, RESULT_CANCELED, special_permission};
 use crate::sizes::keeps_size;
@@ -26,7 +27,7 @@ const NOT_FOUND: i32 = -92;
 const PERMISSION_DENIED: i32 = -94;
 const TOP: i32 = 2;
 const CANCELED: i32 = 0;
-const NEW_TASK: i32 = 0x1000_0000;
+pub(crate) const NEW_TASK: i32 = 0x1000_0000;
 const CLEAR_TASK: i32 = 0x8000;
 const CLEAR_TOP: i32 = 0x0400_0000;
 const SINGLE_TOP: i32 = 0x2000_0000;
@@ -677,6 +678,36 @@ impl IActivityTaskManager for ActivityTaskManager {
             result = self.begin(caller, Some(intent), mime_type, result_to.clone(), None, -1)?;
         }
         Ok(result)
+    }
+
+    fn start_activity_intent_sender(
+        &self,
+        _: Caller,
+        _: Option<Binder>,
+        sender: Option<Binder>,
+        _: Option<Binder>,
+        filling: Option<Intent>,
+        _: Option<String>,
+        result_to: Option<Binder>,
+        who: Option<String>,
+        request: i32,
+        flags_mask: i32,
+        flags: i32,
+        _: Option<Bundle>,
+    ) -> Result<i32> {
+        let pending = sender.and_then(|sender| self.0.pending_intents.find(&sender));
+        let firing = Firing {
+            filling,
+            result_to: result_to.map(|activity| ResultTo {
+                activity,
+                who,
+                request,
+            }),
+            flags_mask,
+            flags,
+            ..Firing::default()
+        };
+        Ok(pending.map_or(pending_intents::CANCELED, |pending| pending.fire(firing)))
     }
 
     fn get_activity_client_controller(&self, _: Caller) -> Result<Option<Binder>> {

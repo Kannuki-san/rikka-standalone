@@ -5,7 +5,7 @@ use p256::ecdsa::signature::hazmat::PrehashVerifier as _;
 use rsa::{BoxedUint, Pkcs1v15Sign, Pss, PublicKey};
 use sha2::{Sha256, Sha512};
 
-use crate::der::{BIT_STRING, INTEGER, SEQUENCE, element};
+use crate::der::{BIT_STRING, INTEGER, SEQUENCE, element, key_of};
 use crate::read::Bytes;
 use crate::{Error, Result};
 
@@ -19,6 +19,9 @@ const LONGEST_BLOCK: u64 = 64 << 20;
 
 const SECOND: u32 = 0x7109_871a;
 const THIRD: u32 = 0xf053_68c0;
+const THIRD_FOR_NEWER: u32 = 0x1b93_ad61;
+const ROTATION: u32 = 0x3ba0_6f8c;
+const ROTATION_VERSION: u32 = 1;
 const CHUNK_LEN: usize = 1 << 20;
 
 /// Who vouches for a package. Updates have to come from the same signer.
@@ -28,6 +31,24 @@ pub struct Signer {
     pub certificate: Vec<u8>,
     /// Which of Android's ways to sign was used.
     pub scheme: i32,
+    /// What the signer used before and handed over from, the first one first.
+    pub past: Vec<Predecessor>,
+}
+
+/// A certificate a signer used before.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Predecessor {
+    /// The certificate in DER.
+    pub certificate: Vec<u8>,
+    /// What it is still trusted with, as the bits Android has for that.
+    pub capabilities: u32,
+}
+
+struct Checked {
+    hash: Hash,
+    digest: Vec<u8>,
+    certificate: Vec<u8>,
+    past: Vec<Predecessor>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -60,34 +81,48 @@ struct Layout {
     end_at: u64,
 }
 
-pub(crate) fn signers(file: &mut File, is_trusted: bool) -> Result<Vec<Signer>> {
+pub(crate) fn signers(file: &mut File, sdk: u32, is_trusted: bool) -> Result<Vec<Signer>> {
     let layout = Layout::find(file)?.ok_or(Error::Unsigned)?;
-    let pairs = pairs(&layout.block).ok_or(Error::Broken("signature"))?;
-    let newest = [(THIRD, 3), (SECOND, 2)]
-        .into_iter()
-        .find_map(|(kind, scheme)| {
-            let found = pairs.iter().find(|(known, _)| *known == kind)?;
-            Some((found.1, scheme))
-        });
-    let (value, scheme) = newest.ok_or(Error::Unsigned)?;
-    let signers = items(field(&mut Bytes(value)).ok_or(Error::Broken("signature"))?)
-        .ok_or(Error::Broken("signature"))?;
-    if signers.is_empty() {
-        return Err(Error::Unsigned);
-    }
+    let (signers, scheme) = signers_for(&layout.block, sdk)?;
     signers
         .into_iter()
         .map(|signer| {
-            let (hash, digest, certificate) = check(signer, scheme)?;
-            if !is_trusted && layout.digest(file, hash)? != digest {
+            let checked = check(signer, scheme)?;
+            if !is_trusted && layout.digest(file, checked.hash)? != checked.digest {
                 return Err(Error::Signature);
             }
             Ok(Signer {
-                certificate,
+                certificate: checked.certificate,
                 scheme,
+                past: checked.past,
             })
         })
         .collect()
+}
+
+fn signers_for(block: &[u8], sdk: u32) -> Result<(Vec<Bytes<'_>>, i32)> {
+    let broken = || Error::Broken("signature");
+    let pairs = pairs(block).ok_or_else(broken)?;
+    for (kind, scheme) in [(THIRD_FOR_NEWER, 3), (THIRD, 3), (SECOND, 2)] {
+        let Some((_, value)) = pairs.iter().find(|(known, _)| *known == kind) else {
+            continue;
+        };
+        let mut signers = field(&mut Bytes(value))
+            .and_then(items)
+            .ok_or_else(broken)?;
+        if scheme == 3 {
+            signers.retain(|signer| is_for(*signer, sdk) == Some(true));
+        }
+        if !signers.is_empty() {
+            return Ok((signers, scheme));
+        }
+    }
+    Err(Error::Unsigned)
+}
+
+fn is_for(mut signer: Bytes<'_>, sdk: u32) -> Option<bool> {
+    field(&mut signer)?;
+    Some((signer.u32(0)?..=signer.u32(4)?).contains(&sdk))
 }
 
 impl Layout {
@@ -194,9 +229,10 @@ fn items(mut all: Bytes<'_>) -> Option<Vec<Bytes<'_>>> {
     Some(items)
 }
 
-fn check(mut signer: Bytes<'_>, scheme: i32) -> Result<(Hash, Vec<u8>, Vec<u8>)> {
+fn check(mut signer: Bytes<'_>, scheme: i32) -> Result<Checked> {
     let broken = || Error::Broken("signature");
     let signed = field(&mut signer).ok_or_else(broken)?;
+    let versions = signer.u64(0);
     if scheme == 3 {
         signer = signer.from(8).ok_or_else(broken)?;
     }
@@ -228,14 +264,66 @@ fn check(mut signer: Bytes<'_>, scheme: i32) -> Result<(Hash, Vec<u8>, Vec<u8>)>
         checked = Some((hash, digest.1));
     }
     let (hash, digest) = checked.ok_or(Error::Signature)?;
-    let is_of_certificate = !key.0.is_empty()
-        && certificate
-            .windows(key.0.len())
-            .any(|window| window == key.0);
-    if !is_of_certificate {
+    if key_of(certificate) != Some(key.0) {
         return Err(Error::Signature);
     }
-    Ok((hash, digest, certificate.to_vec()))
+    let mut past = Vec::new();
+    if scheme == 3 {
+        if parts.u64(0) != versions {
+            return Err(Error::Signature);
+        }
+        parts = parts.from(8).ok_or_else(broken)?;
+        let attributes = field(&mut parts).and_then(items).ok_or_else(broken)?;
+        let rotation = attributes
+            .into_iter()
+            .find(|attribute| attribute.u32(0) == Some(ROTATION));
+        if let Some(rotation) = rotation.and_then(|rotation| rotation.from(4)) {
+            past = predecessors(rotation, certificate)?;
+        }
+    }
+    Ok(Checked {
+        hash,
+        digest,
+        certificate: certificate.to_vec(),
+        past,
+    })
+}
+
+fn predecessors(rotation: Bytes<'_>, current: &[u8]) -> Result<Vec<Predecessor>> {
+    let broken = || Error::Broken("signature");
+    if rotation.u32(0) != Some(ROTATION_VERSION) {
+        return Err(broken());
+    }
+    let steps = rotation.from(4).and_then(items).ok_or_else(broken)?;
+    let mut known: Vec<(&[u8], u32, u32)> = Vec::new();
+    for mut step in steps {
+        let signed = field(&mut step).ok_or_else(broken)?;
+        let capabilities = step.u32(0).ok_or_else(broken)?;
+        let algorithm = step.u32(4).ok_or_else(broken)?;
+        step = step.from(8).ok_or_else(broken)?;
+        let signature = field(&mut step).ok_or_else(broken)?;
+        let mut parts = signed;
+        let certificate = field(&mut parts).ok_or_else(broken)?.0;
+        if let Some((before, by, _)) = known.last() {
+            let key = key_of(before).ok_or_else(broken)?;
+            let verified = verify_with(key, *by, signed.0, signature.0);
+            let is_handed_over = verified.is_some_and(|(_, is_valid)| is_valid);
+            if parts.u32(0) != Some(*by) || !is_handed_over {
+                return Err(Error::Signature);
+            }
+        }
+        known.push((certificate, algorithm, capabilities));
+    }
+    match known.pop() {
+        Some((last, ..)) if last == current => Ok(known
+            .into_iter()
+            .map(|(certificate, _, capabilities)| Predecessor {
+                certificate: certificate.to_vec(),
+                capabilities,
+            })
+            .collect()),
+        _ => Err(Error::Signature),
+    }
 }
 
 fn verify_with(key: &[u8], algorithm: u32, data: &[u8], signature: &[u8]) -> Option<(Hash, bool)> {

@@ -12,6 +12,7 @@ use rikka_android_files::Folders;
 use rikka_android_interfaces::android::accounts::IAccountManagerServer;
 use rikka_android_interfaces::android::app::IUriGrantsManagerServer;
 use rikka_android_interfaces::android::app::job::IJobSchedulerServer;
+use rikka_android_interfaces::android::app::usage::IStorageStatsManagerServer;
 use rikka_android_interfaces::android::app::{
     IActivityManagerServer, IActivityTaskManagerServer, IAlarmManagerServer,
     INotificationManagerServer,
@@ -43,6 +44,7 @@ use crate::activity_task_manager::ActivityTaskManager;
 use crate::alarms::{AlarmManager, Alarms};
 use crate::allocator::BufferAllocator;
 use crate::app_ops::AppOps;
+use crate::attesting::KeyOwners;
 use crate::audio_service::{AudioService, Focus, Volumes};
 use crate::battery::{BatteryProperties, Power};
 use crate::clipboard::{ClipboardService, Copied};
@@ -73,7 +75,9 @@ use crate::service_manager::{ServiceManager, Services};
 use crate::settings::Settings;
 use crate::shared_memory::application_shared_memory;
 use crate::small_services::small_services;
+use crate::split_permissions::SplitPermission;
 use crate::storage::StorageManager;
+use crate::storage_stats::StorageStats;
 use crate::surfaces::{Composer, LegacyComposer};
 use crate::syncs::Syncs;
 use crate::uri_grants::{UriGrants, UriGrantsManager};
@@ -91,7 +95,7 @@ const GRANTS: &str = "system/uri_grants.json";
 const DOCUMENTS: &str = "system/documents.json";
 const WORK: &str = "system/work";
 
-pub(crate) const FEATURES: [(&str, i32); 28] = [
+pub(crate) const FEATURES: [(&str, i32); 29] = [
     ("android.hardware.audio.low_latency", 0),
     ("android.hardware.audio.output", 0),
     ("android.hardware.audio.pro", 0),
@@ -99,6 +103,7 @@ pub(crate) const FEATURES: [(&str, i32); 28] = [
     ("android.hardware.faketouch", 0),
     ("android.hardware.faketouch.multitouch.distinct", 0),
     ("android.hardware.gamepad", 0),
+    ("android.hardware.keystore.app_attest_key", 400),
     ("android.hardware.microphone", 0),
     ("android.hardware.ram.normal", 0),
     ("android.hardware.screen.landscape", 0),
@@ -139,6 +144,7 @@ pub struct System {
     pub(crate) keeper: Arc<dyn Keeper>,
     pub(crate) desk: Arc<dyn Desk>,
     pub(crate) changes: Changes,
+    pub(crate) split_permissions: Vec<SplitPermission>,
     pub(crate) lifetimes: Arc<Lifetimes>,
     pub(crate) observers: Observers,
     pub(crate) installations: Arc<Installations>,
@@ -209,7 +215,6 @@ impl System {
         desk: impl Desk,
     ) -> Result<Arc<Self>> {
         begin_work_anew(&place.data.join(WORK))?;
-        let (keys, keystore) = rikka_android_keystore::keystore(&place.data.join(KEYS));
         let packages = Packages::load(&place.android, &place.data, &device)?;
         let keeper: Arc<dyn Keeper> = Arc::new(keeper);
         let services = Services::new(Arc::clone(&keeper));
@@ -219,6 +224,7 @@ impl System {
             keeper,
             desk: Arc::new(desk),
             changes: Changes::load(&place.android),
+            split_permissions: SplitPermission::load(&place.android)?,
             lifetimes: Arc::default(),
             observers: Observers::default(),
             installations: Arc::default(),
@@ -240,7 +246,7 @@ impl System {
             copied: Mutex::default(),
             focus: Focus::default(),
             volumes: Volumes::default(),
-            keys,
+            keys: Keystore::new(&place.data.join(KEYS)),
             media: Mutex::default(),
             alarms: Arc::default(),
             jobs: Arc::new(Jobs::load(place.data.join(JOBS))?),
@@ -359,8 +365,11 @@ impl System {
             ),
         ];
         let named = named.into_iter().chain(small_services(&system));
-        services.add(KEYSTORE, keystore);
+        services.add(KEYSTORE, system.keys.service(KeyOwners::new(&system)?));
         services.add("sensorservice", Binder::new(Sensors));
+        let storage_stats = StorageStats(Arc::clone(&system));
+        let storage_stats = Binder::new(IStorageStatsManagerServer(storage_stats));
+        services.add("storagestats", storage_stats);
         let grants = UriGrantsManager(Arc::clone(&system));
         services.add("uri_grants", Binder::new(IUriGrantsManagerServer(grants)));
         for (name, service) in quiet_services().chain(named) {

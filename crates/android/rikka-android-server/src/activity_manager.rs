@@ -13,7 +13,7 @@ use crate::System;
 use crate::activity_task_manager::into_exception;
 use crate::broadcasts::Receiver;
 use crate::packages::ANY_USER_GRANT;
-use crate::pending_intents::{CANCELED, Content, Pending};
+use crate::pending_intents::{CANCELED, Content, Firing, Pending};
 use crate::running_services::{Wanted, full_name};
 use crate::system::State;
 use crate::uri_grants::{READ, WRITE};
@@ -601,6 +601,20 @@ impl IActivityManager for ActivityManager {
         Ok(())
     }
 
+    fn get_info_for_intent_sender(
+        &self,
+        _: Caller,
+        data: &mut Reader,
+        answer: &mut Writer,
+    ) -> Result<()> {
+        let sender = data.binder()?;
+        let found = sender.and_then(|sender| self.0.pending_intents.find(&sender));
+        answer.optional(Some(found), |answer, found| {
+            Pending::describe(found.as_deref(), answer)
+        });
+        Ok(())
+    }
+
     fn cancel_intent_sender(&self, _: Caller, sender: Option<Binder>) -> Result<()> {
         if let Some(canceled) = sender.and_then(|sender| self.0.pending_intents.find(&sender)) {
             let is_canceled = |own: &Pending| std::ptr::eq(own, &*canceled);
@@ -623,7 +637,13 @@ impl IActivityManager for ActivityManager {
         _: Option<Bundle>,
     ) -> Result<i32> {
         let pending = sender.and_then(|sender| self.0.pending_intents.find(&sender));
-        Ok(pending.map_or(CANCELED, |pending| pending.fire(code, intent, finished)))
+        let firing = Firing {
+            code,
+            filling: intent,
+            finished,
+            ..Firing::default()
+        };
+        Ok(pending.map_or(CANCELED, |pending| pending.fire(firing)))
     }
 }
 
