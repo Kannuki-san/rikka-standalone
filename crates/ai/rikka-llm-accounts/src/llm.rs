@@ -9,9 +9,10 @@ use rikka_settings::{Key, Role, Schema};
 
 use crate::account::Account;
 use crate::account_id::AccountId;
-use crate::account_store::{self, AccountStore, BACKENDS, ENDPOINTS, LISTINGS, Secret};
+use crate::account_store::{self, AccountStore, BACKENDS, ENDPOINTS, LISTINGS, ORDER, Secret};
 use crate::error::{Error, Result};
 use crate::listing::{self, Listed};
+use crate::moved::moved;
 use crate::roster::ModelRoster;
 use crate::selection::Selection;
 use rikka_llm_providers::{Backend, Credential, Endpoint, EndpointCredentials, Renewal};
@@ -256,6 +257,33 @@ impl Llm {
         }
     }
 
+    /// Puts an account before another, or last. The default account stays what it is, even where
+    /// nothing was chosen and the first ready account stands in for it.
+    pub fn move_account(&mut self, id: AccountId, before: Option<AccountId>) {
+        self.refresh_accounts();
+        self.settle_default();
+        if !moved(
+            Arc::make_mut(&mut self.accounts),
+            |account| account.id() == id,
+            |account| Some(account.id()) == before,
+        ) {
+            return;
+        }
+        self.revision += 1;
+        let order: Vec<AccountId> = self.accounts.iter().map(Account::id).collect();
+        self.store(ORDER, &order);
+    }
+
+    pub fn move_model(&mut self, id: AccountId, model: &str, before: Option<&str>) {
+        self.change_if(id, |account| account.move_model(model, before));
+    }
+
+    /// Shows or hides a model its backend lists in the model picker; the models a person added
+    /// themselves are removed instead.
+    pub fn show_model(&mut self, id: AccountId, model: &str, shown: bool) {
+        self.change_if(id, |account| account.show_model(model, shown));
+    }
+
     pub fn add_model(&mut self, id: AccountId, model: ModelInfo) {
         self.change(id, |account| account.add_model(model));
     }
@@ -412,6 +440,13 @@ impl Llm {
     }
 
     fn change(&mut self, id: AccountId, edit: impl FnOnce(&mut Account)) {
+        self.change_if(id, |account| {
+            edit(account);
+            true
+        });
+    }
+
+    fn change_if(&mut self, id: AccountId, edit: impl FnOnce(&mut Account) -> bool) {
         if self.edit_account(id, edit) {
             self.save_accounts();
         }
@@ -422,13 +457,21 @@ impl Llm {
         if let Some(account) = self.account(id).cloned() {
             self.keep(&account, Secret::Backend(credential.as_ref()));
         }
+        let was_ready = self.is_ready(id);
+        if !was_ready {
+            self.settle_default();
+        }
         let mut forgotten = false;
         self.edit_account(id, |account| {
             account.set_credential(credential);
             forgotten = account.forget_listing();
+            true
         });
         if forgotten {
             self.save_accounts();
+        }
+        if !was_ready && self.is_ready(id) {
+            self.move_account(id, None);
         }
         if let Some(store) = self.store.as_ref() {
             store.wake_listing();
@@ -439,7 +482,22 @@ impl Llm {
         if let Some(account) = self.account(id).cloned() {
             self.keep(&account, Secret::Endpoint(Some(&credentials)));
         }
-        self.edit_account(id, |account| account.set_endpoint_credentials(credentials));
+        self.edit_account(id, |account| {
+            account.set_endpoint_credentials(credentials);
+            true
+        });
+    }
+
+    fn settle_default(&mut self) {
+        if self.chosen.is_empty()
+            && let Some(id) = self.selected_account().map(Account::id)
+        {
+            self.select_account(id);
+        }
+    }
+
+    fn is_ready(&self, id: AccountId) -> bool {
+        self.account(id).is_some_and(Account::is_ready)
     }
 
     fn keep(&mut self, account: &Account, secret: Secret<'_>) {
@@ -467,7 +525,7 @@ impl Llm {
         }
     }
 
-    fn edit_account(&mut self, id: AccountId, edit: impl FnOnce(&mut Account)) -> bool {
+    fn edit_account(&mut self, id: AccountId, edit: impl FnOnce(&mut Account) -> bool) -> bool {
         self.refresh_accounts();
         let Some(account) = Arc::make_mut(&mut self.accounts)
             .iter_mut()
@@ -475,9 +533,9 @@ impl Llm {
         else {
             return false;
         };
-        edit(account);
-        self.revision += 1;
-        true
+        let changed = edit(account);
+        self.revision += u64::from(changed);
+        changed
     }
 
     fn save_accounts(&self) {
@@ -541,6 +599,7 @@ impl Llm {
                 Key::list(ENDPOINTS, [])
                     .summary("Custom OpenAI- or Anthropic-compatible endpoints and their models"),
             )
+            .key(Key::list(ORDER, []).summary("Accounts in the order they are shown"))
             .key(Key::string(CHOSEN, "").summary("Default backend"))
             .key(Key::string(EFFORT, Effort::default().id()).summary("Reasoning effort"))
             .key(

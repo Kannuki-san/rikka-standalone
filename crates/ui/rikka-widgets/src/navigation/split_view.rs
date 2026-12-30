@@ -5,7 +5,8 @@ use rikka_ui::{Element, Inset, Layout, Length, PaintCtx, Quad, Space, Styled, Vi
 use crate::blocks::container::container;
 use crate::blocks::flex::column_of;
 use crate::blocks::scrollable::scrollable;
-use crate::navigation::page_stack::page_stack;
+use crate::navigation::breadcrumbs::Breadcrumbs;
+use crate::navigation::page_stack::{PageKey, page_stack};
 
 const SIDEBAR: f32 = 216.0;
 const HAIRLINE: f32 = 1.0;
@@ -16,8 +17,8 @@ const PANE: f32 = 28.0;
 pub struct SplitView {
     nav: Option<Element>,
     body: Option<Element>,
-    heading: Option<Label>,
-    at: Option<usize>,
+    heading: Option<Element>,
+    at: Option<PageKey>,
 }
 
 pub fn split_view(nav: impl View, body: impl View) -> SplitView {
@@ -31,12 +32,17 @@ pub fn split_view(nav: impl View, body: impl View) -> SplitView {
 
 impl SplitView {
     pub fn heading(mut self, heading: impl Into<Label>) -> Self {
-        self.heading = Some(heading.into());
+        self.heading = Some(text(heading).title().bold().build());
         self
     }
 
-    pub fn shows(mut self, at: usize) -> Self {
-        self.at = Some(at);
+    pub fn trail(mut self, trail: Breadcrumbs) -> Self {
+        self.heading = Some(trail.build());
+        self
+    }
+
+    pub fn shows(mut self, at: impl Into<PageKey>) -> Self {
+        self.at = Some(at.into());
         self
     }
 }
@@ -64,7 +70,7 @@ impl Widget for SplitView {
 impl std::fmt::Debug for SplitView {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("SplitView")
-            .field("heading", &self.heading)
+            .field("at", &self.at)
             .finish_non_exhaustive()
     }
 }
@@ -74,9 +80,7 @@ impl View for SplitView {
         let nav = self.nav.take().expect("navigation already taken");
         let body = self.body.take().expect("body already taken");
         let mut stacked = Vec::with_capacity(2);
-        if let Some(heading) = self.heading.take() {
-            stacked.push(text(heading).title().bold().build());
-        }
+        stacked.extend(self.heading.take());
         stacked.push(body);
 
         let pane = scrollable(

@@ -1,3 +1,4 @@
+mod arranging;
 mod endpoints;
 mod llm;
 mod roster;

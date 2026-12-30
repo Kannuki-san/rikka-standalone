@@ -36,7 +36,7 @@ fn about(seconds: u64, named: u64) -> bool {
 const WARNING_PERCENT: f64 = 75.0;
 const CRITICAL_PERCENT: f64 = 90.0;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum UsageLevel {
     Normal,
     Warning,
@@ -96,6 +96,24 @@ impl Window {
             span,
             amount: Amount::Left(left),
             resets_at: None,
+        }
+    }
+
+    /// The window that runs out first: the highest level, then the largest share used, then the
+    /// smallest count left. Equal windows answer the earlier one.
+    #[must_use]
+    pub fn tightest(windows: &[Window]) -> Option<&Window> {
+        windows.iter().rev().max_by(|one, other| {
+            one.usage_level()
+                .cmp(&other.usage_level())
+                .then_with(|| one.strain().total_cmp(&other.strain()))
+        })
+    }
+
+    fn strain(&self) -> f64 {
+        match self.amount {
+            Amount::UsedPercent(used) => used,
+            Amount::Left(left) => -(left as f64),
         }
     }
 

@@ -1,40 +1,41 @@
 use crate::prelude::*;
+use rikka_llm_accounts::Account;
+use rikka_llm_brand::brand_mark;
 use rikka_widgets::{column, row};
 
-const GLYPH: f32 = 20.0;
+const GLYPH: f32 = 32.0;
 
 const GAP: f32 = 12.0;
 
 const INDENT: f32 = GLYPH + GAP;
 
 pub(crate) fn header(
-    ready: bool,
-    name: impl Into<Label>,
+    account: &Account,
     detail: Option<Element>,
-    trailing: Vec<Element>,
-) -> impl View {
+    beside: Vec<Element>,
+) -> impl View + use<> {
     row! {
-        icon(match ready {
-            true => MaterialSymbol::CHECK_CIRCLE,
-            false => MaterialSymbol::CIRCLE,
-        })
-        .extent(Length::px(GLYPH))
-        .color(match ready {
-            true => palette().accent,
-            false => palette().text_muted,
-        });
+        brand_mark(account.brand(), account.label(), GLYPH);
         column! {
-            text(name).label().medium();
+            text(account.label().to_owned()).label().medium();
             detail;
         }
         .gap(Space::HAIR)
         .grow(1.0);
-        for beside in trailing {
+        for beside in beside {
             beside;
         }
     }
     .gap(Space::NORMAL)
     .align_items(Align::Center)
+    .fill_width()
+}
+
+pub(crate) fn default_mark() -> Text {
+    text(tr!("llm-settings.in-use"))
+        .caption()
+        .color(TextColor::Accent)
+        .no_wrap()
 }
 
 pub(crate) fn indented(rows: impl View) -> impl View {

@@ -1,4 +1,5 @@
 use std::collections::BTreeSet;
+use std::rc::Rc;
 
 use crate::prelude::*;
 use futures_util::FutureExt;
@@ -39,6 +40,7 @@ pub(crate) struct Models {
     fetching: Option<AccountId>,
     error: Option<String>,
     editor: Option<ModelEditor>,
+    pointed: Option<String>,
 }
 
 #[derive(Debug)]
@@ -64,6 +66,7 @@ impl Models {
             fetching: None,
             error: None,
             editor: None,
+            pointed: None,
         }
     }
 
@@ -98,6 +101,7 @@ impl Models {
         motion::reshape();
         self.open = None;
         self.editor = None;
+        self.pointed = None;
     }
 
     pub(super) fn forget(&mut self, account: AccountId) {
@@ -252,7 +256,82 @@ fn fetch(account: &Account) -> Option<BoxFuture<'static, Result<Fetched, String>
     )
 }
 
-pub(crate) fn view(models: &Models, account: &Account) -> impl View {
+pub(crate) fn view(models: &Models, account: &Account) -> Element {
+    match account.has_custom_models() {
+        true => custom(models, account).build(),
+        false => listed(models, account).build(),
+    }
+}
+
+fn listed(models: &Models, account: &Account) -> impl View {
+    column! {
+        text(tr!("llm-settings.models")).label().medium();
+        if account.models().is_empty() {
+            motion::swap(NONE, muted(tr!("llm-settings.models-none")));
+        } else {
+            muted(tr!("llm-settings.models-shown"));
+            motion::swap(ADDED, shown_models(models, account));
+        }
+    }
+    .gap(Space::SNUG)
+    .fill_width()
+}
+
+fn shown_models(models: &Models, account: &Account) -> impl View {
+    let id = account.id();
+    let ids: Vec<String> = account
+        .models()
+        .iter()
+        .map(|model| model.id().to_owned())
+        .collect();
+    let pointed = models
+        .pointed
+        .as_ref()
+        .and_then(|pointed| ids.iter().position(|id| id == pointed));
+    movable(
+        account,
+        list(account.models().iter().map(|model| {
+            let toggled = model.id().to_owned();
+            list_item(model.name())
+                .secondary(traits(model))
+                .check(account.is_shown(model.id()))
+                .on_check(move |settings: &mut LlmSettings, shown: bool| {
+                    settings.llm.show_model(id, &toggled, shown);
+                })
+                .keyed((id, model.id()))
+        }))
+        .selected(None)
+        .focus(pointed)
+        .on_focus(move |settings: &mut LlmSettings, at: usize, _: Modifiers| {
+            settings.accounts.models.pointed = ids.get(at).cloned();
+        })
+        .shifts_by_keys(),
+    )
+}
+
+fn movable(account: &Account, models: List) -> impl View {
+    let id = account.id();
+    let ids: Rc<[String]> = account
+        .models()
+        .iter()
+        .map(|model| model.id().to_owned())
+        .collect();
+    let count = ids.len();
+    models
+        .control_size(ControlSize::Small)
+        .reorders(move |at| Some(Lift::new(at..at + 1, 0..=count)))
+        .on_reorder(
+            move |settings: &mut LlmSettings, Reordered { rows, before }: Reordered| {
+                if let Some(model) = ids.get(rows.start) {
+                    let before = ids.get(before).map(String::as_str);
+                    settings.llm.move_model(id, model, before);
+                }
+            },
+        )
+        .fill_width()
+}
+
+fn custom(models: &Models, account: &Account) -> impl View {
     let id = account.id();
     let open = models.open == Some(id);
     let editing = models
@@ -407,25 +486,29 @@ fn added_models(account: &Account) -> impl View {
     let id = account.id();
     let editable = account.endpoint().is_some();
     let held: Vec<ModelInfo> = account.models().to_vec();
-    list(account.models().iter().map(|model| {
-        let removed = model.id().to_owned();
-        list_item(model.name()).secondary(traits(model)).on_action(
-            MaterialSymbol::CLOSE,
-            tr!("llm-settings.remove"),
-            move |settings: &mut LlmSettings| {
-                settings.llm.remove_model(id, &removed);
+    movable(
+        account,
+        list(account.models().iter().map(|model| {
+            let removed = model.id().to_owned();
+            list_item(model.name())
+                .secondary(traits(model))
+                .on_action(
+                    MaterialSymbol::CLOSE,
+                    tr!("llm-settings.remove"),
+                    move |settings: &mut LlmSettings| {
+                        settings.llm.remove_model(id, &removed);
+                    },
+                )
+                .keyed((id, model.id()))
+        }))
+        .selected(None)
+        .on_select(
+            move |settings: &mut LlmSettings, index: usize| match held.get(index) {
+                Some(model) if editable => settings.accounts.models.edit(id, model),
+                _ => skip_view(),
             },
-        )
-    }))
-    .selected(None)
-    .control_size(ControlSize::Small)
-    .on_select(
-        move |settings: &mut LlmSettings, index: usize| match held.get(index) {
-            Some(model) if editable => settings.accounts.models.edit(id, model),
-            _ => skip_view(),
-        },
+        ),
     )
-    .fill_width()
 }
 
 fn offer(model: &ModelInfo) -> ListItem {

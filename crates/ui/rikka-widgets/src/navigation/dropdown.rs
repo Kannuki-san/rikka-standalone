@@ -1,8 +1,8 @@
-use rikka_types::{Key, Point, Rect, RoundedRect, Size};
+use rikka_types::{Color, Key, Point, Rect, RoundedRect, Size};
 use rikka_ui::text::{Label, TextRun};
 use rikka_ui::{
-    Action, Behavior, Event, EventCtx, IntoHandler, Layout, Length, PaintCtx, Style, Tooltip,
-    Widget, measure_text, theme,
+    Action, Behavior, Event, EventCtx, IconSource, IntoHandler, Layout, Length, PaintCtx, Style,
+    Tooltip, Widget, measure_text, motion, theme,
 };
 
 use crate::control::ControlSize;
@@ -11,9 +11,12 @@ use crate::controls::ripple::Ripple;
 use crate::lists::collection::KeyboardWalk;
 use crate::lists::disclosure::paint_expand_chevron;
 use crate::rows;
+use crate::swap::Swap;
 use crate::text::field::{self, FieldMood};
 
 const PAGE: usize = 10;
+const ICON: &str = "dropdown.icon";
+const ICON_INK: &str = "dropdown.icon-ink";
 
 #[must_use]
 #[derive(Widget)]
@@ -68,6 +71,8 @@ pub(crate) struct TriggerProps {
     pub(crate) selected: Option<usize>,
     pub(crate) options: Vec<Label>,
     pub(crate) placeholder: Option<Label>,
+    pub(crate) icon: Option<IconSource>,
+    pub(crate) icon_color: Option<Color>,
     pub(crate) size: ControlSize,
     pub(crate) enabled: bool,
 }
@@ -78,6 +83,8 @@ impl TriggerProps {
             selected,
             options: Vec::new(),
             placeholder: None,
+            icon: None,
+            icon_color: None,
             size: ControlSize::default(),
             enabled: true,
         }
@@ -92,6 +99,8 @@ impl TriggerProps {
             size: self.size,
             chosen: self.chosen(),
             placeholder: self.placeholder.as_ref(),
+            icon: self.icon.as_ref(),
+            icon_color: self.icon_color,
             open,
             disabled: !self.enabled,
             active,
@@ -136,6 +145,16 @@ macro_rules! trigger_methods {
             self
         }
 
+        pub fn icon(mut self, icon: impl Into<::rikka_ui::IconSource>) -> Self {
+            self.trigger.icon = Some(icon.into());
+            self
+        }
+
+        pub fn icon_color(mut self, color: ::rikka_ui::Color) -> Self {
+            self.trigger.icon_color = Some(color);
+            self
+        }
+
         pub fn control_size(mut self, size: $crate::ControlSize) -> Self {
             self.trigger.size = size;
             self
@@ -154,6 +173,8 @@ pub(crate) struct Trigger<'a> {
     pub(crate) size: ControlSize,
     pub(crate) chosen: Option<&'a Label>,
     pub(crate) placeholder: Option<&'a Label>,
+    pub(crate) icon: Option<&'a IconSource>,
+    pub(crate) icon_color: Option<Color>,
     pub(crate) open: bool,
     pub(crate) disabled: bool,
     pub(crate) active: bool,
@@ -179,8 +200,35 @@ impl Trigger<'_> {
         )
     }
 
+    fn icon_rect(&self, bounds: Rect) -> Rect {
+        let side = self.size.icon_size();
+        rows::glyph_rect(bounds.x() + self.padding(), bounds.center().y, side)
+    }
+
+    fn paint_icon(
+        &self,
+        ctx: &mut PaintCtx<'_>,
+        swap: &mut Swap<IconSource>,
+        bounds: Rect,
+        color: Color,
+    ) {
+        let Some(icon) = self.icon else {
+            swap.forget();
+            return;
+        };
+        let rect = self.icon_rect(bounds);
+        for (source, shown) in swap.advance(ctx, ICON, icon) {
+            ctx.popped(shown, rect.center(), |ctx| {
+                ctx.draw_icon_source(rect, source, self.size.icon_size(), color);
+            });
+        }
+    }
+
     fn label_span(&self, bounds: Rect) -> (f32, f32) {
-        let x = bounds.x() + self.padding();
+        let x = match self.icon {
+            Some(_) => self.icon_rect(bounds).max_x() + self.size.gap(),
+            None => bounds.x() + self.padding(),
+        };
         let end = self.chevron_center(bounds).x - self.size.icon_size() / 2.0 - self.size.gap();
         (x, end - x)
     }
@@ -223,6 +271,12 @@ impl Trigger<'_> {
             hint,
         );
 
+        let ink = ctx
+            .theme()
+            .dim(self.icon_color.unwrap_or(palette.text), self.disabled);
+        let ink = ctx.animate_curve(ICON_INK, ink, motion::COLOR);
+        self.paint_icon(ctx, &mut state.icon, bounds, ink);
+
         let (label, color) = match self.chosen {
             Some(label) => (label, palette.text),
             None => match self.placeholder {
@@ -242,6 +296,7 @@ impl Trigger<'_> {
 pub struct DropdownState {
     pub(crate) press: Press,
     ripple: Ripple,
+    icon: Swap<IconSource>,
 }
 
 impl Widget for Dropdown {

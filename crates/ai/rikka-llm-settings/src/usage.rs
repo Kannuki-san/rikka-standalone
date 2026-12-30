@@ -1,6 +1,6 @@
 use crate::prelude::*;
 use rikka_llm::{Trouble, Window};
-use rikka_llm_accounts::{Account, Reading, Readings, UsageReport};
+use rikka_llm_accounts::{Account, AccountId, Reading, Readings, UsageQuery, UsageReport};
 use rikka_usage_bar::usage_bar;
 use rikka_widgets::{column, row};
 
@@ -19,17 +19,30 @@ pub(crate) struct Usage {
 }
 
 impl Usage {
-    pub(crate) fn reread(&mut self, llm: &rikka_llm_accounts::Llm) {
-        for gauging in self.readings.request(llm) {
-            spawn(
-                gauging.run(),
-                |settings: &mut LlmSettings, gauged: UsageReport| {
-                    motion::reshape();
-                    settings.usage.readings.record(gauged);
-                },
-            );
-        }
+    pub(crate) fn reading(&self, account: AccountId) -> Option<&Reading> {
+        self.readings.get(account)
     }
+
+    pub(crate) fn reread(&mut self, llm: &rikka_llm_accounts::Llm) {
+        self.readings.request(llm).into_iter().for_each(gauge);
+    }
+
+    pub(crate) fn reread_account(&mut self, llm: &rikka_llm_accounts::Llm, account: AccountId) {
+        self.readings
+            .request_for(llm, account)
+            .into_iter()
+            .for_each(gauge);
+    }
+}
+
+fn gauge(query: UsageQuery) {
+    spawn(
+        query.run(),
+        |settings: &mut LlmSettings, gauged: UsageReport| {
+            motion::reshape();
+            settings.usage.readings.record(gauged);
+        },
+    );
 }
 
 pub(crate) fn view(usage: &Usage, account: &Account) -> Option<Element> {
@@ -37,7 +50,7 @@ pub(crate) fn view(usage: &Usage, account: &Account) -> Option<Element> {
         return None;
     }
 
-    let reading = usage.readings.get(account.id());
+    let reading = usage.reading(account.id());
     let windows = reading.map_or(&[] as &[Window], Reading::windows);
 
     Some(

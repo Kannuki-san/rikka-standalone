@@ -6,6 +6,7 @@ use rikka_widgets::{column, row};
 
 use crate::llm_settings::LlmSettings;
 use crate::rows::asking;
+use crate::screen::Screen;
 
 const WIRES: [Wire; 3] = [Wire::Completions, Wire::Responses, Wire::Messages];
 const PROBLEM: &str = "llm-settings.endpoint.problem";
@@ -171,15 +172,7 @@ fn open_form(settings: &mut LlmSettings) -> Option<&mut EndpointForm> {
 }
 
 pub(crate) fn view(form: &EndpointForm) -> impl View {
-    let title = match form.editing {
-        Some(_) => tr!(
-            "llm-settings.endpoint.editing",
-            name = form.name.text().as_str()
-        ),
-        None => tr!("llm-settings.endpoint.new"),
-    };
     column! {
-        text(title).label().medium();
         field(
             tr!("llm-settings.endpoint.name"),
             text_field(&form.name)
@@ -353,6 +346,7 @@ fn checked(check: &Check) -> Option<Element> {
 
 fn actions(form: &EndpointForm) -> impl View {
     let running = matches!(form.check, Check::Running(_));
+    let is_new = form.editing.is_none();
     row! {
         button(tr!("llm-settings.endpoint.test"))
             .secondary()
@@ -367,14 +361,25 @@ fn actions(form: &EndpointForm) -> impl View {
         button(tr!("llm-settings.cancel"))
             .ghost()
             .small()
-            .on_press(|settings: &mut LlmSettings| settings.accounts.close_form());
+            .on_press(move |settings: &mut LlmSettings| match is_new {
+                true => settings.go(Screen::Add),
+                false => settings.accounts.close_form(),
+            });
         button(match form.editing {
             Some(_) => tr!("llm-settings.endpoint.save"),
             None => tr!("llm-settings.endpoint.add"),
         })
         .primary()
         .small()
-        .on_press(|settings: &mut LlmSettings| settings.accounts.save_form(&mut settings.llm));
+        .on_press(move |settings: &mut LlmSettings| {
+            let saved = settings.accounts.save_form(&mut settings.llm);
+            if let Some(id) = saved.filter(|_| is_new) {
+                settings.go(Screen::Account(id));
+                if let Some(account) = settings.llm.account(id) {
+                    settings.accounts.models.open(account);
+                }
+            }
+        });
     }
     .gap(Space::SNUG)
     .align_items(Align::Center)

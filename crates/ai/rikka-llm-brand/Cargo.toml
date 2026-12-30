@@ -1,0 +1,19 @@
+[package]
+name = "rikka-llm-brand"
+version.workspace = true
+edition.workspace = true
+
+[package.metadata.rikka]
+platforms = ["linux"]
+
+[lints]
+workspace = true
+
+[lib]
+test = false
+doctest = false
+
+[dependencies]
+rikka-llm-accounts.workspace = true
+rikka-ui.workspace = true
+rikka-widgets.workspace = true

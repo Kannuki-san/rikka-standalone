@@ -5,6 +5,8 @@ use rikka_llm_accounts::{Backend, Llm};
 use rikka_test_keyring::TestKeyring;
 use tempfile::TempDir;
 
+const LISTED_AT: u64 = 1_800_000_000;
+
 static SHARED: OnceLock<TempDir> = OnceLock::new();
 static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
 
@@ -62,6 +64,23 @@ fn settings_file() -> std::path::PathBuf {
         .expect("the desk is set up")
         .path()
         .join("config/rikka/rikka.llm.toml")
+}
+
+pub(crate) fn listing(backends: &[(&str, &[(&str, bool)])]) -> String {
+    let mut text = String::new();
+    for (backend, models) in backends {
+        text.push_str(&format!(
+            "[[listings]]\nbackend = \"{backend}\"\nlisted = {LISTED_AT}\n\n"
+        ));
+        for (id, superseded) in *models {
+            text.push_str(&format!(
+                "[[listings.models]]\nid = \"{id}\"\nname = \"Named {id}\"\ncontext = 1000000\n\
+                 output = 128000\nvision = true\nefforts = [\"low\", \"high\"]\n\
+                 superseded = {superseded}\n\n"
+            ));
+        }
+    }
+    text
 }
 
 pub(crate) fn backend(id: &str) -> Backend {

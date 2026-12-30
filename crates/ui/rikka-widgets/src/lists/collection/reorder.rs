@@ -4,7 +4,7 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use rikka_theme::Theme;
-use rikka_types::{Point, Rect};
+use rikka_types::{Key, Modifiers, Point, Rect};
 use rikka_ui::scroll::EdgeScroll;
 use rikka_ui::{
     Accept, Corner, DragActions, DragIcon, DragStart, Event, EventCtx, Offer, PaintCtx, Styled,
@@ -226,6 +226,19 @@ impl Collection {
         let lift = (self.props.lifts.as_ref()?)(index)?;
         (lift.rows.start == index && lift.rows.end > index && lift.rows.end <= self.count)
             .then_some(lift)
+    }
+
+    pub(super) fn shift(&self, key: Key, modifiers: Modifiers) -> Option<Reordered> {
+        if !self.props.shifts || modifiers != Modifiers::ALT {
+            return None;
+        }
+        let Lift { rows, stops, .. } = self.lift_at(self.selected_index()?)?;
+        let before = match key {
+            Key::ArrowUp => stops.into_iter().rfind(|stop| *stop < rows.start)?,
+            Key::ArrowDown => stops.into_iter().find(|stop| *stop > rows.end)?,
+            _ => return None,
+        };
+        Some(Reordered { rows, before })
     }
 
     pub(super) fn lift_from(

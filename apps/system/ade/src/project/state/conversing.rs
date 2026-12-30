@@ -202,16 +202,18 @@ impl Project {
             ));
         }
         setup.llm.set_effort(effort);
-        self.picking.set(Picking::new(false));
     }
 
     pub(in crate::project) fn picking(&mut self, open: bool) {
         self.picking.set(Picking::new(open));
     }
 
-    pub(in crate::project) fn reasoning(&mut self, at: Option<f32>) {
-        let unfolded = self.picking.with_reasoning(at);
-        self.picking.set(unfolded);
+    pub(in crate::project) fn browse_models(&mut self, account: AccountId) {
+        self.picking.browse(account);
+    }
+
+    pub(in crate::project) fn point_at_model(&mut self, model: String) {
+        self.picking.point_at(model);
     }
 
     pub(super) fn settle_selection(&mut self, id: &str, setup: &Setup) {

@@ -22,6 +22,7 @@ failed = "{provider}: {reason}"
 unavailable = "AI の設定を保存できませんでした: {reason}"
 models = "モデル"
 models-none = "モデルはありません"
+models-shown = "チェックしたモデルがモデルの選択に表示されます"
 models-add = "モデルを追加"
 models-done = "完了"
 models-search = "名前または ID で検索"
@@ -37,6 +38,13 @@ unmetered = "使用量の上限なし"
 language = "返答の言語"
 language-any = "入力した言語に合わせる"
 
+[llm-settings.leave]
+sign-out = "{name} からサインアウトしますか？"
+sign-out-body = "このコンピューターに保存されたサインイン情報が削除されます。"
+remove = "{name} を削除しますか？"
+key-body = "このコンピューターに保存された API キーが削除されます。"
+endpoint-body = "アドレス、API キー、追加したモデルが完全に削除されます。"
+
 [llm-settings.kind]
 key = "API キー"
 either = "API キーまたはサインイン"
@@ -51,8 +59,6 @@ openrouter = "OpenRouter アカウントまたは API キー"
 
 [llm-settings.endpoint]
 label = "カスタムエンドポイント"
-new = "新しいカスタムエンドポイント"
-editing = "{name} を編集"
 name = "名前"
 name-placeholder = "Ollama"
 address = "ベース URL"

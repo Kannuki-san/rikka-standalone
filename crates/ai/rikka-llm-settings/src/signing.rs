@@ -17,7 +17,11 @@ impl Signing {
         stream(
             sign_in(backend, cancel.clone()),
             move |settings: &mut LlmSettings, step: Step| {
-                settings.accounts.sign_in_step(nth, step, &mut settings.llm)
+                let is_done = matches!(step, Step::Done(..));
+                settings.accounts.sign_in_step(nth, step, &mut settings.llm);
+                if is_done {
+                    settings.usage.reread_account(&settings.llm, backend.into());
+                }
             },
         );
         Signing {

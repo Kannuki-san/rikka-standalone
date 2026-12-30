@@ -1,5 +1,5 @@
 use rikka_sync::Mutex;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::fs::{DirBuilder, File, OpenOptions};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::sync::Arc;
@@ -24,6 +24,7 @@ use crate::account_id::{self, AccountId, Kind};
 pub(crate) const BACKENDS: &str = "backends";
 pub(crate) const LISTINGS: &str = "listings";
 pub(crate) const ENDPOINTS: &str = "endpoints";
+pub(crate) const ORDER: &str = "order";
 
 const BACKEND: &str = "backend";
 const ENDPOINT: &str = "endpoint";
@@ -45,11 +46,15 @@ pub(crate) struct Loaded {
     pub(crate) fault: Option<String>,
 }
 
-#[derive(Debug, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
 struct StoredBackend {
     backend: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     model: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    order: Vec<String>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    hidden: BTreeSet<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     models: Vec<ModelInfo>,
 }
@@ -114,11 +119,14 @@ impl AccountStore {
     pub(crate) fn load(&self) -> Loaded {
         let mut accounts = {
             let settings = self.settings.lock();
-            listed(
+            let mut accounts = listed(
                 settings.read(BACKENDS).unwrap_or_default(),
                 settings.read(LISTINGS).unwrap_or_default(),
                 settings.read(ENDPOINTS).unwrap_or_default(),
-            )
+            );
+            let order: Vec<String> = settings.read(ORDER).unwrap_or_default();
+            sort(&mut accounts, &order);
+            accounts
         };
         let fault = match credentials() {
             Ok(mut kept) => {
@@ -165,10 +173,16 @@ impl AccountStore {
                 true => account.kept_models().to_vec(),
                 false => Vec::new(),
             };
-            if !account.model().is_empty() || !custom.is_empty() {
+            if !account.model().is_empty()
+                || !custom.is_empty()
+                || !account.order().is_empty()
+                || !account.hidden().is_empty()
+            {
                 backends.push(StoredBackend {
                     backend: backend.id().to_owned(),
                     model: account.model().to_owned(),
+                    order: account.order().to_vec(),
+                    hidden: account.hidden().clone(),
                     models: custom,
                 });
             }
@@ -232,6 +246,15 @@ pub(crate) fn filled() -> Vec<Account> {
     listed(Vec::new(), Vec::new(), Vec::new())
 }
 
+fn sort(accounts: &mut [Account], order: &[String]) {
+    let places: HashMap<AccountId, usize> = order
+        .iter()
+        .enumerate()
+        .filter_map(|(at, id)| Some((AccountId::from_id(id)?, at)))
+        .collect();
+    accounts.sort_by_key(|account| places.get(&account.id()).copied().unwrap_or(usize::MAX));
+}
+
 fn listed(
     backends: Vec<StoredBackend>,
     listings: Vec<StoredListing>,
@@ -247,10 +270,13 @@ fn listed(
         .collect();
     Backend::all()
         .map(|backend| {
-            let (model, custom) = chosen
-                .remove(&backend)
-                .map(|stored| (stored.model, stored.models))
-                .unwrap_or_default();
+            let StoredBackend {
+                model,
+                order,
+                hidden,
+                models: custom,
+                ..
+            } = chosen.remove(&backend).unwrap_or_default();
             let listing = offered.remove(&backend);
             match (backend.is_listed(), listing) {
                 (true, Some(listing)) => {
@@ -259,6 +285,7 @@ fn listed(
                 (true, None) => Account::kept(backend, model, Vec::new(), None),
                 (false, _) => Account::kept(backend, model, custom, None),
             }
+            .arranged(order, hidden)
         })
         .chain(
             endpoints
