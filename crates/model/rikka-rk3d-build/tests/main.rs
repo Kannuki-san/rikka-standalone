@@ -70,6 +70,7 @@ fn document(parts: Vec<(&str, Polymesh, Vec<ModifierOperation>)>) -> Document {
         definition.materials = vec![PartMaterial {
             key: paint.clone(),
             material: ElementRef::body(paint.clone()),
+            order: 0,
         }];
         let cage = Mesh::from_polymesh(&mesh, Lineage([seed + 1; 16]));
         let mut part = Part::new(definition, cage.separated(Lineage([seed + 2; 16])));

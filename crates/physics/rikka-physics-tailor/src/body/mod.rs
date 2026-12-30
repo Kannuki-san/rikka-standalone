@@ -62,7 +62,7 @@ pub(crate) fn worn_body(figure: &Figure<'_>, solid: &[bool], roles: &[Role]) -> 
 }
 
 fn surface(figure: &Figure<'_>, members: &[u32], holes: Option<HoleLimit>, target: usize) -> Body {
-    let (labels, count) = figure.weld(members, WELD);
+    let (labels, count) = figure.weld(members, &[], WELD);
     let mut source = vec![u32::MAX; count];
     for (vertex, label) in members.iter().zip(&labels) {
         if source[*label as usize] == u32::MAX {
@@ -96,7 +96,7 @@ fn surface(figure: &Figure<'_>, members: &[u32], holes: Option<HoleLimit>, targe
     indices.sort_unstable();
     let mut triangles: Vec<[u32; 3]> = indices.into_iter().map(|index| triangles[index]).collect();
     if let Some(limit) = holes {
-        fill_holes(&positions, &mut triangles, limit);
+        fill_holes(&positions, &mut triangles, limit, |_| false);
     }
     let (positions, triangles, source) = if triangles.len() > target {
         decimated(positions, triangles, source, target)

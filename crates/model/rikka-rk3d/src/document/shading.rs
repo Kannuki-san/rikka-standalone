@@ -5,8 +5,8 @@ use rikka_model_core::{
 };
 
 use super::{
-    AlphaMode, MatcapMode, Material, MaterialTargets, Names, OutlineMode, Outlined, PbrShading,
-    Shaded, ToonKind, ToonShading, UnlitShading,
+    AlphaMode, MatcapMode, Material, Names, OutlineMode, Outlined, PbrShading, Shaded, ToonKind,
+    ToonShading, UnlitShading,
 };
 
 impl Material {
@@ -29,7 +29,6 @@ impl Material {
             })),
             textures: std::collections::BTreeMap::new(),
             paint: None,
-            targets: MaterialTargets::default(),
         }
     }
 }

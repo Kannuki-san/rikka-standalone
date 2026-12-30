@@ -78,6 +78,7 @@ track = "Camera switching"
 
 [animator.wardrobe]
 outfit = "Outfit"
+fasteners = "Fasteners"
 
 [animator.wardrobe.slot]
 top = "Top"

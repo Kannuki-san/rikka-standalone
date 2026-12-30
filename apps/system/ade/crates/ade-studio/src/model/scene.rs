@@ -2,7 +2,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use ade_model_figure::{Rehearsal, Surface};
-use ade_model_view::{Mode, Shot, Spot, Stage, Staged, Subject, Trace, spot};
+use ade_model_view::{Mode, Moment, Shot, Spot, Stage, Staged, Subject, Trace, spot};
 use ade_model_workshop::{Finding, Level, Regard};
 use glam::{Mat4, Quat, Vec2, Vec3};
 use rikka_app::Sender;
@@ -163,6 +163,10 @@ impl ViewportScene for Drawn {
     }
 
     fn record(&mut self, draft: Draft, renderer: &mut Renderer) -> Option<Frame> {
+        let refuse = |reason: String| {
+            let refuse = move |watching: &mut Watching| watching.refused = Some(reason);
+            let _ = self.sender.send(refuse);
+        };
         if let Some(staged) = draft.staged {
             match Stage::upload(renderer, staged) {
                 Ok(stage) => {
@@ -170,21 +174,17 @@ impl ViewportScene for Drawn {
                         before.strike(renderer);
                     }
                 }
-                Err(reason) => {
-                    let refuse = move |watching: &mut Watching| watching.refused = Some(reason);
-                    let _ = self.sender.send(refuse);
-                }
+                Err(reason) => refuse(reason),
             }
         }
         let stage = self.stage.as_ref()?;
-        let mut frame = {
+        let frame = {
             let scene = self.scene.lock();
-            let instance = scene
-                .playing
-                .as_ref()
-                .map(|playing| playing.trial.instance());
-            stage.frame_of(draft.camera, instance)
+            let playing = scene.playing.as_ref();
+            let moment = playing.map(|playing| Moment::Posed(playing.trial.instance()));
+            stage.frame_of(draft.camera, moment)
         };
+        let mut frame = frame.map_err(refuse).ok()?;
         let [r, g, b] = LIT;
         let strength = (draft.light.clamp(0.0, 1.0) * 255.0).round() as u8;
         draft

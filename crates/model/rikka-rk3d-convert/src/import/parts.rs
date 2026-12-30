@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use rikka_mmd::Pmx;
+use rikka_mmd::{Pmx, PmxPhysics};
 use rikka_model_core::{MaterialId, NodeId, PartSlot};
 use rikka_rk3d::{
     Bone, ElementRef, Key, KeyMaker, Lineage, ModelKind, Owner, Part, PartDefinition, PartMaterial,
@@ -9,6 +9,7 @@ use rikka_rk3d::{
 use rustc_hash::FxHashMap;
 
 use super::geometry::{MorphPlace, Placing, Whole};
+use super::patches::Patch;
 use super::{Reading, first_outfit};
 
 pub(super) fn layer(slot: PartSlot) -> i32 {
@@ -24,12 +25,13 @@ pub(super) fn layer(slot: PartSlot) -> i32 {
 impl Reading<'_> {
     pub(super) fn read_parts(&mut self) {
         let world = self.model.world_transforms();
+        let patches = std::mem::take(&mut self.patches);
         let mut keys: BTreeMap<Owner, KeyMaker> = BTreeMap::new();
         for index in 0..self.model.nodes.len() {
             let node = NodeId(index as u32);
-            let Some(mesh) = self.model.node(node).mesh else {
+            if self.model.node(node).mesh.is_none() {
                 continue;
-            };
+            }
             let lineage = Lineage::derived(self.seed.clone().field(&(index as u32).to_le_bytes()));
             let placing = Placing {
                 model: self.model,
@@ -39,65 +41,13 @@ impl Reading<'_> {
             let Some(whole) = placing.read(node, lineage) else {
                 continue;
             };
-            let materials: Vec<Option<MaterialId>> = self
-                .model
-                .mesh(mesh)
-                .submeshes
-                .iter()
-                .map(|submesh| submesh.material)
-                .collect();
-            for (slot, submeshes) in self.groups(node, &materials) {
-                self.read_part(node, &whole, slot, &submeshes, &materials, &mut keys);
+            let count = patches.of(node).len();
+            for (slot, group) in patches.groups(node) {
+                let is_split = group.len() < count;
+                self.read_part(node, &whole, slot, &group, is_split, &mut keys);
             }
         }
         self.hand_out_bones();
-    }
-
-    fn groups(
-        &self,
-        node: NodeId,
-        materials: &[Option<MaterialId>],
-    ) -> Vec<(PartSlot, Vec<usize>)> {
-        let name = &self.model.node(node).name;
-        if self.kind == ModelKind::Prop {
-            return vec![(PartSlot::Other, (0..materials.len().max(1)).collect())];
-        }
-        let aliases = self.model.material_aliases();
-        let slots: Vec<PartSlot> = materials
-            .iter()
-            .map(|material| {
-                let Some(material) = *material else {
-                    return PartSlot::Other;
-                };
-                let alias = aliases
-                    .iter()
-                    .filter(|alias| alias.material == material)
-                    .map(|alias| alias.name.as_str());
-                let own = self.model.material(material).name.as_str();
-                PartSlot::guess(std::iter::once(own).chain(alias))
-            })
-            .collect();
-        let of_node = PartSlot::guess([name.as_str()]);
-        let filled: Vec<PartSlot> = slots
-            .iter()
-            .map(|slot| match slot {
-                PartSlot::Other => of_node,
-                slot => *slot,
-            })
-            .collect();
-        if !self.splits || filled.is_empty() {
-            let known = filled.iter().copied().find(|slot| *slot != PartSlot::Other);
-            let slot = match of_node {
-                PartSlot::Other => known.unwrap_or(PartSlot::Other),
-                slot => slot,
-            };
-            return vec![(slot, (0..materials.len().max(1)).collect())];
-        }
-        let mut groups: BTreeMap<PartSlot, Vec<usize>> = BTreeMap::new();
-        for (submesh, slot) in filled.into_iter().enumerate() {
-            groups.entry(slot).or_default().push(submesh);
-        }
-        groups.into_iter().collect()
     }
 
     fn read_part(
@@ -105,29 +55,21 @@ impl Reading<'_> {
         node: NodeId,
         whole: &Whole,
         slot: PartSlot,
-        submeshes: &[usize],
-        materials: &[Option<MaterialId>],
+        patches: &[&Patch],
+        is_split: bool,
         keys: &mut BTreeMap<Owner, KeyMaker>,
     ) {
-        let submesh_of = |face: usize| -> usize {
-            whole
-                .mesh
-                .face_materials
-                .get(face)
-                .copied()
-                .unwrap_or(0)
-                .into()
+        let patch_of = |id: u32| -> Option<&Patch> {
+            let face = whole.mesh.face_index(id)?;
+            let submesh = whole.mesh.face_materials.get(face).copied().unwrap_or(0);
+            let vertex = whole.corner_vertices[whole.mesh.face_corners(face).start];
+            let mut patches = patches.iter().copied();
+            patches.find(|patch| patch.has(submesh.into(), vertex))
         };
-        let mut mesh = whole.mesh.with_faces(|id| {
-            whole
-                .mesh
-                .face_index(id)
-                .is_some_and(|face| submeshes.contains(&submesh_of(face)))
-        });
+        let mut mesh = whole.mesh.with_faces(|id| patch_of(id).is_some());
         if mesh.face_count() == 0 {
             return;
         }
-        let is_split = submeshes.len() < materials.len();
         if is_split {
             mesh.lineage = Lineage::derived(
                 self.seed
@@ -136,22 +78,17 @@ impl Reading<'_> {
                     .field(slot.id().as_bytes()),
             );
         }
-        let held: Vec<Option<MaterialId>> = {
-            let mut held: Vec<Option<MaterialId>> = Vec::new();
-            for &submesh in submeshes {
-                let material = materials.get(submesh).copied().flatten();
-                if !held.contains(&material) {
-                    held.push(material);
-                }
+        let mut held: Vec<Option<MaterialId>> = Vec::new();
+        for patch in patches {
+            if !held.contains(&patch.material) {
+                held.push(patch.material);
             }
-            held
-        };
+        }
         let slots: Vec<u16> = mesh
             .faces
             .iter()
             .map(|&id| {
-                let face = whole.mesh.face_index(id).unwrap_or(0);
-                let material = materials.get(submesh_of(face)).copied().flatten();
+                let material = patch_of(id).and_then(|patch| patch.material);
                 held.iter().position(|held| *held == material).unwrap_or(0) as u16
             })
             .collect();
@@ -159,7 +96,8 @@ impl Reading<'_> {
             true => slots.into(),
             false => Vec::new().into(),
         };
-        let mesh = mesh.without_unused();
+        let mut mesh = mesh.without_unused();
+        let garment = self.cloth.garment(node, slot, whole, &mut mesh);
 
         let owner = match self.kind == ModelKind::Character && slot.is_garment() {
             true => Owner::Outfit(first_outfit()),
@@ -176,6 +114,7 @@ impl Reading<'_> {
         let place = PartRef::new(owner, key);
         let mut definition = PartDefinition::new(name, slot);
         definition.layer = layer(slot);
+        definition.garment = garment;
         definition.materials = self.part_materials(&held);
         if mesh.weights.is_none() {
             definition.attach = self
@@ -209,6 +148,7 @@ impl Reading<'_> {
 
     fn part_materials(&self, held: &[Option<MaterialId>]) -> Vec<PartMaterial> {
         let mut keys = KeyMaker::new();
+        let is_ordered = self.model.extensions.get::<Pmx>().is_some();
         held.iter()
             .enumerate()
             .map(|(index, material)| {
@@ -218,6 +158,9 @@ impl Reading<'_> {
                 PartMaterial {
                     key: keys.make(&name, &format!("slot-{}", index + 1)),
                     material: pending(*material),
+                    order: material
+                        .filter(|_| is_ordered)
+                        .map_or(0, |material| material.0 as i32),
                 }
             })
             .collect()
@@ -270,6 +213,20 @@ impl Reading<'_> {
                     .get(bone)
                     .and_then(|bone| self.bones.index(bone.node))
             };
+            let falling: BTreeSet<usize> = pmx
+                .rigid_bodies
+                .iter()
+                .filter(|body| body.physics != PmxPhysics::Static)
+                .filter_map(|body| node(body.bone?))
+                .collect();
+            for &at in &falling {
+                let above = self.bones.parent(at);
+                together.extend(
+                    above
+                        .filter(|above| falling.contains(above))
+                        .map(|above| vec![above, at]),
+                );
+            }
             for (at, bone) in pmx.bones.iter().enumerate() {
                 if let Some(ik) = &bone.ik {
                     let links = ik.links.iter().map(|link| link.bone);
@@ -289,19 +246,13 @@ impl Reading<'_> {
                     .collect()
             }));
         }
-        let owners: BTreeMap<PartRef, PartSlot> = self
-            .parts
-            .iter()
-            .map(|(place, part)| (place.clone(), part.definition.slot))
-            .collect();
+        let parts = &self.parts;
         let is_character = self.kind == ModelKind::Character;
         self.bones.hand_out(
             &users,
             |place| {
-                is_character
-                    && owners
-                        .get(place)
-                        .is_some_and(|slot| slot.is_garment() || *slot == PartSlot::Hair)
+                let slot = parts.get(place).map(|part| part.definition.slot);
+                is_character && slot.is_some_and(|slot| slot.is_garment() || slot == PartSlot::Hair)
             },
             &together,
         );

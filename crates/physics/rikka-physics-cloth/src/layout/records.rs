@@ -17,6 +17,9 @@ pub(crate) const RELIEF_STEP: f32 = 5.0e-5;
 pub(crate) const RELIEF_LEVELS: u32 = 4096;
 pub(crate) const STRAND: u32 = 1 << 31;
 pub(crate) const LINK_YIELDS: u32 = 1 << 31;
+pub(crate) const LINK_TIED: u32 = 1 << 30;
+pub(crate) const LINK_PULLS: u32 = 1 << 29;
+pub(crate) const TIE_WORDS: u64 = 2;
 pub(crate) const UNDER: u8 = 1;
 pub(crate) const FOLLOWER: u8 = 2;
 pub(crate) const SEAM: u8 = 4;
@@ -213,7 +216,7 @@ pub(crate) struct JobRecord {
     pub(crate) normals: u64,
     pub(crate) pieces: u64,
     pub(crate) piece_vecs: u64,
-    pub(crate) padding: u64,
+    pub(crate) ties: u64,
     pub(crate) geometry: u64,
     pub(crate) contacts: u64,
     pub(crate) figures: u64,
@@ -235,6 +238,8 @@ pub(crate) struct JobRecord {
     pub(crate) grabs_from: u64,
     pub(crate) grabs_to: u64,
     pub(crate) followers: u64,
+    pub(crate) strained: u64,
+    pub(crate) padding: u64,
     pub(crate) range: [u32; 4],
     pub(crate) colours: [u32; 4],
     pub(crate) bends_range: [u32; 4],

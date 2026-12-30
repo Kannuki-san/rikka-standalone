@@ -59,10 +59,14 @@ struct Tally {
     inner: usize,
 }
 
-pub(crate) fn classify(figure: &Figure<'_>, carried: &[bool]) -> Vec<Class> {
+pub(crate) fn classify(
+    figure: &Figure<'_>,
+    carried: &[bool],
+    is_cloth: &(impl Fn(u32) -> bool + Sync),
+) -> Vec<Class> {
     let skeleton = &figure.skeleton;
     let anatomy = &figure.anatomy;
-    let inner = innermost(figure, carried);
+    let inner = innermost(figure, carried, is_cloth);
     let members = members(figure);
     let tallies: Vec<Tally> = members
         .iter()
@@ -145,7 +149,9 @@ pub(crate) fn classify(figure: &Figure<'_>, carried: &[bool]) -> Vec<Class> {
                     .iter()
                     .map(|vertex| figure.vertices[*vertex as usize].position),
             );
-            if is_hard(
+            if vertices.first().is_some_and(|&vertex| is_cloth(vertex)) {
+                Class::Garment
+            } else if is_hard(
                 surface
                     .names
                     .iter()

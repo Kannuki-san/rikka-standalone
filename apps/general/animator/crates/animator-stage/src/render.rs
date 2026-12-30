@@ -17,6 +17,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::actor::Actor;
 use crate::capture::PendingCapture;
+use crate::cloth::{FastenerDraft, Stance};
 use crate::dressing::{Dressees, Dressing, Moment, Player, ScreenScene};
 use crate::garments::Settling;
 use crate::pacer::Pacer;
@@ -85,6 +86,7 @@ pub(super) struct Seen {
     revision: u64,
     wind: Arc<WindMotion>,
     drafts: Drafts,
+    fastening: Option<FastenerDraft>,
     physics: Option<bool>,
     restarts: u64,
     recomputes: u64,
@@ -105,6 +107,8 @@ pub struct Render {
     pub(super) drawn_at: Option<f32>,
     pub(super) size: PixelSize,
     pub(super) dirty: bool,
+    pub(super) running: bool,
+    pub(super) stance: Option<Stance>,
     pub(super) seen: Seen,
     pub(super) errors: Vec<StageError>,
     pub(super) notify: Option<ProgressCallback>,
@@ -136,6 +140,8 @@ impl Render {
             drawn_at: None,
             size: PixelSize::ZERO,
             dirty: true,
+            running: false,
+            stance: None,
             seen: Seen::default(),
             errors: Vec::new(),
             notify: None,
@@ -262,6 +268,10 @@ impl Render {
         if !Arc::ptr_eq(&self.seen.wind, &scene.wind) || self.seen.drafts != scene.drafts {
             self.seen.wind = Arc::clone(&scene.wind);
             self.seen.drafts = scene.drafts.clone();
+            self.simulation.wake();
+        }
+        if self.seen.fastening != scene.fastening {
+            self.seen.fastening.clone_from(&scene.fastening);
             self.simulation.wake();
         }
         if let Some(since) = resource {
@@ -452,6 +462,10 @@ impl Render {
             self.dirty = true;
         }
         let (time, running) = (input.time, input.running);
+        if self.running != running {
+            self.running = running;
+            self.dirty = true;
+        }
         self.liquid.set_target_step(step_of(input.length.max(time)));
         if self.liquid.is_stale(step_of(time)) {
             self.dirty = true;
@@ -620,6 +634,7 @@ impl Render {
             now,
             stepping: !self.cloth_from_liquid(),
             wind: scene.wind_at(time),
+            fastening: scene.fastening.as_ref(),
         };
         let output = self.simulation.step(&mut self.actors, gpu.compute(), input);
         if let Some(error) = output.error {

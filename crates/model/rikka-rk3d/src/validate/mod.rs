@@ -1,4 +1,5 @@
 mod definitions;
+mod garment;
 mod index;
 mod report;
 mod structure;

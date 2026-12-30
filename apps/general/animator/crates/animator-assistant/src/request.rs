@@ -15,8 +15,8 @@ use animator_sheet::Lane;
 use animator_solve::EyeDirection;
 use animator_wind::WindSetting;
 use rikka_mmd::VmdCurve;
-use rikka_model_core::PartSlot;
 use rikka_model_core::glam::Vec3;
+use rikka_model_core::{Fabric, PartSlot};
 use rikka_physics_tailor::Preset;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -64,6 +64,12 @@ pub enum Change {
         feel: Vec<(Knob, f32)>,
         pieces: Vec<PieceRequest>,
     },
+    Fabric {
+        figure: String,
+        garment: String,
+        fabric: Fabric,
+    },
+    Fasten(FastenChange),
     Outfit(OutfitChange),
     TakeOff(TakeOffChange),
     Parent(ParentChange),
@@ -200,6 +206,16 @@ pub struct VideoExport {
     pub quality: Option<u8>,
     pub projection: Option<String>,
     pub sound: Option<bool>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct FastenChange {
+    pub figure: String,
+    pub fastener: String,
+    pub closed: Option<[f32; 2]>,
+    pub frame: Option<u32>,
+    pub strength: Option<f32>,
+    pub place: Option<f32>,
 }
 
 #[derive(Clone, Debug, PartialEq)]

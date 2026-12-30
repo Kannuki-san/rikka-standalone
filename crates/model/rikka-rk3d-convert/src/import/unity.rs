@@ -1,13 +1,10 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use glam::{Quat, Vec3};
-use rikka_model_core::{ImageId, MaterialId, NodeId, Transform};
+use rikka_model_core::{NodeId, Transform};
 use rikka_rk3d::{
-    Axes, Collider, ColliderShape, ConstraintSource, ConstraintStage, Contact, ContactContent,
-    ContactShape, Curve, CurveKey, ElementRef, Expression, EyeLook, Eyelids, Immobile, KeyMaker,
-    LilToon, LilToonTexture, Limit, LimitKind, LipSync, LookRotations, MorphBind, MultiChild,
-    ParentSource, Permission, PhysBone, PhysBoneIntegration, PhysBoneVersion, Receiver,
-    ReceiverKind, Role, Rule, StandardColliders, Swing, Viseme, VrchatTarget, WorldUp,
+    Axes, Collider, ColliderShape, ConstraintSource, ConstraintStage, ElementRef, Expression,
+    MorphBind, ParentSource, Role, Rule, Swing, Viseme, WorldUp,
 };
 use rikka_unity::{
     ConstraintKind, UnityAvatar, UnityComponent, UnityComponentKind, UnityFields, UnityValue,
@@ -15,14 +12,15 @@ use rikka_unity::{
 use rustc_hash::FxHashMap;
 
 use super::Reading;
-use super::material::{filtering, from_home, wrapping};
-use crate::swinging::{feel_of_physbone, limit_of_physbone, radius_of_physbone};
+use crate::swinging::{
+    Curve, CurveKey, Limit, LimitKind, PhysBone, feel_of_physbone, limit_of_physbone,
+    radius_of_physbone,
+};
 use crate::unity_axes::{from_euler, point, rotation};
 use crate::unity_names::{BUILT_IN, ConstraintNames, VRC};
 
 const AFFECTS: [&str; 3] = ["X", "Y", "Z"];
-const AVATAR_CONTENT: i64 = 1;
-const WORLD_CONTENT: i64 = 2;
+const LIP_SYNC_BY_VISEMES: i64 = 3;
 
 fn curve(fields: &UnityFields, name: &str) -> Curve {
     Curve {
@@ -55,21 +53,6 @@ fn finite(value: Option<f32>) -> f32 {
     value.filter(|value| value.is_finite()).unwrap_or(0.0)
 }
 
-fn permission(fields: &UnityFields, name: &str, filter: &str) -> Permission {
-    match fields.integer(name) {
-        Some(0) => Permission::NOBODY,
-        Some(2) => {
-            let filter = fields.fields(filter);
-            let may = |who: &str| filter.and_then(|filter| filter.flag(who)).unwrap_or(true);
-            Permission {
-                myself: may("allowSelf"),
-                others: may("allowOthers"),
-            }
-        }
-        _ => Permission::EVERYONE,
-    }
-}
-
 impl Reading<'_> {
     pub(super) fn read_unity(&mut self) {
         let model = self.model;
@@ -87,9 +70,6 @@ impl Reading<'_> {
         for (index, component) in source.components.iter().enumerate() {
             match component.kind {
                 UnityComponentKind::PhysBone => self.physbone(component, &colliders),
-                UnityComponentKind::ContactSender | UnityComponentKind::ContactReceiver => {
-                    self.contact(component);
-                }
                 UnityComponentKind::VrcConstraint(kind) => {
                     self.unity_constraint(index, kind, component, &VRC);
                 }
@@ -97,7 +77,9 @@ impl Reading<'_> {
                     self.unity_constraint(index, kind, component, &BUILT_IN);
                 }
                 UnityComponentKind::AvatarDescriptor => self.descriptor(component),
-                UnityComponentKind::PhysBoneCollider => {}
+                UnityComponentKind::PhysBoneCollider
+                | UnityComponentKind::ContactSender
+                | UnityComponentKind::ContactReceiver => {}
             }
         }
     }
@@ -156,9 +138,6 @@ impl Reading<'_> {
             name: self.model.node(node).name.clone(),
             shape,
             inside: fields.flag("insideBounds").unwrap_or(false),
-            global: fields.flag("isGlobalCollider").unwrap_or(false),
-            bones_as_spheres: fields.flag("bonesAsSpheres").unwrap_or(false),
-            groups: Vec::new(),
         };
         Some(self.add_collider(at, collider))
     }
@@ -197,57 +176,25 @@ impl Reading<'_> {
             max_angle_x: curve(fields, "maxAngleX"),
             max_angle_z: curve(fields, "maxAngleZ"),
             rotation: fields.vector("limitRotation").unwrap_or(Vec3::ZERO),
-            rotation_x_keys: keys(fields, "limitRotationXCurve"),
-            rotation_y_keys: keys(fields, "limitRotationYCurve"),
-            rotation_z_keys: keys(fields, "limitRotationZCurve"),
         };
         let radius = curve(fields, "radius");
+        let endpoint = self.bones.local_point(
+            first,
+            point(fields.vector("endpointPosition").unwrap_or(Vec3::ZERO)),
+        );
+        let leaves_forks_still = !matches!(fields.integer("multiChildType"), Some(1 | 2));
         let physbone = PhysBone {
-            version: match fields.integer("version") {
-                Some(0) => PhysBoneVersion::V1_0,
-                _ => PhysBoneVersion::V1_1,
-            },
-            integration: match fields.integer("integrationType") {
-                Some(1) => PhysBoneIntegration::Advanced,
-                _ => PhysBoneIntegration::Simplified,
-            },
-            ignored: ignored.iter().map(|&at| self.bones.place(at)).collect(),
-            ignore_other_physbones: fields.flag("ignoreOtherPhysBones").unwrap_or(true),
-            endpoint: self.bones.local_point(
-                first,
-                point(fields.vector("endpointPosition").unwrap_or(Vec3::ZERO)),
-            ),
-            multi_child: match fields.integer("multiChildType") {
-                Some(1) => MultiChild::First,
-                Some(2) => MultiChild::Average,
-                _ => MultiChild::Ignore,
-            },
+            is_first_version: fields.integer("version") == Some(0),
+            is_advanced: fields.integer("integrationType") == Some(1),
             pull: curve(fields, "pull"),
             spring: curve(fields, "spring"),
             stiffness: curve(fields, "stiffness"),
             gravity: curve(fields, "gravity"),
             gravity_falloff: curve(fields, "gravityFalloff"),
-            immobile_kind: match fields.integer("immobileType") {
-                Some(1) => Immobile::World,
-                _ => Immobile::AllMotion,
-            },
             immobile: curve(fields, "immobile"),
-            collision: permission(fields, "allowCollision", "collisionFilter"),
-            radius_keys: radius.keys,
-            limit,
-            grabbing: permission(fields, "allowGrabbing", "grabFilter"),
-            posing: permission(fields, "allowPosing", "poseFilter"),
-            snap_to_hand: fields.flag("snapToHand").unwrap_or(false),
-            grab_movement: fields.number("grabMovement").unwrap_or(0.5),
+            is_immobile_in_world_only: fields.integer("immobileType") == Some(1),
             max_stretch: curve(fields, "maxStretch"),
             max_squish: curve(fields, "maxSquish"),
-            stretch_motion: curve(fields, "stretchMotion"),
-            animated: fields.flag("isAnimated").unwrap_or(false),
-            reset_when_disabled: fields.flag("resetWhenDisabled").unwrap_or(false),
-            parameter: fields
-                .text("parameter")
-                .filter(|name| !name.is_empty())
-                .map(str::to_owned),
         };
         let known: BTreeSet<usize> = bones.iter().copied().collect();
         let below = |at: usize| -> Vec<usize> {
@@ -257,7 +204,7 @@ impl Reading<'_> {
                 .collect()
         };
         let heads = below(first);
-        let stays = physbone.multi_child == MultiChild::Ignore && heads.len() > 1;
+        let stays = leaves_forks_still && heads.len() > 1;
         let mut waiting = match stays {
             true => heads,
             false => vec![first],
@@ -272,9 +219,9 @@ impl Reading<'_> {
             }
             strands.push(strand);
         }
-        if physbone.endpoint != Vec3::ZERO {
+        if endpoint != Vec3::ZERO {
             for strand in &strands {
-                self.end_bone(strand[strand.len() - 1], physbone.endpoint);
+                self.end_bone(strand[strand.len() - 1], endpoint);
             }
         }
         let longest = strands.iter().max_by_key(|strand| strand.len());
@@ -286,18 +233,18 @@ impl Reading<'_> {
                 one.distance(other)
             })
             .collect();
-        if physbone.endpoint != Vec3::ZERO {
-            lengths.push(physbone.endpoint.length());
+        if endpoint != Vec3::ZERO {
+            lengths.push(endpoint.length());
         }
         let count = lengths.len();
         let thickness = Curve {
             value: self.bones.local_length(first, radius.value),
-            keys: physbone.radius_keys.clone(),
+            keys: radius.keys,
         };
         let swing = Swing {
             name: self.model.node(root).name.clone(),
             radius: radius_of_physbone(&thickness, count),
-            limit: limit_of_physbone(&physbone.limit, count),
+            limit: limit_of_physbone(&limit, count),
             colliders: fields
                 .components("colliders")
                 .filter_map(|collider| colliders.get(&collider).cloned())
@@ -308,89 +255,7 @@ impl Reading<'_> {
                 feel_of_physbone(&physbone, &lengths),
             )
         };
-        self.add_swing(
-            strands,
-            &Swing {
-                physbone: Some(physbone),
-                ..swing
-            },
-        );
-    }
-
-    fn contact(&mut self, component: &UnityComponent) {
-        let fields = &component.fields;
-        let Some((node, offset)) = Self::held(component) else {
-            return;
-        };
-        let Some(at) = self.bones.index(node) else {
-            return;
-        };
-        let Some(place) = self.part_for(at) else {
-            return;
-        };
-        let bone = self.seen(at, &rikka_rk3d::Scope::Part(place.clone()));
-        let (position, turn) = self.placed(fields, &offset, at);
-        let length = |name: &str| {
-            self.bones
-                .local_length(at, fields.number(name).unwrap_or(0.0))
-        };
-        let shape = match fields.integer("shapeType") {
-            Some(1) => ContactShape::Capsule {
-                radius: length("radius"),
-                height: length("height"),
-            },
-            Some(2) => ContactShape::Box {
-                size: fields.vector("size").unwrap_or(Vec3::ONE) * self.bones.local_length(at, 1.0),
-            },
-            _ => ContactShape::Sphere {
-                radius: length("radius"),
-            },
-        };
-        let receiver = (component.kind == UnityComponentKind::ContactReceiver).then(|| Receiver {
-            kind: match fields.integer("receiverType") {
-                Some(1) => ReceiverKind::OnEnter,
-                Some(2) => ReceiverKind::Proximity,
-                _ => ReceiverKind::Constant,
-            },
-            allow_self: fields.flag("allowSelf").unwrap_or(true),
-            allow_others: fields.flag("allowOthers").unwrap_or(true),
-            parameter: fields.text("parameter").unwrap_or_default().to_owned(),
-            value: fields.number("value").unwrap_or(1.0),
-            min_velocity: fields.number("minVelocity").unwrap_or(0.0),
-        });
-        let content = fields.integer("contentTypes").unwrap_or(AVATAR_CONTENT);
-        let contact = Contact {
-            key: self.bones.key(at).clone(),
-            name: self.model.node(node).name.clone(),
-            bone,
-            shape,
-            position,
-            rotation: turn,
-            tags: fields
-                .items("collisionTags")
-                .iter()
-                .filter_map(|tag| match tag {
-                    UnityValue::Text(tag) if !tag.is_empty() => Some(tag.clone()),
-                    _ => None,
-                })
-                .collect(),
-            content: [
-                (ContactContent::Avatar, AVATAR_CONTENT),
-                (ContactContent::World, WORLD_CONTENT),
-            ]
-            .into_iter()
-            .filter(|(_, bit)| content & bit != 0)
-            .map(|(content, _)| content)
-            .collect(),
-            local_only: fields.flag("localOnly").unwrap_or(false),
-            receiver,
-        };
-        if let Some(part) = self.parts.get_mut(&place) {
-            let held = &mut part.definition.contacts;
-            let key = KeyMaker::with_taken(held.iter().map(|contact| &contact.key))
-                .make(contact.key.as_str(), "contact");
-            held.push(Contact { key, ..contact });
-        }
+        self.add_swing(strands, &swing);
     }
 
     fn unity_constraint(
@@ -557,33 +422,11 @@ impl Reading<'_> {
 
     fn descriptor(&mut self, component: &UnityComponent) {
         let fields = &component.fields;
-        let lip_sync = match fields.integer("lipSync") {
-            Some(1) => LipSync::JawBone,
-            Some(2) => LipSync::JawMorph,
-            Some(3) => LipSync::Visemes,
-            _ => LipSync::None,
-        };
-        if lip_sync == LipSync::Visemes
+        if fields.integer("lipSync") == Some(LIP_SYNC_BY_VISEMES)
             && let Some(mesh) = fields.node("VisemeSkinnedMesh")
         {
             self.visemes(mesh, fields.items("VisemeBlendShapes"));
         }
-        let eyes = fields
-            .flag("enableEyeLook")
-            .unwrap_or(false)
-            .then(|| fields.fields("customEyeLookSettings"))
-            .flatten()
-            .map(|eyes| self.eyes(eyes));
-        self.document.targets.vrchat = Some(VrchatTarget {
-            viewpoint: point(fields.vector("ViewPosition").unwrap_or(Vec3::ZERO)),
-            lip_sync,
-            eyes,
-            colliders: StandardColliders::default(),
-            face_tracking: false,
-            rank: None,
-            mobile_rank: None,
-            menu: None,
-        });
     }
 
     fn named_morph(&self, node: NodeId, name: &str) -> Vec<MorphBind> {
@@ -616,113 +459,6 @@ impl Reading<'_> {
             });
         }
     }
-
-    fn eyes(&self, fields: &UnityFields) -> EyeLook {
-        let turns = |side: &str| {
-            let turn = |name: &str| {
-                fields
-                    .fields(name)
-                    .and_then(|held| held.rotation(side))
-                    .map_or(Quat::IDENTITY, |turn| rotation(turn).normalize())
-            };
-            LookRotations {
-                straight: turn("eyesLookingStraight"),
-                up: turn("eyesLookingUp"),
-                down: turn("eyesLookingDown"),
-                left: turn("eyesLookingLeft"),
-                right: turn("eyesLookingRight"),
-            }
-        };
-        let movement = fields.fields("eyeMovement");
-        let number = |name: &str| {
-            movement
-                .and_then(|movement| movement.number(name))
-                .unwrap_or(0.5)
-        };
-        let eyelids = fields
-            .node("eyelidsSkinnedMesh")
-            .filter(|_| fields.integer("eyelidType") == Some(2))
-            .map(|node| {
-                let morphs = packed(fields.text("eyelidsBlendshapes").unwrap_or_default());
-                let morph = |at: usize| {
-                    let index = u32::try_from(*morphs.get(at)?).ok()?;
-                    let bind = self.morph_binds(node, index, 1.0).into_iter().next()?;
-                    Some(bind.morph)
-                };
-                Eyelids {
-                    blink: morph(0),
-                    looking_up: morph(1),
-                    looking_down: morph(2),
-                }
-            });
-        EyeLook {
-            left_eye: turns("left"),
-            right_eye: turns("right"),
-            excitement: number("excitement"),
-            confidence: number("confidence"),
-            eyelids,
-        }
-    }
-
-    pub(super) fn liltoon(
-        &self,
-        material: MaterialId,
-        place: &ElementRef,
-        images: &FxHashMap<ImageId, ElementRef>,
-    ) -> Option<LilToon> {
-        let source = self.model.extensions.get::<UnityAvatar>()?;
-        let (_, held) = source.materials.iter().find(|(id, _)| *id == material)?;
-        let textures: BTreeMap<String, LilToonTexture> = held
-            .textures
-            .iter()
-            .filter_map(|texture| {
-                let texture_use = LilToonTexture {
-                    image: from_home(images.get(&texture.image)?, place),
-                    offset: texture.offset,
-                    scale: texture.scale,
-                    wrap_u: wrapping(texture.sampler.wrap_u),
-                    wrap_v: wrapping(texture.sampler.wrap_v),
-                    filter: filtering(texture.sampler.filter),
-                };
-                Some((texture.name.clone(), texture_use))
-            })
-            .collect();
-        Some(LilToon {
-            shader: held.shader.clone(),
-            render_queue: held.queue,
-            keywords: held.keywords.clone(),
-            numbers: held
-                .numbers
-                .iter()
-                .filter(|(_, value)| value.is_finite())
-                .cloned()
-                .collect(),
-            colors: held
-                .colors
-                .iter()
-                .filter(|(_, value)| value.is_finite())
-                .cloned()
-                .collect(),
-            textures,
-        })
-    }
-}
-
-fn packed(text: &str) -> Vec<i32> {
-    let digits: Vec<u32> = text
-        .chars()
-        .filter_map(|digit| digit.to_digit(16))
-        .collect();
-    let (pairs, _) = digits.as_chunks::<2>();
-    let bytes: Vec<u8> = pairs
-        .iter()
-        .map(|[high, low]| (high * 16 + low) as u8)
-        .collect();
-    let (numbers, _) = bytes.as_chunks();
-    numbers
-        .iter()
-        .map(|number| i32::from_le_bytes(*number))
-        .collect()
 }
 
 fn as_fields(value: &UnityValue) -> Option<&UnityFields> {

@@ -5,6 +5,7 @@ use animator_fluid::{Aim, Preset, Property, Shape};
 use animator_motion::{GazeMode, Tag};
 use animator_refine::{Dial, Preset as RefinePreset};
 use rikka_i18n::{Label, tr};
+use rikka_model::FabricMeasure;
 use rikka_physics_tailor::Quality;
 
 use crate::card::FaceTab;
@@ -165,6 +166,21 @@ pub(crate) fn knob_ends(knob: Knob) -> (Label, Label) {
     (
         tr!(&format!("animator.cloth.knob.{}_least", knob.id())),
         tr!(&format!("animator.cloth.knob.{}_most", knob.id())),
+    )
+}
+
+pub(crate) fn fabric(name: &str) -> Label {
+    tr!(&format!("animator.cloth.fabric.{name}"))
+}
+
+pub(crate) fn feel(measure: FabricMeasure) -> Label {
+    tr!(&format!("animator.cloth.feel.{}", measure.name()))
+}
+
+pub(crate) fn feel_ends(measure: FabricMeasure) -> (Label, Label) {
+    (
+        tr!(&format!("animator.cloth.feel.{}_least", measure.name())),
+        tr!(&format!("animator.cloth.feel.{}_most", measure.name())),
     )
 }
 

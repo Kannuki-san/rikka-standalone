@@ -178,6 +178,45 @@ fn every_feel_settles_where_it_should_after_a_shove() {
 }
 
 #[test]
+fn heavy_bones_on_a_light_one_stay_where_they_hang() {
+    let mut builder = ModelBuilder::new();
+    let root = builder.add_node(node("root", None, Vec3::new(0.0, 1.5, 0.0)));
+    let light = builder.add_node(node("light", Some(root), Vec3::ZERO));
+    let strand = |nodes: Vec<NodeId>, length: f32| Strand {
+        nodes,
+        tail: Some(Vec3::NEG_Y * length),
+    };
+    let mut heavy = Vec::new();
+    for side in [-0.06, -0.03, 0.03, 0.06] {
+        let upper = builder.add_node(node("upper", Some(light), Vec3::new(side, 0.0, 0.05)));
+        let lower = builder.add_node(node("lower", Some(upper), Vec3::new(0.0, -0.02, 0.0)));
+        heavy.push(strand(vec![upper, lower], 0.01));
+    }
+    let mut model = builder.finish().expect("strands are a model");
+    let swing = |strands: Vec<Strand>, kind: SwingKind| Swing {
+        name: format!("{kind:?}"),
+        strands,
+        radius: Profile::from(0.01),
+        feel: kind.feel(),
+        ..Swing::default()
+    };
+    model.extensions.insert(Swings {
+        swings: vec![
+            swing(vec![strand(vec![light], 0.02)], SwingKind::Ribbon),
+            swing(heavy, SwingKind::Flesh),
+        ],
+        colliders: Vec::new(),
+    });
+    let mut run = Run::new(Arc::new(model));
+    for step in 0..240 {
+        run.move_to(Vec3::new(0.05 * (step as f32 * 0.2).sin(), 0.0, 0.0));
+        run.step(&[]);
+        let lag = run.largest_lag();
+        assert!(lag < 0.2, "a bone is {lag} m away in step {step}");
+    }
+}
+
+#[test]
 fn a_strand_rides_along_as_far_as_it_is_carried() {
     let lag = |carried: f32| {
         let figure = Figure::hanging(3, |swing| swing.feel.carried = Profile::from(carried));

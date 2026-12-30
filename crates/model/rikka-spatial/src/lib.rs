@@ -6,6 +6,7 @@ mod kdtree;
 mod mesh;
 mod plane;
 mod polygon;
+mod polyline;
 mod predicates;
 mod ray;
 mod triangle;
@@ -29,6 +30,7 @@ pub use crate::polygon::{
     mean_value_weights_2d, point_in_polygon, polygon_area, polygon_normal, signed_area_2d,
     signed_mesh_volume, signed_volume, winding_number,
 };
+pub use crate::polyline::{Polyline, PolylinePoint};
 pub use crate::predicates::{orient2d, orient3d};
 pub use crate::ray::{
     Culling, Ray, RayInterval, RayTriangleHit, WatertightRay, intersect_ray_aabb,

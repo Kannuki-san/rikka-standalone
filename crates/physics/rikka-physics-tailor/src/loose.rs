@@ -6,7 +6,7 @@ use crate::asset::{Body, BodyVertex, ClothAsset, Piece, PieceKey, PieceKind};
 use crate::budget::Budget;
 use crate::build::clear;
 use crate::cloth_settings::Role;
-use crate::constraints::{ConstraintContext, build_constraints};
+use crate::constraints::{ConstraintContext, Seams, build_constraints};
 use crate::error::{Error, Result};
 use crate::figure::Figure;
 use crate::geometry::{Shell, is_proper};
@@ -96,7 +96,7 @@ impl ClothAsset {
             .collect();
         let first = members.first().copied().ok_or(Error::Bare)?;
         let shell = Shell::new(&[], &[]);
-        let mut sheet = Sheet::new(&figure, &members, &roles).ok_or(Error::Bare)?;
+        let mut sheet = Sheet::new(&figure, &members, &roles, &[]).ok_or(Error::Bare)?;
         let budget = loose.budget.sanitized();
         let mut spacing = budget.spacing;
         for _ in 0..ROUNDS {
@@ -107,7 +107,7 @@ impl ClothAsset {
             spacing *= GROWTH;
         }
         let spreads = vec![1.0; drawn.len()];
-        let proxy = sheet.proxy(&figure, &spreads).ok_or(Error::Bare)?;
+        let proxy = sheet.proxy(&figure, &spreads, &[]).ok_or(Error::Bare)?;
         let root = model.roots.first().copied().unwrap_or(NodeId(0));
         let context = ConstraintContext {
             figure: &figure,
@@ -115,7 +115,10 @@ impl ClothAsset {
             body_normals: &[],
             body_triangles: &[],
             root,
-            pins_loose_parts: !loose.pins.is_empty(),
+            seams: match loose.pins.is_empty() {
+                true => Seams::Open,
+                false => Seams::Pinned,
+            },
         };
         let blank = Piece {
             key: PieceKey::from(figure.key(first)),
@@ -129,6 +132,7 @@ impl ClothAsset {
             edges: Vec::new(),
             bends: Vec::new(),
             tethers: Vec::new(),
+            ties: Vec::new(),
             triangles: Vec::new(),
             strand_nodes: Vec::new(),
             bindings: Vec::new(),
@@ -145,6 +149,8 @@ impl ClothAsset {
             limbs: vec![None; figure.rest_worlds.len()],
             rest_worlds: figure.rest_worlds,
             pieces,
+            garments: Vec::new(),
+            fasteners: Vec::new(),
             body,
         })
     }

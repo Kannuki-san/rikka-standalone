@@ -202,6 +202,7 @@ impl Desk {
             Order::Measure(order) => self.measure(&order),
             Order::View(order) => self.view(&order),
             Order::Check(order) => self.check(order),
+            Order::Wear(order) => self.wear(&order),
             Order::Edit(order) => self.edit(*order),
             Order::Reference(order) => self.hang(order),
             Order::History(order) => self.travel(order),

@@ -12,6 +12,7 @@ const RING: f32 = 1.5;
 const FULL_SPREAD: f32 = 2.0;
 
 const FREE: Color = Color::rgb(0.3, 0.75, 1.0);
+const CLOSE: Color = Color::rgb(0.35, 0.9, 0.55);
 const PINNED: Color = Color::rgb(1.0, 0.55, 0.1);
 const SKINNED: Color = Color::rgb(0.75, 0.5, 1.0);
 const BODY: Color = Color::rgb(0.85, 0.85, 0.85);
@@ -101,6 +102,7 @@ pub(crate) fn paint(ctx: &mut PaintCtx<'_>, shown: &ClothOverlay<'_>, frame: Rec
 fn tinted(role: Role) -> Color {
     match role {
         Role::Free => FREE,
+        Role::Clinging => CLOSE,
         Role::Pinned => PINNED,
         Role::Skinned => SKINNED.scale_alpha(0.5),
         Role::Body => BODY.scale_alpha(0.3),

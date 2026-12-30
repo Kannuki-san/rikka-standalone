@@ -15,6 +15,7 @@ mod euler;
 mod export;
 mod exporter;
 mod extension;
+mod garment;
 mod humanoid;
 mod id;
 mod import;
@@ -73,6 +74,10 @@ pub use euler::EulerOrder;
 pub use export::{Export, Exported};
 pub use exporter::{ExportCtx, Exporter, ExporterInfo, Supports};
 pub use extension::{Extension, Extensions};
+pub use garment::{
+    Elastic, Fabric, FabricMeasure, Fastener, FastenerKind, FastenerLink, Garment, GarmentPoint,
+    Garments, HeldTo, Hold, Holding, Opening, Sliders,
+};
 pub use humanoid::{HumanBone, Humanoid, Side};
 pub use import::Import;
 pub use importer::{Confidence, ImportCtx, Importer, ImporterInfo, Input};

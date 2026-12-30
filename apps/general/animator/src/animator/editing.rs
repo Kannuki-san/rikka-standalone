@@ -269,7 +269,7 @@ impl Animator {
                     || self.chosen_morph().is_some()
                     || matches!(
                         self.timeline.chosen_lane(),
-                        Some(Lane::OutsideParent(_) | Lane::Outfit(_))
+                        Some(Lane::OutsideParent(_) | Lane::Outfit(_) | Lane::Fastener(_))
                     )
                     || self.stage.lock().pending_at(id, frame).is_some()
             }
@@ -311,6 +311,9 @@ impl Animator {
                     Some(Lane::Outfit(material)),
                 ) => {
                     animator.key_outfit(wearer, material);
+                }
+                (Some(wearer @ Subject::Figure(_)), Some(Lane::Fastener(fastener))) => {
+                    animator.key_fastener(wearer, fastener);
                 }
                 _ => {}
             }

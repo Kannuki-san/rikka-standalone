@@ -8,10 +8,10 @@ use animator_cloth::{FigurePhysics, PhysicsMode};
 use animator_hold::Holds;
 use animator_look::Name;
 use animator_motion::MotionBake;
-use animator_wardrobe::Wardrobe;
+use animator_wardrobe::{Outfit, Wardrobe};
 use rikka_model::glam::{Mat4, Quat, Vec3};
 use rikka_model::mmd::{FRAMES_PER_SECOND, Puppet};
-use rikka_model::{HumanBone, Instance, MaterialId, NodeId, Transform};
+use rikka_model::{Garments, HumanBone, Instance, MaterialId, NodeId, Transform};
 use rikka_model_gpu::HeadRest;
 use rikka_physics::FigureMotion;
 use rikka_physics_bones::BoneRig;
@@ -104,7 +104,9 @@ impl Actor {
     }
 
     pub(super) fn simulates_bones(&self) -> bool {
-        self.physics.mode == PhysicsMode::Bones && !self.rig.is_empty()
+        let model = self.instance.model();
+        let is_told = model.extensions.get::<Garments>().is_some();
+        (is_told || self.physics.mode == PhysicsMode::Bones) && !self.rig.is_empty()
     }
 
     pub(super) fn physics_off_at(&self, time: f32, held: &mut Vec<NodeId>) {
@@ -126,6 +128,12 @@ impl Actor {
         self.playback
             .as_ref()
             .map(|playback| playback.holds().as_ref())
+    }
+
+    pub(super) fn outfit(&self) -> Option<&Outfit> {
+        self.playback
+            .as_ref()
+            .map(|playback| &playback.take().outfit)
     }
 
     pub(super) fn baking(&self) -> Option<(&MotionBake, bool)> {

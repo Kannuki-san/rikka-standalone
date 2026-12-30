@@ -10,13 +10,13 @@ Close clothes (shirts, leggings, socks, gloves, swimwear):
 Loose clothes (skirts, coats, wide sleeves):
 1. `{{measure_tool}}` `sections` of the body where it goes.
 2. `shape.loft` with sections 1–5 cm larger than those. Weights copy from the body.
-3. Skirts, coat tails and capes: `rig.hang` from the waistband down, 8–12 chains of 3–4 bones; the top fifth stays on the hips. Give the legs colliders if they have none.
+3. Make it cloth with `cloth.set` and say what holds it: a waistband, nothing for a coat. The guide `cloth` has it all, with buttons and zippers. Cloth needs no bones and no colliders.
 
 Always, once the form is right:
-1. `fit.clear` before any thickness: it pushes it out of what lies below, in every pose; what swings only at rest, since colliders move it in a pose. Use `hold` for waistbands and cuffs that must sit tight.
+1. `fit.clear` before any thickness: it pushes it out of what lies below, in every pose; loose cloth only at rest, since physics moves it in a pose. Use `hold` for waistbands and cuffs that must sit tight.
 2. Then `mesh.thicken` with `outwards`, so that nothing sinks in again.
 3. `fit.hide` hides covered skin, which ends poking through for good. Not under short skirts, or where the edge can be looked into.
-4. `{{check_tool}}` that outfit. What still sinks in one pose needs looser cloth there, or weights closer to the skin's: `rig.bind` to `body`, then `rig.smooth`.
+4. `{{check_tool}}` that outfit, and `{{wear_tool}}` what is cloth. What still sinks in one pose needs looser cloth there, or weights closer to the skin's: `rig.bind` to `body`, then `rig.smooth`.
 5. Cover hands and feet only for things as thin as skin: the surface runs around every finger and toe. Shoes, boots and the toes of socks are lofts, with sections from the sole up or from heel to tip. Shoes: `floor_offset` with the sole's thickness, and hide the feet.
 
 Pleats: a loft with `points` sections in zigzag.

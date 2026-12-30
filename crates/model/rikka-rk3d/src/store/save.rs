@@ -2,7 +2,7 @@ use std::fs::File;
 use std::io::{self, BufWriter};
 use std::path::{Path, PathBuf};
 
-use rikka_fs::Replace;
+use rikka_fs::{Replace, Staged};
 
 use super::encode::Encoded;
 use super::read::Reader;
@@ -52,12 +52,46 @@ impl Document {
     /// Writes a file beside the target, reads it back, and only then replaces the target.
     pub fn save(&self, path: impl AsRef<Path>, overwrite: Overwrite) -> Result<Digest> {
         let path = path.as_ref();
+        let (staged, fingerprint) = self.stage(path)?;
+        match overwrite {
+            Overwrite::Never => {
+                let target: PathBuf = staged.target().to_path_buf();
+                staged
+                    .commit_unused(std::iter::once(target))
+                    .map_err(|source| failed(path, source))?;
+            }
+            Overwrite::Unchanged(opened) => {
+                let current = Reader::open(path).map(|reader: Reader<File>| reader.fingerprint());
+                if current.ok() != Some(opened) {
+                    return Err(Error::Changed {
+                        path: path.to_path_buf(),
+                    });
+                }
+                staged.commit().map_err(|source| failed(path, source))?;
+            }
+            Overwrite::Anything => staged.commit().map_err(|source| failed(path, source))?,
+        }
+        Ok(fingerprint)
+    }
+
+    /// Like [`Document::save`], under the first of some names in the folder of `path` that is free.
+    /// Tells which one it is.
+    pub fn save_unused(
+        &self,
+        path: impl AsRef<Path>,
+        names: impl IntoIterator<Item = PathBuf>,
+    ) -> Result<PathBuf> {
+        let path = path.as_ref();
+        let (staged, _) = self.stage(path)?;
+        staged
+            .commit_unused(names)
+            .map_err(|source| failed(path, source))
+    }
+
+    fn stage(&self, path: &Path) -> Result<(Staged, Digest)> {
         self.require_valid()?;
         let encoded = Encoded::new(self)?;
-        let failed = |source: io::Error| Error::Write {
-            path: path.to_path_buf(),
-            source,
-        };
+        let failed = |source: io::Error| failed(path, source);
         let staged = Replace::new(path).stage().map_err(failed)?;
         let staged = encoded
             .write(BufWriter::new(staged))?
@@ -72,24 +106,13 @@ impl Document {
                 actual,
             });
         }
-        match overwrite {
-            Overwrite::Never => {
-                let target: PathBuf = staged.target().to_path_buf();
-                staged
-                    .commit_unused(std::iter::once(target))
-                    .map_err(failed)?;
-            }
-            Overwrite::Unchanged(opened) => {
-                let current = Reader::open(path).map(|reader: Reader<File>| reader.fingerprint());
-                if current.ok() != Some(opened) {
-                    return Err(Error::Changed {
-                        path: path.to_path_buf(),
-                    });
-                }
-                staged.commit().map_err(failed)?;
-            }
-            Overwrite::Anything => staged.commit().map_err(failed)?,
-        }
-        Ok(expected)
+        Ok((staged, expected))
+    }
+}
+
+fn failed(path: &Path, source: io::Error) -> Error {
+    Error::Write {
+        path: path.to_path_buf(),
+        source,
     }
 }

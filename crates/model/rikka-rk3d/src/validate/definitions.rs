@@ -1,11 +1,14 @@
+use std::collections::BTreeMap;
+
 use glam::{Quat, Vec3, Vec4};
 
+use super::garment;
 use super::report::{Problem, Report};
 use crate::PARALLEL;
 use crate::document::{
-    AlphaMode, Animation, Bone, ColorStop, Constraint, Curve, CurveKey, Document, Expression, Feel,
-    ImageFormat, Materials, MeshPlace, MmdPart, Modifier, ModifierOperation, Outline, Overlap,
-    Paint, PaintNode, PaintView, Part, PhysBone, Relation, Rule, SurfaceMeasure, Swing, SwingRange,
+    AlphaMode, Animation, Bone, ColorStop, Constraint, Document, Expression, Feel, ImageFormat,
+    Materials, MeshPlace, Modifier, ModifierOperation, Outline, Overlap, Paint, PaintNode,
+    PaintView, Part, Pose, Relation, Rule, SurfaceMeasure, Swing, SwingRange,
 };
 use crate::key::Key;
 use crate::mesh;
@@ -42,7 +45,7 @@ pub(super) fn check(document: &Document, report: &mut Report) {
     let parts: Vec<(PartRef, &Part)> = document.parts().collect();
     let found = PARALLEL.grain(1).map(&parts, |(_, part)| broken(part));
     for ((place, part), broken) in parts.iter().zip(found) {
-        values.part(place, part, broken);
+        values.part(place, part, broken, &document.poses);
     }
 }
 
@@ -143,21 +146,20 @@ impl Values<'_> {
             self.document = layout::animation(key);
             self.animation(animation);
         }
-        self.document = layout::VRCHAT.to_owned();
-        if let Some(menu) = document
-            .targets
-            .vrchat
-            .as_ref()
-            .and_then(|vrchat| vrchat.menu.as_ref())
-            && !menu.outfits.contains(&menu.first)
-        {
-            self.fail("menu", "the first outfit is not in the menu");
-        }
     }
 
     fn bones(&mut self, bones: &[Bone]) {
         for bone in bones {
             self.unit(&bone.key, bone.rotation);
+            if let Some(handle) = &bone.handle {
+                let axes = handle.axis.iter().chain(handle.local_axes.iter().flatten());
+                if !axes
+                    .copied()
+                    .all(|axis| (axis.length() - 1.0).abs() <= UNIT_TOLERANCE)
+                {
+                    self.fail(&bone.key, "an axis is not a unit vector");
+                }
+            }
         }
     }
 
@@ -445,12 +447,6 @@ impl Values<'_> {
         }
     }
 
-    fn curve(&mut self, element: impl std::fmt::Display, keys: &[CurveKey]) {
-        if !keys.is_sorted_by(|one, other| one.time < other.time) {
-            self.fail(element, "the times of a curve do not rise");
-        }
-    }
-
     fn swing(&mut self, swing: &Swing) {
         const ANGLES: std::ops::RangeInclusive<f32> = 0.0..=std::f32::consts::PI;
         let key = &swing.key;
@@ -489,57 +485,6 @@ impl Values<'_> {
         }
         if let Some(limit) = &swing.limit {
             self.unit(key, limit.rotation);
-        }
-        if let Some(physbone) = &swing.physbone {
-            self.physbone(key, physbone);
-        }
-    }
-
-    fn physbone(&mut self, element: impl std::fmt::Display + Copy, physbone: &PhysBone) {
-        let curves: [&Curve; 11] = [
-            &physbone.pull,
-            &physbone.spring,
-            &physbone.stiffness,
-            &physbone.gravity,
-            &physbone.gravity_falloff,
-            &physbone.immobile,
-            &physbone.limit.max_angle_x,
-            &physbone.limit.max_angle_z,
-            &physbone.max_stretch,
-            &physbone.max_squish,
-            &physbone.stretch_motion,
-        ];
-        for curve in curves {
-            self.curve(element, &curve.keys);
-        }
-        for keys in [
-            &physbone.radius_keys,
-            &physbone.limit.rotation_x_keys,
-            &physbone.limit.rotation_y_keys,
-            &physbone.limit.rotation_z_keys,
-        ] {
-            self.curve(element, keys);
-        }
-    }
-
-    fn mmd(&mut self, mmd: &MmdPart, part: &Part) {
-        for body in &mmd.bodies {
-            self.unit(&body.key, body.rotation);
-        }
-        for joint in &mmd.joints {
-            self.unit(&joint.key, joint.rotation);
-        }
-        for body in &mmd.soft_bodies {
-            let mut points = body
-                .anchors
-                .iter()
-                .map(|anchor| anchor.point)
-                .chain(body.pins.iter().copied());
-            if let Some(point) = points.find(|&point| part.mesh.point_index(point).is_none()) {
-                let reason = format!("point id {point} does not exist");
-                self.report
-                    .add(Problem::BrokenReference, &self.document, &body.key, reason);
-            }
         }
     }
 
@@ -608,7 +553,13 @@ impl Values<'_> {
         }
     }
 
-    fn part(&mut self, place: &PartRef, part: &Part, broken: Vec<(String, String)>) {
+    fn part(
+        &mut self,
+        place: &PartRef,
+        part: &Part,
+        broken: Vec<(String, String)>,
+        poses: &BTreeMap<Key, Pose>,
+    ) {
         self.document = layout::part(place);
         let definition = &part.definition;
         self.bones(&definition.bones);
@@ -617,14 +568,13 @@ impl Values<'_> {
         for swing in &definition.swings {
             self.swing(swing);
         }
-        for contact in &definition.contacts {
-            self.unit(&contact.key, contact.rotation);
+        if let Some(garment) = &definition.garment {
+            for (element, reason) in garment::faults(garment, part, poses) {
+                self.fail(element, reason);
+            }
         }
         for modifier in part.construction.iter().flat_map(|held| &held.modifiers) {
             self.modifier(modifier);
-        }
-        if let Some(mmd) = &definition.targets.mmd {
-            self.mmd(mmd, part);
         }
         if definition.attach.is_some() && part.mesh.weights.is_some() {
             self.fail("attach", "a mesh with weights is not attached to a bone");

@@ -1,4 +1,5 @@
 mod cloth_settings;
+mod garments;
 mod limbs;
 mod loose;
 mod pick;

@@ -10,7 +10,6 @@ pub(crate) struct Landing {
     folder: PathBuf,
     name: String,
     draft: PathBuf,
-    directory: bool,
     settled: bool,
 }
 
@@ -21,16 +20,6 @@ impl Landing {
             .map_or_else(String::new, |extension| {
                 format!(".{}", extension.to_string_lossy())
             });
-        Landing::drafted(folder, name, extension, false)
-    }
-
-    pub(crate) fn directory(folder: &Path, name: &str) -> std::io::Result<Landing> {
-        let landing = Landing::drafted(folder, name, String::new(), true);
-        std::fs::create_dir(&landing.draft)?;
-        Ok(landing)
-    }
-
-    fn drafted(folder: &Path, name: &str, extension: String, directory: bool) -> Landing {
         let number = DRAFTS.fetch_add(1, Ordering::Relaxed);
         let stem: String = rikka_format::name_stem(name)
             .chars()
@@ -44,7 +33,6 @@ impl Landing {
             folder: folder.to_path_buf(),
             name: name.to_owned(),
             draft,
-            directory,
             settled: false,
         }
     }
@@ -76,11 +64,7 @@ impl Drop for Landing {
         if self.settled {
             return;
         }
-        let removed = match self.directory {
-            true => std::fs::remove_dir_all(&self.draft),
-            false => std::fs::remove_file(&self.draft),
-        };
-        if let Err(error) = removed
+        if let Err(error) = std::fs::remove_file(&self.draft)
             && error.kind() != ErrorKind::NotFound
         {
             tracing::warn!(%error, draft = %self.draft.display(), "failed to remove draft");

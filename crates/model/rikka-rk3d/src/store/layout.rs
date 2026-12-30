@@ -8,10 +8,6 @@ pub(crate) const APPROVALS: &str = "approvals.json";
 pub(crate) const BODY: &str = "body/body.json";
 pub(crate) const SKELETON: &str = "body/skeleton.json";
 pub(crate) const EXPRESSIONS: &str = "body/expressions.json";
-pub(crate) const VRCHAT: &str = "targets/vrchat.json";
-pub(crate) const VRM: &str = "targets/vrm.json";
-pub(crate) const MMD: &str = "targets/mmd.json";
-pub(crate) const ENGINE: &str = "targets/engine.json";
 
 pub(crate) const JSON: &str = ".json";
 const ARRAY: &str = ".bin";

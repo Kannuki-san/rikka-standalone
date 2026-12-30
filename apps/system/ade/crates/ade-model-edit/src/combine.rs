@@ -8,6 +8,7 @@ use serde::Deserialize;
 use crate::Told;
 use crate::bench::{Attach, Bench};
 use crate::fit::home;
+use crate::handover::hand_over_bones;
 use crate::step::Act;
 use crate::value::{Scale, words};
 use crate::wheres::Where;
@@ -177,6 +178,7 @@ impl Act for Detach {
             })?;
             crate::mesh::drop_unused_slots(bench, &self.part)?;
         }
+        hand_over_bones(bench, &self.part, &self.to)?;
         crate::mesh::drop_unused_slots(bench, &self.to)
     }
 }

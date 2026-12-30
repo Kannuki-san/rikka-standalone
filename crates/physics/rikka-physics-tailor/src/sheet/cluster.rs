@@ -1,13 +1,16 @@
 use glam::Vec3;
 
 use crate::geometry::{Growth, PointGrid, followed};
+use crate::tailoring::Cut;
 
 const PINNED_SHARE: f32 = 0.5;
+const STRIP_SHARE: f32 = 0.6;
 
 #[derive(Clone, Debug)]
 pub(crate) struct Clusters {
     positions: Vec<Vec3>,
     pinned: Vec<bool>,
+    cuts: Vec<Cut>,
     alive: Vec<bool>,
     redirect: Vec<u32>,
     links: Vec<Vec<u32>>,
@@ -25,11 +28,17 @@ struct Ring {
 pub(crate) struct Clustered {
     pub(crate) positions: Vec<Vec3>,
     pub(crate) pinned: Vec<bool>,
+    pub(crate) cuts: Vec<Cut>,
     pub(crate) index: Vec<u32>,
 }
 
 impl Clusters {
-    pub(crate) fn new(positions: Vec<Vec3>, pinned: Vec<bool>, triangles: &[[u32; 3]]) -> Clusters {
+    pub(crate) fn new(
+        positions: Vec<Vec3>,
+        pinned: Vec<bool>,
+        cuts: Vec<Cut>,
+        triangles: &[[u32; 3]],
+    ) -> Clusters {
         let mut links = vec![Vec::new(); positions.len()];
         for triangle in triangles {
             for side in 0..3 {
@@ -47,6 +56,7 @@ impl Clusters {
             alive: vec![true; positions.len()],
             positions,
             pinned,
+            cuts,
             links,
             growth: Growth::default(),
             ring: Ring::default(),
@@ -66,6 +76,7 @@ impl Clusters {
         let mut clustered = Clustered {
             positions: Vec::new(),
             pinned: Vec::new(),
+            cuts: Vec::new(),
             index: Vec::new(),
         };
         for (node, alive) in self.alive.iter().enumerate() {
@@ -73,6 +84,7 @@ impl Clusters {
                 compact[node] = clustered.positions.len() as u32;
                 clustered.positions.push(self.positions[node]);
                 clustered.pinned.push(self.pinned[node]);
+                clustered.cuts.push(self.cuts[node]);
             }
         }
         clustered.index = (0..self.positions.len() as u32)
@@ -97,6 +109,12 @@ impl Clusters {
                 }
                 let distance = at.distance(self.positions[b as usize]);
                 let both_pinned = self.pinned[a as usize] && self.pinned[b as usize];
+                let width = self.cuts[a as usize]
+                    .width()
+                    .min(self.cuts[b as usize].width());
+                if !both_pinned && distance > width * STRIP_SHARE {
+                    continue;
+                }
                 if distance > radius || (both_pinned && distance > pinned_radius) {
                     continue;
                 }
@@ -108,7 +126,8 @@ impl Clusters {
         let mut used = vec![false; self.positions.len()];
         let mut joined = 0;
         for (_, a, b) in costed {
-            if used[a as usize] || used[b as usize] || !self.joinable(a, b) {
+            let is_apart = self.cuts[a as usize].is_apart(self.cuts[b as usize]);
+            if is_apart || used[a as usize] || used[b as usize] || !self.joinable(a, b) {
                 continue;
             }
             self.join(a, b);
@@ -164,6 +183,7 @@ impl Clusters {
             _ => (pa + pb) * 0.5,
         };
         self.pinned[a as usize] |= self.pinned[b as usize];
+        self.cuts[a as usize] = self.cuts[a as usize].joined(self.cuts[b as usize]);
         let moved = std::mem::take(&mut self.links[b as usize]);
         for neighbour in &moved {
             let neighbours = &mut self.links[*neighbour as usize];

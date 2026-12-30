@@ -4,15 +4,15 @@ use ade_model_figure::{Bones, turned};
 use glam::{Affine3A, EulerRot, Quat, Vec3};
 use rikka_humanoid::Anatomy;
 use rikka_mesh_build::resampled;
-use rikka_model_core::{Bounds, HumanBone};
+use rikka_model_core::HumanBone;
 use rikka_physics_bones::body_colliders;
 use rikka_polymesh::Influence;
 use rikka_rk3d::{
     Bone, Collider, ColliderShape, Document, ElementRef, Key, KeyMaker, Owner, PartRef, Pose,
     Profile, Scope, Swing, SwingKind, SwingLimit, SwingRange, Weave,
 };
-use rikka_rk3d_convert::{Purpose, to_model};
-use rikka_spatial::{Culling, Ray, TriangleBvh, closest_point_on_segment};
+use rikka_rk3d_convert::to_model;
+use rikka_spatial::closest_point_on_segment;
 use serde::Deserialize;
 
 use crate::Told;
@@ -496,126 +496,6 @@ impl Act for Chain {
 }
 
 #[derive(Clone, Debug, Deserialize)]
-pub(crate) struct Hang {
-    part: PartRef,
-    name: Option<Key>,
-    #[serde(default = "hips")]
-    root: String,
-    #[serde(default = "eight")]
-    chains: usize,
-    #[serde(default = "three")]
-    bones: usize,
-    top: Option<f32>,
-    #[serde(rename = "where")]
-    wanted: Option<Where>,
-    #[serde(flatten)]
-    swing: SwingValues,
-}
-
-fn hips() -> String {
-    "hips".to_owned()
-}
-
-fn eight() -> usize {
-    8
-}
-
-fn three() -> usize {
-    3
-}
-
-impl Act for Hang {
-    fn run(&self, bench: &mut Bench) -> Told<()> {
-        if !(3..=48).contains(&self.chains) || !(1..=16).contains(&self.bones) {
-            return Err("give 3 to 48 `chains` of 1 to 16 `bones`".to_owned());
-        }
-        let mesh = bench.poly(&self.part)?;
-        let chosen = bench.chosen(&self.part, &mesh, self.wanted.as_ref())?;
-        let points: Vec<Vec3> = chosen
-            .point_list()
-            .into_iter()
-            .map(|point| mesh.positions[point as usize])
-            .collect();
-        let bounds = Bounds::from_points(points.iter().copied());
-        if bounds.is_empty() {
-            return Err("the part is empty".to_owned());
-        }
-        let (low, high) = (bounds.min, bounds.max);
-        let top = self.top.unwrap_or(high.y - (high.y - low.y) * 0.1);
-        let height = top - low.y;
-        if height < 1e-3 {
-            return Err("nothing hangs below `top`".to_owned());
-        }
-        let near: Vec<Vec3> = points
-            .iter()
-            .copied()
-            .filter(|point| (point.y - top).abs() < height * 0.2)
-            .collect();
-        let middle = near.iter().sum::<Vec3>() / near.len().max(1) as f32;
-        let triangles = mesh.triangulate().points(&mesh);
-        let tree = TriangleBvh::new(mesh.positions.clone(), triangles).map_err(words)?;
-        let direction = |chain: usize| {
-            let angle = std::f32::consts::TAU * chain as f32 / self.chains as f32;
-            Vec3::new(angle.sin(), 0.0, angle.cos())
-        };
-        let stem = self.name.as_ref().unwrap_or(&self.part.part).clone();
-        let mut chains: Vec<Vec<ElementRef>> = Vec::new();
-        for chain in 0..self.chains {
-            let out = direction(chain);
-            let mut path = Vec::new();
-            let mut radius = 0.0;
-            for level in 0..=self.bones {
-                let share = level as f32 / self.bones as f32;
-                let y = top - height * (share * 0.98 + 0.005);
-                let from = Vec3::new(middle.x, y, middle.z);
-                let hit =
-                    Ray::new(from, out).and_then(|ray| tree.ray_cast(&ray, 10.0, Culling::None));
-                radius = hit.map_or(radius, |hit| hit.distance);
-                path.push(from + out * radius);
-            }
-            let stem = format!("{stem}-{}", chain + 1);
-            let made = make_chain(bench, &self.part, &stem, &self.root, &path, self.bones)?;
-            chains.push(made);
-        }
-        let swing = SwingValues {
-            weave: self.swing.weave.or(Some(Weave::Loop)),
-            ..self.swing.clone()
-        };
-        let strands = chains.clone();
-        let usual = SwingKind::Skirt;
-        make_swing(bench, &self.part, stem.as_str(), strands, usual, &swing)?;
-        let root = bench.bone(&self.root, Some(&self.part))?;
-        bench.rework(&self.part, self.wanted.as_ref(), |mesh, chosen| {
-            let positions = mesh.positions.clone();
-            weights::set_rows(mesh, &self.part, &chosen.points, |point| {
-                let at = positions[point];
-                let along = (top - at.y) / height * self.bones as f32;
-                let angle = (at.x - middle.x).atan2(at.z - middle.z) / std::f32::consts::TAU;
-                let around = angle.rem_euclid(1.0) * self.chains as f32;
-                let first = around.floor() as usize % self.chains;
-                let share = around.fract();
-                let mut row: Vec<(ElementRef, f32)> = Vec::new();
-                for (chain, weight) in [(first, 1.0 - share), ((first + 1) % self.chains, share)] {
-                    for (bone, own) in shared(&chains[chain], Some(&root), along) {
-                        match row.iter_mut().find(|(known, _)| *known == bone) {
-                            Some((_, known)) => *known += own * weight,
-                            None => row.push((bone, own * weight)),
-                        }
-                    }
-                }
-                Some(row)
-            });
-            Ok(())
-        })?;
-        bench.note(format!(
-            "{} hangs on {} chains of {} bones from {:.2} m down",
-            self.part, self.chains, self.bones, top
-        ));
-        Ok(())
-    }
-}
-
-#[derive(Clone, Debug, Deserialize)]
 pub(crate) struct Bind {
     part: PartRef,
     to: Hold,
@@ -705,6 +585,10 @@ pub(crate) struct SmoothWeights {
     times: usize,
     #[serde(default = "half")]
     strength: f32,
+}
+
+fn three() -> usize {
+    3
 }
 
 fn half() -> f32 {
@@ -863,7 +747,7 @@ impl Act for FillBody {
             outfits: BTreeMap::new(),
             ..bench.document.clone()
         };
-        let model = to_model(&bare, None, Purpose::Engine).map_err(words)?;
+        let model = to_model(&bare, None).map_err(words)?;
         let anatomy = Anatomy::recognize(&model);
         let worlds = model.world_transforms();
         let bones = bench.bones();

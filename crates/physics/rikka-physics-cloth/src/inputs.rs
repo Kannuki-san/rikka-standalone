@@ -4,7 +4,7 @@ use std::sync::Arc;
 use glam::{Mat4, Quat, Vec3};
 use rikka_gpu::ComputeBuffer;
 use rikka_model_core::{Instance, Model, NodeId};
-use rikka_physics_tailor::{Fastening, Grab, Handling, Touch, Wind};
+use rikka_physics_tailor::{Closing, Fastening, Grab, Handling, Touch, Wind};
 
 use crate::figure::FigureId;
 
@@ -12,6 +12,7 @@ static UNTOUCHED: Handling = Handling {
     grabs: Vec::new(),
     touches: Vec::new(),
     fastenings: Vec::new(),
+    closings: Vec::new(),
 };
 
 #[must_use]
@@ -90,6 +91,13 @@ impl Inputs {
         self
     }
 
+    pub fn close(mut self, figure: FigureId, closing: Closing) -> Inputs {
+        let closings = &mut self.handling.entry(figure).or_default().closings;
+        closings.retain(|other| other.fastener != closing.fastener);
+        closings.push(closing);
+        self
+    }
+
     pub(crate) fn posture(&self, figure: FigureId) -> Option<&Arc<Posture>> {
         self.figures
             .iter()
@@ -135,6 +143,15 @@ impl Joint {
             scale: self.scale.lerp(other.scale, t),
             rotation: self.rotation.slerp(other.rotation, t).normalize(),
             translation: self.translation.lerp(other.translation, t),
+        }
+    }
+
+    pub(crate) fn turned(&self, other: &Joint, pivot: Vec3, t: f32) -> Joint {
+        let turned = self.lerp(other, t);
+        let place = self.point(pivot).lerp(other.point(pivot), t);
+        Joint {
+            translation: place - turned.rotation * (turned.scale * pivot),
+            ..turned
         }
     }
 

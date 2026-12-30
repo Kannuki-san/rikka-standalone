@@ -46,6 +46,9 @@ impl Sheet {
             .iter()
             .take_while(|group| matches!(group.kind, GroupKind::Switches | GroupKind::Parts))
             .count();
+        if let Some(fasteners) = fasteners(take) {
+            groups.insert(after, fasteners);
+        }
         if let Some(outfit) = outfit(take) {
             groups.insert(after, outfit);
         }
@@ -64,7 +67,9 @@ impl Sheet {
 
     #[must_use]
     pub fn retaken(&self, listing: Listing<'_>, faces: &Faces, before: &Take, take: &Take) -> Self {
-        if take.outside_parents != before.outside_parents || take.outfit.keys != before.outfit.keys
+        if take.outside_parents != before.outside_parents
+            || take.outfit.keys != before.outfit.keys
+            || take.outfit.fasteners != before.outfit.fasteners
         {
             return Self::of_take(listing, faces, take);
         }
@@ -191,6 +196,21 @@ fn outfit(take: &Take) -> Option<Group> {
         })
         .collect();
     (!tracks.is_empty()).then(|| Group::new(GroupKind::Outfit, tracks))
+}
+
+fn fasteners(take: &Take) -> Option<Group> {
+    let tracks: Vec<Track> = take
+        .outfit
+        .fasteners
+        .tracks()
+        .map(|(fastener, keyed)| {
+            Track::plain(
+                Lane::Fastener(fastener.clone()),
+                keyed.iter().map(|key| key.frame).collect(),
+            )
+        })
+        .collect();
+    (!tracks.is_empty()).then(|| Group::new(GroupKind::Fasteners, tracks))
 }
 
 fn bones(display: &BoneDisplay, take: &Take, shown: &dyn Fn(&str) -> bool) -> Vec<Group> {

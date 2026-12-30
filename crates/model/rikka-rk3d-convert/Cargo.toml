@@ -25,11 +25,10 @@ path = "tests/main.rs"
 
 [dependencies]
 glam.workspace = true
-rikka-fbx.workspace = true
 rikka-humanoid.workspace = true
-rikka-image.workspace = true
 rikka-mmd.workspace = true
 rikka-model-core.workspace = true
+rikka-physics-tailor.workspace = true
 rikka-polymesh.workspace = true
 rikka-rk3d.workspace = true
 rikka-spatial.workspace = true
@@ -40,9 +39,7 @@ rustc-hash.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
-rikka-physics-bones.workspace = true
-rikka-physics-tailor.workspace = true
-flate2.workspace = true
+rikka-fbx.workspace = true
 rikka-gltf.workspace = true
-tar.workspace = true
+rikka-physics-bones.workspace = true
 tempfile.workspace = true

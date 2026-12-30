@@ -1,8 +1,5 @@
-use std::cmp::Ordering;
-use std::collections::BinaryHeap;
-
 use glam::{Vec2, Vec3};
-use rikka_mesh_build::rims_of;
+use rikka_mesh_build::{cheapest_route, rims_of};
 use rikka_polymesh::{GroupedIndices, Polymesh};
 use rustc_hash::FxHashMap;
 
@@ -18,29 +15,6 @@ const MOST_STRETCH: f32 = 1.5;
 const DEEPEST: u32 = 5;
 const FRONT_COST: f32 = 3.0;
 const HALVING_ROUNDS: usize = 12;
-
-#[derive(Clone, Copy, PartialEq)]
-struct Visit {
-    cost: f32,
-    point: u32,
-}
-
-impl Eq for Visit {}
-
-impl Ord for Visit {
-    fn cmp(&self, other: &Visit) -> Ordering {
-        other
-            .cost
-            .total_cmp(&self.cost)
-            .then(other.point.cmp(&self.point))
-    }
-}
-
-impl PartialOrd for Visit {
-    fn partial_cmp(&self, other: &Visit) -> Option<Ordering> {
-        Some(self.cmp(other))
-    }
-}
 
 struct Ground<'a> {
     mesh: &'a Polymesh,
@@ -67,49 +41,13 @@ fn route(
     is_end: &dyn Fn(u32) -> bool,
     is_open: &dyn Fn(usize) -> bool,
 ) -> Option<Vec<u32>> {
-    let Ground {
-        mesh,
-        normals,
-        around,
-        ..
-    } = ground;
-    let mut costs = vec![f32::INFINITY; mesh.point_count()];
-    let mut back: Vec<Option<(u32, u32)>> = vec![None; mesh.point_count()];
-    let mut waiting = BinaryHeap::new();
-    for &point in from {
-        costs[point as usize] = 0.0;
-        waiting.push(Visit { cost: 0.0, point });
-    }
-    while let Some(Visit { cost, point }) = waiting.pop() {
-        if cost > costs[point as usize] {
-            continue;
-        }
-        if is_end(point) {
-            let mut edges = Vec::new();
-            let mut at = point;
-            while let Some((edge, before)) = back[at as usize] {
-                edges.push(edge);
-                at = before;
-            }
-            return Some(edges);
-        }
-        for &edge in around.get(point as usize) {
-            if !is_open(edge as usize) {
-                continue;
-            }
-            let [a, b] = mesh.edges[edge as usize];
-            let next = if a == point { b } else { a };
-            let length = mesh.positions[a as usize].distance(mesh.positions[b as usize]);
-            let front = (normals[a as usize].z + normals[b as usize].z).max(0.0) * 0.5;
-            let cost = cost + length * (1.0 + front * FRONT_COST);
-            if cost < costs[next as usize] {
-                costs[next as usize] = cost;
-                back[next as usize] = Some((edge, point));
-                waiting.push(Visit { cost, point: next });
-            }
-        }
-    }
-    None
+    let Ground { mesh, normals, .. } = ground;
+    cheapest_route(mesh, &ground.around, from, is_end, |edge| {
+        let [a, b] = mesh.edges[edge].map(|point| point as usize);
+        let length = mesh.positions[a].distance(mesh.positions[b]);
+        let front = (normals[a].z + normals[b].z).max(0.0) * 0.5;
+        is_open(edge).then_some(length * (1.0 + front * FRONT_COST))
+    })
 }
 
 /// The edges of a short way through all the points in order that keeps off the front, or none

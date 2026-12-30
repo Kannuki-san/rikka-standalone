@@ -1,3 +1,4 @@
+mod fastening;
 mod file;
 mod outfit;
 mod undressed;

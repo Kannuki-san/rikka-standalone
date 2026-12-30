@@ -6,7 +6,8 @@ use ade_model_figure::{Bones, Rehearsal};
 use ade_model_project::Reference;
 use ade_model_tools::{ModeName, Ruling, ViewOrder};
 use ade_model_view::{
-    Comparison, Mode, Picture, Shot, Staged, Subject, compare, hang, layout, rule, shown_bounds,
+    Comparison, Mode, Moment, Picture, Shot, Staged, Subject, compare, hang, layout, rule,
+    shown_bounds,
 };
 use glam::{Mat4, Quat, Vec3};
 use rikka_contact_sheet::{ContactSheet, GAP, MAX_SIDE, Tile, tile_size};
@@ -28,9 +29,9 @@ const MOST_VIEWS: usize = 8;
 const FRAMES: usize = 8;
 const MOST_FRAMES: usize = 16;
 
-struct Sight {
-    label: String,
-    turn: Quat,
+pub(crate) struct Sight {
+    pub(crate) label: String,
+    pub(crate) turn: Quat,
 }
 
 fn label(sight: SightFrom) -> String {
@@ -43,7 +44,7 @@ fn label(sight: SightFrom) -> String {
         )
 }
 
-fn sheet(tiles: Vec<(Picture, String)>, columns: u32, text: String) -> Told<Reply> {
+pub(crate) fn sheet(tiles: Vec<(Picture, String)>, columns: u32, text: String) -> Told<Reply> {
     let tiles = tiles
         .into_iter()
         .map(|(picture, label)| Tile {
@@ -294,7 +295,7 @@ impl Desk {
         })));
         let pictures = match staged {
             Some(staged) => self.studio()?.film(staged, &shot, |see| {
-                let see = |trial: &Trial| see(trial.instance());
+                let see = |trial: &Trial| see(Moment::Posed(trial.instance()));
                 rehearsal.moments(act, count, see).map_err(words)
             })?,
             None => {
@@ -323,7 +324,7 @@ impl Desk {
     }
 }
 
-fn shots(
+pub(crate) fn shots(
     order: &ViewOrder,
     sights: &[Sight],
     seen: Bounds,

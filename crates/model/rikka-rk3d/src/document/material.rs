@@ -108,8 +108,6 @@ pub struct Material {
     /// How the images of these textures were painted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub paint: Option<Box<Paint>>,
-    #[serde(default, skip_serializing_if = "MaterialTargets::is_empty")]
-    pub targets: MaterialTargets,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -346,102 +344,6 @@ impl TextureUse {
     }
 }
 
-/// Values the shared fields cannot say.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct MaterialTargets {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub liltoon: Option<LilToon>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub mmd: Option<MmdMaterial>,
-}
-
-impl MaterialTargets {
-    #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.liltoon.is_none() && self.mmd.is_none()
-    }
-}
-
-/// The properties of a lilToon material under their own names.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct LilToon {
-    /// The asset id of the shader, which picks the variant.
-    pub shader: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub render_queue: Option<i32>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub keywords: Vec<String>,
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub numbers: BTreeMap<String, f32>,
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub colors: BTreeMap<String, Vec4>,
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub textures: BTreeMap<String, LilToonTexture>,
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct LilToonTexture {
-    pub image: ElementRef,
-    pub offset: Vec2,
-    pub scale: Vec2,
-    pub wrap_u: Wrapping,
-    pub wrap_v: Wrapping,
-    pub filter: Filtering,
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum MmdSphere {
-    #[default]
-    None,
-    Multiply,
-    Add,
-    SubTexture,
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
-pub enum MmdToon {
-    #[default]
-    None,
-    Shared {
-        index: u8,
-    },
-    Texture {
-        image: ElementRef,
-    },
-}
-
-/// The values of a PMX material.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct MmdMaterial {
-    pub diffuse: Vec4,
-    pub specular: Vec3,
-    pub specular_power: f32,
-    pub ambient: Vec3,
-    pub double_sided: bool,
-    pub ground_shadow: bool,
-    pub casts_shadow: bool,
-    pub receives_shadow: bool,
-    pub outline: bool,
-    pub vertex_color: bool,
-    pub points: bool,
-    pub lines: bool,
-    pub edge_color: Vec4,
-    pub edge_size: f32,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub texture: Option<ElementRef>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub sphere: Option<ElementRef>,
-    pub sphere_mode: MmdSphere,
-    pub toon: MmdToon,
-    pub memo: String,
-}
-
 impl Material {
     /// Every image the material reads, its painting included.
     #[must_use]
@@ -451,23 +353,9 @@ impl Material {
             .iter()
             .flat_map(|paint| paint.nodes.values())
             .filter_map(PaintNode::image);
-        let liltoon = self
-            .targets
-            .liltoon
-            .iter()
-            .flat_map(|liltoon| liltoon.textures.values());
-        let mmd = self.targets.mmd.iter().flat_map(|mmd| {
-            let toon = match &mmd.toon {
-                MmdToon::Texture { image } => Some(image),
-                MmdToon::None | MmdToon::Shared { .. } => None,
-            };
-            [mmd.texture.as_ref(), mmd.sphere.as_ref(), toon]
-        });
         self.textures
             .values()
             .map(|texture| &texture.image)
-            .chain(liltoon.map(|texture| &texture.image))
-            .chain(mmd.flatten())
             .chain(painted)
             .collect()
     }
@@ -486,18 +374,6 @@ impl Material {
                 .values_mut()
                 .filter_map(PaintNode::image_mut)
                 .for_each(name);
-        }
-        if let Some(liltoon) = &mut self.targets.liltoon {
-            liltoon
-                .textures
-                .values_mut()
-                .for_each(|texture| name(&mut texture.image));
-        }
-        if let Some(mmd) = &mut self.targets.mmd {
-            mmd.texture.iter_mut().chain(&mut mmd.sphere).for_each(name);
-            if let MmdToon::Texture { image } = &mut mmd.toon {
-                *image = image.resolved(&home);
-            }
         }
     }
 }

@@ -18,6 +18,7 @@ pub(crate) enum Tool {
     Measure,
     View,
     Check,
+    Wear,
     Edit,
     Reference,
     History,
@@ -27,12 +28,13 @@ pub(crate) enum Tool {
     Export,
 }
 
-pub(crate) static TOOLS: [KitTool; 11] = kit_tools! {
+pub(crate) static TOOLS: [KitTool; 12] = kit_tools! {
     "../../../prompts/modeler";
     "model": ReadOnly ["part", "list"];
     "measure": ReadOnly ["part"];
     "view": ReadOnly ["mode", "pose"];
     "check": ReadOnly ["parts"];
+    "wear": ReadOnly ["act"];
     "edit": Additive ["name"];
     "reference": Additive ["reference"];
     "history": Additive ["action"];
@@ -42,10 +44,11 @@ pub(crate) static TOOLS: [KitTool; 11] = kit_tools! {
     "export": Destructive ["path"];
 };
 
-pub(crate) static GUIDES: [Guide; 6] = guides! {
+pub(crate) static GUIDES: [Guide; 7] = guides! {
     "../../../prompts/modeler";
     "shapes": "forms, editing surfaces, hair, how dense meshes should be";
     "clothes": "layers, fitting, clearing what sinks in, skirts, outfits";
+    "cloth": "clothes that hang, open and come off: fabric, holds, elastics, openings, buttons, zippers and belts";
     "rigging": "bones, weights, swinging parts, poses, morphs and expressions";
     "painting": "materials, UV maps, every kind of paint layer";
     "shaders": "painting a surface with code: fabric, leather, skin, wear, and every function there is";
@@ -53,11 +56,12 @@ pub(crate) static GUIDES: [Guide; 6] = guides! {
 };
 
 impl Tool {
-    pub(crate) const ALL: [Tool; 11] = [
+    pub(crate) const ALL: [Tool; 12] = [
         Tool::Model,
         Tool::Measure,
         Tool::View,
         Tool::Check,
+        Tool::Wear,
         Tool::Edit,
         Tool::Reference,
         Tool::History,

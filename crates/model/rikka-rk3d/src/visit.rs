@@ -4,9 +4,8 @@ use std::sync::Arc;
 use glam::Vec4;
 
 use crate::document::{
-    AnimationTarget, Bone, Collider, ColliderUse, Constraint, DisplayItem, Document, EngineShape,
-    Expression, Material, MmdPart, MmdTail, MmdToon, Overlap, PaintNode, Part, Rule, Swing,
-    TextureUse, WorldUp,
+    AnimationTarget, Bone, Closure, Collider, Constraint, Document, Expression, Garment, HoldTo,
+    Material, Overlap, PaintNode, Part, Rule, Swing, TextureUse, WorldUp,
 };
 use crate::key::Key;
 use crate::mesh::Mesh;
@@ -20,8 +19,8 @@ pub(crate) enum ElementKind {
     Material,
     Image,
     Region,
+    Path,
     Collider,
-    MmdBody,
     Control,
 }
 
@@ -91,7 +90,6 @@ pub(crate) fn visit(document: &mut Document, visitor: &mut Visitor<'_>) {
                 AnimationTarget::Number { .. } => true,
             });
     }
-    walk.targets(document);
     walk.body(document);
     for (key, outfit) in &mut document.outfits {
         let owner = Owner::Outfit(key.clone());
@@ -191,6 +189,10 @@ impl Walk<'_, '_> {
         self.bones(&mut body.skeleton.bones);
         self.constraints(&mut body.skeleton.constraints);
         self.colliders(&mut body.skeleton.colliders);
+        for group in &mut body.skeleton.groups {
+            self.at(&group.key);
+            self.elements(&mut group.bones, ElementKind::Bone);
+        }
         self.enter(layout::EXPRESSIONS, home);
         for expression in &mut body.expressions {
             self.expression(expression);
@@ -309,12 +311,6 @@ impl Walk<'_, '_> {
         expression
             .expressions
             .retain_mut(|bind| self.see(Reference::Expression(&mut bind.expression)));
-        if let Some(mmd) = &mut expression.mmd {
-            mmd.flips
-                .retain_mut(|bind| self.see(Reference::Expression(&mut bind.expression)));
-            mmd.impulses
-                .retain_mut(|impulse| self.element(ElementKind::MmdBody, &mut impulse.body));
-        }
     }
 
     fn materials(&mut self, owner: &Owner, materials: &mut BTreeMap<Key, Material>) {
@@ -331,22 +327,6 @@ impl Walk<'_, '_> {
                 .flat_map(|paint| paint.nodes.values_mut())
             {
                 self.paint(node);
-            }
-            if let Some(liltoon) = &mut material.targets.liltoon {
-                liltoon
-                    .textures
-                    .retain(|_, texture| self.element(image, &mut texture.image));
-            }
-            if let Some(mmd) = &mut material.targets.mmd {
-                self.optional(&mut mmd.texture, |walk, texture| {
-                    walk.element(image, texture)
-                });
-                self.optional(&mut mmd.sphere, |walk, sphere| walk.element(image, sphere));
-                if let MmdToon::Texture { image: toon } = &mut mmd.toon
-                    && !self.element(image, toon)
-                {
-                    mmd.toon = MmdToon::None;
-                }
             }
         }
     }
@@ -391,12 +371,11 @@ impl Walk<'_, '_> {
         self.map(&mut definition.follows, |walk, morph, source| {
             walk.element(ElementKind::Morph, morph) & walk.element(ElementKind::Control, source)
         });
+        if let Some(garment) = &mut definition.garment {
+            self.garment(garment);
+        }
         definition.swings.retain_mut(|swing| self.swing(swing));
         self.colliders(&mut definition.colliders);
-        definition.contacts.retain_mut(|contact| {
-            self.at(&contact.key);
-            self.element(ElementKind::Bone, &mut contact.bone)
-        });
         self.at(&"overlaps");
         self.overlaps(&mut definition.overlaps);
         self.at(&"expect");
@@ -420,9 +399,6 @@ impl Walk<'_, '_> {
         self.map(&mut expect.level_max_triangles, |walk, level, _| {
             walk.see(Reference::Level(level))
         });
-        if let Some(mmd) = &mut definition.targets.mmd {
-            self.mmd_part(mmd);
-        }
         self.at(&"mesh");
         self.mesh(&mut part.mesh);
         if let Some(construction) = &mut part.construction {
@@ -444,6 +420,69 @@ impl Walk<'_, '_> {
         });
     }
 
+    fn garment(&mut self, garment: &mut Garment) {
+        let (path, region) = (ElementKind::Path, ElementKind::Region);
+        self.at(&"garment");
+        self.keyed(&mut garment.fabrics, region);
+        garment.holds.retain_mut(|hold| {
+            self.at(&hold.key);
+            let is_held = match &mut hold.to {
+                HoldTo::Body => true,
+                HoldTo::Part { part } => self.see(Reference::Part(part)),
+            };
+            self.element(region, &mut hold.region) & is_held
+        });
+        garment.elastics.retain_mut(|elastic| {
+            self.at(&elastic.key);
+            self.element(path, &mut elastic.path)
+        });
+        let mut lost = BTreeSet::new();
+        garment.openings.retain_mut(|opening| {
+            self.at(&opening.key);
+            let [over, under] = &mut opening.edges;
+            let keeps = self.element(path, over) & self.element(path, under);
+            if !keeps {
+                lost.insert(opening.key.clone());
+            }
+            keeps
+        });
+        garment.fasteners.retain_mut(|fastener| {
+            self.at(&fastener.key);
+            self.optional(&mut fastener.shown, |walk, shown| {
+                walk.element(region, shown)
+            });
+            self.closure(&mut fastener.closure, &lost)
+        });
+    }
+
+    fn closure(&mut self, closure: &mut Closure, lost: &BTreeSet<Key>) -> bool {
+        let path = ElementKind::Path;
+        if let Closure::Lacing { eyelets, .. } = closure {
+            eyelets.retain_mut(|[one, other]| {
+                self.element(path, &mut one.path) & self.element(path, &mut other.path)
+            });
+            return !eyelets.is_empty();
+        }
+        let mut keeps = true;
+        for point in closure.points_mut() {
+            keeps &= self.element(path, &mut point.path);
+        }
+        match closure {
+            Closure::Zipper { opening, .. } => !lost.contains(opening),
+            Closure::Tape {
+                sides: [one, other],
+            } => self.element(ElementKind::Region, one) & self.element(ElementKind::Region, other),
+            Closure::Buckle { strap, .. } => self.element(path, strap) & keeps,
+            Closure::Tie {
+                ends: [one, other], ..
+            } => self.element(path, one) & self.element(path, other) & keeps,
+            Closure::Button { .. }
+            | Closure::Snap { .. }
+            | Closure::Hook { .. }
+            | Closure::Lacing { .. } => keeps,
+        }
+    }
+
     fn swing(&mut self, swing: &mut Swing) -> bool {
         self.at(&swing.key);
         swing.strands.retain_mut(|strand| {
@@ -451,45 +490,7 @@ impl Walk<'_, '_> {
             !strand.is_empty()
         });
         self.elements(&mut swing.colliders, ElementKind::Collider);
-        swing.vrm.retain_mut(|spring| {
-            spring
-                .joints
-                .retain_mut(|joint| self.element(ElementKind::Bone, &mut joint.bone));
-            self.optional(&mut spring.center, |walk, center| {
-                walk.element(ElementKind::Bone, center)
-            });
-            !spring.joints.is_empty()
-        });
-        if let Some(physbone) = &mut swing.physbone {
-            self.set(&mut physbone.ignored, |walk, bone| {
-                walk.element(ElementKind::Bone, bone)
-            });
-        }
         !swing.strands.is_empty()
-    }
-
-    fn mmd_part(&mut self, mmd: &mut MmdPart) {
-        for body in &mut mmd.bodies {
-            self.at(&body.key);
-            self.optional(&mut body.bone, |walk, bone| {
-                walk.element(ElementKind::Bone, bone)
-            });
-        }
-        for joint in &mut mmd.joints {
-            self.at(&joint.key);
-            for body in [&mut joint.first, &mut joint.second] {
-                self.optional(body, |walk, body| walk.element(ElementKind::MmdBody, body));
-            }
-        }
-        for soft_body in &mut mmd.soft_bodies {
-            self.at(&soft_body.key);
-            self.optional(&mut soft_body.material, |walk, slot| {
-                walk.see(Reference::Slot(None, slot))
-            });
-            soft_body
-                .anchors
-                .retain_mut(|anchor| self.element(ElementKind::MmdBody, &mut anchor.body));
-        }
     }
 
     fn mesh(&mut self, mesh: &mut Mesh) {
@@ -503,92 +504,6 @@ impl Walk<'_, '_> {
             .collect();
         if kept.contains(&false) {
             weights.retain_joints(&kept);
-        }
-    }
-
-    fn targets(&mut self, document: &mut Document) {
-        let home = Scope::Owner(Owner::Body);
-        let targets = &mut document.targets;
-        if let Some(vrchat) = &mut targets.vrchat {
-            self.enter(layout::VRCHAT, home.clone());
-            if let Some(eyelids) = vrchat.eyes.as_mut().and_then(|eyes| eyes.eyelids.as_mut()) {
-                for morph in [
-                    &mut eyelids.blink,
-                    &mut eyelids.looking_up,
-                    &mut eyelids.looking_down,
-                ] {
-                    self.optional(morph, |walk, morph| walk.element(ElementKind::Morph, morph));
-                }
-            }
-            vrchat.colliders.0.retain(|_, collider| match collider {
-                ColliderUse::Custom { bone, .. } => self.element(ElementKind::Bone, bone),
-                ColliderUse::Automatic | ColliderUse::Disabled => true,
-            });
-            self.optional(&mut vrchat.menu, |walk, menu| {
-                menu.outfits
-                    .retain_mut(|outfit| walk.see(Reference::Outfit(outfit)));
-                walk.see(Reference::Outfit(&mut menu.first))
-            });
-        }
-        if let Some(vrm) = &mut targets.vrm {
-            self.enter(layout::VRM, home.clone());
-            self.optional(&mut vrm.meta.thumbnail, |walk, image| {
-                walk.element(ElementKind::Image, image)
-            });
-            self.map(&mut vrm.first_person, |walk, part, _| {
-                walk.see(Reference::Part(part))
-            });
-            if let Some(legacy) = &mut vrm.legacy {
-                self.optional(&mut legacy.first_person_bone, |walk, bone| {
-                    walk.element(ElementKind::Bone, bone)
-                });
-                legacy.expressions.retain_mut(|expression| {
-                    expression.material_values.retain_mut(|value| {
-                        self.element(ElementKind::Material, &mut value.material)
-                    });
-                    self.see(Reference::Expression(&mut expression.expression))
-                });
-            }
-        }
-        if let Some(mmd) = &mut targets.mmd {
-            self.enter(layout::MMD, home.clone());
-            mmd.bones.retain_mut(|bone| {
-                if let MmdTail::Bone { bone: tail } = &mut bone.tail
-                    && !self.element(ElementKind::Bone, tail)
-                {
-                    bone.tail = MmdTail::None;
-                }
-                self.element(ElementKind::Bone, &mut bone.bone)
-            });
-            for frame in &mut mmd.frames {
-                frame.items.retain_mut(|item| match item {
-                    DisplayItem::Bone { bone } => self.element(ElementKind::Bone, bone),
-                    DisplayItem::Expression { expression } => {
-                        self.see(Reference::Expression(expression))
-                    }
-                });
-            }
-            mmd.materials.retain_mut(|slot| {
-                let part = slot.part.clone();
-                self.see(Reference::Slot(Some(&part), &mut slot.material))
-                    & self.see(Reference::Part(&mut slot.part))
-            });
-        }
-        if let Some(engine) = &mut targets.engine {
-            self.enter(layout::ENGINE, home);
-            self.map(&mut engine.level_heights, |walk, level, _| {
-                walk.see(Reference::Level(level))
-            });
-            engine.collisions.retain_mut(|collision| {
-                self.at(&collision.key);
-                self.optional(&mut collision.bone, |walk, bone| {
-                    walk.element(ElementKind::Bone, bone)
-                });
-                match &mut collision.shape {
-                    EngineShape::Hull { part } => self.see(Reference::Part(part)),
-                    _ => true,
-                }
-            });
         }
     }
 }

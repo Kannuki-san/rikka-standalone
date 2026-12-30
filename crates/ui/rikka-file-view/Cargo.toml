@@ -25,6 +25,7 @@ rikka-dialog.workspace = true
 rikka-file-kind.workspace = true
 rikka-format.workspace = true
 rikka-fs.workspace = true
+rikka-gpu.workspace = true
 rikka-i18n.workspace = true
 rikka-image.workspace = true
 rikka-markdown.workspace = true
@@ -32,6 +33,7 @@ rikka-model-gpu.workspace = true
 rikka-model.workspace = true
 rikka-movie.workspace = true
 rikka-open.workspace = true
+rikka-physics-dress.workspace = true
 rikka-physics-trial.workspace = true
 rikka-psd-flatten.workspace = true
 rikka-renderer-3d.workspace = true
@@ -43,6 +45,7 @@ rikka-types.workspace = true
 rikka-ui.workspace = true
 rikka-viewport.workspace = true
 rikka-widgets.workspace = true
+thiserror.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]

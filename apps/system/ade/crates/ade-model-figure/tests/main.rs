@@ -121,17 +121,14 @@ fn a_section_measures_the_loop_it_cuts() {
     assert!(((ring.high - ring.low).y - 0.2).abs() < 1e-5);
 }
 
-fn in_a_skirt() -> Document {
+fn with_a_tail() -> Document {
     let figure = ade_model_bodies::Body::Female
         .figure("Dancer")
         .expect("a body");
     let steps = serde_json::json!([
         { "op": "rig.body" },
-        { "op": "shape.loft", "part": "uniform/skirt", "slot": "bottom", "rows": 9, "sections": [
-            { "at": [0.0, 1.0, 0.0], "width": 0.3, "depth": 0.24 },
-            { "at": [0.0, 0.6, 0.0], "width": 0.6, "depth": 0.5 },
-        ] },
-        { "op": "rig.hang", "part": "uniform/skirt", "chains": 10, "bones": 3 },
+        { "op": "shape.strands", "part": "uniform/tail", "slot": "accessories", "bones": 3,
+          "strands": [{ "path": [[0.0, 0.95, -0.12], [0.0, 0.8, -0.25], [0.0, 0.5, -0.3]] }] },
     ]);
     let steps: Vec<ade_model_edit::Step> = steps
         .as_array()
@@ -150,12 +147,12 @@ fn in_a_skirt() -> Document {
 
 #[test]
 fn a_rehearsal_holds_bones_of_the_document_that_really_swing() {
-    let document = in_a_skirt();
+    let document = with_a_tail();
     let rehearsal = Rehearsal::of(&document, document.outfits.keys().next()).expect("a rehearsal");
     assert!(rehearsal.swings().expect("a trial"));
     let poses = rehearsal.poses(Act::Walk, 12).expect("poses");
     assert_eq!(poses.len(), 12);
-    let bone = "uniform/skirt#skirt-1-1".parse().expect("a bone");
+    let bone = "uniform/tail#tail-1-1".parse().expect("a bone");
     let turns: Vec<_> = poses
         .iter()
         .map(|pose| pose.bones[&bone].rotation)
@@ -164,5 +161,5 @@ fn a_rehearsal_holds_bones_of_the_document_that_really_swing() {
         .iter()
         .map(|turn| turn.angle_between(turns[0]))
         .fold(0.0, f32::max);
-    assert!(widest > 0.02, "the skirt turns by {widest} only");
+    assert!(widest > 0.02, "the tail turns by {widest} only");
 }

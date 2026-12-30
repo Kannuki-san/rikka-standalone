@@ -226,6 +226,7 @@ impl Ground<'_> {
             let mask = region_mask(mesh, region).ok_or_else(|| self.unknown_region(region))?;
             keep_faces(&|face| mask[face]);
         }
+        let mut shows = vec![true; mesh.face_count()];
         if let Some(material) = &picked.material {
             let slots: Vec<bool> = self
                 .definition
@@ -236,10 +237,11 @@ impl Ground<'_> {
             if !slots.contains(&true) {
                 return Err(format!("{} shows no material \"{material}\"", self.place));
             }
-            keep_faces(&|face| {
+            for (face, shows) in shows.iter_mut().enumerate() {
                 let slot = usize::try_from(mesh.material_index(face)).unwrap_or(0);
-                slots.get(slot).copied().unwrap_or(false)
-            });
+                *shows = slots.get(slot).copied().unwrap_or(false);
+            }
+            keep_faces(&|face| shows[face]);
         }
         if let Some(ids) = &picked.faces {
             let mask = self.ids(rikka_polymesh::FACE_ID, Domain::Face, ids, "face")?;
@@ -255,11 +257,13 @@ impl Ground<'_> {
         }
         if let Some(near) = picked.piece {
             let components = mesh.face_components();
-            let point = nearest_point(mesh, near, |_| true).ok_or("the part is empty")?;
             let touching = mesh.point_faces();
-            let face = *touching
-                .get(point)
-                .first()
+            let shown_at = |point: usize| {
+                let mut faces = touching.get(point).iter();
+                faces.find(|&&face| shows[face as usize]).copied()
+            };
+            let face = nearest_point(mesh, near, |point| shown_at(point).is_some())
+                .and_then(shown_at)
                 .ok_or("no face lies near `piece`")?;
             let wanted = components.ids[face as usize];
             keep_faces(&|face| components.ids[face] == wanted);

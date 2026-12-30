@@ -81,8 +81,8 @@ fn name(reference: &Reference<'_>) -> String {
                 ElementKind::Material => "material",
                 ElementKind::Image => "image",
                 ElementKind::Region => "region",
+                ElementKind::Path => "path",
                 ElementKind::Collider => "collider",
-                ElementKind::MmdBody => "rigid body",
                 ElementKind::Control => "shape or morph",
             };
             format!("{kind} \"{element}\"")
@@ -160,6 +160,8 @@ fn keys(document: &Document, report: &mut Report) {
         "colliders",
         skeleton.colliders.iter().map(|collider| &collider.key),
     );
+    let groups = skeleton.groups.iter().map(|group| &group.key);
+    unique(report, place, "bone groups", groups);
     let expressions = &document.body.expressions;
     unique(
         report,
@@ -167,10 +169,6 @@ fn keys(document: &Document, report: &mut Report) {
         "expressions",
         expressions.iter().map(|expression| &expression.key),
     );
-    if let Some(engine) = &document.targets.engine {
-        let keys = engine.collisions.iter().map(|collision| &collision.key);
-        unique(report, layout::ENGINE, "collision shapes", keys);
-    }
     for (part, held) in document.parts() {
         let place = &layout::part(&part);
         let held = &held.definition;
@@ -192,23 +190,15 @@ fn keys(document: &Document, report: &mut Report) {
             "swings",
             held.swings.iter().map(|swing| &swing.key),
         );
-        let contacts = held.contacts.iter().map(|contact| &contact.key);
-        unique(report, place, "contacts", contacts);
-        if let Some(mmd) = &held.targets.mmd {
-            unique(
-                report,
-                place,
-                "rigid bodies",
-                mmd.bodies.iter().map(|body| &body.key),
-            );
-            unique(
-                report,
-                place,
-                "joints",
-                mmd.joints.iter().map(|joint| &joint.key),
-            );
-            let soft_bodies = mmd.soft_bodies.iter().map(|body| &body.key);
-            unique(report, place, "soft bodies", soft_bodies);
+        if let Some(garment) = &held.garment {
+            let holds = garment.holds.iter().map(|hold| &hold.key);
+            unique(report, place, "holds", holds);
+            let elastics = garment.elastics.iter().map(|elastic| &elastic.key);
+            unique(report, place, "elastics", elastics);
+            let openings = garment.openings.iter().map(|opening| &opening.key);
+            unique(report, place, "openings", openings);
+            let fasteners = garment.fasteners.iter().map(|fastener| &fastener.key);
+            unique(report, place, "fasteners", fasteners);
         }
     }
 }

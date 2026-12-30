@@ -113,6 +113,9 @@ fn stage(animator: &Animator) -> impl View {
                 Gesture::Tailor(figure, cloth_settings) => {
                     animator.apply_cloth_settings(figure, cloth_settings)
                 }
+                Gesture::Fasten(figure, fastener, closed) => {
+                    animator.fasten(figure, fastener, closed)
+                }
                 Gesture::Place(node, by) => animator.place(node, by),
                 Gesture::PlaceLight { node, from, to } => animator.place_light(node, from, to),
                 Gesture::ChooseLight(node) => animator.choose_light(node),
@@ -132,6 +135,7 @@ fn stage(animator: &Animator) -> impl View {
         .framed(animator.output().resolution())
         .marking(animator.marked())
         .speakers(animator.speaker_marks())
+        .fasteners(animator.fastener_aim())
         .tracing(animator.tracing()),
     )
     .grow(1.0);

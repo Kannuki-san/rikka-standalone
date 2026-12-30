@@ -8,7 +8,7 @@ use rikka_test_property::{Source, check};
 
 use crate::support::{key, part, sample};
 
-const FINGERPRINT: &str = "00ef86273047ff1e8d2a43f914adde2e4c9e8502aef2e4ac10b698f2a38ac1f6";
+const FINGERPRINT: &str = "bca2d66d41aef41a156a9393b47a674a08ac6871e1cf3225db7692078ba8c2aa";
 
 #[test]
 fn reads_back_what_was_written() {
@@ -54,7 +54,6 @@ fn every_changed_byte_is_refused_or_harmless() {
     document.outfits.clear();
     document.info.default_outfit = None;
     document.approvals.clear();
-    document.targets.vrchat = None;
     let bytes = document.to_bytes().unwrap();
     let fingerprint = document.fingerprint().unwrap();
     let place = |source: &mut Source| (source.below(bytes.len()), source.int(1..=255u8));

@@ -82,7 +82,7 @@ void main(uint3 thread : SV_DispatchThreadID) {
             float3 began = surface.starts[at].xyz - surface.aims[AIM_VECS * at + AIM_CARRY].xyz;
             now = float4(surface.carried(began), SEWN_MASS);
             goal = float4(surface.positions[at].xyz, 0.0);
-            friction = surface.traits[TRAIT_VECS * at + 5u].x;
+            friction = surface.roughness(at);
             graspable = true;
             if (!surface.sewn(at)) {
                 now.w = surface.traits[TRAIT_VECS * at + 2u].w;

@@ -17,6 +17,7 @@ use rikka_physics_tailor::{Budget, ClothAsset, Quality, Wind};
 use rikka_renderer_3d::{Drape, Frame};
 
 use super::actor::Actor;
+use super::cloth::FastenerDraft;
 use super::holding::{ClothSnapshot, FigureParticles, Performer};
 use bones::Bones;
 pub(crate) use cloth_assets::Wanted;
@@ -237,7 +238,7 @@ impl Simulation {
         &mut self,
         actors: &mut [Actor],
         compute: rikka_renderer::Result<Compute>,
-        input: StepInput,
+        input: StepInput<'_>,
     ) -> StepOutput {
         let StepInput {
             time,
@@ -245,6 +246,7 @@ impl Simulation {
             now,
             stepping,
             wind,
+            fastening,
         } = input;
         let mut output = StepOutput {
             error: None,
@@ -300,6 +302,7 @@ impl Simulation {
             assets: &self.assets,
             bones: &mut self.bones,
             wind,
+            fastening,
             posed: time,
             seeking: ticks.is_seek(),
             failure: None,
@@ -438,12 +441,13 @@ impl Simulation {
 }
 
 #[derive(Clone, Copy, Debug)]
-pub(super) struct StepInput {
+pub(super) struct StepInput<'a> {
     pub(super) time: f32,
     pub(super) running: bool,
     pub(super) now: Instant,
     pub(super) stepping: bool,
     pub(super) wind: Wind,
+    pub(super) fastening: Option<&'a FastenerDraft>,
 }
 
 impl std::fmt::Debug for Simulation {

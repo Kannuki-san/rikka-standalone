@@ -12,7 +12,12 @@ pub(crate) fn key(material: &str, frame: u32, shown: bool) -> ShownKey {
 
 fn keyed(keys: impl IntoIterator<Item = ShownKey>) -> Outfit {
     let keys: Tracks<ShownKey> = keys.into_iter().collect();
-    Outfit::new(keys, Default::default(), Default::default())
+    Outfit::new(
+        keys,
+        Default::default(),
+        Default::default(),
+        Default::default(),
+    )
 }
 
 #[test]

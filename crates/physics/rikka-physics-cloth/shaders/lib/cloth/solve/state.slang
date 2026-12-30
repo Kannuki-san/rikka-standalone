@@ -39,6 +39,14 @@ static const float SEWN_REACH = 0.005;
 static const float EASED_STRAIN = 0.6;
 static const float EASED_STIFFNESS = 5.0e4;
 static const float GRIP_PACE = 2.0;
+static const uint GRIP_TURNS = 2u;
+static const uint TIE_WORDS = 2u;
+static const float TIE_PENALTY = 2000.0;
+static const float TIE_MET = 0.03;
+static const float TIE_PACE = 0.5;
+static const float LOAD_SHARE = 0.1;
+static const float CLING_REACH = 0.015;
+static const float CLING_PEAK = 0.004;
 static const float OPPOSING = -0.1;
 static const float STATIC_SPEED = 0.004;
 static const float SETTLING_DAMP = 0.5;
@@ -92,7 +100,7 @@ float fastened(uint i) {
     if (!is_seam(i)) {
         return 0.0;
     }
-    return job.piece_vecs[PIECE_VECS * asuint(job.trait_vecs[TRAIT_VECS * i + 3u].x) + PIECE_GRAB].y;
+    return grasp_of(job.piece_vecs, asuint(job.trait_vecs[TRAIT_VECS * i + 3u].x)).fastening;
 }
 
 [ForceInline]

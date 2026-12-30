@@ -5,6 +5,24 @@ pub enum Quality {
     High,
 }
 
+impl Quality {
+    pub const ALL: [Quality; 3] = [Quality::Low, Quality::Medium, Quality::High];
+
+    #[must_use]
+    pub fn named(name: &str) -> Option<Quality> {
+        Self::ALL.into_iter().find(|quality| quality.name() == name)
+    }
+
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Quality::Low => "low",
+            Quality::Medium => "medium",
+            Quality::High => "high",
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Budget {
     pub particles: u32,

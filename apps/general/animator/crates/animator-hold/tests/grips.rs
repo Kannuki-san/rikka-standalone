@@ -33,6 +33,7 @@ fn performer<'a>(
         instance,
         pinches: Pinches::new(Some(&sample.body), &sample.model),
         holds,
+        outfit: None,
         cloth_asset: Some(&sample.cloth_asset),
     }
 }

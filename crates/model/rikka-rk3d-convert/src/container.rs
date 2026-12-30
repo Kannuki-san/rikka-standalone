@@ -7,7 +7,7 @@ use rikka_model_core::{
 use rikka_rk3d::{EXTENSION, Key, MEDIA_TYPE, Reader};
 use rikka_types::CancelToken;
 
-use crate::export::{IMPORTER, Purpose, to_model};
+use crate::show::{IMPORTER, to_model};
 
 /// The member that shows the body as it is without any outfit.
 pub const BODY: &str = "body";
@@ -91,7 +91,7 @@ impl Container for Rk3dFiles {
         let partial = reader.read_outfit(outfit.as_ref()).map_err(refused)?;
         ctx.report(Stage::Parsing, 0.5);
         ctx.checkpoint()?;
-        let model = to_model(partial.document(), outfit.as_ref(), Purpose::View)?;
+        let model = to_model(partial.document(), outfit.as_ref())?;
         ctx.report(Stage::Parsing, 1.0);
         Ok(model)
     }

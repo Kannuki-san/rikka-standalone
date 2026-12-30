@@ -135,6 +135,8 @@ fn moving(act: Act) -> Label {
         Act::Jump => tr!("modeler.act.jump"),
         Act::ShakeHead => tr!("modeler.act.shake_head"),
         Act::Crouch => tr!("modeler.act.crouch"),
+        Act::RaiseArms => tr!("modeler.act.raise_arms"),
+        Act::Sit => tr!("modeler.act.sit"),
     }
 }
 
@@ -150,6 +152,7 @@ fn wording(work: &Work, act: Option<Act>) -> (MaterialSymbol, Label) {
             tr!("modeler.doing.measuring", part = part.to_string().as_str()),
         ),
         (Work::Checking, _) => (MaterialSymbol::FACT_CHECK, tr!("modeler.doing.checking")),
+        (Work::Wearing, _) => (MaterialSymbol::CHECKROOM, tr!("modeler.doing.wearing")),
         (Work::Editing(name), None) => (MaterialSymbol::EDIT, Label::from(name.as_str())),
         (Work::Hanging(name), _) => (
             MaterialSymbol::IMAGE,

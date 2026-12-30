@@ -3,6 +3,7 @@
 
 mod activity;
 mod describe;
+mod describe_cloth;
 mod difference;
 mod edit;
 mod files;
@@ -12,6 +13,7 @@ mod measure;
 mod reference;
 mod template;
 mod view;
+mod wear;
 mod workshop;
 
 pub use activity::{Activity, Look, Regard, Shown, Work};

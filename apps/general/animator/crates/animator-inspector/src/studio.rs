@@ -7,6 +7,7 @@ use animator_motion::Mode;
 use animator_transport::Transport;
 use animator_wind::{WindMotion, WindSetting};
 
+use crate::clothes_editing::ClothesEditing;
 use crate::controls::Controls;
 use crate::garment_editing::GarmentEditing;
 use crate::outside_editing::OutsideEditing;
@@ -58,6 +59,7 @@ pub trait Studio:
     + SettingEditing
     + CardFocus
     + ClothEditing
+    + ClothesEditing
     + CurveEditing
     + CutEditing
     + EmitterNaming
@@ -82,6 +84,7 @@ impl<T> Studio for T where
         + SettingEditing
         + CardFocus
         + ClothEditing
+        + ClothesEditing
         + CurveEditing
         + CutEditing
         + EmitterNaming

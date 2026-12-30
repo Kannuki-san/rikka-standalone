@@ -47,6 +47,26 @@ impl Weights {
         }
     }
 
+    /// Whether each of `joints` moves any point.
+    #[must_use]
+    pub fn used_joints(&self) -> Vec<bool> {
+        let mut used = vec![false; self.joints.len()];
+        for &bone in self.bones.iter() {
+            if let Some(used) = used.get_mut(usize::from(bone)) {
+                *used = true;
+            }
+        }
+        used
+    }
+
+    /// Forgets the joints that move no point.
+    pub fn drop_unused(&mut self) {
+        let used = self.used_joints();
+        if used.contains(&false) {
+            self.retain_joints(&used);
+        }
+    }
+
     pub(crate) fn retain_joints(&mut self, keep: &[bool]) {
         let mut kept = 0;
         let renumbered: Vec<Option<u16>> = keep

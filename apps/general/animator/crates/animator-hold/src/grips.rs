@@ -2,11 +2,12 @@ use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
 use animator_body::Side;
+use animator_wardrobe::{Closed, Outfit, Travel};
 use rikka_mmd::FRAMES_PER_SECOND;
 use rikka_model_core::Instance;
 use rikka_model_core::glam::Vec3;
 use rikka_physics_tailor::{
-    Arm, ClothAsset, Fastening, Grab, Handling, MAX_GRABS, ParticlePick, Touch,
+    Arm, Closing, ClothAsset, Fastening, Grab, Handling, MAX_GRABS, ParticlePick, Touch,
 };
 use rustc_hash::FxHasher;
 
@@ -21,6 +22,7 @@ pub struct Performer<'a> {
     pub instance: &'a Instance,
     pub pinches: Pinches,
     pub holds: Option<&'a Holds>,
+    pub outfit: Option<&'a Outfit>,
     pub cloth_asset: Option<&'a Arc<ClothAsset>>,
 }
 
@@ -34,7 +36,13 @@ pub struct GripPoint {
 #[must_use]
 pub fn handling(time: f32, performers: &[Performer<'_>]) -> Vec<Handling> {
     let frame = time * FRAMES_PER_SECOND;
-    let mut handling = vec![Handling::default(); performers.len()];
+    let mut handling: Vec<Handling> = performers
+        .iter()
+        .map(|performer| Handling {
+            closings: closings(performer, frame),
+            ..Handling::default()
+        })
+        .collect();
     for (holder, performer) in performers.iter().enumerate() {
         for (_, hold, strength) in performer
             .holds
@@ -81,6 +89,30 @@ pub fn handling(time: f32, performers: &[Performer<'_>]) -> Vec<Handling> {
         }
     }
     handling
+}
+
+#[must_use]
+pub fn closing(fastener: usize, closed: Closed) -> Option<Closing> {
+    (!closed.is_whole()).then_some(Closing {
+        fastener,
+        from: closed.from,
+        to: closed.to,
+    })
+}
+
+fn closings(performer: &Performer<'_>, frame: f32) -> Vec<Closing> {
+    let Some((outfit, asset)) = performer.outfit.zip(performer.cloth_asset) else {
+        return Vec::new();
+    };
+    asset
+        .fasteners
+        .iter()
+        .enumerate()
+        .filter_map(|(index, fastener)| {
+            let closed = outfit.closed(&fastener.name, frame, Travel::of(fastener.kind));
+            closing(index, closed)
+        })
+        .collect()
 }
 
 fn loosen(fastenings: &mut Vec<Fastening>, wanted: Fastening) {
@@ -141,7 +173,10 @@ fn held<'a>(
 ) -> Option<(usize, &'a ClothAsset, ParticlePick)> {
     let owner = owner_of(performers, holder, hold)?;
     let asset = performers[owner].cloth_asset?;
-    let pick = asset.pick(hold.target.at, hold.target.reach)?;
+    let pick = match hold.loosens {
+        true => asset.pick_loosened(hold.target.at, hold.target.reach),
+        false => asset.pick(hold.target.at, hold.target.reach),
+    }?;
     Some((owner, asset, pick))
 }
 

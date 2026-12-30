@@ -53,6 +53,8 @@ pub(crate) enum ServeError {
     Value(#[from] animator_assistant::ArgumentError),
     #[error("\"{figure}\" has no cloth or hair pieces")]
     NoPieces { figure: String },
+    #[error("the model of \"{figure}\" tells of no garments, only .rk3d models can")]
+    NoGarments { figure: String },
     #[error("cannot analyze the cloth")]
     Cloth(#[source] std::sync::Arc<rikka_physics_tailor::Error>),
     #[error("\"{subject}\" wears nothing on its {part}; Inspect its `outfit`")]

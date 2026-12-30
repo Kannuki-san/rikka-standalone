@@ -55,7 +55,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 pub use actor::Projection;
 pub use booth::{Sitting, Studio, rest, still_viewport};
 pub use capture::{Capture, CaptureResult, CaptureView, Picture};
-pub use cloth::PaintSurface;
+pub use cloth::{ClothTool, FastenerDraft, PaintSurface};
 pub use dressing::{Dressing, is_color_lookup};
 pub use error::StageError;
 pub use fluid::{Aiming, Joint, Liquids, Placed, Placing};
@@ -283,9 +283,7 @@ impl Stage {
             scene.focus = None;
         }
         scene.figure_cloth.remove(&id);
-        if scene.paint_figure == Some(id) {
-            scene.paint_figure = None;
-        }
+        scene.cloth_tool = scene.cloth_tool.filter(|(figure, _)| *figure != id);
         if self
             .outputs
             .projection
@@ -679,6 +677,9 @@ impl Stage {
             .is_some_and(|pending| running || pending.frame != frame)
         {
             self.change().pending = None;
+        }
+        if self.scene.fastening.is_some() && running {
+            self.change().fastening = None;
         }
         if self.scene.drafts.is_stale(running, frame) {
             self.change().drafts.discard_stale(running, frame);

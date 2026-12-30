@@ -5,7 +5,7 @@ use futures_channel::oneshot;
 use rikka_model::glam::{Vec2, Vec3, Vec4};
 use rikka_model::{AnimationId, Instance, Model, NodeId, Shading};
 use rikka_model_gpu::{Error as UploadError, GpuModel, Prepared, Restyle};
-use rikka_physics_trial::{Guides, Hands, Pull, Trial};
+use rikka_physics_trial::{Guides, Hands, Pull};
 use rikka_renderer::{Renderer, Uploads};
 use rikka_renderer_3d::{
     Frame, Light, Outline, OverlayBatch, OverlayData, OverlayDepth, OverlayLines, ShadowQuality,
@@ -17,6 +17,7 @@ use rikka_types::PixelSize;
 use rikka_viewport::{SceneCtx, ViewportScene};
 
 use crate::figure::orbit::Orbit;
+use crate::figure::tried::{Computing, Fastened, Tried, TryoutError};
 use crate::figure::tryout::{Abilities, Course, Tryout};
 
 const LONGEST_STEP: f32 = 0.1;
@@ -37,7 +38,7 @@ pub(crate) struct Drawn(pub(crate) Shared);
 
 pub(crate) struct Ready {
     pub(crate) prepared: Prepared,
-    pub(crate) trial: Option<Trial>,
+    pub(crate) trial: Option<Result<Tried, TryoutError>>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -77,6 +78,7 @@ pub(crate) struct Scene {
     drawn_at: Option<Instant>,
     dirty: bool,
     uploads: Option<Uploads>,
+    compute: Option<Computing>,
     tryout: Option<Tryout>,
     hands: Hands,
     grabbed: Option<Grabbed>,
@@ -87,13 +89,15 @@ struct LoadedModel {
     gpu: GpuModel,
     instance: Instance,
     toon: bool,
-    trial: Option<Trial>,
+    trial: Option<Tried>,
     edges: Option<Restyle>,
 }
 
 impl LoadedModel {
     fn shown(&self) -> &Instance {
-        self.trial.as_ref().map_or(&self.instance, Trial::instance)
+        self.trial
+            .as_ref()
+            .map_or(&self.instance, |tried| tried.trial().instance())
     }
 }
 
@@ -111,6 +115,7 @@ impl Scene {
             drawn_at: None,
             dirty: true,
             uploads: None,
+            compute: None,
             tryout: None,
             hands: Hands::default(),
             grabbed: None,
@@ -181,11 +186,33 @@ impl Scene {
         self.dirty = true;
     }
 
-    pub(crate) fn equip(&mut self, trial: Trial) {
+    pub(crate) fn compute(&self) -> Option<Computing> {
+        self.compute.clone()
+    }
+
+    pub(crate) fn fasteners(&self) -> Vec<Fastened> {
+        self.loaded
+            .as_ref()
+            .and_then(|loaded| loaded.trial.as_ref())
+            .map(Tried::fasteners)
+            .unwrap_or_default()
+    }
+
+    pub(crate) fn fasten(&mut self, name: &str, closed: bool) {
+        if let Some((_, tried)) = self.tried() {
+            self.trouble = tried
+                .fasten(name, closed)
+                .err()
+                .map(|error| error.to_string());
+        }
+        self.dirty = true;
+    }
+
+    pub(crate) fn equip(&mut self, trial: Tried) {
         let time = self.time();
         if let Some(loaded) = &mut self.loaded
             && self.tryout.is_some()
-            && Arc::ptr_eq(loaded.gpu.model(), trial.instance().model())
+            && Arc::ptr_eq(loaded.gpu.model(), trial.trial().instance().model())
         {
             loaded.trial = Some(trial);
             loaded.gpu.repaint();
@@ -203,26 +230,23 @@ impl Scene {
     }
 
     pub(crate) fn abilities(&self) -> Option<Abilities> {
-        Some(Abilities::of(self.loaded.as_ref()?.trial.as_ref()?))
+        Some(Abilities::of(self.loaded.as_ref()?.trial.as_ref()?.trial()))
     }
 
     fn follow_tryout(&mut self, from: f32) {
         let animation = self.animation();
-        let Some((tryout, trial)) = self.tried() else {
+        let Some((tryout, tried)) = self.tried() else {
             return;
         };
         let begun = match (tryout.course, animation) {
-            (Course::Own, Some(animation)) => trial.play(animation, from),
+            (Course::Own, Some(animation)) => tried.play(animation, from),
             (Course::Own, None) => return,
-            (Course::Act(act), _) => {
-                trial.begin(act);
-                Ok(())
-            }
+            (Course::Act(act), _) => tried.begin(act),
         };
         self.trouble = begun.err().map(|error| error.to_string());
     }
 
-    fn tried(&mut self) -> Option<(Tryout, &mut Trial)> {
+    fn tried(&mut self) -> Option<(Tryout, &mut Tried)> {
         self.tryout.zip(self.loaded.as_mut()?.trial.as_mut())
     }
 
@@ -284,7 +308,7 @@ impl Scene {
     }
 
     fn grab_bone(&self, at: Vec2, size: Vec2) -> Option<Grabbed> {
-        let trial = self.loaded.as_ref()?.trial.as_ref()?;
+        let trial = self.loaded.as_ref()?.trial.as_ref()?.trial();
         let view = self.sight(size)?;
         let eye = self.orbit.camera(size.x / size.y.max(1.0)).position();
         let near: Vec<_> = trial
@@ -436,6 +460,8 @@ impl Scene {
     fn draft(&mut self, ctx: SceneCtx<'_>) -> Option<Draft> {
         let aspect = ctx.aspect();
         self.uploads.get_or_insert_with(|| ctx.uploads.clone());
+        self.compute
+            .get_or_insert_with(|| ctx.gpu.compute().map_err(|error| error.to_string()));
         let size = PixelSize::new(ctx.width, ctx.height);
         if self.size != size {
             self.size = size;
@@ -497,6 +523,7 @@ impl Scene {
             orbit,
             error,
             tryout,
+            trouble,
             ..
         } = self;
         let loaded = loaded.as_mut()?;
@@ -509,7 +536,19 @@ impl Scene {
             enabled: false,
             ..Outline::default()
         });
-        loaded.gpu.draw(&mut frame, loaded.shown());
+        let hung = match loaded.trial.as_ref().map(|tried| tried.drape(&mut frame)) {
+            Some(Ok(hung)) => hung,
+            Some(Err(refused)) => {
+                *trouble = Some(refused.to_string());
+                Vec::new()
+            }
+            None => Vec::new(),
+        };
+        let mut drawing = loaded.gpu.drawing(loaded.shown());
+        for (node, drape) in hung {
+            drawing = drawing.drape(node, drape);
+        }
+        drawing.draw_into(&mut frame);
         if let Some(tryout) = tryout {
             if tryout.shows_edges && loaded.edges.is_none() {
                 match loaded.gpu.wireframe(renderer, EDGES) {
@@ -522,7 +561,7 @@ impl Scene {
                 drawing.restyled(edges).draw_into(&mut frame);
             }
             if let Some(trial) = &loaded.trial {
-                draw_guides(&mut frame, &Guides::new(trial, tryout.aids));
+                draw_guides(&mut frame, &Guides::new(trial.trial(), tryout.aids));
             }
         }
         Some(frame)
@@ -545,8 +584,14 @@ impl Scene {
         let playing = self.is_playing();
         let resumed_at = self.loaded.as_ref().map(|_| self.time());
         let before = self.loaded.take().and_then(|loaded| loaded.trial);
-        let trial = trial.filter(|_| self.tryout.is_some());
-        let trial = trial.and_then(|trial| follow(trial, before));
+        let trial = match trial.filter(|_| self.tryout.is_some()) {
+            Some(Ok(trial)) => trial.following(before),
+            Some(Err(error)) => {
+                self.trouble = Some(error.to_string());
+                None
+            }
+            None => None,
+        };
         self.let_go();
         let mut instance = gpu.instance();
         if let Some(animation) = self.animation {
@@ -590,16 +635,6 @@ impl std::fmt::Debug for Scene {
             .field("animation", &self.animation)
             .field("error", &self.error)
             .finish_non_exhaustive()
-    }
-}
-
-fn follow(mut trial: Trial, before: Option<Trial>) -> Option<Trial> {
-    match before.map(|before| trial.carry_on(before)) {
-        Some(Err(error)) => {
-            tracing::warn!(%error, "trying the figure out anew");
-            None
-        }
-        Some(Ok(_)) | None => Some(trial),
     }
 }
 

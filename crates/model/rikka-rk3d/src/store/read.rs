@@ -170,13 +170,6 @@ impl<S: Source> Reader<S> {
     }
 
     fn images_of(&self, materials: &BTreeSet<ElementRef>) -> BTreeSet<(Owner, Key)> {
-        let thumbnail = self
-            .outline
-            .document
-            .targets
-            .vrm
-            .as_ref()
-            .and_then(|vrm| vrm.meta.thumbnail.clone());
         materials
             .iter()
             .filter_map(|material| {
@@ -193,7 +186,6 @@ impl<S: Source> Reader<S> {
                     .map(|image| image.resolved(&Scope::Owner(owner.clone())))
                     .collect::<Vec<_>>()
             })
-            .chain(thumbnail)
             .filter_map(|image| match image.scope {
                 Scope::Owner(owner) => Some((owner, image.key)),
                 Scope::Local | Scope::Part(_) => None,

@@ -16,7 +16,7 @@ use crate::mesh::{
 };
 use crate::reference::{ElementRef, PartRef};
 
-const FIRST_DRAWN: u32 = 0;
+const NOTHING_BEFORE: u32 = 0;
 
 #[derive(Clone, Debug)]
 struct Column {
@@ -171,6 +171,15 @@ impl Tabulated<'_> {
         self.sort(name.to_owned(), on, rows);
     }
 
+    fn sequence(&mut self, name: String, on: ElementKind, ids: &[u32]) {
+        let rows = std::iter::once(&NOTHING_BEFORE)
+            .chain(ids)
+            .zip(ids)
+            .map(|(&previous, &id)| (point(id), Row::from_slice(&[previous])))
+            .collect();
+        self.sort(name, on, rows);
+    }
+
     fn members(&mut self, name: String, on: ElementKind, ids: &[u32]) {
         let rows = ids.iter().map(|&id| (point(id), Row::new())).collect();
         self.sort(name, on, rows);
@@ -245,12 +254,7 @@ fn tabulate(mesh: &Mesh, joints: &[ElementRef]) -> Columns {
         })
         .collect();
     table.sort("faces".to_owned(), Face, faces);
-    let drawn = std::iter::once(&FIRST_DRAWN)
-        .chain(mesh.draw_order.iter())
-        .zip(mesh.draw_order.iter())
-        .map(|(&previous, &face)| (point(face), Row::from_slice(&[previous])))
-        .collect();
-    table.sort("draw-order".to_owned(), Face, drawn);
+    table.sequence("draw-order".to_owned(), Face, &mesh.draw_order);
     table.sparse("face-materials", Face, &mesh.face_materials, 0);
     table.members("flat-faces".to_owned(), Face, &mesh.flat_faces);
     table.dense("edges", Edge, &mesh.edge_flags);
@@ -313,6 +317,9 @@ fn tabulate(mesh: &Mesh, joints: &[ElementRef]) -> Columns {
     }
     for (key, region) in &mesh.regions {
         table.members(format!("regions/{key}"), Face, &region.faces);
+    }
+    for (key, path) in &mesh.paths {
+        table.sequence(format!("paths/{key}"), Point, &path.points);
     }
     for morph in &mesh.morphs {
         let folder = format!("morphs/{}", morph.key);
@@ -386,6 +393,7 @@ fn without_shared(before: &Mesh, after: &Mesh) -> (Mesh, Mesh) {
         drop_equal(&mut old.outline_scale, &mut new.outline_scale);
         drop_keyed(&mut old.attributes, &mut new.attributes);
         drop_keyed(&mut old.regions, &mut new.regions);
+        drop_keyed(&mut old.paths, &mut new.paths);
         drop_listed(&mut old.morphs, &mut new.morphs);
     }
     (old, new)
@@ -628,8 +636,11 @@ impl Assembly<'_> {
         match name {
             "positions" | "faces" | "weights" => {}
             "draw-order" => {
-                let order = drawn(column, &expected.faces)?;
-                self.put(name, order);
+                expected.contains(name, column)?;
+                if column.len() != expected.faces.len() {
+                    return Err("the draw order does not reach every face".to_owned());
+                }
+                self.put(name, in_sequence(name, column)?);
             }
             "face-materials" => {
                 let filled = expected.filled(name, column, 0)?;
@@ -677,6 +688,10 @@ impl Assembly<'_> {
             _ if name.starts_with("regions/") => {
                 expected.contains(name, column)?;
                 self.put(name, Self::ids(column));
+            }
+            _ if name.starts_with("paths/") => {
+                expected.contains(name, column)?;
+                self.put(name, in_sequence(name, column)?);
             }
             _ if name.starts_with("morphs/") => {
                 expected.contains(name, column)?;
@@ -756,21 +771,21 @@ impl Assembly<'_> {
     }
 }
 
-fn drawn(column: &Column, faces: &[RowKey]) -> Assembling<Vec<u32>> {
+fn in_sequence(name: &str, column: &Column) -> Assembling<Vec<u32>> {
     let next: FxHashMap<u32, u32> = (0..column.len())
         .filter_map(|row| Some((*column.row(row).first()?, column.keys[row][0])))
         .collect();
-    let mut order = Vec::with_capacity(faces.len());
-    let mut last = FIRST_DRAWN;
-    while let Some(&face) = next.get(&last)
-        && order.len() < faces.len()
+    let mut order = Vec::with_capacity(column.len());
+    let mut last = NOTHING_BEFORE;
+    while let Some(&id) = next.get(&last)
+        && order.len() < column.len()
     {
-        order.push(face);
-        last = face;
+        order.push(id);
+        last = id;
     }
-    match order.len() == faces.len() {
+    match order.len() == column.len() {
         true => Ok(order),
-        false => Err("the draw order does not reach every face".to_owned()),
+        false => Err(format!("{name} is not one sequence")),
     }
 }
 
@@ -874,11 +889,12 @@ pub(super) fn renumbered(
                     let renamed = match name.as_str() {
                         "faces" => Some(&points),
                         "draw-order" => Some(&faces),
+                        name if name.starts_with("paths/") => Some(&points),
                         _ => None,
                     };
                     if let Some(renamed) = renamed {
                         for value in &mut values {
-                            *value = renamed.get(value).copied().unwrap_or(FIRST_DRAWN);
+                            *value = renamed.get(value).copied().unwrap_or(NOTHING_BEFORE);
                         }
                     }
                     (key(column.keys[row]), values)

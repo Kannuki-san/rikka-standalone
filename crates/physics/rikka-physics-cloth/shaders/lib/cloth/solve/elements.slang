@@ -681,6 +681,52 @@ Drive gathered(uint slot) {
     return drive;
 }
 
+struct Tug {
+    float3 along;
+    float stiffness;
+    float span;
+    float over;
+};
+
+[ForceInline]
+Tug tug_of(Link link, float3 x, float3 began_at, float h) {
+    Tug tug;
+    float3 d = x - position(link.other());
+    tug.span = length(d);
+    tug.along = tug.span > 1.0e-9 ? d / tug.span : float3(0.0);
+    float before = distance(began_at, began(link.other()));
+    tug.over = tug.span - max(link.rest(), before - TIE_PACE * h);
+    float4 tie = job.ties[link.tie()];
+    bool torn = job.strained[TIE_WORDS * link.tie()] == asuint(tie.z);
+    tug.stiffness = torn || tug.over <= 0.0 ? 0.0 : tie.x * TIE_PENALTY * link.reduced_mass() / (h * h);
+    return tug;
+}
+
+[ForceInline]
+void strain(uint i, float3 x, float h) {
+    float3 began_at = began(i);
+    uint from = job.offsets[i].x;
+    for (uint at = job.offsets[i + 1u].x; at > from; --at) {
+        Link link = job.links[at - 1u];
+        if (!link.tied()) {
+            break;
+        }
+        if (link.other() < i) {
+            continue;
+        }
+        uint state = TIE_WORDS * link.tie();
+        Tug tug = tug_of(link, x, began_at, h);
+        float load = lerp(asfloat(job.strained[state + 1u]), tug.stiffness * max(tug.over, 0.0), LOAD_SHARE);
+        float4 tie = job.ties[link.tie()];
+        bool met = distance(began_at, began(link.other())) < link.rest() + TIE_MET;
+        if (tie.y > 0.0 && load > tie.y && met && job.figure.w == 0u) {
+            job.strained[state] = asuint(tie.z);
+            load = 0.0;
+        }
+        job.strained[state + 1u] = asuint(load);
+    }
+}
+
 [ForceInline]
 void stretch(uint i, uint slot, float h) {
     float4 trait_a = job.trait_vecs[TRAIT_VECS * i];
@@ -693,25 +739,36 @@ void stretch(uint i, uint slot, float h) {
     float3 x = position(i);
     float mass = 1.0 / trait_a.x;
     float inertia = mass / (h * h);
-    float held = 1.0 - clamp(job.piece_vecs[PIECE_VECS * trait_d.x + PIECE_GRAB].x, 0.0, 1.0);
+    Grasp grasp = grasp_of(job.piece_vecs, trait_d.x);
+    float held = grasp.held();
     float3 posed = job.aims[AIM_VECS * i].xyz;
     Drive drive = still();
     drive.force = -inertia * (x - job.preds[i].xyz);
     drive.hessian.diagonal = float3(inertia);
     float3 began_at = began(i);
     bool settling = job.figure.w != 0u;
-    float eased = EASED_STRAIN * (1.0 - job.piece_vecs[PIECE_VECS * trait_d.x + PIECE_GRAB].y);
+    float eased = EASED_STRAIN * grasp.eased;
 
     for (uint at = here.x; at < next.x; ++at) {
         Link link = job.links[at];
+        if (link.tied()) {
+            Tug tug = tug_of(link, x, began_at, h);
+            if (tug.stiffness > 0.0) {
+                float pull = tug.stiffness * tug.over;
+                drive.force -= tug.along * pull;
+                drive.hessian.add_outer(tug.along, tug.stiffness);
+                drive.hessian.add_across(tug.along, pull / tug.span);
+            }
+            continue;
+        }
         float3 d = x - position(link.other());
         float span = length(d);
-        if (span > 1.0e-9) {
+        if (span > 1.0e-9 && !(link.pulls() && span <= link.rest())) {
             float3 n = d / span;
             float stretched = span - link.rest();
             float stiffness = 1.0 / link.compliance();
             float compression = min(trait_f.z * link.reduced_mass(), stiffness);
-            if (!settling) {
+            if (!settling && !link.pulls()) {
                 float strained = distance(began_at, began(link.other())) - link.rest();
                 bool taut = stretched > 0.0;
                 float parted = stretched - (taut ? max(strained, 0.0) : min(strained, 0.0));
@@ -787,7 +844,9 @@ void hold(uint i, uint slot, float alpha, float h) {
     float taut = TETHER_PENALTY * inertia;
     float friction = trait_f.x;
     float viscosity = trait_f.y;
-    float held = 1.0 - clamp(job.piece_vecs[PIECE_VECS * piece + PIECE_GRAB].x, 0.0, 1.0);
+    Grasp grasp = grasp_of(job.piece_vecs, piece);
+    float fastening = grasp.fastening;
+    float held = grasp.held();
     uint4 here = job.offsets[i];
     uint4 next = job.offsets[i + 1u];
     Drive drive = still();
@@ -857,6 +916,8 @@ void hold(uint i, uint slot, float alpha, float h) {
 
     uint planes_at = i * PLANE_VECS;
     float3 resisting = float3(0.0);
+    float clinging = job.trait_vecs[TRAIT_VECS * i + 2u].z * fastening;
+    float4 nearest = float4(0.0, 0.0, 0.0, CLING_REACH);
     bool more = true;
     for (uint k = 0u; k < FACES && more; ++k) {
         float4 moved = job.planes[planes_at + FACE_VECS * k + 1u];
@@ -866,13 +927,26 @@ void hold(uint i, uint slot, float alpha, float h) {
             float4 plane = job.planes[planes_at + FACE_VECS * k];
             float depth = (dot(plane.xyz, x) - plane.w + moved.w - 1.0) * law.w;
             float firm = law.x * inertia;
+            if (law.x == HARD_PENALTY && depth < nearest.w) {
+                nearest = float4(plane.xyz, depth);
+            }
             if (drive.wall(plane.xyz, depth, firm)) {
                 resisting -= plane.xyz * depth;
             }
             if (depth < 0.0) {
-                rub(drive, plane.xyz, (x - start) - moved.xyz, friction * law.y * -firm * depth, h);
+                rub(drive, plane.xyz, (x - start) - moved.xyz, friction * fastening * law.y * -firm * depth, h);
             }
         }
+    }
+    if (clinging > 0.0 && nearest.w < CLING_REACH) {
+        float peel = max(job.trait_vecs[TRAIT_VECS * i + 4u].z * fastening, clinging);
+        float rise = (peel - clinging) / CLING_PEAK;
+        float away = max(nearest.w, 0.0);
+        float pull = away < CLING_PEAK
+            ? clinging + rise * away
+            : peel * (CLING_REACH - away) / (CLING_REACH - CLING_PEAK);
+        drive.force -= nearest.xyz * (pull * mass);
+        drive.hessian.add_outer(nearest.xyz, away > 0.0 && away < CLING_PEAK ? rise * mass : 0.0);
     }
     more = pressed;
     for (uint k = 0u; k < FACES && more; ++k) {
@@ -969,6 +1043,24 @@ void follow() {
 }
 
 [ForceInline]
+float3 slid_along_contacts(uint i, float3 x) {
+    uint at = i * PLANE_VECS;
+    for (uint turn = 0u; turn < GRIP_TURNS; ++turn) {
+        bool more = true;
+        for (uint k = 0u; k < FACES && more; ++k) {
+            float4 moved = job.planes[at + FACE_VECS * k + 1u];
+            float4 law = job.planes[at + FACE_VECS * k + 2u];
+            more = moved.w > 0.0;
+            if (more && law.x == HARD_PENALTY) {
+                float4 plane = job.planes[at + FACE_VECS * k];
+                x -= plane.xyz * min(dot(plane.xyz, x) - plane.w + moved.w - 1.0, 0.0);
+            }
+        }
+    }
+    return x;
+}
+
+[ForceInline]
 void grip(float alpha, float h) {
     float substeps = float(job.steps.x);
     for (uint at = lane; at < job.flags.y; at += THREADS) {
@@ -986,7 +1078,7 @@ void grip(float alpha, float h) {
         float share = strength >= 1.0 ? 1.0 : 1.0 - pow(1.0 - strength, 1.0 / substeps);
         float3 grabbed = lerp(from.xyz, to.xyz, alpha) + target(i, alpha) - target(entry.y, alpha);
         float3 x = position(i);
-        place(i, x + clamp_length((grabbed - x) * share, GRIP_PACE * h));
+        place(i, slid_along_contacts(i, x + clamp_length((grabbed - x) * share, GRIP_PACE * h)));
     }
 }
 
@@ -995,6 +1087,9 @@ void finish(float alpha, float h) {
     float rate = 1.0 / h;
     for (uint i = first + lane; i < first + count; i += THREADS) {
         float3 x = position(i);
+        if (job.flags.z != 0u) {
+            strain(i, x, h);
+        }
         float3 moved = x - job.starts[i].xyz;
         float3 lifted = job.aims[AIM_VECS * i + AIM_LIFTED].xyz;
         float rise = length(lifted);

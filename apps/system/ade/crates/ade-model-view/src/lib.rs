@@ -22,7 +22,7 @@ pub use compare::{Comparison, Span, compare};
 pub use layout::{Template, layout, template};
 pub use shot::Shot;
 pub use spot::{Extent, Spot, Trace, spot};
-pub use stage::Stage;
+pub use stage::{Moment, Stage};
 pub use staged::{Staged, shown_bounds};
 pub use studio::{Picture, Studio};
 pub use subject::{Mode, Subject};

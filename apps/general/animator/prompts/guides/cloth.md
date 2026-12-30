@@ -11,6 +11,18 @@ Changes the `physics` mode ({{physics_modes}}), the bone `gravity` (0–2, 1 as 
 - Choose `bones` when the person asks for the model's MMD physics, rigid bodies or spring bones; Inspect `cloth` tells whether the model has any.
 - Physics runs during playback and renders; view a moving frame range to judge a change.
 
+Models in Rikka's own format, `.rk3d`, say themselves what of them is cloth. Inspect `cloth` then lists `garments` instead of pieces, with what they are made of, what holds them and their fasteners; hair and tails swing on their bones at the same time. Feels and presets do nothing for them.
+
+## `figure.fabric`
+
+Makes a `garment` of another `fabric`: coating hangs heavy, denim is stiff, silk flows, knit gives.
+
+## `figure.fasten`
+
+`closed` true or false closes or undoes a button, snap, hook, buckle, tape or tie from `frame` on. Zippers and lacing also take [from, to], the stretch that is closed: [0, 0.4] leaves the upper 60 % open. Between two keys a zipper runs; buttons snap at theirs. Before its first key a fastener is closed. Undo buttons one after another, 8–15 frames apart, then let hands pull with `figure.hold`, or gravity do the rest.
+
+`strength` in newtons lets one burst open when pulled harder (a button bears 30–80), `place` moves it along its opening.
+
 ## `wind.set`
 
 Settings: {{wind_settings}}. A setting with keys follows them; its resting value shows only once they are cleared. Calm is `speed` 0; a breeze 2–4, a strong wind 8–15. Key `speed` over a few frames for a gust.

@@ -322,7 +322,7 @@ impl Act for Smooth {
     }
 }
 
-fn faces_of(chosen: &Chosen) -> Told<Vec<u32>> {
+pub(crate) fn faces_of(chosen: &Chosen) -> Told<Vec<u32>> {
     let faces = chosen.face_list();
     match faces.is_empty() {
         true => Err("`where` holds no whole face".to_owned()),

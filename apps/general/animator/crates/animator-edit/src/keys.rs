@@ -5,7 +5,7 @@ use animator_prop::{AnchorKey, PropKey};
 use animator_sheet::Lane;
 use animator_sound::SoundKey;
 use animator_track::Keyframe;
-use animator_wardrobe::ShownKey;
+use animator_wardrobe::{FastenerKey, ShownKey};
 use animator_wind::WindKey;
 use rikka_keyframe::Framed;
 use rikka_mmd::{VmdBoneFrame, VmdCameraFrame, VmdPropertyFrame};
@@ -41,6 +41,7 @@ pub enum KeyKind {
     Cut,
     Switch,
     Outfit,
+    Fastener,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -60,6 +61,7 @@ pub enum Key {
     Cut(CutKey),
     Switch(VmdPropertyFrame),
     Outfit(ShownKey),
+    Fastener(FastenerKey),
 }
 
 macro_rules! each_key {
@@ -80,6 +82,7 @@ macro_rules! each_key {
             $crate::keys::Key::Cut($bound) => $body,
             $crate::keys::Key::Switch($bound) => $body,
             $crate::keys::Key::Outfit($bound) => $body,
+            $crate::keys::Key::Fastener($bound) => $body,
         }
     };
 }
@@ -102,6 +105,7 @@ macro_rules! map_key {
             $crate::keys::Key::Cut($bound) => $crate::keys::Key::Cut($body),
             $crate::keys::Key::Switch($bound) => $crate::keys::Key::Switch($body),
             $crate::keys::Key::Outfit($bound) => $crate::keys::Key::Outfit($body),
+            $crate::keys::Key::Fastener($bound) => $crate::keys::Key::Fastener($body),
         }
     };
 }
@@ -157,6 +161,7 @@ laned! {
     SoundKey => Sound;
     OutsideParentKey => OutsideParent;
     ShownKey => Outfit;
+    FastenerKey => Fastener;
 }
 
 impl Laned for VmdCameraFrame {
@@ -302,6 +307,7 @@ impl Key {
             Self::Cut(_) => KeyKind::Cut,
             Self::Switch(_) => KeyKind::Switch,
             Self::Outfit(_) => KeyKind::Outfit,
+            Self::Fastener(_) => KeyKind::Fastener,
         }
     }
 }

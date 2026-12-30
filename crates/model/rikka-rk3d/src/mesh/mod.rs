@@ -3,6 +3,7 @@ mod check;
 mod header;
 mod identity;
 mod morph;
+mod path;
 mod polymesh;
 mod topology;
 mod weights;
@@ -64,6 +65,7 @@ pub struct Mesh {
     pub outline_scale: Array<f32>,
     pub attributes: BTreeMap<Key, Attribute>,
     pub regions: BTreeMap<Key, Region>,
+    pub paths: BTreeMap<Key, Path>,
     pub morphs: Vec<Morph>,
 }
 
@@ -72,6 +74,14 @@ pub struct Mesh {
 pub struct Region {
     pub name: String,
     pub faces: Array<u32>,
+}
+
+/// A named line across the mesh, such as one edge of a placket.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Path {
+    pub name: String,
+    /// The ids of its points from the start to the end, each once.
+    pub points: Array<u32>,
 }
 
 impl Mesh {
@@ -102,6 +112,7 @@ impl Mesh {
             outline_scale: Array::new(),
             attributes: BTreeMap::new(),
             regions: BTreeMap::new(),
+            paths: BTreeMap::new(),
             morphs: Vec::new(),
         }
     }
@@ -151,6 +162,21 @@ impl Mesh {
     #[must_use]
     pub fn face_index(&self, id: u32) -> Option<usize> {
         self.faces.binary_search(&id).ok()
+    }
+
+    /// The points of the faces of a region, rising. A region the mesh lacks has none.
+    #[must_use]
+    pub fn region_points(&self, region: &Key) -> Vec<u32> {
+        let faces = self.regions.get(region).into_iter();
+        let mut points: Vec<u32> = faces
+            .flat_map(|region| region.faces.iter())
+            .filter_map(|&id| self.face_index(id))
+            .flat_map(|face| &self.corners[self.face_corners(face)])
+            .copied()
+            .collect();
+        points.sort_unstable();
+        points.dedup();
+        points
     }
 
     #[must_use]

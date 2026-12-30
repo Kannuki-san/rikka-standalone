@@ -1,12 +1,15 @@
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
+use ade_model_edit::Chosen;
 use ade_model_figure::sections;
 use ade_model_tools::MeasureOrder;
 use glam::Vec3;
 use rikka_mesh_build::rims;
 use rikka_mesh_check::Shell;
 use rikka_model::Bounds;
-use rikka_rk3d::PartRef;
+use rikka_polymesh::Polymesh;
+use rikka_rk3d::{Part, PartRef};
 use rikka_tool::Reply;
 
 use crate::activity::{Activity, Regard};
@@ -15,8 +18,68 @@ use crate::{Told, listed, millimetres, place};
 
 const MOST_POINTS: usize = 200;
 const SECTIONS: usize = 8;
+const MOST_PIECES: usize = 40;
 const FAR: f32 = 0.5;
 const AXES: [&str; 3] = ["x", "y", "z"];
+
+#[derive(Default)]
+struct Piece {
+    faces: usize,
+    slot: usize,
+    points: BTreeSet<u32>,
+}
+
+fn pieces(part: &Part, poly: &Polymesh, chosen: &Chosen) -> String {
+    let mesh = &part.mesh;
+    let mut found: BTreeMap<u32, Piece> = BTreeMap::new();
+    for (face, id) in poly.face_components().ids.into_iter().enumerate() {
+        if !chosen.faces[face] {
+            continue;
+        }
+        let piece = found.entry(id).or_default();
+        piece.faces += 1;
+        let slot = mesh.face_materials.get(face);
+        piece.slot = slot.map_or(0, |slot| usize::from(*slot));
+        piece.points.extend(poly.face_verts(face));
+    }
+    let mut pieces: Vec<Piece> = found.into_values().collect();
+    pieces.sort_by_key(|piece| std::cmp::Reverse(piece.faces));
+    let mut text = format!("\n{} pieces:", pieces.len());
+    for Piece {
+        faces,
+        slot,
+        points,
+    } in pieces.iter().take(MOST_PIECES)
+    {
+        let spots = points.iter().map(|&point| mesh.positions[point as usize]);
+        let bounds = Bounds::from_points(spots);
+        let bone = mesh.weights.as_ref().and_then(|weights| {
+            let mut pulls = vec![0.0f32; weights.joints.len()];
+            for &point in points {
+                for (joint, weight) in weights.row(point as usize) {
+                    pulls[usize::from(joint)] += weight;
+                }
+            }
+            let strongest = (0..pulls.len()).max_by(|&a, &b| pulls[a].total_cmp(&pulls[b]))?;
+            Some(weights.joints[strongest].to_string())
+        });
+        let slots = &part.definition.materials;
+        let _ = write!(
+            text,
+            "\n- {faces} faces from {} to {}, {}, on {}",
+            place(bounds.min),
+            place(bounds.max),
+            slots
+                .get(*slot)
+                .map_or("no material", |slot| slot.key.as_str()),
+            bone.as_deref().unwrap_or("no bone")
+        );
+    }
+    if let Some(more) = pieces.len().checked_sub(MOST_PIECES + 1) {
+        let _ = write!(text, "\n… and {} smaller ones", more + 1);
+    }
+    text
+}
 
 impl Desk {
     pub(crate) fn measure(&self, order: &MeasureOrder) -> Told<Reply> {
@@ -31,7 +94,8 @@ impl Desk {
             self.tell(Activity::Regards(regard));
         }
         let document = self.posed(order.pose.as_ref(), &needed)?;
-        let mesh = &document.part(name).ok_or("the part is gone")?.mesh;
+        let part = document.part(name).ok_or("the part is gone")?;
+        let mesh = &part.mesh;
         let chosen = ade_model_edit::chosen(&document, name, order.wanted.as_ref())?;
         let points: Vec<usize> = (0..mesh.point_count())
             .filter(|&point| chosen.points[point])
@@ -96,9 +160,9 @@ impl Desk {
                 }
             }
         }
-        if order.rims {
-            let poly = mesh.to_polymesh();
-            let rims = rims(&poly);
+        let poly = (order.rims || order.pieces).then(|| mesh.to_polymesh());
+        if let Some(poly) = poly.as_ref().filter(|_| order.rims) {
+            let rims = rims(poly);
             let _ = write!(text, "\n{} open rims:", rims.len());
             for rim in rims.iter().take(24) {
                 let spots = || {
@@ -108,9 +172,16 @@ impl Desk {
                 };
                 let middle = spots().sum::<Vec3>() / rim.points.len() as f32;
                 let size = Bounds::from_points(spots()).size();
+                let length: f32 = rim
+                    .edges()
+                    .map(|edge| {
+                        let [one, other] = edge.map(|point| poly.positions[point as usize]);
+                        one.distance(other)
+                    })
+                    .sum();
                 let _ = write!(
                     text,
-                    "\n- {} points around {}, {:.3} × {:.3} × {:.3} m",
+                    "\n- {} points around {}, {:.3} × {:.3} × {:.3} m, {length:.3} m long",
                     rim.points.len(),
                     place(middle),
                     size.x,
@@ -118,6 +189,9 @@ impl Desk {
                     size.z
                 );
             }
+        }
+        if let Some(poly) = poly.as_ref().filter(|_| order.pieces) {
+            text.push_str(&pieces(part, poly, &chosen));
         }
         if let Some(other) = &order.to {
             let below = document.part(other).ok_or("the part is gone")?;

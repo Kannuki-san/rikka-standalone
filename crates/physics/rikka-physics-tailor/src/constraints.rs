@@ -13,6 +13,7 @@ use crate::geometry::{Graph, Shell, TriangleTree, Union};
 use crate::proxy::Proxy;
 use crate::relief::Relief;
 use crate::style::Style;
+use crate::tailoring::{Fitting, Tailoring};
 
 const DENSITY: f32 = 0.25;
 const LIGHTEST: f32 = 1e-5;
@@ -26,13 +27,24 @@ const SEAM_BAND: f32 = 0.004;
 const RELIEF: f32 = 2.0;
 const DEEPEST_INSIDE: f32 = 0.05;
 
+#[derive(Clone, Copy)]
+pub(crate) enum Seams<'a> {
+    Open,
+    Pinned,
+    Tailored {
+        tailoring: &'a Tailoring,
+        outfit: &'a [usize],
+    },
+}
+
+#[derive(Clone, Copy)]
 pub(crate) struct ConstraintContext<'a> {
     pub(crate) figure: &'a Figure<'a>,
     pub(crate) body: &'a Shell,
     pub(crate) body_normals: &'a [Vec3],
     pub(crate) body_triangles: &'a [[u32; 3]],
     pub(crate) root: NodeId,
-    pub(crate) pins_loose_parts: bool,
+    pub(crate) seams: Seams<'a>,
 }
 
 pub(crate) fn build_constraints(
@@ -46,9 +58,21 @@ pub(crate) fn build_constraints(
     }
     let mut edges = edges(&proxy);
     let shortest = mean_length(&edges) * SHORTEST;
-    let bends = bends(&proxy.positions, &proxy.triangles);
+    let mut bends = bends(&proxy.positions, &proxy.triangles);
+    let fitting = match context.seams {
+        Seams::Tailored { tailoring, outfit } => {
+            Some(Fitting::new(context.figure, tailoring, outfit, &proxy))
+        }
+        Seams::Open | Seams::Pinned => None,
+    };
+    if let Some(fitting) = &fitting {
+        fitting.relax(&proxy, &mut edges);
+        fitting.fold(&mut bends, &edges);
+        fitting.sew(&proxy, &mut edges);
+        edges.sort_unstable_by_key(|edge| edge.ends);
+    }
     let mut graph = structure(&proxy, &edges);
-    if context.pins_loose_parts {
+    if matches!(context.seams, Seams::Pinned) {
         let seams = seams(&proxy, &graph);
         if !seams.is_empty() {
             edges.extend(seams);
@@ -97,6 +121,11 @@ pub(crate) fn build_constraints(
             body: context.body,
             far: FAR,
             triangles: &triangles,
+            cuts: match context.seams {
+                Seams::Tailored { tailoring, .. } => tailoring.cuts(),
+                Seams::Open | Seams::Pinned => &[],
+            },
+            whole: fitting.is_some(),
         },
     );
     let mut radius: Vec<f32> = proxy
@@ -144,9 +173,17 @@ pub(crate) fn build_constraints(
                 relief_depth: drawn.relief_depth[index],
                 spread: proxy.spread[index],
                 support: Vec3::ZERO,
+                garment: None,
+                cling: None,
+                friction: None,
             }
         })
         .collect();
+    if let Some(fitting) = &fitting {
+        fitting.weigh(&proxy, &mut piece.particles);
+        fitting.gather(&proxy, &mut edges);
+        piece.ties = fitting.ties(&proxy);
+    }
     add_cross_links(&mut edges, &proxy);
     piece.edges = edges;
     piece.bends = bends;
@@ -166,11 +203,11 @@ fn add_cross_links(edges: &mut Vec<Edge>, proxy: &Proxy) {
     for &(a, b) in &proxy.cross_links {
         match edge_index.get(&[a, b]) {
             Some(&at) => edges[at].kind = EdgeKind::Structural,
-            None => edges.push(Edge {
-                ends: [a, b],
-                rest: proxy.positions[a as usize].distance(proxy.positions[b as usize]),
-                kind: EdgeKind::Structural,
-            }),
+            None => edges.push(Edge::new(
+                [a, b],
+                proxy.positions[a as usize].distance(proxy.positions[b as usize]),
+                EdgeKind::Structural,
+            )),
         }
     }
 }
@@ -203,10 +240,12 @@ fn edges(proxy: &Proxy) -> Vec<Edge> {
     order.sort_unstable();
     order
         .into_iter()
-        .map(|(a, b)| Edge {
-            ends: [a, b],
-            rest: proxy.positions[a as usize].distance(proxy.positions[b as usize]),
-            kind: kinds[&(a, b)],
+        .map(|(a, b)| {
+            Edge::new(
+                [a, b],
+                proxy.positions[a as usize].distance(proxy.positions[b as usize]),
+                kinds[&(a, b)],
+            )
         })
         .collect()
 }
@@ -240,15 +279,11 @@ pub(crate) fn bends(positions: &[Vec3], triangles: &[[u32; 3]]) -> Vec<Bend> {
     keys.sort_unstable();
     keys.into_iter()
         .filter_map(|key| match sides[&key].as_slice() {
-            [first, second] => {
-                let mut bend = Bend {
-                    hinge: [first.from, first.to],
-                    wings: [first.wing, second.wing],
-                    rest_angle: 0.0,
-                };
-                bend.rest_angle = bend.angle(positions);
-                Some(bend)
-            }
+            [first, second] => Some(Bend::resting(
+                [first.from, first.to],
+                [first.wing, second.wing],
+                positions,
+            )),
             _ => None,
         })
         .collect()
@@ -316,10 +351,12 @@ fn seams(proxy: &Proxy, graph: &Graph) -> Vec<Edge> {
                 nearest
                     .iter()
                     .filter(|(_, _, distance)| *distance <= closest + SEAM_BAND)
-                    .map(|(loose, other, distance)| Edge {
-                        ends: [(*loose).min(*other), (*loose).max(*other)],
-                        rest: *distance,
-                        kind: EdgeKind::Structural,
+                    .map(|(loose, other, distance)| {
+                        Edge::new(
+                            [(*loose).min(*other), (*loose).max(*other)],
+                            *distance,
+                            EdgeKind::Structural,
+                        )
                     }),
             );
             anchored[component] = true;

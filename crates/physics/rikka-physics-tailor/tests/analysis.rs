@@ -68,12 +68,8 @@ fn piece_settings_follow_and_disable_piece() {
     settings.enabled = false;
     settings.preset = Some(Preset::Cape);
     settings.key.vertex = u32::MAX;
-    let folder = tempfile::tempdir().expect("a folder");
-    let path = folder.path().join("miku.pmx.rcloth");
-    cloth_settings.save(&path).expect("writable");
-    let read = ClothSettings::load(&path).expect("readable");
-    let again =
-        ClothAnalysis::new(model, &Anatomy::recognize(model), &read).expect("cloth analysis");
+    let again = ClothAnalysis::new(model, &Anatomy::recognize(model), &cloth_settings)
+        .expect("cloth analysis");
     let moved = again
         .pieces()
         .iter()
@@ -82,10 +78,13 @@ fn piece_settings_follow_and_disable_piece() {
     assert!(!moved.enabled);
     assert_eq!(moved.preset, Preset::Cape);
     assert_eq!(
-        read.settings(moved).map(|settings| settings.enabled),
+        cloth_settings
+            .settings(moved)
+            .map(|settings| settings.enabled),
         Some(false)
     );
-    let asset = ClothAsset::build(model, &Anatomy::recognize(model), &read, Budget::default())
+    let recognized = Anatomy::recognize(model);
+    let asset = ClothAsset::build(model, &recognized, &cloth_settings, Budget::default())
         .expect("cloth asset");
     assert!(asset.pieces.iter().all(|piece| piece.key != skirt.key));
 }

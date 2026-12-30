@@ -2,7 +2,7 @@ use glam::{Quat, Vec3};
 use rikka_model_core::{ColliderShape, HumanBone};
 use serde::{Deserialize, Serialize};
 
-use super::{Constraint, Names};
+use super::{Constraint, ConstraintStage, Names};
 use crate::key::Key;
 use crate::reference::ElementRef;
 
@@ -27,6 +27,57 @@ pub struct Skeleton {
     pub constraints: Vec<Constraint>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub colliders: Vec<Collider>,
+    /// How programs list the bones for those who move them by hand.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub groups: Vec<BoneGroup>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BoneGroup {
+    pub key: Key,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Names::is_empty")]
+    pub names: Names,
+    pub bones: Vec<ElementRef>,
+}
+
+/// What a hand may do with a bone.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Handle {
+    pub turns: bool,
+    pub moves: bool,
+    pub shown: bool,
+    /// Shown but left alone when this is false.
+    pub used: bool,
+    /// The only axis it turns about.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub axis: Option<Vec3>,
+    /// The directions of its own x and z axes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub local_axes: Option<[Vec3; 2]>,
+}
+
+impl Default for Handle {
+    fn default() -> Handle {
+        Handle {
+            turns: true,
+            moves: false,
+            shown: true,
+            used: true,
+            axis: None,
+            local_axes: None,
+        }
+    }
+}
+
+fn is_first(stage: &ConstraintStage) -> bool {
+    *stage == ConstraintStage::default()
+}
+
+pub(super) fn is_zero(order: &i32) -> bool {
+    *order == 0
 }
 
 /// A bone at rest, which is also how meshes are bound to it. It has no scale.
@@ -45,6 +96,13 @@ pub struct Bone {
     pub tail: Option<Vec3>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub human: Option<HumanBone>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub handle: Option<Handle>,
+    /// Bones are worked out stage by stage and in rising order, parents first within one order.
+    #[serde(default, skip_serializing_if = "is_first")]
+    pub stage: ConstraintStage,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub order: i32,
 }
 
 impl Bone {
@@ -59,6 +117,9 @@ impl Bone {
             rotation: Quat::IDENTITY,
             tail: None,
             human: None,
+            handle: None,
+            stage: ConstraintStage::default(),
+            order: 0,
         }
     }
 }
@@ -73,11 +134,6 @@ pub struct Collider {
     pub shape: ColliderShape,
     /// Pushes inwards, so that swinging parts stay inside the shape.
     pub inside: bool,
-    /// Offered to the PhysBones of other people.
-    pub global: bool,
-    pub bones_as_spheres: bool,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub groups: Vec<String>,
 }
 
 impl Collider {
@@ -89,9 +145,6 @@ impl Collider {
             bone,
             shape,
             inside: false,
-            global: false,
-            bones_as_spheres: false,
-            groups: Vec::new(),
         }
     }
 }

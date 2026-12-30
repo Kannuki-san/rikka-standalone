@@ -4,10 +4,10 @@ use rikka_model_core::{Bounds, HumanBone, NodeId};
 use super::class::{Class, classify};
 use super::hints::carried;
 use crate::PARALLEL;
-use crate::figure::Figure;
+use crate::figure::{Figure, SAME};
 use crate::geometry::{Graph, PointGrid, Shell, Union, groups};
+use crate::tailoring::Tailoring;
 
-const SAME: f32 = 2e-5;
 const DUPLICATES_GRAIN: usize = 8192;
 const REACH: f32 = 0.25;
 pub(crate) const FREE_SHARE: f32 = 0.25;
@@ -42,9 +42,13 @@ pub(crate) struct MeshFeatures<'a, 'm> {
 }
 
 impl<'a, 'm> MeshFeatures<'a, 'm> {
-    pub(crate) fn new(figure: &'a Figure<'m>) -> MeshFeatures<'a, 'm> {
+    pub(crate) fn new(
+        figure: &'a Figure<'m>,
+        tailoring: Option<&Tailoring>,
+    ) -> MeshFeatures<'a, 'm> {
         let carried = carried(figure);
-        let surface_class = classify(figure, &carried);
+        let is_cloth = |vertex: u32| tailoring.is_some_and(|tailoring| tailoring.is_cloth(vertex));
+        let surface_class = classify(figure, &carried, &is_cloth);
         let class = vertex_classes(figure, &surface_class);
         let duplicate_pairs = duplicates(figure, &class);
         let (region, count) = regions(figure, &class, &surface_class, &duplicate_pairs);

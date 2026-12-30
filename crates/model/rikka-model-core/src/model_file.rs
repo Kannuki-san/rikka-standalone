@@ -1,4 +1,3 @@
-use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -54,22 +53,6 @@ impl ModelFile {
     #[must_use]
     pub fn stem(&self) -> String {
         crate::path::stem(&self.file_name()).to_owned()
-    }
-
-    #[must_use]
-    pub fn sibling_path(&self) -> PathBuf {
-        match &self.member {
-            Some(member) => {
-                let mut name = self
-                    .path
-                    .file_name()
-                    .map_or_else(OsString::new, ToOwned::to_owned);
-                name.push(".");
-                name.push(crate::path::file_name(member));
-                self.path.with_file_name(name)
-            }
-            None => self.path.clone(),
-        }
     }
 }
 

@@ -192,7 +192,7 @@ impl Animator {
             Kind::Morphs => matches!(lane, Lane::Morph(_)),
             Kind::Switches => matches!(
                 lane,
-                Lane::Switches | Lane::OutsideParent(_) | Lane::Outfit(_)
+                Lane::Switches | Lane::OutsideParent(_) | Lane::Outfit(_) | Lane::Fastener(_)
             ),
             Kind::Camera | Kind::Light | Kind::Accessory => true,
         };
@@ -208,7 +208,11 @@ impl Animator {
         let keep = |lane: &Lane| match lane {
             Lane::Bone(_) | Lane::Part(_) if figure => scaling.bones,
             Lane::Morph(_) if figure => scaling.morphs,
-            Lane::Switches | Lane::OutsideParent(_) | Lane::Outfit(_) if figure => scaling.switches,
+            Lane::Switches | Lane::OutsideParent(_) | Lane::Outfit(_) | Lane::Fastener(_)
+                if figure =>
+            {
+                scaling.switches
+            }
             _ => !figure,
         };
         self.rework(subject, keep, |keys| {

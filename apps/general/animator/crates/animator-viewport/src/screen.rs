@@ -21,7 +21,7 @@ use rikka_viewport::Viewport3d;
 use crate::Gesture;
 use crate::bone_gizmo::{self, BoneGizmo, Bones};
 use crate::cameras::{self, Cameras, Chip};
-use crate::cloth::{self, ClothOverlay, Stroke};
+use crate::cloth::{self, ClothOverlay, FastenerAim, FastenerGizmo, FastenerPress, Stroke};
 use crate::easy::{self, CancelOutcome, DragUpdate, PressOutcome, Scene};
 use crate::emitter::EmitterGizmo;
 use crate::fluid::{self, Gizmo};
@@ -116,6 +116,7 @@ pub struct Screen {
     aim: Aim,
     marked: Option<Marked>,
     speakers: Vec<SpeakerMark>,
+    fasteners: Option<FastenerAim>,
     resolution: Resolution,
     tracing: Option<Tracing>,
     lettering: Lettering,
@@ -135,6 +136,7 @@ pub struct ScreenState {
     prop: PropGizmo,
     speaker: SpeakerGizmo,
     grip: Grip,
+    fastener: FastenerGizmo,
     stroke: Option<Stroke>,
     pointer: Option<Point>,
     clicked: Option<Point>,
@@ -162,6 +164,7 @@ enum Grab {
     Prop,
     Speaker,
     Vane,
+    Fastener,
     Paint,
     Bones,
     Boxing,
@@ -190,6 +193,7 @@ impl Screen {
             aim,
             marked: None,
             speakers: Vec::new(),
+            fasteners: None,
             resolution: Resolution::default(),
             tracing: None,
             lettering: Lettering {
@@ -215,6 +219,11 @@ impl Screen {
         self
     }
 
+    pub fn fasteners(mut self, fasteners: Option<FastenerAim>) -> Self {
+        self.fasteners = fasteners;
+        self
+    }
+
     pub fn tracing(mut self, tracing: Tracing) -> Self {
         self.tracing = Some(tracing);
         self
@@ -237,6 +246,20 @@ impl Screen {
             chosen: self.chosen_speaker(),
             rect,
         }
+    }
+
+    fn press_fastener(
+        &self,
+        state: &mut ScreenState,
+        frame: Rect,
+        position: Point,
+    ) -> Option<FastenerPress> {
+        let aim = self.fasteners.as_ref()?;
+        let stage = self.stage();
+        let seen = stage
+            .paint_surface()
+            .filter(|seen| seen.figure == aim.figure)?;
+        state.fastener.press(aim, seen, frame, position)
     }
 
     fn movable(&self) -> Option<NodeId> {
@@ -413,6 +436,17 @@ impl Screen {
             }
             Some(Press::Chose(node)) => {
                 ctx.call(&self.on_gesture, (Gesture::ChooseLight(node),));
+                return None;
+            }
+            None => {}
+        }
+        match self.press_fastener(state, frame, position) {
+            Some(FastenerPress::Grabbed) => return Some(Grab::Fastener),
+            Some(FastenerPress::Set(fastener, closed)) => {
+                if let Some(aim) = &self.fasteners {
+                    let gesture = Gesture::Fasten(aim.figure, fastener, closed);
+                    ctx.call(&self.on_gesture, (gesture,));
+                }
                 return None;
             }
             None => {}
@@ -731,6 +765,16 @@ impl Screen {
         ) {
             ctx.request_paint();
         }
+        if let Some(aim) = &self.fasteners {
+            let stage = self.stage();
+            let seen = stage
+                .paint_surface()
+                .filter(|seen| seen.figure == aim.figure)
+                .map(|seen| &**seen);
+            if state.fastener.hover(aim, seen, frame, position) {
+                ctx.request_paint();
+            }
+        }
         let lit = {
             let stage = self.stage();
             let lights = self.lights_on(&stage, frame);
@@ -910,6 +954,7 @@ impl Screen {
             || state.emitter.cancel()
             || state.light.cancel(&mut self.stage())
             || state.prop.cancel(&mut self.stage())
+            || state.fastener.cancel(&mut self.stage())
             || state
                 .bones
                 .cancel(&mut self.stage(), self.transport.frame())
@@ -994,6 +1039,13 @@ impl Widget for Screen {
         }
         if let Some(lights) = self.lights_on(&stage, frame) {
             state.light.paint(ctx, &lights);
+        }
+        if let Some(aim) = &self.fasteners
+            && let Some(seen) = stage
+                .paint_surface()
+                .filter(|seen| seen.figure == aim.figure)
+        {
+            state.fastener.paint(ctx, aim, seen, frame);
         }
         if let Aim::Prop(role) = self.aim
             && !playing
@@ -1109,6 +1161,7 @@ impl Widget for Screen {
                             | Grab::Prop
                             | Grab::Speaker
                             | Grab::Vane
+                            | Grab::Fastener
                             | Grab::Paint
                             | Grab::Bones
                             | Grab::Boxing
@@ -1142,6 +1195,7 @@ impl Widget for Screen {
                     | Grab::Prop
                     | Grab::Speaker
                     | Grab::Vane
+                    | Grab::Fastener
                     | Grab::Paint
                     | Grab::Bones
                     | Grab::Boxing => {
@@ -1191,6 +1245,14 @@ impl Widget for Screen {
                     ctx.request_paint();
                 }
                 Some(Grab::Vane) => self.blow(state, frame, position, ctx),
+                Some(Grab::Fastener) => {
+                    if let Some(aim) = &self.fasteners {
+                        state
+                            .fastener
+                            .travel(aim, &mut self.stage(), frame, position);
+                    }
+                    ctx.request_paint();
+                }
                 Some(Grab::Paint) => self.paint_cloth(state, frame, position, ctx),
                 Some(Grab::Bones) => {
                     if let Aim::Figure(figure_aim) = &self.aim {
@@ -1248,6 +1310,14 @@ impl Widget for Screen {
                     }
                     Some(Grab::Vane) => {
                         if let Some(gesture) = state.grip.release() {
+                            ctx.call(&self.on_gesture, (gesture,));
+                        }
+                    }
+                    Some(Grab::Fastener) => {
+                        if let Some(aim) = &self.fasteners
+                            && let Some((fastener, closed)) = state.fastener.release(aim)
+                        {
+                            let gesture = Gesture::Fasten(aim.figure, fastener, closed);
                             ctx.call(&self.on_gesture, (gesture,));
                         }
                     }

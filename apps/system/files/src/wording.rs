@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use files_convert::{ModelFormat, MovieFormat, Quality, Scale, SoundFormat, Target};
+use files_convert::{MovieFormat, Quality, Scale, SoundFormat, Target};
 use files_core::{SortKey, ViewMode};
 use files_drives::{Content, Disk, Volume};
 use files_format::{FileSystem, KIB, LabelError, MIB};
@@ -518,15 +518,7 @@ pub(crate) fn conversion(target: Target) -> Label {
             MovieFormat::Mkv => Label::from("MKV"),
             MovieFormat::Gif => tr!("files.convert.animation"),
         },
-        Target::Model(format) => Label::from(match format {
-            ModelFormat::Glb => "GLB",
-            ModelFormat::Gltf => "glTF",
-            ModelFormat::Fbx => "FBX",
-            ModelFormat::Pmx => "PMX",
-            ModelFormat::Vrm => "VRM 1.0",
-            ModelFormat::Unity => "Unity / VRChat",
-            ModelFormat::Rk3d => "RK3D",
-        }),
+        Target::Model => Label::from("RK3D"),
     }
 }
 

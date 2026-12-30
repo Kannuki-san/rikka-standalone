@@ -4,34 +4,23 @@ use rikka_settings::{Key, Schema};
 use super::Preferences;
 
 const QUALITY: &str = "cloth-quality";
-const QUALITIES: [(Quality, &str); 3] = [
-    (Quality::Low, "low"),
-    (Quality::Medium, "medium"),
-    (Quality::High, "high"),
-];
+const USUAL: Quality = Quality::High;
 
 impl Preferences {
     pub fn cloth_quality(&self) -> Quality {
         let stored = self.0.borrow().get::<String>(QUALITY);
-        QUALITIES
-            .iter()
-            .find(|(_, name)| *name == stored)
-            .map_or(Quality::High, |(quality, _)| *quality)
+        Quality::named(&stored).unwrap_or(USUAL)
     }
 
     pub fn keep_cloth_quality(&self, quality: Quality) {
-        let name = QUALITIES
-            .iter()
-            .find(|(candidate, _)| *candidate == quality)
-            .map_or("high", |(_, name)| *name);
-        self.0.borrow_mut().set(QUALITY, name);
+        self.0.borrow_mut().set(QUALITY, quality.name());
     }
 }
 
 pub(super) fn keys(schema: Schema) -> Schema {
     schema.key(
-        Key::string(QUALITY, "high")
-            .choices(QUALITIES.iter().map(|(_, name)| (*name).to_owned()))
+        Key::string(QUALITY, USUAL.name())
+            .choices(Quality::ALL.map(Quality::name))
             .summary("Detail of the simulated cloth and hair"),
     )
 }

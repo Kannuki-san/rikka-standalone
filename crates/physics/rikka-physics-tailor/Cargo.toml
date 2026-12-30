@@ -32,16 +32,15 @@ path = "tests/large.rs"
 
 [dependencies]
 glam.workspace = true
-rikka-file-format.workspace = true
 rikka-humanoid.workspace = true
 rikka-model-core.workspace = true
 rikka-parallel.workspace = true
+rikka-spatial.workspace = true
 rustc-hash.workspace = true
 serde.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
 rikka-mmd.workspace = true
-rikka-spatial.workspace = true
 rikka-vrm.workspace = true
-tempfile.workspace = true
+serde_json.workspace = true

@@ -3,7 +3,7 @@ use animator_look::LookKey;
 use animator_motion::{CutKey, FollowKey, MorphKey, OutsideParentKey, PartKey};
 use animator_prop::{AnchorKey, PropKey};
 use animator_sound::SoundKey;
-use animator_wardrobe::ShownKey;
+use animator_wardrobe::{FastenerKey, ShownKey};
 use animator_wind::WindKey;
 use rikka_mmd::{
     VmdBoneFrame, VmdCameraFrame, VmdCameraInterpolation, VmdCurve, VmdInterpolation,
@@ -46,7 +46,8 @@ impl Channel {
             | KeyKind::Follow
             | KeyKind::Cut
             | KeyKind::Switch
-            | KeyKind::Outfit => &[],
+            | KeyKind::Outfit
+            | KeyKind::Fastener => &[],
             KeyKind::Morph
             | KeyKind::Look
             | KeyKind::Fluid
@@ -162,7 +163,8 @@ uneased!(
     FollowKey,
     CutKey,
     VmdPropertyFrame,
-    ShownKey
+    ShownKey,
+    FastenerKey
 );
 
 macro_rules! eased {

@@ -1,5 +1,3 @@
-use rikka_rk3d::PartRef;
-
 /// Why a document and a model cannot be turned into each other.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -9,12 +7,6 @@ pub enum Error {
     Edit(#[from] rikka_rk3d::EditError),
     #[error(transparent)]
     Model(#[from] rikka_model_core::Error),
-    #[error("\"{part}\" needs \"{required}\", which the outfit does not wear")]
-    MissingRequirement { part: PartRef, required: PartRef },
-    #[error("VRM needs the arms straight out, and the model has no pose with that role")]
-    NoTPose,
-    #[error("the chosen outfits stand at different heights")]
-    FloorOffsets,
     #[error("the model has no mesh")]
     NoMesh,
     #[error("the model shows no clothes the body lacks")]

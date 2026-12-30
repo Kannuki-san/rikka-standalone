@@ -25,7 +25,7 @@ pub use cast::{
     Sheets, Subject, WindTrack, joined, read_model,
 };
 pub use clock::{Clock, SharedClock, Span, frame_of, time_of, with_clock};
-pub use cloth::{AnalysisResult, Cloth, Garment, SaveError, analyze};
+pub use cloth::{AnalysisResult, Cloth, Garment, analyze};
 pub use grip::{Grip, grip_muscles, grip_of};
 pub use liquid_cache::LiquidCache;
 pub use mmd_axis::{MmdAxis, MmdPlace};

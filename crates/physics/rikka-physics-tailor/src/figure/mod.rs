@@ -10,6 +10,7 @@ use crate::PARALLEL;
 use crate::error::{Error, Result};
 use crate::geometry::{PointGrid, Union, area, is_proper};
 use crate::key::VertexKey;
+use crate::tailoring::Cut;
 
 const WELD_GRAIN: usize = 4096;
 
@@ -57,6 +58,9 @@ pub(crate) struct Surface {
     pub(crate) names: Vec<String>,
     pub(crate) mesh: Option<String>,
 }
+
+const ALONG_BONE: [f32; 4] = [0.25, 0.5, 0.75, 1.0];
+pub(crate) const SAME: f32 = 2e-5;
 
 impl Surface {
     pub(crate) fn title(&self) -> &str {
@@ -260,6 +264,19 @@ impl<'m> Figure<'m> {
         self.anatomy.swing(node).filter(|swing| !swing.is_flesh())
     }
 
+    pub(crate) fn along_bones(&self) -> Vec<Vec3> {
+        let humanoid = self.anatomy.humanoid();
+        let at = |node: NodeId| self.rest_worlds[node.index()].w_axis.truncate();
+        let mut points = Vec::new();
+        for (bone, node) in humanoid.bones() {
+            let above = std::iter::successors(bone.parent(), |above| above.parent())
+                .find_map(|above| humanoid.bone(above));
+            let from = at(above.unwrap_or(node));
+            points.extend(ALONG_BONE.map(|share| from.lerp(at(node), share)));
+        }
+        points
+    }
+
     pub(crate) fn key(&self, vertex: u32) -> VertexKey {
         let part = &self.parts[self.vertices[vertex as usize].part as usize];
         VertexKey::new(part.node, vertex - part.first)
@@ -296,7 +313,7 @@ impl<'m> Figure<'m> {
         drawn
     }
 
-    pub(crate) fn weld(&self, members: &[u32], radius: f32) -> (Vec<u32>, usize) {
+    pub(crate) fn weld(&self, members: &[u32], cuts: &[Cut], radius: f32) -> (Vec<u32>, usize) {
         let position = |at: usize| self.vertices[members[at] as usize].position;
         let grid = PointGrid::new(
             (0..members.len()).map(|at| (at as u32, position(at))),
@@ -318,8 +335,17 @@ impl<'m> Figure<'m> {
                 welded
             });
         let mut union = Union::new(members.len());
+        let mut held: Vec<Cut> = members
+            .iter()
+            .map(|&vertex| Cut::at(cuts, vertex))
+            .collect();
         for (at, other) in welded {
-            union.join(at, other);
+            let (one, two) = (union.find(at), union.find(other));
+            let (first, second) = (held[one as usize], held[two as usize]);
+            if one != two && !first.is_apart(second) {
+                union.join(one, two);
+                held[one.min(two) as usize] = first.joined(second);
+            }
         }
         union.labels()
     }

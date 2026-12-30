@@ -131,7 +131,7 @@ fn reaches(
     triangles: &[[u32; 3]],
     kind: PieceKind,
 ) -> Vec<f32> {
-    let (labels, count) = figure.weld(members, figure.same_distance());
+    let (labels, count) = figure.weld(members, &[], figure.same_distance());
     let mut positions = vec![Vec3::ZERO; count];
     let mut pinned = vec![false; count];
     for (member, label) in members.iter().zip(&labels) {

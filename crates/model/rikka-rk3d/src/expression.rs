@@ -21,7 +21,7 @@ fn suppressed_as(expression: &Expression) -> Option<Suppressed> {
             _ => None,
         },
         Role::Viseme { sound } => (*sound != Viseme::Sil).then_some(Suppressed::Mouth),
-        Role::Mmd { .. } | Role::Unified { .. } => None,
+        Role::Panel { .. } | Role::Unified { .. } => None,
     })
 }
 

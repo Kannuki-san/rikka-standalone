@@ -1,14 +1,13 @@
-use glam::{Mat3, Mat4, Vec2, Vec3, Vec4};
+use glam::{Mat3, Mat4, Vec2, Vec3};
 use rikka_model_core::{Mesh as ModelMesh, Model, NodeId, SkinId};
 use rikka_polymesh::{FromMesh, Polymesh};
 use rikka_rk3d::{
-    Attribute, AttributeValues, CornerDeltas, CornerId, ElementKind, InBetween, Key, KeyMaker,
-    Lineage, Mesh, MorphShape, PartRef, Skinning, Spherical,
+    CornerDeltas, CornerId, InBetween, Key, KeyMaker, Lineage, Mesh, MorphShape, PartRef, Skinning,
+    Spherical,
 };
 use rustc_hash::FxHashMap;
 
 use super::rig::Bones;
-use crate::export::MORE_UVS;
 use crate::skinning::{blended, normal_matrix};
 
 #[derive(Clone, Debug)]
@@ -20,6 +19,8 @@ pub(super) struct MorphPlace {
 pub(super) struct Whole {
     pub(super) mesh: Mesh,
     pub(super) morphs: Vec<Key>,
+    pub(super) point_vertices: Vec<u32>,
+    pub(super) corner_vertices: Vec<u32>,
 }
 
 pub(super) struct Placing<'a> {
@@ -50,7 +51,7 @@ impl Placing<'_> {
                 let joints = &self.model.skin(skin).joints;
                 joints
                     .iter()
-                    .map(|joint| match self.bones.index(*joint) {
+                    .map(|joint| match self.bones.holder(self.model, *joint) {
                         Some(at) => self.bones.body_name(at),
                         None => String::new(),
                     })
@@ -64,7 +65,13 @@ impl Placing<'_> {
             .filter(|name| !name.is_empty())
             .unwrap_or_else(|| "UVMap".to_owned());
         let options = FromMesh::new().joint_names(joints).uv_map(uv_name);
-        let polymesh = Polymesh::from_mesh(&mesh, &options);
+        let mut polymesh = Polymesh::from_mesh(&mesh, &options);
+        if drop_collapsed(&mut mesh, &polymesh.corner_verts) {
+            if mesh.indices.is_empty() {
+                return None;
+            }
+            polymesh = Polymesh::from_mesh(&mesh, &options);
+        }
         let mut result = Mesh::from_polymesh(&polymesh, lineage);
         let corners = Corners::new(&mesh, &result);
         self.name_morphs(&mut result, &names);
@@ -80,6 +87,8 @@ impl Placing<'_> {
                 .map(|morph| morph.key.clone())
                 .collect(),
             mesh: result,
+            point_vertices: corners.point_vertices,
+            corner_vertices: corners.vertices,
         })
     }
 
@@ -211,21 +220,32 @@ impl Placing<'_> {
                 mesh.outline_scale = scales.into();
             }
         }
-        for (name, uvs) in MORE_UVS.iter().zip(&held.additional_uvs) {
-            if uvs.iter().all(|uv| *uv == Vec4::ZERO) {
-                continue;
-            }
-            let values: Vec<Vec4> = (0..points).map(|point| uvs[of_point(point)]).collect();
-            let attribute = Attribute {
-                name: (*name).to_owned(),
-                on: ElementKind::Point,
-                values: AttributeValues::Color(values.into()),
-            };
-            mesh.attributes
-                .insert(Key::new(name).expect("the name is a key"), attribute);
-        }
         corners.uv_morphs(pmx, mesh);
     }
+}
+
+fn drop_collapsed(mesh: &mut ModelMesh, points: &[u32]) -> bool {
+    let is_whole = |triangle: usize| {
+        let [a, b, c] = [0, 1, 2].map(|corner| points[triangle * 3 + corner]);
+        a != b && b != c && c != a
+    };
+    let count = mesh.indices.len() / 3;
+    let is_triangles = mesh.polygons.is_none() && points.len() == count * 3;
+    if !is_triangles || (0..count).all(is_whole) {
+        return false;
+    }
+    let mut kept = Vec::with_capacity(mesh.indices.len());
+    for submesh in &mut mesh.submeshes {
+        let first = submesh.first_index as usize / 3;
+        let triangles = first..first + submesh.index_count as usize / 3;
+        submesh.first_index = kept.len() as u32;
+        for triangle in triangles.filter(|&triangle| is_whole(triangle)) {
+            kept.extend(&mesh.indices[triangle * 3..triangle * 3 + 3]);
+        }
+        submesh.index_count = kept.len() as u32 - submesh.first_index;
+    }
+    mesh.indices = kept;
+    true
 }
 
 struct Corners {

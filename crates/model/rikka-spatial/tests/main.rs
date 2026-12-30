@@ -3,6 +3,7 @@ mod closest;
 mod meshes;
 mod points;
 mod polygons;
+mod polylines;
 mod predicates;
 mod rays;
 mod support;

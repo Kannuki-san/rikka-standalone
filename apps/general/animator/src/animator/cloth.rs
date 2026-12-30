@@ -1,3 +1,4 @@
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use animator_cast::{
@@ -6,6 +7,7 @@ use animator_cast::{
 use animator_cloth::{Field, FigurePhysics, Knob, PhysicsMode, Reading};
 use animator_fit::Physique;
 use animator_inspector::{ClothEditing, Dial, Pane};
+use animator_stage::ClothTool;
 use rikka_app::prelude::*;
 use rikka_physics_tailor::{
     AnalyzedPiece, ClothSettings, ClothTuning, PieceKey, PieceSettings, Preset, Quality,
@@ -16,6 +18,7 @@ use crate::animator::edit::{Edit, Pair};
 use crate::wording;
 
 const CLOTH_ANALYSIS_THREAD: &str = "rikka-animator-analysis";
+const CLOTH_SAVING_THREAD: &str = "rikka-animator-saving";
 
 impl Animator {
     pub(crate) fn paints_cloth(&self) -> bool {
@@ -47,7 +50,7 @@ impl Animator {
         };
         figure.physics = physics;
         self.stage.lock().set_figure_physics(id, physics);
-        self.fit_cloth();
+        self.sync_cloth_tool();
     }
 
     fn edit_chosen_physics(&mut self, change: impl FnOnce(FigurePhysics) -> FigurePhysics) {
@@ -56,12 +59,13 @@ impl Animator {
         }
     }
 
-    pub(super) fn fit_cloth(&self) {
-        let body_fit = match self.subject {
-            Some(Subject::Figure(id)) if self.paints_cloth() => Some(id),
+    pub(super) fn sync_cloth_tool(&self) {
+        let tool = match self.subject {
+            Some(Subject::Figure(id)) if self.paints_cloth() => Some((id, ClothTool::Brush)),
+            Some(Subject::Figure(id)) if self.shows_fasteners() => Some((id, ClothTool::Fasteners)),
             _ => None,
         };
-        self.stage.lock().fit_cloth(body_fit);
+        self.stage.lock().take_cloth_tool(tool);
     }
 
     pub(super) fn load_cloth(&mut self, id: FigureId) {
@@ -93,7 +97,11 @@ impl Animator {
         self.record(Subject::Figure(id), Edit::Cloth(pair));
     }
 
-    fn edit_cloth_settings(&mut self, id: FigureId, change: impl FnOnce(&mut ClothSettings)) {
+    pub(super) fn edit_cloth_settings(
+        &mut self,
+        id: FigureId,
+        change: impl FnOnce(&mut ClothSettings),
+    ) {
         let Some(figure) = self.cast.figure(id) else {
             return;
         };
@@ -166,7 +174,35 @@ impl Animator {
         }
         let analysis = figure.cloth.analysis().cloned();
         self.stage.lock().show_analysis(id, analysis);
+        self.sync_cloth_tool();
         self.apply_body_fit(id, body_fit);
+    }
+
+    fn finish_saving(
+        &mut self,
+        id: FigureId,
+        settings: Arc<ClothSettings>,
+        saved: rikka_model::rk3d::Result<PathBuf>,
+    ) {
+        self.saving_cloth = None;
+        let path = match saved {
+            Ok(path) => path,
+            Err(error) => {
+                self.notice = Some(Label::from(animator_ui::error_chain(&error)));
+                return;
+            }
+        };
+        let Some(figure) = self.cast.figure_mut(id) else {
+            return;
+        };
+        figure.cloth.is_saved(settings);
+        let is_new = figure
+            .cloth
+            .model_file()
+            .is_none_or(|file| file.path() != path);
+        if is_new {
+            self.notice = Some(wording::saved_as(&path));
+        }
     }
 
     pub(crate) fn analyze_now(&mut self, id: FigureId) -> Option<AnalysisResult> {
@@ -237,8 +273,10 @@ impl Animator {
 
 impl ClothEditing for Animator {
     fn can_save_cloth(&self) -> bool {
-        self.chosen_figure()
-            .is_some_and(|figure| figure.cloth.model_file().is_some() && figure.cloth.is_dirty())
+        self.saving_cloth.is_none()
+            && self.chosen_figure().is_some_and(|figure| {
+                figure.cloth.model_file().is_some() && figure.cloth.is_dirty()
+            })
     }
     fn choose_piece(&mut self, key: PieceKey) {
         self.controls.piece = Some(key);
@@ -264,6 +302,7 @@ impl ClothEditing for Animator {
     }
     fn draft_cloth(&mut self, dial: Dial, value: f32) {
         self.controls.cloth_draft = Some((dial, value));
+        self.draft_fastener(dial, value);
     }
     fn figure_tuning(&self) -> Option<ClothTuning> {
         Some(self.chosen_figure()?.cloth.cloth_settings().tuning())
@@ -288,11 +327,29 @@ impl ClothEditing for Animator {
         let Some(Subject::Figure(id)) = self.subject else {
             return;
         };
-        let Some(figure) = self.cast.figure_mut(id) else {
+        if self.saving_cloth.is_some() {
+            return;
+        }
+        let Some((file, settings, kept)) = self.cast.figure(id).and_then(|figure| {
+            let cloth = &figure.cloth;
+            let file = cloth.model_file()?.clone();
+            Some((file, cloth.to_save(), Arc::clone(cloth.cloth_settings())))
+        }) else {
             return;
         };
-        if let Err(error) = figure.cloth.save() {
-            self.notice = Some(Label::from(animator_ui::error_chain(&error)));
+        let sender = self.sender.clone();
+        let spawned = std::thread::Builder::new()
+            .name(CLOTH_SAVING_THREAD.to_owned())
+            .spawn(move || {
+                let registry = rikka_model::registry();
+                let saved = rikka_model::rk3d::save_cloth_settings(&file, registry, &settings);
+                let _ = sender.send(move |animator: &mut Animator| {
+                    animator.finish_saving(id, kept, saved);
+                });
+            });
+        match spawned {
+            Ok(_) => self.saving_cloth = Some(id),
+            Err(error) => self.notice = Some(Label::from(error.to_string())),
         }
     }
     fn set_cloth_quality(&mut self, quality: Quality) {
@@ -309,7 +366,7 @@ impl ClothEditing for Animator {
     fn set_field(&mut self, key: PieceKey, field: Field, reading: Reading) {
         self.edit_piece_settings(key, |settings, piece| {
             let preset = settings.preset.unwrap_or(piece.suggested_preset);
-            let mut style = settings.resolved_style(preset);
+            let mut style = settings.resolved_style(&preset.style());
             field.write(&mut style, reading);
             settings.style = Some(style);
         });
@@ -337,11 +394,12 @@ impl ClothEditing for Animator {
     }
     fn show_painting(&mut self, open: bool) {
         self.controls.painting = open;
-        self.fit_cloth();
+        self.sync_cloth_tool();
     }
+
     fn show_pane(&mut self, pane: Pane) {
         self.controls.pane = pane;
         self.controls.cloth_draft = None;
-        self.fit_cloth();
+        self.sync_cloth_tool();
     }
 }

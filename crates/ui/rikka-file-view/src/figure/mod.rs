@@ -2,6 +2,7 @@ mod grip;
 mod load;
 mod orbit;
 mod scene;
+mod tried;
 mod tryout;
 
 use std::path::{Path, PathBuf};
@@ -12,7 +13,6 @@ use std::time::Duration;
 use rikka_dialog::{Chooser, ChooserResponse};
 use rikka_model::rk3d::BODY;
 use rikka_model::{Error, Member, Model, ModelFile};
-use rikka_physics_trial::Trial;
 use rikka_renderer_3d::ViewportConfig;
 use rikka_sync::{Mutex, MutexGuard};
 use rikka_types::{CancelToken, WindowIdentifier, saturating_seconds};
@@ -28,6 +28,7 @@ use rikka_widgets::{
 use crate::figure::grip::Grip;
 use crate::figure::load::{Loaded, Purpose, Shown};
 use crate::figure::scene::Scene;
+use crate::figure::tried::{Tried, TryoutError};
 use crate::figure::tryout::Tryout;
 use crate::player::{Player, Ticker};
 use crate::readout::{readout, tool};
@@ -230,11 +231,13 @@ impl Figure {
         let scene = self.scene();
         let (tryout, abilities) = (scene.tryout()?, scene.abilities());
         let trouble = scene.trouble().map(str::to_owned);
+        let fasteners = scene.fasteners();
         drop(scene);
         let is_animated = self.is_animated();
         Some(tryout::card(
             &tryout,
             abilities,
+            &fasteners,
             is_animated,
             trouble.as_deref(),
         ))
@@ -256,13 +259,14 @@ impl Figure {
         let Some(model) = scene.model() else {
             return;
         };
+        let compute = scene.compute();
         spawn_blocking(
-            move || Trial::new(model),
+            move || Tried::new(model, compute),
             |view: &mut FileView, trial| view.on_figure(|figure| figure.equip(trial)),
         );
     }
 
-    fn equip(&mut self, trial: rikka_physics_trial::Result<Trial>) -> bool {
+    fn equip(&mut self, trial: Result<Tried, TryoutError>) -> bool {
         match trial {
             Ok(trial) => self.scene().equip(trial),
             Err(error) => self.scene().refuse(error.to_string()),
@@ -291,6 +295,11 @@ impl Figure {
         self.deck.play_pause();
         self.follow();
         self.scene().tryout().is_some()
+    }
+
+    fn fasten(&mut self, name: &str, closed: bool) {
+        self.scene().fasten(name, closed);
+        request_frame();
     }
 
     fn restart_tryout(&mut self) {

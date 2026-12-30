@@ -1,9 +1,17 @@
 use std::f32::consts::TAU;
 
+use rikka_model_core::Fabric;
 use serde::{Deserialize, Serialize};
 
 use crate::asset::PieceKind;
 use crate::style::{Curve, Flutter, Inertia, Style};
+
+const AIR_HOLD: f32 = 0.008;
+const MOST_AIR: f32 = 0.1;
+const SOFTEST_BEND: f32 = 1.0e-6;
+const STIFFEST_BEND: f32 = 1.0e-2;
+const BEND_DECADES: f32 = 4.0;
+const THINNEST: f32 = 0.003;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum Preset {
@@ -171,7 +179,24 @@ impl Preset {
     }
 }
 
+pub(crate) fn usable_bend(bend: f32) -> f32 {
+    bend.clamp(SOFTEST_BEND, STIFFEST_BEND)
+}
+
 impl Style {
+    /// Cloth of a fabric that nothing but its holds and what it lies on keeps in place.
+    #[must_use]
+    pub fn of(fabric: &Fabric) -> Style {
+        Style {
+            damping: Curve::flat((AIR_HOLD / fabric.weight.max(f32::MIN_POSITIVE)).min(MOST_AIR)),
+            bend: (usable_bend(fabric.bend) / SOFTEST_BEND).log10() / BEND_DECADES,
+            viscosity: fabric.damping,
+            friction: fabric.friction,
+            thickness: fabric.thickness.max(THINNEST),
+            ..Style::loose()
+        }
+    }
+
     #[must_use]
     pub fn loose() -> Style {
         Style {

@@ -67,7 +67,7 @@ void main(uint3 thread : SV_DispatchThreadID) {
         float4 velocity = surface.velocities[at];
         float opposed = strength > 1.0e-12 ? clamp(-dot(velocity.xyz, corrected) / strength, 0.0, 1.0) : 0.0;
         float3 kept = velocity.xyz + corrected * opposed;
-        float rubbed = surface.traits[TRAIT_VECS * at + 5u].x * sqrt(strength);
+        float rubbed = surface.roughness(at) * sqrt(strength);
         kept *= max(1.0 - rubbed / max(length(kept), 1.0e-9), 0.0);
         float still = surface.is_sheet(at) ? STILL_SHEET : STILL_STRAND;
         surface.velocities[at] = float4(kept * min(length(kept) / still, 1.0), velocity.w);

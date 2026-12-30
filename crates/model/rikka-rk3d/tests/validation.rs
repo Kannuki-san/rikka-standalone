@@ -1,7 +1,8 @@
 use rikka_model_core::glam::{Vec3, Vec4};
 use rikka_rk3d::{
-    Approval, ApprovalState, ColorStop, Document, Key, KeyMaker, Modifier, ModifierOperation,
-    Paint, PaintNode, Problem, Profile, Rule, SurfaceMeasure, Swing, Weights,
+    Approval, ApprovalState, ColorStop, Document, Garment, Key, KeyMaker, Modifier,
+    ModifierOperation, NaturalShape, Paint, PaintNode, Problem, Profile, Rule, SurfaceMeasure,
+    Swing, Weights,
 };
 
 use crate::support::{element, key, part, sample};
@@ -16,6 +17,14 @@ fn found(edit: impl FnOnce(&mut Document)) -> Vec<Problem> {
 
 fn torso(document: &mut Document) -> &mut rikka_rk3d::Part {
     document.part_mut(&part("body/torso")).unwrap()
+}
+
+fn shirt(document: &mut Document) -> &mut rikka_rk3d::Part {
+    document.part_mut(&part("uniform/shirt")).unwrap()
+}
+
+fn garment(document: &mut Document) -> &mut Garment {
+    shirt(document).definition.garment.as_mut().unwrap()
 }
 
 fn swing(document: &mut Document) -> &mut Swing {
@@ -54,6 +63,33 @@ fn contradictions_are_found() {
         ),
         ("feel out of range", Problem::InvalidValue, |document| {
             swing(document).feel.support = Profile::from(1.5);
+        }),
+        ("missing path", Problem::BrokenReference, |document| {
+            shirt(document).mesh.paths.remove(&key("over"));
+        }),
+        ("path passing twice", Problem::BrokenMesh, |document| {
+            let path = shirt(document).mesh.paths.get_mut(&key("over")).unwrap();
+            path.points = vec![1, 4, 1].into();
+        }),
+        (
+            "zipper without opening",
+            Problem::InvalidValue,
+            |document| {
+                garment(document).openings.clear();
+            },
+        ),
+        ("weightless fabric", Problem::InvalidValue, |document| {
+            garment(document).fabric.weight = 0.0;
+        }),
+        ("pattern without map", Problem::InvalidValue, |document| {
+            garment(document).natural = NaturalShape::Pattern {
+                uv_map: key("gone"),
+                size: 1.0,
+            };
+        }),
+        ("fastener twice", Problem::DuplicateKey, |document| {
+            let button = garment(document).fasteners[0].clone();
+            garment(document).fasteners.push(button);
         }),
         ("missing region", Problem::BrokenReference, |document| {
             torso(document).mesh.regions.remove(&key("chest"));
@@ -116,10 +152,13 @@ fn contradictions_are_found() {
         ("wide value", Problem::InvalidValue, |document| {
             document.body.expressions[0].materials[0].value.pop();
         }),
-        ("menu without first", Problem::InvalidValue, |document| {
-            let vrchat = document.targets.vrchat.as_mut().unwrap();
-            vrchat.menu.as_mut().unwrap().outfits.remove(0);
-        }),
+        (
+            "missing bone in a group",
+            Problem::BrokenReference,
+            |document| {
+                document.body.skeleton.groups[0].bones[0] = element("#gone");
+            },
+        ),
         ("missing operand", Problem::BrokenReference, |document| {
             modifiers(document)[5].operation = ModifierOperation::Wrap {
                 part: part("body/gone"),
@@ -239,6 +278,7 @@ fn approvals_expire_with_what_they_were_about() {
     assert_eq!(document.approval_state(&approval), ApprovalState::Outdated);
     let shirt = document.part_mut(&part("uniform/shirt")).unwrap();
     shirt.definition.overlaps.clear();
+    shirt.definition.garment = None;
     shirt.mesh.regions.clear();
     assert_eq!(document.approval_state(&approval), ApprovalState::Orphaned);
     assert!(document.to_bytes().is_ok());

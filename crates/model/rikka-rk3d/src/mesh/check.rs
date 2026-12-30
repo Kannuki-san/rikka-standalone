@@ -71,6 +71,22 @@ impl Check<'_> {
         }
     }
 
+    fn path(&mut self, name: &str, points: &[u32]) {
+        if points.len() < 2 {
+            self.fail(name, "has fewer than 2 points");
+        }
+        if let Some(id) = points
+            .iter()
+            .find(|&&id| self.mesh.point_index(id).is_none())
+        {
+            self.fail(name, format!("id {id} does not exist"));
+        }
+        let distinct: FxHashSet<u32> = points.iter().copied().collect();
+        if distinct.len() != points.len() {
+            self.fail(name, "passes a point twice");
+        }
+    }
+
     fn topology(&mut self) -> bool {
         let mesh = self.mesh;
         let points = mesh.point_count();
@@ -146,6 +162,9 @@ impl Check<'_> {
         }
         for (key, region) in &mesh.regions {
             self.listed(&format!("regions/{key}"), &region.faces, &mesh.faces);
+        }
+        for (key, path) in &mesh.paths {
+            self.path(&format!("paths/{key}"), &path.points);
         }
     }
 

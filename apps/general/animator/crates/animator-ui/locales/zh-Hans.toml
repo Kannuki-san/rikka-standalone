@@ -78,6 +78,7 @@ track = "镜头切换"
 
 [animator.wardrobe]
 outfit = "服装"
+fasteners = "扣件"
 
 [animator.wardrobe.slot]
 top = "上衣"

@@ -4,6 +4,7 @@ use glam::Vec3;
 use rikka_gpu::Pixels;
 use rikka_model::Instance;
 use rikka_model_gpu::GpuModel;
+use rikka_physics_dress::{Drape, Dressed};
 use rikka_renderer::{Reclaimer, Renderer, TextureId};
 use rikka_renderer_3d::{
     BuiltinTemplate, Camera, Cull, Draw, Frame, Light, MaterialDesc, MaterialId, MaterialState,
@@ -41,6 +42,29 @@ enum Kind {
         lines: Vec<Vec3>,
         reclaimer: Reclaimer,
     },
+}
+
+/// How a moving subject stands.
+#[derive(Clone, Copy, Debug)]
+pub enum Moment<'a> {
+    Posed(&'a Instance),
+    Dressed(&'a Dressed),
+}
+
+impl<'a> Moment<'a> {
+    fn instance(self) -> &'a Instance {
+        match self {
+            Moment::Posed(instance) => instance,
+            Moment::Dressed(dressed) => dressed.trial().instance(),
+        }
+    }
+
+    fn drapes(self) -> Told<Vec<Drape>> {
+        match self {
+            Moment::Posed(_) => Ok(Vec::new()),
+            Moment::Dressed(dressed) => dressed.drapes().map_err(words),
+        }
+    }
 }
 
 /// A subject on the GPU.
@@ -161,13 +185,9 @@ impl Stage {
         Ok(Stage { kind })
     }
 
-    /// Draws the subject, with its lights, into a new frame.
-    pub fn frame(&self, camera: Camera) -> Frame {
-        self.frame_of(camera, None)
-    }
-
-    /// Draws the subject as another instance of its model stands. One of another model is ignored.
-    pub fn frame_of(&self, camera: Camera, other: Option<&Instance>) -> Frame {
+    /// Draws the subject, with its lights, into a new frame: at rest, or as another instance of its
+    /// model stands, or with its clothes as cloth. A moment of another model is ignored.
+    pub fn frame_of(&self, camera: Camera, moment: Option<Moment<'_>>) -> Told<Frame> {
         let mut frame = Frame::new(camera);
         frame.tone_mapping(ToneMapping::Clamp).outline(Outline {
             enabled: false,
@@ -180,8 +200,17 @@ impl Stage {
                 is_toon,
             } => {
                 light(&mut frame, *is_toon);
-                let is_own = |other: &&Instance| Arc::ptr_eq(other.model(), gpu.model());
-                gpu.draw(&mut frame, other.filter(is_own).unwrap_or(instance));
+                let moment = moment.filter(|moment| {
+                    let shown = moment.instance();
+                    Arc::ptr_eq(shown.model(), gpu.model())
+                });
+                let shown = moment.map_or(&**instance, Moment::instance);
+                let drapes = moment.map_or_else(|| Ok(Vec::new()), Moment::drapes)?;
+                let mut drawing = gpu.drawing(shown);
+                for drape in &drapes {
+                    drawing = drawing.drape(drape.node, frame.drape(&drape.buffer, &drape.ready));
+                }
+                drawing.draw_into(&mut frame);
             }
             Kind::Flat {
                 mesh,
@@ -209,7 +238,7 @@ impl Stage {
                 }
             }
         }
-        frame
+        Ok(frame)
     }
 }
 

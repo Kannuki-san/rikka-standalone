@@ -1,11 +1,16 @@
 use std::sync::Arc;
 
-use animator_assistant::PieceRequest;
-use animator_cast::{FigureId, Garment};
+use animator_assistant::{FastenChange, PieceRequest};
+use animator_cast::{Figure, FigureId, Garment, Subject};
 use animator_cloth::{FigurePhysics, Knob, PhysicsMode, kind_id, preset_id};
+use animator_edit::Key;
 use animator_inspector::ClothEditing;
+use animator_wardrobe::{Closed, FastenerKey, Travel};
+use rikka_model::{Fabric, Garments};
 use rikka_physics_bones::RigSource;
-use rikka_physics_tailor::{AnalyzedPiece, ClothAnalysis, ClothTuning, Quality};
+use rikka_physics_tailor::{
+    AnalyzedPiece, ClothAnalysis, ClothTuning, FastenerSettings, Strength, fastener_place,
+};
 use serde_json::{Map, Value as Json, json};
 
 use super::{Outcome, ServeError, round};
@@ -51,11 +56,6 @@ impl Animator {
                 })
             })
             .collect();
-        let quality = match self.cloth_quality() {
-            Quality::Low => "low",
-            Quality::Medium => "medium",
-            Quality::High => "high",
-        };
         let counts = cast_figure.rig.counts();
         let source = match cast_figure.rig.source() {
             RigSource::Empty => "none",
@@ -64,7 +64,14 @@ impl Animator {
             RigSource::Swings => "swings",
             RigSource::Guess => "guess",
         };
-        Ok(json!({
+        let frame = self.transport.frame() as f32;
+        let garments = analysis.garments().map(|garments| {
+            let garments = garments.garments.iter();
+            garments
+                .map(|garment| told(cast_figure, garment, frame))
+                .collect::<Vec<Json>>()
+        });
+        let mut described = json!({
             "physics": cast_figure.physics.mode.id(),
             "bones": {
                 "source": source,
@@ -74,10 +81,83 @@ impl Animator {
                 "bones": counts.bones,
                 "gravity": round(cast_figure.physics.gravity),
             },
-            "quality": quality,
+            "quality": self.cloth_quality().name(),
             "feel": described(&cloth_settings.tuning()),
-            "pieces": pieces,
-        }))
+        });
+        match garments {
+            Some(garments) => described["garments"] = Json::Array(garments),
+            None => described["pieces"] = Json::Array(pieces),
+        }
+        Ok(described)
+    }
+
+    fn garments_of(&mut self, figure: &str) -> Result<(FigureId, Arc<ClothAnalysis>), ServeError> {
+        let id = self.figure_called(figure)?;
+        let analysis = self.analyzed_cloth(id, figure)?;
+        match analysis
+            .garments()
+            .is_some_and(|garments| !garments.is_empty())
+        {
+            true => Ok((id, analysis)),
+            false => Err(ServeError::NoGarments {
+                figure: figure.to_owned(),
+            }),
+        }
+    }
+
+    pub(super) fn make_of(&mut self, figure: &str, garment: &str, fabric: Fabric) -> Outcome {
+        let (id, analysis) = self.garments_of(figure)?;
+        let garments = analysis.garments().into_iter();
+        let names: Vec<&str> = garments
+            .flat_map(|garments| &garments.garments)
+            .map(|garment| garment.name.as_str())
+            .collect();
+        if !names.contains(&garment) {
+            return Err(ServeError::Refused(rikka_assist_steps::unknown(
+                "garment", garment, names,
+            )));
+        }
+        self.edit_cloth_settings(id, |cloth_settings| {
+            cloth_settings.set_fabric(garment, Some(fabric));
+        });
+        Ok(Json::Null)
+    }
+
+    pub(super) fn set_fastener_of(&mut self, change: &FastenChange) -> Outcome {
+        let (id, analysis) = self.garments_of(&change.figure)?;
+        let garments = analysis.garments().into_iter();
+        let names: Vec<&str> = garments
+            .flat_map(Garments::fasteners)
+            .map(|fastener| fastener.name.as_str())
+            .collect();
+        if !names.contains(&change.fastener.as_str()) {
+            return Err(ServeError::Refused(rikka_assist_steps::unknown(
+                "fastener",
+                &change.fastener,
+                names,
+            )));
+        }
+        if change.strength.is_some() || change.place.is_some() {
+            self.change_fastener(id, &change.fastener, |before| FastenerSettings {
+                strength: change
+                    .strength
+                    .map(|newtons| Strength::of((newtons > 0.0).then_some(newtons)))
+                    .or(before.strength),
+                place: change.place.or(before.place),
+            });
+        }
+        if let Some([from, to]) = change.closed {
+            let frame = change.frame.unwrap_or_else(|| self.transport.frame());
+            self.lay(
+                Subject::Figure(id),
+                vec![Key::Fastener(FastenerKey {
+                    fastener: change.fastener.clone(),
+                    frame,
+                    closed: Closed::new(from, to),
+                })],
+            );
+        }
+        Ok(Json::Null)
     }
 
     pub(super) fn set_cloth(
@@ -163,6 +243,34 @@ impl Animator {
         }
         self.apply_cloth_settings(id, Arc::new(cloth_settings));
     }
+}
+
+fn told(figure: &Figure, garment: &rikka_model::Garment, frame: f32) -> Json {
+    let fasteners: Vec<Json> = garment
+        .fasteners
+        .iter()
+        .enumerate()
+        .map(|(at, fastener)| {
+            let travel = Travel::of(fastener.kind);
+            let closed = figure.take.outfit.closed(&fastener.name, frame, travel);
+            json!({
+                "fastener": fastener.name,
+                "title": fastener.title,
+                "kind": fastener.kind.name(),
+                "closed": [round(closed.from), round(closed.to)],
+                "strength": fastener.strength.map(round),
+                "place": fastener_place(&figure.model, garment, at).map(round),
+            })
+        })
+        .collect();
+    let fabric = garment.fabrics.first();
+    json!({
+        "garment": garment.name,
+        "title": garment.title,
+        "fabric": fabric.map(|fabric| fabric.name().unwrap_or("adjusted")),
+        "held": garment.holds.iter().map(|hold| hold.name.as_str()).collect::<Vec<&str>>(),
+        "fasteners": fasteners,
+    })
 }
 
 fn described(tuning: &ClothTuning) -> Map<String, Json> {

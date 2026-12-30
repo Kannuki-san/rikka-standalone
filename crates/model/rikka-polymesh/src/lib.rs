@@ -43,7 +43,7 @@ pub use normal_space::NormalSpace;
 pub use normals::{Shading, acos_approx, polygon_normal};
 pub use polymesh::Polymesh;
 pub use shape_keys::{ShapeKey, ShapeKeys};
-pub use topology::{Components, EdgeKind, GroupedIndices};
+pub use topology::{Components, EdgeKind, GroupedIndices, Unions};
 pub use triangulate::{NgonMethod, QuadMethod, Triangulation};
 pub use validate::ordered;
 pub use values::{AttributeValue, DataType, ElementId, Values};

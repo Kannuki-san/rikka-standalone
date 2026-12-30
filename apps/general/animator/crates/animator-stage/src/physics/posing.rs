@@ -7,6 +7,7 @@ use super::PhysicsError;
 use super::bones::Bones;
 use super::cloth_assets::ClothAssets;
 use crate::actor::Actor;
+use crate::cloth::FastenerDraft;
 use crate::holding::{self, Performer};
 
 pub(super) struct Posing<'a> {
@@ -14,6 +15,7 @@ pub(super) struct Posing<'a> {
     pub(super) assets: &'a ClothAssets,
     pub(super) bones: &'a mut Bones,
     pub(super) wind: Wind,
+    pub(super) fastening: Option<&'a FastenerDraft>,
     pub(super) posed: f32,
     pub(super) seeking: bool,
     pub(super) failure: Option<PhysicsError>,
@@ -42,7 +44,7 @@ impl Posing<'_> {
 impl LivePose for Posing<'_> {
     fn pose(&mut self, tick: Tick) -> LiveInputs<'_> {
         self.advance(tick);
-        let handling: Vec<_> = self
+        let mut handling: Vec<_> = self
             .actors
             .iter()
             .map(|actor| actor.id.slot())
@@ -51,6 +53,16 @@ impl LivePose for Posing<'_> {
                 &performers(self.actors, self.assets, true),
             ))
             .collect();
+        if let Some(draft) = self.fastening
+            && let Some(asset) = self.assets.current(draft.figure)
+        {
+            for (_, handling) in handling
+                .iter_mut()
+                .filter(|(slot, _)| *slot == draft.figure.slot())
+            {
+                draft.apply(&asset.cloth_asset, handling);
+            }
+        }
         LiveInputs::new()
             .wind(self.wind)
             .figures(
@@ -85,6 +97,7 @@ pub(super) fn performers<'a>(
             instance: &actor.instance,
             pinches: actor.pinches,
             holds: actor.holds(),
+            outfit: actor.outfit(),
             cloth_asset: assets
                 .current(actor.id)
                 .filter(|_| enabled)

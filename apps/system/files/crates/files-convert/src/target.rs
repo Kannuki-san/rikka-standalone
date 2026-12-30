@@ -8,7 +8,7 @@ pub enum Target {
     Sound(SoundFormat),
     Movie(MovieFormat),
     Extract(SoundFormat),
-    Model(ModelFormat),
+    Model,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -42,17 +42,6 @@ pub enum MovieFormat {
     Gif,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum ModelFormat {
-    Glb,
-    Gltf,
-    Fbx,
-    Pmx,
-    Vrm,
-    Rk3d,
-    Unity,
-}
-
 const PICTURE_SIZES: [Scale; 5] = [
     Scale::Original,
     Scale::LongestSide(3840),
@@ -83,7 +72,7 @@ impl Target {
             Target::Picture(format) => format.extension(),
             Target::Sound(format) | Target::Extract(format) => format.extension(),
             Target::Movie(format) => format.extension(),
-            Target::Model(format) => format.extension(),
+            Target::Model => rikka_rk3d::EXTENSION,
             Target::Shrink(_) | Target::StripMetadata => return None,
         })
     }
@@ -97,7 +86,7 @@ impl Target {
             ),
             Target::Sound(format) | Target::Extract(format) => format.is_lossy(),
             Target::Movie(format) => matches!(format, MovieFormat::Mp4 | MovieFormat::WebM),
-            Target::Shrink(_) | Target::StripMetadata | Target::Model(_) => false,
+            Target::Shrink(_) | Target::StripMetadata | Target::Model => false,
         }
     }
 
@@ -129,7 +118,7 @@ impl Target {
             Target::Movie(format) => {
                 is(format.extension()) || (format == MovieFormat::Mp4 && is("m4v"))
             }
-            Target::Model(format) => format != ModelFormat::Vrm && is(format.extension()),
+            Target::Model => is(rikka_rk3d::EXTENSION),
             Target::Shrink(_) | Target::StripMetadata | Target::Extract(_) => false,
         }
     }
@@ -241,31 +230,6 @@ impl MovieFormat {
             MovieFormat::WebM => "webm",
             MovieFormat::Mkv => "mkv",
             MovieFormat::Gif => "gif",
-        }
-    }
-}
-
-impl ModelFormat {
-    pub const ALL: [ModelFormat; 7] = [
-        ModelFormat::Glb,
-        ModelFormat::Gltf,
-        ModelFormat::Fbx,
-        ModelFormat::Pmx,
-        ModelFormat::Vrm,
-        ModelFormat::Unity,
-        ModelFormat::Rk3d,
-    ];
-
-    #[must_use]
-    pub const fn extension(self) -> &'static str {
-        match self {
-            ModelFormat::Glb => "glb",
-            ModelFormat::Gltf => "gltf",
-            ModelFormat::Fbx => "fbx",
-            ModelFormat::Pmx => "pmx",
-            ModelFormat::Vrm => "vrm",
-            ModelFormat::Rk3d => "rk3d",
-            ModelFormat::Unity => "unitypackage",
         }
     }
 }

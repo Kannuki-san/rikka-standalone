@@ -1,0 +1,38 @@
+[package]
+name = "rikka-physics-dress"
+version.workspace = true
+edition.workspace = true
+autotests = false
+
+[package.metadata.rikka.test.main]
+gpu = true
+limit = 240
+inputs = ["crates/model/rikka-vrm/assets/avatar.vrm"]
+
+[lints]
+workspace = true
+
+[lib]
+test = false
+doctest = false
+
+[[test]]
+name = "main"
+path = "tests/main.rs"
+
+[dependencies]
+glam.workspace = true
+rikka-gpu.workspace = true
+rikka-humanoid.workspace = true
+rikka-model-core.workspace = true
+rikka-physics-cloth.workspace = true
+rikka-physics-tailor.workspace = true
+rikka-physics-trial.workspace = true
+rikka-spatial.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+rikka-polymesh.workspace = true
+rikka-rk3d-convert.workspace = true
+rikka-rk3d.workspace = true
+rikka-vrm.workspace = true

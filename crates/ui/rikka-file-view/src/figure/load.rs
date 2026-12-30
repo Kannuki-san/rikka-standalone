@@ -3,10 +3,10 @@ use std::sync::Arc;
 use rikka_model::mmd::Vmd;
 use rikka_model::{Error, Import, Member, Model, ModelFile, registry};
 use rikka_model_gpu::{Prepared, UploadOptions};
-use rikka_physics_trial::Trial;
 use rikka_types::CancelToken;
 
 use crate::figure::scene::{Ready, Shared};
+use crate::figure::tried::Tried;
 
 #[derive(Debug)]
 pub(crate) enum Purpose {
@@ -49,8 +49,8 @@ pub(crate) fn read(
         model.animations.push(vmd.animation(&model));
     }
     let model = Arc::new(model);
-    let trial = is_tried_out.then(|| Trial::new(Arc::clone(&model)));
-    let trial = trial.and_then(Result::ok);
+    let compute = scene.lock().compute();
+    let trial = is_tried_out.then(|| Tried::new(Arc::clone(&model), compute));
     let mut prepared = Prepared::new(model, &UploadOptions::default());
     let uploads = scene.lock().uploads();
     if let Some(uploads) = uploads {

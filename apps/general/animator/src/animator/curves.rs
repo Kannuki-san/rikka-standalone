@@ -42,7 +42,8 @@ impl Curves {
             | KeyKind::Follow
             | KeyKind::Cut
             | KeyKind::Switch
-            | KeyKind::Outfit => VmdCurve::default(),
+            | KeyKind::Outfit
+            | KeyKind::Fastener => VmdCurve::default(),
         }
     }
 
@@ -62,7 +63,8 @@ impl Curves {
             | KeyKind::Follow
             | KeyKind::Cut
             | KeyKind::Switch
-            | KeyKind::Outfit => {}
+            | KeyKind::Outfit
+            | KeyKind::Fastener => {}
         }
     }
 }

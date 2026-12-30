@@ -1,12 +1,11 @@
 use glam::Vec3;
 use rikka_gpu::{Compute, Gpu};
-use rikka_model_core::Instance;
 use rikka_renderer::Renderer;
 use rikka_renderer_3d::{Background, OffscreenViewport, Three, ViewportConfig};
 use rikka_types::PixelSize;
 
 use crate::shot::Shot;
-use crate::stage::Stage;
+use crate::stage::{Moment, Stage};
 use crate::staged::Staged;
 use crate::{Told, words};
 
@@ -85,30 +84,25 @@ impl Studio {
         pictures
     }
 
-    /// Takes one shot of every instance of the subject's model that `play` shows.
+    /// Takes one shot of every moment of the subject's model that `play` shows.
     pub fn film(
         &mut self,
         staged: Staged,
         shot: &Shot,
-        play: impl FnOnce(&mut dyn FnMut(&Instance)) -> Told<()>,
+        play: impl FnOnce(&mut dyn FnMut(Moment<'_>)) -> Told<()>,
     ) -> Told<Vec<Picture>> {
         let stage = Stage::upload(&mut self.renderer, staged)?;
         let mut pictures = Vec::new();
-        let played = play(&mut |instance| {
-            pictures.push(self.picture(&stage, shot, Some(instance)));
+        let played = play(&mut |moment| {
+            pictures.push(self.picture(&stage, shot, Some(moment)));
         });
         stage.strike(&mut self.renderer);
         played?;
         pictures.into_iter().collect()
     }
 
-    fn picture(
-        &mut self,
-        stage: &Stage,
-        shot: &Shot,
-        instance: Option<&Instance>,
-    ) -> Told<Picture> {
-        let mut frame = stage.frame_of(shot.camera(), instance);
+    fn picture(&mut self, stage: &Stage, shot: &Shot, moment: Option<Moment<'_>>) -> Told<Picture> {
+        let mut frame = stage.frame_of(shot.camera(), moment)?;
         frame.background(Background::Color(BACKDROP));
         self.viewport(shot.size)?;
         let viewport = &mut self.viewports[0];

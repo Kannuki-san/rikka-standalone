@@ -1,9 +1,9 @@
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("an outfit entry names no material")]
+    #[error("an outfit entry names nothing")]
     Unnamed,
-    #[error("duplicate visibility key of {material} at frame {frame}")]
-    Repeated { material: String, frame: u32 },
+    #[error("duplicate outfit key of {name} at frame {frame}")]
+    Repeated { name: String, frame: u32 },
 }
 
 pub type Result<T, E = Error> = std::result::Result<T, E>;

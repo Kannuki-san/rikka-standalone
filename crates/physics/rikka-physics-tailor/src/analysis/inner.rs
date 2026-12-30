@@ -50,7 +50,11 @@ struct Bin {
     sector: u8,
 }
 
-pub(crate) fn innermost(figure: &Figure<'_>, carried: &[bool]) -> Vec<bool> {
+pub(crate) fn innermost(
+    figure: &Figure<'_>,
+    carried: &[bool],
+    is_cloth: &(impl Fn(u32) -> bool + Sync),
+) -> Vec<bool> {
     let segments = segments(figure, carried);
     let mut inner = vec![false; figure.vertices.len()];
     if segments.is_empty() {
@@ -60,6 +64,9 @@ pub(crate) fn innermost(figure: &Figure<'_>, carried: &[bool]) -> Vec<bool> {
         PARALLEL
             .grain(PLACED_GRAIN)
             .collect(figure.vertices.len(), |vertex| {
+                if is_cloth(vertex as u32) {
+                    return None;
+                }
                 let vertex = &figure.vertices[vertex];
                 if carried[vertex.strongest().index()] {
                     return None;

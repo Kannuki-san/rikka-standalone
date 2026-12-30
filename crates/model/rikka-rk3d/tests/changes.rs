@@ -115,7 +115,7 @@ fn list_edits_name_their_items() {
 type Edits = Vec<(u8, usize)>;
 
 fn edits(source: &mut Source) -> Edits {
-    source.vec(1..=5, |source| (source.int(0..=12u8), source.below(1000)))
+    source.vec(1..=5, |source| (source.int(0..=13u8), source.below(1000)))
 }
 
 fn edit(document: &mut Document, edits: &Edits) {
@@ -207,6 +207,11 @@ fn edit(document: &mut Document, edits: &Edits) {
                     pins[at] = !pins[at];
                 }
                 *mesh = mesh.with_edits(&polymesh).unwrap();
+            }
+            12 => {
+                if let Some(path) = torso(document).mesh.paths.get_mut(&key("collar")) {
+                    path.points.edit().reverse();
+                }
             }
             _ => document.body.skeleton.bones[2].translation += Vec3::X,
         }

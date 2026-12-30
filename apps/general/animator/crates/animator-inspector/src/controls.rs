@@ -5,7 +5,7 @@ use animator_fluid::{FluidSettings, Property};
 use animator_hold::{Grip, HoldId};
 use animator_motion::{OutsideParent, ParentSubject, Tag};
 use animator_solve::Handle;
-use rikka_model::PartSlot;
+use rikka_model::{FabricMeasure, PartSlot};
 use rikka_physics_tailor::PieceKey;
 use std::collections::BTreeSet;
 
@@ -30,6 +30,11 @@ pub enum Dial {
     Piece(Knob),
     Field(Field),
     Gravity,
+    Fabric(FabricMeasure),
+    ClosedFrom(usize),
+    ClosedTo(usize),
+    Strength(usize),
+    Place(usize),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -64,6 +69,8 @@ pub struct Controls {
     pub brush: Brush,
     pub painting: bool,
     pub piece: Option<PieceKey>,
+    pub open_garment: Option<String>,
+    pub open_fastener: Option<String>,
     pub cloth_draft: Option<(Dial, f32)>,
     pub hold_draft: Option<(HoldId, HoldDial, f32)>,
     pub wardrobe_open: bool,
@@ -93,6 +100,8 @@ impl Default for Controls {
             brush: Brush::default(),
             painting: false,
             piece: None,
+            open_garment: None,
+            open_fastener: None,
             cloth_draft: None,
             hold_draft: None,
             wardrobe_open: true,

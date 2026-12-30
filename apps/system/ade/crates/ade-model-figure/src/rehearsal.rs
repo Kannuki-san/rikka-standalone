@@ -4,7 +4,7 @@ use std::sync::Arc;
 use rikka_model_core::{Model, NodeId};
 use rikka_physics_trial::{Act, Hands, Trial};
 use rikka_rk3d::{BoneTransform, Document, ElementRef, Key, Pose};
-use rikka_rk3d_convert::{Purpose, to_model_with_bones};
+use rikka_rk3d_convert::show;
 
 /// A figure in one outfit that goes through acts to be looked at pose by pose.
 #[derive(Clone, Debug)]
@@ -15,10 +15,10 @@ pub struct Rehearsal {
 
 impl Rehearsal {
     pub fn of(document: &Document, outfit: Option<&Key>) -> rikka_rk3d_convert::Result<Rehearsal> {
-        let (model, bones) = to_model_with_bones(document, outfit, Purpose::View)?;
+        let shown = show(document, outfit)?;
         Ok(Rehearsal {
-            model: Arc::new(model),
-            bones: Arc::new(bones),
+            model: Arc::new(shown.model),
+            bones: Arc::new(shown.bones),
         })
     }
 

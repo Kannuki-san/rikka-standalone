@@ -1,4 +1,5 @@
 mod brush;
+mod feel;
 mod field;
 mod knob;
 mod mirror;
@@ -6,6 +7,7 @@ mod physics_mode;
 mod surface;
 
 pub use brush::{Brush, Dab, Tool};
+pub use feel::{feel_of, felt, pull_at, pull_share};
 pub use field::{Field, FieldKind, FieldSection, FieldUnit, Reading};
 pub use knob::{Knob, kind_id, preset_id, preset_named};
 pub use mirror::Mirror;

@@ -4,6 +4,7 @@ use animator_track::Tracks;
 use serde::{Deserialize, Serialize};
 
 use crate::error::{Error, Result};
+use crate::fastening::{Closed, FastenerKey};
 use crate::outfit::{Outfit, ShownKey};
 use rikka_model_core::PartSlot;
 
@@ -15,6 +16,14 @@ struct ShownKeyFile {
     shown: bool,
 }
 
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FastenerKeyFile {
+    fastener: String,
+    frame: u32,
+    closed: [f32; 2],
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct OutfitFile {
@@ -24,6 +33,8 @@ pub struct OutfitFile {
     slots: BTreeMap<String, PartSlot>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     keys: Vec<ShownKeyFile>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    fasteners: Vec<FastenerKeyFile>,
 }
 
 impl OutfitFile {
@@ -44,12 +55,24 @@ impl OutfitFile {
                     shown: key.shown,
                 })
                 .collect(),
+            fasteners: outfit
+                .fasteners
+                .all_keys()
+                .map(|key| FastenerKeyFile {
+                    fastener: key.fastener.clone(),
+                    frame: key.frame,
+                    closed: [key.closed.from, key.closed.to],
+                })
+                .collect(),
         }
     }
 
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.hidden.is_empty() && self.slots.is_empty() && self.keys.is_empty()
+        self.hidden.is_empty()
+            && self.slots.is_empty()
+            && self.keys.is_empty()
+            && self.fasteners.is_empty()
     }
 
     pub fn outfit(self) -> Result<Outfit> {
@@ -58,7 +81,8 @@ impl OutfitFile {
             .iter()
             .chain(self.slots.keys())
             .chain(self.keys.iter().map(|key| &key.material))
-            .any(|material| material.trim().is_empty())
+            .chain(self.fasteners.iter().map(|key| &key.fastener))
+            .any(|name| name.trim().is_empty())
         {
             return Err(Error::Unnamed);
         }
@@ -70,11 +94,25 @@ impl OutfitFile {
                 shown: key.shown,
             }) {
                 return Err(Error::Repeated {
-                    material: repeated.material,
+                    name: repeated.material,
                     frame: repeated.frame,
                 });
             }
         }
-        Ok(Outfit::new(keys, self.hidden, self.slots))
+        let mut fasteners = Tracks::default();
+        for key in self.fasteners {
+            let [from, to] = key.closed;
+            if let Some(repeated) = fasteners.insert(FastenerKey {
+                fastener: key.fastener,
+                frame: key.frame,
+                closed: Closed::new(from, to),
+            }) {
+                return Err(Error::Repeated {
+                    name: repeated.fastener,
+                    frame: repeated.frame,
+                });
+            }
+        }
+        Ok(Outfit::new(keys, fasteners, self.hidden, self.slots))
     }
 }

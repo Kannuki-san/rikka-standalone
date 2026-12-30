@@ -183,6 +183,13 @@ fn with_everything(mut mesh: Mesh) -> Mesh {
             },
         ),
     ]);
+    mesh.paths = BTreeMap::from([(
+        key("collar"),
+        Path {
+            name: "Collar".to_owned(),
+            points: vec![mesh.points[1], mesh.points[0]].into(),
+        },
+    )]);
     mesh
 }
 
@@ -198,6 +205,7 @@ fn slot(name: &str, material: &str) -> PartMaterial {
     PartMaterial {
         key: key(name),
         material: element(material),
+        order: 0,
     }
 }
 
@@ -211,6 +219,129 @@ pub(crate) fn garment(name: &str, kind: PartSlot, layer: i32, seed: u8) -> Part 
     definition.layer = layer;
     definition.materials = vec![slot("fabric", "uniform#cotton")];
     Part::new(definition, mesh)
+}
+
+fn fasten(shirt: &mut Part) {
+    for (name, points) in [("over", [1, 4, 7]), ("under", [3, 6, 9])] {
+        shirt.mesh.paths.insert(
+            key(name),
+            Path {
+                name: name.to_owned(),
+                points: points.to_vec().into(),
+            },
+        );
+    }
+    let on = |path: &str, at: f32| ClothPoint {
+        path: element(path),
+        at,
+    };
+    let closures = [
+        (
+            "button",
+            Closure::Button {
+                on: on("#over", 0.25),
+                hole: on("#under", 0.25),
+            },
+        ),
+        (
+            "snap",
+            Closure::Snap {
+                sides: [on("#over", 0.5), on("#under", 0.5)],
+            },
+        ),
+        (
+            "hook",
+            Closure::Hook {
+                on: on("#over", 1.0),
+                eye: on("#under", 1.0),
+            },
+        ),
+        (
+            "zipper",
+            Closure::Zipper {
+                opening: key("front"),
+                sliders: Sliders::Two,
+            },
+        ),
+        (
+            "tape",
+            Closure::Tape {
+                sides: [element("#hem"), element("body/torso#chest")],
+            },
+        ),
+        (
+            "belt",
+            Closure::Buckle {
+                strap: element("#over"),
+                buckle: on("#under", 0.0),
+                holes: vec![0.7, 0.8, 0.9],
+                hole: 1,
+            },
+        ),
+        (
+            "laces",
+            Closure::Lacing {
+                eyelets: vec![[on("#over", 0.1), on("#under", 0.1)]],
+                gap: 0.01,
+            },
+        ),
+        (
+            "bow",
+            Closure::Tie {
+                ends: [element("#over"), element("#under")],
+                knot: on("#over", 0.0),
+            },
+        ),
+    ];
+    shirt.definition.garment = Some(Garment {
+        fabrics: BTreeMap::from([(element("#hem"), Fabric::LEATHER)]),
+        natural: NaturalShape::Pattern {
+            uv_map: key("base"),
+            size: 2.0,
+        },
+        holds: vec![
+            Hold {
+                key: key("collar"),
+                region: element("#hem"),
+                to: HoldTo::Body,
+                how: Holding::Clinging {
+                    pressure: 200.0,
+                    peel: 500.0,
+                },
+            },
+            Hold {
+                key: key("trim"),
+                region: element("#hem"),
+                to: HoldTo::Part {
+                    part: part("body/torso"),
+                },
+                how: Holding::Fixed,
+            },
+        ],
+        elastics: vec![Elastic {
+            key: key("waist"),
+            path: element("#over"),
+            round: true,
+            relaxed: 0.8,
+            tension: 6.0,
+        }],
+        openings: vec![Opening {
+            key: key("front"),
+            name: "Front".to_owned(),
+            edges: [element("#over"), element("#under")],
+        }],
+        fasteners: closures
+            .into_iter()
+            .map(|(name, closure)| Fastener {
+                key: key(name),
+                name: name.to_owned(),
+                shown: (name == "button").then(|| element("#hem")),
+                strength: (name == "snap").then_some(15.0),
+                closure,
+            })
+            .collect(),
+        ..Garment::new(Fabric::COTTON)
+    });
 }
 
 fn skirt() -> Part {
@@ -235,9 +366,6 @@ fn skirt() -> Part {
             radius: 0.1,
         },
         inside: false,
-        global: false,
-        bones_as_spheres: false,
-        groups: vec!["waist".to_owned()],
     }];
     part.definition.swings = vec![Swing {
         key: key("front"),
@@ -254,112 +382,8 @@ fn skirt() -> Part {
         }),
         colliders: vec![element("#belt"), element("body#leg")],
         meets_swings: true,
-        vrm: vec![VrmSpring {
-            joints: vec![VrmJoint {
-                bone: element("#front-1"),
-                radius: 0.02,
-                stiffness: 1.0,
-                drag: 0.5,
-                gravity_power: 0.1,
-                gravity_direction: Vec3::NEG_Y,
-                limit: Some(SwingLimit::cone(0.5)),
-            }],
-            center: Some(element("body#hips")),
-        }],
-        physbone: Some(PhysBone {
-            pull: Curve {
-                value: 0.4,
-                keys: vec![
-                    CurveKey::default(),
-                    CurveKey {
-                        time: 1.0,
-                        value: 1.0,
-                        in_slope: 1.0,
-                        out_slope: 0.0,
-                    },
-                ],
-            },
-            ..PhysBone::default()
-        }),
-        described: Some(Digest([7; 32])),
         ..Swing::new(key("front"), Vec::new(), SwingKind::Skirt.feel())
     }];
-    part.definition.contacts = vec![Contact {
-        key: key("pat"),
-        name: "Pat".to_owned(),
-        bone: element("body#head"),
-        shape: ContactShape::Sphere { radius: 0.1 },
-        position: Vec3::ZERO,
-        rotation: Quat::IDENTITY,
-        tags: BTreeSet::from(["Hand".to_owned()]),
-        content: BTreeSet::from([ContactContent::Avatar]),
-        local_only: false,
-        receiver: Some(Receiver {
-            kind: ReceiverKind::Proximity,
-            allow_self: false,
-            allow_others: true,
-            parameter: "Pat".to_owned(),
-            value: 1.0,
-            min_velocity: 0.05,
-        }),
-    }];
-    part.definition.targets.mmd = Some(MmdPart {
-        bodies: vec![MmdBody {
-            key: key("front"),
-            name: "前".to_owned(),
-            english_name: String::new(),
-            bone: Some(element("#front-1")),
-            group: 1,
-            collision_mask: 0xffff,
-            shape: MmdBodyShape::Capsule,
-            size: Vec3::ONE,
-            position: Vec3::ZERO,
-            rotation: Quat::IDENTITY,
-            mass: 1.0,
-            linear_damping: 0.5,
-            angular_damping: 0.5,
-            restitution: 0.0,
-            friction: 0.5,
-            dynamics: MmdDynamics::Dynamic,
-        }],
-        joints: Vec::new(),
-        soft_bodies: vec![MmdSoftBody {
-            key: key("ribbon"),
-            name: "リボン".to_owned(),
-            english_name: "Ribbon".to_owned(),
-            shape: MmdSoftBodyShape::Rope,
-            material: None,
-            group: 2,
-            collision_mask: 0xfffb,
-            bending_links: true,
-            clusters: false,
-            link_crossing: true,
-            bending_distance: 2,
-            cluster_count: 0,
-            mass: 0.5,
-            margin: 0.01,
-            aero_model: MmdAeroModel::FaceTwoSided,
-            config: MmdSoftBodyConfig {
-                damping: 0.25,
-                ..MmdSoftBodyConfig::default()
-            },
-            cluster: MmdClusterConfig::default(),
-            iterations: MmdSolverSteps {
-                position: 4,
-                ..MmdSolverSteps::default()
-            },
-            stiffness: MmdStiffness {
-                linear: 0.5,
-                ..MmdStiffness::default()
-            },
-            anchors: vec![MmdAnchor {
-                body: element("#front"),
-                point: 1,
-                near: false,
-            }],
-            pins: BTreeSet::from([2]),
-        }],
-    });
     part.construction = Some(construction());
     part
 }
@@ -691,8 +715,23 @@ pub(crate) fn sample() -> Document {
     body.skeleton.bones = vec![
         bone("hips", None, Some(HumanBone::Hips)),
         bone("head", Some("#hips"), Some(HumanBone::Head)),
-        bone("twist", Some("#head"), None),
+        Bone {
+            handle: Some(Handle {
+                axis: Some(Vec3::X),
+                local_axes: Some([Vec3::X, Vec3::Z]),
+                ..Handle::default()
+            }),
+            stage: ConstraintStage::AfterPhysics,
+            order: 2,
+            ..bone("twist", Some("#head"), None)
+        },
     ];
+    body.skeleton.groups = vec![BoneGroup {
+        key: key("trunk"),
+        name: "体".to_owned(),
+        names: Names::from([(key("en"), "Trunk".to_owned())]),
+        bones: vec![element("#hips"), element("#twist")],
+    }];
     body.skeleton.constraints = vec![Constraint {
         key: key("twist"),
         bone: element("#twist"),
@@ -714,13 +753,22 @@ pub(crate) fn sample() -> Document {
             radius: 0.1,
         },
         inside: false,
-        global: true,
-        bones_as_spheres: false,
-        groups: Vec::new(),
     }];
     body.materials = materials(&[("skin", "肌"), ("nails", "爪")], PNG, ImageFormat::Png);
     body.parts = BTreeMap::from([(key("torso"), Arc::new(torso()))]);
     body.definition.wear = BTreeSet::from([part("body/torso")]);
+    let range = GazeRange {
+        angle: 90.0,
+        reach: 10.0,
+    };
+    body.definition.gaze = Some(Gaze {
+        by: GazeBy::Bones,
+        from: Vec3::new(0.0, 0.06, 0.0),
+        inward: range,
+        outward: range,
+        down: range,
+        up: range,
+    });
     body.definition.shapes = BTreeMap::from([(
         key("bust"),
         BodyShape {
@@ -780,6 +828,7 @@ pub(crate) fn sample() -> Document {
             faces: vec![1].into(),
         },
     );
+    fasten(&mut shirt);
     shirt.definition.overlaps = vec![Overlap {
         region: selection("#hem"),
         against: selection("@bottom"),
@@ -876,44 +925,5 @@ pub(crate) fn sample() -> Document {
             }],
         },
     );
-    document.targets.vrchat = Some(VrchatTarget {
-        viewpoint: Vec3::new(0.0, 1.5, 0.1),
-        lip_sync: LipSync::Visemes,
-        eyes: None,
-        colliders: StandardColliders::default(),
-        face_tracking: false,
-        rank: Some(PerformanceRank::Good),
-        mobile_rank: None,
-        menu: Some(OutfitMenu {
-            outfits: vec![key("uniform"), key("summer")],
-            first: key("uniform"),
-        }),
-    });
-    document.targets.vrm = Some(VrmTarget::default());
-    document.targets.mmd = Some(MmdTarget {
-        materials: vec![MmdMaterialSlot {
-            part: part("body/torso"),
-            material: key("skin"),
-        }],
-        frames: vec![DisplayFrame {
-            name: "Root".to_owned(),
-            english_name: "Root".to_owned(),
-            special: true,
-            items: vec![
-                DisplayItem::Bone {
-                    bone: element("body#hips"),
-                },
-                DisplayItem::Expression {
-                    expression: key("happy"),
-                },
-            ],
-        }],
-        ..MmdTarget::default()
-    });
-    document.targets.engine = Some(EngineTarget {
-        max_influences: Some(4),
-        level_heights: BTreeMap::from([(key("mobile"), 0.2)]),
-        collisions: Vec::new(),
-    });
     document
 }

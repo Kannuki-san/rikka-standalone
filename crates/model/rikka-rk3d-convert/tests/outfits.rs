@@ -1,44 +1,13 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use rikka_model_core::glam::Vec3;
 use rikka_model_core::{Model, PartSlot};
-use rikka_rk3d::{Key, Mesh, Owner, Part, PartRef};
-use rikka_rk3d_convert::{Error, FromModel, Purpose, add_outfit, from_model, to_model};
+use rikka_rk3d::{Garment, Key, Owner, Part, PartRef};
+use rikka_rk3d_convert::{Error, FromModel, add_outfit, from_model, to_model};
 
 use rikka_vrm::Vrm;
 
 use crate::support::{AVATAR, MIKU, bounds, document, imported, key, vertices};
-
-#[test]
-fn rigid_bodies_move_with_the_clothes() {
-    let mut document = document(AVATAR);
-    let model = imported(MIKU);
-    let options = FromModel::new("Stage");
-    let source = from_model(&model, &options).unwrap().document;
-    let added = add_outfit(&mut document, &model, &options).unwrap();
-    let away = |mesh: &Mesh, position: Vec3| {
-        let distances = mesh.positions.iter().map(|held| held.distance(position));
-        distances.fold(f32::INFINITY, f32::min)
-    };
-    let mut farthest: f32 = 0.0;
-    for (key, before) in &source.outfits[&key("default")].parts {
-        let after = &document.outfits[&added.outfit].parts[key];
-        let bodies = |part: &rikka_rk3d::Part| {
-            let mmd = part.definition.targets.mmd.clone();
-            mmd.unwrap_or_default().bodies
-        };
-        for (old, new) in bodies(before).iter().zip(&bodies(after)) {
-            let (one, other) = (
-                away(&before.mesh, old.position),
-                away(&after.mesh, new.position),
-            );
-            assert!((one - other).abs() < 0.03, "{}: {one} {other}", old.name);
-            farthest = farthest.max(old.position.distance(new.position));
-        }
-    }
-    assert!(farthest > 0.05, "{farthest}");
-}
 
 #[test]
 fn models_of_one_file_are_told_apart() {
@@ -83,9 +52,9 @@ fn clothes_of_another_model_fit_the_body() {
     }
     assert_eq!(document.body, before.body);
 
-    let dressed = to_model(&document, Some(&added.outfit), Purpose::View).unwrap();
+    let dressed = to_model(&document, Some(&added.outfit)).unwrap();
     let (body, whole) = (
-        bounds(&vertices(&to_model(&before, None, Purpose::View).unwrap())),
+        bounds(&vertices(&to_model(&before, None).unwrap())),
         bounds(&vertices(&dressed)),
     );
     let grown = whole.size() - body.size();
@@ -127,13 +96,13 @@ fn a_model_of_the_same_body_brings_only_what_it_lacks() {
     assert!(brought.definition.bones.is_empty());
 }
 
-fn with_garments(mut model: Model, garments: bool) -> Model {
+fn with_slots(mut model: Model, wanted: impl Fn(PartSlot) -> bool) -> Model {
     let materials = &model.materials;
     for mesh in &mut model.meshes {
         mesh.polygons = None;
         mesh.submeshes.retain(|submesh| {
             let name = materials[submesh.material.unwrap().index()].name.as_str();
-            PartSlot::guess([name]).is_garment() == garments
+            wanted(PartSlot::guess([name]))
         });
     }
     for node in &mut model.nodes {
@@ -151,27 +120,34 @@ fn with_garments(mut model: Model, garments: bool) -> Model {
 }
 
 #[test]
-fn clothes_swing_on_a_body_that_only_has_their_bones() {
-    let mut bare = with_garments(imported(AVATAR), false);
+fn clothes_stay_cloth_on_a_body_that_only_has_their_bones() {
+    let mut bare = with_slots(imported(AVATAR), |slot| !slot.is_garment());
     bare.extensions.remove::<Vrm>().unwrap();
     let mut document = from_model(&bare, &FromModel::new("Bare")).unwrap().document;
     let added = add_outfit(&mut document, &imported(AVATAR), &FromModel::new("Dress")).unwrap();
-    let swings = |parts: &BTreeMap<Key, Arc<Part>>| -> usize {
+    let garments = |parts: &BTreeMap<Key, Arc<Part>>| -> Vec<Garment> {
+        let parts = parts.values();
         parts
-            .values()
-            .map(|part| part.definition.swings.len())
-            .sum()
+            .filter_map(|part| part.definition.garment.clone())
+            .collect()
     };
-    let expected = swings(&self::document(AVATAR).outfits[&key("default")].parts);
-    assert!(expected > 0);
-    assert_eq!(swings(&document.outfits[&added.outfit].parts), expected);
+    let expected = garments(&self::document(AVATAR).outfits[&key("default")].parts);
+    assert!(!expected.is_empty());
+    assert_eq!(garments(&document.outfits[&added.outfit].parts), expected);
 }
 
 #[test]
 fn clothes_the_body_wears_already_are_not_added_twice() {
-    let options = FromModel::new("Dressed").whole_meshes();
-    let mut document = from_model(&imported(AVATAR), &options).unwrap().document;
-    let clothes = with_garments(imported(AVATAR), true);
+    let is_shoe = |slot| slot == PartSlot::Shoes;
+    let mut shod = imported(AVATAR);
+    for material in &mut shod.materials {
+        if is_shoe(PartSlot::guess([material.name.as_str()])) {
+            material.name = "Feet".to_owned();
+        }
+    }
+    let options = FromModel::new("Shod");
+    let mut document = from_model(&shod, &options).unwrap().document;
+    let clothes = with_slots(imported(AVATAR), is_shoe);
     let added = add_outfit(&mut document, &clothes, &FromModel::new("Again"));
     assert!(matches!(added, Err(Error::NothingNew)), "{added:?}");
 }

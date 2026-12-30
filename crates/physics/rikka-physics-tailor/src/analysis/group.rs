@@ -1,4 +1,4 @@
-use rikka_model_core::Bounds;
+use rikka_model_core::{Bounds, Fabric};
 
 use super::attach::attach;
 use super::features::MeshFeatures;
@@ -19,6 +19,8 @@ pub(crate) struct Candidate {
     pub(crate) kind: PieceKind,
     pub(crate) preset: Preset,
     pub(crate) title: String,
+    pub(crate) fabric: Option<Fabric>,
+    pub(crate) outfit: Vec<usize>,
 }
 
 struct Grouping<'s, 'a, 'm> {
@@ -177,6 +179,8 @@ impl<'s, 'a, 'm> Grouping<'s, 'a, 'm> {
             },
             preset,
             title,
+            fabric: None,
+            outfit: Vec::new(),
         }
     }
 }

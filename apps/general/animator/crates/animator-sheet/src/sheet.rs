@@ -25,13 +25,16 @@ pub enum Lane {
     Cut,
     Switches,
     Outfit(String),
+    Fastener(String),
 }
 
 impl Lane {
     #[must_use]
     pub fn name(&self) -> &str {
         match self {
-            Self::Bone(name) | Self::Morph(name) | Self::Outfit(name) => name,
+            Self::Bone(name) | Self::Morph(name) | Self::Outfit(name) | Self::Fastener(name) => {
+                name
+            }
             Self::OutsideParent(subject) => subject.name(),
             Self::Follow => FollowKey::TRACK,
             Self::Cut => CutKey::TRACK,
@@ -70,6 +73,7 @@ pub enum GroupKind {
     Follow,
     Cuts,
     Outfit,
+    Fasteners,
 }
 
 impl GroupKind {
@@ -84,6 +88,7 @@ impl GroupKind {
                 | Self::Sound
                 | Self::OutsideParents
                 | Self::Outfit
+                | Self::Fasteners
         )
     }
 }

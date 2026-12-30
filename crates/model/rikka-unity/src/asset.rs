@@ -1,7 +1,6 @@
 use rikka_model_core::glam::{Vec2, Vec4};
 use rikka_model_core::{Filter, HumanBone, Sampler, Wrap};
 
-use crate::component::{UnityMaterialValues, UnityTexture};
 use crate::human::human_bone;
 use crate::yaml::{self, Value};
 
@@ -11,11 +10,10 @@ const UNITY_WRAP_MIRROR: i64 = 2;
 const UNITY_FILTER_POINT: i64 = 0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct Guid(u128);
+pub(crate) struct Guid(u128);
 
 impl Guid {
-    #[must_use]
-    pub const fn new(value: u128) -> Self {
+    pub(crate) const fn new(value: u128) -> Self {
         Self(value)
     }
 
@@ -220,26 +218,6 @@ impl UnityMaterial {
                 .filter_map(|(name, value)| Some((name.to_owned(), color(value)?)))
                 .collect(),
         })
-    }
-
-    pub(crate) fn textures(&self) -> impl Iterator<Item = (&str, &TexEnv)> {
-        self.textures
-            .iter()
-            .map(|(name, held)| (name.as_str(), held))
-    }
-
-    pub(crate) fn values(&self, textures: Vec<UnityTexture>) -> UnityMaterialValues {
-        UnityMaterialValues {
-            shader: self
-                .shader
-                .map(|shader| shader.guid.to_string())
-                .unwrap_or_default(),
-            queue: self.queue,
-            keywords: self.keywords.clone(),
-            numbers: self.floats.clone(),
-            colors: self.colors.clone(),
-            textures,
-        }
     }
 
     pub(crate) fn float(&self, name: &str) -> Option<f32> {

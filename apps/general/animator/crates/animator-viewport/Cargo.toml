@@ -30,6 +30,7 @@ animator-stage.workspace = true
 animator-timeline.workspace = true
 animator-transport.workspace = true
 animator-ui.workspace = true
+animator-wardrobe.workspace = true
 animator-wind.workspace = true
 rikka-app.workspace = true
 rikka-i18n.workspace = true

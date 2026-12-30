@@ -7,6 +7,7 @@ mod cuts;
 mod edit;
 mod editing;
 mod exporting;
+mod fastening;
 mod filing;
 mod focusing;
 mod garments;
@@ -253,6 +254,7 @@ pub(crate) struct Animator {
     mode: Mode,
     modes: modes::Modes,
     controls: Controls,
+    saving_cloth: Option<FigureId>,
     sender: Sender<Animator>,
     seat: Option<ToolRegistration>,
     undo_groups: u64,
@@ -348,6 +350,7 @@ impl Animator {
             mode: Mode::default(),
             modes: modes::Modes::default(),
             controls: Controls::default(),
+            saving_cloth: None,
             output: Output::new(preferences.clone()),
             sender,
             seat: None,
@@ -860,7 +863,7 @@ impl Animator {
         self.sync_props();
         self.sync_shaders();
         self.follow_sampling();
-        self.fit_cloth();
+        self.sync_cloth_tool();
         self.pour_liquids();
         self.sync_naming();
         self.sync_item_naming();
@@ -1055,6 +1058,7 @@ impl Animator {
     pub(crate) fn set_physics(&mut self, physics: bool) {
         self.physics = physics;
         self.stage.lock().set_physics(physics);
+        self.sync_cloth_tool();
     }
 
     pub(crate) fn reset_physics(&mut self) {

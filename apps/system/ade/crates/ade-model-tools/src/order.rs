@@ -2,8 +2,9 @@ use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use ade_model_edit::{SightFrom, Step, Where};
+use rikka_physics_tailor::Quality;
 use rikka_physics_trial::Act;
-use rikka_rk3d::{Key, ModelKind, PartRef, TextureSlot};
+use rikka_rk3d::{ElementRef, Key, ModelKind, PartRef, TextureSlot};
 use serde::{Deserialize, Deserializer};
 
 /// One call, read and ready to be carried out.
@@ -13,6 +14,7 @@ pub enum Order {
     Measure(Box<MeasureOrder>),
     View(Box<ViewOrder>),
     Check(CheckOrder),
+    Wear(WearOrder),
     Edit(Box<Edit>),
     Reference(ReferenceOrder),
     History(HistoryOrder),
@@ -71,6 +73,8 @@ pub struct MeasureOrder {
     pub points: bool,
     #[serde(default)]
     pub rims: bool,
+    #[serde(default)]
+    pub pieces: bool,
     pub to: Option<PartRef>,
     pub pose: Option<Key>,
 }
@@ -126,12 +130,31 @@ pub struct ViewOrder {
     pub slot: Option<TextureSlot>,
 }
 
-fn act<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Act>, D::Error> {
+fn named<'de, D: Deserializer<'de>, T>(
+    deserializer: D,
+    kind: &str,
+    known: &[&str],
+    find: impl FnOnce(&str) -> Option<T>,
+) -> Result<Option<T>, D::Error> {
     let name = String::deserialize(deserializer)?;
-    let known = Act::ALL.map(Act::name).join(", ");
-    Act::named(&name).map(Some).ok_or_else(|| {
-        serde::de::Error::custom(format!("\"{name}\" is no movement; there are {known}"))
+    find(&name).map(Some).ok_or_else(|| {
+        let known = known.join(", ");
+        serde::de::Error::custom(format!("\"{name}\" is no {kind}; there are {known}"))
     })
+}
+
+fn act<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Act>, D::Error> {
+    named(
+        deserializer,
+        "movement",
+        &Act::ALL.map(Act::name),
+        Act::named,
+    )
+}
+
+fn quality<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Quality>, D::Error> {
+    let known = Quality::ALL.map(Quality::name);
+    named(deserializer, "quality", &known, Quality::named)
 }
 
 fn one_or_many<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<SightFrom>, D::Error> {
@@ -149,6 +172,42 @@ pub struct CheckOrder {
     pub outfits: Option<BTreeSet<Key>>,
     pub poses: Option<BTreeSet<Key>>,
     pub moving: bool,
+}
+
+/// Which way a garment is drawn when it comes off.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Drawn {
+    #[default]
+    Down,
+    Up,
+    Back,
+    Not,
+}
+
+impl Drawn {
+    pub(crate) const NAMES: [&'static str; 4] = ["down", "up", "back", "not"];
+}
+
+/// Lets the figure wear its clothes as cloth.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct WearOrder {
+    pub outfit: Option<Key>,
+    #[serde(deserialize_with = "act")]
+    pub act: Option<Act>,
+    pub undo: Vec<ElementRef>,
+    pub take_off: Vec<PartRef>,
+    pub draw: Drawn,
+    #[serde(deserialize_with = "one_or_many")]
+    pub from: Vec<SightFrom>,
+    pub frames: Option<usize>,
+    pub at: Option<[f32; 3]>,
+    pub height: Option<f32>,
+    pub width: Option<u32>,
+    /// How finely the cloth is worked out.
+    #[serde(deserialize_with = "quality")]
+    pub quality: Option<Quality>,
 }
 
 #[derive(Debug)]
@@ -254,8 +313,7 @@ pub struct SaveOrder {
 #[serde(deny_unknown_fields)]
 pub struct ExportOrder {
     pub path: PathBuf,
-    pub outfit: Option<Key>,
-    /// Writes the picture of this material to paint on instead of the model.
-    pub material: Option<String>,
+    /// The material whose picture is written to paint on.
+    pub material: String,
     pub slot: Option<TextureSlot>,
 }

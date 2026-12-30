@@ -1,15 +1,11 @@
 use std::collections::BTreeMap;
-use std::convert::Infallible;
-use std::ffi::OsString;
-use std::path::{Path, PathBuf};
 
-use rikka_file_format::JsonFormat;
-use rikka_model_core::NodeId;
+use rikka_model_core::{Fabric, NodeId};
 use serde::{Deserialize, Serialize};
 
+use crate::altering::FastenerSettings;
 use crate::analysis::AnalyzedPiece;
 use crate::asset::{PieceKey, PieceKind};
-use crate::error::Result;
 use crate::key::VertexKey;
 use crate::preset::Preset;
 use crate::style::Style;
@@ -17,7 +13,6 @@ use crate::tuning::ClothTuning;
 
 const SAMPLE: usize = 32;
 const OVERLAP: f32 = 0.5;
-const FORMAT: JsonFormat = JsonFormat::new("rikka-cloth");
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Role {
@@ -25,6 +20,8 @@ pub enum Role {
     Skinned,
     Free,
     Pinned,
+    /// Lies close to the skin and slides. Only garments a model tells of can.
+    Clinging,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -78,10 +75,10 @@ impl PieceSettings {
     }
 
     #[must_use]
-    pub fn resolved_style(&self, preset: Preset) -> Style {
+    pub fn resolved_style(&self, base: &Style) -> Style {
         match &self.style {
             Some(style) => style.clone(),
-            None => self.tuning.apply(&preset.style()),
+            None => self.tuning.apply(base),
         }
     }
 
@@ -116,6 +113,8 @@ impl PieceSettings {
 pub struct ClothSettings {
     paint: BTreeMap<VertexKey, Paint>,
     pieces: Vec<PieceSettings>,
+    fabrics: BTreeMap<String, Fabric>,
+    fasteners: BTreeMap<String, FastenerSettings>,
     tuning: ClothTuning,
 }
 
@@ -134,49 +133,17 @@ struct PaintEntry {
 struct SettingsFile {
     paint: Vec<PaintEntry>,
     pieces: Vec<PieceSettings>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    fabrics: BTreeMap<String, Fabric>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    fasteners: BTreeMap<String, FastenerSettings>,
     tuning: ClothTuning,
 }
 
 impl ClothSettings {
-    pub const EXTENSION: &'static str = "rcloth";
-
     #[must_use]
     pub fn new() -> ClothSettings {
         ClothSettings::default()
-    }
-
-    #[must_use]
-    pub fn sidecar_path(model_path: &Path) -> PathBuf {
-        let mut name = model_path
-            .file_name()
-            .map_or_else(OsString::new, OsString::from);
-        name.push(".");
-        name.push(ClothSettings::EXTENSION);
-        model_path.with_file_name(name)
-    }
-
-    pub fn load(path: impl AsRef<Path>) -> Result<ClothSettings> {
-        Ok(FORMAT.load(path)?)
-    }
-
-    pub fn load_for_model(model_path: &Path) -> Result<ClothSettings> {
-        match FORMAT.load(ClothSettings::sidecar_path(model_path)) {
-            Ok(cloth_settings) => Ok(cloth_settings),
-            Err(rikka_file_format::Error::Read { source, .. })
-                if source.kind() == std::io::ErrorKind::NotFound =>
-            {
-                Ok(ClothSettings::new())
-            }
-            Err(error) => Err(error.into()),
-        }
-    }
-
-    pub fn save(&self, path: impl AsRef<Path>) -> Result<()> {
-        Ok(FORMAT.save_document(path, self, |_| Ok::<_, Infallible>(()))?)
-    }
-
-    pub fn save_for_model(&self, model_path: &Path) -> Result<()> {
-        self.save(ClothSettings::sidecar_path(model_path))
     }
 
     fn stored(&self) -> SettingsFile {
@@ -192,6 +159,8 @@ impl ClothSettings {
                 })
                 .collect(),
             pieces: self.pieces.clone(),
+            fabrics: self.fabrics.clone(),
+            fasteners: self.fasteners.clone(),
             tuning: self.tuning,
         }
     }
@@ -220,6 +189,12 @@ impl From<SettingsFile> for ClothSettings {
             settings.sample.dedup();
             settings.sample.truncate(SAMPLE);
             cloth_settings.pieces.push(settings);
+        }
+        for (name, fabric) in file.fabrics {
+            cloth_settings.set_fabric(&name, Some(fabric));
+        }
+        for (name, settings) in file.fasteners {
+            cloth_settings.set_fastener(&name, settings);
         }
         cloth_settings.tuning = file.tuning.clamped();
         cloth_settings
@@ -264,6 +239,8 @@ impl ClothSettings {
     #[must_use]
     pub fn same_topology(&self, other: &ClothSettings) -> bool {
         self.paint == other.paint
+            && self.fabrics == other.fabrics
+            && self.fasteners == other.fasteners
             && self.cutting().count() == other.cutting().count()
             && self
                 .cutting()
@@ -273,6 +250,32 @@ impl ClothSettings {
 
     fn cutting(&self) -> impl Iterator<Item = &PieceSettings> {
         self.pieces.iter().filter(|settings| settings.cuts())
+    }
+
+    /// What the garment of this name is mostly made of instead of what the model says.
+    #[must_use]
+    pub fn fabric(&self, garment: &str) -> Option<Fabric> {
+        self.fabrics.get(garment).copied()
+    }
+
+    pub fn set_fabric(&mut self, garment: &str, fabric: Option<Fabric>) {
+        match fabric.filter(Fabric::is_valid) {
+            Some(fabric) => self.fabrics.insert(garment.to_owned(), fabric),
+            None => self.fabrics.remove(garment),
+        };
+    }
+
+    #[must_use]
+    pub fn fastener(&self, name: &str) -> FastenerSettings {
+        self.fasteners.get(name).copied().unwrap_or_default()
+    }
+
+    pub fn set_fastener(&mut self, name: &str, settings: FastenerSettings) {
+        let settings = settings.sanitized();
+        match settings.is_empty() {
+            true => self.fasteners.remove(name),
+            false => self.fasteners.insert(name.to_owned(), settings),
+        };
     }
 
     pub fn clear_paint(&mut self) {
