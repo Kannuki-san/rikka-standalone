@@ -10,10 +10,24 @@ impl Paint {
     }
 
     pub(crate) fn commit_text(&mut self) {
+        if let Some(tab) = self.active_tab() {
+            let id = tab.id();
+            self.commit_text_of(id);
+        }
+    }
+
+    pub(super) fn commit_pending(&mut self, id: u64) {
+        if let Some(tab) = self.tab_mut(id) {
+            tab.commit_restyle();
+        }
+        self.commit_text_of(id);
+    }
+
+    fn commit_text_of(&mut self, id: u64) {
         let letters = self.options.letters.clone();
         let color = self.colors.primary;
         let refusal = self
-            .active_tab_mut()
+            .tab_mut(id)
             .and_then(|tab| tab.commit_text(&letters, color));
         if refusal.is_some() {
             self.notice = refusal;

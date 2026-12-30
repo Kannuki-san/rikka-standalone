@@ -26,11 +26,13 @@ impl Paint {
     pub(crate) fn save_as(&mut self) {
         if let Some(tab) = self.active_tab() {
             let id = tab.id();
+            self.commit_pending(id);
             self.show_save_dialog(id, true);
         }
     }
 
     pub(super) fn save_tab(&mut self, id: u64) {
+        self.commit_pending(id);
         let Some(tab) = self.tabs.iter().find(|tab| tab.id() == id) else {
             return;
         };

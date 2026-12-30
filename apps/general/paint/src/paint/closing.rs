@@ -21,11 +21,13 @@ impl Paint {
         if self.unsaved_prompt.is_some() {
             return;
         }
-        let Some(tab) = self.tabs.get(index) else {
+        let Some(id) = self.tabs.get(index).map(Tab::id) else {
             return;
         };
+        self.commit_pending(id);
+        let tab = &self.tabs[index];
         match tab.is_modified() {
-            true => self.ask(UnsavedQueue::new([tab.id()], Closing::Tab)),
+            true => self.ask(UnsavedQueue::new([id], Closing::Tab)),
             false => drop(self.lift(index)),
         }
     }
@@ -43,6 +45,9 @@ impl Paint {
     pub(crate) fn ask_to_close_window(&mut self) {
         if self.unsaved_prompt.is_some() {
             return;
+        }
+        for id in self.tabs.iter().map(Tab::id).collect::<Vec<u64>>() {
+            self.commit_pending(id);
         }
         let modified = self
             .tabs
@@ -88,11 +93,15 @@ impl Paint {
     }
 
     pub(super) fn resolve_unsaved_prompt(&mut self, tab: u64, saved: bool) {
-        if !self
+        let awaited = self
             .unsaved_prompt
             .as_ref()
-            .is_some_and(|unsaved_prompt| unsaved_prompt.awaits_save_of(tab))
-        {
+            .is_some_and(|unsaved_prompt| unsaved_prompt.awaits_save_of(tab));
+        let saves_again = self
+            .tabs
+            .iter()
+            .any(|candidate| candidate.id() == tab && candidate.is_saving());
+        if !awaited || saves_again {
             return;
         }
         match saved {
