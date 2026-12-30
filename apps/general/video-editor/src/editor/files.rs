@@ -29,6 +29,13 @@ impl UnsavedPrompt {
     }
 }
 
+#[derive(Debug, Default)]
+pub(crate) struct Writing {
+    opened: u64,
+    running: bool,
+    next: Option<PathBuf>,
+}
+
 fn projects() -> Filter {
     Filter::named(tr!("video-editor.file.projects").to_string()).pattern(format!("*.{EXTENSION}"))
 }
@@ -120,12 +127,11 @@ impl VideoEditor {
     }
 
     fn saved_then(&mut self, saved: bool) {
-        let Some(unsaved_prompt) = self.unsaved_prompt.take() else {
+        let Some(unsaved_prompt) = self.unsaved_prompt.take_if(|prompt| prompt.saving) else {
             return;
         };
-        match saved {
-            true => self.perform(unsaved_prompt.action),
-            false => self.unsaved_prompt = None,
+        if saved {
+            self.confirm_unsaved(unsaved_prompt.action);
         }
     }
 
@@ -155,9 +161,14 @@ impl VideoEditor {
             Some(folder) => chooser.current_folder(folder),
             None => chooser,
         };
+        let opened = self.writing.opened;
         spawn_blocking(
             move || chooser.run(),
-            |editor: &mut VideoEditor, selected: rikka_dialog::Result<ChooserResponse>| {
+            move |editor: &mut VideoEditor, selected: rikka_dialog::Result<ChooserResponse>| {
+                if editor.writing.opened != opened {
+                    skip_view();
+                    return;
+                }
                 match selected {
                     Ok(ChooserResponse::Files(paths)) => match paths.into_iter().next() {
                         Some(path) => {
@@ -181,24 +192,44 @@ impl VideoEditor {
     pub(super) fn write(&mut self, path: PathBuf) {
         self.commit_marker();
         self.commit_text();
+        if self.writing.running {
+            self.writing.next = Some(path);
+            return;
+        }
+        self.writing.running = true;
+        let opened = self.writing.opened;
         let project = Arc::clone(self.project());
         let revision = self.document.revision();
         let target = path.clone();
         spawn_blocking(
             move || rikka_video_project::save(&project, &target),
-            move |editor: &mut VideoEditor, result: rikka_video_project::Result<()>| match result {
-                Ok(()) => {
-                    editor.folder = path.parent().map(Path::to_path_buf);
-                    editor.document.saved(path.clone(), revision);
-                    editor.saved_then(true);
-                }
-                Err(error) => {
-                    editor.notice =
-                        Some(tr!("video-editor.save.failed", reason = &error.to_string()));
-                    editor.saved_then(false);
-                }
+            move |editor: &mut VideoEditor, result: rikka_video_project::Result<()>| {
+                editor.written(opened, &path, revision, result);
             },
         );
+    }
+
+    fn written(
+        &mut self,
+        opened: u64,
+        path: &Path,
+        revision: u64,
+        result: rikka_video_project::Result<()>,
+    ) {
+        self.writing.running = false;
+        let next = self.writing.next.take();
+        let saved = result.is_ok();
+        if let Err(error) = result {
+            self.notice = Some(tr!("video-editor.save.failed", reason = &error.to_string()));
+        } else if self.writing.opened == opened {
+            self.folder = path.parent().map(Path::to_path_buf);
+            self.document.saved(path.to_path_buf(), revision);
+        }
+        if let Some(next) = next {
+            self.write(next);
+        } else if self.writing.opened == opened {
+            self.saved_then(saved);
+        }
     }
 
     fn select_project(&mut self) {
@@ -250,6 +281,10 @@ impl VideoEditor {
         );
     }
 
+    pub(super) fn opened(&self) -> u64 {
+        self.writing.opened
+    }
+
     pub(super) fn hold(&mut self, document: Document) {
         self.end_transition_preview();
         self.pause();
@@ -260,6 +295,8 @@ impl VideoEditor {
             self.media_previews.forget(path);
         }
         self.document = document;
+        self.writing.opened += 1;
+        self.writing.next = None;
         self.offline = Arc::default();
         self.linked = None;
         self.asking_relink = true;

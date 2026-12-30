@@ -79,6 +79,7 @@ impl VideoEditor {
     pub(crate) fn import(&mut self, paths: Vec<PathBuf>, at: Option<(i64, usize)>) {
         let (at, layer) = at.unwrap_or((self.transport.frame(), 0));
         self.importing += 1;
+        let opened = self.opened();
         spawn_blocking(
             move || {
                 paths
@@ -87,13 +88,15 @@ impl VideoEditor {
                     .collect::<ProbeResults>()
             },
             move |editor: &mut VideoEditor, results: ProbeResults| {
-                editor.import_probed(results, at, layer)
+                editor.importing -= 1;
+                if editor.opened() == opened {
+                    editor.import_probed(results, at, layer);
+                }
             },
         );
     }
 
     fn import_probed(&mut self, results: ProbeResults, at: i64, layer: usize) {
-        self.importing -= 1;
         let mut footage = Vec::with_capacity(results.len());
         let mut refused = Vec::new();
         for result in results {
