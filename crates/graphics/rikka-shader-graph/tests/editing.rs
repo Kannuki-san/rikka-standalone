@@ -1,9 +1,29 @@
 use rikka_shader_graph::{
     Builder, Constant, Edit, Function, FunctionPort, Graph, GraphKind, Hint, Input, Layer,
-    NodeKind, Op, PortRef, Problem, Scope, ValueType,
+    NodeKind, Op, ParameterDecl, PortRef, Problem, Scope, ValueType,
 };
 
 use crate::support::library;
+
+#[test]
+fn parameter_ranges_that_hold_nothing_are_refused() {
+    let library = library();
+    let mut graph = Graph::new(GraphKind::Material);
+    let named = || ParameterDecl::float("mix", 0.0);
+    graph
+        .add_parameter(&library, named().with_range(0.0, 0.0))
+        .expect("a range of one value");
+    for empty in [
+        named().with_range(2.0, 1.0),
+        named().with_range(f32::NAN, 1.0),
+        named().with_soft_range(2.0, 1.0),
+    ] {
+        let refused = graph
+            .set_parameter(&library, empty)
+            .expect_err("it holds nothing");
+        assert_eq!(refused.problem, Problem::EmptyRange("mix".to_owned()));
+    }
+}
 
 #[test]
 fn every_edit_returns_the_edit_that_undoes_it() {

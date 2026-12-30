@@ -1,3 +1,4 @@
+use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
 
 use rikka_slang::{ParameterKind, Role};
@@ -175,6 +176,16 @@ fn parameters(graph: &Graph, report: &mut Report) {
                 .any(|preset| !parameter.literal_fits(&preset.value))
         {
             fail(Problem::DefaultMismatch(name.clone()));
+        }
+        if [parameter.range, parameter.soft_range]
+            .into_iter()
+            .flatten()
+            .any(|range| {
+                let order = range.low.partial_cmp(&range.high);
+                order.is_none_or(Ordering::is_gt)
+            })
+        {
+            fail(Problem::EmptyRange(name.clone()));
         }
         if parameter
             .role

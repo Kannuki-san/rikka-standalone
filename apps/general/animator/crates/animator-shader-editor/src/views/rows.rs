@@ -99,7 +99,7 @@ fn number(reach: Reach, key: Target, value: f32, field: &Field) -> Element {
     };
     let scale = if angle { 1f32.to_radians() } else { 1.0 };
     let shown = value / scale;
-    match range {
+    match range.filter(|(low, high)| low <= high) {
         Some((low, high)) => {
             let (low, high) = (low / scale, high / scale);
             let (low, high) = match hard {
