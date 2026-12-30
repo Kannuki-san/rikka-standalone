@@ -54,3 +54,13 @@ impl RendererStart {
         }
     }
 }
+
+impl Drop for RendererStart {
+    fn drop(&mut self) {
+        if let Some(started) = self.started.take()
+            && let Err(error) = started.join()
+        {
+            tracing::warn!("failed to start the renderer: {error}");
+        }
+    }
+}
