@@ -24,3 +24,6 @@ rikka-dirs.workspace = true
 rikka-xdg.workspace = true
 rustix.workspace = true
 thiserror.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

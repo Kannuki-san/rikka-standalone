@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use tasks_process::Processes;
@@ -27,6 +28,29 @@ fn sample_lists_each_process_once() {
         .expect("this process is sampled");
     assert!(own_process.memory.is_some_and(|memory| memory > 0));
     assert!(own_process.threads >= 1);
+}
+
+#[test]
+fn a_long_program_name_is_told_whole() {
+    let folder = tempfile::tempdir().expect("a scratch folder");
+    let program = folder.path().join("a-program-with-a-long-name");
+    std::os::unix::fs::symlink("/bin/sh", &program).expect("a link to the shell");
+    let mut child = Command::new(&program)
+        .args(["-c", "read line; exit"])
+        .stdin(Stdio::piped())
+        .spawn()
+        .expect("the shell starts");
+
+    let groups = Processes::new().sample(&HashMap::new());
+    let name = groups
+        .iter()
+        .flat_map(|group| group.processes())
+        .find(|process| process.pid == child.id() as i32)
+        .map(|process| process.name.clone());
+    drop(child.stdin.take());
+    child.wait().expect("the shell ends");
+
+    assert_eq!(name.as_deref(), Some("a-program-with-a-long-name"));
 }
 
 #[test]
