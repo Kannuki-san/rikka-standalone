@@ -139,7 +139,7 @@ fn sanitize_repairs_hostile_data() {
 }
 
 #[test]
-fn a_disc_of_many_triangles_finds_its_edges() {
+fn a_disc_of_many_triangles_finds_its_edges_and_normals() {
     const RIM: u32 = 200_000;
     let positions = std::iter::once(Vec3::ZERO)
         .chain((0..RIM).map(|point| {
@@ -152,6 +152,9 @@ fn a_disc_of_many_triangles_finds_its_edges() {
     disc.validate().unwrap();
     assert_eq!(disc.edge_count(), RIM as usize * 2);
     assert_eq!(disc.edges[..4], [[0, 1], [1, 2], [0, 2], [2, 3]]);
+    let leaning = vec![[i16::MAX; 2]; disc.corner_count()];
+    let mut normals = disc.decode_custom_normals(&leaning).into_iter();
+    assert!(normals.all(|normal| (normal.length() - 1.0).abs() < 1.0e-3));
 }
 
 #[test]
