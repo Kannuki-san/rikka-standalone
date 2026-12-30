@@ -4,6 +4,7 @@ use fanbox_api::{Address, Article, Image, Piece};
 use rikka_app::prelude::*;
 use rikka_widgets::{column, row};
 use social_lightbox::Picture;
+use social_surface::comments;
 
 use crate::actions::Saving;
 use crate::hub::{Bond, Fanbox, Stage};
@@ -102,6 +103,9 @@ fn center(fanbox: &Fanbox) -> Element {
 
 fn overlays(fanbox: &Fanbox) -> Element {
     let mut layers: Vec<Element> = Vec::new();
+    if fanbox.here().deleting.is_some() {
+        layers.extend(comments::delete_prompt(body(), Fanbox::answer_deleting));
+    }
     if fanbox.here().viewing.is_some() {
         layers.push(
             component(|fanbox: &Fanbox| fanbox, lightbox)

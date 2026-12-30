@@ -522,7 +522,7 @@ fn comment_row(post: &PostId, root: &Comment, comment: &Comment, reply: bool) ->
                     button(text(tr!("fanbox.comments.delete")).caption())
                         .ghost()
                         .small()
-                        .on_press(move |fanbox: &mut Fanbox| fanbox.delete_comment(deleted_post.clone(), &deleted));
+                        .on_press(move |fanbox: &mut Fanbox| fanbox.ask_to_delete(deleted_post.clone(), deleted.clone()));
                 }
             }
             .gap(Space::HAIR);

@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use fanbox_api::{Article, PostId};
+use fanbox_api::{Article, Comment, PostId};
 use fanbox_client::Client;
 use pixiv_account::{Family, SavedAccount, Signing};
 use rikka_app::prelude::*;
@@ -66,6 +66,7 @@ pub(crate) struct FanboxView {
     pub(crate) size: Tracked<Size>,
     pub(crate) toast: Tracked<Option<Toast>>,
     pub(crate) viewing: Tracked<Option<Viewing>>,
+    pub(crate) deleting: Tracked<Option<(PostId, Comment)>>,
     pub(crate) revealed: Tracked<HashSet<String>>,
     #[untracked]
     pub(crate) search: TextDocument,
@@ -88,6 +89,7 @@ impl FanboxView {
             size: Tracked::new(Size::ZERO),
             toast: Tracked::new(None),
             viewing: Tracked::new(None),
+            deleting: Tracked::new(None),
             revealed: Tracked::new(HashSet::new()),
             search: TextDocument::new(""),
             page_place: Place::new(),

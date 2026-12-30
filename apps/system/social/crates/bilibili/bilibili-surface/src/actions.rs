@@ -829,7 +829,19 @@ impl Bili {
         );
     }
 
-    pub(crate) fn delete_comment(&mut self, thread: Thread, rpid: Rpid) {
+    pub(crate) fn ask_to_delete(&mut self, thread: Thread, rpid: Rpid) {
+        self.here_mut().deleting.set(Some((thread, rpid)));
+    }
+
+    pub(crate) fn answer_deleting(&mut self, deletes: bool) {
+        if let Some((thread, rpid)) = self.here_mut().deleting.take()
+            && deletes
+        {
+            self.delete_comment(thread, rpid);
+        }
+    }
+
+    fn delete_comment(&mut self, thread: Thread, rpid: Rpid) {
         let client = self.client();
         spawn(
             async move { client.delete_comment(thread, rpid).await },

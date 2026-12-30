@@ -1,6 +1,7 @@
 use bilibili_api::FolderId;
 use rikka_app::prelude::*;
 use rikka_widgets::{column, row};
+use social_surface::comments;
 
 use crate::controls::{Stage as PlayerStage, surface};
 use crate::hub::{Bili, Coining, Filing, Stage};
@@ -106,6 +107,9 @@ fn overlays(bili: &Bili) -> Element {
     }
     if let Some(filing) = bili.here().filing.as_ref() {
         layers.extend(folder_sheet(bili, filing));
+    }
+    if bili.here().deleting.is_some() {
+        layers.extend(comments::delete_prompt(body(), Bili::answer_deleting));
     }
     column_of(layers).any()
 }

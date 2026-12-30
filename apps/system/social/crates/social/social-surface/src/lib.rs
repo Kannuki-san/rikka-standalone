@@ -1,3 +1,4 @@
+pub mod comments;
 pub mod downloads;
 pub mod lines;
 mod navigation;

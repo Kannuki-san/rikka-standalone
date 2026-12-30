@@ -134,7 +134,19 @@ impl Fanbox {
         );
     }
 
-    pub(crate) fn delete_comment(&mut self, post: PostId, comment: &Comment) {
+    pub(crate) fn ask_to_delete(&mut self, post: PostId, comment: Comment) {
+        self.here_mut().deleting.set(Some((post, comment)));
+    }
+
+    pub(crate) fn answer_deleting(&mut self, deletes: bool) {
+        if let Some((post, comment)) = self.here_mut().deleting.take()
+            && deletes
+        {
+            self.delete_comment(post, &comment);
+        }
+    }
+
+    fn delete_comment(&mut self, post: PostId, comment: &Comment) {
         let Some(client) = self.client() else {
             return;
         };

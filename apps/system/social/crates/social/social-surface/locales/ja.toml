@@ -20,6 +20,11 @@ hours = "{count} 時間前"
 days = "{count} 日前"
 date = "{year}年{month}月{day}日"
 
+[social.comments]
+delete-title = "このコメントを削除しますか？"
+delete-body = "元に戻せません。"
+delete = "削除"
+
 [social.downloads]
 open-folder = "フォルダーを開く"
 preparing = "準備中…"

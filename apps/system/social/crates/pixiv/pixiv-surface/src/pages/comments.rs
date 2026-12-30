@@ -210,7 +210,7 @@ fn comment_row(subject: Subject, comment: &Comment, me: Option<UserId>, reply: b
             button(text(tr!("pixiv.comments.delete")).caption())
                 .ghost()
                 .small()
-                .on_press(move |pixiv: &mut Pixiv| pixiv.delete_comment(subject, id))
+                .on_press(move |pixiv: &mut Pixiv| pixiv.ask_to_delete(subject, id))
                 .any(),
         );
     }

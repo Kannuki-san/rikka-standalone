@@ -277,7 +277,19 @@ impl Pixiv {
         );
     }
 
-    pub(crate) fn delete_comment(&mut self, subject: Subject, comment: CommentId) {
+    pub(crate) fn ask_to_delete(&mut self, subject: Subject, comment: CommentId) {
+        self.here_mut().deleting.set(Some((subject, comment)));
+    }
+
+    pub(crate) fn answer_deleting(&mut self, deletes: bool) {
+        if let Some((subject, comment)) = self.here_mut().deleting.take()
+            && deletes
+        {
+            self.delete_comment(subject, comment);
+        }
+    }
+
+    fn delete_comment(&mut self, subject: Subject, comment: CommentId) {
         let Some(client) = self.client() else {
             return;
         };
