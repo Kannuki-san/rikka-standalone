@@ -223,6 +223,7 @@ fn asset(
             text(tr!("animator.shader.no_file"))
                 .caption()
                 .muted()
+                .no_wrap()
                 .grow(1.0)
                 .any(),
         ),
