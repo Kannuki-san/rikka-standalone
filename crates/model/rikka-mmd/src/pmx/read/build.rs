@@ -117,16 +117,18 @@ pub(in crate::pmx) fn attach_bones(
         .map(|bone| builder.add_node(Node::new(bone.name.clone())))
         .collect();
     let positions: Vec<Vec3> = pmx.bones.iter().map(|bone| bone.position).collect();
-    for (index, bone) in pmx.bones.iter_mut().enumerate() {
-        bone.node = nodes[index];
+    let mut attached = Vec::with_capacity(nodes.len());
+    for (bone, &node) in pmx.bones.iter_mut().zip(&nodes) {
+        bone.node = node;
         let (parent, above) = match bone.parent {
             Some(parent) => (nodes[parent], positions[parent]),
             None => (root, Vec3::ZERO),
         };
-        builder.attach(parent, nodes[index]);
-        builder.model_mut().nodes[nodes[index].index()].transform =
+        attached.push((parent, node));
+        builder.model_mut().nodes[node.index()].transform =
             Transform::from_translation(bone.position - above);
     }
+    builder.attach_all(attached);
     nodes
 }
 

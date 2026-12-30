@@ -61,14 +61,21 @@ impl ModelBuilder {
     }
 
     pub fn attach(&mut self, parent: NodeId, child: NodeId) {
-        if let Some(previous) = self.model.nodes[child.index()].parent {
-            self.model.nodes[previous.index()]
-                .children
-                .retain(|sibling| *sibling != child);
+        self.attach_all([(parent, child)]);
+    }
+
+    /// Attaches many children, each named after its parent, going through the roots only once.
+    pub fn attach_all(&mut self, pairs: impl IntoIterator<Item = (NodeId, NodeId)>) {
+        let Model { nodes, roots, .. } = &mut self.model;
+        for (parent, child) in pairs {
+            if let Some(previous) = nodes[child.index()].parent.replace(parent) {
+                nodes[previous.index()]
+                    .children
+                    .retain(|sibling| *sibling != child);
+            }
+            nodes[parent.index()].children.push(child);
         }
-        self.model.roots.retain(|root| *root != child);
-        self.model.nodes[child.index()].parent = Some(parent);
-        self.model.nodes[parent.index()].children.push(child);
+        roots.retain(|root| nodes[root.index()].parent.is_none());
     }
 
     pub fn add_mesh(&mut self, mesh: Mesh) -> MeshId {
