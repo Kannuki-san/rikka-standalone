@@ -8,7 +8,7 @@ use crate::job::Job;
 use crate::list::Packages;
 use crate::pane::{self, DETAIL};
 use crate::section::Section;
-use crate::{apps_page, detail, generations};
+use crate::{apps_page, detail, generations, repositories};
 
 #[derive(Clone, Copy, Hash)]
 enum Notice {
@@ -110,6 +110,7 @@ fn middle(manager: &Manager) -> Element {
     match manager.section {
         Section::Apps => apps_page::view(manager.plan.apps(), manager.work.is_busy()),
         Section::Generations => generations_page(manager),
+        Section::Repositories => repositories::page(&manager.repositories, manager.plan.sources()),
         Section::Search | Section::Installed => listing(manager),
     }
 }
@@ -168,6 +169,17 @@ fn bar(manager: &Manager) -> impl View {
     let mut bar = toolbar()
         .padding(Inset::xy(14.0, 8.0))
         .group(tool_group([tool_item(found)]).priority(ToolPriority::Pinned));
+    if let Some(scope) = manager
+        .search
+        .scope()
+        .filter(|_| manager.section == Section::Search)
+    {
+        bar = bar.group(
+            tool_group([tool_item(scope_chip(manager.repository_title(scope)))])
+                .keyed("scope")
+                .priority(ToolPriority::Pinned),
+        );
+    }
     if let Some(channel) = manager.backend.channel() {
         let channel = badge(tr!("packages.channel", name = channel.name()));
         bar = bar.group(tool_group([tool_item(channel)]).priority(ToolPriority::Low));
@@ -181,6 +193,20 @@ fn bar(manager: &Manager) -> impl View {
         bar = bar.group(tool_group([tool_item(release)]).priority(ToolPriority::Low));
     }
     bar
+}
+
+fn scope_chip(title: String) -> Button {
+    button(
+        row! {
+            text(title).caption().no_wrap();
+            icon(MaterialSymbol::CLOSE).extent(Length::px(14.0));
+        }
+        .gap(Space::TIGHT)
+        .align_items(Align::Center),
+    )
+    .secondary()
+    .small()
+    .on_press(|manager: &mut Manager| manager.leave_scope())
 }
 
 fn notice(manager: &Manager) -> (Notice, StatusPage) {
@@ -264,16 +290,14 @@ fn indexing(index: &Index) -> Option<(Notice, StatusPage)> {
 }
 
 fn detail(manager: &Manager) -> Option<Element> {
-    let (at, line, package) = manager.listing_view.selected_row()?;
+    let shown = match manager.section {
+        Section::Repositories => repository(manager)?,
+        _ => package(manager)?,
+    };
     Some(
         row! {
             rule_upright();
-            container(
-                page_stack(at, detail::view(&line, package, manager.work.is_busy()))
-                    .named(line.attribute)
-                    .fill_width()
-                    .fill_height(),
-            )
+            container(shown.fill_width().fill_height())
             .width(DETAIL)
             .fill_height();
         }
@@ -282,6 +306,24 @@ fn detail(manager: &Manager) -> Option<Element> {
         .keyed("detail")
         .transition(motion::drift(Edge::Trailing)),
     )
+}
+
+fn package(manager: &Manager) -> Option<PageStack> {
+    let (at, line, package) = manager.listing_view.selected_row()?;
+    let repository = line.source.map(|source| manager.repository_title(source));
+    let page = detail::view(&line, package, repository, manager.work.is_busy());
+    Some(page_stack(at, page).named(line.identity()))
+}
+
+fn repository(manager: &Manager) -> Option<PageStack> {
+    let sources = manager.plan.sources();
+    let name = manager.repositories.selected.as_deref()?;
+    let at = sources
+        .names()
+        .into_iter()
+        .position(|known| known == name)?;
+    let page = repositories::detail(name, &manager.repositories, sources, manager.work.is_busy());
+    Some(page_stack(at, page).named(name))
 }
 
 fn unreachable(manager: &Manager) -> Option<Element> {
@@ -319,7 +361,7 @@ fn panels(manager: &Manager) -> Collapsible {
     let panels: Vec<Element> = [
         unreachable(manager),
         refused(manager),
-        manager.plan.panel(&manager.work),
+        manager.plan.panel(&manager.work, &manager.builds),
     ]
     .into_iter()
     .flatten()

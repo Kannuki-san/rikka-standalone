@@ -1,58 +1,17 @@
-use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
 
-use nixctl_task::{Ending, Report, Site, Step, execute};
+use nixctl_task::{Ending, Site, execute};
 use rikka_nix::{Document, Module};
 use rikka_nix_protocol::{Action, ChangeState, ModuleFile, Request};
 
+use crate::support::{self, ACTIVATING, Heard, script};
+
 const BEFORE: &str = "{ time.timeZone = \"Asia/Tokyo\"; }\n";
 const AFTER: &str = "{ time.timeZone = \"Europe/Paris\"; }\n";
-const ACTIVATING: &str = "activating";
-const CATALOG: &str = r#"{
-  "components": {
-    "base": {"name": "Rikka desktop", "summary": "The session", "offer": "required", "version": "0.1.0", "installed": true},
-    "browser": {"name": "Browser", "summary": "Browse the web", "offer": "selected", "version": "0.1.0", "installed": true}
-  }
-}"#;
-
-#[derive(Default)]
-struct Heard {
-    lines: Vec<String>,
-    activating: bool,
-}
-
-impl Report for Heard {
-    fn step(&mut self, _: Step) {}
-
-    fn output(&mut self, line: &str) {
-        self.activating |= line == ACTIVATING;
-        self.lines.push(line.to_owned());
-    }
-
-    fn is_activating(&self) -> bool {
-        self.activating
-    }
-}
-
-fn script(programs: &Path, name: &str, body: &str) {
-    let script = programs.join(name);
-    std::fs::write(&script, format!("#!/bin/sh\n{body}\n")).expect("it writes");
-    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755))
-        .expect("it becomes executable");
-}
 
 fn site(folder: &Path, configurations: &str) -> Site {
-    let site = Site {
-        modules: folder.join("rikka"),
-        flake: folder.to_owned(),
-        programs: folder.join("bin"),
-        catalog: folder.join("catalog.json"),
-    };
-    std::fs::write(&site.catalog, CATALOG).expect("it writes");
-    std::fs::create_dir_all(&site.modules).expect("it makes the modules folder");
-    std::fs::create_dir_all(&site.programs).expect("it makes the programs folder");
+    let site = support::site(folder, configurations);
     std::fs::write(site.modules.join(Module::System.file_name()), BEFORE).expect("it writes");
-    script(&site.programs, "nix", &format!("printf '{configurations}'"));
     site
 }
 
@@ -158,6 +117,44 @@ fn failing_to_drop_settings_keeps_the_run_done() {
         "{:?}",
         heard.lines
     );
+}
+
+#[test]
+fn new_modules_are_shown_to_nix_in_a_git_repository_until_the_apply_fails() {
+    for (tracked, status) in [(true, 0), (false, 0), (true, 4)] {
+        let folder = tempfile::tempdir().expect("it makes a folder");
+        let site = site(folder.path(), "workstation");
+        if tracked {
+            std::fs::create_dir(folder.path().join(".git")).expect("it makes a repository");
+        }
+        script(&site.programs, "git", "echo \"git $@\"");
+        script(&site.programs, "nixos-rebuild", &format!("exit {status}"));
+        let mut heard = Heard::default();
+
+        let ending = execute(change(Action::Switch), &site, &mut heard);
+
+        assert_eq!(matches!(ending, Ending::Done { .. }), status == 0);
+        let runs: Vec<&String> = heard
+            .lines
+            .iter()
+            .filter(|line| line.starts_with("git "))
+            .collect();
+        let expected = match (tracked, status) {
+            (false, _) => vec![],
+            (true, 0) => vec![" add "],
+            (true, _) => vec![" add ", " rm --cached "],
+        };
+        assert_eq!(runs.len(), expected.len(), "{runs:?}");
+        for (run, verb) in runs.into_iter().zip(expected) {
+            let names = |module: Module| run.contains(&format!("/{}", module.file_name()));
+            assert!(run.contains(verb), "{run}");
+            assert!(
+                names(Module::SourceLoader) && names(Module::Sources),
+                "{run}"
+            );
+            assert!(!names(Module::System), "it was there before: {run}");
+        }
+    }
 }
 
 #[test]

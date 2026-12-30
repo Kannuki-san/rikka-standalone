@@ -125,6 +125,10 @@ impl Integration {
         Ok(())
     }
 
+    pub(crate) fn is_unfree_allowed(&self) -> bool {
+        self.unfree
+    }
+
     pub(crate) fn enabled(&self) -> impl Iterator<Item = &str> {
         self.current
             .switches

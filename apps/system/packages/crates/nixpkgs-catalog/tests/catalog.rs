@@ -145,6 +145,41 @@ fn details_match_nixpkgs_metadata() {
 }
 
 #[test]
+fn user_repository_index_lists_packages_by_owner() {
+    const INDEX: &str = r#"{
+        "nur.repos.mic92.hello-nur": {
+            "pname": "hello", "version": "2.12", "_repo": "mic92",
+            "outputs": {"out": "/nix/store/x-hello"},
+            "meta": {"description": "A greeting", "maintainers": ["Mic92", {"name": "Jörg"}]}
+        },
+        "nur.repos.0x4A6F.alquitran": {"pname": "alquitran", "meta": {"description": "Hello, tar"}}
+    }"#;
+    let scratch = Scratch::new("nur");
+
+    let catalog = Catalog::build(
+        INDEX.as_bytes(),
+        "nur",
+        &scratch.catalog_path(),
+        &CancelToken::new(),
+    )
+    .expect("the user repository index imports");
+
+    let hello = package(&catalog, "mic92.hello-nur");
+    let people: Vec<Option<&str>> = hello.maintainers.iter().map(|who| who.label()).collect();
+    assert_eq!(people, [Some("Mic92"), Some("Jörg")]);
+    let found: Vec<Id> = catalog
+        .search("hello")
+        .into_iter()
+        .map(|(_, id)| id)
+        .collect();
+    assert_eq!(
+        attributes(&catalog, &found),
+        ["mic92.hello-nur", "0x4A6F.alquitran"],
+        "names rank before descriptions"
+    );
+}
+
+#[test]
 fn rejects_corrupt_catalog() {
     let scratch = Scratch::new("corrupt");
     drop(scratch.import());

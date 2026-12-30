@@ -20,3 +20,13 @@ description: 由 Rikka 的“设置”和“软件包”应用管理的 NixOS �
 | 软件包           | `environment.systemPackages`、你安装的 `programs.*` 和 `services.*`、`rikka.apps.*`                                                                                                                         |
 
 `environment.systemPackages` 这类列表会与你自己的定义合并，因此不会冲突。
+
+## 第三方软件源
+
+“软件包”应用会将系统使用的软件源保存到 `rikka/sources.nix`。对于每个软件源，Rikka 会将其
+软件包添加到 `environment.systemPackages`，导入你打开的 NixOS 模块并启用相应选项，并将其二进制缓存
+添加到 `nix.settings.substituters` 和 `nix.settings.trusted-public-keys`。你选择的内核会覆盖
+`boot.kernelPackages`。
+
+每个软件源的版本固定在此文件中，而不是 `flake.lock` 中。从“软件包”应用更新时会更新这些版本，
+`nix flake update` 则不会。

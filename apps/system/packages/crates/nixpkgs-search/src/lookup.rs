@@ -3,7 +3,7 @@ use nixpkgs_catalog::Package;
 use crate::cancel::Cancel;
 use crate::error::Result;
 use crate::meta;
-use crate::nix::{self, installable, quoted};
+use crate::nix::{self, installable};
 
 const PROJECTION: &str = r#"pkgs:
 let
@@ -84,6 +84,5 @@ pub(crate) fn packages(system: &str, attributes: &[&str], cancel: &Cancel) -> Re
 }
 
 fn projection(attributes: &[&str]) -> String {
-    let listed: Vec<String> = attributes.iter().map(|name| quoted(name)).collect();
-    format!("{PROJECTION}[ {} ])", listed.join(" "))
+    format!("{PROJECTION}{})", nix::list(attributes))
 }

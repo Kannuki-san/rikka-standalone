@@ -5,13 +5,19 @@ pub(crate) enum Section {
     #[default]
     Search,
     Installed,
+    Repositories,
     Apps,
     Generations,
 }
 
 impl Section {
-    pub(crate) const ALL: [Self; 4] =
-        [Self::Search, Self::Installed, Self::Apps, Self::Generations];
+    pub(crate) const ALL: [Self; 5] = [
+        Self::Search,
+        Self::Installed,
+        Self::Repositories,
+        Self::Apps,
+        Self::Generations,
+    ];
 
     pub(crate) fn at(self) -> usize {
         Self::ALL
@@ -24,6 +30,7 @@ impl Section {
         match self {
             Self::Search => tr!("packages.section.search"),
             Self::Installed => tr!("packages.section.installed"),
+            Self::Repositories => tr!("packages.section.repositories"),
             Self::Apps => tr!("packages.section.apps"),
             Self::Generations => tr!("packages.section.generations"),
         }
@@ -33,6 +40,7 @@ impl Section {
         match self {
             Self::Search => tr!("packages.empty.catalog"),
             Self::Installed => tr!("packages.empty.installed"),
+            Self::Repositories => tr!("packages.empty.repositories"),
             Self::Apps => tr!("packages.empty.apps"),
             Self::Generations => tr!("packages.empty.generations"),
         }
@@ -42,6 +50,7 @@ impl Section {
         match self {
             Self::Search => MaterialSymbol::SEARCH,
             Self::Installed => MaterialSymbol::CHECK_CIRCLE,
+            Self::Repositories => MaterialSymbol::HUB,
             Self::Apps => MaterialSymbol::APPS,
             Self::Generations => MaterialSymbol::HISTORY,
         }

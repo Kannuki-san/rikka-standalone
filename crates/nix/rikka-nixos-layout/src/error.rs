@@ -31,6 +31,14 @@ pub enum Error {
         #[source]
         source: rikka_nix_edit::Error,
     },
+    #[error(transparent)]
+    Edit(#[from] rikka_nix_edit::Error),
+    #[error("`{0}` is not the address of a repository on the network")]
+    FlakeRef(String),
+    #[error("`{0}` does not name one revision")]
+    Unlocked(String),
+    #[error("failed to read what nix says about the repository: {0}")]
+    Metadata(#[source] serde_json::Error),
 }
 
 pub type Result<T, E = Error> = std::result::Result<T, E>;

@@ -96,6 +96,26 @@ fn prefills_answers_from_the_restored_configuration() {
 }
 
 #[test]
+fn restored_repositories_bring_their_caches_and_stay_as_they_were() {
+    const SOURCES: &str = "{\n  games.caches.\"https://a.cachix.org\" = [ \"a-1:key\" ];\n}\n";
+    assert!(restored().caches().unwrap().is_empty());
+
+    let mut restored = restored();
+    restored.modules.push(Configured {
+        module: Module::Sources,
+        text: SOURCES.to_owned(),
+    });
+    let caches = restored.caches().unwrap();
+    assert_eq!(caches.keys().collect::<Vec<_>>(), ["https://a.cachix.org"]);
+    let answers = Answers {
+        start: Start::Backup,
+        restored: Some(restored),
+        ..answers()
+    };
+    assert_eq!(file(&generated(&answers), "rikka/sources.nix"), SOURCES);
+}
+
+#[test]
 fn restored_modules_keep_their_settings_under_the_installer_answers() {
     let answers = Answers {
         start: Start::Backup,

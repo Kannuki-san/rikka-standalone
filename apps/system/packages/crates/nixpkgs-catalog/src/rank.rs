@@ -13,9 +13,15 @@ pub(crate) struct Fields<'a> {
     pub(crate) description: &'a str,
 }
 
-pub(crate) type Order = (Reverse<u32>, Reverse<u32>, usize, usize, u32);
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Rank {
+    claim: Reverse<u32>,
+    mentioned: Reverse<u32>,
+    depth: usize,
+    length: usize,
+}
 
-pub(crate) fn order(words: &[String], fields: &Fields<'_>, id: u32) -> Order {
+pub(crate) fn rank(words: &[String], fields: &Fields<'_>) -> Rank {
     let attribute = fields.attribute;
     let leaf = attribute.rsplit('.').next().unwrap_or(attribute);
     let claim: u32 = words
@@ -32,13 +38,12 @@ pub(crate) fn order(words: &[String], fields: &Fields<'_>, id: u32) -> Order {
             .sum(),
         _ => 0,
     };
-    (
-        Reverse(claim),
-        Reverse(mentioned),
-        attribute.matches('.').count(),
-        attribute.len(),
-        id,
-    )
+    Rank {
+        claim: Reverse(claim),
+        mentioned: Reverse(mentioned),
+        depth: attribute.matches('.').count(),
+        length: attribute.len(),
+    }
 }
 
 fn within(text: &str, word: &str) -> u32 {

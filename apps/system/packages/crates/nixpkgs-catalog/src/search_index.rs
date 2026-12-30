@@ -1,6 +1,6 @@
 use memchr::memmem::Finder;
 
-use crate::rank::{self, Fields};
+use crate::rank::{self, Fields, Rank};
 
 const SEPARATOR: char = '\0';
 
@@ -33,7 +33,7 @@ impl SearchIndex {
         self.entry(id).split(SEPARATOR).next().unwrap_or_default()
     }
 
-    pub(crate) fn search(&self, query: &str) -> Vec<u32> {
+    pub(crate) fn search(&self, query: &str) -> Vec<(Rank, u32)> {
         let mut words: Vec<String> = query
             .split_whitespace()
             .map(fold_case)
@@ -44,7 +44,7 @@ impl SearchIndex {
         });
         words.dedup();
         let Some((first, rest)) = words.split_first() else {
-            return (0..self.len()).collect();
+            return (0..self.len()).map(|id| (Rank::default(), id)).collect();
         };
 
         let mut matches = self.matching(first);
@@ -52,8 +52,12 @@ impl SearchIndex {
             let finder = Finder::new(word.as_bytes());
             matches.retain(|&id| finder.find(self.entry(id).as_bytes()).is_some());
         }
-        matches.sort_by_cached_key(|&id| rank::order(&words, &self.fields(id), id));
-        matches
+        let mut ranked: Vec<(Rank, u32)> = matches
+            .into_iter()
+            .map(|id| (rank::rank(&words, &self.fields(id)), id))
+            .collect();
+        ranked.sort_unstable();
+        ranked
     }
 
     fn matching(&self, word: &str) -> Vec<u32> {

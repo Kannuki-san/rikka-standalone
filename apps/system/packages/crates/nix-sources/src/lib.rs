@@ -1,0 +1,25 @@
+mod address;
+mod cache_probe;
+mod cachix;
+mod error;
+mod evaluator;
+mod flakehub;
+mod key;
+mod library;
+mod naming;
+mod outline;
+mod recommended;
+mod shelf;
+mod staged;
+
+pub use address::{Address, CacheAddress};
+pub use cache_probe::probe_cache;
+pub use error::{Error, Result};
+pub use evaluator::Buildable;
+pub use flakehub::{Listed, search_flakehub};
+pub use library::{Known, Library};
+pub use naming::unused_name;
+pub use outline::{Feature, Kernel, Outline};
+pub use recommended::{RECOMMENDED, Recommended};
+pub use shelf::{Shelf, Shelves};
+pub use staged::{Affected, StagedSources, SystemChange};

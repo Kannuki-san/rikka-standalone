@@ -1,17 +1,20 @@
 mod backend;
+mod builds;
 mod index;
 mod listing_view;
+mod repositories;
 mod search;
+mod shelves;
 mod view;
 
-use std::collections::HashMap;
 use std::sync::Arc;
 
+use nix_sources::Shelf;
 use nixpkgs_search::{
     Catalog, CatalogCache, Nixpkgs, Options, Package, Pin, Requirement, Stage, Suggestion,
 };
 use rikka_app::prelude::*;
-use rikka_nix::{Action, Channel, Generation, Modules, Progress, Request};
+use rikka_nix::{Action, Channel, FlakeKind, Generation, Modules, Progress, Request};
 
 pub(crate) use self::view::{caption_bar, view};
 
@@ -19,14 +22,18 @@ use self::backend::Backend;
 use self::index::Index;
 use self::listing_view::ListingView;
 use self::search::Search;
+use crate::builds::Builds;
 use crate::cancel_guard::{CancelGuard, unless_cancelled};
 use crate::configuration::Declared;
 use crate::error::Error;
 use crate::job::Job;
 use crate::listing::{Listing, Marks, Row, Rows};
+use crate::package_id::PackageId;
 use crate::plan::Plan;
 use crate::platform;
+use crate::repositories::Repositories;
 use crate::section::Section;
+use crate::stock::Stock;
 use crate::work::Work;
 
 const SEARCHING: &str = "packages.search.finding";
@@ -55,6 +62,10 @@ pub(crate) struct Manager {
     declared: Option<Vec<String>>,
     modules: Option<Modules>,
     plan: Plan,
+    repositories: Repositories,
+    builds: Builds,
+    driver: Option<String>,
+    stock: Stock,
     listing_view: ListingView,
     generations: Vec<Generation>,
     work: Work,
@@ -78,6 +89,10 @@ impl Manager {
             declared: None,
             modules: None,
             plan: Plan::new(rikka_nix::login()),
+            repositories: Repositories::new(),
+            builds: Builds::default(),
+            driver: None,
+            stock: Stock::default(),
             listing_view: ListingView::default(),
             generations: Vec::new(),
             work: Work::new(),
@@ -88,12 +103,14 @@ impl Manager {
     pub(crate) fn start(&mut self) {
         self.open_index();
         self.open();
+        self.open_library();
         self.read_options();
         self.read_declared();
         self.read_generations();
     }
 
     fn open_index(&mut self) {
+        self.stock = Stock::default();
         self.search.reset();
         let catalog_cache = match platform::catalog_cache() {
             Ok(folder) => CatalogCache::new(folder),
@@ -135,14 +152,47 @@ impl Manager {
         match opened {
             Ok(catalog) => {
                 self.index = Index::Ready(Arc::new(catalog));
-                self.find();
-                let listed = self.listed();
-                self.offer(&listed);
+                self.restock();
             }
-            Err(error) => self.index = Index::Failed(error.into()),
+            Err(error) => {
+                self.index = Index::Failed(error.into());
+                self.refresh_listing();
+            }
         }
         self.describe();
+    }
+
+    fn restock(&mut self) {
+        let Some(catalog) = self.index.catalog() else {
+            self.refresh_listing();
+            return;
+        };
+        let shelves: Vec<(Arc<str>, Arc<Shelf>)> = self.repositories.ready().collect();
+        if !self.stock.is_made_of(catalog, &shelves) {
+            self.stock = Stock::new(Arc::clone(catalog), shelves);
+            self.search.restocked();
+            self.find();
+            let listed = self.plan.nixpkgs();
+            self.offer(&listed);
+            for package in self.plan.added() {
+                self.ask_for_unfree(&package);
+            }
+        }
         self.refresh_listing();
+    }
+
+    fn ask_for_unfree(&mut self, package: &PackageId) {
+        let Some(source) = &package.source else {
+            return;
+        };
+        let built_here = self
+            .plan
+            .sources()
+            .flake(source)
+            .is_some_and(|flake| flake.kind == FlakeKind::Nur);
+        if built_here && self.unfree(package) {
+            self.plan.needs_unfree(package);
+        }
     }
 
     fn open(&mut self) {
@@ -189,9 +239,12 @@ impl Manager {
         self.plan
             .apps_mut()
             .declared(declared.distribution, declared.apps);
+        self.plan.sources_mut().rebase(declared.sources);
+        self.driver = declared.driver;
         self.declared = Some(declared.packages);
         self.modules = Some(declared.modules);
         self.merge_declared();
+        self.sources_moved();
     }
 
     fn read_options(&mut self) {
@@ -232,19 +285,17 @@ impl Manager {
         }
 
         self.plan.declared(declared);
-        let listed = self.listed();
+        let listed = self.plan.nixpkgs();
         self.offer(&listed);
         self.refresh_listing();
         self.describe();
     }
 
-    fn listed(&self) -> Vec<String> {
-        self.plan.listed().into_iter().map(str::to_owned).collect()
-    }
-
     fn offer(&mut self, packages: &[String]) {
         for offering in self.offerings(packages) {
-            let mark = self.plan.mark(&offering.package);
+            let mark = self
+                .plan
+                .mark(&PackageId::nixpkgs(offering.package.clone()));
             self.plan.integration_mut().offer(
                 &offering.package,
                 offering.suggestions,
@@ -261,7 +312,8 @@ impl Manager {
         packages
             .iter()
             .map(|package| {
-                let suggestions = options.requirements(package, self.unfree(package));
+                let unfree = self.unfree(&PackageId::nixpkgs(package.clone()));
+                let suggestions = options.requirements(package, unfree);
                 let installer =
                     suggestions
                         .iter()
@@ -282,18 +334,15 @@ impl Manager {
             .collect()
     }
 
-    fn unfree(&self, attribute: &str) -> bool {
-        let cataloged = self
-            .index
-            .catalog()
-            .and_then(|catalog| Some(catalog.entry(catalog.find(attribute)?).unfree));
-        cataloged
-            .or_else(|| {
-                self.search
-                    .description(attribute)
-                    .map(|package| package.unfree)
-            })
-            .unwrap_or_default()
+    fn unfree(&self, package: &PackageId) -> bool {
+        if let Some(item) = self.stock.find(package) {
+            return self.stock.entry(item).1.unfree;
+        }
+        package.source.is_none()
+            && self
+                .search
+                .description(&package.attribute)
+                .is_some_and(|package| package.unfree)
     }
 
     fn read_generations(&self) {
@@ -315,7 +364,8 @@ impl Manager {
         };
         let catalog = self.index.catalog();
         let unlisted: Vec<String> = self
-            .listed()
+            .plan
+            .nixpkgs()
             .into_iter()
             .filter(|attribute| catalog.is_none_or(|catalog| catalog.find(attribute).is_none()))
             .collect();
@@ -350,23 +400,25 @@ impl Manager {
     }
 
     fn find(&mut self) {
-        let Some(catalog) = self.index.catalog().cloned() else {
+        if self.stock.is_empty() {
             return;
-        };
+        }
         let Some(text) = self.search.query_text() else {
             cancel(SEARCHING);
-            self.search.show_all(&catalog);
+            self.search.show_all(&self.stock);
             self.refresh_listing();
             return;
         };
+        let stock = self.stock.clone();
+        let scope = self.search.scope().cloned();
         spawn_blocking_keyed(
             SEARCHING,
             move || {
-                let found = search::found(&catalog, &text);
-                (text, found)
+                let found = search::found(&stock, &text, scope.as_ref());
+                (text, stock, found)
             },
-            |manager: &mut Manager, (text, found): (String, Rows)| {
-                manager.search.set_found(text, found);
+            |manager: &mut Manager, (text, stock, found): (String, Stock, Rows)| {
+                manager.search.set_found(text, stock, found);
                 manager.refresh_listing();
             },
         );
@@ -378,40 +430,44 @@ impl Manager {
 
     fn refresh_listing(&mut self) {
         let listed = self.plan.listed();
-        let rows = match self.section {
-            Section::Search => Arc::clone(self.search.found()),
-            Section::Installed => Arc::new(self.installed(&listed)),
-            Section::Apps | Section::Generations => Rows::default(),
+        let (stock, rows) = match self.section {
+            Section::Search => (self.search.stock(), Arc::clone(self.search.found())),
+            Section::Installed => (&self.stock, Arc::new(self.installed(&listed))),
+            Section::Repositories | Section::Apps | Section::Generations => {
+                (&self.stock, Rows::default())
+            }
         };
-        let marks = self.marks(&listed);
-        let listing = Listing::new(self.index.catalog().cloned(), rows, marks);
+        let stock = stock.clone();
+        let marks: Marks = listed
+            .into_iter()
+            .map(|package| {
+                let mark = self.plan.mark(&package);
+                (package, mark)
+            })
+            .collect();
+        let listing = Listing::new(stock, rows, marks);
         if let Err(error) = self.listing_view.set_listing(listing) {
             self.error = Some(error.into());
         }
     }
 
-    fn installed(&self, listed: &[&str]) -> Vec<Row> {
-        let catalog = self.index.catalog();
+    fn installed(&self, listed: &[PackageId]) -> Vec<Row> {
         listed
             .iter()
-            .map(|&attribute| {
-                if let Some(id) = catalog.and_then(|catalog| catalog.find(attribute)) {
-                    return Row::Cataloged(id);
+            .map(|package| {
+                if let Some(item) = self.stock.find(package) {
+                    return Row::Stocked(item);
                 }
-                match self.search.description(attribute) {
+                let described = match package.source {
+                    Some(_) => None,
+                    None => self.search.description(&package.attribute),
+                };
+                match described {
                     Some(package) => Row::Described(Arc::clone(package)),
-                    None => Row::Unknown(Arc::from(attribute)),
+                    None => Row::Unknown(Arc::new(package.clone())),
                 }
             })
             .collect()
-    }
-
-    fn marks(&self, listed: &[&str]) -> Marks {
-        let marks: HashMap<String, _> = listed
-            .iter()
-            .map(|&attribute| (attribute.to_owned(), self.plan.mark(attribute)))
-            .collect();
-        Arc::new(marks)
     }
 
     pub(crate) fn select(&mut self, index: usize) {
@@ -453,22 +509,28 @@ impl Manager {
         }
     }
 
-    pub(crate) fn include(&mut self, attribute: &str) {
+    pub(crate) fn include(&mut self, package: &PackageId) {
         motion::reshape();
-        self.plan.include(attribute);
-        self.offer(&[attribute.to_owned()]);
+        self.plan.include(package);
+        match package.source {
+            Some(_) => self.ask_for_unfree(package),
+            None => self.offer(std::slice::from_ref(&package.attribute)),
+        }
+        self.check_builds();
         self.refresh_listing();
     }
 
-    pub(crate) fn exclude(&mut self, attribute: &str) {
+    pub(crate) fn exclude(&mut self, package: &PackageId) {
         motion::reshape();
-        self.plan.exclude(attribute);
+        self.plan.exclude(package);
+        self.check_builds();
         self.refresh_listing();
     }
 
-    pub(crate) fn revert(&mut self, attribute: &str) {
+    pub(crate) fn revert(&mut self, package: &PackageId) {
         motion::reshape();
-        self.plan.revert(attribute);
+        self.plan.revert(package);
+        self.check_builds();
         self.refresh_listing();
     }
 
@@ -480,11 +542,11 @@ impl Manager {
     pub(crate) fn discard(&mut self) {
         motion::reshape();
         self.plan.discard();
-        self.refresh_listing();
+        self.sources_moved();
     }
 
     pub(crate) fn apply(&mut self) {
-        if self.work.is_busy() || self.plan.is_unchanged() {
+        if self.work.is_busy() || self.plan.is_unchanged() || !self.builds.allow_apply() {
             return;
         }
         let Some(declared) = self.modules.clone() else {

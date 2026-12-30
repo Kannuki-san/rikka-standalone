@@ -215,6 +215,7 @@ music-soundcloud = { path = "apps/system/music/crates/music-soundcloud" }
 music-stream = { path = "apps/system/music/crates/music-stream" }
 music-youtube = { path = "apps/system/music/crates/music-youtube" }
 nixctl-task = { path = "system/rikka-nixctl/crates/nixctl-task" }
+nix-sources = { path = "apps/system/packages/crates/nix-sources" }
 nixpkgs-catalog = { path = "apps/system/packages/crates/nixpkgs-catalog" }
 nixpkgs-search = { path = "apps/system/packages/crates/nixpkgs-search" }
 notepad-preferences = { path = "apps/system/notepad/crates/notepad-preferences" }
@@ -604,6 +605,7 @@ rikka-test-glb = { path = "crates/model/rikka-test-glb" }
 rikka-test-keyring = { path = "crates/desktop/rikka-test-keyring" }
 rikka-test-llm = { path = "crates/ai/rikka-test-llm" }
 rikka-test-meshes = { path = "crates/model/rikka-test-meshes" }
+rikka-test-nix = { path = "apps/system/packages/crates/rikka-test-nix" }
 rikka-test-nixfmt = { path = "crates/nix/rikka-test-nixfmt" }
 rikka-test-objects = { path = "crates/daemons/rikka-test-objects" }
 rikka-test-property = { path = "crates/foundation/rikka-test-property" }

@@ -4,6 +4,8 @@ use std::os::unix::process::CommandExt as _;
 use std::path::Path;
 use std::process::Command;
 
+use crate::error::{Error, Result};
+
 const QUERY: u32 = u32::MAX;
 
 const ROOT: u32 = 0;
@@ -28,15 +30,16 @@ impl Owner {
         work()
     }
 
-    pub(crate) fn run_as(self, command: &mut Command) -> io::Result<()> {
+    pub(crate) fn run_as(self, command: &mut Command) -> Result<()> {
         if self.uid == ROOT {
             return Ok(());
         }
-        let account = rikka_dirs::passwd::lookup(self.uid).ok_or_else(|| {
-            io::Error::new(
+        let account = rikka_dirs::passwd::lookup(self.uid).ok_or_else(|| Error::Spawn {
+            program: command.get_program().to_string_lossy().into_owned(),
+            source: io::Error::new(
                 io::ErrorKind::NotFound,
                 format!("no account owns the configuration (uid {})", self.uid),
-            )
+            ),
         })?;
         command
             .uid(self.uid)

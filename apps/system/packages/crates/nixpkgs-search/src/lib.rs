@@ -1,9 +1,10 @@
 mod cancel;
 mod catalog_cache;
+mod client;
 mod error;
 mod lookup;
 mod meta;
-mod nix;
+pub mod nix;
 mod nixpkgs;
 mod options;
 mod options_cache;
@@ -15,9 +16,10 @@ mod stage;
 
 pub use cancel::Cancel;
 pub use catalog_cache::CatalogCache;
+pub use client::client_builder;
 pub use error::{Error, Result};
 pub use nixpkgs::Nixpkgs;
-pub use nixpkgs_catalog::{Catalog, Entry, Id, License, Maintainer, Package, Team};
+pub use nixpkgs_catalog::{Catalog, Entry, Id, License, Maintainer, Package, Rank, Team};
 pub use options::Options;
 pub use pin::Pin;
 pub use requirement::{Requirement, Setting, Suggestion};

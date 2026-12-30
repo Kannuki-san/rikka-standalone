@@ -53,8 +53,8 @@ impl Packages {
         .padding(Inset::xy(6.0, 4.0))
         .selected(selected)
         .lit(true)
-        .named(move |at| match named.attribute(at) {
-            Some(attribute) => hash_of(attribute),
+        .named(move |at| match named.line(at) {
+            Some(line) => line.identity(),
             None => hash_of(("row", at)),
         })
         .orders_by(ordering)
@@ -82,7 +82,7 @@ impl Row {
         line: &Line<'_>,
         rect: Rect,
     ) {
-        let attribute = TextRun::new(line.attribute.to_owned(), TITLE)
+        let attribute = TextRun::new(line.title.to_owned(), TITLE)
             .medium()
             .no_wrap();
         let width = measure_text(&attribute, None).width;
@@ -180,6 +180,14 @@ impl Widget for Row {
                 line.mark.tint(&palette),
                 &label,
                 Rect::new(right, top, TRAILING, 18.0),
+            );
+        }
+        if let Some(source) = line.source {
+            self.paint_trailing(
+                ctx,
+                palette.text_muted,
+                source,
+                Rect::new(right, bottom, TRAILING, 16.0),
             );
         }
     }

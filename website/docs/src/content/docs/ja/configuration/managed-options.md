@@ -21,3 +21,14 @@ Rikka で変更する前に、自分の設定から同じオプションの定�
 | パッケージ             | `environment.systemPackages`、インストールした `programs.*` と `services.*`、`rikka.apps.*`                                                                                                                 |
 
 `environment.systemPackages` などのリストは、自分の定義と結合されるため競合しません。
+
+## サードパーティーのリポジトリ
+
+「パッケージ」アプリは、システムで使うリポジトリを `rikka/sources.nix` に保存します。
+Rikka はリポジトリごとに、パッケージを `environment.systemPackages` に追加し、オンにした
+NixOS モジュールを読み込んでオプションを有効にし、バイナリキャッシュを
+`nix.settings.substituters` と `nix.settings.trusted-public-keys` に追加します。選んだ
+カーネルは `boot.kernelPackages` を上書きします。
+
+各リポジトリの版は、`flake.lock` ではなくこのファイルに固定されます。「パッケージ」アプリから
+更新すると新しい版に変わりますが、`nix flake update` では変わりません。

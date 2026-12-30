@@ -54,5 +54,7 @@ fn write_touches_only_named_modules_and_fills_in_missing_ones() {
     assert_eq!(read(Module::System), THEIRS);
     assert_eq!(read(Module::Packages), OURS);
     assert_eq!(read(Module::Boot), Module::Boot.blank().source());
-    assert_eq!(read(Module::Root), Module::Root.blank().source());
+    for module in Module::FIXED {
+        assert_eq!(read(module), module.blank().source());
+    }
 }

@@ -4,7 +4,7 @@ name = "简体中文"
 
 [packages]
 title = "软件包"
-search = "按名称或描述搜索 nixpkgs"
+search = "按名称或描述搜索软件包"
 found = "{count} 个"
 channel = "nixpkgs {name}"
 
@@ -17,6 +17,7 @@ indexing = "正在准备软件包列表…"
 [packages.section]
 search = "搜索"
 installed = "已安装"
+repositories = "软件源"
 generations = "世代"
 apps = "Rikka 应用"
 
@@ -24,6 +25,7 @@ apps = "Rikka 应用"
 catalog = "软件包索引为空。"
 search = "没有与“{query}”匹配的软件包。"
 installed = "没有已安装的软件包。"
+repositories = "没有软件源。"
 generations = "没有系统世代。"
 apps = "此系统无法使用 Rikka 应用。安装 Rikka 发行版后即可使用。"
 
@@ -42,6 +44,11 @@ update = "更新系统"
 roll-back = "回退到此世代"
 retry = "重试"
 close = "关闭"
+add = "添加"
+cancel = "取消"
+search-flakehub = "在 FlakeHub 中搜索"
+browse = "查看 {count} 个软件包"
+remove-repository = "删除软件源"
 
 [packages.plan]
 title = "待应用的更改"
@@ -49,6 +56,13 @@ adding = "待安装"
 removing = "待删除"
 and-more = "{listed}  以及其他 {count} 个"
 settings = "所需设置"
+system = "影响整个系统的更改"
+feature = "系统功能：{name}"
+kernel = "内核：{name}"
+cache = "信任预构建文件的来源：{name}"
+held = "固定此版本"
+checking = "正在检查能否构建…"
+problem = "无法构建 {name}：{reason}"
 
 [packages.needs]
 group = "加入 {name} 用户组"
@@ -64,6 +78,7 @@ current = "正在使用"
 
 [packages.detail]
 unknown = "nixpkgs 中没有此软件包，下次构建将失败。"
+not-in-repository = "在软件源 {name} 中找不到。"
 name = "名称"
 licences = "许可证"
 main-program = "命令"
@@ -77,3 +92,50 @@ unfree = "非自由"
 
 [packages.apps]
 required = "始终安装"
+
+[packages.repositories]
+entry = "粘贴网址或按名称搜索"
+added = "已添加"
+recommended = "推荐"
+found = "FlakeHub 搜索结果"
+searching = "正在搜索 FlakeHub…"
+none-found = "没有匹配项"
+in-use = "正在使用"
+cache-only = "预构建文件的来源"
+packages = "{count} 个软件包"
+features = "{count} 个系统功能"
+kernels = "{count} 个内核"
+
+[packages.adding]
+looking = "正在检查 {name} 的内容…"
+unknown = "Rikka 尚未审核此软件源。仅在你信任其发布者时添加。"
+cache-risk = "持有密钥的人可以替换系统的任何部分。仅在你信任其发布者时添加。"
+
+[packages.repository]
+reading = "正在读取软件源…"
+updated = "更新时间：{when}"
+leaving = "应用后，从此软件源安装的所有内容都会被移除。"
+features = "系统功能"
+features-risk = "以管理员权限运行。"
+more = "还有 {count} 个"
+kernel = "内核"
+own-kernel = "遵循系统设置"
+kernel-restart = "重启后生效。"
+prebuilt = "使用预构建文件"
+prebuilt-risk = "持有密钥的人可以替换系统的任何部分。关闭后，将在此电脑上构建。"
+key-changed = "发布者更换了密钥。要信任新密钥，请先关闭再打开。"
+hold = "固定此版本"
+hold-effect = "更新系统时不更新此软件源。"
+
+[packages.recommended]
+aagl = "原神、崩坏：星穹铁道、绝区零等游戏的非官方启动器"
+nix-gaming = "osu!、Wine、低延迟音频等游戏相关软件包"
+nur = "用户发布的软件包集合，在此电脑上构建"
+zen-browser = "基于 Firefox 的浏览器"
+llm-agents = "Claude Code、Codex 等 AI 编程工具，每日更新"
+spicetify = "自定义 Spotify 的外观和功能"
+nix-citizen = "Star Citizen 的启动器和相关工具"
+nixpkgs-xr = "用于 VR 和 AR 的最新软件包"
+cachyos-kernel = "注重响应速度的 CachyOS 内核"
+chaotic-nyx = "Mesa 等软件的开发版本，以及 CachyOS 内核"
+nixos-hardware = "针对具体机型的硬件设置"

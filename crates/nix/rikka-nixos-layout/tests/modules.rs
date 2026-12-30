@@ -1,25 +1,24 @@
-use rikka_nix_edit::{Document, Expr};
+use std::path::Path;
+
+use rikka_nix_edit::Document;
 use rikka_nixos_layout::{HEADER, Module, Modules};
 
+const TEMPLATE: &str = "../../../nix/dist/templates/configuration/rikka";
+
 #[test]
-fn blank_modules_formatted_and_imported() {
+fn blank_modules_are_formatted_and_match_the_flake_template() {
     let header: Vec<String> = HEADER.lines().map(|line| format!("# {line}")).collect();
     for module in Module::EVERY {
         let blank = module.blank();
         let first: Vec<&str> = blank.source().lines().take(2).collect();
         assert_eq!(first, header, "{module:?}");
         rikka_test_nixfmt::assert_formatted(blank.source());
+
+        let template = Path::new(TEMPLATE).join(module.file_name());
+        let template = std::fs::read_to_string(&template)
+            .unwrap_or_else(|error| panic!("{}: {error}", template.display()));
+        assert_eq!(blank.source(), template, "{module:?}");
     }
-    let imports = Module::Root
-        .blank()
-        .get::<Expr>("imports")
-        .expect("it reads")
-        .expect("it is there");
-    let expected: Vec<Expr> = Module::ALL
-        .iter()
-        .map(|module| Expr::path(format!("./{}", module.file_name())))
-        .collect();
-    assert_eq!(imports, Expr::List(expected));
 }
 
 #[test]

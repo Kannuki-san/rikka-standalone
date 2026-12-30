@@ -1,5 +1,6 @@
 mod apps;
 mod apps_page;
+mod builds;
 mod cancel_guard;
 mod configuration;
 mod detail;
@@ -11,10 +12,13 @@ mod list;
 mod listing;
 mod manager;
 mod mark;
+mod package_id;
 mod pane;
 mod plan;
 mod platform;
+mod repositories;
 mod section;
+mod stock;
 mod work;
 
 use rikka_app::prelude::*;

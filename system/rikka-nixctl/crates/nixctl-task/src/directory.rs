@@ -50,7 +50,9 @@ impl Directory {
         self.owner.act(|| {
             std::fs::set_permissions(&self.root, std::fs::Permissions::from_mode(DIRECTORY_MODE))?;
 
-            rikka_fs::replace(self.path(Module::Root), Module::Root.blank().source())?;
+            for module in Module::FIXED {
+                rikka_fs::replace(self.path(module), module.blank().source())?;
+            }
             for module in Module::ALL {
                 match files.iter().find(|written| written.module == module) {
                     Some(written) => rikka_fs::replace(self.path(module), &written.contents)?,
@@ -62,6 +64,17 @@ impl Directory {
             }
             Ok(())
         })
+    }
+
+    pub(crate) fn owner(&self) -> Owner {
+        self.owner
+    }
+
+    pub(crate) fn created(&self) -> impl Iterator<Item = PathBuf> {
+        self.original
+            .iter()
+            .filter(|(_, original)| original.is_none())
+            .map(|(module, _)| self.path(*module))
     }
 
     pub fn restore(&self) -> io::Result<()> {
