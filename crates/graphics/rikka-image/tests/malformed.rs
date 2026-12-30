@@ -105,6 +105,65 @@ fn heif_items_cannot_claim_more_than_the_file_holds() {
     }
 }
 
+#[test]
+fn heif_grid_of_endlessly_described_tiles_is_read_at_once() {
+    const SIDE: u16 = 255;
+    const DESCRIPTIONS: u32 = 20_000;
+    let entry = |item: u8, kind: &[u8; 4]| {
+        atom(
+            b"infe",
+            &[&[2, 0, 0, 0, 0, item, 0, 0][..], kind, b"\0"].concat(),
+        )
+    };
+    let items = [
+        &[0, 0, 0, 0, 0, 2][..],
+        &entry(1, b"grid"),
+        &entry(2, b"av01"),
+    ]
+    .concat();
+    let mut tiles = [[0, 1], (SIDE * SIDE).to_be_bytes()].concat();
+    tiles.extend([0, 2].repeat(usize::from(SIDE * SIDE)));
+    let properties = [
+        atom(b"free", &[]),
+        atom(b"av1C", &[0x81, 0, 0, 0]),
+        atom(b"ispe", &[0, 0, 0, 0, 0, 0, 0, 8, 0, 0, 0, 8]),
+    ]
+    .concat();
+    let mut associations = [&[0; 4][..], &DESCRIPTIONS.to_be_bytes()].concat();
+    for index in 1..=DESCRIPTIONS {
+        associations.extend([0, 2, 255]);
+        associations.extend([1; 253]);
+        associations.extend(match index == DESCRIPTIONS {
+            true => [2, 3],
+            false => [1, 1],
+        });
+    }
+    let described = [atom(b"ipco", &properties), atom(b"ipma", &associations)].concat();
+    let side = (SIDE * 8).to_be_bytes();
+    let descriptor = [&[0, 0, 254, 254][..], &side, &side].concat();
+    let meta = [
+        vec![0; 4],
+        atom(b"pitm", &[0, 0, 0, 0, 0, 1]),
+        atom(b"iinf", &items),
+        atom(b"iref", &[&[0; 4][..], &atom(b"dimg", &tiles)].concat()),
+        atom(b"iprp", &described),
+        atom(
+            b"iloc",
+            &[
+                1, 0, 0, 0, 0x44, 0, 0, 1, 0, 1, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 8,
+            ],
+        ),
+        atom(b"idat", &descriptor),
+    ]
+    .concat();
+    let file = [atom(b"ftyp", b"avif\0\0\0\0avifmif1"), atom(b"meta", &meta)].concat();
+
+    let begun = std::time::Instant::now();
+    let probed = read(&file).probe();
+    assert!(probed.is_err(), "{probed:?}");
+    assert!(begun.elapsed() < std::time::Duration::from_secs(5));
+}
+
 fn radiance(width: usize, pixels: &[[u8; 4]]) -> Vec<u8> {
     let mut out = format!("#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 1 +X {width}\n").into_bytes();
     out.extend(pixels.iter().flatten());
