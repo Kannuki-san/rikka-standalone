@@ -37,6 +37,8 @@ use crate::windows::{self, Windows};
 use crate::windows_apps::{self, WindowsApps};
 
 const PANEL: &str = "settings-panel";
+const STAGE: &str = "settings-stage";
+const LEAVING: &str = "settings-leaving";
 
 #[derive(State)]
 pub(crate) struct Settings {
@@ -76,6 +78,7 @@ pub(crate) struct Settings {
     system: System,
     backup: Backup,
     pending: Pending,
+    leaving: bool,
     session: Session,
 }
 
@@ -119,6 +122,7 @@ impl Settings {
                     settings.rebuild_progressed(progress);
                 });
             }),
+            leaving: false,
             session: Session::connect(),
         }
     }
@@ -128,10 +132,22 @@ impl Settings {
             self.visit(Section::Backup);
             return;
         }
+        if self.pending.changed() && !self.pending.busy() {
+            self.leaving = true;
+            return;
+        }
         if self.appearance.holds_unsaved() && self.section != Section::Appearance {
             self.open(Section::Appearance);
         }
         self.appearance.close_requested();
+    }
+
+    fn answer_leaving(&mut self, leaves: bool) {
+        self.leaving = false;
+        if leaves {
+            self.discard();
+            self.close_requested();
+        }
     }
 
     pub(crate) fn start(&mut self) {
@@ -343,7 +359,7 @@ fn nav(settings: &Settings, entries: &[Entry]) -> impl View {
 
 fn body(settings: &Settings) -> impl View {
     let pending = &settings.pending;
-    column! {
+    let content = column! {
         waiting(settings);
         if !(section::needs(settings.section) == Needs::Nixos && pending.unavailable().is_some()) {
             match settings.section {
@@ -377,7 +393,22 @@ fn body(settings: &Settings) -> impl View {
         }
     }
     .gap(Space::ROOMY)
-    .fill_width()
+    .fill_width();
+    let mut layers = vec![content.build().keyed(STAGE)];
+    if settings.leaving {
+        layers.extend(
+            confirm_prompt(
+                tr!("settings.pending.leaving"),
+                tr!("settings.pending.leaving-detail"),
+                tr!("settings.pending.leave"),
+                Settings::answer_leaving,
+            )
+            .keyed(LEAVING)
+            .centered_on(STAGE)
+            .with_scrim(),
+        );
+    }
+    column_of(layers).fill_width()
 }
 
 fn waiting(settings: &Settings) -> Option<Element> {

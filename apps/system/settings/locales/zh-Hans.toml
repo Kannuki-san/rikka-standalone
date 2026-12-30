@@ -1135,6 +1135,9 @@ close = "关闭"
 overridden = "{files} 在“设置”之外被更改，此处的编辑已放弃。请检查后重新应用。"
 refused = "无法写入设置：{reason}"
 unavailable = "无法读取 NixOS 配置：{reason}"
+leaving = "不应用就关闭吗？"
+leaving-detail = "系统更改尚未应用。关闭“设置”会放弃这些更改。"
+leave = "放弃并关闭"
 
 [settings.system]
 machine = "设备"

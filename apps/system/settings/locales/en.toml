@@ -1135,6 +1135,9 @@ close = "Close"
 overridden = "{files} changed outside Settings, so your edits here were discarded. Review the changes and apply again."
 refused = "Couldn’t write settings: {reason}"
 unavailable = "Couldn’t read NixOS configuration: {reason}"
+leaving = "Close without applying?"
+leaving-detail = "Your system changes have not been applied. Closing Settings discards them."
+leave = "Discard and close"
 
 [settings.system]
 machine = "Device"
