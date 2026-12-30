@@ -18,7 +18,7 @@ fn decimated(mesh: &Polymesh, decimate: Decimate, scene: &Scene) -> (Polymesh, V
 }
 
 #[test]
-fn dissolving_ends_when_a_point_is_nowhere() {
+fn dissolving_ends_when_a_point_or_the_angle_is_no_number() {
     let planar = Decimate {
         decimate_type: DecimateType::Planar,
         angle_limit: 1.8,
@@ -32,6 +32,16 @@ fn dissolving_ends_when_a_point_is_nowhere() {
             assert!(dissolved.face_count() <= mesh.face_count());
         }
     }
+    let left = |angle_limit: f32| {
+        let planar = Decimate {
+            angle_limit,
+            ..planar.clone()
+        };
+        let (dissolved, _) = decimated(&grid(), planar, &Scene::default());
+        dissolved.face_count()
+    };
+    assert_eq!(left(f32::NAN), grid().face_count());
+    assert_eq!(left(f32::INFINITY), left(std::f32::consts::PI));
 }
 
 #[test]
