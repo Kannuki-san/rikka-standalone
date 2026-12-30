@@ -32,6 +32,7 @@ use crate::sound::Sound;
 pub(crate) use playlists::Start;
 
 const SEARCH_PAUSE: Duration = Duration::from_millis(320);
+const TYPED: &str = "music-search";
 const UNREACHABLE_RETRY: Duration = Duration::from_secs(15);
 const SIGN_IN: &str = "music-sign-in";
 const RESUME: &str = "music-resume";
@@ -434,12 +435,17 @@ impl Music {
             return;
         }
         self.searched = revision;
-        after_keyed("music-search", SEARCH_PAUSE, |music: &mut Music| {
-            music.search_now();
+        let typed_at = self.nav.current().clone();
+        after_keyed(TYPED, SEARCH_PAUSE, move |music: &mut Music| {
+            match music.nav.current() == &typed_at {
+                true => music.search_now(),
+                false => skip_view(),
+            }
         });
     }
 
     pub(crate) fn search_now(&mut self) {
+        cancel(TYPED);
         let query = self.field.text().trim().to_owned();
         self.search_query.set(query);
         if self.nav.current() != &Place::Search {

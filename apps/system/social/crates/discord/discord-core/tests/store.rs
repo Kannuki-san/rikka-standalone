@@ -135,6 +135,23 @@ fn reactions(store: &Store) -> Vec<Reaction> {
 }
 
 #[test]
+fn unsent_messages_stay_until_a_fetched_page_holds_them() {
+    for page in [Page::Latest, Page::Around(MessageId::new(5))] {
+        let mut store = signed_in();
+        store.absorb(&CHANNEL, &Page::Latest, vec![message(10)]);
+        store.pend(&CHANNEL, &draft(77, None));
+
+        store.absorb(&CHANNEL, &page, vec![message(5)]);
+        assert_eq!(listed(&store), [5, 77], "{page:?}");
+
+        let mut sent = message(60);
+        sent.nonce = Some(MessageId::new(77));
+        store.absorb(&CHANNEL, &page, vec![message(5), sent]);
+        assert_eq!(listed(&store), [5, 60], "{page:?}");
+    }
+}
+
+#[test]
 fn reactions_count_each_person_once() {
     let mut store = Store::default();
     store.absorb(&CHANNEL, &Page::Latest, vec![message(1)]);

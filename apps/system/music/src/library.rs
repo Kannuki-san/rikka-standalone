@@ -348,9 +348,10 @@ impl Library {
             return;
         };
         self.paged(&playlist.id, |page| {
+            let listed: HashSet<&Id> = page.tracks.iter().map(|listed| &listed.id).collect();
             let fresh = tracks
                 .iter()
-                .filter(|track| !page.tracks.iter().any(|listed| listed.id == track.id))
+                .filter(|track| !listed.contains(&track.id))
                 .cloned();
             page.tracks = page.tracks.iter().cloned().chain(fresh).collect();
             page.playlist.length = page.tracks.len();
