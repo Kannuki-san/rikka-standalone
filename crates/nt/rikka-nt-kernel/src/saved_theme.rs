@@ -125,12 +125,16 @@ pub(crate) fn store(session: &Session, folders: &[&str]) -> io::Result<()> {
 }
 
 fn forget_others(folder: &Path) {
-    const KEPT: std::time::Duration = std::time::Duration::from_hours(30 * 24);
-    for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
-        let used = entry.metadata().and_then(|data| data.accessed());
-        if used.is_ok_and(|at| at.elapsed().is_ok_and(|age| age > KEPT)) {
-            let _ = fs::remove_file(entry.path());
-        }
+    const KEPT: usize = 8;
+    let mut themes: Vec<_> = fs::read_dir(folder)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|entry| Some((entry.metadata().ok()?.accessed().ok()?, entry.path())))
+        .collect();
+    themes.sort_unstable_by(|left, right| right.cmp(left));
+    for (_, theme) in themes.iter().skip(KEPT) {
+        let _ = fs::remove_file(theme);
     }
 }
 

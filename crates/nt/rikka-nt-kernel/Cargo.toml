@@ -33,6 +33,7 @@ rikka-nt-files.workspace = true
 rikka-nt-hid.workspace = true
 rikka-nt-hive.workspace = true
 rikka-nt-image.workspace = true
+rikka-nt-image-cache.workspace = true
 rikka-nt-journal.workspace = true
 rikka-nt-layers.workspace = true
 rikka-nt-machine.workspace = true

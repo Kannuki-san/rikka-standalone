@@ -12147,6 +12147,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "rikka-nt-image-cache"
+version = "0.1.0"
+dependencies = [
+ "tempfile",
+ "tracing",
+]
+
+[[package]]
 name = "rikka-nt-ime"
 version = "0.1.0"
 dependencies = [
@@ -12179,6 +12187,7 @@ dependencies = [
  "rikka-nt-hid",
  "rikka-nt-hive",
  "rikka-nt-image",
+ "rikka-nt-image-cache",
  "rikka-nt-journal",
  "rikka-nt-layers",
  "rikka-nt-machine",

@@ -23,7 +23,6 @@ mod files;
 mod folder_names;
 mod founding;
 mod hardware;
-mod image_cache;
 mod images;
 mod installation;
 mod io;
