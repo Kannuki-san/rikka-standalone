@@ -1,5 +1,5 @@
 use rikka_test_fonts::Writer;
-use rikka_text_font::{F2Dot14, Font, Tag};
+use rikka_text_font::{DeltaSetIndex, F2Dot14, Font, ItemVariationStore, Tag};
 
 const WGHT: Tag = Tag::new(b"wght");
 const OPSZ: Tag = Tag::new(b"opsz");
@@ -81,4 +81,28 @@ fn avar_segment_maps_remap_axis() {
         F2Dot14::from_f32(-0.5)
     );
     assert_eq!(font.location([(WGHT, 900.0)]).coord(0), F2Dot14::ONE);
+}
+
+#[test]
+fn repeated_variation_data_is_not_scaled_without_end() {
+    const SETS: u16 = 1024;
+    let regions_at = 8 + usize::from(SETS) * 4;
+    let data_at = regions_at + 4;
+    let mut store = Writer::new();
+    store.u16(1).u32(regions_at as u32).u16(SETS);
+    for _ in 0..SETS {
+        store.u32(data_at as u32);
+    }
+    store.u16(0).u16(1);
+    store.u16(1).u16(0).u16(u16::MAX);
+    store
+        .raw(&vec![0; usize::from(u16::MAX) * 2])
+        .raw(&vec![1; usize::from(u16::MAX)]);
+    let data = store.finish();
+
+    let store = ItemVariationStore::new(&data).unwrap();
+    let scalars = store.fixed_scalars(&[F2Dot14::ONE]);
+    let delta = |outer| store.delta_fixed(&scalars, DeltaSetIndex { outer, inner: 0 });
+    assert_eq!(delta(0), i32::from(u16::MAX));
+    assert_eq!(delta(SETS - 1), 0);
 }

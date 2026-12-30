@@ -1,4 +1,4 @@
-use rikka_text_font::{FontFile, GlyphId, VariantGlyph};
+use rikka_text_font::{Font, FontFile, GlyphId, VariantGlyph};
 
 #[test]
 fn every_mapping_round_trips_through_lookup() {
@@ -42,4 +42,17 @@ fn ideographic_variation_sequences_select_variant_glyphs() {
         Some(VariantGlyph::UseDefault)
     );
     assert_eq!(charmap.map_variant(0x41, 0xE0100), None);
+}
+
+#[test]
+fn trimmed_mappings_end_at_the_last_codepoint() {
+    let mut cmap = rikka_test_fonts::Writer::new();
+    cmap.u16(0).u16(1).u16(3).u16(10).u32(12);
+    cmap.u16(10).u16(0).u32(36).u32(0).u32(u32::MAX).u32(8);
+    for glyph in 1..=8 {
+        cmap.u16(glyph);
+    }
+    let data = crate::support::sfnt(9, &[(b"cmap", cmap.finish())]);
+    let charmap = Font::new(&data).unwrap().charmap().unwrap();
+    charmap.for_each_mapping(|codepoint, _| panic!("{codepoint:#x} is no codepoint"));
 }

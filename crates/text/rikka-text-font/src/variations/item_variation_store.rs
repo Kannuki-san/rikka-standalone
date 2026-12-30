@@ -128,6 +128,9 @@ impl<'a> ItemVariationStore<'a> {
         }) else {
             return ScaledRows::default();
         };
+        if start + data.region_indices.len() > self.data.len() {
+            return ScaledRows::default();
+        }
         let (word_size, short_size) = if data.long_words { (4, 2) } else { (2, 1) };
         let mut words_end = start;
         for (column, region) in data.region_indices.iter().enumerate() {

@@ -331,12 +331,14 @@ impl<S: OutlineSink> Machine<'_, '_, '_, '_, '_, S> {
                     return Some(Flow::End);
                 }
                 op::VSINDEX if self.program.is_cff2 => {
+                    if self.blend_ready {
+                        return None;
+                    }
                     let value = self.pop()?;
                     if !(0.0..65536.0).contains(&value) {
                         return None;
                     }
                     self.vsindex = value as u16;
-                    self.blend_ready = false;
                     self.len = 0;
                 }
                 op::BLEND if self.program.is_cff2 => {
