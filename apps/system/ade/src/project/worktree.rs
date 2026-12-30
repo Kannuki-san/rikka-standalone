@@ -153,7 +153,7 @@ pub(super) fn form(naming: &Naming<'_>) -> impl View {
         .fill_width();
         text_field(&making.branch)
             .placeholder(tr!("ade.chat.worktree.branch"))
-            .autofocus(true)
+            .claims_focus(true)
             .control_size(ControlSize::Small)
             .on_change(act(|project| project.named_branch()))
             .on_submit(act(|project| project.create_worktree()))

@@ -138,7 +138,7 @@ pub(crate) fn view(form: &VaultForm) -> Element {
                         tr!("proton.pass.vault-name"),
                         text_field(&form.name)
                             .placeholder(tr!("proton.pass.vault-untitled"))
-                            .autofocus(true)
+                            .claims_focus(true)
                             .on_submit(|vault: &mut Pass| vault.keep_vault())
                             .fill_width(),
                     )

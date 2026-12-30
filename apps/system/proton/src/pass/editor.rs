@@ -388,7 +388,7 @@ pub(crate) fn view(editor: &Editor, spots: &[(Location, String)]) -> impl View {
                     tr!("proton.pass.title"),
                     text_field(&editor.title)
                         .placeholder(tr!("proton.pass.untitled"))
-                        .autofocus(true)
+                        .claims_focus(true)
                         .fill_width(),
                 );
                 body(editor);

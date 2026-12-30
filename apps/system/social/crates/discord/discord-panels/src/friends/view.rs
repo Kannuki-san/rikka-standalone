@@ -257,7 +257,7 @@ fn adding(friends: &Friends) -> Element {
         row! {
             text_field(friends.field())
                 .placeholder(tr!("discord.friends.add-placeholder"))
-                .autofocus(true)
+                .claims_focus(true)
                 .on_submit(|chat: &mut Chat| chat.add_friend_by_name())
                 .grow(1.0);
             button(text(tr!("discord.friends.send")))

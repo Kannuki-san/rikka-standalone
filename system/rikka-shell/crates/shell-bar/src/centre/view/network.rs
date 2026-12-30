@@ -133,7 +133,7 @@ fn passphrase(centre: &Centre) -> impl View {
             .placeholder(tr!("shell.centre.passphrase"))
             .control_size(ControlSize::Small)
             .secret(true)
-            .autofocus(true)
+            .claims_focus(true)
             .on_change(|| {})
             .on_submit(Centre::confirm)
             .grow(1.0);
