@@ -176,9 +176,7 @@ fn lettered(lettering: &Lettering, restyle: &Restyle) -> Lettering {
             color: colors.primary,
             ..lettering.clone()
         },
-        Restyle::Letters(letters) => {
-            letters.lettering(lettering.text.clone(), lettering.origin, lettering.color)
-        }
+        Restyle::Letters(letters) => letters.applied_to(lettering),
         Restyle::Width(_) | Restyle::Filling { .. } | Restyle::Antialiased(_) => lettering.clone(),
     }
 }
