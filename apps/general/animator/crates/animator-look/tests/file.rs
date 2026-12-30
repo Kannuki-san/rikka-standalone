@@ -85,6 +85,26 @@ fn look_files_round_trip_with_relative_assets() {
 }
 
 #[test]
+fn a_look_names_the_assets_of_its_graphs_slots_and_keys() {
+    let mut look = sample();
+    let panorama = node(&look, "world.panorama");
+    look.keys.apply(look.keys.inserting(LookKey {
+        target: Target::Socket(SocketKey::new(
+            GraphRef::World,
+            SocketRef::new(Scope::Main, panorama, "image"),
+        )),
+        frame: 30,
+        value: LookValue::Asset("/home/me/scene/skies/night.hdr".into()),
+        curve: VmdCurve::LINEAR,
+    }));
+    for named in ["skies/dusk.hdr", "ramps/warm.png", "skies/night.hdr"] {
+        let path = format!("/home/me/scene/{named}");
+        assert!(look.names_asset(&path), "{path}");
+    }
+    assert!(!look.names_asset("/home/me/scene/skies/noon.hdr"));
+}
+
+#[test]
 fn invalid_look_files_are_refused() {
     let library = library();
     let text = serde_json::to_string(&LookFile::from_look(&sample())).expect("serializes");

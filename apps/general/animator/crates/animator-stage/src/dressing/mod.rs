@@ -242,6 +242,7 @@ impl Dressing {
         } = moment;
         self.wake.begin_frame();
         self.passes.begin();
+        self.assets.begin();
         self.videos.begin();
         self.marks.clear();
         self.lit.marks.clear();
@@ -438,6 +439,7 @@ impl Dressing {
             dressed.dress(renderer, gpu, prop.look_name, &evaluated, &mut sources, fed);
         }
         self.passes.sweep(renderer);
+        self.assets.sweep(look);
         self.videos.end();
         Staged { figures }
     }
