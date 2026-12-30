@@ -194,6 +194,7 @@ impl VideoEditor {
                 .accept_label(tr!("video-editor.replace.accept").to_string())
                 .filter(footage());
         let folder = original.path().parent().map(Path::to_path_buf);
+        let opened = self.opened();
         spawn_blocking(
             move || {
                 chosen(chooser, folder, |path| {
@@ -201,6 +202,10 @@ impl VideoEditor {
                 })
             },
             move |editor: &mut VideoEditor, chosen: Chosen<Result<Media, (PathBuf, Refusal)>>| {
+                if editor.opened() != opened {
+                    skip_view();
+                    return;
+                }
                 match chosen {
                     Chosen::Done(Ok(to)) => editor.edit(Edit::Relink(vec![Relink { media, to }])),
                     Chosen::Done(Err((path, refusal))) => {
