@@ -23,6 +23,40 @@ fn write_tone(path: &Path) {
 }
 
 #[test]
+fn an_export_that_fails_leaves_the_file_it_would_replace() {
+    let folder = tempfile::tempdir().expect("a folder");
+    let path = folder.path().join("mix.wav");
+    std::fs::write(&path, b"an earlier mix").expect("an earlier export");
+    let (sender, reports) = mpsc::channel();
+    let reporter: Reporter = Arc::new(move |report: Report| {
+        let _ = sender.send(report);
+    });
+    let export = Export {
+        resolution: Resolution::default(),
+        encoding: Encoding {
+            target: Target::Audio,
+            sound_format: rikka_video::SoundFormat::Wav,
+            ..Encoding::default()
+        },
+        first: 0,
+        last: 59,
+        sphere: None,
+    };
+    let request = Request {
+        export,
+        sound: None,
+        path: path.clone(),
+    };
+    let _job = Job::start(request, reporter).expect("a job");
+    let report = reports.recv_timeout(LONGEST_EXPORT).expect("a report");
+    assert!(matches!(report, Report::Failed(_)), "{report:?}");
+    let kept = std::fs::read(&path).expect("the earlier export stays");
+    assert_eq!(kept, b"an earlier mix");
+    let left = std::fs::read_dir(folder.path()).expect("the folder");
+    assert_eq!(left.count(), 1);
+}
+
+#[test]
 fn sound_only_export_writes_the_mix() {
     let folder = tempfile::tempdir().expect("a folder");
     let tone = folder.path().join("tone.wav");

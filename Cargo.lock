@@ -1100,6 +1100,7 @@ dependencies = [
  "animator-stage",
  "animator-transport",
  "rikka-audio-decode",
+ "rikka-fs",
  "rikka-gpu",
  "rikka-i18n",
  "rikka-model",
