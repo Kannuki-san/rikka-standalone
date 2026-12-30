@@ -308,7 +308,7 @@ impl Voice {
         let voice_channel: ChannelId = snowflake::id(&channel);
         let target = Endpoint {
             endpoint,
-            token: server.token,
+            token: server.token.clone(),
             server: host,
             channel: voice_channel,
             group: voice_channel.get(),
@@ -330,7 +330,18 @@ impl Voice {
             connection,
             runtime: account.runtime().clone(),
         });
-        voice.inner.lock().active = Some(Arc::clone(&active));
+        let newest = {
+            let mut inner = voice.inner.lock();
+            inner.active = Some(Arc::clone(&active));
+            inner.server.clone()
+        };
+        if let Some(newest) = newest
+            && newest.token != server.token
+            && active.hosts(newest.guild.as_deref(), newest.channel.as_deref())
+            && let Some(endpoint) = newest.endpoint
+        {
+            active.reopen(newest.token, endpoint);
+        }
         Ok(Call {
             channel: snowflake::id(&channel),
             line: Line {

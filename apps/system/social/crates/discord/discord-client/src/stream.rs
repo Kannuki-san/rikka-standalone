@@ -388,7 +388,24 @@ impl Streams {
             account.send(commands::stream_delete(key));
             return Err(error.into());
         }
-        streams.inner.lock().active.insert(key, Arc::clone(&active));
+        let missed = {
+            let mut inner = streams.inner.lock();
+            inner.active.insert(key, Arc::clone(&active));
+            inner.known.remove(&key).unwrap_or_default()
+        };
+        if let Some(deleted) = missed.deleted {
+            streams.signal(StreamSignal::Deleted {
+                key,
+                reason: deleted.reason,
+                unavailable: deleted.unavailable,
+            });
+        } else if let Some(Server {
+            token,
+            endpoint: Some(endpoint),
+        }) = missed.server
+        {
+            active.reopen(token, endpoint);
+        }
         Ok((active, events))
     }
 
