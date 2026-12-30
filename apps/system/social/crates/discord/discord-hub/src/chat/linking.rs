@@ -1,9 +1,10 @@
 use std::sync::Arc;
 
 use discord_client::Link;
-use discord_core::{Account, Area, SavedAccount, Update, User};
+use discord_core::{Account, Area, Error, SavedAccount, Update, User};
 use rikka_app::prelude::*;
 use social_kit::ViewId;
+use social_surface::UNREACHABLE_RETRY;
 
 use crate::account::LinkedAccount;
 use crate::chat::Chat;
@@ -100,7 +101,7 @@ impl Chat {
             .collect()
     }
 
-    pub(crate) fn resumed(&mut self, saved: &SavedAccount, resumed: Result<Option<Link>, String>) {
+    fn resumed(&mut self, saved: &SavedAccount, resumed: discord_core::Result<Option<Link>>) {
         if self.accounts.find(&saved.key).is_none() {
             return;
         }
@@ -140,7 +141,16 @@ impl Chat {
                 }
                 self.forget(&saved.key);
             }
-            Err(reason) => {
+            Err(error) => {
+                if matches!(error, Error::Unreachable(_)) {
+                    let again = saved.clone();
+                    after_keyed(
+                        resume_key(&saved.key),
+                        UNREACHABLE_RETRY,
+                        move |chat: &mut Chat| chat.resume(&again),
+                    );
+                }
+                let reason = error.to_string();
                 tracing::warn!("{} unreachable: {reason}", saved.account.name);
                 for view in self.views.values_mut() {
                     if view.pending_account.as_deref() == Some(saved.key.as_str()) {
@@ -228,13 +238,8 @@ impl Chat {
         let saved = saved.clone();
         spawn_keyed(
             resume_key(&saved.key),
-            async move {
-                discord
-                    .resume(&folder)
-                    .await
-                    .map_err(|error| error.to_string())
-            },
-            move |chat: &mut Chat, resumed: Result<Option<Link>, String>| {
+            async move { discord.resume(&folder).await },
+            move |chat: &mut Chat, resumed: discord_core::Result<Option<Link>>| {
                 chat.resumed(&saved, resumed);
             },
         );

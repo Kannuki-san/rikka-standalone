@@ -7,6 +7,7 @@ use pixiv_client::Link;
 use rikka_app::prelude::*;
 use rikka_web::Event;
 use social_kit::{Alert, AlertKind, ViewId};
+use social_surface::UNREACHABLE_RETRY;
 
 use crate::hub::{Bond, Fanbox, Linked};
 use crate::nav::Route;
@@ -76,11 +77,25 @@ impl Fanbox {
         if *linked.bond != Bond::Checking {
             linked.bond.set(Bond::Checking);
         }
-        let client = linked.client.clone();
+        self.reach(key);
+    }
+
+    fn reach(&mut self, key: String) {
+        let Some(client) = self.client_of(&key) else {
+            return;
+        };
         spawn_keyed(
             (CHECK, key.clone()),
             async move { client.signed_in().await },
             move |fanbox: &mut Fanbox, signed: fanbox_api::Result<bool>| {
+                if let Err(fanbox_api::Error::Unreachable(_)) = &signed {
+                    let again = key.clone();
+                    after_keyed(
+                        (CHECK, key.clone()),
+                        UNREACHABLE_RETRY,
+                        move |fanbox: &mut Fanbox| fanbox.reach(again.clone()),
+                    );
+                }
                 let bond = match signed {
                     Ok(true) => Bond::Connected,
                     Ok(false) => Bond::Unconnected,

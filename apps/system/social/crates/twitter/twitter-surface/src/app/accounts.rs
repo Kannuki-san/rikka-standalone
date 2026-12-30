@@ -6,6 +6,7 @@ use rikka_account_book::PendingAccount;
 use rikka_app::prelude::*;
 use rikka_web::{CloseReason, Cookie, Event};
 use social_kit::ViewId;
+use social_surface::UNREACHABLE_RETRY;
 use twitter_client::{BadgeCounts, COOKIE_SITE, Feed, Link, SIGN_IN_URL};
 use twitter_core::{Cookies, Error, SavedAccount};
 
@@ -31,9 +32,12 @@ impl Twitter {
         if self.failures.contains_key(&saved.key) {
             self.failures.remove(&saved.key);
         }
-        let folder = self.accounts.folder(&saved.key);
+        self.reach(saved.key.clone());
+    }
+
+    fn reach(&mut self, key: String) {
+        let folder = self.accounts.folder(&key);
         let language = self.language.clone();
-        let key = saved.key.clone();
         spawn_keyed(
             (RESUME, key.clone()),
             async move { twitter_client::resume(&folder, &language).await },
@@ -62,6 +66,14 @@ impl Twitter {
             }
             Err(error) => {
                 self.failures.insert(key.to_owned(), error.to_string());
+                if matches!(error, Error::Unreachable(_)) {
+                    let again = key.to_owned();
+                    after_keyed(
+                        (RESUME, key.to_owned()),
+                        UNREACHABLE_RETRY,
+                        move |twitter: &mut Twitter| twitter.reach(again.clone()),
+                    );
+                }
             }
         }
     }

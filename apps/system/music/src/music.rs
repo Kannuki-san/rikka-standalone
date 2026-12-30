@@ -9,8 +9,8 @@ use std::time::Duration;
 
 use music_blend::Store;
 use music_core::{
-    Account, AudioCache, Catalog, Connection, Cookie, Prompt, Providers, Quality, SavedAccount,
-    Service, SignInStep, Track, WebSignIn,
+    Account, AudioCache, Catalog, Connection, Cookie, Error, Prompt, Providers, Quality,
+    SavedAccount, Service, SignInStep, Track, WebSignIn,
 };
 use music_preferences::Preferences;
 use rikka_account_book::{Accounts, PendingAccount};
@@ -32,6 +32,7 @@ use crate::sound::Sound;
 pub(crate) use playlists::Start;
 
 const SEARCH_PAUSE: Duration = Duration::from_millis(320);
+const UNREACHABLE_RETRY: Duration = Duration::from_secs(15);
 const SIGN_IN: &str = "music-sign-in";
 const RESUME: &str = "music-resume";
 const PORTAL: &str = "music-portal";
@@ -555,23 +556,22 @@ impl Music {
         let saved = saved.clone();
         spawn_keyed(
             resume_key(&saved.key),
-            async move {
-                provider
-                    .resume(&folder)
-                    .await
-                    .map_err(|error| error.to_string())
-            },
-            move |music: &mut Music, resumed: Result<Option<Connection>, String>| {
+            async move { provider.resume(&folder).await },
+            move |music: &mut Music, resumed: music_core::Result<Option<Connection>>| {
+                if let Err(Error::Unreachable(_)) = &resumed {
+                    let again = saved.clone();
+                    after_keyed(
+                        resume_key(&saved.key),
+                        UNREACHABLE_RETRY,
+                        move |music: &mut Music| music.resume(&again),
+                    );
+                }
                 music.resumed(&saved, resumed);
             },
         );
     }
 
-    pub(crate) fn resumed(
-        &mut self,
-        saved: &SavedAccount,
-        resumed: Result<Option<Connection>, String>,
-    ) {
+    fn resumed(&mut self, saved: &SavedAccount, resumed: music_core::Result<Option<Connection>>) {
         let is_pending = self.pending_key.as_deref() == Some(saved.key.as_str());
         match resumed {
             Ok(Some(connection)) => {
@@ -581,7 +581,7 @@ impl Music {
                     tracing::warn!("failed to save account: {error}");
                 }
                 self.link(&saved.key, connection);
-                if is_pending {
+                if is_pending || *self.stage == Stage::Choosing {
                     self.error_message.set(None);
                     self.choose(&saved.key);
                 }
@@ -600,12 +600,12 @@ impl Music {
                     false => self.library.show_note(message),
                 }
             }
-            Err(reason) if is_pending => {
+            Err(error) if is_pending => {
                 self.pending_key = None;
-                self.fall_back(reason);
+                self.fall_back(error.to_string());
             }
-            Err(reason) => {
-                tracing::warn!("{} unreachable: {reason}", saved.account.name);
+            Err(error) => {
+                tracing::warn!("{} unreachable: {error}", saved.account.name);
             }
         }
     }

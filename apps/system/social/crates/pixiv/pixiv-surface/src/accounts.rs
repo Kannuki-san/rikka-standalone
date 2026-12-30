@@ -8,6 +8,7 @@ use pixiv_client::Link;
 use rikka_app::prelude::*;
 use rikka_web::Event;
 use social_kit::{Alert, AlertKind, ViewId};
+use social_surface::UNREACHABLE_RETRY;
 
 use crate::hub::{Linked, Pixiv};
 use crate::nav::Route;
@@ -53,6 +54,10 @@ impl Pixiv {
         if self.failures.contains_key(&key) {
             self.failures.remove(&key);
         }
+        self.reach(key);
+    }
+
+    fn reach(&mut self, key: String) {
         let folder = self.family.folder(&key);
         let language = self.language.clone();
         spawn_keyed(
@@ -63,6 +68,14 @@ impl Pixiv {
                 Ok(None) => pixiv.expired(&key),
                 Err(error) => {
                     pixiv.failures.insert(key.clone(), error.to_string());
+                    if matches!(error, pixiv_api::Error::Unreachable(_)) {
+                        let again = key.clone();
+                        after_keyed(
+                            (RESUME, key.clone()),
+                            UNREACHABLE_RETRY,
+                            move |pixiv: &mut Pixiv| pixiv.reach(again.clone()),
+                        );
+                    }
                 }
             },
         );
