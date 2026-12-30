@@ -1,4 +1,5 @@
 use std::io::{Read, Seek};
+use std::time::Duration;
 
 use lofty::aac::AacFile;
 use lofty::ape::ApeFile;
@@ -20,6 +21,7 @@ use crate::error::{Error, Result};
 use rikka_audio_decode::Codec;
 
 const WAVE_MP3: u16 = 0x0055;
+const LONGEST: Duration = Duration::from_hours(24 * 365);
 const PREFERRED_TAGS: [TagType; 7] = [
     TagType::Id3v2,
     TagType::VorbisComments,
@@ -111,7 +113,9 @@ where
         audio: Audio {
             codec,
             lossless,
-            duration: properties.duration(),
+            duration: Some(properties.duration())
+                .filter(|duration| *duration < LONGEST)
+                .unwrap_or_default(),
             sample_rate: properties.sample_rate().filter(|rate| *rate > 0),
             bit_depth: properties.bit_depth().filter(|bits| *bits > 0),
             channels: properties.channels().filter(|channels| *channels > 0),

@@ -949,6 +949,9 @@ codegen-backend = "llvm"
 [profile.dev.package.rikka-archive]
 codegen-backend = "llvm"
 
+[profile.dev.package.rikka-audio-tags]
+codegen-backend = "llvm"
+
 [profile.dev.package.rikka-compositor]
 codegen-backend = "llvm"
 

@@ -1,12 +1,13 @@
 use std::path::Path;
 
-use lofty::config::WriteOptions;
-use lofty::file::TaggedFileExt;
+use lofty::config::{ParseOptions, WriteOptions};
+use lofty::error::FileParseError;
+use lofty::file::{TaggedFile, TaggedFileExt};
 use lofty::probe::Probe;
 use lofty::tag::TagExt;
 
 pub(crate) fn copy_tags(source: &Path, written: &Path) {
-    let read = match lofty::read_from_path(source) {
+    let read = match read_tags(source) {
         Ok(read) => read,
         Err(unread) => {
             tracing::debug!(error = %unread, source = %source.display(), "no tags to copy");
@@ -29,4 +30,9 @@ pub(crate) fn copy_tags(source: &Path, written: &Path) {
     if let Err(refused) = tag.save_to_path(written, WriteOptions::default()) {
         tracing::warn!(error = %refused, source = %source.display(), "failed to copy tags");
     }
+}
+
+fn read_tags(source: &Path) -> Result<TaggedFile, FileParseError> {
+    let probe = Probe::open(source)?.options(ParseOptions::new().read_properties(false));
+    probe.guess_file_type()?.read()
 }

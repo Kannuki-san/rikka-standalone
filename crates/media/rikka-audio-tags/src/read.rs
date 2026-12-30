@@ -1,5 +1,6 @@
 use std::fs::File;
 use std::io::Read;
+use std::panic;
 use std::path::Path;
 
 use lofty::probe::Probe;
@@ -32,6 +33,11 @@ enum ContainerKind {
 
 pub fn read(path: impl AsRef<Path>) -> Result<Tagged> {
     let path = path.as_ref();
+    panic::catch_unwind(|| parse(path))
+        .unwrap_or_else(|_| Err(Error::Unreadable("its parser gave up".to_owned())))
+}
+
+fn parse(path: &Path) -> Result<Tagged> {
     let mut head = Vec::with_capacity(SNIFF_LEN);
     File::open(path)?
         .take(SNIFF_LEN as u64)
