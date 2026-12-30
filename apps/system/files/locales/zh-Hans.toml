@@ -95,6 +95,7 @@ details = "详细信息"
 
 [files.dialog]
 confirm-delete = "要永久删除吗？"
+confirm-delete-one = "要永久删除“{name}”吗？"
 confirm-delete-detail = "将删除 {count} 个项目。此操作无法撤销。"
 cancel = "取消"
 close = "关闭"
@@ -416,4 +417,5 @@ untrashable = "无法将“{name}”移到回收站"
 untrashable-detail = "这是系统项目。你可以以管理员身份将其永久删除。"
 erase = "以管理员身份删除"
 confirm-delete = "要以管理员身份永久删除吗？"
+confirm-delete-one = "要以管理员身份永久删除“{name}”吗？"
 confirm-delete-detail = "{count} 个项目无法移到回收站，将被永久删除。"

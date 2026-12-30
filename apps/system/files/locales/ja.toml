@@ -95,6 +95,7 @@ details = "詳細"
 
 [files.dialog]
 confirm-delete = "完全に削除しますか？"
+confirm-delete-one = "「{name}」を完全に削除しますか？"
 confirm-delete-detail = "{count} 個の項目が削除されます。この操作は元に戻せません。"
 cancel = "キャンセル"
 close = "閉じる"
@@ -416,4 +417,5 @@ untrashable = "「{name}」はゴミ箱へ移動できません"
 untrashable-detail = "システムの項目です。管理者として完全に削除できます。"
 erase = "管理者として削除"
 confirm-delete = "管理者として完全に削除しますか？"
+confirm-delete-one = "「{name}」を管理者として完全に削除しますか？"
 confirm-delete-detail = "{count} 個の項目はゴミ箱へ移動できないため、完全に削除されます。"

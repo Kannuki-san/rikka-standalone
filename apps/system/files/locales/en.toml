@@ -95,6 +95,7 @@ details = "Details"
 
 [files.dialog]
 confirm-delete = "Delete permanently?"
+confirm-delete-one = "Delete “{name}” permanently?"
 confirm-delete-detail = "{count, plural, one {# item} other {# items}} will be deleted. This can’t be undone."
 cancel = "Cancel"
 close = "Close"
@@ -416,4 +417,5 @@ untrashable = "“{name}” can’t be moved to the trash"
 untrashable-detail = "This is a system item. As administrator, you can delete it permanently."
 erase = "Delete as administrator"
 confirm-delete = "Delete permanently as administrator?"
+confirm-delete-one = "Delete “{name}” permanently as administrator?"
 confirm-delete-detail = "{count, plural, one {# item} other {# items}} can’t be moved to the trash and will be deleted permanently."

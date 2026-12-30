@@ -142,9 +142,15 @@ fn body(sheet: &Sheet) -> Element {
         .gap(Space::SNUG)
         .build(),
         Sheet::ConfirmDelete { items, admin } => column! {
-            text(match admin {
-                true => tr!("files.admin.confirm-delete"),
-                false => tr!("files.dialog.confirm-delete"),
+            text(match (items.as_slice(), *admin) {
+                ([only], true) => {
+                    tr!("files.admin.confirm-delete-one", name = &only.name())
+                }
+                ([only], false) => {
+                    tr!("files.dialog.confirm-delete-one", name = &only.name())
+                }
+                (_, true) => tr!("files.admin.confirm-delete"),
+                (_, false) => tr!("files.dialog.confirm-delete"),
             })
             .semibold();
             text(match admin {
