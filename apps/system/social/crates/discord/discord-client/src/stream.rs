@@ -1,5 +1,4 @@
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
@@ -7,7 +6,7 @@ use discord_core::{
     ChannelId, EncodedVideo, SpaceId, StreamKey, UserId, VideoShape, VoiceEvent, VoiceEvents,
     VoiceSink,
 };
-use discord_rtc::{Endpoint, Role, Transport};
+use discord_rtc::{Connection, Endpoint, Role};
 use rikka_sync::Mutex;
 use tokio::runtime::Handle;
 use tokio::sync::Notify;
@@ -65,13 +64,11 @@ struct Target {
 
 struct Active {
     key: StreamKey,
-    role: Role,
     user: UserId,
     session: String,
     target: Mutex<Target>,
     sink: VoiceSink,
-    transport: Mutex<Option<Arc<Transport>>>,
-    leaving: AtomicBool,
+    connection: Arc<Connection>,
     runtime: Handle,
 }
 
@@ -89,36 +86,9 @@ impl Active {
         }
     }
 
-    fn transport(&self) -> Option<Arc<Transport>> {
-        self.transport.lock().clone()
-    }
-
-    fn shut(&self) {
-        self.leaving.store(true, Ordering::SeqCst);
-        if let Some(transport) = self.transport.lock().take() {
-            transport.close();
-        }
-    }
-
-    fn suspend(&self) {
-        if let Some(transport) = self.transport.lock().take() {
-            transport.close();
-        }
-    }
-
-    fn reopen(self: &Arc<Self>, token: String, endpoint: String) {
-        let active = Arc::clone(self);
-        self.runtime.spawn(async move {
-            active.suspend();
-            let target = active.endpoint(token, endpoint);
-            match Transport::open(target, active.role, active.sink.clone()).await {
-                Ok(transport) if !active.leaving.load(Ordering::SeqCst) => {
-                    *active.transport.lock() = Some(Arc::new(transport));
-                }
-                Ok(transport) => transport.close(),
-                Err(error) => active.sink.send(VoiceEvent::Ended(Some(error))),
-            }
-        });
+    fn reopen(&self, token: String, endpoint: String) {
+        let target = self.endpoint(token, endpoint);
+        self.runtime.spawn(self.connection.reopen(target));
     }
 }
 
@@ -184,27 +154,19 @@ impl std::fmt::Debug for WatchLine {
 
 impl BroadcastLine {
     pub fn send_video(&self, frame: EncodedVideo) {
-        if let Some(transport) = self.active.transport() {
-            transport.send_video(frame);
-        }
+        self.active.connection.send_video(frame);
     }
 
     pub fn show_video(&self, shape: Option<VideoShape>) {
-        if let Some(transport) = self.active.transport() {
-            transport.show_video(shape);
-        }
+        self.active.connection.show_video(shape);
     }
 
     pub fn send_sound(&self, opus: &[u8]) {
-        if let Some(transport) = self.active.transport() {
-            transport.send(opus);
-        }
+        self.active.connection.send(opus);
     }
 
     pub fn sound_speaking(&self, on: bool) {
-        if let Some(transport) = self.active.transport() {
-            transport.speaking(on);
-        }
+        self.active.connection.speaking(on);
     }
 
     pub fn pause(&self, paused: bool) {
@@ -220,9 +182,7 @@ impl BroadcastLine {
 
 impl WatchLine {
     pub fn refresh(&self, source: u32) {
-        if let Some(transport) = self.active.transport() {
-            transport.refresh(source);
-        }
+        self.active.connection.refresh(source);
     }
 
     pub fn leave(&self) {
@@ -231,10 +191,9 @@ impl WatchLine {
 }
 
 fn end(active: &Arc<Active>, account: &Weak<Session>) {
-    if active.leaving.load(Ordering::SeqCst) {
+    if !active.connection.end(None) {
         return;
     }
-    active.shut();
     if let Some(account) = account.upgrade() {
         account.streams().forget(active);
         account.send(commands::stream_delete(active.key));
@@ -275,7 +234,7 @@ impl Streams {
                 if let Some(active) = inner.active.get(&key) {
                     match endpoint {
                         Some(endpoint) => active.reopen(token, endpoint),
-                        None => active.suspend(),
+                        None => active.connection.suspend(),
                     }
                     return;
                 }
@@ -287,12 +246,9 @@ impl Streams {
                 unavailable,
             } => {
                 if let Some(active) = inner.active.remove(&key) {
-                    if !active.leaving.load(Ordering::SeqCst) {
-                        active.shut();
-                        active
-                            .sink
-                            .send(VoiceEvent::Ended(ending(reason.as_deref(), unavailable)));
-                    }
+                    active
+                        .connection
+                        .end(ending(reason.as_deref(), unavailable));
                     return;
                 }
                 inner.known.entry(key).or_default().deleted = Some(Deleted {
@@ -314,12 +270,9 @@ impl Streams {
             .map(|(_, active)| active)
             .collect();
         for active in ended {
-            if active.leaving.load(Ordering::SeqCst) {
-                continue;
+            if active.connection.end(None) {
+                account.send(commands::stream_delete(active.key));
             }
-            active.shut();
-            account.send(commands::stream_delete(active.key));
-            active.sink.send(VoiceEvent::Ended(None));
         }
     }
 
@@ -389,7 +342,7 @@ impl Streams {
         let mut inner = self.inner.lock();
         inner.known.remove(&key);
         if let Some(previous) = inner.active.remove(&key) {
-            previous.shut();
+            previous.connection.end(None);
         }
     }
 
@@ -417,7 +370,6 @@ impl Streams {
         let (sink, events) = VoiceSink::new();
         let active = Arc::new(Active {
             key,
-            role,
             user,
             session,
             target: Mutex::new(Target {
@@ -427,20 +379,15 @@ impl Streams {
                     .as_deref()
                     .map_or(channel, snowflake::id::<ChannelId>),
             }),
-            sink: sink.clone(),
-            transport: Mutex::new(None),
-            leaving: AtomicBool::new(false),
+            connection: Arc::new(Connection::new(role, sink.clone())),
+            sink,
             runtime: account.runtime().clone(),
         });
         let target = active.endpoint(server.token, endpoint);
-        let transport = match Transport::open(target, role, sink).await {
-            Ok(transport) => transport,
-            Err(error) => {
-                account.send(commands::stream_delete(key));
-                return Err(error.into());
-            }
-        };
-        *active.transport.lock() = Some(Arc::new(transport));
+        if let Err(error) = active.connection.open(target).await {
+            account.send(commands::stream_delete(key));
+            return Err(error.into());
+        }
         streams.inner.lock().active.insert(key, Arc::clone(&active));
         Ok((active, events))
     }

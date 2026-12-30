@@ -84,10 +84,12 @@ async fn serve(
         }
     };
     let error = session.drive(&mut open_reply).await;
+    let ended_by_server = outbox.close();
     session.link.close().await;
-    outbox.close();
     if session.live {
-        sink.send(VoiceEvent::Ended(error.map(Into::into)));
+        if ended_by_server {
+            sink.send(VoiceEvent::Ended(error.map(Into::into)));
+        }
     } else if let (Some(open_reply), Some(error)) = (open_reply, error) {
         let _ = open_reply.send(Err(error));
     }
