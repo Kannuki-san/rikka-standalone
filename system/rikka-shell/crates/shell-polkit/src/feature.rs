@@ -1,9 +1,11 @@
+use std::sync::Arc;
+
 use rikka_polkit::Agent;
 use rikka_seam::Request;
 use shell_kit::{Feature, KeyboardMode, Shell, SurfaceDesc};
 
 use crate::dialog::Dialog;
-use crate::service::{CAPABILITY, PolkitService, REPORT};
+use crate::service::{CAPABILITY, PolkitService, REPORT, Reported};
 use crate::view;
 
 #[derive(Debug, Default)]
@@ -20,8 +22,11 @@ impl Feature for PolkitAgent {
     fn install(self, shell: Shell) -> Shell {
         let seam = shell.seam();
         let reporting = seam.clone();
+        let reported = Reported::default();
+        let newest = Arc::clone(&reported);
         let agent = match Agent::start(move |asking| {
-            reporting.notify(Request::new(CAPABILITY, REPORT).encode(&asking));
+            *newest.lock() = asking;
+            reporting.notify(Request::new(CAPABILITY, REPORT));
         }) {
             Ok(agent) => agent,
             Err(error) => {
@@ -30,7 +35,7 @@ impl Feature for PolkitAgent {
             }
         };
 
-        let service = PolkitService::new(agent);
+        let service = PolkitService::new(agent, reported);
         let presence = service.presence();
         let agent = service.agent();
         shell.service(service).surface(

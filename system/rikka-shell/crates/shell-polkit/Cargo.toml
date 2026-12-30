@@ -18,6 +18,7 @@ doctest = false
 rikka-polkit.workspace = true
 rikka-seam.workspace = true
 rikka-session.workspace = true
+rikka-sync.workspace = true
 rikka-theme.workspace = true
 rikka-types.workspace = true
 rikka-ui.workspace = true
