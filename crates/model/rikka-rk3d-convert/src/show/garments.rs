@@ -4,7 +4,7 @@ use rikka_model_core::{
     NodeId, Opening,
 };
 use rikka_rk3d::{Closure, ClothPoint, ElementRef, HoldTo, Mesh, NaturalShape, PartRef, Scope};
-use rikka_spatial::Polyline;
+use rikka_spatial::{PointTree, Polyline};
 use rustc_hash::FxHashMap;
 
 use super::Scene;
@@ -183,14 +183,11 @@ impl<'s> Sewing<'s> {
 
     fn taped(&self, sides: &[ElementRef; 2]) -> Vec<FastenerLink> {
         let [one, other] = sides.each_ref().map(|side| self.region(side));
+        let tree = PointTree::new(other.iter().map(|&point| self.position(point)));
         one.into_iter()
             .filter_map(|point| {
-                let at = self.position(point);
-                let facing = other.iter().copied().min_by(|&a, &b| {
-                    let apart = |point| self.position(point).distance_squared(at);
-                    apart(a).total_cmp(&apart(b))
-                })?;
-                self.link(point, facing, None, 0.5)
+                let facing = tree.nearest(self.position(point))?;
+                self.link(point, other[facing.index as usize], None, 0.5)
             })
             .collect()
     }

@@ -131,6 +131,53 @@ fn clothes_that_hang_become_cloth_and_say_what_holds_them() {
 }
 
 #[test]
+fn every_point_of_a_tape_sticks_to_the_nearest_one_across() {
+    let (mut document, place) = fastened(MIKU);
+    let part = document.part_mut(&place).unwrap();
+    let (low, high) = part.mesh.faces.split_at(part.mesh.face_count() / 2);
+    let halves = [("low", low.to_vec()), ("high", high.to_vec())];
+    for (name, faces) in halves {
+        let region = Region {
+            name: name.to_owned(),
+            faces: faces.into(),
+        };
+        part.mesh.regions.insert(key(name), region);
+    }
+    let tape = Closure::Tape {
+        sides: ["low", "high"].map(|side| ElementRef::local(key(side))),
+    };
+    let garment = part.definition.garment.as_mut().unwrap();
+    garment.fasteners.truncate(1);
+    garment.fasteners[0].closure = tape;
+    let shown = show(&document, document.info.default_outfit.as_ref()).unwrap();
+    let garments = shown.model.extensions.get::<Garments>().unwrap();
+    let own = garments
+        .garments
+        .iter()
+        .find(|garment| garment.name == place.to_string())
+        .unwrap();
+    let mesh = shown.model.node(own.node).mesh.unwrap();
+    let positions = &shown.model.mesh(mesh).vertices.positions[own.first as usize..];
+    let across: Vec<u32> = {
+        let mesh = &document.part(&place).unwrap().mesh;
+        let points = mesh.region_points(&key("high"));
+        let is_across = |vertex: &u32| {
+            let point = shown.points[&place][*vertex as usize];
+            points.contains(&point)
+        };
+        (0..own.count).filter(is_across).collect()
+    };
+    let links = &own.fasteners[0].links;
+    assert!(!links.is_empty());
+    for link in links.iter().step_by(37) {
+        let from = positions[link.from as usize];
+        let apart = |vertex: u32| from.distance(positions[vertex as usize]);
+        let nearest = across.iter().map(|&vertex| apart(vertex));
+        assert_eq!(apart(link.to.vertex), nearest.fold(f32::MAX, f32::min));
+    }
+}
+
+#[test]
 fn what_a_person_sets_is_kept_in_the_document_and_shows_again() {
     let (mut document, place) = fastened(MIKU);
     let outfit = document.info.default_outfit.clone();
