@@ -177,7 +177,7 @@ impl Widget for Switch {
         let knob = Rect::new(left, track.y() + inset, diameter + stretch, diameter);
 
         ctx.draw_quad(Quad::new(knob).fill(knob_color).radius(diameter / 2.0));
-        focus_ring::paint(ctx, track, radius);
+        focus_ring::paint_around(ctx, track, radius);
     }
 
     fn event(&self, state: &mut SwitchState, event: &Event, ctx: &mut EventCtx<'_>) {

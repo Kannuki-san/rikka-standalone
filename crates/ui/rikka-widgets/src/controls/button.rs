@@ -137,7 +137,7 @@ impl Face {
         let surface = RoundedRect::new(rect, radius);
         let ink = self.ink.unwrap_or_else(|| ctx.theme().palette().overlay);
         ripple.paint_in(ctx, press, surface, active, ink);
-        focus_ring::paint(ctx, rect, radius);
+        focus_ring::paint_around(ctx, rect, radius);
     }
 
     fn skin(&self, theme: &Theme, inert: bool) -> Skin {

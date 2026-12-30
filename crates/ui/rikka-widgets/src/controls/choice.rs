@@ -10,8 +10,6 @@ pub(crate) const ROW_PADDING: f32 = 8.0;
 
 const ROW_PADDING_Y: f32 = 6.0;
 
-const FOCUS_INSET: f32 = 4.0;
-
 pub(crate) fn layout(size: ControlSize, props: &Style) -> Layout {
     Layout::row()
         .align_items(Align::Center)
@@ -56,6 +54,6 @@ pub(crate) fn paint_row(
         RoundedRect::circle(indicator.center(), target / 2.0),
         interactive,
     );
-    focus_ring::paint(ctx, bounds.inflate(-FOCUS_INSET), Corner::Item.radius());
+    focus_ring::paint_within(ctx, bounds, Corner::Item.into());
     indicator
 }
