@@ -52,6 +52,9 @@ remove-repository = "Remove repository"
 
 [packages.plan]
 title = "Pending changes"
+leaving = "Close without applying?"
+leaving-detail = "The pending changes have not been applied. Closing this window discards them."
+leave = "Discard and close"
 adding = "To install"
 removing = "To remove"
 and-more = "{listed}  and {count} more"

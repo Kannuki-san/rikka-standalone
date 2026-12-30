@@ -22,9 +22,11 @@ enum Notice {
 const SIDEBAR: f32 = 196.0;
 const SEARCH: f32 = 340.0;
 const PROGRESS: f32 = 240.0;
+const STAGE: &str = "packages-stage";
+const LEAVING: &str = "packages-leaving";
 
 pub(crate) fn view(manager: &Manager) -> impl View {
-    column! {
+    let content = column! {
         row! {
             sidebar(manager);
             page_stack(manager.section.at(), middle(manager))
@@ -35,7 +37,22 @@ pub(crate) fn view(manager: &Manager) -> impl View {
         .grow(1.0);
         panels(manager);
     }
-    .fill()
+    .fill();
+    let mut layers = vec![content.build().keyed(STAGE)];
+    if manager.leaving {
+        layers.extend(
+            confirm_prompt(
+                tr!("packages.plan.leaving"),
+                tr!("packages.plan.leaving-detail"),
+                tr!("packages.plan.leave"),
+                Manager::answer_leaving,
+            )
+            .keyed(LEAVING)
+            .centered_on(STAGE)
+            .with_scrim(),
+        );
+    }
+    column_of(layers).fill()
 }
 
 pub(crate) fn caption_bar(manager: &Manager) -> Option<CaptionBar> {
