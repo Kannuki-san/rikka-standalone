@@ -276,7 +276,18 @@ impl Animator {
     pub(crate) fn ask_to_close(&mut self) {
         self.output.close();
         self.motion_export = None;
-        self.confirm(Pending::Close);
+        match self.is_exporting() {
+            true => self.leaving_export = true,
+            false => self.confirm(Pending::Close),
+        }
+    }
+
+    pub(crate) fn leave_export(&mut self, leaves: bool) {
+        self.leaving_export = false;
+        if leaves {
+            self.cancel_export();
+            self.confirm(Pending::Close);
+        }
     }
 
     pub(crate) fn ask_for_new_scene(&mut self) {

@@ -83,7 +83,18 @@ impl VideoEditor {
 
     pub(crate) fn ask_to_close(&mut self) {
         self.close_export_sheet();
-        self.confirm_unsaved(PendingAction::Close);
+        match self.is_exporting() {
+            true => self.leaving_export = true,
+            false => self.confirm_unsaved(PendingAction::Close),
+        }
+    }
+
+    pub(crate) fn leave_export(&mut self, leaves: bool) {
+        self.leaving_export = false;
+        if leaves {
+            self.cancel_export();
+            self.confirm_unsaved(PendingAction::Close);
+        }
     }
 
     pub(crate) fn ask_to_start_over(&mut self) {

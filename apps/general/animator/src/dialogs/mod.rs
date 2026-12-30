@@ -31,6 +31,19 @@ pub(crate) fn is_open(animator: &Animator) -> bool {
 
 pub(crate) fn view(animator: &Animator) -> Vec<Element> {
     let mut layers = sheets(animator);
+    if animator.is_leaving_export() {
+        layers.extend(
+            confirm_prompt(
+                tr!("animator.export.leaving"),
+                tr!("animator.export.leaving_detail"),
+                tr!("animator.export.leave"),
+                Animator::leave_export,
+            )
+            .keyed(("animator-leaving", 0))
+            .centered_on(STAGE)
+            .with_scrim(),
+        );
+    }
     if let Some(prompt) = animator.unsaved_prompt() {
         layers.extend(
             unsaved_prompt(&animator.scene_name(), prompt.is_saving(), Animator::answer)

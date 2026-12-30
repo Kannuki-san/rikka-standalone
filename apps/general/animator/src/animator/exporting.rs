@@ -168,7 +168,16 @@ impl Animator {
                 None => skip_view(),
             },
         }
+        self.leaving_export &= self.is_exporting();
         self.tell_exporter();
+    }
+
+    pub(super) fn is_exporting(&self) -> bool {
+        self.job.as_ref().is_some_and(|job| !job.is_over())
+    }
+
+    pub(crate) fn is_leaving_export(&self) -> bool {
+        self.leaving_export
     }
 
     pub(crate) fn cancel_export(&mut self) {
