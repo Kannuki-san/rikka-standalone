@@ -57,7 +57,15 @@ fn settings_that_would_grow_without_end_are_noted() {
     };
     let cubes = [Modifier::new("Array", three)];
     let cubes = evaluate(&cube(), &cubes, &Scene::default(), Purpose::Viewport).mesh;
-    let cases: [(rikka_polymesh::Polymesh, Modifier, NoteKind); 3] = [
+    let rim: Vec<u32> = (0..50_000).collect();
+    let back = rim.iter().rev().copied().collect();
+    let round_positions = rim.iter().map(|&point| {
+        let angle = point as f32 / rim.len() as f32 * std::f32::consts::TAU;
+        Vec3::new(angle.cos(), angle.sin(), 0.0)
+    });
+    let coin =
+        rikka_polymesh::Polymesh::from_polygons(round_positions.collect(), [rim.clone(), back]);
+    let cases: [(rikka_polymesh::Polymesh, Modifier, NoteKind); 4] = [
         (
             rikka_polymesh::Polymesh::default(),
             Modifier::new("Array", endless(FitType::FixedCount)),
@@ -71,6 +79,11 @@ fn settings_that_would_grow_without_end_are_noted() {
         (
             cubes,
             Modifier::new("Bevel", round),
+            NoteKind::Skipped(SkipReason::TooLarge),
+        ),
+        (
+            coin,
+            Modifier::new("Subdivision", Subdivision::default()),
             NoteKind::Skipped(SkipReason::TooLarge),
         ),
     ];

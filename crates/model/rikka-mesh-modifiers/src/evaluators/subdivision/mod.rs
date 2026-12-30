@@ -17,11 +17,11 @@ use self::refine::{
     smooth_stencil,
 };
 use self::stencil::{Blendable, Stencil};
-use super::Scope;
+use super::{Scope, is_too_large};
 use crate::PARALLEL;
 use crate::kinds::subdivision::{BoundarySmooth, Subdivision, SubdivisionType};
 use crate::modifier::Purpose;
-use crate::note::NoteKind;
+use crate::note::{NoteKind, SkipReason};
 use crate::origins;
 
 pub(crate) use self::cache::Cached;
@@ -130,11 +130,12 @@ pub(crate) fn evaluate(
     mesh: &mut Polymesh,
     scope: &mut Scope<'_>,
     cache: Option<&mut Option<Arc<Cached>>>,
-) {
+) -> Result<(), SkipReason> {
     let requested = requested_levels(subdivision, scope.purpose);
     if requested == 0 || mesh.face_count() == 0 {
-        return;
+        return Ok(());
     }
+    require_bounded_faces(mesh)?;
     let mut levels = requested;
     while levels > 1
         && mesh
@@ -152,14 +153,14 @@ pub(crate) fn evaluate(
     }
     let Some(slot) = cache else {
         subdivide(subdivision, mesh, levels);
-        return;
+        return Ok(());
     };
     if let Some(cached) = slot
         .as_deref()
         .filter(|cached| cached.matches(subdivision, levels, mesh))
     {
         cached.reuse(mesh);
-        return;
+        return Ok(());
     }
     let input = cache::snapshot(mesh);
     let chain = subdivide(subdivision, mesh, levels);
@@ -170,6 +171,17 @@ pub(crate) fn evaluate(
         mesh,
         chain,
     )));
+    Ok(())
+}
+
+fn require_bounded_faces(mesh: &Polymesh) -> Result<(), SkipReason> {
+    let blended = (0..mesh.face_count())
+        .map(|face| mesh.face_size(face).saturating_pow(2))
+        .fold(0, usize::saturating_add);
+    match is_too_large(blended, 1) {
+        true => Err(SkipReason::TooLarge),
+        false => Ok(()),
+    }
 }
 
 fn subdivide(subdivision: &Subdivision, mesh: &mut Polymesh, levels: u32) -> Chain {
@@ -282,14 +294,15 @@ fn subdivide(subdivision: &Subdivision, mesh: &mut Polymesh, levels: u32) -> Cha
     }
 }
 
-pub(crate) fn limit_positions(mesh: &Polymesh, level: u32) -> Vec<Vec3> {
+pub(crate) fn limit_positions(mesh: &Polymesh, level: u32) -> Result<Vec<Vec3>, SkipReason> {
     if mesh.face_count() == 0 {
-        return mesh.positions.clone();
+        return Ok(mesh.positions.clone());
     }
+    require_bounded_faces(mesh)?;
     let mut mesh = mesh.clone();
     mesh.ensure_edges();
     let cage = vertex_cage(&mesh, true, false);
-    Limit::new(&cage, level).apply(&mesh.positions)
+    Ok(Limit::new(&cage, level).apply(&mesh.positions))
 }
 
 fn bilinear(cage: &Cage) -> Stencil {
