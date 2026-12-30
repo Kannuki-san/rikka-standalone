@@ -124,6 +124,7 @@ pub(crate) struct Player {
     volume: f32,
     muted: bool,
     pub(crate) pending: Option<Duration>,
+    waits: bool,
     pub(crate) danmaku: Arc<DanmakuFeed>,
     pub(crate) segments: BTreeSet<u32>,
     failed_segments: HashMap<u32, Instant>,
@@ -173,6 +174,7 @@ impl Player {
             volume: preferences.choices.volume,
             muted: false,
             pending: None,
+            waits: false,
             danmaku: Arc::new(danmaku),
             segments: BTreeSet::new(),
             failed_segments: HashMap::new(),
@@ -213,6 +215,14 @@ impl Player {
         matches!(self.subject, Subject::Live { .. })
     }
 
+    pub(crate) fn wait_to_play(&mut self) {
+        self.waits = true;
+    }
+
+    fn starts_playing(&mut self) -> bool {
+        !std::mem::take(&mut self.waits)
+    }
+
     pub(crate) fn mount_video(
         &mut self,
         info: PlayInfo,
@@ -223,7 +233,8 @@ impl Player {
         self.info = Some(Arc::new(info));
         self.failed_mirrors = 0;
         self.status = Status::Ready;
-        self.mount(at, true, preferences, heard);
+        let playing = self.starts_playing();
+        self.mount(at, playing, preferences, heard);
     }
 
     fn mount(
@@ -269,7 +280,7 @@ impl Player {
             return;
         };
         let failed = movie.picture() == VideoState::Failed
-            || matches!(movie.soundtrack(), Soundtrack::Unplayable(_));
+            || matches!(movie.soundtrack(), Soundtrack::Unplayable(error) if error.is_unreadable());
         let next = self.failed_mirrors + 1;
         if !failed || self.streams(&info, preferences, next).is_none() {
             return;
@@ -294,7 +305,8 @@ impl Player {
                     &url,
                     bilibili_api::live::LIVE_REFERER,
                 ));
-                self.watch(movie, Duration::ZERO, true, heard);
+                let playing = self.starts_playing();
+                self.watch(movie, Duration::ZERO, playing, heard);
             }
             (false, _) => {
                 self.status = Status::Offline;

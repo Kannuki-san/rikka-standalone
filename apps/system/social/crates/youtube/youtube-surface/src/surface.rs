@@ -151,6 +151,14 @@ impl Surface for Tube {
         });
     }
 
+    fn wait_to_play(&mut self, view: ViewId) {
+        act_keyed(view, Tube::view_mut, |tube: &mut Tube| {
+            if let Some(player) = tube.player.as_mut() {
+                player.wait_to_play();
+            }
+        });
+    }
+
     fn close(&mut self, view: ViewId) {
         if self.fullscreen == Some(view) {
             self.fullscreen = None;

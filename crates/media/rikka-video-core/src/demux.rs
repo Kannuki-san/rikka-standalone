@@ -8,6 +8,7 @@ use rikka_ffmpeg::avcodec::{self, AVCodec};
 use rikka_ffmpeg::avformat::{self, AVStream};
 use rikka_ffmpeg::avutil::{self, AVRational};
 use rikka_ffmpeg::{InputContext, Interrupt};
+use rikka_types::Remote;
 
 const ALPHA_MODE: &CStr = c"alpha_mode";
 const NOMINAL: std::ops::RangeInclusive<f64> = 1.0..=240.0;
@@ -37,12 +38,8 @@ impl Demuxer {
         Self::from_input(InputContext::open(path)?)
     }
 
-    pub fn open_remote(
-        url: &str,
-        headers: &[(String, String)],
-        interrupt: &Interrupt,
-    ) -> Result<Self> {
-        Self::from_input(InputContext::open_remote(url, headers, interrupt)?)
+    pub fn open_remote(remote: &Remote, interrupt: &Interrupt) -> Result<Self> {
+        Self::from_input(InputContext::open_remote(remote, interrupt)?)
     }
 
     fn from_input(ctx: InputContext) -> Result<Self> {

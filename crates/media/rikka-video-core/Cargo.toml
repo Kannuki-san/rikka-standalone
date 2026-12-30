@@ -21,6 +21,7 @@ doctest = false
 rikka-ffmpeg.workspace = true
 rikka-gpu.workspace = true
 rikka-sync.workspace = true
+rikka-types.workspace = true
 rikka-vulkan.workspace = true
 rikka-worker.workspace = true
 thiserror.workspace = true

@@ -10600,6 +10600,7 @@ version = "0.1.0"
 dependencies = [
  "libloading 0.9.1",
  "rikka-shipped",
+ "rikka-types",
  "thiserror 2.0.21",
 ]
 
@@ -15187,6 +15188,7 @@ dependencies = [
  "rikka-ffmpeg",
  "rikka-gpu",
  "rikka-sync",
+ "rikka-types",
  "rikka-vulkan",
  "rikka-worker",
  "thiserror 2.0.21",

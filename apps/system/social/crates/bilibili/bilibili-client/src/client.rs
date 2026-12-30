@@ -1,3 +1,4 @@
+use std::num::NonZeroU32;
 use std::sync::Arc;
 
 use bilibili_api::{
@@ -11,6 +12,8 @@ use serde_json::Value;
 
 use crate::runtime::run;
 use crate::session::Session;
+
+const PIECE: NonZeroU32 = NonZeroU32::new(8 << 20).unwrap();
 
 #[derive(Clone)]
 pub struct Client {
@@ -29,16 +32,18 @@ impl std::fmt::Debug for Client {
 
 #[must_use]
 pub fn stream_locator(url: &str, referer: &str) -> Locator {
-    Locator::from(
-        Remote::new(url)
-            .with_header("Referer", referer)
-            .with_header("User-Agent", USER_AGENT),
-    )
+    Locator::from(streamed(url, referer))
 }
 
 #[must_use]
 pub fn video_locator(url: &str) -> Locator {
-    stream_locator(url, PLAY_REFERER)
+    Locator::from(streamed(url, PLAY_REFERER).in_pieces_of(PIECE))
+}
+
+fn streamed(url: &str, referer: &str) -> Remote {
+    Remote::new(url)
+        .with_header("Referer", referer)
+        .with_header("User-Agent", USER_AGENT)
 }
 
 impl Client {
