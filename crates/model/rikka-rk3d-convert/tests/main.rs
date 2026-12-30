@@ -1,3 +1,4 @@
+mod damaged;
 mod garments;
 mod importing;
 mod opening;

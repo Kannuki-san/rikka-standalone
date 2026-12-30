@@ -13769,6 +13769,7 @@ dependencies = [
  "rikka-polymesh",
  "rikka-rk3d",
  "rikka-spatial",
+ "rikka-test-property",
  "rikka-types",
  "rikka-unity",
  "rikka-vrm",
