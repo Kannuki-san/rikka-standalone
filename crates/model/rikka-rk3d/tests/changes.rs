@@ -232,6 +232,19 @@ fn deleted_point_does_not_touch_its_neighbours() {
 }
 
 #[test]
+fn every_pinned_corner_of_a_face_changes() {
+    let before = sample();
+    let mut after = before.clone();
+    let mesh = &mut torso(&mut after).mesh;
+    let mut polymesh = mesh.to_polymesh();
+    polymesh.uv_pins_mut("base").fill(true);
+    *mesh = mesh.with_edits(&polymesh).unwrap();
+    let changes = compare(&before, &after).unwrap();
+    assert_eq!(before.apply(&changes).unwrap(), after);
+    assert_eq!(after.apply(&changes.inverted()).unwrap(), before);
+}
+
+#[test]
 fn list_edits_name_their_items() {
     let before = sample();
     let mut after = before.clone();
