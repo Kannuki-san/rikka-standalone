@@ -58,9 +58,7 @@ pub(crate) fn focal(twitter: &Twitter, post: &Post) -> Element {
         media::grid(twitter, tweet, FOCAL_CONTENT);
         card::card(tweet, FOCAL_CONTENT);
         tweet.quoted.as_ref().map(|quoted| quote::quoted(twitter, quoted, FOCAL_CONTENT));
-        if let Some(note) = &tweet.note {
-            text::rich(note, 14.0, 0);
-        }
+        text::note(tweet);
         row! {
             text(when).label().muted();
             if tweet.is_edited() {

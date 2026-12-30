@@ -256,16 +256,14 @@ pub(crate) fn content(twitter: &Twitter, tweet: &Arc<Tweet>, width: f32) -> Elem
         media::grid(twitter, tweet, width);
         card::card(tweet, width);
         tweet.quoted.as_ref().map(|quoted| quote::quoted(twitter, quoted, width));
-        if let Some(note) = &tweet.note {
-            community_note(note);
-        }
+        text::note(tweet).map(community_note);
     }
     .gap(Space::SNUG)
     .fill_width()
     .any()
 }
 
-fn community_note(note: &twitter_core::Rich) -> Element {
+fn community_note(note: Element) -> Element {
     brand::outlined(
         column! {
             row! {
@@ -274,7 +272,7 @@ fn community_note(note: &twitter_core::Rich) -> Element {
             }
             .gap(Space::TIGHT)
             .align_items(Align::Center);
-            rich(note, 14.0, 0);
+            note;
         }
         .gap(Space::TIGHT)
         .fill_width(),

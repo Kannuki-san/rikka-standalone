@@ -1,7 +1,7 @@
 use std::ops::{BitOr, BitOrAssign};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Behavior(u16);
+pub struct Behavior(u32);
 
 impl Behavior {
     pub const NONE: Self = Self(0);
@@ -37,6 +37,10 @@ impl Behavior {
     pub const TRAVELS: Self = Self(1 << 14);
 
     pub const INTERCEPTS: Self = Self(1 << 15);
+
+    /// Acts when a primary press is released on it, and follows a press that a descendant shares
+    /// through [`EventCtx::share_pointer`](crate::EventCtx::share_pointer).
+    pub const PRESSABLE: Self = Self(1 << 16);
 
     #[must_use]
     pub const fn has(self, behavior: Behavior) -> bool {

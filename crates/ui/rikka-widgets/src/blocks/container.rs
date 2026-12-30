@@ -395,6 +395,7 @@ impl Widget for Container {
             | Behavior::MODAL.when(self.modal)
             | Behavior::TRACKS_HOVER.when(self.press.is_set() || self.on_motion.is_set())
             | Behavior::FOCUSABLE.when(self.press.is_set() && !self.focusless)
+            | Behavior::PRESSABLE.when(self.press.is_set())
     }
 
     fn same(&self, other: &Self) -> bool {
