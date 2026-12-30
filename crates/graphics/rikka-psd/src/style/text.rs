@@ -99,8 +99,7 @@ impl TextLayer {
             .collect()
     }
 
-    fn style(&self, data: &EngineValue) -> TextStyle {
-        let fonts = self.fonts();
+    fn style(data: &EngineValue, fonts: &[String]) -> TextStyle {
         let number = |key: &str| data.get(key).and_then(EngineValue::number);
         let flag = |key: &str| data.get(key).and_then(EngineValue::as_bool);
         let color = data
@@ -137,6 +136,7 @@ impl TextLayer {
         let Some(style_run) = self.engine.path(&["EngineDict", "StyleRun"]) else {
             return Vec::new();
         };
+        let fonts = self.fonts();
         let lengths = run_lengths(style_run);
         let runs = style_run
             .get("RunArray")
@@ -149,7 +149,7 @@ impl TextLayer {
                 length,
                 style: run
                     .path(&["StyleSheet", "StyleSheetData"])
-                    .map(|data| self.style(data))
+                    .map(|data| Self::style(data, &fonts))
                     .unwrap_or_default(),
             })
             .collect()

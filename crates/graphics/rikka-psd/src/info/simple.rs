@@ -198,10 +198,10 @@ pub(crate) fn read_metadata(reader: &mut Reader<'_>) -> Result<Vec<MetadataItem>
         let value = if matches!(&key.0, b"mdyn" | b"sgrp") && body.remaining() >= 4 {
             MetadataValue::Integer(body.u32()?)
         } else {
-            let raw = body.rest().to_vec();
+            let raw = body.rest();
             match read_versioned(&mut body) {
                 Ok(descriptor) if body.finish_padded() => MetadataValue::Descriptor(descriptor),
-                _ => MetadataValue::Raw(raw),
+                _ => MetadataValue::Raw(raw.to_vec()),
             }
         };
         items.push(MetadataItem {
