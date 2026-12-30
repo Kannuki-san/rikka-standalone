@@ -111,6 +111,15 @@ zoom = "ズーム"
 default-zoom = "既定のズーム"
 delete-profile = "削除"
 
+[browser.deleting]
+profile = "プロフィール「{name}」を削除しますか？"
+profile-detail = "このプロフィールのログイン、Cookie、履歴、サイトデータは完全に削除されます。"
+space = "スペース「{name}」を削除しますか？"
+space-detail = "ピン留めしたタブとフォルダーは削除され、開いているタブは閉じます。"
+folder = "フォルダー「{name}」を削除しますか？"
+folder-detail = "中のピン留めしたタブも削除されます。"
+delete = "削除"
+
 [browser.missing]
 title = "ページが見つかりません"
 

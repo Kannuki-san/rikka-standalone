@@ -6,7 +6,7 @@ use crate::command::Command;
 use crate::internal::Span;
 use crate::keys;
 use crate::model::Model;
-use crate::shell::Shell;
+use crate::shell::{Deleting, Shell};
 use crate::sidebar::Renaming;
 use browser_model::{
     EMOJI, FavoriteId, FolderId, Home, PinnedTabId, ProfileKey, Slot, Sound, SpaceIcon, SpaceId,
@@ -188,7 +188,7 @@ pub(crate) fn folder(model: &Model, folder: FolderId) -> Entries {
     entries.leaf(
         menu_item(tr!("browser.menu.delete-folder"))
             .icon(MaterialSymbol::DELETE)
-            .on_press(move |shell: &mut Shell| shell.delete_folder(folder)),
+            .on_press(move |shell: &mut Shell| shell.ask_to_delete(Deleting::Folder(folder))),
     );
     entries
 }
@@ -306,7 +306,7 @@ pub(crate) fn space(model: &Model, space: SpaceId) -> Entries {
         entries.leaf(
             menu_item(tr!("browser.menu.delete-space"))
                 .icon(MaterialSymbol::DELETE)
-                .on_press(move |shell: &mut Shell| shell.delete_space(space)),
+                .on_press(move |shell: &mut Shell| shell.ask_to_delete(Deleting::Space(space))),
         );
     }
     entries

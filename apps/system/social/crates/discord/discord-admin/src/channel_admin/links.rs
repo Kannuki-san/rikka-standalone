@@ -57,7 +57,7 @@ fn hook_row(hook: &Webhook) -> Element {
             button(icon(MaterialSymbol::DELETE).extent(Length::px(16.0)))
                 .ghost()
                 .small()
-                .on_press(move |chat: &mut Chat| chat.delete_channel_hook(&id));
+                .on_press(move |chat: &mut Chat| chat.ask_delete_channel_hook(&id));
         }
         .gap(Space::SNUG)
         .align_items(Align::Center)

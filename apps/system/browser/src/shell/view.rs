@@ -6,6 +6,7 @@ use crate::shell::Shell;
 
 const STAGE: &str = "browser-stage";
 const LEAVING: &str = "browser-leaving";
+const DELETING: &str = "browser-deleting";
 
 pub(crate) fn view(shell: &Shell) -> Element {
     let stage = component(|shell: &Shell| shell, stage)
@@ -13,7 +14,12 @@ pub(crate) fn view(shell: &Shell) -> Element {
         .build()
         .keyed(STAGE);
     let leaving = shell.leaving.map(|_| leaving(shell)).unwrap_or_default();
-    column_of(std::iter::once(stage).chain(leaving))
+    let deleting = shell
+        .deleting
+        .and_then(|deleting| deleting.prompt(shell))
+        .map(|prompt| prompt.keyed(DELETING).centered_on(STAGE).with_scrim())
+        .unwrap_or_default();
+    column_of(std::iter::once(stage).chain(leaving).chain(deleting))
         .fill()
         .build()
 }
