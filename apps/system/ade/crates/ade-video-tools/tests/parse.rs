@@ -109,5 +109,9 @@ fn subtitle_files_read_with_or_without_numbers_and_tags() {
         assert_eq!(read[1].to, Time::Seconds(62.0));
     }
     assert!(captions("nothing timed").is_err());
+    let written = "1\n00:00:01,000 --> 00:00:02,000\n<i>I</i> <3 you\n \n2\n00:00:03,000 --> 00:00:04,000\na < b > c\n";
+    let read = captions(written).expect("two captions");
+    let texts: Vec<&str> = read.iter().map(|caption| caption.text.as_str()).collect();
+    assert_eq!(texts, ["I <3 you", "a < b > c"]);
     assert!(SubtitleFormat::for_path("a.SRT".as_ref()).is_ok());
 }

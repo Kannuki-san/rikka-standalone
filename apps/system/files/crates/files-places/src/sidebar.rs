@@ -81,7 +81,11 @@ impl Sidebar {
             volume: None,
         });
 
-        for pin in bookmarks::load() {
+        let pins = bookmarks::load().unwrap_or_else(|error| {
+            tracing::warn!(%error, "failed to read the bookmarks");
+            Vec::new()
+        });
+        for pin in pins {
             places.push(Place {
                 name: Some(pin.name),
                 at: Some(pin.at),

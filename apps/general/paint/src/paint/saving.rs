@@ -26,11 +26,13 @@ impl Paint {
     pub(crate) fn save_as(&mut self) {
         if let Some(tab) = self.active_tab() {
             let id = tab.id();
+            self.commit_pending(id);
             self.show_save_dialog(id, true);
         }
     }
 
     pub(super) fn save_tab(&mut self, id: u64) {
+        self.commit_pending(id);
         let Some(tab) = self.tabs.iter().find(|tab| tab.id() == id) else {
             return;
         };
@@ -76,23 +78,17 @@ impl Paint {
         };
         spawn_blocking(
             move || chooser.run(),
-            move |paint: &mut Paint, active_layer: rikka_dialog::Result<ChooserResponse>| {
-                match active_layer {
-                    Ok(ChooserResponse::Files(paths)) => match paths.into_iter().next() {
-                        Some(path) => {
-                            paint.save_to(
-                                id,
-                                &with_format_extension(path, suggested),
-                                offers_options,
-                            );
-                        }
-                        None => paint.abandon_question(id),
-                    },
-                    Ok(ChooserResponse::Cancelled) => paint.abandon_question(id),
-                    Err(error) => {
-                        paint.abandon_question(id);
-                        paint.notice = Some(tr!("paint.save.unasked", reason = &error.to_string()));
+            move |paint: &mut Paint, chosen: rikka_dialog::Result<ChooserResponse>| match chosen {
+                Ok(ChooserResponse::Files(paths)) => match paths.into_iter().next() {
+                    Some(path) => {
+                        paint.save_to(id, &with_format_extension(path, suggested), offers_options);
                     }
+                    None => paint.abandon_question(id),
+                },
+                Ok(ChooserResponse::Cancelled) => paint.abandon_question(id),
+                Err(error) => {
+                    paint.abandon_question(id);
+                    paint.notice = Some(tr!("paint.save.unasked", reason = &error.to_string()));
                 }
             },
         );

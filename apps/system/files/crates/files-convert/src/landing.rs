@@ -43,8 +43,8 @@ impl Landing {
 
     pub(crate) fn settle(mut self) -> std::io::Result<PathBuf> {
         loop {
-            let name = rikka_format::unique_name(&self.name, |existing_name| {
-                self.folder.join(existing_name).symlink_metadata().is_ok()
+            let name = rikka_format::unique_name(&self.name, |candidate| {
+                self.folder.join(candidate).symlink_metadata().is_ok()
             });
             let target = self.folder.join(name);
             match rikka_fs::rename_new(&self.draft, &target) {
@@ -52,8 +52,8 @@ impl Landing {
                     self.settled = true;
                     return Ok(target);
                 }
-                Err(existing_name) if existing_name.kind() == ErrorKind::AlreadyExists => {}
-                Err(refused) => return Err(refused),
+                Err(error) if error.kind() == ErrorKind::AlreadyExists => {}
+                Err(error) => return Err(error),
             }
         }
     }

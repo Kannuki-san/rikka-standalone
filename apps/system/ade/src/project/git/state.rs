@@ -523,20 +523,29 @@ impl Git {
                     .map(|change| (change, self.is_ticked(change.path()))),
             );
 
+        let written = self.written_message();
         self.operation = Some(GitOperation::Committing);
         self.error_message = None;
         spawn_blocking(
             move || repo.commit(&draft).map_err(|error| error.to_string()),
-            landing(&self.root, Git::committed),
+            landing(&self.root, move |git: &mut Git, done| {
+                git.committed(written, done);
+            }),
         );
     }
 
-    fn committed(&mut self, done: Result<(), String>) {
+    fn written_message(&self) -> (u64, u64) {
+        (self.summary.revision(), self.description.revision())
+    }
+
+    fn committed(&mut self, written: (u64, u64), done: Result<(), String>) {
         self.operation = None;
         match done {
             Ok(()) => {
-                self.summary = TextDocument::new("");
-                self.description.reset("");
+                if self.written_message() == written {
+                    self.summary = TextDocument::new("");
+                    self.description.reset("");
+                }
                 self.unticked.clear();
             }
             Err(message) => self.error_message = Some(Arc::from(message)),

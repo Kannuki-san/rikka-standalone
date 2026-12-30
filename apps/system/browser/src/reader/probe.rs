@@ -12,9 +12,8 @@ const PROBE: &str = "rikka-browser-reader-probe";
 impl Shell {
     pub(crate) fn reader_started(&mut self, tab: TabId) {
         cancel((PROBE, tab));
-        if self.reader.forget(tab).is_some() {
-            self.reader_closed(tab);
-        }
+        self.reader.forget(tab);
+        self.reader_closed(tab);
     }
 
     pub(crate) fn probe_reader(&mut self, tab: TabId) {

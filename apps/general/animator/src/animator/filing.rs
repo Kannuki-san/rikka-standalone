@@ -13,6 +13,7 @@ use crate::animator::relinking::Relinking;
 use crate::animator::scene::Mark;
 use crate::animator::serving::{Answer, ServeError};
 use crate::opening::{self, Staged};
+use crate::wording;
 
 const AUTOSAVING: &str = "animator.autosave";
 const AUTOSAVE: Duration = Duration::from_secs(120);
@@ -631,6 +632,7 @@ impl Animator {
             None => chooser,
         };
         let scene = self.scene();
+        let (held, mark) = (self.filing.held, self.mark());
         let name = format!("{}.{}", self.scene_name(), Scene::EXTENSION);
         let document = self.filing.path.clone();
         let companions = self.companions();
@@ -664,9 +666,12 @@ impl Animator {
                 collection.write()?;
                 Ok(Some(collection.path().to_path_buf()))
             },
-            |animator: &mut Animator, collected: Result<Option<PathBuf>, CollectError>| {
+            move |animator: &mut Animator, collected: Result<Option<PathBuf>, CollectError>| {
                 match collected {
-                    Ok(Some(path)) => animator.read_scene(Opening::file(path)),
+                    Ok(Some(path)) if animator.filing.held == held && animator.mark() == mark => {
+                        animator.read_scene(Opening::file(path));
+                    }
+                    Ok(Some(path)) => animator.notice = Some(wording::saved_as(&path)),
                     Ok(None) => skip_view(),
                     Err(error) => {
                         animator.notice = Some(Label::from(animator_ui::error_chain(&error)))

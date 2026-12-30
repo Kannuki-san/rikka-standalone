@@ -24,6 +24,7 @@ files-core.workspace = true
 files-drives.workspace = true
 rikka-dirs.workspace = true
 rikka-fs.workspace = true
+tracing.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

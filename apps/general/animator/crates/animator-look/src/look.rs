@@ -337,6 +337,33 @@ impl Look {
         Ok(Arc::new(live))
     }
 
+    #[must_use]
+    pub fn names_asset(&self, path: &str) -> bool {
+        let in_graph = |graph: &Graph| {
+            graph.scopes().any(|(_, body)| {
+                let mut inputs = body.nodes().values().flat_map(|node| &node.inputs);
+                inputs.any(|(_, value)| matches!(value, SocketValue::Asset(held) if held == path))
+            })
+        };
+        let in_value = |value: &LookValue| match value {
+            LookValue::Asset(held) => held.as_str() == path,
+            LookValue::Texture(Some(texture)) => texture.asset.as_str() == path,
+            _ => false,
+        };
+        in_graph(&self.world)
+            || in_graph(&self.composite)
+            || self.materials.values().any(|graph| in_graph(graph))
+            || self
+                .slots
+                .iter()
+                .any(|(_, _, slot)| slot.values.values().any(in_value))
+            || self
+                .keys
+                .tracks()
+                .all_keys()
+                .any(|key| in_value(&key.value))
+    }
+
     pub fn map_assets(
         &mut self,
         library: &Library,

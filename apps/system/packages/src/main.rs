@@ -38,6 +38,7 @@ fn main() -> rikka_app::Result<()> {
                 .size(1240.0, 760.0)
                 .min_size(940.0, 580.0)
                 .on_start(|manager: &mut Manager| manager.start())
+                .on_close_request(Manager::close_requested)
                 .caption(manager::caption_bar),
         )
         .run()

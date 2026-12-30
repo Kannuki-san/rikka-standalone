@@ -52,6 +52,9 @@ remove-repository = "删除软件源"
 
 [packages.plan]
 title = "待应用的更改"
+leaving = "不应用就关闭吗？"
+leaving-detail = "还有待应用的更改。关闭此窗口会放弃这些更改。"
+leave = "放弃并关闭"
 adding = "待安装"
 removing = "待删除"
 and-more = "{listed}  以及其他 {count} 个"

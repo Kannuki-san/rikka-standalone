@@ -17,6 +17,7 @@ use crate::pending::Pending;
 use crate::picker::default_picker;
 use crate::session::Session;
 
+const PROBING: &str = "settings-replay-devices";
 const PICTURE_SECTION: &str = "settings-replay-picture";
 const SOUND_SECTION: &str = "settings-replay-sound";
 const SUBJECT_FIELD: &str = "settings-replay-subject";
@@ -48,7 +49,9 @@ pub(crate) struct Replay {
 impl Page for Replay {
     fn opened(&mut self, _: &Pending, session: &Session) {
         self.domain.open::<Self>(session);
-        self.devices.probe();
+        spawn_blocking_keyed(PROBING, Devices::probe, |replay: &mut Replay, devices| {
+            replay.devices = devices;
+        });
         let apps = self
             .domain
             .value(APPS)

@@ -17,6 +17,7 @@ use crate::pending::Pending;
 use crate::picker::{choose, default_picker};
 use crate::session::Session;
 
+const PROBING: &str = "settings-capture-devices";
 const PICTURE_QUALITY_FIELD: &str = "settings-capture-picture-quality";
 const AUDIO_DEVICE_FIELD: &str = "settings-capture-audio-device";
 const PICTURE_FORMATS: [(&str, &str); 4] = [
@@ -73,7 +74,9 @@ pub(crate) struct Capture {
 impl Page for Capture {
     fn opened(&mut self, _: &Pending, session: &Session) {
         self.domain.open::<Self>(session);
-        self.devices.probe();
+        spawn_blocking_keyed(PROBING, Devices::probe, |capture: &mut Capture, devices| {
+            capture.devices = devices;
+        });
         self.pictures.set_text(
             self.domain
                 .get::<String>(PICTURE_FOLDER)

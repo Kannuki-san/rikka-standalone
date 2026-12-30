@@ -3,14 +3,14 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
-use rikka_watch::{Event, Reach, Watcher};
+use rikka_watch::{Change, ChangeKind, Event, Reach, Watcher};
 
 use crate::sink::Sink;
 
 const MAX_DELAY_INTERVALS: u32 = 8;
 
 enum Command {
-    Changed(PathBuf),
+    Changed(Change),
     Lost,
     SetFolders(BTreeSet<PathBuf>),
     Stop,
@@ -61,7 +61,7 @@ impl Watch {
 fn start_watcher(commands: Sender<Command>) -> rikka_watch::Result<Watcher> {
     Watcher::spawn(move |event| {
         let command = match event {
-            Event::Changed(change) => Command::Changed(change.path),
+            Event::Changed(change) => Command::Changed(change),
             Event::Lost => Command::Lost,
         };
         let _ = commands.send(command);
@@ -69,7 +69,7 @@ fn start_watcher(commands: Sender<Command>) -> rikka_watch::Result<Watcher> {
 }
 
 fn run(watcher: Watcher, receiver: &Receiver<Command>, quiet: Duration, sink: &Sink) {
-    let mut watching = BTreeSet::new();
+    let mut folders = Folders::new(watcher);
     let mut changed_folders: BTreeSet<PathBuf> = BTreeSet::new();
     let mut deadline: Option<Instant> = None;
 
@@ -90,22 +90,25 @@ fn run(watcher: Watcher, receiver: &Receiver<Command>, quiet: Duration, sink: &S
         };
 
         match commands {
-            Some(Command::Changed(path)) => {
-                if let Some(folder) = folder_of(&path, &watching) {
-                    changed_folders.insert(folder);
+            Some(Command::Changed(change)) => {
+                if change.kind == ChangeKind::Removed {
+                    folders.disarm(&change.path);
+                }
+                changed_folders.extend(folders.touched(&change.path));
+                if !changed_folders.is_empty() {
                     deadline.get_or_insert_with(|| Instant::now() + quiet * MAX_DELAY_INTERVALS);
                 }
                 continue;
             }
             Some(Command::Lost) => {
-                if !watching.is_empty() {
-                    changed_folders.extend(watching.iter().cloned());
+                if !folders.wanted.is_empty() {
+                    changed_folders.extend(folders.wanted.iter().cloned());
                     deadline.get_or_insert_with(|| Instant::now() + quiet * MAX_DELAY_INTERVALS);
                 }
                 continue;
             }
-            Some(Command::SetFolders(folders)) => {
-                update_watches(&watcher, &mut watching, folders);
+            Some(Command::SetFolders(wanted)) => {
+                folders.want(wanted);
                 continue;
             }
             Some(Command::Stop) => return,
@@ -113,39 +116,68 @@ fn run(watcher: Watcher, receiver: &Receiver<Command>, quiet: Duration, sink: &S
         }
 
         deadline = None;
-        let folders = std::mem::take(&mut changed_folders);
-        if !folders.is_empty() {
-            sink(folders);
+        let mut changed = std::mem::take(&mut changed_folders);
+        if !changed.is_empty() {
+            changed.extend(folders.arm());
+            sink(changed);
         }
     }
 }
 
-fn update_watches(watcher: &Watcher, watching: &mut BTreeSet<PathBuf>, folders: BTreeSet<PathBuf>) {
-    for stale in watching.difference(&folders) {
-        watcher.unwatch(stale);
-    }
-    let added: BTreeSet<PathBuf> = folders
-        .difference(watching)
-        .filter(|folder| match watcher.watch(folder, Reach::Contents) {
-            Ok(()) => true,
-            Err(error) => {
-                tracing::debug!(%error, path = %folder.display(), "failed to watch folder");
-                false
-            }
-        })
-        .cloned()
-        .collect();
-
-    watching.retain(|folder| folders.contains(folder));
-    watching.extend(added);
+struct Folders {
+    watcher: Watcher,
+    wanted: BTreeSet<PathBuf>,
+    armed: BTreeSet<PathBuf>,
 }
 
-fn folder_of(path: &Path, watching: &BTreeSet<PathBuf>) -> Option<PathBuf> {
-    if watching.contains(path) {
-        return Some(path.to_owned());
+impl Folders {
+    fn new(watcher: Watcher) -> Folders {
+        Folders {
+            watcher,
+            wanted: BTreeSet::new(),
+            armed: BTreeSet::new(),
+        }
     }
-    let parent = path.parent()?;
-    watching.contains(parent).then(|| parent.to_owned())
+
+    fn want(&mut self, wanted: BTreeSet<PathBuf>) {
+        for stale in self.armed.difference(&wanted) {
+            self.watcher.unwatch(stale);
+        }
+        self.armed.retain(|folder| wanted.contains(folder));
+        self.wanted = wanted;
+        self.arm();
+    }
+
+    fn arm(&mut self) -> BTreeSet<PathBuf> {
+        let armed: BTreeSet<PathBuf> = self
+            .wanted
+            .difference(&self.armed)
+            .filter(|folder| match self.watcher.watch(folder, Reach::Contents) {
+                Ok(()) => true,
+                Err(error) => {
+                    tracing::debug!(%error, path = %folder.display(), "failed to watch folder");
+                    false
+                }
+            })
+            .cloned()
+            .collect();
+        self.armed.extend(armed.iter().cloned());
+        armed
+    }
+
+    fn disarm(&mut self, folder: &Path) {
+        if self.armed.remove(folder) {
+            self.watcher.unwatch(folder);
+        }
+    }
+
+    fn touched(&self, path: &Path) -> impl Iterator<Item = PathBuf> {
+        [path]
+            .into_iter()
+            .chain(path.parent())
+            .filter(|folder| self.wanted.contains(*folder))
+            .map(Path::to_owned)
+    }
 }
 
 impl Drop for Watch {

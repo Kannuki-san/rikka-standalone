@@ -133,7 +133,10 @@ fn started(
     if first {
         workbench.roster_mut().start_vigil(sender);
         workbench.glance_shelf();
-        let leftovers = project::leftovers();
+        let leftovers = project::leftovers().unwrap_or_else(|error| {
+            tracing::warn!(%error, "keeping the files of chats that cannot be listed");
+            Vec::new()
+        });
         spawn_blocking(
             move || {
                 leftovers

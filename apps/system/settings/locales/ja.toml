@@ -1140,6 +1140,9 @@ close = "閉じる"
 overridden = "{files} が「設定」の外で変更されたため、ここでの編集は破棄されました。確認してからもう一度適用してください。"
 refused = "設定を書き込めませんでした: {reason}"
 unavailable = "NixOS の構成を読み込めませんでした: {reason}"
+leaving = "適用せずに閉じますか？"
+leaving-detail = "システムの変更はまだ適用されていません。「設定」を閉じると破棄されます。"
+leave = "破棄して閉じる"
 
 [settings.system]
 machine = "デバイス"

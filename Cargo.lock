@@ -1552,6 +1552,7 @@ dependencies = [
  "rikka-video",
  "rikka-viewport",
  "rustc-hash 2.1.4",
+ "tempfile",
  "thiserror 2.0.21",
  "tokio",
  "tracing",
@@ -4168,9 +4169,11 @@ dependencies = [
  "rikka-archive",
  "rikka-file-operations",
  "rikka-format",
+ "rikka-fs",
  "rikka-mime",
  "rikka-sync",
  "rikka-types",
+ "tracing",
 ]
 
 [[package]]
@@ -4325,6 +4328,7 @@ dependencies = [
  "rikka-dirs",
  "rikka-fs",
  "tempfile",
+ "tracing",
 ]
 
 [[package]]

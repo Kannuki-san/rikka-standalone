@@ -6,6 +6,7 @@ use rikka_renderer::Scene;
 use rikka_terminal::{Config, Font, Options, Report, Session, screen};
 use rikka_theme::Theme;
 use rikka_types::{CursorShape, Key, KeyCode, KeyLocation, Modifiers, Point, PointerButton, Size};
+use rikka_ui::search::Search;
 use rikka_ui::{Event, Job, JobResult, Rendering, State, Styled, TypedUi, Work};
 
 const VIEW: Size = Size::new(640.0, 400.0);
@@ -24,19 +25,22 @@ pub(crate) fn alone() -> MutexGuard<'static, ()> {
 struct Window {
     session: Rc<Session>,
     font: Font,
+    search: Search,
     active: bool,
 }
 
-fn open_ui(session: &Rc<Session>, view: Size) -> TypedUi<Window> {
+fn open_ui(session: &Rc<Session>, search: &Search, view: Size) -> TypedUi<Window> {
     let mut ui = TypedUi::new(
         Window {
             session: Rc::clone(session),
             font: Config::load().font(),
+            search: search.clone(),
             active: true,
         },
         |window: &Window| {
             screen(Rc::clone(&window.session), window.font.clone())
                 .active(window.active)
+                .search(&window.search)
                 .grow(1.0)
                 .fill_width()
         },
@@ -51,6 +55,7 @@ pub(crate) struct Running {
     scene: Scene,
     view: Size,
     pub(crate) session: Rc<Session>,
+    pub(crate) search: Search,
 }
 
 impl Running {
@@ -62,11 +67,13 @@ impl Running {
         let options = options.shell("/bin/sh", [String::from("-c"), String::from(command)]);
         let session =
             Rc::new(Session::open(&options, |_: Report| {}).expect("failed to open PTY session"));
+        let search = Search::new();
         let mut running = Self {
-            ui: open_ui(&session, VIEW),
+            ui: open_ui(&session, &search, VIEW),
             scene: Scene::new(),
             view: VIEW,
             session,
+            search,
         };
         running.settle();
         running
@@ -117,7 +124,7 @@ impl Running {
     }
 
     pub(crate) fn fresh_rows(&self) -> Vec<String> {
-        let mut ui = open_ui(&self.session, self.view);
+        let mut ui = open_ui(&self.session, &Search::new(), self.view);
         ui.render(Rendering::new(&mut Scene::new()).with_time(Instant::now()));
         shown_rows(&ui.dump(), self.view)
     }

@@ -1,3 +1,4 @@
+use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -8,10 +9,13 @@ use animator_prop::{Board, BuiltinModel, PropLevels};
 use animator_screen::{Display, Fit, Source};
 use animator_shader::{SharedCompiler, SharedShaders};
 use animator_stage::{
-    Capture, CaptureView, Dressing, PanoramaRecorder, Render, Stage, StageScene, replica,
+    Capture, CaptureView, Dressing, PanoramaRecorder, Render, SharedStage, Stage, StageScene,
+    replica,
 };
+use rikka_image::Image;
 use rikka_physics_tailor::Quality;
-use rikka_shader_graph::{Builder, Graph, GraphKind, NodeKind};
+use rikka_renderer::Renderer;
+use rikka_shader_graph::{Arg, Builder, Graph, GraphKind, NodeKind, SocketValue};
 use rikka_sync::Mutex;
 use rikka_types::PixelSize;
 use rikka_viewport::{SceneCtx, ViewportScene};
@@ -122,6 +126,92 @@ fn panoramas_put_what_lies_ahead_in_the_middle() {
     );
 }
 
+fn surrounded_by(image: &Path) -> Arc<Look> {
+    let mut builder = Builder::new(GraphKind::World, shared_library());
+    let output = builder.node(NodeKind::Output);
+    let panorama = builder.external("world.panorama", []);
+    let file = SocketValue::Asset(image.to_string_lossy().into_owned());
+    builder.set(panorama, "image", Arg::Value(file));
+    let wire = builder.out(panorama, "environment");
+    builder.set(output, "environment", wire);
+    Arc::new(Look {
+        world: Arc::new(builder.finish().expect("a world with a panorama")),
+        ..Look::default()
+    })
+}
+
+fn paint(path: &Path, color: [u8; 4]) {
+    let (width, height) = (8, 4);
+    Image::from_rgba8(width, height, color.repeat((width * height) as usize))
+        .expect("an image")
+        .save(path)
+        .expect("the image is written");
+}
+
+fn captured(stage: &SharedStage, scene: &mut StageScene, renderer: &mut Renderer) -> Vec<u8> {
+    let (done, mut pictures) = tokio::sync::oneshot::channel();
+    stage.lock().capture(Capture {
+        frames: vec![0],
+        view: CaptureView::Free,
+        size: PixelSize::new(SIZE, SIZE),
+        done,
+    });
+    let uploads = renderer.uploads();
+    let deadline = Instant::now() + PATIENCE;
+    let picture = loop {
+        let draft = scene.build(SceneCtx {
+            gpu: renderer.gpu(),
+            uploads: &uploads,
+            width: SIZE,
+            height: SIZE,
+        });
+        if let Some(draft) = draft {
+            scene.record(draft, renderer);
+        }
+        match pictures.try_recv() {
+            Ok(result) => break result.expect("the capture renders").remove(0),
+            Err(_) => assert!(Instant::now() < deadline, "the capture finishes in time"),
+        }
+    };
+    let centre = ((SIZE / 2 * SIZE + SIZE / 2) * 4) as usize;
+    picture.rgba[centre..centre + 3].to_vec()
+}
+
+#[test]
+fn a_panorama_the_look_dropped_is_let_go() {
+    let folder = tempfile::tempdir().expect("a folder");
+    let (first, second) = (folder.path().join("a.png"), folder.path().join("b.png"));
+    paint(&first, [220, 0, 0, 255]);
+    paint(&second, [0, 0, 220, 255]);
+    let mut renderer = rikka_test_renderer::renderer("animator-assets-test")
+        .expect("a Vulkan device for the stage");
+    let stage = Arc::new(Mutex::new(Stage::new(
+        Arc::new(Mutex::new(Clock::default())),
+        false,
+        Quality::Low,
+    )));
+    let render = Arc::new(Mutex::new(Render::new(
+        false,
+        Dressing::new(SharedShaders::default(), SharedCompiler::default()),
+    )));
+    let mut scene = StageScene::new(&stage, &render);
+    let mut shown = |look: Arc<Look>| {
+        stage.lock().set_look(look);
+        captured(&stage, &mut scene, &mut renderer)
+    };
+
+    let red = shown(surrounded_by(&first));
+    assert!(red[0] > red[1] && red[0] > red[2], "{red:?}");
+    let blue = shown(surrounded_by(&second));
+    assert!(blue[2] > blue[0] && blue[2] > blue[1], "{blue:?}");
+    paint(&first, [0, 220, 0, 255]);
+    let green = shown(surrounded_by(&first));
+    assert!(
+        green[1] > green[0] && green[1] > green[2],
+        "the file is read again once the look names it again: {green:?}"
+    );
+}
+
 #[test]
 fn a_board_shows_what_a_camera_item_films() {
     let mut renderer = rikka_test_renderer::renderer("animator-screen-test")
@@ -183,40 +273,15 @@ fn a_board_shows_what_a_camera_item_films() {
     stage.set_props(&tracks);
     stage.set_look(Arc::new(look));
     stage.look_through(Some(viewer));
-    let (done, mut pictures) = tokio::sync::oneshot::channel();
-    stage.capture(Capture {
-        frames: vec![0],
-        view: CaptureView::Free,
-        size: PixelSize::new(SIZE, SIZE),
-        done,
-    });
     let stage = Arc::new(Mutex::new(stage));
     let render = Arc::new(Mutex::new(Render::new(
         false,
         Dressing::new(shaders, compiler),
     )));
     let mut scene = StageScene::new(&stage, &render);
-    let uploads = renderer.uploads();
-    let deadline = Instant::now() + PATIENCE;
-    let picture = loop {
-        let draft = scene.build(SceneCtx {
-            gpu: renderer.gpu(),
-            uploads: &uploads,
-            width: SIZE,
-            height: SIZE,
-        });
-        if let Some(draft) = draft {
-            scene.record(draft, &mut renderer);
-        }
-        match pictures.try_recv() {
-            Ok(result) => break result.expect("the capture renders").remove(0),
-            Err(_) => assert!(Instant::now() < deadline, "the capture finishes in time"),
-        }
-    };
-    let centre = ((SIZE / 2 * SIZE + SIZE / 2) * 4) as usize;
-    let pixel = &picture.rgba[centre..centre + 3];
+    let pixel = captured(&stage, &mut scene, &mut renderer);
     assert!(
-        is_red(pixel),
+        is_red(&pixel),
         "the board in the middle of the view shows the red wall the camera item films: {pixel:?}"
     );
 }

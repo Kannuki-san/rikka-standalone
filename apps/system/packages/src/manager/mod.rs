@@ -69,6 +69,7 @@ pub(crate) struct Manager {
     listing_view: ListingView,
     generations: Vec<Generation>,
     work: Work,
+    leaving: bool,
     error: Option<Error>,
 }
 
@@ -96,6 +97,7 @@ impl Manager {
             listing_view: ListingView::default(),
             generations: Vec::new(),
             work: Work::new(),
+            leaving: false,
             error: None,
         }
     }
@@ -107,6 +109,21 @@ impl Manager {
         self.read_options();
         self.read_declared();
         self.read_generations();
+    }
+
+    pub(crate) fn close_requested(&mut self) {
+        let is_applied = self.plan.is_unchanged() || self.work.running(Job::Apply).is_some();
+        match is_applied {
+            true => request_window(WindowRequest::Close),
+            false => self.leaving = true,
+        }
+    }
+
+    fn answer_leaving(&mut self, leaves: bool) {
+        self.leaving = false;
+        if leaves {
+            request_window(WindowRequest::Close);
+        }
     }
 
     fn open_index(&mut self) {

@@ -166,14 +166,22 @@ impl WindowsApps {
         &mut self,
         work: impl FnOnce(&Launcher) -> rikka_nt_launch::Result<()> + Send + 'static,
     ) {
+        self.work_then(work, |_| {});
+    }
+
+    fn work_then(
+        &mut self,
+        work: impl FnOnce(&Launcher) -> rikka_nt_launch::Result<()> + Send + 'static,
+        then: impl Fn(&mut WindowsApps) + 'static,
+    ) {
         let Ok(launcher) = self.launcher.clone() else {
             return;
         };
         self.failure = None;
         spawn_blocking(
             move || work(&launcher).map_err(|error| error.to_string()),
-            |page: &mut WindowsApps, done: Result<(), String>| {
-                page.is_resetting = false;
+            move |page: &mut WindowsApps, done: Result<(), String>| {
+                then(page);
                 if let Err(error) = done {
                     page.fail(error);
                 }
@@ -303,8 +311,11 @@ impl WindowsApps {
     pub(super) fn reset(&mut self) {
         motion::reshape();
         self.asks_to_reset = false;
-        self.work(|launcher| launcher.reset().map(drop));
         self.is_resetting = true;
+        self.work_then(
+            |launcher| launcher.reset().map(drop),
+            |page| page.is_resetting = false,
+        );
     }
 
     pub(super) fn open_drive(&mut self) {
