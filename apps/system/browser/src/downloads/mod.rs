@@ -38,6 +38,7 @@ impl Shell {
         if finished {
             self.download_finished(item);
         }
+        self.downloads_settled();
     }
 
     pub(crate) fn downloads_interrupted(&mut self, profile: ProfileId) {
@@ -117,13 +118,15 @@ impl Shell {
                 store.flush()?;
                 store.downloads(profile, KEPT)
             },
-            |shell: &mut Shell, stored: browser_store::Result<Vec<Download>>| match stored {
-                Ok(stored) => shell
-                    .browser()
-                    .page_services()
-                    .downloads_mut()
-                    .merge(stored),
-                Err(error) => tracing::warn!(%error, "failed to read download history"),
+            move |shell: &mut Shell, stored: browser_store::Result<Vec<Download>>| {
+                let mut downloads = shell.browser().page_services().downloads_mut();
+                match stored {
+                    Ok(stored) => downloads.merge(stored),
+                    Err(error) => {
+                        tracing::warn!(%error, "failed to read download history");
+                        downloads.unload(profile);
+                    }
+                }
             },
         );
     }

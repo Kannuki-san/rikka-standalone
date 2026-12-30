@@ -5,12 +5,57 @@ use crate::model::Closing;
 use crate::shell::Shell;
 use browser_model::take_closed;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Leaving {
+    Window,
+    Browser,
+}
+
 impl Shell {
     pub(crate) fn close_window(&mut self) {
-        request_window(WindowRequest::Close);
+        match self.browser.windows() == [self.id] {
+            true => self.ask_to_leave(Leaving::Window),
+            false => self.leave(Leaving::Window),
+        }
     }
 
     pub(crate) fn quit(&mut self) {
+        self.ask_to_leave(Leaving::Browser);
+    }
+
+    fn ask_to_leave(&mut self, leaving: Leaving) {
+        match self.running_downloads() {
+            0 => self.leave(leaving),
+            _ => self.leaving.set(Some(leaving)),
+        }
+    }
+
+    pub(crate) fn running_downloads(&self) -> usize {
+        self.browser.page_services().downloads().running()
+    }
+
+    pub(crate) fn answer_leaving(&mut self, leaves: bool) {
+        if let Some(leaving) = self.leaving.take()
+            && leaves
+        {
+            self.leave(leaving);
+        }
+    }
+
+    pub(crate) fn downloads_settled(&mut self) {
+        if self.leaving.is_some() && self.running_downloads() == 0 {
+            self.answer_leaving(true);
+        }
+    }
+
+    fn leave(&mut self, leaving: Leaving) {
+        match leaving {
+            Leaving::Window => request_window(WindowRequest::Close),
+            Leaving::Browser => self.close_all_windows(),
+        }
+    }
+
+    fn close_all_windows(&mut self) {
         self.browser.freeze_session();
         for window in self.browser.windows() {
             if let Some(sender) = self.browser.sender(window) {

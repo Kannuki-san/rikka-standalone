@@ -105,14 +105,16 @@ impl Shell {
         spawn_blocking(
             move || store.restore_archived(id),
             move |shell: &mut Shell, restored: browser_store::Result<Option<Restored>>| {
-                shell.pages.archive.drop_entry(id);
-                match restored {
-                    Ok(Some(restored)) => {
-                        let restored = Restored { space, ..restored };
-                        shell.reopened(restored);
+                let restored = match restored {
+                    Ok(restored) => restored,
+                    Err(error) => {
+                        tracing::warn!(%error, "failed to restore archived tab");
+                        return;
                     }
-                    Ok(None) => {}
-                    Err(error) => tracing::warn!(%error, "failed to restore archived tab"),
+                };
+                shell.pages.archive.drop_entry(id);
+                if let Some(restored) = restored {
+                    shell.reopened(Restored { space, ..restored });
                 }
             },
         );

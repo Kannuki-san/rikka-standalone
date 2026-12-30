@@ -63,6 +63,7 @@ fn clearing_keeps_running_downloads() {
         .collect();
     assert_eq!(cleared, [finished]);
     assert!(downloads.item(active).is_some());
+    assert_eq!(downloads.running(), 1);
     let activity = downloads.activity(ProfileKey::Private);
     assert_eq!(activity.running, 1);
     assert_eq!(activity.fraction, Some(0.5));
