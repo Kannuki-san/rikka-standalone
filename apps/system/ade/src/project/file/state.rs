@@ -14,6 +14,7 @@ use rikka_open::Link;
 use rikka_ui::search::{Action, Search};
 
 use crate::labels;
+use crate::occupancy;
 use crate::project::act::given;
 use crate::project::file::preview::{Face, Opened, Preview, TabId};
 use crate::project::git::Git;
@@ -829,6 +830,32 @@ impl Viewer {
             return;
         }
         shown.edits = edits;
+    }
+
+    pub(crate) fn edits(&self) -> occupancy::Edits {
+        self.tabs
+            .iter()
+            .map(|shown| match (shown.is_saving(), shown.is_unsaved()) {
+                (true, _) => occupancy::Edits::Saving,
+                (false, true) => occupancy::Edits::Unsaved,
+                (false, false) => occupancy::Edits::Saved,
+            })
+            .max()
+            .unwrap_or_default()
+    }
+
+    pub(crate) fn save_all(&mut self) {
+        for at in 0..self.tabs.len() {
+            if self.tabs[at].is_unsaved() {
+                self.save_at(at);
+            }
+        }
+    }
+
+    pub(crate) fn discard_unsaved(&mut self, git: &Git) {
+        while let Some(at) = self.tabs.iter().position(Shown::is_unsaved) {
+            self.drop_tab(at, git);
+        }
     }
 
     pub(crate) fn save(&mut self) {
