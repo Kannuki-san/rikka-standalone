@@ -16,6 +16,7 @@ pub mod writing;
 
 pub use client::Client;
 pub use discord::{Discord, Link};
+pub use gateway::wait_for_closed_sessions;
 pub use signing::{Method, Prompt, QrStep, SignInStep, WebSignIn};
 pub use stream::{Broadcast, BroadcastLine, Watch, WatchLine};
 pub use voice::{Call, Line};

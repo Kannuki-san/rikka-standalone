@@ -1,3 +1,5 @@
+mod farewell;
+
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
@@ -18,6 +20,10 @@ use crate::rest::Token;
 const GATEWAY: &str = "wss://gateway.discord.gg";
 const QUERY: &str = "/?encoding=json&v=9&compress=zlib-stream";
 const LONGEST_BACKOFF: Duration = Duration::from_secs(60);
+const FAREWELL_PATIENCE: Duration = Duration::from_secs(1);
+
+use farewell::Visit;
+pub use farewell::wait_for_closed_sessions;
 
 pub(crate) trait Listener: Send + Sync + 'static {
     fn dispatch(&self, event: &str, data: &str);
@@ -60,7 +66,11 @@ impl Gateway {
             sequence: None,
             healthy: false,
         };
-        runtime.spawn(connection.run());
+        let visit = Visit::begin();
+        runtime.spawn(async move {
+            let _visit = visit;
+            connection.run().await;
+        });
         let gateway = Gateway {
             commands,
             stop: Arc::new(stop),
@@ -125,12 +135,7 @@ impl Connection {
             if attempt == 0 {
                 self.announce(LinkState::Connecting);
             }
-            let mut stopped = self.stopped.clone();
-            let ended = tokio::select! {
-                ended = self.connect_and_serve() => ended,
-                _ = stopped.wait_for(|stop| *stop) => Ended::Stopped,
-            };
-            match ended {
+            match self.connect_and_serve().await {
                 Ended::Stopped => return,
                 Ended::SignedOut => {
                     self.resolve_first(First::SignedOut);
@@ -151,16 +156,20 @@ impl Connection {
             }
             attempt += 1;
             self.announce(LinkState::Reconnecting { attempt });
-            let mut stopped = self.stopped.clone();
             tokio::select! {
                 () = tokio::time::sleep(backoff(attempt)) => {}
-                _ = stopped.wait_for(|stop| *stop) => return,
+                () = told_to_stop(&mut self.stopped) => return,
             }
         }
     }
 
     async fn connect_and_serve(&mut self) -> Ended {
-        match self.open().await {
+        let mut stopped = self.stopped.clone();
+        let opened = tokio::select! {
+            opened = self.open() => opened,
+            () = told_to_stop(&mut stopped) => return Ended::Stopped,
+        };
+        match opened {
             Ok(socket) => self.serve(socket).await,
             Err(error) => {
                 tracing::debug!(%error, "Discord gateway unreachable");
@@ -255,8 +264,6 @@ impl Connection {
                         7 => return Ended::Resume,
                         9 => {
                             let resumable = frame.d.is_some_and(|data| data.get() == "true");
-                            let pause = Duration::from_millis(rand::rng().random_range(1000..5000));
-                            tokio::time::sleep(pause).await;
                             return if resumable { Ended::Resume } else { Ended::Restart };
                         }
                         10 => {
@@ -288,13 +295,13 @@ impl Connection {
                 }
                 command = self.inbox.recv(), if identified => {
                     let Some(payload) = command else {
-                        let _ = socket.close().await;
-                        return Ended::Stopped;
+                        return self.part(socket, identified).await;
                     };
                     if send(&mut socket, &payload).await.is_err() {
                         return Ended::Resume;
                     }
                 }
+                () = told_to_stop(&mut self.stopped) => return self.part(socket, identified).await,
                 () = tokio::time::sleep_until(wake), if beat.is_some() => {
                     let Some(state) = beat.as_mut() else {
                         continue;
@@ -314,6 +321,21 @@ impl Connection {
         }
     }
 
+    async fn part(&mut self, mut socket: rikka_net::WebSocket, identified: bool) -> Ended {
+        let goodbye = async {
+            while identified && let Ok(payload) = self.inbox.try_recv() {
+                send(&mut socket, &payload).await?;
+            }
+            socket.close().await
+        };
+        match tokio::time::timeout(FAREWELL_PATIENCE, goodbye).await {
+            Ok(Ok(())) => {}
+            Ok(Err(error)) => tracing::debug!(%error, "Discord gateway did not close cleanly"),
+            Err(_) => tracing::debug!("Discord gateway did not close in time"),
+        }
+        Ended::Stopped
+    }
+
     fn announce(&self, state: LinkState) {
         if let Some(listener) = self.listener.upgrade() {
             listener.link(state);
@@ -329,6 +351,10 @@ impl Connection {
 
 async fn send(socket: &mut rikka_net::WebSocket, payload: &Value) -> Result<(), rikka_net::Error> {
     socket.send_text(payload.to_string()).await
+}
+
+async fn told_to_stop(stopped: &mut watch::Receiver<bool>) {
+    let _ = stopped.wait_for(|stop| *stop).await;
 }
 
 fn backoff(attempt: u32) -> Duration {
