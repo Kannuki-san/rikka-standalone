@@ -2,8 +2,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bilibili_api::{
-    Bvid, Danmaku, LiveEvent, LivePlay, LiveRoom, Mode, PlayInfo, PlayerInfo, RoomId, Subtitle,
-    SubtitleTrack, Thread, Video, VideoDetail,
+    Bvid, Cid, Danmaku, LiveEvent, LivePlay, LiveRoom, Mode, PlayInfo, PlayerInfo, RoomId,
+    Subtitle, SubtitleTrack, Thread, Video, VideoDetail,
 };
 use rikka_app::prelude::*;
 use social_kit::ViewId;
@@ -182,7 +182,7 @@ impl Bili {
         };
         let client = player.client.clone();
         let info_client = client.clone();
-        let (landing, info_landing) = (bvid.clone(), bvid.clone());
+        let landing = bvid.clone();
         let info_bvid = bvid.clone();
         unscoped(|| {
             spawn_keyed(
@@ -196,7 +196,7 @@ impl Bili {
                 ("bilibili-player-info", cid.get()),
                 async move { info_client.player_info(&info_bvid, cid).await },
                 move |bili: &mut Bili, info: bilibili_api::Result<PlayerInfo>| match info {
-                    Ok(info) => bili.player_info_landed(&info_landing, info),
+                    Ok(info) => bili.player_info_landed(cid, info),
                     Err(error) => {
                         skip_view();
                         tracing::debug!("no bilibili player info: {error}");
@@ -222,9 +222,13 @@ impl Bili {
         self.playback_changed();
     }
 
-    fn player_info_landed(&mut self, bvid: &Bvid, info: PlayerInfo) {
+    fn player_info_landed(&mut self, cid: Cid, info: PlayerInfo) {
         let wants = self.preferences.choices.subtitles;
-        let Some(player) = self.player.as_mut().filter(|player| player.is_video(bvid)) else {
+        let Some(player) = self
+            .player
+            .as_mut()
+            .filter(|player| player.cid() == Some(cid))
+        else {
             return;
         };
         player.adopt_info(info);
