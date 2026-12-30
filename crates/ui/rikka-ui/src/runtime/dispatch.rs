@@ -106,6 +106,7 @@ impl UiTree {
                 position, button, ..
             } => {
                 let command = Command::for_button(*button);
+                self.set_tabbed(None, shared);
                 self.deliver_press(*position, *button, command, event, shared);
             }
             Event::PointerReleased { position, .. } => {
@@ -709,7 +710,21 @@ impl UiTree {
             None => order.len() - 1,
         };
         self.set_focus(Some(order[next]), shared);
+        self.set_tabbed(Some(order[next]), shared);
         self.focus_tips();
+    }
+
+    fn set_tabbed(&mut self, tabbed: Option<u64>, shared: &mut Shared<'_>) {
+        if self.tabbed == tabbed {
+            return;
+        }
+        for id in [self.tabbed, tabbed].into_iter().flatten() {
+            if let Some(node) = self.table.find(id) {
+                self.table.mark(&self.layouts, node, PAINT);
+            }
+        }
+        self.tabbed = tabbed;
+        shared.repaint = true;
     }
 
     fn set_focus(&mut self, focus: Option<u64>, shared: &mut Shared<'_>) {

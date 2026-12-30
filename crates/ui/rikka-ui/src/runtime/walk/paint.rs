@@ -46,6 +46,7 @@ impl Walk<'_> {
             clip: drawn.base.map(|clip| clip.shape),
             hovered: drawn.hovered,
             focused: drawn.focused,
+            tabbed: drawn.tabbed,
             focus_within: drawn.focus_within,
             departing: drawn.departing,
             clock: self.clock,

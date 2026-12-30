@@ -177,6 +177,7 @@ impl Walk<'_> {
             bounded,
             hovered: self.table.has(node, ENTERED),
             focused,
+            tabbed: focused && self.tabbed == self.focus,
             focus_within,
             departing: context.departing,
             background,
@@ -662,6 +663,7 @@ fn stale(was: &NodeGeometry, now: &NodeGeometry, instance: &Instance, behavior: 
         || room(was) != room(now)
         || was.hovered != now.hovered
         || was.focused != now.focused
+        || was.tabbed != now.tabbed
         || was.focus_within != now.focus_within
         || was.departing != now.departing
         || was.background != now.background

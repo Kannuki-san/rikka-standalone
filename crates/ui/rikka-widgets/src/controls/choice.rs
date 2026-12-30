@@ -1,13 +1,16 @@
 use rikka_types::{Rect, RoundedRect};
-use rikka_ui::{Align, Env, Inset, Layout, Length, PaintCtx, Style};
+use rikka_ui::{Align, Corner, Env, Inset, Layout, Length, PaintCtx, Style};
 
 use crate::control::ControlSize;
+use crate::controls::focus_ring;
 use crate::controls::press::Press;
 use crate::controls::ripple::Ripple;
 
 pub(crate) const ROW_PADDING: f32 = 8.0;
 
 const ROW_PADDING_Y: f32 = 6.0;
+
+const FOCUS_INSET: f32 = 4.0;
 
 pub(crate) fn layout(size: ControlSize, props: &Style) -> Layout {
     Layout::row()
@@ -53,5 +56,6 @@ pub(crate) fn paint_row(
         RoundedRect::circle(indicator.center(), target / 2.0),
         interactive,
     );
+    focus_ring::paint(ctx, bounds.inflate(-FOCUS_INSET), Corner::Item.radius());
     indicator
 }

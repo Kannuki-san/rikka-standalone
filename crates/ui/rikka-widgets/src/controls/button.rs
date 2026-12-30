@@ -6,6 +6,7 @@ use rikka_ui::{
 };
 
 use crate::control::ControlSize;
+use crate::controls::focus_ring;
 use crate::controls::press::Press;
 use crate::controls::ripple::Ripple;
 use crate::controls::spinner::spinner;
@@ -136,6 +137,7 @@ impl Face {
         let surface = RoundedRect::new(rect, radius);
         let ink = self.ink.unwrap_or_else(|| ctx.theme().palette().overlay);
         ripple.paint_in(ctx, press, surface, active, ink);
+        focus_ring::paint(ctx, rect, radius);
     }
 
     fn skin(&self, theme: &Theme, inert: bool) -> Skin {

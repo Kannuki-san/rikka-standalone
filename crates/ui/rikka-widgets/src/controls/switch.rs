@@ -6,6 +6,7 @@ use rikka_ui::{
 };
 
 use crate::control::ControlSize;
+use crate::controls::focus_ring;
 use crate::controls::press::Press;
 use crate::controls::ripple::engaged;
 
@@ -176,6 +177,7 @@ impl Widget for Switch {
         let knob = Rect::new(left, track.y() + inset, diameter + stretch, diameter);
 
         ctx.draw_quad(Quad::new(knob).fill(knob_color).radius(diameter / 2.0));
+        focus_ring::paint(ctx, track, radius);
     }
 
     fn event(&self, state: &mut SwitchState, event: &Event, ctx: &mut EventCtx<'_>) {
