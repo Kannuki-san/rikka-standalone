@@ -57,6 +57,8 @@ pub(crate) fn read(
         let mesh = described
             .mesh
             .and_then(|mesh| meshes.get(mesh as usize).copied().flatten());
+        let weights = morph_weights(document, described);
+        ctx.charge(size_of_val(weights) as u64)?;
         let node = &mut builder.model_mut().nodes[index];
         node.mesh = mesh;
         node.skin = described
@@ -74,7 +76,7 @@ pub(crate) fn read(
             .map(|lights| lights.light)
             .filter(|light| (*light as usize) < known_lights)
             .map(LightId);
-        node.morph_weights = morph_weights(document, described);
+        node.morph_weights = weights.to_vec();
         node.hidden = described
             .extensions
             .visibility
@@ -117,15 +119,14 @@ fn placement(described: &document::Node) -> Transform {
     }
 }
 
-fn morph_weights(document: &Document, described: &document::Node) -> Vec<f32> {
+fn morph_weights<'a>(document: &'a Document, described: &'a document::Node) -> &'a [f32] {
     if !described.weights.is_empty() {
-        return described.weights.clone();
+        return &described.weights;
     }
     described
         .mesh
         .and_then(|mesh| document.meshes.get(mesh as usize))
-        .map(|mesh| mesh.weights.clone())
-        .unwrap_or_default()
+        .map_or(&[], |mesh| mesh.weights.as_slice())
 }
 
 fn read_cameras(document: &Document, builder: &mut ModelBuilder) {

@@ -38,7 +38,7 @@ pub(crate) fn read(input: &Input<'_>, ctx: &mut ImportCtx<'_>) -> Result<Model> 
     if let Some(described) = v0::described(&document, ctx) {
         model.metadata.coordinates = legacy::COORDINATES;
         v0::materials(&described, &mut model, &texture_map, ctx);
-        let (vrm, legacy) = v0::read(&described, &model, &texture_map, &meshes, ctx);
+        let (vrm, legacy) = v0::read(&described, &model, &texture_map, &meshes, ctx)?;
         model.extensions.insert(vrm);
         model.extensions.insert(legacy);
         return Ok(model);

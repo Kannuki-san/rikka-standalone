@@ -2,7 +2,8 @@ use std::sync::Arc;
 
 use rikka_model_core::glam::{Vec3, Vec4};
 use rikka_model_core::{
-    Alpha, Error, Import, Limit, MemoryResolver, Model, Shading, TextureChannel, Track,
+    Alpha, Error, Import, ImportOptions, Limit, Limits, MemoryResolver, Model, Shading,
+    TextureChannel, Track,
 };
 
 use crate::support::{TEXTURE, read, registry, written};
@@ -126,6 +127,90 @@ fn repeated_connections_add_a_morph_target_once() {
     );
     let model = read("face.fbx", text.into_bytes());
     assert_eq!(model.meshes[0].morph_targets.len(), 1);
+}
+
+#[test]
+fn layers_multiplied_by_the_corners_stop_at_the_byte_limit() {
+    const TRIANGLES: usize = 600;
+    let layer = |index: usize, mapping: &str, values: &[usize]| {
+        let count = values.len();
+        let values: Vec<String> = values.iter().map(usize::to_string).collect();
+        format!(
+            "\t\tLayerElementUV: {index} {{\n\
+             \t\t\tMappingInformationType: \"{mapping}\"\n\
+             \t\t\tReferenceInformationType: \"Direct\"\n\
+             \t\t\tUV: *{count} {{\n\t\t\t\ta: {}\n\t\t\t}}\n\t\t}}\n",
+            values.join(",")
+        )
+    };
+    let corners: Vec<usize> = (0..TRIANGLES * 6).collect();
+    let document = |further_sets: usize, moved: usize| {
+        let layers: String = std::iter::once(layer(0, "ByPolygonVertex", &corners))
+            .chain((1..=further_sets).map(|index| layer(index, "AllSame", &[0, 0])))
+            .collect();
+        format!(
+            "; FBX 7.4.0 project file\n\
+            FBXHeaderExtension:  {{\n\tFBXVersion: 7400\n}}\n\
+            Objects:  {{\n\
+            \tGeometry: 10, \"Geometry::body\", \"Mesh\" {{\n\
+            \t\tVertices: *9 {{\n\t\t\ta: 0,0,0,1,0,0,0,1,0\n\t\t}}\n\
+            \t\tPolygonVertexIndex: *{} {{\n\t\t\ta: {}\n\t\t}}\n\
+            {layers}\
+            \t}}\n\
+            \tModel: 20, \"Model::body\", \"Mesh\" {{\n\t}}\n\
+            \tDeformer: 50, \"Deformer::face\", \"BlendShape\" {{\n\t}}\n\
+            \tDeformer: 60, \"SubDeformer::smile\", \"BlendShapeChannel\" {{\n\t}}\n\
+            \tGeometry: 70, \"Geometry::smile\", \"Shape\" {{\n\
+            \t\tIndexes: *{moved} {{\n\t\t\ta: {}\n\t\t}}\n\
+            \t\tVertices: *{} {{\n\t\t\ta: {}\n\t\t}}\n\
+            \t}}\n\
+            }}\n\
+            Connections:  {{\n\
+            \tC: \"OO\",10,20\n\
+            \tC: \"OO\",50,10\n\
+            \tC: \"OO\",60,50\n\
+            \tC: \"OO\",70,60\n\
+            }}\n",
+            TRIANGLES * 3,
+            vec!["0,1,-3"; TRIANGLES].join(","),
+            vec!["0"; moved].join(","),
+            moved * 3,
+            vec!["0,0,1"; moved].join(","),
+        )
+    };
+    let read = |text: String| {
+        let limits = Limits {
+            max_total_bytes: 4 << 20,
+            ..Limits::default()
+        };
+        Import::named_bytes("layers.fbx", text.into_bytes(), registry())
+            .options(ImportOptions::new().detailed(true).limits(limits))
+            .run()
+    };
+
+    let model = read(document(1, 1)).expect("the document is read");
+    assert_eq!(
+        model.meshes[0].morph_targets[0].vertices.len(),
+        TRIANGLES,
+        "every vertex of the moved point"
+    );
+    for (what, text) in [
+        ("UV sets of one value", document(1000, 1)),
+        ("one point moved again and again", document(1, TRIANGLES)),
+    ] {
+        let outcome = read(text);
+        assert!(
+            matches!(
+                outcome,
+                Err(Error::LimitsExceeded {
+                    limit: Limit::TotalBytes,
+                    ..
+                })
+            ),
+            "{what}: {:?}",
+            outcome.err()
+        );
+    }
 }
 
 #[test]

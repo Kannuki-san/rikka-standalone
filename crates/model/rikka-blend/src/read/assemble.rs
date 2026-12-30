@@ -401,6 +401,7 @@ fn geometry<'a>(
     let limits = &ctx.options().limits;
     limits.check(Limit::Vertices, assembly.vertices)?;
     limits.check(Limit::Indices, assembly.indices)?;
+    ctx.charge(converted.mesh.layer_bytes())?;
     for submesh in &mut converted.mesh.submeshes {
         if submesh.material.is_none() {
             submesh.material = Some(library.fallback(builder));
