@@ -61,10 +61,7 @@ impl Place {
     }
 
     pub(crate) fn installation(&self) -> Installation {
-        let home = self.launcher.home();
-        home.begin().expect("drive C: is made");
-        let changed = home.update(|config| config.settings.performance_mode = false);
-        changed.expect("it changes")
+        self.launcher.home().begin().expect("drive C: is made")
     }
 
     pub(crate) fn settle(&self, changes: &[Change]) {
