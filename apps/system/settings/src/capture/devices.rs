@@ -5,8 +5,10 @@ use rikka_ui::Label;
 pub(crate) struct Devices(Vec<CaptureDevice>);
 
 impl Devices {
-    pub(crate) fn probe(&mut self) {
-        self.0 = AudioCapture::devices().unwrap_or_default();
+    pub(crate) fn probe() -> Devices {
+        let devices = AudioCapture::devices()
+            .inspect_err(|error| tracing::warn!(%error, "failed to list capture devices"));
+        Devices(devices.unwrap_or_default())
     }
 
     fn of_kind(&self, kind: Option<CaptureKind>) -> impl Iterator<Item = &CaptureDevice> {
