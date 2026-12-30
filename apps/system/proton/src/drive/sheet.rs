@@ -36,6 +36,15 @@ pub(crate) fn view(shown: &Sheet) -> Element {
             tr!("proton.drive.save"),
             Drive::rename,
         ),
+        Sheet::Erasing(_, name) => confirm_prompt(
+            tr!("proton.drive.delete-title", name = name.as_str()),
+            tr!("proton.drive.delete-body"),
+            tr!("proton.drive.delete"),
+            Drive::answer_erase,
+        )
+        .keyed("proton-drive-erasing")
+        .centered_on(STAGE)
+        .build(),
     }
 }
 

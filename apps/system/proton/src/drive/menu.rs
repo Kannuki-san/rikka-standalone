@@ -60,7 +60,7 @@ fn items(drive: &Drive) -> Vec<MenuItem> {
         item(
             tr!("proton.drive.delete"),
             MaterialSymbol::DELETE_FOREVER,
-            Drive::erase,
+            Drive::ask_erase,
         ),
     ]);
     items

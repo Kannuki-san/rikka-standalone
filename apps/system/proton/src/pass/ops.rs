@@ -13,8 +13,8 @@ use rikka_proton_api::offload;
 use rikka_proton_pass::{AliasOptions, ItemId, ShareId, UserEvents};
 
 use crate::pass::Pass;
+use crate::pass::editor::Editor;
 use crate::pass::history::History;
-use crate::pass::vaults::VaultForm;
 use crate::workspace::ProductState;
 
 const ITEM: &str = "pass.item";
@@ -67,13 +67,17 @@ impl Pass {
 
     pub(super) fn ask_choices(&mut self, share: ShareId) {
         let clients = self.clients.clone();
-        self.spawn(
+        let Some(key) = self.editor.as_ref().map(Editor::key) else {
+            return;
+        };
+        self.spawn_keyed(
+            "pass.alias-options",
             async move {
                 let client = clients.pass()?;
                 Ok(alias_options(&client, &share).await?)
             },
-            |vault: &mut Pass, options: Result<AliasOptions, Failure>| {
-                let Some(editor) = vault.editor.as_mut() else {
+            move |vault: &mut Pass, options: Result<AliasOptions, Failure>| {
+                let Some(editor) = vault.editor_of(key) else {
                     skip_view();
                     return;
                 };
@@ -125,11 +129,8 @@ impl Pass {
         );
     }
 
-    pub(crate) fn drop_vault(&mut self) {
+    pub(super) fn drop_vault(&mut self, share: ShareId) {
         let clients = self.clients.clone();
-        let Some(share) = self.form.as_ref().and_then(VaultForm::share).cloned() else {
-            return;
-        };
         self.form = None;
         self.close();
 
@@ -160,6 +161,7 @@ impl Pass {
                 return;
             }
         };
+        let key = editor.key();
         editor.working();
         self.spawn(
             async move {
@@ -180,18 +182,23 @@ impl Pass {
                 };
                 result.map_err(Failure::from)
             },
-            |vault: &mut Pass, result: Result<DecryptedItem, Failure>| match result {
-                Ok(unlocked) => vault.item_saved(unlocked),
-                Err(reason) => {
-                    if let Some(editor) = vault.editor.as_mut() {
-                        editor.failed(reason);
-                    }
-                }
+            move |vault: &mut Pass, result: Result<DecryptedItem, Failure>| match (
+                result,
+                vault.editor_of(key),
+            ) {
+                (Ok(unlocked), Some(_)) => vault.item_saved(unlocked),
+                (Ok(unlocked), None) => vault.settled(Ok(unlocked)),
+                (Err(reason), Some(editor)) => editor.failed(reason),
+                (Err(reason), None) => vault.error.set(reason),
             },
         );
     }
 
-    pub(crate) fn erase(&mut self) {
+    fn editor_of(&mut self, key: u64) -> Option<&mut Editor> {
+        self.editor.as_mut().filter(|editor| editor.key() == key)
+    }
+
+    pub(super) fn erase(&mut self) {
         let clients = self.clients.clone();
         let Some(entry) = self.entry() else {
             return;
@@ -286,6 +293,7 @@ impl Pass {
             return;
         };
         let draft = Draft::from_opened(&moment);
+        let restored = self.chosen.clone();
         self.history = None;
 
         self.spawn(
@@ -293,9 +301,11 @@ impl Pass {
                 let client = clients.pass()?;
                 Ok(update_item(&client, &draft).await?)
             },
-            |vault: &mut Pass, done: Result<DecryptedItem, Failure>| match done {
-                Ok(unlocked) => vault.item_saved(unlocked),
-                Err(reason) => vault.error.set(reason),
+            move |vault: &mut Pass, done: Result<DecryptedItem, Failure>| match done {
+                Ok(unlocked) if vault.editor.is_none() && vault.chosen == restored => {
+                    vault.item_saved(unlocked);
+                }
+                done => vault.settled(done),
             },
         );
     }
@@ -308,8 +318,10 @@ impl Pass {
                 {
                     opened.pinned = unlocked.entry.pinned;
                 }
+                let share = unlocked.entry.share.clone();
                 self.vaults.put(unlocked);
                 self.want_logos();
+                self.reopen(&share);
             }
             Err(reason) => self.error.set(reason),
         }

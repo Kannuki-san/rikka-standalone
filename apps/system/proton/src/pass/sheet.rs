@@ -192,7 +192,7 @@ fn deleting(vault: &Pass, sheet: &FolderSheet, at: &Location) -> Element {
     let name = folder_name(vault.vaults(), at);
 
     column! {
-        text(tr!("proton.pass.folder-delete-title", name = name.as_str()))
+        text(tr!("proton.pass.delete-title", name = name.as_str()))
             .label()
             .semibold();
         text(tr!("proton.pass.folder-delete-body")).muted().fill_width();

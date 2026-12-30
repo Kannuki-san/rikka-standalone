@@ -29,6 +29,7 @@ const FOLDERS: &str = "mail.folders";
 const LISTING: &str = "mail.listing";
 const READING: &str = "mail.read";
 const TYPING: &str = "mail.typing";
+const STAGE: &str = "proton-mail-stage";
 
 const SETTLED: Duration = Duration::from_millis(350);
 
@@ -50,6 +51,7 @@ pub(crate) struct Mail {
     error: ErrorBanner,
     started: bool,
     place: Place,
+    erasing: Option<RowId>,
     #[state]
     compose: Option<Compose>,
     set_aside: Vec<Compose>,
@@ -78,6 +80,7 @@ impl Mail {
             error: ErrorBanner::default(),
             started: false,
             place: Place::default(),
+            erasing: None,
             compose: None,
             set_aside: Vec::new(),
         }
@@ -465,11 +468,18 @@ impl Mail {
         self.act(move |client| async move { trash(&client, &ids, &from).await });
     }
 
-    pub(crate) fn erase(&mut self) {
-        let Some(row) = self.shown().cloned() else {
-            return;
-        };
-        let ids = vec![row.id.clone()];
+    pub(crate) fn ask_erase(&mut self) {
+        self.erasing = self.shown().map(|row| row.id.clone());
+    }
+
+    fn answer_erase(&mut self, accepted: bool) {
+        if let Some(id) = self.erasing.take().filter(|_| accepted) {
+            self.erase(id);
+        }
+    }
+
+    fn erase(&mut self, id: RowId) {
+        let ids = vec![id];
         let folder = self.mailbox.shown().clone();
         self.leave(&ids);
         self.act(move |client| async move { delete(&client, &ids, &folder).await });
@@ -737,8 +747,23 @@ pub(crate) fn view(mail: &Mail) -> impl View {
         .fill_height();
         rule_upright();
         body(mail).grow(1.0).fill_height();
+        mail.erasing.as_ref().map(|_| erase_prompt());
     }
     .fill()
+    .build()
+    .keyed(STAGE)
+}
+
+fn erase_prompt() -> Element {
+    confirm_prompt(
+        tr!("proton.mail.erase-title"),
+        tr!("proton.mail.erase-body"),
+        tr!("proton.mail.erase"),
+        Mail::answer_erase,
+    )
+    .keyed("proton-mail-erasing")
+    .centered_on(STAGE)
+    .build()
 }
 
 fn body(mail: &Mail) -> Element {

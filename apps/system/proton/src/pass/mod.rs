@@ -7,6 +7,7 @@ mod history;
 mod list;
 mod marks;
 mod ops;
+mod question;
 mod rows;
 mod sheet;
 mod shelves;
@@ -35,6 +36,7 @@ use crate::pass::detail::Deed;
 use crate::pass::editor::Editor;
 use crate::pass::filing::EXPANDED;
 use crate::pass::history::History;
+use crate::pass::question::{Next, Question};
 use crate::pass::sheet::FolderSheet;
 use crate::pass::vaults::VaultForm;
 use crate::workspace::{ProductState, Workspace, WorkspaceId};
@@ -71,6 +73,7 @@ pub(crate) struct Pass {
     telling: bool,
     error: ErrorBanner,
     place: Place,
+    question: Option<Question>,
     #[state]
     editor: Option<Editor>,
     #[state]
@@ -107,6 +110,7 @@ impl Pass {
             telling: false,
             error: ErrorBanner::default(),
             place: Place::default(),
+            question: None,
             editor: None,
             form: None,
             history: None,
@@ -216,12 +220,18 @@ impl Pass {
     }
 
     pub(crate) fn choose(&mut self, at: Option<Location>) {
+        if self.asks_before(Next::Choose(at.clone())) {
+            return;
+        }
         self.vaults.select(at);
         self.close();
         self.want_logos();
     }
 
     pub(crate) fn show(&mut self, scope: ItemScope) {
+        if self.asks_before(Next::Show(scope)) {
+            return;
+        }
         self.vaults.show(scope);
         self.close();
         self.want_logos();
@@ -302,14 +312,23 @@ impl Pass {
             skip_view();
             return;
         }
+        self.select_item(entry.share.clone(), entry.id.clone());
+    }
 
+    fn select_item(&mut self, share: ShareId, id: ItemId) {
+        if self.asks_before(Next::Select(share.clone(), id.clone())) {
+            return;
+        }
         self.close();
-        self.chosen = Some((entry.share.clone(), entry.id.clone()));
-        self.open(&entry.share, &entry.id);
+        self.open(&share, &id);
+        self.chosen = Some((share, id));
         self.want_logos();
     }
 
     pub(crate) fn write(&mut self, item_type: ItemType) {
+        if self.asks_before(Next::Write(item_type)) {
+            return;
+        }
         let Some(at) = self.where_to() else {
             return;
         };
@@ -356,11 +375,17 @@ impl Pass {
     }
 
     pub(crate) fn write_vault(&mut self) {
+        if self.asks_before(Next::WriteVault) {
+            return;
+        }
         self.form = Some(VaultForm::fresh());
         self.editor = None;
     }
 
     pub(crate) fn edit_vault(&mut self, share: &ShareId) {
+        if self.asks_before(Next::EditVault(share.clone())) {
+            return;
+        }
         let Some(vault) = self.vaults.vault(share) else {
             return;
         };
@@ -373,6 +398,9 @@ impl Pass {
     }
 
     pub(crate) fn close_editor(&mut self) {
+        if self.asks_before(Next::Close) {
+            return;
+        }
         self.editor = None;
     }
 
@@ -476,6 +504,7 @@ pub(crate) fn view(vault: &Pass) -> impl View {
         if let Some(shown) = vault.sheet() {
             sheet::view(vault, shown);
         }
+        vault.question.as_ref().map(question::view);
     }
     .fill()
     .build()
