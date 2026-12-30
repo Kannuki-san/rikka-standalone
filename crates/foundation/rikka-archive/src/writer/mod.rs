@@ -9,7 +9,7 @@ pub use options::CreateOptions;
 
 use std::fmt;
 use std::fs::File;
-use std::io::{BufReader, BufWriter, Read, Seek, Write};
+use std::io::{self, BufReader, BufWriter, Read, Seek, Write};
 use std::path::Path;
 use std::time::SystemTime;
 
@@ -50,6 +50,28 @@ impl NewEntry {
             mode: source.mode,
             modified: source.modified,
         })
+    }
+}
+
+struct AsOpened<R> {
+    inner: R,
+    left: u64,
+}
+
+impl<R: Read> Read for AsOpened<R> {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        let wanted = buffer
+            .len()
+            .min(usize::try_from(self.left).unwrap_or(usize::MAX));
+        let read = self.inner.read(&mut buffer[..wanted])?;
+        if read == 0 && wanted > 0 {
+            return Err(io::Error::new(
+                io::ErrorKind::UnexpectedEof,
+                "the file became shorter while it was read",
+            ));
+        }
+        self.left -= read as u64;
+        Ok(read)
     }
 }
 
@@ -217,8 +239,13 @@ impl<'a> ArchiveWriter<'a> {
                 SourceKind::Directory => self.write_directory(entry)?,
                 SourceKind::Symlink { target } => self.write_symlink(entry, &target)?,
                 SourceKind::File { .. } => {
-                    let mut file = BufReader::new(File::open(&path)?);
-                    self.write_file(entry, &mut file)?;
+                    let file = File::open(&path)?;
+                    let size = file.metadata()?.len();
+                    let mut content = AsOpened {
+                        inner: BufReader::new(file),
+                        left: size,
+                    };
+                    self.write_file(NewEntry { size, ..entry }, &mut content)?;
                 }
             }
         }
