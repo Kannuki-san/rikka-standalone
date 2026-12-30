@@ -27,6 +27,7 @@ use rikka_model_core::glam::Mat4;
 use rikka_polymesh::Polymesh;
 use rustc_hash::FxHashSet;
 
+use super::material::slot_count;
 use crate::file::Record;
 use context::{BlendContext, Objects};
 
@@ -260,7 +261,7 @@ pub(crate) fn apply<'a>(
     let ctx = BlendContext {
         scope,
         objects: &objects,
-        material_count: object.int("totcol").unwrap_or(0).max(0) as usize,
+        material_count: slot_count(&object),
     };
     let evaluated = evaluate(mesh, &stack, &ctx, Purpose::Viewport);
     for note in evaluated.notes {
