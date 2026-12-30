@@ -308,10 +308,19 @@ impl Twitter {
     }
 
     pub(crate) fn compose(&mut self) {
+        self.open_sheet(None, None);
+    }
+
+    fn open_sheet(&mut self, reply_to: Option<Arc<Tweet>>, quote: Option<Arc<Tweet>>) {
         self.close_overlays();
         let sheet = self.composer_mut(Spot::Sheet);
-        if !sheet.is_sending() {
+        let id = |tweet: Option<&Arc<Tweet>>| tweet.map(|tweet| tweet.id);
+        let continues = id(sheet.reply_to()) == id(reply_to.as_ref())
+            && id(sheet.quote()) == id(quote.as_ref());
+        if !sheet.is_sending() && !continues {
             sheet.reset();
+            sheet.reply_to.set(reply_to);
+            sheet.quote.set(quote);
         }
         self.here_mut().composers.sheet_open.set(true);
     }
@@ -319,21 +328,23 @@ impl Twitter {
     pub(crate) fn compose_with(&mut self, text: &str) {
         self.compose();
         let sheet = self.composer_mut(Spot::Sheet);
+        if sheet.is_sending() {
+            return;
+        }
+        sheet.reset();
         sheet.draft.set_text(text);
         sheet.typed();
     }
 
     pub(crate) fn reply(&mut self, tweet: Arc<Tweet>) {
-        self.compose();
-        self.composer_mut(Spot::Sheet).reply_to.set(Some(tweet));
+        self.open_sheet(Some(tweet), None);
     }
 
     pub(crate) fn quote(&mut self, tweet: Arc<Tweet>) {
         if !tweet.can_repost(self.me().map(|me| me.id)) {
             return;
         }
-        self.compose();
-        self.composer_mut(Spot::Sheet).quote.set(Some(tweet));
+        self.open_sheet(None, Some(tweet));
     }
 
     pub(crate) fn post_limit(&self) -> usize {
