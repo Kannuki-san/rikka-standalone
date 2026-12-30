@@ -1,7 +1,8 @@
+use rikka_mcp::Failure;
 use rikka_mcp::protocol::{Revision, Tool};
 use serde_json::json;
 
-use crate::support::{Fixture, Raw, client, serve};
+use crate::support::{Fixture, PATIENCE, Raw, client, modern_meta, serve};
 
 #[tokio::test(flavor = "multi_thread")]
 async fn initialize_serves_legacy_client() {
@@ -36,6 +37,52 @@ async fn initialize_serves_legacy_client() {
     fixture.change();
     let changed = raw.next().await;
     assert_eq!(changed["method"], json!("notifications/tools/list_changed"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn list_without_end_is_given_up() {
+    let (near, far) = tokio::io::duplex(1 << 16);
+    let mut server = Raw::new(far);
+    let (client, _notes) = client(near);
+    tokio::spawn(async move {
+        loop {
+            let asked = server.next().await;
+            server
+                .send(json!({
+                    "jsonrpc": "2.0", "id": asked["id"],
+                    "result": { "tools": [], "nextCursor": "again" },
+                }))
+                .await;
+        }
+    });
+
+    let listed = tokio::time::timeout(PATIENCE, client.list_all::<Tool>()).await;
+    assert!(
+        matches!(listed, Ok(Err(Failure::EndlessList))),
+        "{listed:?}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn call_that_reuses_a_running_id_never_starts() {
+    let (fixture, stopped) = Fixture::new();
+    let mut raw = Raw::new(serve(fixture));
+    let call = |tool: &str| {
+        json!({
+            "jsonrpc": "2.0", "id": 7, "method": "tools/call",
+            "params": { "name": tool, "_meta": modern_meta() },
+        })
+    };
+    raw.send(call("idle")).await;
+    let refused = raw.ask(call("wait")).await;
+    assert_eq!(refused["error"]["code"], json!(-32600));
+    drop(raw);
+
+    let ran = tokio::time::timeout(PATIENCE, stopped).await;
+    assert!(
+        matches!(ran, Ok(Err(_))),
+        "the refused call was started: {ran:?}"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]

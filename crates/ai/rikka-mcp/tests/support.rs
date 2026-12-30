@@ -88,6 +88,7 @@ impl Tools for Fixture {
                     CallToolResult::from_answer(Ok(Reply::new(format!("said {text}"))))
                 }))
             }
+            "idle" => Ok(Box::pin(std::future::pending())),
             "wait" => {
                 let guard = Stopped(self.stopped.lock().take());
                 Ok(Box::pin(async move {

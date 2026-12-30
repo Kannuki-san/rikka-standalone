@@ -600,6 +600,7 @@ rikka-sync = { path = "crates/foundation/rikka-sync" }
 rikka-syncobj = { path = "crates/foundation/rikka-syncobj" }
 rikka-syntax = { path = "crates/ui/rikka-syntax" }
 rikka-sysmon = { path = "crates/status/rikka-sysmon" }
+rikka-tar = { path = "crates/foundation/rikka-tar" }
 rikka-terminal = { path = "crates/ui/rikka-terminal" }
 rikka-terminal-sprites = { path = "crates/ui/rikka-terminal-sprites" }
 rikka-test-alloc = { path = "crates/foundation/rikka-test-alloc" }

@@ -9487,6 +9487,7 @@ dependencies = [
  "rikka-encoding",
  "rikka-fs",
  "rikka-parallel",
+ "rikka-tar",
  "rikka-types",
  "sevenz-rust2",
  "tar",
@@ -13469,6 +13470,7 @@ dependencies = [
 name = "rikka-psd-render"
 version = "0.1.0"
 dependencies = [
+ "rikka-color-lookup",
  "rikka-parallel",
  "rikka-psd",
  "rikka-simd",
@@ -14446,6 +14448,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "rikka-tar"
+version = "0.1.0"
+dependencies = [
+ "tar",
+]
+
+[[package]]
 name = "rikka-task-manager"
 version = "0.1.0"
 dependencies = [
@@ -15066,6 +15075,7 @@ dependencies = [
  "rikka-model",
  "rikka-model-core",
  "rikka-sync",
+ "rikka-tar",
  "rikka-test-property",
  "rikka-types",
  "rustc-hash 2.1.4",

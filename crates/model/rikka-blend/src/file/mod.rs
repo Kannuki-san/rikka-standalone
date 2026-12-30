@@ -24,6 +24,8 @@ const LIBRARY: [u8; 4] = *b"LI\0\0";
 const LINK_DEPTH: usize = 16;
 const FOLLOWED_AT_LEAST: usize = 1 << 24;
 const FOLLOWED_PER_BLOCK: usize = 16;
+const COPIED_AT_LEAST: usize = 256 << 20;
+const COPIED_PER_BYTE: usize = 4;
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Block {
@@ -68,6 +70,7 @@ pub(crate) struct Blend<'a> {
     names: OnceCell<FxHashMap<String, u32>>,
     links: OnceCell<&'a [Blend<'a>]>,
     left_to_follow: Cell<usize>,
+    left_to_copy: Cell<usize>,
 }
 
 impl<'a> Blend<'a> {
@@ -126,7 +129,7 @@ impl<'a> Blend<'a> {
             owners.push(owner);
         }
         let followed = FOLLOWED_AT_LEAST + blocks.len() * FOLLOWED_PER_BLOCK;
-        Ok(Self {
+        let blend = Self {
             bytes,
             header,
             sdna,
@@ -141,7 +144,10 @@ impl<'a> Blend<'a> {
             names: OnceCell::new(),
             links: OnceCell::new(),
             left_to_follow: Cell::new(followed),
-        })
+            left_to_copy: Cell::new(0),
+        };
+        blend.start_mesh();
+        Ok(blend)
     }
 
     pub(crate) fn with_uri(mut self, uri: String) -> Self {
@@ -161,6 +167,20 @@ impl<'a> Blend<'a> {
         let left = self.left_to_follow.get();
         self.left_to_follow.set(left.saturating_sub(1));
         left > 0
+    }
+
+    pub(crate) fn start_mesh(&self) {
+        let copied = self.size().saturating_mul(COPIED_PER_BYTE);
+        self.left_to_copy.set(copied.max(COPIED_AT_LEAST));
+    }
+
+    pub(crate) fn copies(&self, bytes: usize) -> bool {
+        let left = self.left_to_copy.get().checked_sub(bytes);
+        self.left_to_copy.set(left.unwrap_or(0));
+        if left.is_none() {
+            self.left_to_follow.set(0);
+        }
+        left.is_some()
     }
 
     pub(crate) fn is_endless(&self) -> bool {
@@ -214,7 +234,7 @@ impl<'a> Blend<'a> {
                 layout
                     .field(name)
                     .filter(|field| !field.pointer)
-                    .and_then(|field| bytes.get(field.offset..field.offset + field.size))
+                    .and_then(|field| field.of(bytes))
                     .map(record::c_string)
                     .filter(|text| !text.is_empty())
             };
@@ -232,7 +252,7 @@ impl<'a> Blend<'a> {
 
     fn pointer_in(&self, layout: &Layout, bytes: &[u8], name: &str) -> Option<u64> {
         let field = layout.field(name).filter(|field| field.pointer)?;
-        let slot = bytes.get(field.offset..field.offset + self.pointer_size())?;
+        let slot = field.of(bytes)?.get(..self.pointer_size())?;
         Some(record::address(slot, self.endian())).filter(|&address| address != 0)
     }
 
@@ -241,13 +261,8 @@ impl<'a> Blend<'a> {
             self.block(self.data_block(owner, self.pointer_in(layout, bytes, "packedfile")?)?);
         let file_layout = self.sdna.layouts.get(file.layout as usize)?;
         let file_bytes = self.bytes_of(file);
-        let size_field = file_layout.field("size")?;
-        let size = self.endian().u32(
-            file_bytes
-                .get(size_field.offset..size_field.offset + 4)?
-                .try_into()
-                .ok()?,
-        ) as usize;
+        let size = file_layout.field("size")?.of(file_bytes)?;
+        let size = self.endian().u32(*size.first_chunk()?) as usize;
         let data =
             self.block(self.data_block(owner, self.pointer_in(file_layout, file_bytes, "data")?)?);
         let data = self.bytes_of(data);
@@ -294,7 +309,8 @@ impl<'a> Blend<'a> {
             .partition_point(|block| block.start <= at)
             .checked_sub(1)?;
         let block = &self.blocks[index];
-        (at < block.start + block.length.max(1)).then(|| block.old + (at - block.start) as u64)
+        (at < block.start + block.length.max(1))
+            .then(|| block.old.wrapping_add((at - block.start) as u64))
     }
 
     pub(crate) fn record_of(&'a self, index: u32) -> Option<Record<'a>> {

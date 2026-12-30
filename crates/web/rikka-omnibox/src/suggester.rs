@@ -71,7 +71,6 @@ impl SuggesterBuilder {
     pub fn build(self) -> Result<Suggester> {
         let mut builder = Client::builder()
             .cookies(false)
-            .referer(false)
             .retry(RetryPolicy::never())
             .timeout(self.timeout)
             .connect_timeout(self.timeout)

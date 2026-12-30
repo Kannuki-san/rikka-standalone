@@ -5,8 +5,8 @@ use std::time::Duration;
 
 use futures_util::{Stream as FuturesStream, StreamExt};
 use rikka_net::{
-    Bytes, Client, EventDecoder, HeaderMap, HeaderValue, RequestBuilder, Response, RetryPolicy,
-    Url, header,
+    Bytes, Client, EventDecoder, HeaderMap, HeaderValue, Redirect, RequestBuilder, Response,
+    RetryPolicy, Url, header,
 };
 use serde_json::Value;
 
@@ -19,12 +19,14 @@ use crate::stop::Stop;
 const READ_TIMEOUT: Duration = Duration::from_secs(180);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 const REFUSALS_ANSWERED: usize = 2;
+const REDIRECTS_FOLLOWED: usize = 5;
 
 pub fn client(read: Duration, connect: Duration) -> Result<Client> {
     Client::builder()
         .read_timeout(read)
         .connect_timeout(connect)
         .cookies(false)
+        .redirect(Redirect::SameOrigin(REDIRECTS_FOLLOWED))
         .retry(RetryPolicy::new().non_idempotent(true))
         .build()
         .map_err(failure::translate)
@@ -242,6 +244,11 @@ where
                 }
                 if state.drained {
                     return None;
+                }
+                if state.decoder.is_overlong() {
+                    state.drained = true;
+                    let overlong = Error::Malformed("an event is too long".to_owned());
+                    return Some((Err(overlong), state));
                 }
 
                 match state.bytes.next().await {

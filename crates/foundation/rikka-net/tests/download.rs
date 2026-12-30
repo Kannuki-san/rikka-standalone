@@ -112,6 +112,38 @@ async fn download_resumes_partial_file() {
 }
 
 #[tokio::test]
+async fn download_restarts_when_its_source_changed_size() {
+    let attempts = Arc::new(AtomicU32::new(0));
+    let seen = Arc::clone(&attempts);
+
+    let url = spawn(move |request: Request| {
+        Some(match seen.fetch_add(1, Ordering::SeqCst) {
+            0 => truncated(200, &[], &[b'x'; 8], BODY.len() + 1),
+            _ if request.header("range").is_some() => response(
+                206,
+                &[(
+                    "content-range",
+                    &format!("bytes 8-{}/{}", BODY.len() - 1, BODY.len()),
+                )],
+                &BODY[8..],
+            ),
+            _ => response(200, &[], BODY),
+        })
+    })
+    .await;
+
+    let directory = TempDir::new().expect("a temporary directory");
+    let destination = directory.path().join("payload.bin");
+    Client::new()
+        .download(&url, &destination)
+        .retry(RetryPolicy::new().initial_delay(Duration::from_millis(1)))
+        .start()
+        .await
+        .expect("the download starts over and finishes");
+    assert_eq!(std::fs::read(&destination).expect("the file exists"), BODY);
+}
+
+#[tokio::test]
 async fn download_restarts_when_range_rejected() {
     let attempts = Arc::new(AtomicU32::new(0));
     let seen = Arc::clone(&attempts);

@@ -351,3 +351,38 @@ fn cff2_outlines_follow_weight_axis() {
     assert!(compared > 500);
     assert!(heavier * 10 >= compared * 9, "{heavier} of {compared}");
 }
+
+fn cff2_index(items: &[&[u8]]) -> Vec<u8> {
+    let mut index = one_byte_index(items);
+    index.splice(0..0, [0, 0]);
+    index
+}
+
+fn cff2_font(charstrings: &[&[u8]]) -> Vec<u8> {
+    let header_and_top = 5 + 13;
+    let charstrings_at = header_and_top + 4;
+    let charstrings = cff2_index(charstrings);
+    let mut table = vec![2, 0, 5, 0, 13];
+    table.extend(dict_int(charstrings_at));
+    table.push(17);
+    table.extend(dict_int(charstrings_at + charstrings.len()));
+    table.extend([12, 36, 0, 0, 0, 0]);
+    table.extend(charstrings.clone());
+    table.extend(cff2_index(&[&[139, 139, 18]]));
+    rikka_test_fonts::sfnt(&[
+        (b"CFF2", table),
+        (b"head", rikka_test_fonts::head(1000)),
+        (b"maxp", rikka_test_fonts::maxp(2)),
+    ])
+}
+
+#[test]
+fn cff2_variation_data_is_chosen_only_before_blending() {
+    let square: &[u8] = &[139, 15, 239, 140, 16, 239, 21, 239, 6, 239, 7];
+    let switching: &[u8] = &[239, 140, 16, 239, 21, 139, 15, 239, 6, 239, 7];
+    let data = cff2_font(&[square, switching]);
+    let font = Font::new(&data).unwrap();
+    let drawn = |glyph| outline(&font, glyph, &Location::default());
+    assert_eq!(drawn(0).unwrap().contours(), 1);
+    assert!(drawn(1).is_none());
+}

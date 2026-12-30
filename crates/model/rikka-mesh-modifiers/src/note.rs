@@ -27,6 +27,7 @@ pub enum SkipReason {
     NonMeshInCollection,
     BindRequired,
     VertexCountMismatch,
+    TooLarge,
 }
 
 impl fmt::Display for SkipReason {
@@ -60,6 +61,7 @@ impl fmt::Display for SkipReason {
             SkipReason::VertexCountMismatch => {
                 formatter.write_str("original vertex count mismatch")
             }
+            SkipReason::TooLarge => formatter.write_str("the mesh would grow too large"),
         }
     }
 }

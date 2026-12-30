@@ -25,6 +25,10 @@ const BLENDER_TO_UNITY: CoordinateSystem = CoordinateSystem {
 };
 
 pub(crate) fn packed(file: &Path, bytes: &[u8]) {
+    packed_with(file, bytes, "");
+}
+
+fn packed_with(file: &Path, bytes: &[u8], further: &str) {
     let winter = Outfit {
         model: MODEL,
         hidden: &[JACKET_OBJECT],
@@ -47,7 +51,7 @@ pub(crate) fn packed(file: &Path, bytes: &[u8]) {
             Asset {
                 guid: WINTER,
                 path: "Assets/Avatar/Avatar.prefab",
-                bytes: prefab(&winter),
+                bytes: [prefab(&winter), further.as_bytes().to_vec()].concat(),
                 meta: plain_meta(WINTER),
             },
             Asset {
@@ -106,6 +110,38 @@ fn prefab_outfits_the_model_beside_its_package() {
     assert_eq!(follow.node, node(&model, "LeftTwist"));
     assert_eq!(follow.source, node(&model, "LeftHand"));
     assert_eq!(follow.ratio, 0.5);
+}
+
+#[test]
+fn objects_lying_in_themselves_are_passed_over_promptly() {
+    const TRANSFORMS: usize = 20_000;
+    const COMPONENTS: usize = 2_000;
+    let looped = |index: usize| 1_000_000 + index % TRANSFORMS;
+    let mut further = String::new();
+    for index in 0..TRANSFORMS {
+        further.push_str(&format!(
+            "--- !u!4 &{}\nTransform:\n  m_GameObject: {{fileID: {}}}\n  m_Father: {{fileID: {}}}\n",
+            looped(index),
+            2_000_000 + index,
+            looped(index + 1)
+        ));
+    }
+    for index in 0..COMPONENTS {
+        further.push_str(&format!(
+            "--- !u!114 &{}\nMonoBehaviour:\n  m_GameObject: {{fileID: {}}}\n  pull: 0.2\n  ignoreTransforms: []\n",
+            3_000_000 + index,
+            looped(index)
+        ));
+    }
+    let folder = tempfile::tempdir().expect("scratch folder");
+    let bytes = humanoid(CoordinateSystem::CANONICAL);
+    let path = folder.path().join("Avatar/FBX/Avatar.fbx");
+    place(&path, &bytes);
+    let package = folder.path().join("Avatar/Avatar.unitypackage");
+    packed_with(&package, &bytes, &further);
+
+    let model = rikka_model::import(&path).expect("the avatar is read");
+    assert_eq!(model.node(node(&model, "Body")).morph_weights, [1.0]);
 }
 
 #[test]

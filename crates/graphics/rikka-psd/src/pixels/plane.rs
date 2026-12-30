@@ -38,7 +38,7 @@ impl Depth {
     }
 
     pub fn plane_bytes(self, width: u32, height: u32) -> u64 {
-        self.row_bytes(width) as u64 * u64::from(height)
+        (self.row_bytes(width) as u64).saturating_mul(u64::from(height))
     }
 }
 

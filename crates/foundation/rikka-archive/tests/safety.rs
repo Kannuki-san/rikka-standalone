@@ -1,4 +1,5 @@
 use std::fs::File;
+use std::io::{Cursor, Read, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
@@ -236,6 +237,59 @@ fn folder_modes_apply_after_their_files_and_special_bits_are_dropped() {
     assert_eq!(access_of(&locked.join("tool")), 0o755);
     assert_eq!(access_of(&locked), 0o555);
     std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+#[test]
+fn tar_entry_with_endless_name_is_refused() {
+    let directory = tempfile::tempdir().unwrap();
+    for format in [Format::Tar, Format::TarGzip] {
+        let path = directory
+            .path()
+            .join(format!("named.{}", format.extension()));
+        let mut name = header(tar::EntryType::GNULongName, 0o644, 20 << 20);
+        name.set_path("././@LongLink").unwrap();
+        name.set_cksum();
+        let mut named = tar::Builder::new(Vec::new());
+        named
+            .append(&name, std::io::repeat(b'a').take(20 << 20))
+            .unwrap();
+        let mut file = header(tar::EntryType::Regular, 0o644, 4);
+        named.append_data(&mut file, "short", &b"data"[..]).unwrap();
+        let named = named.into_inner().unwrap();
+        std::fs::write(
+            &path,
+            match format {
+                Format::TarGzip => gzipped(&named),
+                _ => named,
+            },
+        )
+        .unwrap();
+
+        assert!(Archive::open(&path).is_err(), "{format}");
+    }
+}
+
+fn gzipped(data: &[u8]) -> Vec<u8> {
+    let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+    encoder.write_all(data).unwrap();
+    encoder.finish().unwrap()
+}
+
+#[test]
+fn cut_off_tar_is_refused_when_opened() {
+    let mut whole = tar::Builder::new(Vec::new());
+    let mut file = header(tar::EntryType::Regular, 0o644, 4000);
+    whole
+        .append_data(&mut file, "file", std::io::repeat(b'a').take(4000))
+        .unwrap();
+    let whole = whole.into_inner().unwrap();
+    let cut = &whole[..2048];
+
+    let mut opened = Archive::from_reader(Cursor::new(whole.clone())).unwrap();
+    assert_eq!(opened.read_entry(0).unwrap(), [b'a'; 4000]);
+    for damaged in [cut.to_vec(), gzipped(cut)] {
+        assert!(Archive::from_reader(Cursor::new(damaged)).is_err());
+    }
 }
 
 #[test]

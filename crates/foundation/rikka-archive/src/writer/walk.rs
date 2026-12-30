@@ -68,6 +68,10 @@ fn visit(path: &Path, name: &str, follow_symlinks: bool, sources: &mut Vec<Sourc
         return Ok(());
     }
 
+    if !metadata.is_dir() {
+        return Ok(());
+    }
+
     let directory_name = format!("{}/", name.trim_end_matches('/'));
     sources.push(source(
         path,

@@ -1,3 +1,5 @@
+const DEEPEST: usize = 64;
+
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Value {
     Scalar(String),
@@ -102,6 +104,7 @@ fn finish<'a>(
     let mut parser = Parser {
         lines: std::mem::take(lines),
         at: 0,
+        depth: 0,
     };
     documents.push((tag, parser.block()));
 }
@@ -115,15 +118,22 @@ struct Line<'a> {
 struct Parser<'a> {
     lines: Vec<Line<'a>>,
     at: usize,
+    depth: usize,
 }
 
 impl Parser<'_> {
     fn block(&mut self) -> Value {
-        match self.lines.get(self.at).copied() {
-            Some(line) if is_item(line.text) => self.list(line.indent),
-            Some(line) => self.map(line.indent),
-            None => Value::Scalar(String::new()),
-        }
+        let Some(line) = self.lines.get(self.at).filter(|_| self.depth < DEEPEST) else {
+            return Value::Scalar(String::new());
+        };
+        let (is_list, indent) = (is_item(line.text), line.indent);
+        self.depth += 1;
+        let value = match is_list {
+            true => self.list(indent),
+            false => self.map(indent),
+        };
+        self.depth -= 1;
+        value
     }
 
     fn map(&mut self, indent: usize) -> Value {
@@ -213,7 +223,7 @@ fn split_key(text: &str) -> Option<(&str, &str)> {
 
 fn inline(text: &str) -> Value {
     match starts_inline(text) {
-        true => Flow { text, at: 0 }.value(),
+        true => Flow { text, at: 0 }.value(0),
         false => Value::Scalar(text.to_owned()),
     }
 }
@@ -224,9 +234,13 @@ struct Flow<'a> {
 }
 
 impl Flow<'_> {
-    fn value(&mut self) -> Value {
+    fn value(&mut self, depth: usize) -> Value {
         self.skip_spaces();
         match self.peek() {
+            Some('{' | '[') if depth == DEEPEST => {
+                self.at = self.text.len();
+                Value::Scalar(String::new())
+            }
             Some('{') => {
                 self.at += 1;
                 let mut entries = Vec::new();
@@ -235,7 +249,7 @@ impl Flow<'_> {
                     if self.peek() == Some(':') {
                         self.at += 1;
                     }
-                    let value = self.value();
+                    let value = self.value(depth + 1);
                     entries.push((key, value));
                     self.separator();
                 }
@@ -245,7 +259,11 @@ impl Flow<'_> {
                 self.at += 1;
                 let mut items = Vec::new();
                 while self.open(']') {
-                    items.push(self.value());
+                    if self.peek() == Some('}') {
+                        self.at += 1;
+                        continue;
+                    }
+                    items.push(self.value(depth + 1));
                     self.separator();
                 }
                 Value::List(items)

@@ -7,6 +7,8 @@ use rikka_gltf::TextureMap;
 use rikka_model_core::HumanBone;
 use rikka_model_core::ImportCtx;
 use rikka_model_core::Model;
+use rikka_model_core::NodeId;
+use rikka_model_core::Result;
 use rikka_model_core::Warning;
 use rikka_model_core::{
     Alpha, Material, Outline, OutlineWidth, Shading, Toon, ToonSurface, Unlit, UvTransform,
@@ -41,11 +43,11 @@ pub(super) fn read(
     texture_map: &TextureMap,
     meshes: &[Option<rikka_model_core::MeshId>],
     ctx: &mut ImportCtx<'_>,
-) -> (Vrm, VrmLegacy) {
+) -> Result<(Vrm, VrmLegacy)> {
     let resolved = Resolved::new(model, meshes);
     let first_person_settings = described.first_person.as_ref();
     let license = license(described.meta.as_ref());
-    let (expressions, legacy_expressions) = expressions(described, &resolved, ctx);
+    let (expressions, legacy_expressions) = expressions(described, &resolved, ctx)?;
     let vrm = Vrm {
         version: VrmVersion::Legacy,
         meta: meta(described.meta.as_ref(), &license, texture_map),
@@ -59,10 +61,10 @@ pub(super) fn read(
             &resolved,
             ctx,
         ),
-        first_person: first_person(first_person_settings, &resolved),
+        first_person: first_person(first_person_settings, &resolved, ctx)?,
         look_at: look_at(first_person_settings),
         expressions,
-        spring_bone: spring_bone(described, &resolved, ctx),
+        spring_bone: spring_bone(described, &resolved, ctx)?,
         constraints: Vec::new(),
     };
     let legacy = VrmLegacy {
@@ -76,7 +78,7 @@ pub(super) fn read(
         look_at_curves: look_at_curves(first_person_settings),
         expressions: legacy_expressions,
     };
-    (vrm, legacy)
+    Ok((vrm, legacy))
 }
 
 fn license(described: Option<&raw::Meta>) -> LegacyLicense {
@@ -178,29 +180,27 @@ fn bone_limits(described: Option<&raw::Humanoid>) -> BTreeMap<HumanBone, BoneLim
 fn first_person(
     described: Option<&raw::FirstPerson>,
     resolved: &Resolved<'_>,
-) -> Vec<MeshAnnotation> {
-    let Some(described) = described else {
-        return Vec::new();
-    };
-    described
-        .mesh_annotations
-        .iter()
-        .filter_map(|annotation| {
-            let mesh = resolved.mesh(u32::try_from(annotation.mesh?).ok()?)?;
-            let kind = annotation
-                .first_person_flag
-                .as_deref()
-                .and_then(FirstPersonKind::from_name)
-                .unwrap_or_default();
-            Some(
-                resolved
-                    .nodes_of(mesh)
-                    .map(move |node| MeshAnnotation { node, kind })
-                    .collect::<Vec<_>>(),
-            )
-        })
-        .flatten()
-        .collect()
+    ctx: &mut ImportCtx<'_>,
+) -> Result<Vec<MeshAnnotation>> {
+    let mut annotations = Vec::new();
+    for annotation in described.iter().flat_map(|found| &found.mesh_annotations) {
+        let Some(mesh) = annotation
+            .mesh
+            .and_then(|mesh| u32::try_from(mesh).ok())
+            .and_then(|mesh| resolved.mesh(mesh))
+        else {
+            continue;
+        };
+        let kind = annotation
+            .first_person_flag
+            .as_deref()
+            .and_then(FirstPersonKind::from_name)
+            .unwrap_or_default();
+        let nodes = resolved.nodes_of(mesh);
+        ctx.charge((nodes.len() * size_of::<MeshAnnotation>()) as u64)?;
+        annotations.extend(nodes.iter().map(|&node| MeshAnnotation { node, kind }));
+    }
+    Ok(annotations)
 }
 
 fn look_at(described: Option<&raw::FirstPerson>) -> LookAt {
@@ -263,9 +263,9 @@ fn expressions(
     described: &raw::Vrm,
     resolved: &Resolved<'_>,
     ctx: &mut ImportCtx<'_>,
-) -> (Vec<Expression>, Vec<LegacyExpression>) {
+) -> Result<(Vec<Expression>, Vec<LegacyExpression>)> {
     let Some(master) = &described.blend_shape_master else {
-        return (Vec::new(), Vec::new());
+        return Ok((Vec::new(), Vec::new()));
     };
     master
         .blend_shape_groups
@@ -286,7 +286,9 @@ fn expressions(
                 };
                 let index = bind.index.unwrap_or(0);
                 let weight = bind.weight.unwrap_or(100.0) / 100.0;
-                for node in resolved.nodes_of(mesh).collect::<Vec<_>>() {
+                let nodes = resolved.nodes_of(mesh);
+                ctx.charge((nodes.len() * size_of::<MorphBind>()) as u64)?;
+                for &node in nodes {
                     if resolved.morph(node, index, &what, ctx).is_some() {
                         expression.morph_binds.push(MorphBind {
                             node,
@@ -299,9 +301,9 @@ fn expressions(
             for value in &group.material_values {
                 material_bind(&mut expression, &mut legacy, value, resolved, ctx);
             }
-            (expression, legacy)
+            Ok((expression, legacy))
         })
-        .unzip()
+        .collect()
 }
 
 fn expression_name(group: &raw::BlendShapeGroup) -> ExpressionName {
@@ -374,9 +376,9 @@ fn spring_bone(
     described: &raw::Vrm,
     resolved: &Resolved<'_>,
     ctx: &mut ImportCtx<'_>,
-) -> SpringBone {
+) -> Result<SpringBone> {
     let Some(secondary) = &described.secondary_animation else {
-        return SpringBone::default();
+        return Ok(SpringBone::default());
     };
     let mut bone = SpringBone::default();
 
@@ -407,10 +409,11 @@ fn spring_bone(
     }
 
     for group in &secondary.bone_groups {
-        let joints = |root: rikka_model_core::NodeId| {
+        let joints = |root: NodeId, ctx: &mut ImportCtx<'_>| -> Result<Vec<SpringJoint>> {
             let mut joints = Vec::new();
             let mut cursor = Some(root);
             while let Some(node) = cursor {
+                ctx.charge(size_of::<SpringJoint>() as u64)?;
                 joints.push(SpringJoint {
                     node,
                     hit_radius: group.hit_radius.unwrap_or(0.0),
@@ -425,7 +428,7 @@ fn spring_bone(
                 });
                 cursor = resolved.model().node(node).children.first().copied();
             }
-            joints
+            Ok(joints)
         };
 
         let collider_groups: Vec<usize> = group
@@ -443,15 +446,17 @@ fn spring_bone(
             let Some(root) = resolved.node(*root, "spring bone chain", ctx) else {
                 continue;
             };
+            let name = group.comment.clone().unwrap_or_default();
+            ctx.charge((name.len() + size_of_val(collider_groups.as_slice())) as u64)?;
             bone.springs.push(Spring {
-                name: group.comment.clone().unwrap_or_default(),
-                joints: joints(root),
+                name,
+                joints: joints(root, ctx)?,
                 collider_groups: collider_groups.clone(),
                 center,
             });
         }
     }
-    bone
+    Ok(bone)
 }
 
 pub(super) fn materials(

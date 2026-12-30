@@ -7,6 +7,7 @@ use bytes::{Buf, BytesMut};
 use crate::sse::event::{DEFAULT_TYPE, Event};
 
 const BOM: &[u8] = &[0xEF, 0xBB, 0xBF];
+const LONGEST_EVENT: usize = 64 << 20;
 
 #[derive(Debug, Default)]
 pub struct EventDecoder {
@@ -19,6 +20,7 @@ pub struct EventDecoder {
     reconnection_time: Option<Duration>,
     ready: VecDeque<Event>,
     started: bool,
+    overlong: bool,
 }
 
 impl EventDecoder {
@@ -27,7 +29,12 @@ impl EventDecoder {
         EventDecoder::default()
     }
 
+    /// Decodes the next bytes of the stream. An event over 64 MiB ends decoding: what follows is
+    /// ignored, and [`EventDecoder::is_overlong`] tells.
     pub fn push(&mut self, chunk: &[u8]) {
+        if self.overlong {
+            return;
+        }
         self.bytes.extend_from_slice(chunk);
 
         if !self.started {
@@ -43,6 +50,18 @@ impl EventDecoder {
         while let Some(line) = self.take_line() {
             self.line(&line);
         }
+
+        if self.bytes.len() + self.data.len() > LONGEST_EVENT {
+            self.overlong = true;
+            self.bytes = BytesMut::new();
+            self.data = String::new();
+        }
+    }
+
+    /// Whether decoding ended at an event over 64 MiB.
+    #[must_use]
+    pub fn is_overlong(&self) -> bool {
+        self.overlong
     }
 
     #[must_use]

@@ -73,7 +73,7 @@ impl Scene<'_> {
             described.override_blink = override_of(expression.blink);
             described.override_look_at = override_of(expression.look_at);
             described.override_mouth = override_of(expression.mouth);
-            for (held, weight) in included(expressions, expression) {
+            for (held, weight) in document.included(&expression.key) {
                 self.bind(&mut described, held, weight);
             }
             result.push(described);
@@ -299,26 +299,6 @@ fn expression_names(expressions: &[Expression]) -> FxHashMap<Key, vrm::Expressio
         }
     }
     names
-}
-
-fn included<'e>(
-    expressions: &'e [Expression],
-    whole: &'e Expression,
-) -> Vec<(&'e Expression, f32)> {
-    let mut found = Vec::new();
-    let mut waiting = vec![(whole, 1.0, 0)];
-    while let Some((expression, weight, depth)) = waiting.pop() {
-        found.push((expression, weight));
-        if depth > expressions.len() {
-            break;
-        }
-        for bind in &expression.expressions {
-            if let Some(held) = expressions.iter().find(|held| held.key == bind.expression) {
-                waiting.push((held, weight * bind.weight, depth + 1));
-            }
-        }
-    }
-    found
 }
 
 fn color_of(property: MaterialProperty) -> Option<vrm::MaterialColor> {

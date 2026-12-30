@@ -8,6 +8,7 @@ use std::sync::Arc;
 use rikka_types::{Color, Point, Rect};
 use rikka_vector::{Antialiasing, BlendMode, Cap, FillRule, Join, Path, Stroke, Transform};
 
+use crate::budget::Cost;
 use crate::error::{Error, Result};
 use crate::parse::colors::color;
 use crate::parse::dom::{Dom, NodeId, Tag};
@@ -94,6 +95,7 @@ pub(crate) fn build(dom: &Dom, sources: &Sources<'_>) -> Result<Tree> {
         exhausted: false,
         clipping: false,
     };
+    let before = sources.budget.left();
     let mut children = Vec::new();
     builder.children(root, &mut children);
     if builder.exhausted {
@@ -121,6 +123,7 @@ pub(crate) fn build(dom: &Dom, sources: &Sources<'_>) -> Result<Tree> {
         width,
         height,
         root: group,
+        cost: sources.budget.since(before),
     })
 }
 
@@ -148,6 +151,7 @@ struct Builder<'b> {
 struct Cached<T> {
     built: Option<Arc<T>>,
     extent: Levels,
+    cost: Cost,
 }
 
 #[derive(Clone)]
@@ -172,6 +176,9 @@ impl<'b> Builder<'b> {
 
     fn children(&mut self, node: NodeId, out: &mut Vec<Node>) {
         for &child in &self.dom.element(node).children {
+            if self.exhausted {
+                return;
+            }
             self.element(child, out);
         }
     }
@@ -215,8 +222,11 @@ impl<'b> Builder<'b> {
             depth: self.levels.depth + 1,
             ..self.levels
         };
-        if !deeper.fits() || !self.spend(size_of::<Node>()) {
+        if !deeper.fits() {
             self.exhausted = true;
+            return;
+        }
+        if !self.spend(size_of::<Node>()) {
             return;
         }
         self.enter(deeper);
@@ -226,8 +236,16 @@ impl<'b> Builder<'b> {
         self.levels.depth -= 1;
     }
 
-    fn spend(&self, bytes: usize) -> bool {
-        self.sources.budget.spend(bytes)
+    fn spend(&mut self, bytes: usize) -> bool {
+        let spent = self.sources.budget.spend(bytes);
+        self.exhausted |= !spent;
+        spent
+    }
+
+    fn charge(&mut self, cost: Cost) -> bool {
+        let charged = self.sources.budget.charge(cost);
+        self.exhausted |= !charged;
+        charged
     }
 
     fn enter(&mut self, levels: Levels) {
@@ -267,7 +285,8 @@ impl<'b> Builder<'b> {
         let start = self.levels;
         if let Some(cached) = cache(self).get(&node) {
             let (built, reached) = (cached.built.clone(), start.plus(cached.extent));
-            if !reached.fits() {
+            let cost = cached.cost;
+            if !reached.fits() || !self.charge(cost.drawn_again()) {
                 return None;
             }
             self.reach = self.reach.highest(reached);
@@ -283,7 +302,9 @@ impl<'b> Builder<'b> {
         let outer = std::mem::replace(&mut self.reach, start);
         self.building.push(node);
         self.enter(nested);
+        let before = self.sources.budget.left();
         let built = build(self);
+        let cost = self.sources.budget.since(before);
         self.building.pop();
         self.levels = start;
         let extent = self.reach.above(start);
@@ -293,6 +314,7 @@ impl<'b> Builder<'b> {
             Cached {
                 built: built.clone(),
                 extent,
+                cost,
             },
         );
         built
@@ -363,6 +385,11 @@ impl<'b> Builder<'b> {
         if placed.determinant() == 0.0 {
             return None;
         }
+        let named = context.attribute("id").map_or(0, str::len);
+        if !self.spend(named) {
+            return None;
+        }
+        let context = self.context();
         if let Some(origin) = transform_origin(&context).filter(|_| !placed.is_identity()) {
             placed = Transform::translate(-origin.x, -origin.y)
                 .then(placed)
@@ -410,18 +437,10 @@ impl<'b> Builder<'b> {
         };
         let held = size_of_val(path.points()) + size_of_val(path.verbs());
         if !self.spend(held) {
-            self.exhausted = true;
             return;
         }
         let (fill, stroke) = match self.clipping {
-            true => (
-                Some(Fill {
-                    ink: Ink::Color(BLACK),
-                    opacity: 1.0,
-                    rule: rule(&context, "clip-rule"),
-                }),
-                None,
-            ),
+            true => (Some(self.clip_fill()), None),
             false => (self.fill(), self.outline()),
         };
         let marked =
@@ -523,6 +542,11 @@ impl<'b> Builder<'b> {
 
     fn outline(&mut self) -> Option<Outline> {
         let ink = self.ink("stroke", None)?;
+        let dashes = self.context().property("stroke-dasharray");
+        let listed = dashes.map_or(0, |dashes| dashes.len());
+        if !self.spend(listed * size_of::<f32>()) {
+            return None;
+        }
         let context = self.context();
         let width = context
             .length("stroke-width", Axis::Diagonal)
@@ -579,8 +603,14 @@ impl<'b> Builder<'b> {
             return initial.map(Ink::Color);
         };
         match (value.as_ref(), &self.context_paint) {
-            ("context-fill", Some(paint)) => return paint.fill.clone(),
-            ("context-stroke", Some(paint)) => return paint.stroke.clone(),
+            ("context-fill", Some(paint)) => {
+                let ink = paint.fill.clone();
+                return self.drawn_again(ink);
+            }
+            ("context-stroke", Some(paint)) => {
+                let ink = paint.stroke.clone();
+                return self.drawn_again(ink);
+            }
             _ => {}
         }
         let flat = |text: &str| match text {
@@ -611,6 +641,13 @@ impl<'b> Builder<'b> {
         found.or(fallback.map(Ink::Color))
     }
 
+    fn drawn_again(&mut self, ink: Option<Ink>) -> Option<Ink> {
+        ink.filter(|ink| match ink {
+            Ink::Pattern(pattern) => self.charge(pattern.cost.drawn_again()),
+            Ink::Color(_) | Ink::Gradient(_) => true,
+        })
+    }
+
     fn gradient(&mut self, node: NodeId) -> Option<Ink> {
         if let Some(known) = self.gradients.get(&node) {
             return known.clone();
@@ -630,8 +667,10 @@ impl<'b> Builder<'b> {
             |builder| &mut builder.patterns,
             |builder| {
                 let tile = tile(builder.dom, node, builder.viewport)?;
+                let before = builder.sources.budget.left();
                 let content = builder.detached(tile.content, false);
                 Some(Arc::new(Pattern {
+                    cost: builder.sources.budget.since(before),
                     units: tile.units,
                     content_units: tile.content_units,
                     transform: tile.transform,
@@ -729,16 +768,16 @@ impl<'b> Builder<'b> {
     }
 
     fn picture(&mut self, node: NodeId) -> Option<PictureContent> {
-        if let Some(known) = self.pictures.get(&node) {
-            return known.clone();
-        }
-        let href = self.dom.attribute(node, "href");
-        let content = match self.sources.prefetched {
-            Some(prefetched) => href.and_then(|href| prefetched.get(href).cloned().flatten()),
-            None => href.and_then(|href| picture(href, self.sources)),
-        };
-        self.pictures.insert(node, content.clone());
-        content
+        let (dom, sources) = (self.dom, self.sources);
+        let content = self.pictures.entry(node).or_insert_with(|| {
+            let href = dom.attribute(node, "href")?;
+            match sources.prefetched {
+                Some(prefetched) => prefetched.get(href).cloned().flatten(),
+                None => picture(href, sources),
+            }
+        });
+        let content = content.clone()?;
+        self.charge(content.cost().drawn_again()).then_some(content)
     }
 
     fn ancestry(&self, node: NodeId) -> Vec<NodeId> {

@@ -4,7 +4,7 @@ use crate::file::Record;
 const BLANK: i64 = 0;
 const GRID: i64 = 1;
 const CHECKER: i32 = 32;
-const MAX_PIXELS: i64 = 8192 * 8192;
+const MAX_PIXELS: u64 = 8192 * 8192;
 
 pub(crate) enum Generated {
     Png(Vec<u8>),
@@ -20,10 +20,12 @@ pub(crate) fn generated(image: &Record<'_>) -> Generated {
     let source = tile.as_ref().unwrap_or(image);
     let width = source.int("gen_x").unwrap_or(1024);
     let height = source.int("gen_y").unwrap_or(1024);
-    if width <= 0 || height <= 0 || width * height > MAX_PIXELS {
+    let (Ok(width), Ok(height)) = (u32::try_from(width), u32::try_from(height)) else {
+        return Generated::Unsupported;
+    };
+    if !(1..=MAX_PIXELS).contains(&(u64::from(width) * u64::from(height))) {
         return Generated::Unsupported;
     }
-    let (width, height) = (width as u32, height as u32);
     let pixels = match source.int("gen_type").unwrap_or(BLANK) {
         BLANK => {
             let color = source

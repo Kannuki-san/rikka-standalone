@@ -52,13 +52,11 @@ impl Builder<'_> {
             self.sources.scheme_asked.set(true);
         }
         if !self.spend(parsed) {
-            self.exhausted = true;
             return;
         }
         let mut children = Vec::new();
         for (run, typeset) in content.runs.iter().zip(laid.runs) {
             if !self.typeset(run, typeset, laid.bounds, &mut children) {
-                self.exhausted = true;
                 return;
             }
         }
@@ -168,14 +166,15 @@ impl Builder<'_> {
         let mut run = None;
         self.levels.depth += 1;
         for &child in &dom.element(node).children {
+            if self.exhausted {
+                break;
+            }
             match dom.element(child).tag {
                 Tag::Characters => {
                     let run = *run.get_or_insert_with(|| self.run(content, &shifts));
                     for value in dom.element(child).characters.chars() {
                         if !self.spend(CHARACTER_COST) {
-                            self.exhausted = true;
-                            self.levels.depth -= 1;
-                            return;
+                            break;
                         }
                         content.push(value, run, flow, shown, space_mode);
                     }
@@ -239,6 +238,7 @@ impl Builder<'_> {
             visible,
             antialiasing: antialiasing(&context, "text-rendering"),
         };
+        self.spend(run.font.held());
         match self.clipping {
             true => {
                 run.fill = Some(self.clip_fill());
@@ -253,7 +253,7 @@ impl Builder<'_> {
         content.runs.len() - 1
     }
 
-    fn clip_fill(&self) -> Fill {
+    pub(super) fn clip_fill(&self) -> Fill {
         Fill {
             ink: Ink::Color(BLACK),
             opacity: 1.0,
@@ -348,7 +348,6 @@ impl Builder<'_> {
             None => 0.0,
         };
         if !self.spend(size_of_val(path.points()) + size_of_val(path.verbs())) {
-            self.exhausted = true;
             return None;
         }
         content.flows.push(Flow { path, start });

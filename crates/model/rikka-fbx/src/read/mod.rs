@@ -109,11 +109,12 @@ fn draw(
             .map(|(source, _)| material_table.materials.get(&source.id).copied())
             .collect();
 
-        let mesh_geometry = match shapes.entry(geometry.id) {
-            Entry::Occupied(entry) => entry.into_mut(),
-            Entry::Vacant(slot) => {
-                slot.insert(build(geometry, object, graph, scene, builder, ctx)?)
-            }
+        let (is_copied, mesh_geometry) = match shapes.entry(geometry.id) {
+            Entry::Occupied(entry) => (true, entry.into_mut()),
+            Entry::Vacant(slot) => (
+                false,
+                slot.insert(build(geometry, object, graph, scene, builder, ctx)?),
+            ),
         };
         let Some(mesh_geometry) = mesh_geometry.as_ref() else {
             continue;
@@ -129,6 +130,9 @@ fn draw(
                 let limits = &ctx.options().limits;
                 limits.check(Limit::Vertices, vertices)?;
                 limits.check(Limit::Indices, indices)?;
+                if is_copied {
+                    ctx.charge(shaped.layer_bytes())?;
+                }
                 let mut mesh = shaped.clone();
                 for (submesh, slot) in mesh.submeshes.iter_mut().zip(&mesh_geometry.shape.slots) {
                     submesh.material = slots.get(*slot as usize).copied().flatten();
@@ -142,6 +146,7 @@ fn draw(
         let node = &mut builder.model_mut().nodes[carrier.index()];
         node.mesh = Some(mesh);
         node.skin = mesh_geometry.skin;
+        ctx.charge((mesh_geometry.weights.len() * size_of::<f32>()) as u64)?;
         node.morph_weights = mesh_geometry
             .weights
             .iter()

@@ -93,6 +93,17 @@ fn unsafe_and_repeated_names_are_refused() {
 }
 
 #[test]
+fn entries_are_found_by_their_exact_name() {
+    let mut writer = Writer::new(Vec::new(), MEDIA_TYPE).unwrap();
+    writer.add("Body/A.bin", &Packed::stored(b"a")).unwrap();
+    let file = writer.finish().unwrap();
+    let archive = Archive::open(&file[..], MEDIA_TYPE, &Limits::FORMAT).unwrap();
+    let entry = archive.entry("Body/A.bin").unwrap();
+    assert_eq!(archive.read(entry).unwrap(), b"a");
+    assert!(archive.entry("body/a.bin").is_none());
+}
+
+#[test]
 fn foreign_media_type_is_refused() {
     let file = sample();
     let refused = Archive::open(&file[..], "application/x-other", &Limits::FORMAT);

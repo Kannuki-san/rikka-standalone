@@ -1,7 +1,7 @@
 use glam::Vec3;
 use rikka_mesh_modifiers::{
-    Armature, Bevel, Boolean, Error, Mirror, Modifier, NoteKind, ObjectRef, Purpose, Shrinkwrap,
-    SkipReason, Subdivision, apply, cage_index, evaluate,
+    Armature, Array, Bevel, BevelLimitMethod, Boolean, Error, FitType, Mirror, Modifier, NoteKind,
+    ObjectRef, Purpose, Shrinkwrap, SkipReason, Subdivision, apply, cage_index, evaluate,
 };
 use rikka_polymesh::ShapeKey;
 
@@ -32,6 +32,53 @@ fn cage_stops_at_last_on_cage_modifier() {
 
     let unmappable = [Modifier::new("Bevel", Bevel::default()), stack[0].clone()];
     assert_eq!(cage_index(&unmappable), None);
+}
+
+#[test]
+fn settings_that_would_grow_without_end_are_noted() {
+    let endless = |fit_type: FitType| Array {
+        fit_type,
+        count: i32::MAX as u32,
+        fit_length: f32::MAX,
+        ..Array::default()
+    };
+    let round = Bevel {
+        segments: 1000,
+        limit_method: BevelLimitMethod::None,
+        ..Bevel::default()
+    };
+    let reduced = |requested: u32| NoteKind::CountReduced {
+        requested,
+        evaluated: 1,
+    };
+    let three = Array {
+        count: 3,
+        ..Array::default()
+    };
+    let cubes = [Modifier::new("Array", three)];
+    let cubes = evaluate(&cube(), &cubes, &Scene::default(), Purpose::Viewport).mesh;
+    let cases: [(rikka_polymesh::Polymesh, Modifier, NoteKind); 3] = [
+        (
+            rikka_polymesh::Polymesh::default(),
+            Modifier::new("Array", endless(FitType::FixedCount)),
+            reduced(i32::MAX as u32),
+        ),
+        (
+            cube(),
+            Modifier::new("Array", endless(FitType::FitLength)),
+            reduced(u32::MAX),
+        ),
+        (
+            cubes,
+            Modifier::new("Bevel", round),
+            NoteKind::Skipped(SkipReason::TooLarge),
+        ),
+    ];
+    for (mesh, modifier, expected) in cases {
+        let evaluated = evaluate(&mesh, &[modifier], &Scene::default(), Purpose::Viewport);
+        assert_eq!(evaluated.mesh.corner_count(), mesh.corner_count());
+        assert_eq!(evaluated.notes[0].kind, expected);
+    }
 }
 
 #[test]

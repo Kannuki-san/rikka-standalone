@@ -1,6 +1,6 @@
 use std::fs;
 
-use rikka_archive::{Archive, ArchiveWriter, CreateOptions, Format};
+use rikka_archive::{Archive, ArchiveWriter, CreateOptions, Flow, Format};
 
 fn containers() -> impl Iterator<Item = Format> {
     Format::ALL
@@ -113,6 +113,62 @@ fn directory_trees_round_trip() {
         fs::read_to_string(out.join("project").join("src").join("main.rs")).unwrap(),
         "fn main() {}"
     );
+}
+
+#[test]
+fn files_changing_while_they_are_packed_never_break_the_archive() {
+    for format in containers() {
+        let directory = tempfile::tempdir().unwrap();
+        let source = directory.path().join("project");
+        fs::create_dir(&source).unwrap();
+        let changing = source.join("a.log");
+        let pack = |change: &dyn Fn()| {
+            fs::write(&changing, "as opened").unwrap();
+            fs::write(source.join("b.txt"), "after").unwrap();
+            let path = directory.path().join("packed");
+            let options = CreateOptions::new().on_progress(|progress| {
+                if progress.entry_name.ends_with("a.log") && progress.entry_bytes == 0 {
+                    change();
+                }
+                Flow::Continue
+            });
+            let mut writer = ArchiveWriter::create_as(&path, format, options)?;
+            writer.add_path(&source)?;
+            writer.finish()?;
+            Archive::open(&path)
+        };
+
+        let mut grown = pack(&|| {
+            let mut log = fs::File::options().append(true).open(&changing).unwrap();
+            std::io::Write::write_all(&mut log, &payload()).unwrap();
+        })
+        .unwrap();
+        for (name, content) in [
+            ("project/a.log", &b"as opened"[..]),
+            ("project/b.txt", b"after"),
+        ] {
+            assert_eq!(grown.read_entry_by_name(name).unwrap(), content, "{format}");
+        }
+        drop(grown);
+
+        let cut = pack(&|| fs::write(&changing, "").unwrap());
+        assert!(cut.is_err(), "{format} packed a file that was cut off");
+    }
+}
+
+#[test]
+fn sockets_and_pipes_are_left_out() {
+    let directory = tempfile::tempdir().unwrap();
+    let source = directory.path().join("project");
+    fs::create_dir(&source).unwrap();
+    fs::write(source.join("kept.txt"), "kept").unwrap();
+    let _socket = std::os::unix::net::UnixListener::bind(source.join("agent")).unwrap();
+
+    let path = directory.path().join("project.zip");
+    rikka_archive::compress(&path, [&source]).unwrap();
+    let entries = rikka_archive::list(&path).unwrap();
+    let names: Vec<&str> = entries.iter().map(rikka_archive::Entry::name).collect();
+    assert_eq!(names, ["project/", "project/kept.txt"]);
 }
 
 #[test]

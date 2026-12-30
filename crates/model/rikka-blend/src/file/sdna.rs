@@ -1,6 +1,10 @@
+use std::sync::Arc;
+
 use rustc_hash::FxHashMap;
 
 use rikka_model_core::{ByteReader, Endian, Error, Result};
+
+const LONGEST_NAME: usize = 1024;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Scalar {
@@ -12,7 +16,7 @@ pub(crate) enum Scalar {
 
 #[derive(Debug)]
 pub(crate) struct Kind {
-    pub(crate) name: String,
+    pub(crate) name: Arc<str>,
     pub(crate) size: usize,
     pub(crate) scalar: Scalar,
 }
@@ -26,11 +30,33 @@ pub(crate) struct Field {
     pub(crate) pointer: bool,
 }
 
+impl Field {
+    pub(crate) fn of<'b>(&self, record: &'b [u8]) -> Option<&'b [u8]> {
+        record.get(self.offset..)?.get(..self.size)
+    }
+}
+
 #[derive(Debug)]
 pub(crate) struct Layout {
-    pub(crate) name: String,
+    pub(crate) name: Arc<str>,
     pub(crate) size: usize,
-    fields: FxHashMap<String, Field>,
+    fields: FxHashMap<Arc<str>, Field>,
+}
+
+struct Declared {
+    name: Arc<str>,
+    count: usize,
+    pointer: bool,
+}
+
+impl Declared {
+    fn read(text: &str) -> Self {
+        Self {
+            name: bare(text).into(),
+            count: array_length(text),
+            pointer: text.starts_with('*') || text.starts_with('('),
+        }
+    }
 }
 
 impl Layout {
@@ -47,7 +73,7 @@ impl Layout {
 pub(crate) struct Sdna {
     pub(crate) kinds: Vec<Kind>,
     pub(crate) layouts: Vec<Layout>,
-    by_name: FxHashMap<String, usize>,
+    by_name: FxHashMap<Arc<str>, usize>,
     kind_layout: FxHashMap<usize, usize>,
 }
 
@@ -56,7 +82,10 @@ impl Sdna {
         let mut reader = ByteReader::with_endian(bytes, endian);
         tag(&mut reader, b"SDNA")?;
         tag(&mut reader, b"NAME")?;
-        let names = strings(&mut reader)?;
+        let names: Vec<Declared> = strings(&mut reader)?
+            .iter()
+            .map(|text| Declared::read(text))
+            .collect();
         reader.align(4)?;
         tag(&mut reader, b"TYPE")?;
         let type_names = strings(&mut reader)?;
@@ -74,10 +103,10 @@ impl Sdna {
             .into_iter()
             .zip(&sizes)
             .map(|(name, &size)| {
-                let name = static_name(&name).to_owned();
+                let name = static_name(&name);
                 Kind {
-                    scalar: scalar(&name),
-                    name,
+                    scalar: scalar(name),
+                    name: name.into(),
                     size,
                 }
             })
@@ -90,28 +119,29 @@ impl Sdna {
             let kind = reader.u16()? as usize;
             let members = reader.u16()? as usize;
             let owner = kinds.get(kind).ok_or_else(damaged)?;
-            let mut fields: FxHashMap<String, Field> = FxHashMap::default();
+            let mut fields: FxHashMap<Arc<str>, Field> = FxHashMap::default();
             let mut offset = 0_usize;
-            let mut previous: Option<String> = None;
+            let mut previous: Option<Arc<str>> = None;
             for _ in 0..members {
                 let member_kind = reader.u16()? as usize;
                 let member_name = reader.u16()? as usize;
-                let declared = names.get(member_name).ok_or_else(damaged)?;
+                let &Declared {
+                    ref name,
+                    count,
+                    pointer,
+                } = names.get(member_name).ok_or_else(damaged)?;
                 let member = kinds.get(member_kind).ok_or_else(damaged)?;
-                let pointer = declared.starts_with('*') || declared.starts_with('(');
-                let count = array_length(declared);
                 let size = match pointer {
                     true => pointer_size.saturating_mul(count),
                     false => member.size.saturating_mul(count),
                 };
-                let mut name = bare(declared).to_owned();
+                let mut name = Arc::clone(name);
                 if name.is_empty()
-                    && let Some(split) = previous
-                        .as_ref()
-                        .and_then(|previous_name| fields.remove(previous_name))
+                    && let Some(split) = previous.take()
+                    && let Some(field) = fields.remove(&split)
                 {
-                    offset = split.offset;
-                    name = previous.clone().unwrap_or_default();
+                    offset = field.offset;
+                    name = split;
                 }
                 fields.entry(name.clone()).or_insert(Field {
                     kind: member_kind,
@@ -174,7 +204,11 @@ fn strings(reader: &mut ByteReader<'_>) -> Result<Vec<String>> {
     let count = count(reader)?;
     let mut strings = Vec::with_capacity(count);
     for _ in 0..count {
-        strings.push(String::from_utf8_lossy(reader.c_string()?).into_owned());
+        let string = reader.c_string()?;
+        if string.len() > LONGEST_NAME {
+            return Err(damaged());
+        }
+        strings.push(String::from_utf8_lossy(string).into_owned());
     }
     Ok(strings)
 }

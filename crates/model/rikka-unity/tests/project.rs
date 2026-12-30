@@ -82,6 +82,45 @@ fn project_materials_dress_model() {
 }
 
 #[test]
+fn malformed_inline_values_do_not_stop_a_material() {
+    let folder = tempfile::tempdir().expect("scratch folder");
+    for odd in [
+        "[}".to_owned(),
+        "[a, }, b".to_owned(),
+        "{a: ]".to_owned(),
+        "[".repeat(200_000),
+        "{a: ".repeat(200_000),
+    ] {
+        let skin = LEGACY_STANDARD.replace("  m_Name: Skin", &format!("  m_Name: {odd}"));
+        project(
+            folder.path(),
+            &[
+                Asset {
+                    guid: MODEL,
+                    path: "Assets/Avatar/Avatar.fbx",
+                    bytes: avatar(&["Body"]),
+                    meta: model_meta(MODEL, &[("Body", SKIN)]),
+                },
+                Asset {
+                    guid: SKIN,
+                    path: "Assets/Avatar/Materials/Skin.mat",
+                    bytes: skin.into_bytes(),
+                    meta: format!("fileFormatVersion: 2\nguid: {SKIN}\n"),
+                },
+            ],
+        );
+        let model =
+            import(folder.path().join("Assets/Avatar/Avatar.fbx")).expect("the avatar is read");
+        assert_eq!(
+            material(&model, "Body").alpha,
+            Alpha::Mask { cutoff: 0.25 },
+            "{}",
+            &odd[..odd.len().min(16)]
+        );
+    }
+}
+
+#[test]
 fn reimport_sees_changed_meta_files() {
     let folder = tempfile::tempdir().expect("scratch folder");
     let skin = |guid: &str| Asset {

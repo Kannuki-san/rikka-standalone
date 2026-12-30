@@ -165,11 +165,18 @@ pub struct MorphTarget {
 }
 
 impl MorphTarget {
+    pub const DELTA_BYTES: u64 = (size_of::<u32>() + 2 * size_of::<Vec3>()) as u64;
+
     pub fn new(name: impl Into<String>) -> Self {
         Self {
             name: name.into(),
             ..Self::default()
         }
+    }
+
+    #[must_use]
+    pub fn bytes(&self) -> u64 {
+        self.vertices.len() as u64 * Self::DELTA_BYTES
     }
 
     pub fn push(&mut self, vertex: u32, position: Vec3, normal: Option<Vec3>) {
@@ -280,6 +287,19 @@ impl Mesh {
     #[must_use]
     pub fn bounds(&self) -> Bounds {
         self.vertices.bounds()
+    }
+
+    /// The memory of what grows with the vertices more than once: morph targets and further UV sets.
+    #[must_use]
+    pub fn layer_bytes(&self) -> u64 {
+        let targets = self.morph_targets.iter().map(MorphTarget::bytes);
+        let detail = self.detail.iter().map(|detail| {
+            let betweens = detail.betweens.iter().map(|between| between.shape.bytes());
+            let uv_sets = detail.uv_sets.iter();
+            let uv_sets = uv_sets.map(|set| size_of_val(set.uvs.as_slice()) as u64);
+            betweens.chain(uv_sets).sum::<u64>()
+        });
+        targets.chain(detail).sum()
     }
 
     pub fn finalize(&mut self) {

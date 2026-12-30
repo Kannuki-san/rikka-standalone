@@ -1,6 +1,7 @@
 use std::io::{Read, Seek, SeekFrom};
+use std::ops::ControlFlow;
 
-use tar::EntryType;
+use rikka_tar::{EntryType, Member};
 
 use crate::encoding;
 use crate::entry::{Entry, EntryKind};
@@ -10,6 +11,8 @@ use crate::path;
 use crate::reader::{EntrySink, MAX_ENTRIES, ReaderBackend};
 use crate::stream::StreamCompression;
 use crate::timestamp;
+
+const MOST_NAME_BYTES: usize = 256 * 1024 * 1024;
 
 pub(crate) struct TarReader<R: Read + Seek> {
     source: R,
@@ -25,24 +28,28 @@ impl<R: Read + Seek> TarReader<R> {
     ) -> Result<TarReader<R>> {
         let mut entries = Vec::new();
         let mut positions = Vec::new();
+        let mut name_bytes = 0;
 
-        {
-            let stream = open_stream(&mut source, compression)?;
-            let mut archive = tar::Archive::new(stream);
-            for entry in archive.entries()? {
-                let entry = entry?;
-                if entries.len() == MAX_ENTRIES {
-                    return Err(Error::Unsupported(format!(
-                        "more than {MAX_ENTRIES} entries"
-                    )));
-                }
-                positions.push(match entry.header().entry_type() {
-                    EntryType::GNUSparse => None,
-                    _ => Some(entry.raw_file_position()),
-                });
-                entries.push(read_entry(&entry));
+        for_each_member(&mut source, compression, |_, member| {
+            if entries.len() == MAX_ENTRIES {
+                return Err(Error::Unsupported(format!(
+                    "more than {MAX_ENTRIES} entries"
+                )));
             }
-        }
+            let entry = read_entry(member);
+            name_bytes += entry.name.len() + entry.link_target.as_ref().map_or(0, String::len);
+            if name_bytes > MOST_NAME_BYTES {
+                return Err(Error::Unsupported(format!(
+                    "names longer than {MOST_NAME_BYTES} bytes together"
+                )));
+            }
+            positions.push(match member.header().entry_type() {
+                EntryType::GNUSparse => None,
+                _ => Some(member.raw_file_position()),
+            });
+            entries.push(entry);
+            Ok(ControlFlow::Continue(()))
+        })?;
 
         Ok(TarReader {
             source,
@@ -77,37 +84,37 @@ impl<R: Read + Seek> ReaderBackend for TarReader<R> {
             return Ok(());
         }
 
-        let stream = open_stream(&mut self.source, self.compression)?;
-        let mut archive = tar::Archive::new(stream);
         let mut remaining = indices.iter().copied().peekable();
-
-        for (position, entry) in archive.entries()?.enumerate() {
-            let mut entry = entry?;
-            let Some(&next) = remaining.peek() else {
-                break;
-            };
-            if position != next {
-                continue;
-            }
-            remaining.next();
-            each(position, &mut entry)?;
+        if remaining.peek().is_none() {
+            return Ok(());
         }
-        Ok(())
+        for_each_member(&mut self.source, self.compression, |position, member| {
+            if remaining.next_if_eq(&position).is_some() {
+                each(position, member)?;
+            }
+            Ok(match remaining.peek() {
+                Some(_) => ControlFlow::Continue(()),
+                None => ControlFlow::Break(()),
+            })
+        })
     }
 }
 
-fn open_stream<'a, R: Read + Seek>(
-    source: &'a mut R,
+fn for_each_member<R: Read + Seek>(
+    source: &mut R,
     compression: Option<StreamCompression>,
-) -> Result<Box<dyn Read + 'a>> {
-    source.rewind()?;
+    visit: impl FnMut(usize, &mut Member<'_, '_>) -> Result<ControlFlow<()>>,
+) -> Result<()> {
     match compression {
-        Some(compression) => compression.decoder(source),
-        None => Ok(Box::new(source)),
+        None => rikka_tar::visit_stored(source, visit),
+        Some(compression) => {
+            source.rewind()?;
+            rikka_tar::visit_decoded(compression.decoder(source)?, visit)
+        }
     }
 }
 
-fn read_entry<R: Read>(entry: &tar::Entry<'_, R>) -> Entry {
+fn read_entry(entry: &Member<'_, '_>) -> Entry {
     let header = entry.header();
 
     let kind = match header.entry_type() {

@@ -41,6 +41,8 @@ pub(crate) fn read(object: &Object<'_>, ctx: &mut ImportCtx<'_>) -> Result<Optio
     ctx.options()
         .limits
         .check(Limit::Indices, corners.len() as u64)?;
+    let extra_uvs = layers.extra_uvs.len() * corners.len();
+    ctx.charge((extra_uvs * size_of::<Vec2>()) as u64)?;
     let mut builder = Builder {
         points: &points,
         layers: &layers,

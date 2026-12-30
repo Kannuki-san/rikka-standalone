@@ -28,11 +28,12 @@ flate2.workspace = true
 rikka-colorimetry.workspace = true
 rikka-model-core.workspace = true
 rikka-sync.workspace = true
+rikka-tar.workspace = true
 rikka-types.workspace = true
 rustc-hash.workspace = true
-tar.workspace = true
 
 [dev-dependencies]
 rikka-test-property.workspace = true
 rikka-model.workspace = true
+tar.workspace = true
 tempfile.workspace = true

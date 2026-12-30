@@ -1,5 +1,7 @@
 use rikka_llm::wire::ResponsesDialect;
-use rikka_llm::{Content, Effort, Event, Message, Reveal, Stop, ToolResult, ToolUse, Vendor};
+use rikka_llm::{
+    Content, Effort, Error, Event, Message, Reveal, Stop, ToolResult, ToolUse, Vendor,
+};
 use serde_json::json;
 
 use rikka_test_llm::Server;
@@ -51,6 +53,17 @@ async fn requests_disable_server_storage() {
     assert_eq!(input[2]["arguments"], json!(r#"{"location":"Tokyo"}"#));
     assert_eq!(input[3]["type"], json!("function_call_output"));
     assert_eq!(input[3]["call_id"], json!("call_1"));
+}
+
+#[tokio::test]
+async fn completed_answer_that_is_no_object_is_malformed() {
+    for response in [r#""done""#, "[]", "7"] {
+        let frame = format!(r#"{{"type":"response.completed","response":{response}}}"#);
+        let server = Server::streaming(&[&frame]);
+        let model = server.responses("gpt-5.2", ResponsesDialect::Compatible);
+        let answered = answer(&model, &model.chat().user("hi").build()).await;
+        assert!(matches!(answered, Err(Error::Malformed(_))), "{answered:?}");
+    }
 }
 
 #[tokio::test]

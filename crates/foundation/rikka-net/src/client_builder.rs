@@ -37,7 +37,8 @@ impl ClientBuilder {
             .brotli(true)
             .zstd(true)
             .deflate(true)
-            .cookie_store(true);
+            .cookie_store(true)
+            .referer(false);
 
         ClientBuilder {
             inner,
@@ -103,12 +104,6 @@ impl ClientBuilder {
     #[must_use]
     pub fn public_addresses_only(mut self) -> Self {
         self.reach = Reach::Public;
-        self
-    }
-
-    #[must_use]
-    pub fn referer(mut self, send: bool) -> Self {
-        self.inner = self.inner.referer(send);
         self
     }
 

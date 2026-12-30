@@ -40,6 +40,8 @@ pub(crate) struct Assembly<'a> {
     pub(crate) nodes: Vec<Option<NodeId>>,
     pub(crate) rigs: FxHashMap<usize, Rig>,
     pub(crate) morphed: Vec<ShapeKeyBinding<'a>>,
+    vertices: u64,
+    indices: u64,
 }
 
 pub(crate) fn assemble<'a>(blend: &'a Blend<'a>, ctx: &mut ImportCtx<'_>) -> Result<Model> {
@@ -60,6 +62,8 @@ pub(crate) fn assemble<'a>(blend: &'a Blend<'a>, ctx: &mut ImportCtx<'_>) -> Res
         stage,
         rigs: FxHashMap::default(),
         morphed: Vec::new(),
+        vertices: 0,
+        indices: 0,
     };
     let needed = needed(&assembly.stage);
     for index in 0..assembly.stage.placements.len() {
@@ -392,6 +396,12 @@ fn geometry<'a>(
         options = options.joints(joint_of);
     }
     let mut converted = evaluated.mesh.to_mesh(&options);
+    assembly.vertices += converted.mesh.vertices.len() as u64;
+    assembly.indices += converted.mesh.indices.len() as u64;
+    let limits = &ctx.options().limits;
+    limits.check(Limit::Vertices, assembly.vertices)?;
+    limits.check(Limit::Indices, assembly.indices)?;
+    ctx.charge(converted.mesh.layer_bytes())?;
     for submesh in &mut converted.mesh.submeshes {
         if submesh.material.is_none() {
             submesh.material = Some(library.fallback(builder));

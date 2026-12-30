@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use rikka_model_core::ImportCtx;
 use rikka_model_core::MaterialId;
 use rikka_model_core::MeshId;
@@ -8,11 +10,29 @@ use rikka_model_core::Warning;
 pub(super) struct Resolved<'a> {
     model: &'a Model,
     meshes: &'a [Option<MeshId>],
+    wearers: HashMap<MeshId, Vec<NodeId>>,
+    materials: HashMap<&'a str, MaterialId>,
 }
 
 impl<'a> Resolved<'a> {
     pub(super) fn new(model: &'a Model, meshes: &'a [Option<MeshId>]) -> Self {
-        Self { model, meshes }
+        let mut wearers: HashMap<MeshId, Vec<NodeId>> = HashMap::new();
+        for (index, node) in model.nodes.iter().enumerate() {
+            if let Some(mesh) = node.mesh {
+                wearers.entry(mesh).or_default().push(NodeId(index as u32));
+            }
+        }
+        let mut materials = HashMap::new();
+        for (index, material) in model.materials.iter().enumerate() {
+            let id = MaterialId(index as u32);
+            materials.entry(material.name.as_str()).or_insert(id);
+        }
+        Self {
+            model,
+            meshes,
+            wearers,
+            materials,
+        }
     }
 
     pub(super) fn model(&self) -> &'a Model {
@@ -76,20 +96,11 @@ impl<'a> Resolved<'a> {
         self.meshes.get(index as usize).copied().flatten()
     }
 
-    pub(super) fn nodes_of(&self, mesh: MeshId) -> impl Iterator<Item = NodeId> + '_ {
-        self.model
-            .nodes
-            .iter()
-            .enumerate()
-            .filter(move |(_, node)| node.mesh == Some(mesh))
-            .map(|(index, _)| NodeId(index as u32))
+    pub(super) fn nodes_of(&self, mesh: MeshId) -> &[NodeId] {
+        self.wearers.get(&mesh).map_or(&[], Vec::as_slice)
     }
 
     pub(super) fn material_named(&self, name: &str) -> Option<MaterialId> {
-        self.model
-            .materials
-            .iter()
-            .position(|material| material.name == name)
-            .map(|index| MaterialId(index as u32))
+        self.materials.get(name).copied()
     }
 }
