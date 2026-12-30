@@ -16,6 +16,7 @@ test = false
 
 [dependencies]
 rikka-app.workspace = true
+rikka-dialog.workspace = true
 rikka-file-admin.workspace = true
 rikka-file-kind.workspace = true
 rikka-file-view.workspace = true

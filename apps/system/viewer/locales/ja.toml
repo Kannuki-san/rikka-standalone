@@ -5,6 +5,13 @@ name = "日本語"
 [viewer]
 title = "ビューアー"
 
+[viewer.open]
+action = "開く…"
+title = "開く"
+accept = "開く"
+unasked = "ファイル選択を開けませんでした: {reason}"
+dismiss = "閉じる"
+
 [viewer.text]
 lines = "{count} 行"
 truncated = "先頭 32 MiB のみ"
@@ -25,7 +32,7 @@ unsupported = "対応していないファイル形式です。"
 denied = "このファイルを開く権限がありません。"
 open-as-admin = "管理者として開く"
 admin-text-only = "管理者として開けるのはテキストファイルのみです。"
-empty = "ファイルを指定してください。"
+empty = "開いているファイルはありません。"
 
 [ui.find]
 pattern = "検索"

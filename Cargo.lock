@@ -15181,6 +15181,7 @@ name = "rikka-viewer"
 version = "0.1.0"
 dependencies = [
  "rikka-app",
+ "rikka-dialog",
  "rikka-file-admin",
  "rikka-file-kind",
  "rikka-file-view",

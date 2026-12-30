@@ -30,24 +30,23 @@ fn main() -> rikka_app::Result<()> {
 fn windows(open: LaunchRequest) -> Vec<Window<Viewer>> {
     let files: Vec<OpenFile> = open.paths().into_iter().map(OpenFile::open).collect();
     if files.is_empty() {
-        return vec![window(Viewer::empty(), tr!("viewer.title"), DEFAULT)];
+        return vec![window(Viewer::empty(), DEFAULT)];
     }
     files
         .into_iter()
         .map(|file| {
-            let title = Label::from(file.name());
             let size = size(&file);
-            window(Viewer::open(file), title, size)
+            window(Viewer::open(file), size)
         })
         .collect()
 }
 
-fn window(viewer: Viewer, title: Label, size: (f32, f32)) -> Window<Viewer> {
+fn window(viewer: Viewer, size: (f32, f32)) -> Window<Viewer> {
     Window::new(
         move |sender: Sender<Viewer>| viewer.watched_by(sender),
         viewer::view,
     )
-    .title(title)
+    .title_from(Viewer::title)
     .size(size.0, size.1)
     .min_size(SMALLEST.0, SMALLEST.1)
     .on_start(|viewer: &mut Viewer| viewer.start())
