@@ -108,6 +108,10 @@ impl Backup {
         self.work.is_some()
     }
 
+    pub(crate) fn is_restoring(&self) -> bool {
+        matches!(self.work, Some(Work::Restoring))
+    }
+
     pub(crate) fn passphrase_ready(&self) -> bool {
         !self.passphrase.is_empty()
             && *Zeroizing::new(self.passphrase.text()) == *Zeroizing::new(self.confirm.text())
@@ -129,10 +133,12 @@ impl Backup {
         self.work = Some(Work::Exporting);
         motion::reshape();
         self.report = None;
+        let sign_ins = self.sign_ins;
+        let passphrase = Zeroizing::new(self.passphrase.text());
         spawn(
-            unlock(self.sign_ins),
-            |backup: &mut Backup, unlocked: Result<(), String>| match unlocked {
-                Ok(()) => backup.export(),
+            async move { unlock(sign_ins).await.map(|()| passphrase) },
+            move |backup: &mut Backup, unlocked: Result<Zeroizing<String>, String>| match unlocked {
+                Ok(passphrase) => backup.export(passphrase, sign_ins),
                 Err(reason) => {
                     backup.work = None;
                     motion::reshape();
@@ -142,12 +148,10 @@ impl Backup {
         );
     }
 
-    fn export(&mut self) {
+    fn export(&mut self, passphrase: Zeroizing<String>, sign_ins: bool) {
         let Ok(account) = self.account.clone() else {
             return;
         };
-        let passphrase = Zeroizing::new(self.passphrase.text());
-        let sign_ins = self.sign_ins;
         let chooser = Chooser::save(tr!("settings.backup.save-title").to_string())
             .parent(window_identifier())
             .accept_label(tr!("settings.backup.save-accept").to_string())

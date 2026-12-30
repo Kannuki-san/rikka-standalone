@@ -124,6 +124,10 @@ impl Settings {
     }
 
     pub(crate) fn close_requested(&mut self) {
+        if self.backup.is_restoring() {
+            self.visit(Section::Backup);
+            return;
+        }
         if self.appearance.holds_unsaved() && self.section != Section::Appearance {
             self.open(Section::Appearance);
         }
