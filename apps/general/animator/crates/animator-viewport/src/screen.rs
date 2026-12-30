@@ -1396,6 +1396,7 @@ impl Widget for Screen {
             && self.aim == other.aim
             && self.marked == other.marked
             && self.speakers == other.speakers
+            && self.fasteners == other.fasteners
             && self.resolution == other.resolution
             && self.tracing == other.tracing
             && self.lettering.global == other.lettering.global
