@@ -4,6 +4,7 @@ mod dialog;
 mod focus;
 mod number_field;
 mod press_within;
+mod pressable_text;
 mod search;
 mod seeking;
 mod segmented;

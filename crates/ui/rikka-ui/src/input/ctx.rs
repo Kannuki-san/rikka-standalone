@@ -26,6 +26,7 @@ pub(crate) enum CaptureRequest {
     None,
     Grab(u64),
     Exclusive(u64),
+    Shared(u64),
     Lock(u64),
     Release,
 }
@@ -184,6 +185,15 @@ impl EventCtx<'_> {
 
     pub fn capture_pointer_exclusively(&mut self) {
         self.raw.shared.capture = CaptureRequest::Exclusive(self.raw.instance);
+    }
+
+    /// Captures the pointer from a press while the nearest [`Behavior::PRESSABLE`] ancestor follows
+    /// it: the ancestor receives the press and every later pointer event this node leaves unhandled.
+    /// The first one this node handles is its own, and the ancestor's press is cancelled.
+    ///
+    /// [`Behavior::PRESSABLE`]: crate::Behavior::PRESSABLE
+    pub fn share_pointer(&mut self) {
+        self.raw.shared.capture = CaptureRequest::Shared(self.raw.instance);
     }
 
     pub fn lock_pointer(&mut self) {

@@ -1,3 +1,4 @@
+use std::hash::Hash;
 use std::ops::Range;
 
 use rikka_app::prelude::*;
@@ -12,6 +13,7 @@ use crate::app::surface::SERVICE;
 use crate::brand;
 
 const LEADING: f32 = 1.35;
+const NOTE_TEXT: f32 = 14.0;
 const WORDLESS: [&str; 7] = ["zxx", "qme", "qam", "qct", "qht", "qst", "art"];
 
 pub(crate) fn post(twitter: &Twitter, tweet: &Tweet, size: f32) -> Element {
@@ -61,7 +63,12 @@ enum Target {
     Url(String),
 }
 
-pub(crate) fn rich(content: &Rich, size: f32, subject: u64) -> Element {
+pub(crate) fn note(tweet: &Tweet) -> Option<Element> {
+    let note = tweet.note.as_ref()?;
+    Some(rich(note, NOTE_TEXT, ("note", tweet.id.get())))
+}
+
+pub(crate) fn rich(content: &Rich, size: f32, subject: impl Hash) -> Element {
     let mut spans = Vec::new();
     let mut ranges: Vec<Range<usize>> = Vec::new();
     let mut targets = Vec::new();

@@ -149,6 +149,15 @@ impl RichText {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+enum Hold {
+    #[default]
+    Idle,
+    Clicking(Point),
+    Selecting,
+    Lifting(Point),
+}
+
 #[derive(Debug, Default)]
 #[doc(hidden)]
 pub struct RichTextState {
@@ -156,8 +165,7 @@ pub struct RichTextState {
     plates: Vec<(usize, Rect)>,
     bounds: Rect,
     placement: Placement,
-    selecting: bool,
-    press_origin: Option<Point>,
+    hold: Hold,
     owner: Option<u64>,
     link: Option<usize>,
     revealed: Option<(u64, usize)>,
@@ -263,16 +271,16 @@ impl Widget for RichText {
                     return;
                 };
                 let (local, affinity) = self.cursor_at(state, *position).unwrap_or_default();
-                if ctx.presses() == 1
-                    && !modifiers.shift
-                    && selection::range_in(part)
-                        .is_some_and(|press_origin| press_origin.contains(&local))
+                let is_plain_click = ctx.presses() == 1 && !modifiers.shift;
+                if is_plain_click
+                    && selection::range_in(part).is_some_and(|selected| selected.contains(&local))
                 {
-                    state.press_origin = Some(*position);
+                    state.hold = Hold::Lifting(*position);
                     ctx.capture_pointer();
                     ctx.set_handled();
                     return;
                 }
+                let is_shared = is_plain_click && state.link.is_none() && !selection::holds(part);
                 let at = part.absolute(local);
                 state.owner = Some(match ctx.presses() == 1 && modifiers.shift {
                     true => selection::extend(part, at, affinity),
@@ -283,58 +291,42 @@ impl Widget for RichText {
                         Granularity::from_click_count(ctx.presses()),
                     ),
                 });
-                state.selecting = true;
-                ctx.capture_pointer();
+                state.hold = match is_plain_click {
+                    true => Hold::Clicking(*position),
+                    false => Hold::Selecting,
+                };
+                match is_shared {
+                    true => ctx.share_pointer(),
+                    false => ctx.capture_pointer(),
+                }
                 ctx.request_paint();
                 ctx.set_handled();
             }
-            Event::PointerMoved(position) if state.press_origin.is_some() => {
-                ctx.set_handled();
-                if state
-                    .press_origin
-                    .is_some_and(|press_origin| position.distance(press_origin) > DRAG_SLOP)
-                {
-                    state.press_origin = None;
-                    ctx.release_pointer();
-                    self.lift(ctx);
-                }
-            }
-            Event::PointerMoved(position) if state.selecting => {
-                ctx.set_handled();
-                if let Some(part) = &self.part
-                    && selection::drag(part, *position)
-                {
-                    ctx.request_paint();
-                }
-            }
+            Event::PointerMoved(position) => self.follow_pointer(state, *position, ctx),
             Event::PointerCancelled => {
                 state.link = None;
-                state.press_origin = None;
-                state.selecting = false;
+                state.hold = Hold::Idle;
             }
             Event::PointerReleased {
                 button: PointerButton::Primary,
                 position,
                 ..
             } => {
-                if state.press_origin.take().is_some() {
+                let held = std::mem::take(&mut state.hold);
+                if held != Hold::Idle {
                     ctx.release_pointer();
-                    if let Some(part) = &self.part {
-                        let (local, affinity) =
-                            self.cursor_at(state, *position).unwrap_or_default();
-                        state.owner = Some(selection::press(
-                            part,
-                            part.absolute(local),
-                            affinity,
-                            Granularity::Character,
-                        ));
-                        ctx.request_paint();
-                    }
-                    ctx.set_handled();
                 }
-                if state.selecting {
-                    state.selecting = false;
-                    ctx.release_pointer();
+                if let (Hold::Lifting(_), Some(part)) = (held, &self.part) {
+                    let (local, affinity) = self.cursor_at(state, *position).unwrap_or_default();
+                    state.owner = Some(selection::press(
+                        part,
+                        part.absolute(local),
+                        affinity,
+                        Granularity::Character,
+                    ));
+                    ctx.request_paint();
+                }
+                if matches!(held, Hold::Lifting(_) | Hold::Selecting) {
                     ctx.set_handled();
                 }
                 self.follow_link(state, *position, ctx);
@@ -377,8 +369,7 @@ impl Widget for RichText {
                 }
             }
             Event::FocusLost => {
-                if state.selecting || state.press_origin.take().is_some() {
-                    state.selecting = false;
+                if std::mem::take(&mut state.hold) != Hold::Idle {
                     ctx.release_pointer();
                 }
                 state.link = None;
@@ -454,6 +445,41 @@ fn shared<T: PartialEq>(press_origin: &Arc<[T]>, candidate: &Arc<[T]>) -> bool {
 }
 
 impl RichText {
+    fn follow_pointer(&self, state: &mut RichTextState, to: Point, ctx: &mut EventCtx<'_>) {
+        match state.hold {
+            Hold::Idle => {}
+            Hold::Clicking(origin) => {
+                if to.distance(origin) > DRAG_SLOP && self.select_to(to, ctx) {
+                    state.hold = Hold::Selecting;
+                    ctx.set_handled();
+                }
+            }
+            Hold::Selecting => {
+                ctx.set_handled();
+                self.select_to(to, ctx);
+            }
+            Hold::Lifting(origin) => {
+                ctx.set_handled();
+                if to.distance(origin) > DRAG_SLOP {
+                    state.hold = Hold::Idle;
+                    ctx.release_pointer();
+                    self.lift(ctx);
+                }
+            }
+        }
+    }
+
+    fn select_to(&self, to: Point, ctx: &mut EventCtx<'_>) -> bool {
+        let moved = self
+            .part
+            .as_ref()
+            .is_some_and(|part| selection::drag(part, to));
+        if moved {
+            ctx.request_paint();
+        }
+        moved
+    }
+
     fn lift(&self, ctx: &mut EventCtx<'_>) {
         let Some(text) = self.part.as_ref().and_then(selection::selected) else {
             return;
@@ -536,9 +562,6 @@ impl RichText {
         let Some(pressed) = state.link.take() else {
             return;
         };
-        if !self.on_link.is_set() {
-            return;
-        }
         let in_selection = self.part.as_ref().is_some_and(selection::holds);
         if in_selection || !ctx.bounds().contains(at) || self.link_at(state, at) != Some(pressed) {
             return;
@@ -548,7 +571,7 @@ impl RichText {
     }
 
     fn link_at(&self, state: &RichTextState, at: Point) -> Option<usize> {
-        if self.links.is_empty() {
+        if self.links.is_empty() || !self.on_link.is_set() {
             return None;
         }
         let offset = self.offset_at(state, at)?;

@@ -189,6 +189,9 @@ impl UiTree {
         }
 
         let handled = shared.handled;
+        if let Event::PointerPressed { .. } = event {
+            self.follow_press(event, shared);
+        }
         self.settle_requests(shared);
         self.refresh_cursor();
         self.collect(shared);
@@ -211,8 +214,12 @@ impl UiTree {
     }
 
     fn settle_capture(&mut self, shared: &mut Shared<'_>) {
-        match std::mem::take(&mut shared.capture) {
-            CaptureRequest::Grab(id) => {
+        let request = std::mem::take(&mut shared.capture);
+        if !matches!(request, CaptureRequest::None | CaptureRequest::Shared(_)) {
+            self.cancel_follower(shared);
+        }
+        match request {
+            CaptureRequest::Grab(id) | CaptureRequest::Shared(id) => {
                 self.capture = Some(id);
                 self.exclusive = false;
                 self.unlock();
@@ -293,10 +300,12 @@ impl UiTree {
             root,
             stylus: None,
         };
-        if self.capture.is_none() && self.hit_stale {
-            self.hit_stale = false;
-            self.sync_hover(shared);
-            self.point_tips(false);
+        if self.capture.is_none() {
+            self.cancel_follower(shared);
+            if std::mem::take(&mut self.hit_stale) {
+                self.sync_hover(shared);
+                self.point_tips(false);
+            }
         }
         self.replay_pointer(shared);
         self.settle_requests(shared);
@@ -568,6 +577,60 @@ impl UiTree {
 
     fn deliver_to_capture(&mut self, event: &Event, shared: &mut Shared<'_>) {
         self.deliver_to(self.capture, event, shared);
+        if self.follower.is_none() || !is_pointer_stream(event) {
+            return;
+        }
+        if shared.handled {
+            self.cancel_follower(shared);
+            return;
+        }
+        self.deliver_to_follower(event, shared);
+        if matches!(event, Event::PointerReleased { .. })
+            && shared.capture == CaptureRequest::Release
+        {
+            self.follower = None;
+        }
+    }
+
+    fn follow_press(&mut self, event: &Event, shared: &mut Shared<'_>) {
+        let CaptureRequest::Shared(captor) = shared.capture else {
+            return;
+        };
+        self.cancel_follower(shared);
+        self.follower = self.pressable_above(captor);
+        self.deliver_to_follower(event, shared);
+    }
+
+    fn pressable_above(&self, captor: u64) -> Option<u64> {
+        let mut at = self.live(captor)?;
+        while !self.table.behavior(at).has(Behavior::MODAL) {
+            at = self.layouts.parent(at)?;
+            if self.table.behavior(at).has(Behavior::PRESSABLE) {
+                return Some(self.table.id(at));
+            }
+        }
+        None
+    }
+
+    fn cancel_follower(&mut self, shared: &mut Shared<'_>) {
+        self.deliver_to_follower(&Event::PointerCancelled, shared);
+        self.follower = None;
+    }
+
+    fn deliver_to_follower(&mut self, event: &Event, shared: &mut Shared<'_>) {
+        let Some(path) = self.follower.and_then(|id| self.path_to(id)) else {
+            return;
+        };
+        let Some(&node) = path.last() else {
+            return;
+        };
+        let capture = std::mem::take(&mut shared.capture);
+        let focus = std::mem::take(&mut shared.focus);
+        let mut cx = self.dispatcher(shared);
+        cx.enter_path(&path);
+        deliver(node, event, &mut cx);
+        shared.capture = capture;
+        shared.focus = focus;
     }
 
     fn deliver_to_focus(

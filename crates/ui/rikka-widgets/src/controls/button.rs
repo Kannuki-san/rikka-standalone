@@ -289,6 +289,7 @@ impl Widget for Button {
 
     fn behavior(&self, _state: &Self::State) -> Behavior {
         Behavior::TRACKS_HOVER
+            | Behavior::PRESSABLE
             | Behavior::FOCUSABLE.when(self.press.active(self.face.enabled) && !self.focusless)
     }
 

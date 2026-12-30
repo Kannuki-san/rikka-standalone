@@ -52,18 +52,26 @@ impl<S: State> Shown<S> {
         });
     }
 
-    fn pointer(&mut self, from: Point, to: Point, button: PointerButton, modifiers: Modifiers) {
-        self.ui.handle_event(Event::PointerMoved(from));
+    pub(crate) fn press(&mut self, position: Point, button: PointerButton, modifiers: Modifiers) {
+        self.ui.handle_event(Event::PointerMoved(position));
         self.ui.handle_event(Event::PointerPressed {
-            position: from,
+            position,
             button,
             modifiers,
         });
-        self.ui.handle_event(Event::PointerMoved(to));
+    }
+
+    pub(crate) fn release(&mut self, position: Point, button: PointerButton, modifiers: Modifiers) {
+        self.ui.handle_event(Event::PointerMoved(position));
         self.ui.handle_event(Event::PointerReleased {
-            position: to,
+            position,
             button,
             modifiers,
         });
+    }
+
+    fn pointer(&mut self, from: Point, to: Point, button: PointerButton, modifiers: Modifiers) {
+        self.press(from, button, modifiers);
+        self.release(to, button, modifiers);
     }
 }
