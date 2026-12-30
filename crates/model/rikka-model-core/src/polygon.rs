@@ -27,7 +27,7 @@ pub fn project(points: impl Iterator<Item = Vec3>, normal: Vec3) -> Vec<Vec2> {
 #[derive(Debug, Default)]
 pub struct Triangulator {
     coords: Vec<Vec2>,
-    ring: Ring,
+    clipper: Clipper,
     triangles: Vec<[u32; 3]>,
 }
 
@@ -64,12 +64,12 @@ impl Triangulator {
         self.coords.clear();
         self.coords
             .extend(points.map(|point| Vec2::new(first.dot(point), second.dot(point))));
-        clip(&self.coords, &mut self.ring, &mut self.triangles);
+        self.clipper.clip(&self.coords, &mut self.triangles);
         &self.triangles
     }
 
     pub fn triangulate_flat(&mut self, coords: &[Vec2]) -> &[[u32; 3]] {
-        clip(coords, &mut self.ring, &mut self.triangles);
+        self.clipper.clip(coords, &mut self.triangles);
         &self.triangles
     }
 }
@@ -116,157 +116,224 @@ fn sign(a: Vec2, b: Vec2, c: Vec2) -> Sign {
 struct Ring {
     next: Vec<usize>,
     previous: Vec<usize>,
+    points: Vec<Vec2>,
     index: Vec<u32>,
     signs: Vec<Sign>,
 }
 
-fn clip(coords: &[Vec2], ring: &mut Ring, triangles: &mut Vec<[u32; 3]>) {
-    triangles.clear();
-    let count = coords.len();
-    if count < 3 {
-        return;
+impl Ring {
+    fn fill(&mut self, coords: &[Vec2]) {
+        let count = coords.len();
+        let mut cross = 0.0;
+        let mut previous = coords[count - 1];
+        for &current in coords {
+            cross += (previous.x - current.x) * (current.y + previous.y);
+            previous = current;
+        }
+        let forward = cross <= 0.0;
+        self.next.clear();
+        self.next.extend((0..count).map(|slot| (slot + 1) % count));
+        self.previous.clear();
+        self.previous
+            .extend((0..count).map(|slot| (slot + count - 1) % count));
+        self.index.clear();
+        self.index.extend((0..count).map(|slot| match forward {
+            true => slot as u32,
+            false => (count - 1 - slot) as u32,
+        }));
+        self.points.clear();
+        self.points
+            .extend(self.index.iter().map(|&index| coords[index as usize]));
+        self.signs.clear();
+        self.signs
+            .extend((0..count).map(|slot| sign_at(&self.next, &self.previous, &self.points, slot)));
     }
-    let mut cross = 0.0;
-    let mut previous = coords[count - 1];
-    for &current in coords {
-        cross += (previous.x - current.x) * (current.y + previous.y);
-        previous = current;
+
+    fn step(&self, slot: usize, reverse: bool) -> usize {
+        match reverse {
+            true => self.previous[slot],
+            false => self.next[slot],
+        }
     }
-    let forward = cross <= 0.0;
-    ring.next.clear();
-    ring.next.extend((0..count).map(|slot| (slot + 1) % count));
-    ring.previous.clear();
-    ring.previous
-        .extend((0..count).map(|slot| (slot + count - 1) % count));
-    ring.index.clear();
-    ring.index.extend((0..count).map(|slot| match forward {
-        true => slot as u32,
-        false => (count - 1 - slot) as u32,
-    }));
-    ring.signs.clear();
-    ring.signs.resize(count, Sign::Convex);
-    let point = |ring: &Ring, slot: usize| coords[ring.index[slot] as usize];
-    let measure = |ring: &Ring, slot: usize| {
-        sign(
-            point(ring, ring.previous[slot]),
-            point(ring, slot),
-            point(ring, ring.next[slot]),
-        )
-    };
-    let mut concave = 0;
-    for slot in 0..count {
-        ring.signs[slot] = measure(ring, slot);
-        if ring.signs[slot] != Sign::Convex {
-            concave += 1;
+}
+
+fn sign_at(next: &[usize], previous: &[usize], points: &[Vec2], slot: usize) -> Sign {
+    sign(points[previous[slot]], points[slot], points[next[slot]])
+}
+
+const CORNERS_PER_CELL: usize = 2;
+const STEPS_PER_CORNER: usize = 256;
+
+#[derive(Debug, Default)]
+struct Grid {
+    side: usize,
+    low: Vec2,
+    cells_per_unit: Vec2,
+    starts: Vec<u32>,
+    slots: Vec<u32>,
+}
+
+impl Grid {
+    fn fill(&mut self, ring: &Ring, concave: usize) {
+        self.side = (concave / CORNERS_PER_CELL).isqrt().max(1);
+        let (low, high) = ring.points.iter().fold(
+            (Vec2::INFINITY, Vec2::NEG_INFINITY),
+            |(low, high), &point| (point.min(low), point.max(high)),
+        );
+        self.low = low;
+        self.cells_per_unit = Vec2::splat(self.side as f32) / (high - low);
+        self.starts.clear();
+        self.starts.resize(self.side * self.side + 1, 0);
+        let is_listed = |slot: &usize| ring.signs[*slot] != Sign::Convex;
+        for slot in (0..ring.points.len()).filter(is_listed) {
+            let [column, row] = self.cell(ring.points[slot]);
+            self.starts[row * self.side + column] += 1;
+        }
+        let mut end = 0;
+        for start in &mut self.starts {
+            end += *start;
+            *start = end;
+        }
+        self.slots.clear();
+        self.slots.resize(concave, 0);
+        for slot in (0..ring.points.len()).filter(is_listed) {
+            let [column, row] = self.cell(ring.points[slot]);
+            let start = &mut self.starts[row * self.side + column];
+            *start -= 1;
+            self.slots[*start as usize] = slot as u32;
         }
     }
 
-    triangles.reserve(count - 2);
-    let mut head = 0;
-    let mut remaining = count;
-    let mut ear_start = head;
-    let mut reverse = false;
-    while remaining > 3 {
-        let ear = find_ear(ring, coords, ear_start, reverse, remaining, concave);
-        if ring.signs[ear] != Sign::Convex {
-            concave -= 1;
-        }
-        let previous = ring.previous[ear];
-        let next = ring.next[ear];
-        triangles.push([ring.index[previous], ring.index[ear], ring.index[next]]);
-        ring.next[previous] = next;
-        ring.previous[next] = previous;
-        if head == ear {
-            head = next;
-        }
-        remaining -= 1;
+    fn cell(&self, point: Vec2) -> [usize; 2] {
+        let place = (point - self.low) * self.cells_per_unit;
+        [place.x, place.y].map(|place| (place as usize).min(self.side - 1))
+    }
 
-        for neighbour in [previous, next] {
-            if ring.signs[neighbour] != Sign::Convex {
-                ring.signs[neighbour] = measure(ring, neighbour);
-                if ring.signs[neighbour] == Sign::Convex {
-                    concave -= 1;
+    fn listed(&self, column: usize, row: usize) -> &[u32] {
+        let cell = row * self.side + column;
+        &self.slots[self.starts[cell] as usize..self.starts[cell + 1] as usize]
+    }
+}
+
+#[derive(Debug, Default)]
+struct Clipper {
+    ring: Ring,
+    grid: Grid,
+    concave: usize,
+    steps: usize,
+}
+
+impl Clipper {
+    fn clip(&mut self, coords: &[Vec2], triangles: &mut Vec<[u32; 3]>) {
+        triangles.clear();
+        let count = coords.len();
+        if count < 3 {
+            return;
+        }
+        self.ring.fill(coords);
+        let signs = self.ring.signs.iter();
+        self.concave = signs.filter(|sign| **sign != Sign::Convex).count();
+        self.grid.fill(&self.ring, self.concave);
+        self.steps = count.saturating_mul(STEPS_PER_CORNER);
+
+        triangles.reserve(count - 2);
+        let mut head = 0;
+        let mut ear_start = head;
+        let mut reverse = false;
+        for remaining in (4..=count).rev() {
+            let ear = self.find_ear(ear_start, reverse, remaining);
+            let ring = &mut self.ring;
+            if ring.signs[ear] != Sign::Convex {
+                self.concave -= 1;
+                ring.signs[ear] = Sign::Convex;
+            }
+            let previous = ring.previous[ear];
+            let next = ring.next[ear];
+            triangles.push([ring.index[previous], ring.index[ear], ring.index[next]]);
+            ring.next[previous] = next;
+            ring.previous[next] = previous;
+            if head == ear {
+                head = next;
+            }
+
+            for neighbour in [previous, next] {
+                if ring.signs[neighbour] != Sign::Convex {
+                    ring.signs[neighbour] =
+                        sign_at(&ring.next, &ring.previous, &ring.points, neighbour);
+                    if ring.signs[neighbour] == Sign::Convex {
+                        self.concave -= 1;
+                    }
+                }
+            }
+            ear_start = match reverse {
+                true => ring.previous[previous],
+                false => ring.next[next],
+            };
+            if ring.signs[ear_start] != Sign::Convex {
+                ear_start = ring.step(ear_start, reverse);
+                reverse = !reverse;
+            }
+        }
+        let ring = &self.ring;
+        let second = ring.next[head];
+        let third = ring.next[second];
+        triangles.push([ring.index[head], ring.index[second], ring.index[third]]);
+    }
+
+    fn find_ear(&mut self, start: usize, reverse: bool, remaining: usize) -> usize {
+        for accept in [Sign::Convex, Sign::Tangential] {
+            let mut ear = start;
+            for _ in 0..remaining {
+                if self.steps == 0 {
+                    return start;
+                }
+                if self.is_ear(ear, accept) {
+                    return ear;
+                }
+                ear = self.ring.step(ear, reverse);
+            }
+        }
+        let mut ear = start;
+        for _ in 0..remaining {
+            if self.ring.signs[ear] != Sign::Concave {
+                return ear;
+            }
+            ear = self.ring.next[ear];
+        }
+        ear
+    }
+
+    fn is_ear(&mut self, tip: usize, accept: Sign) -> bool {
+        if self.concave == 0 {
+            return true;
+        }
+        self.steps = self.steps.saturating_sub(1);
+        let ring = &self.ring;
+        if ring.signs[tip] != accept {
+            return false;
+        }
+        let slots = [ring.previous[tip], tip, ring.next[tip]];
+        let [first, second, third] = slots.map(|slot| ring.points[slot]);
+        let low = self.grid.cell(first.min(second).min(third));
+        let high = self.grid.cell(first.max(second).max(third));
+        for row in low[1]..=high[1] {
+            for column in low[0]..=high[0] {
+                let listed = self.grid.listed(column, row);
+                self.steps = self.steps.saturating_sub(1 + listed.len());
+                let is_covered = listed.iter().any(|&slot| {
+                    let slot = slot as usize;
+                    let candidate = ring.points[slot];
+                    ring.signs[slot] != Sign::Convex
+                        && !slots.contains(&slot)
+                        && sign(third, first, candidate) != Sign::Concave
+                        && sign(first, second, candidate) != Sign::Concave
+                        && sign(second, third, candidate) != Sign::Concave
+                });
+                if is_covered {
+                    return false;
                 }
             }
         }
-        ear_start = match reverse {
-            true => ring.previous[previous],
-            false => ring.next[next],
-        };
-        if ring.signs[ear_start] != Sign::Convex {
-            ear_start = match reverse {
-                true => ring.previous[ear_start],
-                false => ring.next[ear_start],
-            };
-            reverse = !reverse;
-        }
+        true
     }
-    if remaining == 3 {
-        let first = head;
-        let second = ring.next[first];
-        let third = ring.next[second];
-        triangles.push([ring.index[first], ring.index[second], ring.index[third]]);
-    }
-}
-
-fn find_ear(
-    ring: &Ring,
-    coords: &[Vec2],
-    start: usize,
-    reverse: bool,
-    remaining: usize,
-    concave: usize,
-) -> usize {
-    for accept in [Sign::Convex, Sign::Tangential] {
-        let mut ear = start;
-        for _ in 0..remaining {
-            if is_ear(ring, coords, ear, accept, concave) {
-                return ear;
-            }
-            ear = match reverse {
-                true => ring.previous[ear],
-                false => ring.next[ear],
-            };
-        }
-    }
-    let mut ear = start;
-    for _ in 0..remaining {
-        if ring.signs[ear] != Sign::Concave {
-            return ear;
-        }
-        ear = ring.next[ear];
-    }
-    ear
-}
-
-fn is_ear(ring: &Ring, coords: &[Vec2], tip: usize, accept: Sign, concave: usize) -> bool {
-    if concave == 0 {
-        return true;
-    }
-    if ring.signs[tip] != accept {
-        return false;
-    }
-    let point = |slot: usize| coords[ring.index[slot] as usize];
-    let first = point(ring.previous[tip]);
-    let second = point(tip);
-    let third = point(ring.next[tip]);
-    let mut checked = 0;
-    let mut current = ring.next[ring.next[tip]];
-    while current != ring.previous[tip] {
-        if ring.signs[current] != Sign::Convex {
-            let candidate = point(current);
-            if sign(third, first, candidate) != Sign::Concave
-                && sign(first, second, candidate) != Sign::Concave
-                && sign(second, third, candidate) != Sign::Concave
-            {
-                return false;
-            }
-            checked += 1;
-            if checked == concave {
-                break;
-            }
-        }
-        current = ring.next[current];
-    }
-    true
 }
