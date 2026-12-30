@@ -1,5 +1,6 @@
 use std::io::{self, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use rikka_file_admin::{Access, Admin};
 use rikka_file_kind::{Kind, Media};
@@ -9,14 +10,14 @@ use rikka_text_file::TextFile;
 pub(crate) struct OpenFile {
     path: PathBuf,
     name: String,
-    media: io::Result<Option<Media>>,
+    media: Result<Option<Media>, Arc<io::Error>>,
     access: Access,
     text: Option<TextFile>,
 }
 
 impl OpenFile {
     pub(crate) fn open(path: PathBuf) -> Self {
-        let media = rikka_file_kind::probe(&path);
+        let media = rikka_file_kind::probe(&path).map_err(Arc::new);
         Self {
             name: name_of(&path),
             path,
@@ -29,7 +30,7 @@ impl OpenFile {
     pub(crate) fn open_as_admin(path: PathBuf) -> Self {
         let (media, text) = match read_as_admin(&path) {
             Ok((media, text)) => (Ok(media), text),
-            Err(error) => (Err(error), None),
+            Err(error) => (Err(Arc::new(error)), None),
         };
         Self {
             name: name_of(&path),
@@ -70,7 +71,7 @@ impl OpenFile {
         self.media().map(Media::kind)
     }
 
-    pub(crate) fn error(&self) -> Option<&io::Error> {
+    pub(crate) fn error(&self) -> Option<&Arc<io::Error>> {
         self.media.as_ref().err()
     }
 

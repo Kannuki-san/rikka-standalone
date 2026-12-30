@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use rikka_app::Sender;
 use rikka_app::prelude::*;
+use rikka_dialog::{Chooser, ChooserResponse};
 use rikka_file_kind::{Kind, Media, Neighbours, Step};
 use rikka_file_view::{FileView, linked_file};
 use rikka_ui::search::Action;
@@ -14,6 +15,7 @@ use crate::open_file::OpenFile;
 use crate::screen::Screen;
 use crate::watching::Watching;
 
+const LISTING: &str = "viewer.listing";
 const REREADING: &str = "viewer.rereading";
 
 #[derive(Debug, State)]
@@ -24,6 +26,8 @@ pub(crate) struct Viewer {
     shown: ShownFile,
     neighbours: Option<Arc<Neighbours>>,
     navigations: u64,
+    choosing: bool,
+    notice: Option<Label>,
     #[untracked]
     watching: Option<Watching>,
 }
@@ -33,6 +37,7 @@ struct ShownFile(u64);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Navigation {
+    Chosen,
     Link,
     Neighbour,
 }
@@ -53,6 +58,8 @@ impl Viewer {
             shown: ShownFile::default(),
             neighbours: None,
             navigations: 0,
+            choosing: false,
+            notice: None,
             watching: None,
         }
     }
@@ -60,6 +67,13 @@ impl Viewer {
     pub(crate) fn watched_by(mut self, sender: Sender<Viewer>) -> Self {
         self.watching = Some(Watching::new(sender));
         self
+    }
+
+    pub(crate) fn title(&self) -> Label {
+        match self.file.name() {
+            "" => tr!("viewer.title"),
+            name => Label::from(name),
+        }
     }
 
     pub(crate) fn start(&mut self) {
@@ -123,14 +137,52 @@ impl Viewer {
     }
 
     fn list(&self) {
+        cancel(LISTING);
         let Some(kind) = self.file.kind() else {
             return;
         };
         let path = self.file.path().to_path_buf();
-        spawn_blocking(
+        spawn_blocking_keyed(
+            LISTING,
             move || Neighbours::scan(&path, kind),
             |viewer: &mut Viewer, neighbours| viewer.neighbours = Some(Arc::new(neighbours)),
         );
+    }
+
+    pub(crate) fn choose(&mut self) {
+        if self.choosing || self.screen.unsaved() {
+            return skip_view();
+        }
+        self.choosing = true;
+        let chooser = Chooser::open(tr!("viewer.open.title").to_string())
+            .accept_label(tr!("viewer.open.accept").to_string())
+            .parent(window_identifier());
+        let chooser = match self.file.path().parent() {
+            Some(folder) => chooser.current_folder(folder),
+            None => chooser,
+        };
+        spawn_blocking(move || chooser.run(), Viewer::chosen);
+        skip_view();
+    }
+
+    fn chosen(&mut self, response: rikka_dialog::Result<ChooserResponse>) {
+        self.choosing = false;
+        match response {
+            Ok(ChooserResponse::Files(paths)) => {
+                self.notice = None;
+                if let Some(path) = paths.into_iter().next() {
+                    self.visit(path, Navigation::Chosen);
+                }
+            }
+            Ok(ChooserResponse::Cancelled) => skip_view(),
+            Err(error) => {
+                self.notice = Some(tr!("viewer.open.unasked", reason = &error.to_string()));
+            }
+        }
+    }
+
+    fn dismiss_notice(&mut self) {
+        self.notice = None;
     }
 
     pub(crate) fn follow(&mut self, target: &str) {
@@ -176,9 +228,12 @@ impl Viewer {
             return;
         }
         self.show(file);
-        if visit == Navigation::Link {
-            self.neighbours = None;
-            self.list();
+        match visit {
+            Navigation::Chosen | Navigation::Link => {
+                self.neighbours = None;
+                self.list();
+            }
+            Navigation::Neighbour => {}
         }
     }
 
@@ -214,8 +269,16 @@ impl Viewer {
 
 pub(crate) fn view(viewer: &Viewer) -> impl View {
     let path = viewer.file.path();
+    let notice = viewer.notice.as_ref().map(|notice| {
+        container(motion::swap(
+            notice.to_string(),
+            banner(notice.clone()).on_dismiss(tr!("viewer.open.dismiss"), Viewer::dismiss_notice),
+        ))
+        .fill_width()
+    });
     let mut stage = container(
         column! {
+            collapsible(notice).fill_width();
             page_stack(
                 viewer.neighbours.as_deref().map_or(0, Neighbours::index),
                 column! {
@@ -249,6 +312,7 @@ pub(crate) fn view(viewer: &Viewer) -> impl View {
         }
         .fill(),
     )
+    .on_command(Command::Open, Viewer::choose)
     .on_command(Command::Save, |screen: &mut Screen| screen.save())
     .on_command(Command::Find, |screen: &mut Screen| screen.open_find(false))
     .on_chord(Key::Char('h'), Modifiers::CONTROL, |screen: &mut Screen| {

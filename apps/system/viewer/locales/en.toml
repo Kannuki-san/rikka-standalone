@@ -5,6 +5,13 @@ name = "English"
 [viewer]
 title = "Viewer"
 
+[viewer.open]
+action = "Open…"
+title = "Open"
+accept = "Open"
+unasked = "Couldn’t show the file chooser: {reason}"
+dismiss = "Dismiss"
+
 [viewer.text]
 lines = "{count, plural, one {# line} other {# lines}}"
 truncated = "first 32 MiB only"
@@ -25,7 +32,7 @@ unsupported = "Unsupported file type."
 denied = "You don’t have permission to open this file."
 open-as-admin = "Open as administrator"
 admin-text-only = "Only text files can be opened as administrator."
-empty = "No file specified."
+empty = "No file open."
 
 [ui.find]
 pattern = "Find"

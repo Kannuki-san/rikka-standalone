@@ -24,10 +24,10 @@ impl Screen {
             return Self::Status(StatusView::cannot_read(reason));
         }
         let Some(media) = file.media() else {
-            return Self::Status(StatusView::unsupported());
+            return Self::Status(StatusView::Unsupported);
         };
         if file.access() == Access::Admin && media.kind() != Kind::Text {
-            return Self::Status(StatusView::text_only());
+            return Self::Status(StatusView::TextOnly);
         }
         if let Some(view) = FileView::open(file.path(), media, Start::Playing) {
             return Self::File(view);
@@ -40,7 +40,7 @@ impl Screen {
     }
 
     pub(crate) fn empty() -> Self {
-        Self::Status(StatusView::empty())
+        Self::Status(StatusView::Empty)
     }
 
     pub(crate) fn save(&mut self) {
