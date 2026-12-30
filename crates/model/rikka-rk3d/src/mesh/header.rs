@@ -726,6 +726,21 @@ impl MeshHeader {
         }
     }
 
+    /// What the values of an array belong to, for the arrays that leave the choice.
+    pub(crate) fn chosen_kind(&self, array: &str) -> Option<ElementKind> {
+        if let Some(key) = array.strip_prefix("attributes/") {
+            return self.attributes.get(key).map(|attribute| attribute.on);
+        }
+        let key = match array.strip_prefix("morphs/") {
+            Some(shape) => shape.rsplit_once("/colors/")?.1,
+            None => array.strip_prefix("colors/")?,
+        };
+        let mut layers = self.colors.iter();
+        layers
+            .find(|layer| layer.key.as_str() == key)
+            .map(|layer| layer.on)
+    }
+
     pub(crate) fn is_bool(&self, array: &str) -> bool {
         array
             .strip_prefix("attributes/")
