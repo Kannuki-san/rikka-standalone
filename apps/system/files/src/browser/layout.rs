@@ -24,16 +24,17 @@ impl Column {
     pub(crate) const ALL: [Self; 4] = [Self::Name, Self::Modified, Self::Kind, Self::Size];
 
     pub(crate) fn spec(self) -> ColumnSpec {
-        let ceiling = match self {
-            Self::Name => 520.0,
-            Self::Modified => 200.0,
-            Self::Kind => 240.0,
-            Self::Size => 140.0,
+        let (ceiling, widest) = match self {
+            Self::Name => (520.0, ""),
+            Self::Modified => (200.0, "0000/00/00 00:00"),
+            Self::Kind => (240.0, ""),
+            Self::Size => (140.0, "1000.0 MiB"),
         };
 
         column_spec(wording::sort_key(self.sort_key()).to_string())
             .floor(self.floor())
             .ceiling(ceiling)
+            .widest(widest)
             .right_aligned(self.right_aligned())
     }
 
