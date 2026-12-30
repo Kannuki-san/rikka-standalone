@@ -146,6 +146,7 @@ selected = "已选择 {total} 个中的 {count} 个"
 selected-size = "已选择 {total} 个中的 {count} 个（{size}）"
 
 [files.job]
+others = "{status}，另有 {count} 项正在进行"
 copy = "正在复制"
 move = "正在移动"
 trash = "正在移到回收站"

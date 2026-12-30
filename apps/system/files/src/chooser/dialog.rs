@@ -313,7 +313,7 @@ impl Dialog {
             self.reply.answer(&Outcome::Cancelled)
         }
         self.leaving = true;
-        self.jobs.cancel();
+        self.jobs.cancel_all();
     }
 
     pub(crate) fn is_working(&self) -> bool {

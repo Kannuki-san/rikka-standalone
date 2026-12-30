@@ -146,6 +146,7 @@ selected = "{count} of {total} selected"
 selected-size = "{count} of {total} selected ({size})"
 
 [files.job]
+others = "{status}, {count} more running"
 copy = "Copying"
 move = "Moving"
 trash = "Moving to trash"
