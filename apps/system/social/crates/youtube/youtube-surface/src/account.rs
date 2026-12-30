@@ -4,6 +4,7 @@ use std::sync::Arc;
 use rikka_account_book::{FolderSecret, Renewals, Vault};
 use rikka_app::prelude::*;
 use rikka_innertube::{Cookies, Innertube, Jar, Keep, Keeping, PROOF};
+use rikka_secrets::schema;
 use rikka_web::{CloseReason, Event, SignInPortal, UserContent};
 use social_surface::UNREACHABLE_RETRY;
 use youtube_api::{OwnedChannel, PageId, Roster, Subscription, YouTube};
@@ -12,7 +13,7 @@ use crate::tube::Tube;
 
 pub(crate) use youtube_api::Account;
 
-const VAULT: Vault = Vault::new("os.rikka.YouTube");
+const VAULT: Vault = Vault::new(schema::YOUTUBE);
 const KIND: &str = "cookies";
 const LABEL: &str = "YouTube sign-in";
 const CHANNEL_KIND: &str = "channel";

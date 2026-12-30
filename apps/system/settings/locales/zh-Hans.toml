@@ -525,6 +525,9 @@ items = "已保存的密码和登录信息"
 empty = "没有已保存的项目"
 locked-items = "解锁密钥环以查看已保存的项目。"
 owner = "{app} · {date} 更改"
+delete = "删除"
+"delete-cancel" = "取消"
+"delete-body" = "保存它的应用将无法再读取，可能需要重新登录。此操作无法撤销。"
 unavailable = "无法连接密钥环：{reason}"
 
 [settings.keyring.app]
@@ -537,6 +540,7 @@ remote = "远程桌面"
 twitter = "X"
 pixiv = "pixiv"
 bilibili = "哔哩哔哩"
+youtube = "YouTube"
 web-search = "ADE 网页搜索"
 other = "其他应用"
 

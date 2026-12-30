@@ -525,6 +525,9 @@ items = "保存済みのパスワードとサインイン情報"
 empty = "保存済みの項目はありません"
 locked-items = "保存済みの項目を表示するには、キーリングのロックを解除してください。"
 owner = "{app} · {date} に変更"
+delete = "削除"
+"delete-cancel" = "キャンセル"
+"delete-body" = "保存したアプが読み取れなくなり、もう一度サインインが必要になる場合があります。この操作は元に戻せません。"
 unavailable = "キーリングに接続できませんでした: {reason}"
 
 [settings.keyring.app]
@@ -537,6 +540,7 @@ remote = "リモートデスクトップ"
 twitter = "X"
 pixiv = "pixiv"
 bilibili = "bilibili"
+youtube = "YouTube"
 web-search = "ADEのWeb検索"
 other = "その他のアプリ"
 

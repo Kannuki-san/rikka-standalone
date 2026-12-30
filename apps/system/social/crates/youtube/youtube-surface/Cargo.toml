@@ -27,6 +27,7 @@ rikka-innertube.workspace = true
 rikka-input.workspace = true
 rikka-movie.workspace = true
 rikka-net.workspace = true
+rikka-secrets.workspace = true
 rikka-symbols.workspace = true
 rikka-text.workspace = true
 rikka-types.workspace = true

@@ -19321,6 +19321,7 @@ dependencies = [
  "rikka-input",
  "rikka-movie",
  "rikka-net",
+ "rikka-secrets",
  "rikka-symbols",
  "rikka-text",
  "rikka-types",
