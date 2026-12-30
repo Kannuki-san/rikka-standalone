@@ -207,8 +207,13 @@ impl Project {
     }
 
     fn created(&mut self, made: Result<Worktree, String>, setup: &Setup) {
+        let is_awaited = self.making.as_ref().is_some_and(Making::is_busy);
         let worktree = match made {
             Ok(worktree) => worktree,
+            Err(message) if !is_awaited => {
+                self.report_error(message.into(), None);
+                return;
+            }
             Err(message) => {
                 if let Some(making) = self.making.as_mut() {
                     making.report_error(Arc::from(message));
@@ -217,11 +222,13 @@ impl Project {
             }
         };
 
-        self.unmake();
         let root = self.root.clone();
         if let Some(workspace) = self.workspaces.get_mut(&root) {
             workspace.git_mut().reread();
         }
-        self.bind(worktree.path().to_owned(), setup);
+        if is_awaited {
+            self.unmake();
+            self.bind(worktree.path().to_owned(), setup);
+        }
     }
 }
