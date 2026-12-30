@@ -247,16 +247,11 @@ pub(crate) fn current_element(cx: &mut ReconcileCx<'_>, node: Node) -> Option<(E
         .current_element(slot)
 }
 
-fn settle_children(
-    cx: &mut ReconcileCx<'_>,
-    parent: Node,
-    previous_producer: &[Node],
-    next: &[Node],
-) {
+fn settle_children(cx: &mut ReconcileCx<'_>, parent: Node, previous: &[Node], next: &[Node]) {
     let detached = next
         .iter()
         .any(|&child| cx.layouts.parent(child) != Some(parent));
-    if detached || next != previous_producer {
+    if detached || next != previous {
         replace_children(cx, parent, next);
     }
 }
@@ -416,7 +411,7 @@ struct Resolution {
 fn resolve(
     cx: &mut ReconcileCx<'_>,
     element: &mut Element,
-    previous_producer: &[(TypeId, Store)],
+    held: &[(TypeId, Store)],
     parent_env: &Env,
 ) -> Resolution {
     let slot = Slot::of(element);
@@ -433,9 +428,7 @@ fn resolve(
         .then(|| view(cx, element, parent_env));
     let theme = cx.theme;
     let (locals, keys) = reads::recorded(|| {
-        crate::ambient::with_env(theme, *parent_env, || {
-            resolve_deferred(element, previous_producer)
-        })
+        crate::ambient::with_env(theme, *parent_env, || resolve_deferred(element, held))
     });
     match &mut component {
         Some(component) => reads::merge(&mut component.reads, &keys),
@@ -522,14 +515,11 @@ fn adopt_outer(inner: &mut Element, outer: &mut Element) {
     inner.scopes = scopes;
 }
 
-fn resolve_deferred(
-    element: &mut Element,
-    previous_producer: &[(TypeId, Store)],
-) -> Vec<(TypeId, Store)> {
+fn resolve_deferred(element: &mut Element, held: &[(TypeId, Store)]) -> Vec<(TypeId, Store)> {
     let mut locals = Vec::new();
     while let Some(deferred) = element.deferred.take() {
         let identity = deferred.identity();
-        let store = previous_producer
+        let store = held
             .get(locals.len())
             .filter(|(stored_identity, _)| *stored_identity == identity)
             .map_or_else(|| deferred.store(), |(_, store)| Rc::clone(store));
@@ -812,7 +802,7 @@ fn reconcile_taken(
         cx.anchors.note_reanchored();
     }
     instance.anchor = element.anchor;
-    let previous_producer = instance.env;
+    let previous_env = instance.env;
     instance.env = env;
     if anchored {
         cx.table.islands.mark_around(instance.node, cx.layouts);
@@ -825,7 +815,7 @@ fn reconcile_taken(
     let children_retained = instance.widget.keeps_children()
         || (memo.is_some()
             && memo == instance.memo
-            && previous_producer == env
+            && previous_env == env
             && !instance.wants_build);
     instance.memo = memo;
     if !children_retained {
@@ -863,18 +853,18 @@ fn reconcile_children(
 }
 
 fn match_children(cx: &mut ReconcileCx<'_>, parent: Node, elements: Vec<Element>, env: &Env) {
-    let previous_producer: Scratch<Node> = cx.layouts.children(parent).iter().copied().collect();
-    if settled_match(cx.table, &previous_producer, &elements) {
+    let previous: Scratch<Node> = cx.layouts.children(parent).iter().copied().collect();
+    if settled_match(cx.table, &previous, &elements) {
         let mut next: Scratch<Node> = Scratch::new();
-        for (node, element) in std::iter::zip(previous_producer.iter(), elements) {
+        for (node, element) in std::iter::zip(previous.iter(), elements) {
             next.push(reconcile(cx, *node, element, env));
         }
-        settle_children(cx, parent, &previous_producer, &next);
+        settle_children(cx, parent, &previous, &next);
         return;
     }
     let leaving = |child: &Node| cx.table.get(*child).leaving.is_some();
-    let mut ghosts: Scratch<Node> = previous_producer.iter().copied().filter(leaving).collect();
-    let mut old: Scratch<Option<Node>> = previous_producer
+    let mut ghosts: Scratch<Node> = previous.iter().copied().filter(leaving).collect();
+    let mut old: Scratch<Option<Node>> = previous
         .iter()
         .copied()
         .filter(|child| !leaving(child))
@@ -903,8 +893,8 @@ fn match_children(cx: &mut ReconcileCx<'_>, parent: Node, elements: Vec<Element>
         match matched {
             Some(matched) => next.push(reconcile(cx, matched, element, env)),
             None if element.is_kept() => {
-                debug_assert!(false, "a kept child names no previous_producer child");
-                tracing::error!(key = ?element.key, "a kept child names no previous_producer child");
+                debug_assert!(false, "a kept child names no previous child");
+                tracing::error!(key = ?element.key, "a kept child names no previous child");
             }
             None => match revivable(cx.table, &ghosts, index, &element) {
                 Some(at) => {
@@ -1075,14 +1065,14 @@ fn is_same_widget(table: &Table, layouts: &Layouts, node: Node, element: &Elemen
     if instance.builds {
         return true;
     }
-    let mut previous_producer = layouts
+    let mut previous = layouts
         .children(node)
         .iter()
         .copied()
         .filter(|child| table.get(*child).leaving.is_none());
     let mut coming = element.children.iter();
     loop {
-        match (previous_producer.next(), coming.next()) {
+        match (previous.next(), coming.next()) {
             (None, None) => return true,
             (Some(child), Some(element)) if is_same_widget(table, layouts, child, element) => {}
             _ => return false,
