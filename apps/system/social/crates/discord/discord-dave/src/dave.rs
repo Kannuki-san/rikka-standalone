@@ -5,12 +5,15 @@ use std::num::NonZeroU16;
 use davey::{Codec, DaveSession, MediaType, ProposalsOperationType};
 use discord_core::{Privacy, VideoCodec};
 
-use crate::dave::code::displayable;
-use crate::dave::messages::{Input, Reply};
+use crate::code::displayable;
 use crate::error::{Error, Result};
-use crate::format::SILENCE;
+use crate::messages::{Input, Reply};
 
-pub(crate) const MAX_VERSION: u16 = davey::DAVE_PROTOCOL_VERSION;
+/// The newest protocol version this side speaks.
+pub const MAX_VERSION: u16 = davey::DAVE_PROTOCOL_VERSION;
+
+/// The Opus frame of silence, which is never encrypted.
+pub const SILENCE: [u8; 3] = [0xF8, 0xFF, 0xFE];
 
 const TRANSITION_EXPIRY: u32 = 10;
 
@@ -20,8 +23,9 @@ const FAILURE_TOLERANCE: u32 = 36;
 
 const MAGIC_MARKER: [u8; 2] = [0xFA, 0xFA];
 
+/// One side of an end-to-end encrypted call or stream.
 #[derive(Debug)]
-pub(crate) struct Dave {
+pub struct Dave {
     user: u64,
     channel: u64,
     version: u16,
@@ -34,12 +38,9 @@ pub(crate) struct Dave {
 }
 
 impl Dave {
-    pub(crate) fn new(
-        user: u64,
-        channel: u64,
-        version: u16,
-        replies: &mut Vec<Reply>,
-    ) -> Result<Dave> {
+    /// Joins the group of `channel` as `user` with the protocol `version` the gateway chose, zero
+    /// for none.
+    pub fn new(user: u64, channel: u64, version: u16, replies: &mut Vec<Reply>) -> Result<Dave> {
         let mut dave = Dave {
             user,
             channel,
@@ -55,7 +56,8 @@ impl Dave {
         Ok(dave)
     }
 
-    pub(crate) fn privacy(&self) -> Privacy {
+    #[must_use]
+    pub fn privacy(&self) -> Privacy {
         if self.version == 0 {
             return Privacy::Transport;
         }
@@ -68,7 +70,8 @@ impl Dave {
         Privacy::EndToEnd { code }
     }
 
-    pub(crate) fn handle(
+    /// Follows the gateway, where `members` are the users it says are connected, this one included.
+    pub fn handle(
         &mut self,
         input: Input,
         members: &[u64],
@@ -100,7 +103,9 @@ impl Dave {
                 let Some(session) = self.session.as_mut() else {
                     return Ok(());
                 };
-                let applied = session.process_commit(&commit).map_err(Error::dave);
+                let applied = session
+                    .process_commit(&commit, Some(members))
+                    .map_err(Error::new);
                 if let Ok(false) = applied {
                     return Ok(());
                 }
@@ -115,21 +120,23 @@ impl Dave {
                 };
                 let joined = session
                     .process_welcome(&welcome, Some(members))
-                    .map_err(Error::dave);
+                    .map_err(Error::new);
                 return self.transitioned(transition, joined, replies);
             }
         }
         Ok(())
     }
 
-    pub(crate) fn encrypt<'a>(&mut self, opus: &'a [u8]) -> Option<Cow<'a, [u8]>> {
+    /// Seals `opus`, or gives nothing while the group has no key to seal it with.
+    pub fn encrypt<'a>(&mut self, opus: &'a [u8]) -> Option<Cow<'a, [u8]>> {
         if opus == SILENCE {
             return Some(Cow::Borrowed(opus));
         }
         self.seal(MediaType::AUDIO, Codec::OPUS, opus)
     }
 
-    pub(crate) fn encrypt_video<'a>(
+    /// Seals a video `frame`, or gives nothing while the group has no key to seal it with.
+    pub fn encrypt_video<'a>(
         &mut self,
         codec: VideoCodec,
         frame: &'a [u8],
@@ -143,21 +150,19 @@ impl Dave {
         codec: Codec,
         frame: &'a [u8],
     ) -> Option<Cow<'a, [u8]>> {
-        match self.session.as_mut() {
-            Some(session) if self.version != 0 && session.is_ready() => {
-                match session.encrypt(media, codec, frame) {
-                    Ok(sealed) => Some(sealed),
-                    Err(error) => {
-                        tracing::debug!(%error, "failed to encrypt DAVE frame");
-                        None
-                    }
-                }
-            }
-            _ => Some(Cow::Borrowed(frame)),
+        if self.version == 0 {
+            return Some(Cow::Borrowed(frame));
         }
+        self.session
+            .as_mut()
+            .filter(|session| session.can_encrypt())?
+            .encrypt(media, codec, frame)
+            .inspect_err(|error| tracing::debug!(%error, "failed to encrypt DAVE frame"))
+            .ok()
     }
 
-    pub(crate) fn decrypt<'a>(
+    /// Opens an audio `frame` of `sender`, or gives nothing when it cannot be opened.
+    pub fn decrypt<'a>(
         &mut self,
         sender: Option<u64>,
         frame: &'a [u8],
@@ -169,7 +174,8 @@ impl Dave {
         self.open(MediaType::AUDIO, sender, frame, replies)
     }
 
-    pub(crate) fn decrypt_video<'a>(
+    /// Opens a video `frame` of `sender`, or gives nothing when it cannot be opened.
+    pub fn decrypt_video<'a>(
         &mut self,
         sender: Option<u64>,
         frame: &'a [u8],
@@ -213,7 +219,7 @@ impl Dave {
     fn reinit(&mut self, replies: &mut Vec<Reply>) -> Result<()> {
         let Some(version) = NonZeroU16::new(self.version) else {
             if let Some(session) = self.session.as_mut() {
-                session.reset().map_err(Error::dave)?;
+                session.reset().map_err(Error::new)?;
                 session.set_passthrough_mode(true, Some(TRANSITION_EXPIRY));
             }
             return Ok(());
@@ -222,20 +228,23 @@ impl Dave {
             Some(session) => {
                 session
                     .reinit(version, self.user, self.channel, None)
-                    .map_err(Error::dave)?;
+                    .map_err(Error::new)?;
                 session
             }
             None => self.session.insert(
-                DaveSession::new(version, self.user, self.channel, None).map_err(Error::dave)?,
+                DaveSession::new(version, self.user, self.channel, None).map_err(Error::new)?,
             ),
         };
-        let package = session.create_key_package().map_err(Error::dave)?;
+        let package = session.create_key_package().map_err(Error::new)?;
         replies.push(Reply::KeyPackage(package));
         Ok(())
     }
 
     fn prepare_transition(&mut self, transition: u16, version: u16, replies: &mut Vec<Reply>) {
         self.pending.insert(transition, version);
+        if let Err(error) = self.prepare_keys(transition, version) {
+            tracing::warn!(%error, transition, "failed to prepare DAVE keys");
+        }
         if transition == 0 {
             self.execute(0);
             return;
@@ -248,11 +257,25 @@ impl Dave {
         replies.push(Reply::TransitionReady(transition));
     }
 
+    fn prepare_keys(&mut self, transition: u16, version: u16) -> Result<()> {
+        match self.session.as_mut() {
+            Some(session) => session
+                .prepare_transition(transition, version)
+                .map_err(Error::new),
+            None => Ok(()),
+        }
+    }
+
     fn execute(&mut self, transition: u16) {
         let Some(version) = self.pending.remove(&transition) else {
             tracing::debug!(transition, "executed unprepared DAVE transition");
             return;
         };
+        if let Some(session) = self.session.as_mut()
+            && let Err(error) = session.execute_transition(transition)
+        {
+            tracing::warn!(%error, transition, "failed to switch DAVE keys");
+        }
         let previous = std::mem::replace(&mut self.version, version);
         if previous != version && version == 0 {
             self.downgraded = true;
@@ -297,7 +320,8 @@ impl Dave {
         outcome: Result<()>,
         replies: &mut Vec<Reply>,
     ) -> Result<()> {
-        if let Err(error) = outcome {
+        let ready = outcome.and_then(|()| self.prepare_keys(transition, self.version));
+        if let Err(error) = ready {
             tracing::warn!(%error, transition, "failed to join DAVE group");
             return self.recover(transition, replies);
         }

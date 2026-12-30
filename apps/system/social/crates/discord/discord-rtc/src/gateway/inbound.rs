@@ -1,12 +1,12 @@
 use std::time::Duration;
 
 use discord_core::UserId;
+use discord_dave::Input;
 use discord_rtp::KEY_LEN;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
-use crate::dave::Input;
 use crate::error::{Error, Result};
 use crate::gateway::opcode;
 

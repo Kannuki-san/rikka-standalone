@@ -2,9 +2,9 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use discord_core::{UserId, VideoFrame, VoiceEvent};
+use discord_dave::{Dave, Reply};
 use discord_rtp::{Arrived, Feedback, Header, Payload, VideoReceiver};
 
-use crate::dave::{Dave, Reply};
 use crate::error::Result;
 use crate::gateway::Video;
 

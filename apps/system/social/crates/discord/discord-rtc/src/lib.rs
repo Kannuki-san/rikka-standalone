@@ -1,8 +1,6 @@
 mod connection;
-mod dave;
 mod endpoint;
 mod error;
-mod format;
 mod gateway;
 mod outbox;
 mod roster;

@@ -27,8 +27,8 @@ pub(crate) enum Error {
     #[error("voice server closed connection ({code}): {reason}")]
     Closed { code: u16, reason: String },
 
-    #[error("end-to-end encryption failed: {0}")]
-    Dave(String),
+    #[error(transparent)]
+    Dave(#[from] discord_dave::Error),
 }
 
 pub(crate) type Result<T, E = Error> = std::result::Result<T, E>;
@@ -40,10 +40,6 @@ impl Error {
 
     pub(crate) fn unreadable(error: impl std::fmt::Display) -> Error {
         Error::Unreadable(error.to_string())
-    }
-
-    pub(crate) fn dave(error: impl std::fmt::Display) -> Error {
-        Error::Dave(error.to_string())
     }
 }
 

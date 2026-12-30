@@ -167,6 +167,7 @@ discord-admin = { path = "apps/system/social/crates/discord/discord-admin" }
 discord-client = { path = "apps/system/social/crates/discord/discord-client" }
 discord-conversation = { path = "apps/system/social/crates/discord/discord-conversation" }
 discord-core = { path = "apps/system/social/crates/discord/discord-core" }
+discord-dave = { path = "apps/system/social/crates/discord/discord-dave" }
 discord-hub = { path = "apps/system/social/crates/discord/discord-hub" }
 discord-krisp = { path = "apps/system/social/crates/discord/discord-krisp" }
 discord-markdown = { path = "apps/system/social/crates/discord/discord-markdown" }
@@ -777,7 +778,7 @@ crc32fast = "1.5"
 crypto-bigint = { version = "0.7", default-features = false, features = ["zeroize"] }
 ctr = "0.10"
 curve25519-dalek = "5"
-davey = "0.2.1"
+davey = "0.4.0"
 der = { version = "0.8", features = ["derive"] }
 drm = "0.14"
 drm-ffi = "0.9"
@@ -787,7 +788,7 @@ etagere = "0.3"
 fend-core = "1.5"
 flate2 = { version = "1.1", features = ["zlib-rs"] }
 futures-channel = { version = "0.3", default-features = false, features = ["std"] }
-futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+futures-util = { version = "0.3", default-features = false, features = ["async-await-macro", "sink", "std"] }
 gbm = { version = "0.18", default-features = false, features = ["drm-support"] }
 getrandom = "0.4"
 gif = "0.14"
@@ -822,6 +823,9 @@ mathrax = { version = "0.2", default-features = false, features = ["bundled-font
 mime_guess = "2"
 moxcms = "0.9"
 nvml-wrapper = "0.13"
+openmls = "0.10.0"
+openmls_basic_credential = "0.7.0"
+openmls_rust_crypto = "0.7.0"
 opusic-sys = { version = "0.7.5", default-features = false }
 p256 = { version = "0.14", default-features = false, features = ["ecdh", "ecdsa", "pkcs8", "std"] }
 p384 = { version = "0.14", default-features = false, features = ["ecdh", "ecdsa", "pkcs8", "std"] }
@@ -895,7 +899,7 @@ xkeysym = "0.2"
 zbus = "6"
 zeroize = "1"
 zip = { version = "9", features = ["legacy-zip"] }
-zruntime = { version = "0.2", default-features = false, features = ["helper", "runtime", "unblock"] }
+zruntime = { version = "0.3", default-features = false, features = ["helper", "runtime", "unblock"] }
 zstd = "0.13"
 
 [profile.dev]

@@ -1,12 +1,12 @@
 use std::time::{Duration, Instant};
 
 use discord_core::{EncodedVideo, VideoShape};
+use discord_dave::Dave;
 use discord_rtp::{
     Feedback, Plain, SENT_CODEC, SenderInfo, VideoSender, packetize_h264, prepare_h264,
 };
 use rikka_rate_control::{Limits, LossBased, Pacer};
 
-use crate::dave::Dave;
 use crate::gateway::Sending;
 use crate::session::media::Media;
 

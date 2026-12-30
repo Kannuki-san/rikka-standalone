@@ -1,5 +1,6 @@
+/// What the voice gateway says about the group.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum Input {
+pub enum Input {
     ExternalSender(Vec<u8>),
     Proposals { revoke: bool, proposals: Vec<u8> },
     Commit { transition: u16, commit: Vec<u8> },
@@ -9,8 +10,9 @@ pub(crate) enum Input {
     PrepareEpoch { version: u16, epoch: u64 },
 }
 
+/// What the voice gateway has to be told.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum Reply {
+pub enum Reply {
     KeyPackage(Vec<u8>),
     CommitWelcome {
         commit: Vec<u8>,

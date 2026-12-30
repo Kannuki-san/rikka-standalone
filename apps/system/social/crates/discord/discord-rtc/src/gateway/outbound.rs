@@ -1,8 +1,8 @@
 use discord_core::VideoShape;
+use discord_dave::Reply;
 use discord_rtp::{Mode, OPUS_PAYLOAD_TYPE, Payload, SENT_CODEC, STREAM_RID, VIDEO_CODECS};
 use serde_json::{Value, json};
 
-use crate::dave::Reply;
 use crate::endpoint::{Endpoint, Role};
 use crate::gateway::opcode;
 
