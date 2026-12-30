@@ -3,10 +3,15 @@ use std::time::Duration;
 use installer_sys::Mode;
 use rikka_app::prelude::*;
 use rikka_network::{
-    AccessPoint, Bars, Connectivity, DeviceKind, DeviceState, Network, Security, State,
+    AccessPoint, Bars, Connectivity, DeviceKind, DeviceState, Network, Progress, Security, State,
 };
 
 use crate::installer::Installer;
+use crate::wording;
+
+const JOINING: &str = "installer.joining";
+
+const PATIENCE: Duration = Duration::from_secs(45);
 
 const DEMO_JOIN: Duration = Duration::from_millis(1600);
 
@@ -60,10 +65,11 @@ pub(crate) struct Point {
     pub(crate) joined: bool,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum Joining {
-    Connecting(String),
-    Refused { point: String, reason: String },
+#[derive(Debug)]
+enum Joining {
+    Following(rikka_network::Joining),
+    Demo,
+    Refused(String),
 }
 
 #[derive(Debug)]
@@ -138,21 +144,26 @@ impl Link {
             return;
         };
         self.networks = live_networks(state);
-        let refusal = state.error.as_ref().map(|refused| refused.reason.clone());
-        self.joining = match (self.joining.take(), refusal) {
-            (Some(Joining::Connecting(point)), Some(reason)) => {
-                Some(Joining::Refused { point, reason })
-            }
-            (Some(Joining::Connecting(point)), None) => {
-                let joined = self
-                    .networks
-                    .points
-                    .iter()
-                    .any(|p| p.id == point && p.joined);
-                (!joined).then_some(Joining::Connecting(point))
-            }
-            (kept, _) => kept,
+        let Some(Joining::Following(joining)) = &mut self.joining else {
+            return;
         };
+        match joining.follow(state) {
+            Progress::Pending => {}
+            Progress::Joined => self.joining = None,
+            Progress::Failed(failure) => {
+                self.joining = Some(Joining::Refused(wording::join_failure(failure)));
+            }
+            Progress::Refused(reason) => self.joining = Some(Joining::Refused(reason)),
+        }
+    }
+
+    pub(crate) fn give_up(&mut self) -> bool {
+        let is_waiting = matches!(self.joining, Some(Joining::Following(_)));
+        if is_waiting {
+            let reason = tr!("installer.network.failure.silent").to_string();
+            self.joining = Some(Joining::Refused(reason));
+        }
+        is_waiting
     }
 
     pub(crate) fn networks(&self) -> &Networks {
@@ -171,8 +182,15 @@ impl Link {
         self.networks.points.iter().find(|point| point.id == chosen)
     }
 
-    pub(crate) fn joining(&self) -> Option<&Joining> {
-        self.joining.as_ref()
+    pub(crate) fn is_connecting(&self) -> bool {
+        matches!(self.joining, Some(Joining::Following(_) | Joining::Demo))
+    }
+
+    pub(crate) fn refusal(&self) -> Option<&str> {
+        match &self.joining {
+            Some(Joining::Refused(reason)) => Some(reason),
+            Some(Joining::Following(_) | Joining::Demo) | None => None,
+        }
     }
 
     pub(crate) fn passphrase(&self) -> &TextDocument {
@@ -186,13 +204,15 @@ impl Link {
         if self.chosen.as_deref() != Some(point.id.as_str()) {
             self.passphrase.reset("");
             self.joining = None;
+            cancel(JOINING);
         }
         self.chosen = Some(point.id.clone());
     }
 
     pub(crate) fn needs_passphrase(&self) -> bool {
-        self.chosen()
-            .is_some_and(|point| point.secure && !point.saved && !point.joined)
+        self.chosen().is_some_and(|point| {
+            point.secure && !point.joined && (!point.saved || self.refusal().is_some())
+        })
     }
 
     pub(crate) fn join(&mut self) {
@@ -200,36 +220,33 @@ impl Link {
             return;
         };
         let passphrase = self.passphrase.text();
-        self.joining = Some(Joining::Connecting(point.id.clone()));
-        match &self.source {
+        self.joining = match &self.source {
             Source::Live { network, state, .. } => {
                 let found = state
                     .networks()
                     .into_iter()
-                    .find(|access| access.id.as_str() == point.id)
-                    .cloned();
-                match found {
-                    Some(access) => network.join(&access, passphrase),
-                    None => self.joining = None,
-                }
+                    .find(|access| access.id.as_str() == point.id);
+                found.map(|access| {
+                    after_keyed(JOINING, PATIENCE, Installer::join_unanswered);
+                    Joining::Following(network.join(access, passphrase))
+                })
             }
             Source::Demo => {
                 let refused = point.secure && passphrase.chars().count() < DEMO_PASSPHRASE_MINIMUM;
-                let id = point.id.clone();
-                after(DEMO_JOIN, move |installer: &mut Installer| {
+                let id = point.id;
+                after_keyed(JOINING, DEMO_JOIN, move |installer: &mut Installer| {
                     installer.demo_joined(id.clone(), refused);
                 });
+                Some(Joining::Demo)
             }
-            Source::Idle => self.joining = None,
-        }
+            Source::Idle => None,
+        };
     }
 
     pub(crate) fn demo_joined(&mut self, id: String, refused: bool) {
         if refused {
-            self.joining = Some(Joining::Refused {
-                point: id,
-                reason: tr!("installer.network.demo-refused").to_string(),
-            });
+            let reason = tr!("installer.network.demo-refused").to_string();
+            self.joining = Some(Joining::Refused(reason));
             return;
         }
         self.joining = None;

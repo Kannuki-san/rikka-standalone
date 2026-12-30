@@ -101,6 +101,14 @@ refused = "Couldn’t connect: {reason}"
 unavailable = "Networking isn’t available: {reason}"
 demo-refused = "the password is too short"
 
+[installer.network.failure]
+secrets = "the password is incorrect"
+handshake = "signing in to the network failed"
+address = "the network gave no IP address"
+dropped = "the connection was lost"
+missing = "the network or Wi-Fi device is gone"
+silent = "the network didn’t respond"
+
 [installer.region]
 title = "Region"
 keyboard = "Keyboard"

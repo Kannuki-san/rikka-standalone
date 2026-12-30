@@ -3,7 +3,7 @@ use rikka_network::Bars;
 use rikka_widgets::{column, row};
 
 use crate::installer::Installer;
-use crate::link::{Connection, Joining, Radio};
+use crate::link::{Connection, Radio};
 use crate::view::fields;
 
 pub(super) fn page(installer: &Installer) -> impl View {
@@ -98,13 +98,10 @@ fn wireless(installer: &Installer) -> Element {
 
 fn join(installer: &Installer) -> impl View {
     let link = installer.link();
-    let connecting = matches!(link.joining(), Some(Joining::Connecting(_)));
-    let refused = match link.joining() {
-        Some(Joining::Refused { reason, .. }) => {
-            Some(tr!("installer.network.refused", reason = reason.as_str()))
-        }
-        _ => None,
-    };
+    let connecting = link.is_connecting();
+    let refused = link
+        .refusal()
+        .map(|reason| tr!("installer.network.refused", reason = reason));
     let detail = match link.needs_passphrase() {
         true => fields::labeled(
             tr!("installer.network.passphrase"),

@@ -101,6 +101,14 @@ refused = "接続できませんでした: {reason}"
 unavailable = "ネットワークを利用できません: {reason}"
 demo-refused = "パスワードが短すぎます"
 
+[installer.network.failure]
+secrets = "パスワードが違います"
+handshake = "ネットワークにサインインできませんでした"
+address = "IP アドレスを取得できませんでした"
+dropped = "接続が切れました"
+missing = "ネットワークまたは Wi-Fi デバイスが見つかりません"
+silent = "ネットワークが応答しませんでした"
+
 [installer.region]
 title = "地域"
 keyboard = "キーボード"
