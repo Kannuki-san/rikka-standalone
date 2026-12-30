@@ -26,6 +26,9 @@ pub enum Failure {
     #[error("the server answered with an unknown result type \"{0}\"")]
     UnknownResult(String),
 
+    #[error("the server's list never ends")]
+    EndlessList,
+
     #[error("the call is not an object: {0}")]
     NotAnObject(Value),
 
