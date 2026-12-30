@@ -14,6 +14,7 @@ pub(crate) struct Shaped {
     pub(crate) x_offset: i32,
     pub(crate) y_offset: i32,
     pub(crate) unsafe_to_break: bool,
+    pub(crate) unsafe_to_concat: bool,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -63,6 +64,7 @@ pub(crate) fn shape_with(data: &'static [u8], text: &str, request: &Request<'_>)
             x_offset: position.x_offset,
             y_offset: position.y_offset,
             unsafe_to_break: info.unsafe_to_break(),
+            unsafe_to_concat: info.unsafe_to_concat(),
         })
         .collect()
 }

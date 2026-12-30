@@ -164,7 +164,10 @@ fn apply_pair(
                 }
             }) {
                 Some(values) => values,
-                None => return false,
+                None => {
+                    ctx.buffer.unsafe_to_concat(first_index, second_index + 1);
+                    return false;
+                }
             }
         }
         PairPos::Classes(classes) => {

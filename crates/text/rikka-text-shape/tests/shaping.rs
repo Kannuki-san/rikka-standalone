@@ -1,5 +1,5 @@
 use rikka_text_font::FontFile;
-use rikka_text_shape::Direction;
+use rikka_text_shape::{BufferFlags, Direction};
 use rikka_text_unicode::Script;
 
 use crate::support::{Request, glyphs, shape_text, shape_with};
@@ -46,6 +46,22 @@ fn standard_ligatures_join_letters_unless_disabled() {
     assert_eq!(ligated.len(), 1);
     assert_eq!(ligated[0].cluster, 0);
     assert_eq!(separate.len(), 2);
+}
+
+#[test]
+fn letters_tried_for_kerning_without_a_pair_are_unsafe_to_concat() {
+    let data = loaded_font("NotoSans.ttf");
+    let shaped = shape_with(
+        data,
+        "R T",
+        &Request {
+            flags: BufferFlags::PRODUCE_UNSAFE_TO_CONCAT,
+            ..Request::default()
+        },
+    );
+    assert_eq!(shaped.len(), 3);
+    assert!(!shaped[1].unsafe_to_break);
+    assert!(shaped[1].unsafe_to_concat);
 }
 
 #[test]
