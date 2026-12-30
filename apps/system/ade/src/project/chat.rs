@@ -1,7 +1,7 @@
 use ade_chat::{AmendActions, Attached, Chat, Labels};
 use rikka_app::prelude::*;
 use rikka_llm::Effort;
-use rikka_llm_accounts::Selection;
+use rikka_llm_accounts::{AccountId, Selection};
 
 use crate::project::act::{act, given, given_with_setup, with_setup};
 
@@ -230,8 +230,32 @@ impl Chat for AdeChat {
         Handler::new(given(|project, open: bool| project.picking(open)))
     }
 
-    fn unfold_reasoning() -> Handler<(Option<f32>,)> {
-        Handler::new(given(|project, at: Option<f32>| project.reasoning(at)))
+    fn browse_models() -> Handler<(AccountId,)> {
+        Handler::new(given(|project, account: AccountId| {
+            project.browse_models(account);
+        }))
+    }
+
+    fn point_at_model() -> Handler<(String,)> {
+        Handler::new(given(|project, model: String| {
+            project.point_at_model(model);
+        }))
+    }
+
+    fn move_provider() -> Handler<(AccountId, Option<AccountId>)> {
+        let moving = given_with_setup(|_, setup, (account, before)| {
+            setup.llm.move_account(account, before);
+        });
+        Handler::new(moving).map(|(account, before)| ((account, before),))
+    }
+
+    fn move_model() -> Handler<(AccountId, String, Option<String>)> {
+        let moving = given_with_setup(
+            |_, setup, (account, model, before): (AccountId, String, Option<String>)| {
+                setup.llm.move_model(account, &model, before.as_deref());
+            },
+        );
+        Handler::new(moving).map(|(account, model, before)| ((account, model, before),))
     }
 
     fn chose_model() -> Handler<(Selection,)> {

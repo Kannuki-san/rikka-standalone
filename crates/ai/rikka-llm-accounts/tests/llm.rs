@@ -4,9 +4,7 @@ use rikka_llm_accounts::{Account, Credential, Error, Llm, Selection};
 use rikka_settings::Store;
 use rikka_test_keyring::TestKeyring;
 
-use crate::support::{Desk, backend};
-
-const LISTED_AT: u64 = 1_800_000_000;
+use crate::support::{Desk, backend, listing};
 
 fn account(llm: &Llm, id: &str) -> Account {
     llm.account(backend(id).into())
@@ -16,23 +14,6 @@ fn account(llm: &Llm, id: &str) -> Account {
 
 fn ids(models: &[ModelInfo]) -> Vec<&str> {
     models.iter().map(ModelInfo::id).collect()
-}
-
-fn listing(backends: &[(&str, &[(&str, bool)])]) -> String {
-    let mut text = String::new();
-    for (backend, models) in backends {
-        text.push_str(&format!(
-            "[[listings]]\nbackend = \"{backend}\"\nlisted = {LISTED_AT}\n\n"
-        ));
-        for (id, superseded) in *models {
-            text.push_str(&format!(
-                "[[listings.models]]\nid = \"{id}\"\nname = \"Named {id}\"\ncontext = 1000000\n\
-                 output = 128000\nvision = true\nefforts = [\"low\", \"high\"]\n\
-                 superseded = {superseded}\n\n"
-            ));
-        }
-    }
-    text
 }
 
 #[test]

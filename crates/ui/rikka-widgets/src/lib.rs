@@ -90,6 +90,7 @@ pub use media::pan_zoom::{PanZoom, Zoom};
 pub use media::sparkline::{Sparkline, sparkline};
 pub use media::video::video;
 
+pub use navigation::breadcrumbs::{Breadcrumbs, breadcrumbs};
 pub use navigation::caption::{Caption, caption};
 pub use navigation::combo::{Combo, combo};
 pub use navigation::context_area::{ContextArea, context_area, context_request};
@@ -100,7 +101,7 @@ pub use navigation::menu::{
 };
 pub use navigation::menu_bar::{MenuBar, menu_bar};
 pub use navigation::menu_button::{MenuButton, menu_button};
-pub use navigation::page_stack::{PageStack, page_stack};
+pub use navigation::page_stack::{PageKey, PageStack, page_stack};
 pub use navigation::panes::{
     DropTarget, Pane, Ratio, SPLIT_GUTTER, Side, Split, SplitRatios, pane, split,
 };

@@ -67,6 +67,7 @@ dependencies = [
  "rikka-i18n",
  "rikka-llm",
  "rikka-llm-accounts",
+ "rikka-llm-brand",
  "rikka-markdown",
  "rikka-mcp",
  "rikka-open",
@@ -11213,6 +11214,7 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tracing",
+ "url",
 ]
 
 [[package]]
@@ -11237,6 +11239,15 @@ version = "0.1.0"
 dependencies = [
  "rikka-llm",
  "rikka-llm-adapter",
+]
+
+[[package]]
+name = "rikka-llm-brand"
+version = "0.1.0"
+dependencies = [
+ "rikka-llm-accounts",
+ "rikka-ui",
+ "rikka-widgets",
 ]
 
 [[package]]
@@ -11336,6 +11347,7 @@ dependencies = [
  "rikka-i18n",
  "rikka-llm",
  "rikka-llm-accounts",
+ "rikka-llm-brand",
  "rikka-theme",
  "rikka-types",
  "rikka-ui",

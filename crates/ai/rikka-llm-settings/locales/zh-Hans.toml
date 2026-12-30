@@ -22,6 +22,7 @@ failed = "{provider}：{reason}"
 unavailable = "无法保存 AI 设置：{reason}"
 models = "模型"
 models-none = "没有模型"
+models-shown = "勾选的模型会显示在模型选择中"
 models-add = "添加模型"
 models-done = "完成"
 models-search = "按名称或 ID 搜索"
@@ -37,6 +38,13 @@ unmetered = "用量无限制"
 language = "回复语言"
 language-any = "跟随你输入的语言"
 
+[llm-settings.leave]
+sign-out = "要退出登录 {name} 吗？"
+sign-out-body = "保存在这台电脑上的登录信息将被删除。"
+remove = "要移除 {name} 吗？"
+key-body = "保存在这台电脑上的 API 密钥将被删除。"
+endpoint-body = "其地址、API 密钥和已添加的模型将被永久删除。"
+
 [llm-settings.kind]
 key = "API 密钥"
 either = "API 密钥或登录"
@@ -51,8 +59,6 @@ openrouter = "OpenRouter 账号或 API 密钥"
 
 [llm-settings.endpoint]
 label = "自定义端点"
-new = "新的自定义端点"
-editing = "编辑 {name}"
 name = "名称"
 name-placeholder = "Ollama"
 address = "基础 URL"

@@ -117,8 +117,8 @@ impl Project {
         *self.sending
     }
 
-    pub(in crate::project) fn picking_models(&self) -> Picking {
-        *self.picking
+    pub(in crate::project) fn picking_models(&self) -> &Picking {
+        &self.picking
     }
 
     pub(in crate::project) fn models(&self, llm: &Llm) -> Rc<Models> {

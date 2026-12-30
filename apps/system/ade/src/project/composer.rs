@@ -36,7 +36,7 @@ pub(super) struct Composing<'a> {
     pub(super) watching: Option<u64>,
     pub(super) waiting: &'a [QueuedAsk],
     pub(super) naming: Option<worktree::Naming<'a>>,
-    pub(super) panels: Vec<Element>,
+    pub(super) panel: Option<Element>,
     pub(super) terminal: Option<&'a Terminal>,
 }
 
@@ -54,7 +54,7 @@ pub(super) fn view(composing: Composing<'_>) -> impl View {
     .error(composing.error_message)
     .jobs(composing.jobs, composing.watching)
     .waiting(composing.waiting)
-    .panels(composing.panels);
+    .panel(composing.panel);
     match (&composing.naming, composing.terminal) {
         (Some(naming), _) => composer = composer.instead(NAMING, worktree::form(naming)),
         (None, Some(terminal)) if terminal.is_shown() => {

@@ -396,6 +396,7 @@ rikka-llm = { path = "crates/ai/rikka-llm" }
 rikka-llm-accounts = { path = "crates/ai/rikka-llm-accounts" }
 rikka-llm-adapter = { path = "crates/ai/rikka-llm-adapter" }
 rikka-llm-anthropic = { path = "crates/ai/providers/rikka-llm-anthropic" }
+rikka-llm-brand = { path = "crates/ai/rikka-llm-brand" }
 rikka-llm-claude-code = { path = "crates/ai/providers/rikka-llm-claude-code" }
 rikka-llm-codex = { path = "crates/ai/providers/rikka-llm-codex" }
 rikka-llm-compatible = { path = "crates/ai/providers/rikka-llm-compatible" }

@@ -31,6 +31,7 @@ rikka-file-edit.workspace = true
 rikka-format.workspace = true
 rikka-i18n.workspace = true
 rikka-llm-accounts.workspace = true
+rikka-llm-brand.workspace = true
 rikka-llm.workspace = true
 rikka-markdown.workspace = true
 rikka-mcp.workspace = true

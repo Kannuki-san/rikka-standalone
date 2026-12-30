@@ -1,3 +1,4 @@
+pub(crate) mod breadcrumbs;
 pub(crate) mod caption;
 pub(crate) mod caption_button;
 pub(crate) mod combo;

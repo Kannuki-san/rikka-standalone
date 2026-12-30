@@ -1,5 +1,5 @@
 use rikka_llm::Effort;
-use rikka_llm_accounts::Selection;
+use rikka_llm_accounts::{AccountId, Selection};
 use rikka_ui::{Handler, Label};
 
 use crate::attaching::Attached;
@@ -124,9 +124,15 @@ pub trait Chat: Labels {
 
     fn pick_models() -> Handler<(bool,)>;
 
-    fn unfold_reasoning() -> Handler<(Option<f32>,)>;
+    fn browse_models() -> Handler<(AccountId,)>;
+
+    fn point_at_model() -> Handler<(String,)>;
 
     fn chose_model() -> Handler<(Selection,)>;
+
+    fn move_provider() -> Handler<(AccountId, Option<AccountId>)>;
+
+    fn move_model() -> Handler<(AccountId, String, Option<String>)>;
 
     fn chose_effort() -> Handler<(Effort,)>;
 

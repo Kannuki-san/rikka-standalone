@@ -9,73 +9,50 @@ use crate::wording;
 
 const DETAILS: &str = "llm-settings.details";
 const ENVIRONMENT: &str = "llm-settings.environment";
-const USAGE: &str = "llm-settings.usage";
-const MODELS: &str = "llm-settings.models";
 const IN_USE: &str = "llm-settings.in-use";
 
-pub(crate) struct Card<'a> {
-    pub(crate) typed: Option<&'a TextDocument>,
-    pub(crate) revealed: bool,
-    pub(crate) in_use: bool,
-    pub(crate) signing: Option<&'a Signing>,
-    pub(crate) models: Option<Element>,
-    pub(crate) usage: Option<Element>,
-}
-
-pub(crate) fn view(account: &Account, card: Card<'_>) -> Element {
-    if let Some(signing) = card
-        .signing
-        .filter(|signing| Some(signing.backend()) == account.backend())
-    {
+pub(crate) fn view(settings: &LlmSettings, account: &Account) -> Element {
+    if let Some(signing) = settings.accounts.signing(account.id()) {
         return waiting(account, signing).build();
     }
+    let detail = detail(account);
+    let detail = (!detail.is_empty()).then(|| rows::muted(detail).build());
+    let is_default = settings
+        .is_default(account.id())
+        .then(|| motion::swap(IN_USE, rows::default_mark()));
+    let beside = is_default.into_iter().chain(actions(account)).collect();
+    let head = rows::header(account, detail, beside);
+    let key = account.backend().and_then(|backend| key(settings, backend));
 
-    let head = header(account, detail(account), card.in_use, actions(account));
-    match details(account, card) {
-        Some(under) => column! {
-            head;
-            motion::unfold(DETAILS, indented(under));
-        }
-        .gap(Space::SNUG)
-        .fill_width()
-        .build(),
-        None => head.build(),
+    column! {
+        head;
+        key.map(|key| motion::unfold(DETAILS, indented(key)));
     }
+    .gap(Space::NORMAL)
+    .fill_width()
+    .build()
 }
 
-fn details(account: &Account, card: Card<'_>) -> Option<Element> {
-    if card.typed.is_none() && card.usage.is_none() && card.models.is_none() {
-        return None;
-    }
-    let revealed = card.revealed;
-    Some(column! {
-        if let (Some(typed), Some(backend)) = (card.typed, account.backend()) {
+fn key(settings: &LlmSettings, backend: Backend) -> Option<Element> {
+    let typed = settings.accounts.key(backend)?;
+    Some(
+        column! {
             rows::secret(
                 typed,
-                revealed,
-                Handler::new(move |settings: &mut LlmSettings| settings.accounts.commit(backend, &mut settings.llm)),
-                move |settings: &mut LlmSettings| {
-                    settings.accounts.reveal(match revealed {
-                        true => None,
-                        false => Some(backend),
-                    });
-                },
+                settings.accounts.is_revealed(backend),
+                Handler::new(move |settings: &mut LlmSettings| {
+                    settings.accounts.commit(backend, &mut settings.llm);
+                }),
+                move |settings: &mut LlmSettings| settings.accounts.toggle_reveal(backend),
             );
             if typed.is_empty() {
                 environment(backend).map(|environment| motion::unfold(ENVIRONMENT, environment));
             }
         }
-        for (key, beside) in [(USAGE, card.usage), (MODELS, card.models)]
-            .into_iter()
-            .filter_map(|(key, beside)| beside.map(|beside| (key, beside)))
-        {
-            spacer().height(4.0);
-            motion::unfold(key, beside);
-        }
-    }
-    .gap(Space::TIGHT)
-    .fill_width()
-    .build())
+        .gap(Space::TIGHT)
+        .fill_width()
+        .build(),
+    )
 }
 
 fn actions(account: &Account) -> Vec<Element> {
@@ -89,25 +66,31 @@ fn actions(account: &Account) -> Vec<Element> {
             .on_press(move |settings: &mut LlmSettings| settings.accounts.begin(backend))
             .build()
     };
-    let leave = |label: Label| {
-        button(label)
-            .ghost()
-            .small()
-            .on_press(move |settings: &mut LlmSettings| {
-                settings.accounts.sign_out(backend, &mut settings.llm)
-            })
-            .build()
-    };
 
-    match (
-        backend.is_subscription(),
-        backend.sign_in().is_interactive(),
-    ) {
-        (true, _) if account.has_credential() => vec![leave(tr!("llm-settings.sign-out"))],
-        (true, _) => vec![sign_in()],
-        (false, true) => vec![sign_in(), leave(tr!("llm-settings.remove"))],
-        (false, false) => vec![leave(tr!("llm-settings.remove"))],
+    let signs_out = backend.is_subscription();
+    let mut actions = Vec::new();
+    if backend.sign_in().is_interactive() && !(signs_out && account.has_credential()) {
+        actions.push(sign_in());
     }
+    if account.has_credential() {
+        actions.push(leave(
+            account,
+            match signs_out {
+                true => tr!("llm-settings.sign-out"),
+                false => tr!("llm-settings.remove"),
+            },
+        ));
+    }
+    actions
+}
+
+fn leave(account: &Account, label: Label) -> Element {
+    let id = account.id();
+    button(label)
+        .ghost()
+        .small()
+        .on_press(move |settings: &mut LlmSettings| settings.ask_to_leave(id))
+        .build()
 }
 
 fn endpoint_actions(account: &Account) -> Vec<Element> {
@@ -120,13 +103,7 @@ fn endpoint_actions(account: &Account) -> Vec<Element> {
                 settings.accounts.edit_endpoint(id, &settings.llm)
             })
             .build(),
-        button(tr!("llm-settings.remove"))
-            .ghost()
-            .small()
-            .on_press(move |settings: &mut LlmSettings| {
-                settings.accounts.remove_endpoint(id, &mut settings.llm)
-            })
-            .build(),
+        leave(account, tr!("llm-settings.remove")),
     ]
 }
 
@@ -141,10 +118,9 @@ fn environment(backend: Backend) -> Option<impl View> {
 
 fn waiting(account: &Account, signing: &Signing) -> impl View {
     column! {
-        header(
+        rows::header(
             account,
             Some(rows::asking(tr!("llm-settings.waiting")).build()),
-            false,
             Vec::new(),
         );
         signing.prompt().map(|prompt| {
@@ -216,40 +192,11 @@ fn copy(what: &str) -> impl View {
     .on_press(move || set_text_of(Selection::Clipboard, &what))
 }
 
-fn header(
-    account: &Account,
-    detail: Option<Element>,
-    in_use: bool,
-    actions: Vec<Element>,
-) -> impl View {
-    let mut beside = Vec::new();
-    if in_use {
-        beside.push(
-            text(tr!("llm-settings.in-use"))
-                .caption()
-                .color(TextColor::Accent)
-                .no_wrap()
-                .build()
-                .keyed(IN_USE)
-                .transition(fade()),
-        );
-    }
-    beside.extend(actions);
-
-    rows::header(
-        account.is_ready(),
-        account.label().to_owned(),
-        detail,
-        beside,
-    )
-}
-
-fn detail(account: &Account) -> Option<Element> {
-    let detail = match account.endpoint() {
+pub(crate) fn detail(account: &Account) -> String {
+    match account.endpoint() {
         Some(endpoint) => endpoint.base().to_owned(),
         None => signed_detail(account),
-    };
-    (!detail.is_empty()).then(|| text(detail).caption().muted().build())
+    }
 }
 
 fn signed_detail(account: &Account) -> String {

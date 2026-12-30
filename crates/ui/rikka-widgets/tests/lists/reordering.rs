@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use rikka_renderer::Scene;
 use rikka_theme::Theme;
-use rikka_types::{Modifiers, Point, PointerButton, Rect, Size};
+use rikka_types::{Key, KeyCode, KeyLocation, Modifiers, Point, PointerButton, Rect, Size};
 use rikka_ui::*;
 use rikka_widgets::*;
 
@@ -53,6 +53,7 @@ struct Shelf {
     rows: Vec<&'static str>,
     selected: Option<&'static str>,
     chosen: Vec<usize>,
+    activated: Vec<usize>,
     dropped_onto: Vec<DroppedOnto>,
     drawings: Drawings,
 }
@@ -127,6 +128,9 @@ fn shelf_view(shelf: &Shelf) -> Element {
     .on_reorder(Shelf::reorder)
     .on_drop_onto(|shelf: &mut Shelf, dropped: DroppedOnto| shelf.dropped_onto.push(dropped))
     .on_select(|shelf: &mut Shelf, index: usize| shelf.chosen.push(index))
+    .on_activate(|shelf: &mut Shelf, index: usize| shelf.activated.push(index))
+    .activates_on_press(true)
+    .shifts_by_keys()
     .fill()
     .build()
 }
@@ -143,6 +147,7 @@ impl Harness {
             rows: rows.to_vec(),
             selected: None,
             chosen: Vec::new(),
+            activated: Vec::new(),
             dropped_onto: Vec::new(),
             drawings: Drawings::default(),
         };
@@ -212,6 +217,16 @@ impl Harness {
             position: at,
             button: PointerButton::Primary,
             modifiers: Modifiers::default(),
+        });
+        self.settle();
+    }
+
+    fn shift(&mut self, key: Key) {
+        self.ui.handle_event(Event::KeyPressed {
+            key,
+            code: KeyCode::UNKNOWN,
+            location: KeyLocation::Standard,
+            modifiers: Modifiers::ALT,
         });
         self.settle();
     }
@@ -297,6 +312,42 @@ impl Neighbours {
             }
         }
     }
+}
+
+#[test]
+fn a_movable_row_activates_when_released_and_never_when_carried() {
+    let mut harness = Harness::new(&["#a", "#b", "plain"]);
+
+    let at = harness.press(1);
+    assert!(harness.ui.state().activated.is_empty());
+    harness.release(at);
+    assert_eq!(harness.ui.state().activated, [1]);
+
+    let mime = harness.lift(0);
+    harness.drop_at(row_center(1), &mime);
+    assert_eq!(harness.ui.state().activated, [1]);
+
+    harness.press(2);
+    assert_eq!(harness.ui.state().activated, [1, 2]);
+}
+
+#[test]
+fn alt_arrows_move_the_selected_row_from_stop_to_stop() {
+    let mut harness = Harness::new(&["#a", "a1", "#b", "b1", "#c"]);
+    let at = harness.press(0);
+    harness.release(at);
+    harness.ui.update(|shelf| shelf.selected = Some("#a"));
+    harness.settle();
+
+    harness.shift(Key::ArrowUp);
+    assert_eq!(harness.rows(), ["#a", "a1", "#b", "b1", "#c"]);
+    harness.shift(Key::ArrowDown);
+    assert_eq!(harness.rows(), ["#b", "b1", "#a", "a1", "#c"]);
+    harness.shift(Key::ArrowDown);
+    harness.shift(Key::ArrowDown);
+    assert_eq!(harness.rows(), ["#b", "b1", "#c", "#a", "a1"]);
+    harness.shift(Key::ArrowUp);
+    assert_eq!(harness.rows(), ["#b", "b1", "#a", "a1", "#c"]);
 }
 
 #[test]

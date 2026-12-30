@@ -1,6 +1,7 @@
 mod account;
 mod account_id;
 mod account_store;
+mod brand;
 mod chosen;
 mod connected_model;
 mod effort_label;
@@ -9,6 +10,7 @@ mod listing;
 mod llm;
 mod login;
 mod model_options;
+mod moved;
 mod reading;
 mod readings;
 mod roster;
@@ -16,12 +18,13 @@ mod selection;
 
 pub use account::Account;
 pub use account_id::AccountId;
+pub use brand::Brand;
 pub use connected_model::ConnectedModel;
 pub use effort_label::effort_label;
 pub use error::{Error, Result};
 pub use llm::{ANY_LANGUAGE, AccountsChanged, Llm};
 pub use login::{Step, sign_in};
-pub use model_options::{ModelOption, ModelOptions, Row};
+pub use model_options::{ModelGroup, ModelOption, ModelOptions};
 pub use reading::Reading;
 pub use readings::{Readings, UsageQuery, UsageReport};
 pub use rikka_llm_providers::{

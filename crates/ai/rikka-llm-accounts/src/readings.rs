@@ -32,26 +32,32 @@ impl Readings {
 
     #[must_use]
     pub fn request(&mut self, llm: &Llm) -> Vec<UsageQuery> {
-        let metered: Vec<AccountId> = llm.metered().map(Account::id).collect();
-        let mut gauging = Vec::new();
-        for account in metered {
-            let nth = self.0.entry(account).or_default().next_request();
-            match llm.meter(account) {
-                Ok(meter) => gauging.push(UsageQuery {
+        llm.metered()
+            .filter_map(|account| self.request_for(llm, account.id()))
+            .collect()
+    }
+
+    #[must_use]
+    pub fn request_for(&mut self, llm: &Llm, account: AccountId) -> Option<UsageQuery> {
+        if !llm.account(account).is_some_and(Account::is_metered) {
+            return None;
+        }
+        let nth = self.0.entry(account).or_default().next_request();
+        match llm.meter(account) {
+            Ok(meter) => Some(UsageQuery {
+                account,
+                nth,
+                meter,
+            }),
+            Err(refused) => {
+                self.record(UsageReport {
                     account,
                     nth,
-                    meter,
-                }),
-                Err(refused) => {
-                    self.record(UsageReport {
-                        account,
-                        nth,
-                        read: Err(Trouble::new(refused.to_string())),
-                    });
-                }
+                    read: Err(Trouble::new(refused.to_string())),
+                });
+                None
             }
         }
-        gauging
     }
 
     pub fn record(&mut self, gauged: UsageReport) -> bool {

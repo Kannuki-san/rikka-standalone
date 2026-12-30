@@ -125,12 +125,13 @@ impl View for List {
     fn build(self) -> Element {
         let List {
             rows,
-            metrics,
+            mut metrics,
             even,
             lines,
             mut props,
             style,
         } = self;
+        metrics.uniform = props.uniform;
         if props.uniform.is_none() && even {
             props.uniform = Some(metrics.row_height());
         }

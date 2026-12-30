@@ -2096,6 +2096,11 @@
           "summary": "Custom OpenAI- or Anthropic-compatible endpoints and their models"
         },
         {
+          "name": "order",
+          "default": [],
+          "summary": "Accounts in the order they are shown"
+        },
+        {
           "name": "backend",
           "default": "",
           "summary": "Default backend"

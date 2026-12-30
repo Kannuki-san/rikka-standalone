@@ -69,6 +69,18 @@ impl View for UsageBar {
     }
 }
 
+/// One line that names `window` and says how much of it is used, for rows without room for a bar.
+pub fn usage_glance(window: &Window) -> impl View + use<> {
+    let line = text(format!("{} · {}", named(window), amount(window.amount())))
+        .caption()
+        .tabular()
+        .no_wrap();
+    match window.usage_level() {
+        UsageLevel::Normal => line.muted(),
+        level => line.color(tinted(level)),
+    }
+}
+
 impl std::fmt::Debug for UsageBar {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter

@@ -342,9 +342,9 @@ fn composing(workbench: &Workbench) -> Element {
     };
     let runner = project.runner();
     let picking = project.picking_models();
-    let panels = match picking.is_open() {
-        true => project.models(&setup.llm).panels::<AdeChat>(picking),
-        false => Vec::new(),
+    let panel = match picking.is_open() {
+        true => project.models(&setup.llm).panel::<AdeChat>(picking),
+        false => None,
     };
     composer::view(composer::Composing {
         thread: project.open_thread(),
@@ -364,7 +364,7 @@ fn composing(workbench: &Workbench) -> Element {
         watching: runner.and_then(Runner::watching),
         waiting: runner.map(Runner::waiting).unwrap_or_default(),
         naming: project.naming(),
-        panels,
+        panel,
         terminal: project.shell(),
     })
     .any()

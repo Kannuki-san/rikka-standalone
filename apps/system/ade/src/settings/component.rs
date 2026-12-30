@@ -15,6 +15,8 @@ use crate::settings::section::Section;
 use crate::settings::skills;
 use crate::settings::web_search::{self, WebSearch};
 
+const STAGE: &str = "ade-settings-stage";
+
 #[derive(Debug, Default, State)]
 pub(crate) struct Settings {
     section: Section,
@@ -53,6 +55,21 @@ impl Settings {
         self.servers = None;
     }
 
+    fn trail(&self) -> Vec<Label> {
+        let below = match (self.section, &self.llm) {
+            (Section::Llm, Some(llm)) => llm.trail(),
+            _ => Vec::new(),
+        };
+        std::iter::once(self.section.title()).chain(below).collect()
+    }
+
+    fn turn(&self) -> usize {
+        match (self.section, &self.llm) {
+            (Section::Llm, Some(llm)) => llm.turn(),
+            _ => 0,
+        }
+    }
+
     fn at(&self) -> usize {
         Section::ALL
             .iter()
@@ -62,9 +79,18 @@ impl Settings {
 }
 
 pub(crate) fn view(settings: &Settings) -> impl View {
-    split_view(nav(settings), body(settings))
-        .heading(settings.section.title())
-        .shows(settings.at())
+    let sections = split_view(nav(settings), body(settings))
+        .trail(
+            breadcrumbs(settings.trail())
+                .on_climb(|llm: &mut LlmSettings, depth: usize| llm.climb(depth)),
+        )
+        .shows((settings.at(), settings.turn()));
+    let prompt = settings.llm.as_ref().map(|llm| llm.prompt(STAGE));
+
+    column_of(std::iter::once(sections.build()).chain(prompt.unwrap_or_default()))
+        .fill()
+        .build()
+        .keyed(STAGE)
 }
 
 fn nav(settings: &Settings) -> impl View {

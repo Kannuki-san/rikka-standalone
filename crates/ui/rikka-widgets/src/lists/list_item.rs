@@ -303,6 +303,7 @@ impl std::fmt::Debug for ListItem {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct Metrics {
     pub(crate) size: ControlSize,
+    pub(crate) uniform: Option<f32>,
     two_line: bool,
     checks: bool,
     chevrons: bool,
@@ -323,7 +324,8 @@ impl Metrics {
     }
 
     pub(crate) fn row_height(&self) -> f32 {
-        self.size.height() * if self.two_line { TWO_LINE } else { 1.0 }
+        self.uniform
+            .unwrap_or_else(|| self.size.height() * if self.two_line { TWO_LINE } else { 1.0 })
     }
 
     pub(crate) fn header_height(&self) -> f32 {

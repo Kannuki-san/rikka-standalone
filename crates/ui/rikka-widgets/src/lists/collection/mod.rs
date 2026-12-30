@@ -122,6 +122,7 @@ pub(crate) struct Props {
     pub(crate) on_pointer: Option<PointerFn>,
     pub(crate) drags: Option<DragFn>,
     pub(crate) lifts: Option<LiftFn>,
+    pub(crate) shifts: bool,
     pub(crate) on_reorder: Action<(Reordered,)>,
     pub(crate) on_drop_onto: Action<(DroppedOnto,)>,
     pub(crate) aimed: Option<usize>,
@@ -165,6 +166,7 @@ impl Default for Props {
             on_pointer: None,
             drags: None,
             lifts: None,
+            shifts: false,
             on_reorder: Action::default(),
             on_drop_onto: Action::default(),
             aimed: None,
@@ -201,6 +203,7 @@ impl Clone for Props {
             on_pointer: self.on_pointer.clone(),
             drags: self.drags.clone(),
             lifts: self.lifts.clone(),
+            shifts: self.shifts,
             on_reorder: self.on_reorder.clone(),
             on_drop_onto: self.on_drop_onto.clone(),
             typeahead: self.typeahead.clone(),
@@ -437,6 +440,9 @@ impl Collection {
                     .filter(|lifting| lifting.deferred && self.reaches(lifting.index))
                 {
                     self.choose(lifting.index, lifting.modifiers, ctx);
+                    if self.props.activates_on_press {
+                        self.activate(lifting.index, ctx);
+                    }
                 }
                 false
             }
@@ -613,7 +619,11 @@ impl Collection {
         if !deferred {
             self.choose(index, modifiers, ctx);
         }
-        if ctx.presses() == 2 || self.props.activates_on_press {
+        let activates = match self.props.activates_on_press {
+            true => !deferred,
+            false => ctx.presses() == 2,
+        };
+        if activates {
             self.activate(index, ctx);
         }
     }
@@ -627,6 +637,11 @@ impl Collection {
             .unwrap_or(false)
         {
             ctx.set_handled();
+            return;
+        }
+        if let Some(reordered) = self.shift(key, modifiers) {
+            ctx.set_handled();
+            ctx.act(&self.props.on_reorder, (reordered,));
             return;
         }
         if self.typed_ahead(state, key, modifiers, ctx) {
@@ -1785,6 +1800,12 @@ macro_rules! collection_methods {
 
         pub fn reorders(mut self, lift: impl Fn(usize) -> Option<$crate::Lift> + 'static) -> Self {
             self.props.lifts = Some(::std::rc::Rc::new(lift));
+            self
+        }
+
+        /// Lets Alt with an up or down arrow move the row the keyboard stands on to its next stop.
+        pub fn shifts_by_keys(mut self) -> Self {
+            self.props.shifts = true;
             self
         }
 

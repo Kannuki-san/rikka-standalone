@@ -15,6 +15,7 @@ futures-util.workspace = true
 rikka-format.workspace = true
 rikka-i18n.workspace = true
 rikka-llm-accounts.workspace = true
+rikka-llm-brand.workspace = true
 rikka-llm.workspace = true
 rikka-theme.workspace = true
 rikka-types.workspace = true

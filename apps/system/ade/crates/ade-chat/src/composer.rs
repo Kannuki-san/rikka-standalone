@@ -63,7 +63,7 @@ pub struct Composer<'a, C> {
     jobs: &'a [Job],
     watching: Option<u64>,
     waiting: &'a [QueuedAsk],
-    panels: Vec<Element>,
+    panel: Option<Element>,
     chat: PhantomData<C>,
 }
 
@@ -84,7 +84,7 @@ impl<'a, C: Chat> Composer<'a, C> {
             jobs: &[],
             watching: None,
             waiting: &[],
-            panels: Vec::new(),
+            panel: None,
             chat: PhantomData,
         }
     }
@@ -151,15 +151,15 @@ impl<'a, C: Chat> Composer<'a, C> {
     }
 
     #[must_use]
-    pub fn panels(mut self, panels: Vec<Element>) -> Self {
-        self.panels = panels;
+    pub fn panel(mut self, panel: Option<Element>) -> Self {
+        self.panel = panel;
         self
     }
 
     pub fn view(mut self) -> impl View + use<C> {
-        let panels = match self.asking.is_none() && self.instead.is_none() {
-            true => std::mem::take(&mut self.panels),
-            false => Vec::new(),
+        let panel = match self.asking.is_none() && self.instead.is_none() {
+            true => self.panel.take(),
+            false => None,
         };
         let offers = self.offering.map(picker::view::<C>);
         let is_offering = offers.is_some();
@@ -184,9 +184,7 @@ impl<'a, C: Chat> Composer<'a, C> {
         container(
             column! {
                 surface.build().keyed(DOCK);
-                for panel in panels {
-                    panel;
-                }
+                panel;
             }
             .align_items(Align::Center)
             .fill_width(),

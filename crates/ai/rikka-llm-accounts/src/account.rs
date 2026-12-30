@@ -1,10 +1,13 @@
+use std::collections::BTreeSet;
 use std::time::Duration;
 
 use rikka_llm::{Meter, Model, ModelInfo};
 use rikka_llm_providers::{Backend, Credential, Endpoint, EndpointCredentials, Renewal};
 
 use crate::account_id::AccountId;
+use crate::brand::Brand;
 use crate::error::{Error, Result};
+use crate::moved::moved;
 
 const LISTING_LIFETIME: Duration = Duration::from_secs(3 * 60 * 60);
 
@@ -14,6 +17,8 @@ pub struct Account {
     model: String,
     models: Vec<ModelInfo>,
     listed: Option<u64>,
+    order: Vec<String>,
+    hidden: BTreeSet<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -34,10 +39,9 @@ impl Account {
     pub(crate) fn kept(
         backend: Backend,
         model: String,
-        mut models: Vec<ModelInfo>,
+        models: Vec<ModelInfo>,
         listed: Option<u64>,
     ) -> Account {
-        models.sort_by_key(ModelInfo::is_superseded);
         Account {
             origin: Origin::Backend {
                 backend,
@@ -46,7 +50,16 @@ impl Account {
             model,
             models,
             listed,
+            order: Vec::new(),
+            hidden: BTreeSet::new(),
         }
+    }
+
+    pub(crate) fn arranged(mut self, order: Vec<String>, hidden: BTreeSet<String>) -> Account {
+        self.order = order;
+        self.hidden = hidden;
+        self.arrange();
+        self
     }
 
     pub(crate) fn from_endpoint(
@@ -66,6 +79,8 @@ impl Account {
             model,
             models,
             listed: None,
+            order: Vec::new(),
+            hidden: BTreeSet::new(),
         }
     }
 
@@ -82,6 +97,14 @@ impl Account {
         match &self.origin {
             Origin::Backend { backend, .. } => backend.label(),
             Origin::Endpoint { name, .. } => name,
+        }
+    }
+
+    #[must_use]
+    pub fn brand(&self) -> Option<Brand> {
+        match &self.origin {
+            Origin::Backend { backend, .. } => Brand::of_backend(*backend),
+            Origin::Endpoint { endpoint, .. } => Brand::of_endpoint(endpoint),
         }
     }
 
@@ -179,6 +202,17 @@ impl Account {
     }
 
     #[must_use]
+    pub fn is_shown(&self, model: &str) -> bool {
+        !self.hidden.contains(model)
+    }
+
+    pub fn shown_models(&self) -> impl Iterator<Item = &ModelInfo> {
+        self.models()
+            .iter()
+            .filter(|model| self.is_shown(model.id()))
+    }
+
+    #[must_use]
     pub fn find_model(&self, id: &str) -> Option<&ModelInfo> {
         self.models.iter().find(|model| model.id() == id)
     }
@@ -204,6 +238,14 @@ impl Account {
         self.listed
     }
 
+    pub(crate) fn order(&self) -> &[String] {
+        &self.order
+    }
+
+    pub(crate) fn hidden(&self) -> &BTreeSet<String> {
+        &self.hidden
+    }
+
     pub(crate) fn is_listing_due(&self, now: u64) -> bool {
         self.backend().is_some_and(Backend::is_listed)
             && self.is_ready()
@@ -212,15 +254,54 @@ impl Account {
                 .is_none_or(|at| now.saturating_sub(at) >= LISTING_LIFETIME.as_secs())
     }
 
-    pub(crate) fn set_listing(&mut self, mut models: Vec<ModelInfo>, at: u64) {
-        models.sort_by_key(ModelInfo::is_superseded);
+    pub(crate) fn set_listing(&mut self, models: Vec<ModelInfo>, at: u64) {
         if self.model.is_empty()
-            && let Some(newest) = models.first().filter(|model| !model.is_superseded())
+            && let Some(newest) = models.iter().find(|model| !model.is_superseded())
         {
             self.model = newest.id().to_owned();
         }
         self.models = models;
         self.listed = Some(at);
+        self.arrange();
+    }
+
+    fn arrange(&mut self) {
+        let order = &self.order;
+        self.models.sort_by_cached_key(|model| {
+            let placed = order.iter().position(|id| id == model.id());
+            (model.is_superseded(), placed)
+        });
+    }
+
+    pub(crate) fn move_model(&mut self, id: &str, before: Option<&str>) -> bool {
+        let mut order: Vec<String> = self
+            .models()
+            .iter()
+            .map(|model| model.id().to_owned())
+            .collect();
+        if !moved(
+            &mut order,
+            |model| model == id,
+            |model| Some(model.as_str()) == before,
+        ) {
+            return false;
+        }
+        self.order = order;
+        self.arrange();
+        if self.has_custom_models() {
+            self.order.clear();
+        }
+        true
+    }
+
+    pub(crate) fn show_model(&mut self, id: &str, shown: bool) -> bool {
+        if self.has_custom_models() {
+            return false;
+        }
+        match shown {
+            true => self.hidden.remove(id),
+            false => self.hidden.insert(id.to_owned()),
+        }
     }
 
     pub(crate) fn forget_listing(&mut self) -> bool {

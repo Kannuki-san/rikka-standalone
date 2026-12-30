@@ -22,6 +22,7 @@ failed = "{provider}: {reason}"
 unavailable = "Couldn’t save AI settings: {reason}"
 models = "Models"
 models-none = "No models"
+models-shown = "Checked models appear in the model picker"
 models-add = "Add model"
 models-done = "Done"
 models-search = "Search by name or ID"
@@ -37,6 +38,13 @@ unmetered = "Unlimited usage"
 language = "Reply language"
 language-any = "Same as your message"
 
+[llm-settings.leave]
+sign-out = "Sign out of {name}?"
+sign-out-body = "The sign-in saved on this computer will be deleted."
+remove = "Remove {name}?"
+key-body = "The API key saved on this computer will be deleted."
+endpoint-body = "Its address, API key, and added models will be permanently deleted."
+
 [llm-settings.kind]
 key = "API key"
 either = "API key or sign-in"
@@ -51,8 +59,6 @@ openrouter = "OpenRouter account or API key"
 
 [llm-settings.endpoint]
 label = "Custom endpoint"
-new = "New custom endpoint"
-editing = "Edit {name}"
 name = "Name"
 name-placeholder = "Ollama"
 address = "Base URL"
