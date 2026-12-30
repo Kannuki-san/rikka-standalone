@@ -1,3 +1,4 @@
+use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -25,6 +26,18 @@ pub(crate) struct Filing {
     pub(super) sheet: Option<FileSheet>,
     opening: bool,
     recovery: Option<Recovery>,
+    held: u64,
+    writing: bool,
+    writes: VecDeque<Write>,
+}
+
+#[derive(Debug)]
+struct Write {
+    held: u64,
+    scene: Scene,
+    mark: Mark,
+    path: PathBuf,
+    saving: Saving,
 }
 
 #[derive(Debug)]
@@ -102,6 +115,7 @@ impl UnsavedPrompt {
     }
 }
 
+#[derive(Debug)]
 pub(super) enum Saving {
     Quiet,
     Prompt,
@@ -185,6 +199,10 @@ impl Animator {
 
     fn autosave(&mut self) {
         skip_view();
+        self.autosave_over(None);
+    }
+
+    fn autosave_over(&mut self, recovered: Option<Stale>) {
         let mark = self.mark();
         if self.filing.opening
             || self.filing.saved.as_ref() == Some(&mark)
@@ -198,7 +216,15 @@ impl Animator {
         let path = recovery.scene().to_path_buf();
         let scene = self.scene();
         spawn_blocking(
-            move || (scene.save(&path), mark),
+            move || {
+                let saved = scene.save(&path);
+                if saved.is_ok()
+                    && let Some(recovered) = recovered
+                {
+                    recovered.discard();
+                }
+                (saved, mark)
+            },
             |animator: &mut Animator, (saved, mark): (animator_document::Result<()>, Mark)| {
                 skip_view();
                 match saved {
@@ -314,7 +340,7 @@ impl Animator {
     }
 
     fn saved_then(&mut self, saved: bool) {
-        let Some(prompt) = self.filing.prompt.take() else {
+        let Some(prompt) = self.filing.prompt.take_if(|prompt| prompt.saving) else {
             return;
         };
         match saved {
@@ -383,45 +409,69 @@ impl Animator {
     }
 
     pub(super) fn write_scene(&mut self, path: PathBuf, saving: Saving) {
-        let scene = self.scene();
-        let mark = self.mark();
+        self.filing.writes.push_back(Write {
+            held: self.filing.held,
+            scene: self.scene(),
+            mark: self.mark(),
+            path,
+            saving,
+        });
+        self.write_next();
+    }
+
+    fn write_next(&mut self) {
+        if self.filing.writing {
+            return;
+        }
+        let Some(write) = self.filing.writes.pop_front() else {
+            return;
+        };
+        self.filing.writing = true;
         spawn_blocking(
-            move || (scene.save(&path), path, mark, saving),
-            |animator: &mut Animator,
-             (written, path, mark, saving): (
-                animator_document::Result<()>,
-                PathBuf,
-                Mark,
-                Saving,
-            )| match written {
-                Ok(()) => {
-                    animator.note_document(Some(path.clone()));
-                    animator.filing.saved = Some(mark);
-                    if !animator.is_modified() {
-                        animator.discard_recovery_file();
-                    }
-                    match saving {
-                        Saving::Quiet => {}
-                        Saving::Prompt => animator.saved_then(true),
-                        Saving::Answer(answer) => {
-                            let said = format!("Saved to {}.", path.display());
-                            answer.send(Ok(Reply::new(said)));
-                        }
-                    }
-                }
-                Err(error) => {
-                    let error = ServeError::Document(error);
-                    let label = tr!(
-                        "animator.scene.save_failed",
-                        reason = animator_ui::error_chain(&error).as_str()
-                    );
-                    match saving {
-                        Saving::Answer(answer) => answer.send(Err(error)),
-                        saving => animator.unsaved(saving, Some(label)),
-                    }
-                }
+            move || (write.scene.save(&write.path), write),
+            |animator: &mut Animator, (written, write): (animator_document::Result<()>, Write)| {
+                animator.filing.writing = false;
+                animator.written(written, write);
+                animator.write_next();
             },
         );
+    }
+
+    fn written(&mut self, written: animator_document::Result<()>, write: Write) {
+        let Write {
+            held,
+            mark,
+            path,
+            saving,
+            ..
+        } = write;
+        if let Err(error) = written {
+            let error = ServeError::Document(error);
+            let label = tr!(
+                "animator.scene.save_failed",
+                reason = animator_ui::error_chain(&error).as_str()
+            );
+            match saving {
+                Saving::Answer(answer) => answer.send(Err(error)),
+                saving => self.unsaved(saving, Some(label)),
+            }
+            return;
+        }
+        if self.filing.held == held {
+            self.note_document(Some(path.clone()));
+            self.filing.saved = Some(mark);
+            if !self.is_modified() {
+                self.discard_recovery_file();
+            }
+        }
+        match saving {
+            Saving::Quiet => {}
+            Saving::Prompt => self.saved_then(true),
+            Saving::Answer(answer) => {
+                let said = format!("Saved to {}.", path.display());
+                answer.send(Ok(Reply::new(said)));
+            }
+        }
     }
 
     fn unsaved(&mut self, saving: Saving, notice: Option<Label>) {
@@ -439,6 +489,7 @@ impl Animator {
         self.motion_export = None;
         self.clear_scene();
         self.adopt_settings(self.fresh_settings());
+        self.filing.held += 1;
         self.note_document(None);
         self.refresh();
         self.filing.saved = Some(self.mark());
@@ -528,11 +579,12 @@ impl Animator {
         self.filing.opening = false;
         self.motion_export = None;
         self.install_scene(scene, staged);
+        self.filing.held += 1;
         self.note_document(document);
         self.filing.saved = clean.then(|| self.mark());
         self.discard_recovery_file();
-        if let Some(stale) = recovered {
-            stale.discard();
+        if recovered.is_some() {
+            self.autosave_over(recovered);
         }
         if let Some(answer) = answer {
             self.answer_opened(answer);
