@@ -98,6 +98,46 @@ fn declared_key_count_reserves_only_what_the_keys_hold() {
 }
 
 #[test]
+fn names_of_text_documents_keep_every_script() {
+    let model = read("body.fbx", LEGACY.replace("body", "体&quot;é").into_bytes());
+    assert_eq!(model.nodes[0].name, "体\"é");
+
+    let mut latin = LEGACY.replace("body", "b?dy").into_bytes();
+    latin
+        .iter_mut()
+        .filter(|byte| **byte == b'?')
+        .for_each(|byte| *byte = 0xF6);
+    let model = read("body.fbx", latin);
+    assert_eq!(model.nodes[0].name, "bödy");
+}
+
+#[test]
+fn curves_with_nonsense_repeat_counts_are_read() {
+    let text = "; FBX 7.4.0 project file\n\
+        FBXHeaderExtension:  {\n\tFBXVersion: 7400\n}\n\
+        Objects:  {\n\
+        \tAnimationStack: 1, \"AnimStack::take\", \"\" {\n\t}\n\
+        \tAnimationLayer: 2, \"AnimLayer::base\", \"\" {\n\t}\n\
+        \tAnimationCurve: 3, \"AnimCurve::\", \"\" {\n\
+        \t\tKeyTime: *2 {\n\t\t\ta: 0,46186158000\n\t\t}\n\
+        \t\tKeyValueFloat: *2 {\n\t\t\ta: 0,4\n\t\t}\n\
+        \t\tKeyAttrFlags: *1 {\n\t\t\ta: 4\n\t\t}\n\
+        \t\tKeyAttrRefCount: *1 {\n\t\t\ta: -2147483648\n\t\t}\n\
+        \t}\n\
+        \tModel: 4, \"Model::hip\", \"Null\" {\n\t}\n\
+        \tAnimationCurveNode: 5, \"AnimCurveNode::T\", \"\" {\n\t}\n\
+        }\n\
+        Connections:  {\n\
+        \tC: \"OO\",2,1\n\
+        \tC: \"OO\",5,2\n\
+        \tC: \"OP\",5,4,\"Lcl Translation\"\n\
+        \tC: \"OP\",3,5,\"d|X\"\n\
+        }\n";
+    let model = read("hip.fbx", text.as_bytes().to_vec());
+    assert_eq!(model.animations[0].channels.len(), 1);
+}
+
+#[test]
 fn repeated_connections_add_a_morph_target_once() {
     let connections = "\tC: \"OO\",60,50\n".repeat(64);
     let text = format!(

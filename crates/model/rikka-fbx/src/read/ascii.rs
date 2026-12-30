@@ -190,23 +190,21 @@ impl<'a> Scanner<'a> {
     }
 
     fn quoted(&mut self) -> String {
-        let mut text = String::new();
+        let mut text = Vec::new();
         while let Some(&byte) = self.bytes.get(self.at) {
             self.at += 1;
-            match byte {
+            text.push(match byte {
                 b'"' => break,
-                b'&' => match self.entity() {
-                    Some(replacement) => text.push(replacement),
-                    None => text.push('&'),
-                },
-                byte => text.push(char::from(byte)),
-            }
+                b'&' => self.entity().unwrap_or(b'&'),
+                byte => byte,
+            });
         }
-        text
+        String::from_utf8(text)
+            .unwrap_or_else(|error| error.as_bytes().iter().copied().map(char::from).collect())
     }
 
-    fn entity(&mut self) -> Option<char> {
-        for (name, replacement) in [("quot;", '"'), ("cr;", '\r'), ("lf;", '\n')] {
+    fn entity(&mut self) -> Option<u8> {
+        for (name, replacement) in [("quot;", b'"'), ("cr;", b'\r'), ("lf;", b'\n')] {
             if self.bytes[self.at..].starts_with(name.as_bytes()) {
                 self.at += name.len();
                 return Some(replacement);

@@ -386,7 +386,7 @@ impl<'a> Runs<'a> {
             self.run += 1;
             self.left = self.repeats[self.run];
         }
-        self.left -= 1;
+        self.left = self.left.saturating_sub(1);
         let flags = self.flags.get(self.run).copied().unwrap_or(0) as u32;
         let first = self.run * 4;
         let mut attributes = [0.0; 4];
