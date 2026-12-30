@@ -4,7 +4,7 @@ mod shapes;
 use std::borrow::Cow;
 use std::cell::RefCell;
 use std::ops::Range;
-use std::rc::Rc;
+use std::sync::Arc;
 
 use rikka_psd::{
     BlendMode, BlendRange, ChannelId, ChannelRows, Document, Effects, FillContent, Group, Knockout,
@@ -388,7 +388,7 @@ impl<'a> Renderer<'a> {
         )
     }
 
-    fn isolated_shape(&self, group: &Group, canvas: &Raster, deep: &Raster) -> Result<Rc<Mask>> {
+    fn isolated_shape(&self, group: &Group, canvas: &Raster, deep: &Raster) -> Result<Arc<Mask>> {
         if let Some(held) = self.shapes.get(group, canvas.bounds) {
             return Ok(held);
         }

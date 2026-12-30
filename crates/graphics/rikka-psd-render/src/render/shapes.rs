@@ -1,6 +1,6 @@
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
-use std::rc::Rc;
+use std::sync::Arc;
 
 use rikka_psd::{Group, Rect};
 
@@ -10,7 +10,7 @@ const MOST_BYTES: usize = 1 << 30;
 
 #[derive(Default)]
 pub(super) struct Shapes {
-    held: RefCell<HashMap<(*const Group, Rect), Rc<Mask>>>,
+    held: RefCell<HashMap<(usize, Rect), Arc<Mask>>>,
     bytes: Cell<usize>,
     depth: Cell<usize>,
 }
@@ -34,23 +34,24 @@ impl Shapes {
         Nested(self)
     }
 
-    pub(super) fn get(&self, group: &Group, bounds: Rect) -> Option<Rc<Mask>> {
-        self.held
-            .borrow()
-            .get(&(std::ptr::from_ref(group), bounds))
-            .cloned()
+    pub(super) fn get(&self, group: &Group, bounds: Rect) -> Option<Arc<Mask>> {
+        self.held.borrow().get(&(place(group), bounds)).cloned()
     }
 
-    pub(super) fn keep(&self, group: &Group, shape: Mask) -> Rc<Mask> {
+    pub(super) fn keep(&self, group: &Group, shape: Mask) -> Arc<Mask> {
         let bounds = shape.bounds;
-        let shape = Rc::new(shape);
+        let shape = Arc::new(shape);
         let bytes = self.bytes.get() + size_of_val(shape.data.as_slice());
         if self.depth.get() > 1 && bytes <= MOST_BYTES {
             self.bytes.set(bytes);
             self.held
                 .borrow_mut()
-                .insert((std::ptr::from_ref(group), bounds), Rc::clone(&shape));
+                .insert((place(group), bounds), Arc::clone(&shape));
         }
         shape
     }
+}
+
+fn place(group: &Group) -> usize {
+    std::ptr::from_ref(group).addr()
 }
