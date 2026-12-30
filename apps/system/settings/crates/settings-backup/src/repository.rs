@@ -52,10 +52,8 @@ impl Repository {
             Err(_) => self.git(["remote", "add", REMOTE, url])?,
         };
         self.git(["fetch", "--quiet", REMOTE])?;
-        if self
-            .git(["rev-parse", "--verify", "--quiet", TRACKED])
-            .is_ok()
-        {
+        let is_published = self.has_commit(TRACKED);
+        if is_published {
             self.git(["reset", "--quiet", "--mixed", TRACKED])?;
         }
         for configured in modules {
@@ -65,13 +63,23 @@ impl Repository {
                 .map_err(Error::io(&path))?;
         }
         self.git(["add", "--all"])?;
-        let staged = self.run(["diff", "--cached", "--quiet"])?;
-        let born = self
-            .git(["rev-parse", "--verify", "--quiet", "HEAD"])
-            .is_ok();
-        if staged.status.success() && born {
+        let is_same = self.run(["diff", "--cached", "--quiet"])?.status.success();
+        if is_same && is_published {
             return Ok(Published::Unchanged);
         }
+        if !is_same || !self.has_commit("HEAD") {
+            self.commit(message, identity)?;
+        }
+        let destination = format!("HEAD:refs/heads/{BRANCH}");
+        self.git(["push", "--quiet", REMOTE, destination.as_str()])?;
+        Ok(Published::Pushed)
+    }
+
+    fn has_commit(&self, name: &str) -> bool {
+        self.git(["rev-parse", "--verify", "--quiet", name]).is_ok()
+    }
+
+    fn commit(&self, message: &str, identity: &Identity) -> Result<()> {
         let mut commit = self.command(["commit", "--quiet", "--message", message]);
         if self.git(["config", "user.email"]).is_err() {
             commit
@@ -80,10 +88,7 @@ impl Repository {
                 .env("GIT_COMMITTER_NAME", &identity.name)
                 .env("GIT_COMMITTER_EMAIL", &identity.email);
         }
-        checked("commit", commit.output())?;
-        let destination = format!("HEAD:refs/heads/{BRANCH}");
-        self.git(["push", "--quiet", REMOTE, destination.as_str()])?;
-        Ok(Published::Pushed)
+        checked("commit", commit.output()).map(drop)
     }
 
     pub fn fetch(url: &str, into: &Path) -> Result<Vec<Configured>> {

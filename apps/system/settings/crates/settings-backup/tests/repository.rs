@@ -26,6 +26,44 @@ fn modules(layout: &str) -> Vec<Configured> {
     ]
 }
 
+fn git(args: &[&str]) {
+    let status = Command::new("git").args(args).status().unwrap();
+    assert!(status.success(), "git {args:?}");
+}
+
+fn identity() -> Identity {
+    Identity {
+        name: "Rikka".to_owned(),
+        email: "rikka@example.com".to_owned(),
+    }
+}
+
+#[test]
+fn publishes_again_what_the_first_push_did_not_deliver() {
+    if !has_git() {
+        return;
+    }
+    let folder = tempfile::tempdir().unwrap();
+    let remote = folder.path().join("configuration.git");
+    let url = remote.to_str().unwrap();
+    git(&["init", "--quiet", "--bare", "--initial-branch=main", url]);
+    git(&["-C", url, "config", "receive.maxInputSize", "1"]);
+    let laptop = Repository::new(folder.path().join("clone"));
+    laptop
+        .publish(url, &modules("tiling"), "laptop", &identity())
+        .unwrap_err();
+
+    git(&["-C", url, "config", "--unset", "receive.maxInputSize"]);
+    assert_eq!(
+        laptop
+            .publish(url, &modules("tiling"), "laptop", &identity())
+            .unwrap(),
+        Published::Pushed
+    );
+    let fetched = Repository::fetch(url, &folder.path().join("checkout")).unwrap();
+    assert_eq!(fetched, modules("tiling"));
+}
+
 #[test]
 fn publishes_the_configuration_from_every_computer_onto_one_branch() {
     if !has_git() {
@@ -33,17 +71,9 @@ fn publishes_the_configuration_from_every_computer_onto_one_branch() {
     }
     let remote_folder = tempfile::tempdir().unwrap();
     let remote = remote_folder.path().join("configuration.git");
-    let status = Command::new("git")
-        .args(["init", "--quiet", "--bare", "--initial-branch=main"])
-        .arg(&remote)
-        .status()
-        .unwrap();
-    assert!(status.success());
     let url = remote.to_str().unwrap();
-    let identity = Identity {
-        name: "Rikka".to_owned(),
-        email: "rikka@example.com".to_owned(),
-    };
+    git(&["init", "--quiet", "--bare", "--initial-branch=main", url]);
+    let identity = identity();
 
     let first = tempfile::tempdir().unwrap();
     let second = tempfile::tempdir().unwrap();
