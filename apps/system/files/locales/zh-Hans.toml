@@ -101,6 +101,9 @@ delete = "删除"
 confirm-run = "要运行此程序吗？"
 confirm-run-detail = "“{name}”是一个程序。仅在信任其来源时才运行。"
 run = "运行"
+confirm-leave = "要停止处理文件吗？"
+confirm-leave-detail = "关闭此窗口会停止正在进行的操作。全部完成后，窗口会自动关闭。"
+leave = "停止并关闭"
 
 [files.trash]
 confirm = "要清空回收站吗？"

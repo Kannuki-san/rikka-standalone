@@ -3,7 +3,7 @@ use rikka_app::prelude::*;
 
 use crate::manager;
 use crate::tab::Tab;
-use crate::window::WindowState;
+use crate::window::{Dialog, WindowState};
 
 impl WindowState {
     pub(crate) fn open_tab(&mut self, at: Location, show: bool) {
@@ -19,6 +19,10 @@ impl WindowState {
 
     pub(crate) fn close_tab(&mut self, index: usize) {
         self.menus.close();
+        if self.tabs.len() == 1 && self.jobs.showing().is_some() {
+            self.dialog.show(Dialog::ConfirmLeave);
+            return;
+        }
         if !self.tabs.close(index) {
             request_window(WindowRequest::Close);
             return;
@@ -68,6 +72,13 @@ impl WindowState {
 
     pub(crate) fn close_active_tab(&mut self) {
         self.close_tab(self.tabs.active_index());
+    }
+
+    pub(crate) fn close_requested(&mut self) {
+        match self.jobs.showing() {
+            Some(_) if !self.tabs.is_empty() => self.dialog.show(Dialog::ConfirmLeave),
+            _ => request_window(WindowRequest::Close),
+        }
     }
 
     pub(crate) fn close_if_no_tabs(&mut self) {

@@ -14,6 +14,7 @@ pub(crate) enum Dialog {
     ConfirmRun {
         program: Location,
     },
+    ConfirmLeave,
     Password {
         asking: Asking,
         typed: TextDocument,

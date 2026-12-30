@@ -101,6 +101,9 @@ delete = "Delete"
 confirm-run = "Run this program?"
 confirm-run-detail = "“{name}” is a program. Only run it if you trust its source."
 run = "Run"
+confirm-leave = "Stop working on your files?"
+confirm-leave-detail = "Closing this window stops what is still running. It closes by itself once everything is done."
+leave = "Stop and close"
 
 [files.trash]
 confirm = "Empty the trash?"

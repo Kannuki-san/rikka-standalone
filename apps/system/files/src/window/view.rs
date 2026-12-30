@@ -279,6 +279,15 @@ fn dialog(services: &Services, dialog: &Dialog, key: u64) -> Vec<Element> {
             .build(),
             Some(choice(tr!("files.dialog.run"), false).build()),
         ),
+        Dialog::ConfirmLeave => (
+            column! {
+                text(tr!("files.dialog.confirm-leave")).semibold();
+                text(tr!("files.dialog.confirm-leave-detail")).caption();
+            }
+            .gap(Space::NORMAL)
+            .build(),
+            Some(choice(tr!("files.dialog.leave"), false).build()),
+        ),
         Dialog::Password {
             asking,
             typed,
