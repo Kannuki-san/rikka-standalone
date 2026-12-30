@@ -12,6 +12,9 @@ use crate::path;
 use crate::reader::verify::{CrcReader, Integrity};
 use crate::reader::{EntrySink, ReaderBackend};
 
+const MOST_HEADER_MEMORY_KIB: usize = 1024 * 1024;
+const UNLIMITED_KIB: usize = usize::MAX / 1024;
+
 #[derive(Clone, Copy)]
 struct BlockCoding {
     encrypted: bool,
@@ -28,7 +31,11 @@ pub(crate) struct SevenZReader<R: Read + Seek> {
 
 impl<R: Read + Seek> SevenZReader<R> {
     pub(crate) fn new(mut source: R, password: &Password) -> Result<SevenZReader<R>> {
-        let archive = SevenZArchive::read(&mut source, &password.to_seven_z())?;
+        let archive = SevenZArchive::read_with_memory_limit(
+            &mut source,
+            &password.to_seven_z(),
+            MOST_HEADER_MEMORY_KIB,
+        )?;
 
         let coding: Vec<BlockCoding> = archive
             .blocks
@@ -110,8 +117,9 @@ impl<R: Read + Seek> ReaderBackend for SevenZReader<R> {
             let mut position = self.archive.stream_map.block_first_file_index[block_index];
             let mut failure = None;
 
-            let decoder = BlockDecoder::new(
+            let decoder = BlockDecoder::new_with_memory_limit(
                 threads,
+                UNLIMITED_KIB,
                 block_index,
                 &self.archive,
                 &password,
