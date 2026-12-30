@@ -1,6 +1,8 @@
 use rikka_mime::MimeType;
 
-use crate::target::{ModelFormat, extension_of};
+use crate::target::extension_of;
+
+const MODELS: [&str; 7] = ["rk3d", "vrm", "pmx", "fbx", "glb", "gltf", "unitypackage"];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Kind {
@@ -13,9 +15,9 @@ pub(crate) enum Kind {
 impl Kind {
     pub(crate) fn detect(name: &str, mime: &MimeType) -> Option<Kind> {
         let extension = extension_of(name);
-        if ModelFormat::ALL
+        if MODELS
             .iter()
-            .any(|format| extension.eq_ignore_ascii_case(format.extension()))
+            .any(|known| extension.eq_ignore_ascii_case(known))
         {
             return Some(Kind::Model);
         }

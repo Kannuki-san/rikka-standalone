@@ -40,8 +40,8 @@ pub use json::JsonError;
 pub use key::{InvalidKey, Key, KeyMaker};
 pub use mesh::{
     Attribute, AttributeValues, ColorDeltas, ColorLayer, CornerDeltas, CornerId, EdgeFlags,
-    ElementKind, IdLost, InBetween, Mesh, Morph, MorphCategory, MorphShape, Origin, REGION_PREFIX,
-    Region, Skinning, Spherical, Topology, Triangles, UvMap, Weights,
+    ElementKind, IdLost, InBetween, Mesh, Morph, MorphCategory, MorphShape, Origin, Path,
+    REGION_PREFIX, Region, Skinning, Spherical, Topology, Triangles, UvMap, Weights,
 };
 pub use reference::{ElementRef, InvalidReference, Owner, PartRef, Scope, Selected, Selection};
 pub use resolve::{Hidden, Notice, Resolved, Worn};

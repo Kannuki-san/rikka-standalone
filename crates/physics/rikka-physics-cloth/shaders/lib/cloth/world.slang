@@ -56,6 +56,22 @@ static const float MAX_SWEEP_STEP = 0.04;
 static const float RELIEF_STEP = 5.0e-5;
 static const uint RELIEF_LEVELS = 4096u;
 
+struct Grasp {
+    float loose;
+    float fastening;
+    float eased;
+
+    float held() {
+        return (1.0 - loose) * fastening;
+    }
+};
+
+[ForceInline]
+Grasp grasp_of(ReadVec4s pieces, uint piece) {
+    float3 grab = clamp(pieces[PIECE_VECS * piece + PIECE_GRAB].xyz, 0.0, 1.0);
+    return Grasp(grab.x, grab.y, grab.z);
+}
+
 [ForceInline]
 bool sewn_on(float inverse_mass, float flags, float fastening, float4 velocity) {
     return inverse_mass == 0.0 || ((uint(flags) & SEAM) != 0u && fastening >= 1.0 && velocity.w >= 0.0);
@@ -67,7 +83,7 @@ bool is_sewn(ReadVec4s traits, ReadVec4s pieces, uint particle, float4 velocity)
     float flags = traits[at + 5u].w;
     float fastening = 0.0;
     if ((uint(flags) & SEAM) != 0u) {
-        fastening = pieces[PIECE_VECS * asuint(traits[at + 3u].x) + PIECE_GRAB].y;
+        fastening = grasp_of(pieces, asuint(traits[at + 3u].x)).fastening;
     }
     return sewn_on(traits[at].x, flags, fastening, velocity);
 }

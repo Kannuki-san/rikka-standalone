@@ -151,7 +151,8 @@ void main(uint3 thread : SV_DispatchThreadID) {
             slid += (goal[k] - now[k].xyz) * (k < first ? weights[k] : -weights[k]);
         }
         slid -= n * dot(slid, n);
-        float friction = tangle == BODY_TANGLE ? rough_first * rough_second : 0.5 * (rough_first + rough_second);
+        float rough = rough_first * rough_second;
+        float friction = tangle == BODY_TANGLE ? rough : sqrt(max(rough, 0.0));
         float3 apart = n * depth - clamp_length(slid, friction * (depth + STICTION));
         for (uint k = 0u; k < 4u; ++k) {
             float amount = weights[k] * max(now[k].w, 0.0) / yielding;

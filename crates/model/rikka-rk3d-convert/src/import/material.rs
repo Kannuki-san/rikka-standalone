@@ -1,19 +1,18 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use rikka_mmd::{Pmx, PmxMaterialFlags, PmxSphereMode, PmxToon};
+use rikka_mmd::Pmx;
 use rikka_model_core::{
     Alpha, Filter, ImageId, Material as ModelMaterial, MaterialId, TextureChannel, TextureId, Wrap,
 };
 use rikka_rk3d::{
-    AlphaMode, ElementRef, Filtering, Image, ImageFormat, Key, KeyMaker, Material, MaterialTargets,
-    Materials, MmdMaterial, MmdSphere, MmdToon, Names, Owner, Shaded, TextureChannelUse,
-    TextureSlot, TextureUse, Wrapping,
+    AlphaMode, ElementRef, Filtering, Image, ImageFormat, Key, KeyMaker, Material, Materials,
+    Names, Owner, Shaded, TextureChannelUse, TextureSlot, TextureUse, Wrapping,
 };
 use rustc_hash::FxHashMap;
 
 use super::parts::pending_material;
+use super::pmx::english_names;
 use super::{Reading, first_outfit};
-use crate::export::ENGLISH;
 use crate::slots::{channel_slot, texture_slot};
 use crate::uv::from_upper_left;
 
@@ -112,14 +111,14 @@ impl Reading<'_> {
                 let image = self.model.texture(texture).image;
                 users.entry(image).or_default().insert(owner.clone());
             }
-            for image in self.pmx_images(*material) {
-                users.entry(image).or_default().insert(owner.clone());
-            }
         }
         let mut keys: BTreeMap<Owner, KeyMaker> = BTreeMap::new();
         let mut held = FxHashMap::default();
         for (index, image) in self.model.images.iter().enumerate() {
             let id = ImageId(index as u32);
+            if !users.contains_key(&id) {
+                continue;
+            }
             let name = rikka_model_core::path::file_name(&image.name);
             let Some(format) = ImageFormat::detect(&image.bytes) else {
                 self.lose(format!(
@@ -147,35 +146,7 @@ impl Reading<'_> {
             };
             self.held_materials(&owner).images.insert(key, image);
         }
-        self.images = held.clone();
         held
-    }
-
-    fn pmx_images(&self, material: MaterialId) -> Vec<ImageId> {
-        let Some(pmx) = self.model.extensions.get::<Pmx>() else {
-            return Vec::new();
-        };
-        let Some(held) = pmx.materials.get(material.index()) else {
-            return Vec::new();
-        };
-        let toon = match held.toon {
-            PmxToon::Texture(index) => index,
-            PmxToon::Shared(_) => None,
-        };
-        [held.texture, held.sphere, toon]
-            .into_iter()
-            .flatten()
-            .filter_map(|index| self.pmx_image(pmx, index))
-            .collect()
-    }
-
-    fn pmx_image(&self, pmx: &Pmx, index: usize) -> Option<ImageId> {
-        let path = pmx.textures.get(index)?;
-        self.model
-            .images
-            .iter()
-            .position(|image| image.name == *path)
-            .map(|index| ImageId(index as u32))
     }
 
     fn material(
@@ -204,15 +175,8 @@ impl Reading<'_> {
         }
         let pmx = self.model.extensions.get::<Pmx>();
         let mmd = pmx.and_then(|pmx| pmx.materials.get(id.index()));
-        let mut names = Names::new();
-        if let Some(english) = mmd
-            .map(|mmd| mmd.english_name.clone())
-            .filter(|name| !name.is_empty())
-        {
-            names.insert(Key::new(ENGLISH).expect("the name is a key"), english);
-        }
         Material {
-            names,
+            names: mmd.map_or_else(Names::new, |mmd| english_names(&mmd.english_name)),
             base_color: source.base_color,
             emissive: source.emissive,
             alpha: match source.alpha {
@@ -230,12 +194,6 @@ impl Reading<'_> {
             shading,
             textures,
             paint: None,
-            targets: MaterialTargets {
-                liltoon: self.liltoon(id, place, images),
-                mmd: pmx
-                    .zip(mmd)
-                    .map(|(pmx, mmd)| self.mmd_material(pmx, mmd, place, images)),
-            },
             ..Material::new(source.name.clone())
         }
     }
@@ -290,55 +248,9 @@ impl Reading<'_> {
             .find_map(|part| part.mesh.uv_maps.get(set as usize))
             .map(|map| map.key.clone())
     }
-
-    fn mmd_material(
-        &self,
-        pmx: &Pmx,
-        source: &rikka_mmd::PmxMaterial,
-        place: &ElementRef,
-        images: &FxHashMap<ImageId, ElementRef>,
-    ) -> MmdMaterial {
-        let has = |flag| source.flags.has(flag);
-        let image = |index: Option<usize>| {
-            let image = self.pmx_image(pmx, index?)?;
-            Some(from_home(images.get(&image)?, place))
-        };
-        MmdMaterial {
-            diffuse: source.diffuse,
-            specular: source.specular,
-            specular_power: source.specular_power,
-            ambient: source.ambient,
-            double_sided: has(PmxMaterialFlags::DOUBLE_SIDED),
-            ground_shadow: has(PmxMaterialFlags::GROUND_SHADOW),
-            casts_shadow: has(PmxMaterialFlags::CASTS_SHADOW),
-            receives_shadow: has(PmxMaterialFlags::RECEIVES_SHADOW),
-            outline: has(PmxMaterialFlags::OUTLINE),
-            vertex_color: has(PmxMaterialFlags::VERTEX_COLOR),
-            points: has(PmxMaterialFlags::POINTS),
-            lines: has(PmxMaterialFlags::LINES),
-            edge_color: source.edge_color,
-            edge_size: source.edge_size,
-            texture: image(source.texture),
-            sphere: image(source.sphere),
-            sphere_mode: match source.sphere_mode {
-                PmxSphereMode::None => MmdSphere::None,
-                PmxSphereMode::Multiply => MmdSphere::Multiply,
-                PmxSphereMode::Add => MmdSphere::Add,
-                PmxSphereMode::SubTexture => MmdSphere::SubTexture,
-            },
-            toon: match source.toon {
-                PmxToon::Shared(index) => MmdToon::Shared { index },
-                PmxToon::Texture(index) => match image(index) {
-                    Some(image) => MmdToon::Texture { image },
-                    None => MmdToon::None,
-                },
-            },
-            memo: source.memo.clone(),
-        }
-    }
 }
 
-pub(super) fn wrapping(wrap: Wrap) -> Wrapping {
+fn wrapping(wrap: Wrap) -> Wrapping {
     match wrap {
         Wrap::Repeat => Wrapping::Repeat,
         Wrap::Mirror => Wrapping::Mirror,
@@ -346,14 +258,14 @@ pub(super) fn wrapping(wrap: Wrap) -> Wrapping {
     }
 }
 
-pub(super) fn filtering(filter: Filter) -> Filtering {
+fn filtering(filter: Filter) -> Filtering {
     match filter {
         Filter::Linear => Filtering::Linear,
         Filter::Nearest => Filtering::Nearest,
     }
 }
 
-pub(super) fn from_home(image: &ElementRef, place: &ElementRef) -> ElementRef {
+fn from_home(image: &ElementRef, place: &ElementRef) -> ElementRef {
     match image.scope == place.scope {
         true => ElementRef::local(image.key.clone()),
         false => image.clone(),

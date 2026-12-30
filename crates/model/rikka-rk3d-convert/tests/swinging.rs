@@ -1,33 +1,27 @@
 use std::sync::Arc;
 
 use rikka_humanoid::Anatomy;
-use rikka_mmd::Pmx;
 use rikka_model_core::glam::{Mat4, Vec3};
 use rikka_model_core::{Instance, Model, NodeId, Swings};
 use rikka_physics_bones::{BoneDynamics, BoneRig, Environment, REFERENCE_GRAVITY, RigSource};
 use rikka_physics_tailor::Wind;
-use rikka_rk3d::{Document, Feel, Profile, Swing, SwingKind, Weave};
-use rikka_rk3d_convert::{FromModel, Purpose, from_model, to_model};
+use rikka_rk3d::{Document, Feel, Swing};
+use rikka_rk3d_convert::{FromModel, from_model, to_model};
 use rikka_vrm::Vrm;
 
 use crate::support::{AVATAR, MIKU, document, imported};
 
 const RATE: f32 = 60.0;
 
-fn swings(document: &mut Document) -> Vec<&mut Swing> {
-    let outfits = document
-        .outfits
-        .values_mut()
-        .map(|outfit| &mut outfit.parts);
-    std::iter::once(&mut document.body.parts)
-        .chain(outfits)
-        .flat_map(|parts| parts.values_mut())
-        .flat_map(|part| Arc::make_mut(part).definition.swings.iter_mut())
+fn swings(document: &Document) -> Vec<&Swing> {
+    document
+        .parts()
+        .flat_map(|(_, part)| &part.definition.swings)
         .collect()
 }
 
-fn shown(document: &Document, purpose: Purpose) -> Model {
-    to_model(document, document.info.default_outfit.as_ref(), purpose).expect("a model")
+fn shown(document: &Document) -> Model {
+    to_model(document, document.info.default_outfit.as_ref()).expect("a model")
 }
 
 type Moves = fn(f32) -> Mat4;
@@ -91,78 +85,31 @@ fn mean(places: &[Vec<Vec3>], others: impl Fn(usize, usize) -> Vec3) -> f32 {
 }
 
 #[test]
-fn springs_of_a_vrm_come_back_value_for_value_until_they_are_changed() {
-    let original = imported(AVATAR);
-    let mut document = document(AVATAR);
-    let of = |model: &Model| {
-        let bone = &model.extensions.get::<Vrm>().expect("a VRM").spring_bone;
-        let mut springs: Vec<(String, Vec<[f32; 4]>)> = bone
-            .springs
-            .iter()
-            .map(|spring| {
-                let first = spring.joints[0].node;
-                let joints = spring.joints.iter().map(|joint| {
-                    [
-                        joint.stiffness,
-                        joint.drag,
-                        joint.gravity_power,
-                        joint.hit_radius,
-                    ]
-                });
-                (model.node(first).name.clone(), joints.collect())
-            })
-            .collect();
-        springs.sort_by(|one, other| one.0.cmp(&other.0));
-        springs
-    };
-    let (again, before) = (of(&shown(&document, Purpose::Vrm)), of(&original));
-    assert_eq!(again.len(), before.len());
-    for ((name, after), (known, before)) in again.iter().zip(&before) {
-        assert_eq!(name, known);
-        let same = after.iter().zip(before).all(|(after, before)| {
-            let values = after.iter().zip(before);
-            values
-                .into_iter()
-                .all(|(after, before)| (after - before).abs() < 1e-6)
-        });
-        assert!(
-            same && after.len() == before.len(),
-            "{name}: {after:?} {before:?}"
-        );
-    }
-
-    let strands = |document: &mut Document| -> usize {
-        let swings = swings(document);
-        swings.iter().map(|swing| swing.strands.len()).sum()
-    };
-    let count = original
-        .extensions
-        .get::<Vrm>()
-        .map(|vrm| vrm.spring_bone.springs.len());
-    assert_eq!(Some(strands(&mut document)), count);
-    assert!(
-        swings(&mut document).len() < strands(&mut document),
-        "strands that feel alike become one swing"
-    );
-
-    for swing in swings(&mut document) {
-        swing.feel.hertz.value *= 2.0;
-    }
-    let changed = of(&shown(&document, Purpose::Vrm));
-    let original = of(&original);
-    for ((name, after), (_, before)) in changed.iter().zip(&original) {
-        let (after, before) = (after[0][0], before[0][0]);
-        assert!(
-            (2.8..5.5).contains(&(after / before)),
-            "{name} gets from {before} to {after}, not four times as stiff"
-        );
-    }
+fn strands_that_feel_alike_become_one_swing() {
+    let document = document(AVATAR);
+    let held = swings(&document);
+    let strands: usize = held.iter().map(|swing| swing.strands.len()).sum();
+    let parts = document.parts().map(|(_, part)| &part.definition.bones);
+    let bones: Vec<&str> = std::iter::once(&document.body.skeleton.bones)
+        .chain(parts)
+        .flatten()
+        .map(|bone| bone.name.as_str())
+        .collect();
+    let model = imported(AVATAR);
+    let springs = &model.extensions.get::<Vrm>().unwrap().spring_bone.springs;
+    let kept = springs.iter().filter(|spring| {
+        let root = &model.node(spring.joints[0].node).name;
+        bones.contains(&root.as_str())
+    });
+    assert_eq!(strands, kept.count());
+    assert!(strands < springs.len(), "cloth keeps the springs it had");
+    assert!(held.len() < strands);
 }
 
 #[test]
 fn a_swing_moves_about_as_the_springs_it_was_read_from() {
     let document = document(AVATAR);
-    let native = shown(&document, Purpose::View);
+    let native = shown(&document);
     let held = native.extensions.get::<Swings>().expect("swings to show");
     let bones: Vec<String> = held
         .swings
@@ -171,8 +118,7 @@ fn a_swing_moves_about_as_the_springs_it_was_read_from() {
         .filter_map(|strand| strand.nodes.last())
         .map(|node| native.node(*node).name.clone())
         .collect();
-    let mut springs = native.clone();
-    springs.extensions.remove::<Swings>();
+    let springs = imported(AVATAR);
     let still = native.world_transforms();
     let rest: Vec<Vec3> = bones
         .iter()
@@ -194,53 +140,31 @@ fn a_swing_moves_about_as_the_springs_it_was_read_from() {
 }
 
 #[test]
-fn a_skirt_gets_bodies_and_joints_that_hold_it_together_in_mmd() {
-    let mut document = document(AVATAR);
-    let mut held = swings(&mut document);
-    let hair = held
-        .iter_mut()
-        .max_by_key(|swing| swing.strands.len())
-        .expect("a swing");
-    let strands = hair.strands.len();
-    assert!(strands > 2);
-    let bones = |weave: Weave, feel: Feel, document: &mut Document| {
-        for swing in swings(document) {
-            swing.feel = feel.clone();
-        }
-        let mut held = swings(document);
-        let hair = held.iter_mut().max_by_key(|swing| swing.strands.len());
-        let hair = hair.expect("a swing");
-        hair.weave = weave;
-
-        let model = shown(document, Purpose::Mmd);
-        model.extensions.get::<Pmx>().expect("a PMX").clone()
-    };
-    let feel = SwingKind::Skirt.feel();
-    let loose = bones(Weave::Loose, feel.clone(), &mut document);
-    let ring = bones(Weave::Loop, feel.clone(), &mut document);
-    assert!(ring.joints.len() >= loose.joints.len() + strands);
-    let quick = Feel {
-        hertz: Profile::from(feel.hertz.value * 2.0),
-        ..feel
-    };
-    let quick = bones(Weave::Loop, quick, &mut document);
-    let springs = |pmx: &Pmx| -> f32 {
-        let joints = pmx.joints.iter();
-        joints.map(|joint| joint.rotation_spring.x).sum()
-    };
-    assert!(springs(&quick) > springs(&ring) * 1.5);
-}
-
-#[test]
-fn bodies_made_for_mmd_stay_what_moves_the_model() {
+fn falling_bodies_of_mmd_become_strands() {
     let document = document(MIKU);
-    let model = shown(&document, Purpose::View);
-    assert!(model.extensions.get::<Swings>().is_none());
+    let held = swings(&document);
+    assert!(!held.is_empty());
+    assert!(held.iter().any(|swing| !swing.colliders.is_empty()));
+    let model = shown(&document);
     let anatomy = Anatomy::recognize(&model);
     assert_eq!(
         BoneRig::from_model(&model, &anatomy).source(),
-        RigSource::PmxBodies
+        RigSource::Swings
     );
+    let tips: Vec<String> = model
+        .extensions
+        .get::<Swings>()
+        .expect("swings to show")
+        .swings
+        .iter()
+        .flat_map(|swing| &swing.strands)
+        .filter_map(|strand| strand.nodes.last())
+        .map(|node| model.node(*node).name.clone())
+        .collect();
+    let places = moved(model, RigSource::Swings, &tips, shaken);
+    let first = &places[0];
+    let swung = mean(&places, |_, bone| first[bone]);
+    assert!(swung > 0.001 && swung < 0.5, "{swung}");
 }
 
 #[test]
@@ -254,13 +178,8 @@ fn springs_stronger_than_a_swing_may_be_are_still_taken_over() {
         }
     }
     let imported = from_model(&strong, &FromModel::new("strong")).expect("a document");
-    let kept = shown(&imported.document, Purpose::Vrm);
-    let springs = &kept
-        .extensions
-        .get::<Vrm>()
-        .expect("a VRM")
-        .spring_bone
-        .springs;
-    let joint = springs[0].joints[0];
-    assert_eq!((joint.gravity_power, joint.stiffness), (3.0, 1.0e4));
+    for swing in swings(&imported.document) {
+        assert!(swing.feel.hertz.value <= Feel::MOST_HERTZ);
+        assert!(swing.feel.gravity.value.abs() <= Feel::MOST_GRAVITY);
+    }
 }

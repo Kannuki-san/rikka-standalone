@@ -3,9 +3,10 @@ mod approval;
 mod body;
 mod constraint;
 mod construction;
-mod contact;
 mod expectation;
 mod expression;
+mod garment;
+mod gaze;
 mod info;
 mod material;
 mod outfit;
@@ -15,7 +16,6 @@ mod pose;
 mod shading;
 mod skeleton;
 mod swing;
-mod targets;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -28,51 +28,41 @@ pub use constraint::{
     WorldUp,
 };
 pub use construction::{Combination, Construction, Modifier, ModifierOperation};
-pub use contact::{Contact, ContactContent, ContactShape, Receiver, ReceiverKind};
 pub use expectation::{
     Expectations, FaceKinds, IslandLimit, Overlap, Relation, Symmetry, UvExpectation,
 };
 pub use expression::{
-    BoneBind, Expression, ExpressionBind, Impulse, MaterialBind, MaterialOperation,
-    MaterialProperty, MmdExpression, MmdPanel, MorphBind, Role, Suppression, TextureBind, Viseme,
+    BoneBind, Expression, ExpressionBind, FacePanel, MaterialBind, MaterialOperation,
+    MaterialProperty, MorphBind, Role, Suppression, TextureBind, Viseme,
 };
+pub use garment::{
+    Closure, ClothPoint, Elastic, Fastener, Garment, Hold, HoldTo, NaturalShape, Opening,
+};
+pub use gaze::{Gaze, GazeBy, GazeRange};
 pub use info::{Level, License, ModelInfo, ModelKind, Source};
 pub use material::{
-    AlphaMode, Filtering, Image, ImageFormat, LilToon, LilToonTexture, MatcapMode, Material,
-    MaterialTargets, Materials, MmdMaterial, MmdSphere, MmdToon, OutlineMode, Outlined, PbrShading,
-    Shaded, TextureChannelUse, TextureSlot, TextureUse, ToonKind, ToonShading, UnlitShading,
-    Wrapping,
+    AlphaMode, Filtering, Image, ImageFormat, MatcapMode, Material, Materials, OutlineMode,
+    Outlined, PbrShading, Shaded, TextureChannelUse, TextureSlot, TextureUse, ToonKind,
+    ToonShading, UnlitShading, Wrapping,
 };
 pub use outfit::{Outfit, OutfitDefinition};
 pub use paint::{
     ColorStop, Outline, Paint, PaintBlend, PaintNode, PaintView, PatternForm, StrokePoint,
     SurfaceMeasure,
 };
-pub use part::{Covers, MeshPlace, Part, PartDefinition, PartMaterial, PartTargets};
+pub use part::{Covers, MeshPlace, Part, PartDefinition, PartMaterial};
 pub use pose::{BoneTransform, Pose, PoseRole};
 pub use rikka_model_core::{
-    ColliderShape, Feel, Profile, ProfileKey, SwingKind, SwingLimit, SwingRange, Weave,
+    ColliderShape, Fabric, Feel, Holding, Profile, ProfileKey, Sliders, SwingKind, SwingLimit,
+    SwingRange, Weave,
 };
-pub use skeleton::{Bone, Collider, RestPose, Skeleton};
-pub use swing::{
-    Curve, CurveKey, Immobile, Limit, LimitKind, MultiChild, Permission, PhysBone,
-    PhysBoneIntegration, PhysBoneVersion, Swing, VrmJoint, VrmSpring,
-};
-pub use targets::{
-    AvatarPermission, BoneLimit, ColliderUse, CommercialUsage, CreditNotation, DisplayFrame,
-    DisplayItem, EngineCollision, EngineShape, EngineTarget, EyeLook, Eyelids, FirstPerson,
-    GazeCurves, LegacyExpression, LegacyMaterialValue, LegacyUser, LegacyVrm, LipSync, LookAt,
-    LookAtKind, LookRange, LookRotations, MmdAeroModel, MmdAnchor, MmdBody, MmdBodyShape, MmdBone,
-    MmdClusterConfig, MmdDynamics, MmdJoint, MmdJointKind, MmdMaterialSlot, MmdPart, MmdRange,
-    MmdSoftBody, MmdSoftBodyConfig, MmdSoftBodyShape, MmdSolverSteps, MmdStiffness, MmdTail,
-    MmdTarget, Modification, Muscles, OutfitMenu, PerformanceRank, StandardColliders, Targets,
-    VrchatTarget, VrmMeta, VrmTarget,
-};
+pub use skeleton::{Bone, BoneGroup, Collider, Handle, RestPose, Skeleton};
+pub use swing::Swing;
 
 use crate::key::Key;
 use crate::reference::{ElementRef, Owner, PartRef};
 
-/// Names besides the shown one, such as `mmd-en` for the English name in a PMX file.
+/// Names besides the shown one, such as `en` for the English one.
 pub type Names = BTreeMap<Key, String>;
 
 /// A model with one body and any number of outfits, as kept in an `.rk3d` file.
@@ -82,7 +72,6 @@ pub struct Document {
     pub poses: BTreeMap<Key, Pose>,
     pub approvals: Vec<Approval>,
     pub animations: BTreeMap<Key, Animation>,
-    pub targets: Targets,
     pub body: Body,
     pub outfits: BTreeMap<Key, Outfit>,
 }
@@ -96,7 +85,6 @@ impl Document {
             poses: BTreeMap::new(),
             approvals: Vec::new(),
             animations: BTreeMap::new(),
-            targets: Targets::default(),
             body: Body::default(),
             outfits: BTreeMap::new(),
         }

@@ -2,7 +2,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 
 use crate::bench::Bench;
-use crate::{Told, combine, dress, fit, look, mesh, modify, paint, rig, shape, unwrap};
+use crate::{Told, cloth, combine, dress, fit, look, mesh, modify, paint, rig, shape, unwrap};
 
 pub(crate) trait Act: std::fmt::Debug + Send + Sync {
     fn run(&self, bench: &mut Bench) -> Told<()>;
@@ -96,9 +96,15 @@ steps! {
     "fit.clear" => fit::Clear,
     "fit.wrap" => fit::Wrap,
     "fit.hide" => fit::Hide,
+    "cloth.set" => cloth::SetCloth,
+    "cloth.line" => cloth::DrawLine,
+    "cloth.hold" => cloth::SetHold,
+    "cloth.elastic" => cloth::SetElastic,
+    "cloth.opening" => cloth::SetOpening,
+    "cloth.fastener" => cloth::SetFastener,
+    "cloth.remove" => cloth::RemoveCloth,
     "rig.bone" => rig::SetBone,
     "rig.chain" => rig::Chain,
-    "rig.hang" => rig::Hang,
     "rig.bind" => rig::Bind,
     "rig.weight" => rig::Weight,
     "rig.smooth" => rig::SmoothWeights,

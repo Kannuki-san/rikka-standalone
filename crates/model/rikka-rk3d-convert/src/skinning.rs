@@ -1,6 +1,5 @@
-use glam::{Mat3, Mat4, Quat, Vec3};
-use rikka_model_core::Transform;
-use rikka_rk3d::{ElementRef, Mesh, MmdJoint, MmdPart, Scope};
+use glam::{Mat3, Mat4, Vec3};
+use rikka_rk3d::{ElementRef, Mesh, Scope};
 
 pub(crate) fn blended(row: impl IntoIterator<Item = (Mat4, f32)>, otherwise: Mat4) -> Mat4 {
     let mut sum = Mat4::ZERO;
@@ -93,17 +92,4 @@ fn transform(mesh: &mut Mesh, matrices: &[Mat4]) {
             }
         }
     }
-}
-
-pub(crate) fn carried(moved: Mat4, position: Vec3, rotation: Quat) -> (Vec3, Quat) {
-    (
-        moved.transform_point3(position),
-        Transform::from_matrix(moved).rotation * rotation,
-    )
-}
-
-pub(crate) fn joint_bone<'m>(mmd: &'m MmdPart, joint: &MmdJoint) -> Option<&'m ElementRef> {
-    let second = joint.second.as_ref()?;
-    let body = mmd.bodies.iter().find(|body| body.key == second.key)?;
-    body.bone.as_ref()
 }

@@ -3,6 +3,7 @@ use rikka_model_core::{INFLUENCES, NodeId};
 
 use crate::asset::{EdgeKind, StrandNode};
 use crate::figure::Figure;
+use crate::tailoring::Cut;
 
 pub(crate) const UNMAPPED: u32 = u32::MAX;
 
@@ -59,6 +60,9 @@ impl Weights {
 pub(crate) struct Proxy {
     pub(crate) positions: Vec<Vec3>,
     pub(crate) pinned: Vec<bool>,
+    pub(crate) cuts: Vec<Cut>,
+    pub(crate) between: Vec<(u32, [u32; 2])>,
+    pub(crate) torn: Vec<[u32; 2]>,
     pub(crate) weights: Vec<Weights>,
     pub(crate) radius: Vec<f32>,
     pub(crate) area: Vec<f32>,
@@ -117,8 +121,8 @@ impl Proxy {
             .collect();
     }
 
-    pub(crate) fn blend(&mut self, blended: &[(u32, [u32; 2])]) {
-        for (vertex, [a, b]) in blended {
+    pub(crate) fn blend(&mut self) {
+        for (vertex, [a, b]) in &self.between {
             let (a, b, vertex) = (*a as usize, *b as usize, *vertex as usize);
             self.weights[vertex] = Weights::halves(&self.weights[a], &self.weights[b]);
             self.spread[vertex] = (self.spread[a] + self.spread[b]) * 0.5;

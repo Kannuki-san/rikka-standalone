@@ -6,8 +6,8 @@ use ade_model_bodies::Body;
 use ade_model_project::Project;
 use ade_model_tools::{ExportOrder, NewOrder, OpenOrder, SaveOrder, Start};
 use ade_model_view::template;
-use rikka_model::rk3d::{FromFile, Purpose, UnityContents, to_model, to_unity_package};
-use rikka_model::{Export, ModelFile, Warning};
+use rikka_model::rk3d::FromFile;
+use rikka_model::{ModelFile, Warning};
 use rikka_rk3d::{
     Document, EXTENSION, ElementRef, Key, ModelId, ModelInfo, ModelKind, Owner, TextureSlot,
 };
@@ -17,7 +17,7 @@ use crate::workshop::Desk;
 use crate::{Told, listed, words};
 
 const MOST_WARNINGS: usize = 12;
-const UNITY: &str = "unitypackage";
+const PICTURE: &str = "psd";
 
 fn is_own(path: &Path) -> bool {
     path.extension()
@@ -124,7 +124,7 @@ impl Desk {
     pub(crate) fn save(&mut self, order: &SaveOrder) -> Told<Reply> {
         if order.path.as_deref().is_some_and(|path| !is_own(path)) {
             return Err(format!(
-                "`path` has to end in .{EXTENSION}; other formats are written by Export"
+                "`path` has to end in .{EXTENSION}, the only format models are kept in"
             ));
         }
         let project = self.project_mut()?;
@@ -151,67 +151,20 @@ impl Desk {
 
     pub(crate) fn export(&mut self, order: &ExportOrder) -> Told<Reply> {
         let document: Arc<Document> = self.document()?;
-        let extension = order.path.extension().unwrap_or_default().to_string_lossy();
-        let extension = extension.to_lowercase();
-        if let Some(name) = &order.material {
-            if extension != "psd" {
-                return Err("the picture of a `material` is written as .psd".to_owned());
-            }
-            let material = ElementRef::named(name, &Owner::Body).map_err(words)?;
-            let slot = order.slot.unwrap_or(TextureSlot::BaseColor);
-            let template = template(&document, &material, slot)?;
-            crate::template::write(&template, &order.path)?;
-            return Ok(Reply::new(format!(
-                "Wrote the {slot:?} picture of {material} to {}, {} pixels square, with the UV map on a layer of its own that never reaches the model.",
-                order.path.display(),
-                template.size.width
-            )));
-        }
-        if extension == UNITY {
-            let package =
-                to_unity_package(&document, &UnityContents::whole(&document)).map_err(words)?;
-            rikka_fs::replace(&order.path, &package.bytes)
-                .map_err(|error| format!("failed to write {}: {error}", order.path.display()))?;
-            let needs = listed(
-                package
-                    .needs
-                    .iter()
-                    .map(|need| format!("{} {} or newer", need.name(), need.version())),
-            );
-            return Ok(Reply::new(format!(
-                "Wrote {}. The Unity project needs {needs}.{}",
-                order.path.display(),
-                told(&package.warnings)
-            )));
-        }
-        let registry = rikka_model::registry();
-        if registry.exporter_for(&order.path).is_none() {
+        let extension = order.path.extension();
+        if !extension.is_some_and(|extension| extension.eq_ignore_ascii_case(PICTURE)) {
             return Err(format!(
-                "no format ends in .{extension}; use {} or {UNITY}",
-                listed(registry.export_extensions())
+                "the picture of a material is written as .{PICTURE}"
             ));
         }
-        let purpose = match extension.as_str() {
-            "vrm" => Purpose::Vrm,
-            "pmx" => Purpose::Mmd,
-            _ => Purpose::Engine,
-        };
-        let outfit = self.outfit(order.outfit.as_ref())?;
-        let model = to_model(&document, outfit.as_ref(), purpose).map_err(words)?;
-        let mut warnings = model.warnings.clone();
-        warnings.extend(
-            Export::new(&model, registry)
-                .to_file(&order.path)
-                .map_err(words)?,
-        );
+        let material = ElementRef::named(&order.material, &Owner::Body).map_err(words)?;
+        let slot = order.slot.unwrap_or(TextureSlot::BaseColor);
+        let template = template(&document, &material, slot)?;
+        crate::template::write(&template, &order.path)?;
         Ok(Reply::new(format!(
-            "Wrote {} in {}.{}",
+            "Wrote the {slot:?} picture of {material} to {}, {} pixels square, with the UV map on a layer of its own that never reaches the model.",
             order.path.display(),
-            outfit.map_or_else(
-                || "the bare body".to_owned(),
-                |outfit| format!("the outfit {outfit}")
-            ),
-            told(&warnings)
+            template.size.width
         )))
     }
 }

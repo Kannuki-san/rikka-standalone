@@ -9,10 +9,9 @@ use rikka_physics_bones::{
 };
 use rikka_physics_tailor::Wind;
 
-use crate::act::{Act, Build, pose};
+use crate::act::{Act, Arms, Build, pose};
 
 const RATE: f32 = Trial::RATE;
-const MOST_STEPS: u32 = 4;
 const CHANGE: f32 = 0.4;
 
 /// What a person does to the figure meanwhile.
@@ -92,6 +91,7 @@ pub struct Trial {
     shapes: Vec<RigShape>,
     skeleton: Vec<[NodeId; 2]>,
     playing: Playing,
+    arms: Arms,
     time: f32,
     stance: Stance,
     before: Option<Stance>,
@@ -103,6 +103,9 @@ pub struct Trial {
 impl Trial {
     /// Steps in a second.
     pub const RATE: f32 = 60.0;
+
+    /// How many steps one call to [`Trial::pass`] takes at most. It lets go of the rest.
+    pub const MOST_STEPS: u32 = 4;
 
     /// A figure at rest.
     pub fn new(model: Arc<Model>) -> Result<Trial> {
@@ -127,6 +130,7 @@ impl Trial {
             shapes,
             skeleton,
             playing: Playing::Act(Act::default()),
+            arms: Arms::default(),
             time: 0.0,
             before: Some(stance.clone()),
             stance,
@@ -134,6 +138,18 @@ impl Trial {
             owed: 0.0,
             shift: Vec3::ZERO,
         })
+    }
+
+    /// Which way the figure faces at rest.
+    #[must_use]
+    pub fn forward(&self) -> Vec3 {
+        self.anatomy.forward()
+    }
+
+    /// How tall the figure is at rest, in metres.
+    #[must_use]
+    pub fn height(&self) -> f32 {
+        self.instance.model().bounds().size().y
     }
 
     #[must_use]
@@ -189,6 +205,21 @@ impl Trial {
     /// Begins to do something else, out of what the figure does now.
     pub fn begin(&mut self, act: Act) {
         self.turn_to(Playing::Act(act));
+    }
+
+    /// Holds the arms another way during acts, out of where they are now. The act begins anew.
+    pub fn hold_arms(&mut self, arms: Arms) {
+        if self.arms != arms {
+            self.arms = arms;
+            self.before = Some(self.stance.clone());
+            self.time = 0.0;
+        }
+    }
+
+    /// Whether it does one of the acts instead of playing an animation.
+    #[must_use]
+    pub fn is_acting(&self) -> bool {
+        matches!(self.playing, Playing::Act(_))
     }
 
     /// Plays an animation of the model from a moment on, out of what the figure does now. While
@@ -248,6 +279,7 @@ impl Trial {
         self.dynamics = before.dynamics;
         self.dynamics.retune(rig, &mut self.instance)?;
         self.playing = before.playing;
+        self.arms = before.arms;
         self.time = before.time;
         self.stance = before.stance;
         self.before = before.before;
@@ -260,6 +292,7 @@ impl Trial {
     /// Begins anew from rest.
     pub fn restart(&mut self) -> Result<()> {
         self.time = 0.0;
+        self.arms = Arms::default();
         self.instance.player_mut().seek(0.0);
         self.shift = Vec3::ZERO;
         self.instance.set_transform(Mat4::IDENTITY);
@@ -270,15 +303,20 @@ impl Trial {
         self.settle()
     }
 
-    /// Lets time pass, and tells whether anything moved.
-    pub fn pass(&mut self, seconds: f32, hands: &Hands) -> Result<bool> {
+    /// How many steps are due after some time passed, for callers that take them themselves.
+    pub fn due(&mut self, seconds: f32) -> u32 {
         self.owed += seconds.max(0.0);
         let due = (self.owed * RATE).floor();
-        let steps = (due as u32).min(MOST_STEPS);
-        self.owed = match due > MOST_STEPS as f32 {
+        self.owed = match due > Trial::MOST_STEPS as f32 {
             true => 0.0,
             false => self.owed - due / RATE,
         };
+        (due as u32).min(Trial::MOST_STEPS)
+    }
+
+    /// Lets time pass, and tells whether anything moved.
+    pub fn pass(&mut self, seconds: f32, hands: &Hands) -> Result<bool> {
+        let steps = self.due(seconds);
         for _ in 0..steps {
             self.step(hands)?;
         }
@@ -291,7 +329,8 @@ impl Trial {
         self.clock += f64::from(RATE).recip();
         let mut stance = match self.playing {
             Playing::Act(act) => {
-                let moment = self.build.moment(act, self.time);
+                let mut moment = self.build.moment(act, self.time);
+                moment.arms = self.arms;
                 Stance {
                     pose: pose(self.instance.model(), &self.anatomy, &self.rest, &moment),
                     lift: moment.lift,

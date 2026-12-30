@@ -3,12 +3,12 @@ use rikka_humanoid::Anatomy;
 use rikka_model_core::{Model, NodeId};
 
 use crate::PARALLEL;
-use crate::analysis::{AnalyzedPiece, ClothAnalysis, MeshFeatures};
+use crate::analysis::{AnalyzedPiece, ClothAnalysis};
 use crate::asset::{Body, ClothAsset, Piece, PieceKind};
 use crate::body::{colliders, skin_of, worn_body};
 use crate::budget::Budget;
 use crate::cloth_settings::{ClothSettings, Role};
-use crate::constraints::{ConstraintContext, build_constraints};
+use crate::constraints::{ConstraintContext, Seams, build_constraints};
 use crate::error::Result;
 use crate::figure::Figure;
 use crate::geometry::{Feature, TriangleTree, doubled_area_normal};
@@ -19,11 +19,38 @@ use crate::separate::separate;
 use crate::sheet::Sheet;
 use crate::strands::{BandWidths, strands};
 use crate::support::supports;
+use crate::tailoring::Tailoring;
 
 const GROWTH: f32 = 1.2;
 const ROUNDS: usize = 16;
+const SHRINKING: f32 = 0.97;
+const PATIENCE: usize = 4;
 const SETTLED_REACH: f32 = 0.02;
 const FAR: f32 = 1.0;
+
+struct Draft<'a> {
+    piece: &'a AnalyzedPiece,
+    sheet: Option<Sheet>,
+    ribbon: Option<Proxy>,
+    spacing: f32,
+    is_stale: bool,
+    fewest: usize,
+    stuck: usize,
+}
+
+impl Draft<'_> {
+    fn count(&self) -> usize {
+        self.sheet.as_ref().map_or(0, Sheet::count) + self.ribbon.as_ref().map_or(0, Proxy::len)
+    }
+
+    fn settle(&mut self) {
+        let count = self.count();
+        let shrinks = (count as f32) < SHRINKING * self.fewest as f32;
+        self.stuck = if shrinks { 0 } else { self.stuck + 1 };
+        self.fewest = self.fewest.min(count);
+        self.is_stale = false;
+    }
+}
 
 pub(crate) fn clear(pieces: &mut [Piece], body: &Body) {
     let tree = TriangleTree::new(
@@ -52,9 +79,8 @@ impl ClothAsset {
         budget: Budget,
     ) -> Result<ClothAsset> {
         let figure = Figure::new(model, anatomy)?;
-        let mut features = MeshFeatures::new(&figure);
-        let analysis = ClothAnalysis::from_features(&mut features, cloth_settings);
-        Ok(ClothAsset::assemble(model, &figure, &analysis, budget))
+        let analysis = ClothAnalysis::of(&figure, cloth_settings);
+        Ok(ClothAsset::assemble(&figure, &analysis, budget))
     }
 
     pub fn from_analysis(
@@ -64,16 +90,13 @@ impl ClothAsset {
         budget: Budget,
     ) -> Result<ClothAsset> {
         let figure = Figure::new(model, anatomy)?;
-        Ok(ClothAsset::assemble(model, &figure, analysis, budget))
+        Ok(ClothAsset::assemble(&figure, analysis, budget))
     }
 
-    fn assemble(
-        model: &Model,
-        figure: &Figure<'_>,
-        analysis: &ClothAnalysis,
-        budget: Budget,
-    ) -> ClothAsset {
+    fn assemble(figure: &Figure<'_>, analysis: &ClothAnalysis, budget: Budget) -> ClothAsset {
         let budget = budget.sanitized();
+        let tailoring = analysis.tailoring();
+        let cuts = tailoring.map_or(&[][..], Tailoring::cuts);
         let head = analysis.head();
         let mut roles = analysis.roles().to_vec();
         for piece in analysis.pieces().iter().filter(|piece| !piece.enabled) {
@@ -83,66 +106,62 @@ impl ClothAsset {
         }
         let skin = skin_of(analysis.skin_body(figure).clone());
         let spreads = analysis.spreads();
-        let enabled: Vec<&AnalyzedPiece> = analysis
+        let sheet_of = |piece: &AnalyzedPiece| Sheet::new(figure, &piece.vertices, &roles, cuts);
+        let mut drafts: Vec<Draft<'_>> = analysis
             .pieces()
             .iter()
             .filter(|piece| piece.enabled)
-            .collect();
-        let mut sheets: Vec<Option<Sheet>> = enabled
-            .iter()
-            .map(|piece| match piece.kind {
-                PieceKind::Sheet => Sheet::new(figure, &piece.vertices, &roles),
-                PieceKind::Strands => None,
+            .map(|piece| Draft {
+                piece,
+                sheet: match piece.kind {
+                    PieceKind::Sheet => sheet_of(piece),
+                    PieceKind::Strands => None,
+                },
+                ribbon: None,
+                spacing: budget.spacing,
+                is_stale: true,
+                fewest: usize::MAX,
+                stuck: 0,
             })
             .collect();
-        let mut spacings = vec![budget.spacing; enabled.len()];
-        let mut built: Vec<Option<f32>> = vec![None; enabled.len()];
-        let mut ribbons: Vec<Option<Proxy>> = enabled.iter().map(|_| None).collect();
         for _ in 0..ROUNDS {
-            for (at, piece) in enabled.iter().enumerate() {
-                if built[at] == Some(spacings[at]) {
-                    continue;
-                }
-                built[at] = Some(spacings[at]);
-                match piece.kind {
+            for draft in drafts.iter_mut().filter(|draft| draft.is_stale) {
+                match draft.piece.kind {
                     PieceKind::Sheet => {
-                        if let Some(sheet) = &mut sheets[at] {
-                            sheet.reduce(spacings[at], &skin.shell);
+                        if let Some(sheet) = &mut draft.sheet {
+                            sheet.reduce(draft.spacing, &skin.shell);
                         }
                     }
                     PieceKind::Strands => {
-                        ribbons[at] = strands(
+                        draft.ribbon = strands(
                             figure,
                             head,
-                            &piece.vertices,
+                            &draft.piece.vertices,
                             &roles,
                             spreads,
-                            BandWidths::from_band(spacings[at]),
+                            BandWidths::from_band(draft.spacing),
                         );
                     }
                 }
+                draft.settle();
             }
-            let counts: Vec<usize> = sheets
-                .iter()
-                .zip(&ribbons)
-                .map(|(sheet, ribbon)| {
-                    sheet.as_ref().map_or(0, Sheet::count) + ribbon.as_ref().map_or(0, Proxy::len)
-                })
-                .collect();
+            let counts: Vec<usize> = drafts.iter().map(Draft::count).collect();
             let limit = budget.piece_limit(&counts);
-            let crowded: Vec<usize> = (0..counts.len()).filter(|&at| counts[at] > limit).collect();
-            if crowded.is_empty() {
+            for draft in &mut drafts {
+                if draft.count() > limit && draft.stuck < PATIENCE {
+                    draft.spacing *= GROWTH;
+                    draft.is_stale = true;
+                }
+            }
+            if !drafts.iter().any(|draft| draft.is_stale) {
                 break;
             }
-            for at in crowded {
-                spacings[at] *= GROWTH;
-            }
         }
-        for (at, piece) in enabled.iter().enumerate() {
-            if piece.kind == PieceKind::Strands && ribbons[at].is_none() {
-                sheets[at] = Sheet::new(figure, &piece.vertices, &roles);
-                if let Some(sheet) = &mut sheets[at] {
-                    sheet.reduce(spacings[at], &skin.shell);
+        for draft in &mut drafts {
+            if draft.piece.kind == PieceKind::Strands && draft.ribbon.is_none() {
+                draft.sheet = sheet_of(draft.piece);
+                if let Some(sheet) = &mut draft.sheet {
+                    sheet.reduce(draft.spacing, &skin.shell);
                 }
             }
         }
@@ -151,15 +170,18 @@ impl ClothAsset {
             body: &skin.shell,
             body_normals: &skin.normals,
             body_triangles: &skin.body.triangles,
-            root: model.roots.first().copied().unwrap_or(NodeId(0)),
-            pins_loose_parts: true,
+            root: figure.model.roots.first().copied().unwrap_or(NodeId(0)),
+            seams: Seams::Pinned,
         };
         let mut pieces = Vec::new();
         let mut overrides = Vec::new();
-        for ((piece, sheet), ribbon) in enabled.iter().zip(sheets).zip(ribbons) {
-            let proxy = match ribbon {
+        for draft in drafts {
+            let piece = draft.piece;
+            let proxy = match draft.ribbon {
                 Some(ribbon) => Some(ribbon),
-                None => sheet.and_then(|sheet| sheet.proxy(figure, spreads)),
+                None => draft
+                    .sheet
+                    .and_then(|sheet| sheet.proxy(figure, spreads, cuts)),
             };
             let Some(proxy) = proxy else {
                 continue;
@@ -176,9 +198,20 @@ impl ClothAsset {
                 edges: Vec::new(),
                 bends: Vec::new(),
                 tethers: Vec::new(),
+                ties: Vec::new(),
                 triangles: Vec::new(),
                 strand_nodes: Vec::new(),
                 bindings: Vec::new(),
+            };
+            let context = ConstraintContext {
+                seams: match tailoring {
+                    Some(tailoring) if !piece.outfit.is_empty() => Seams::Tailored {
+                        tailoring,
+                        outfit: &piece.outfit,
+                    },
+                    _ => Seams::Pinned,
+                },
+                ..context
             };
             if let Some(constrained) = build_constraints(&context, proxy, &piece.style, blank) {
                 pieces.push(constrained);
@@ -207,7 +240,7 @@ impl ClothAsset {
                     && match role {
                         Role::Body => true,
                         Role::Skinned => !detail,
-                        Role::Free | Role::Pinned => false,
+                        Role::Free | Role::Pinned | Role::Clinging => false,
                     }
             })
             .collect();
@@ -229,6 +262,8 @@ impl ClothAsset {
             rest_worlds: figure.rest_worlds.clone(),
             limbs,
             pieces,
+            garments: tailoring.map(Tailoring::names).unwrap_or_default(),
+            fasteners: tailoring.map(Tailoring::fasteners).unwrap_or_default(),
             body,
         }
     }

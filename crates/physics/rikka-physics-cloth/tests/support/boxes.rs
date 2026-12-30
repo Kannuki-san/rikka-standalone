@@ -72,6 +72,9 @@ impl Boxes {
             relief_depth: 0.0,
             spread: 1.0,
             support: Vec3::ZERO,
+            garment: None,
+            cling: None,
+            friction: None,
         };
         let piece = Piece {
             key: PieceKey {
@@ -92,6 +95,7 @@ impl Boxes {
             edges: Vec::new(),
             bends: Vec::new(),
             tethers: Vec::new(),
+            ties: Vec::new(),
             triangles: vec![[0, 1, 2]],
             strand_nodes: Vec::new(),
             bindings: Vec::new(),
@@ -100,6 +104,8 @@ impl Boxes {
             rest_worlds: model.world_transforms(),
             limbs: Vec::new(),
             pieces: vec![piece],
+            garments: Vec::new(),
+            fasteners: Vec::new(),
             body: Body {
                 vertices: (0..count).flat_map(corners).collect(),
                 triangles,

@@ -1,7 +1,8 @@
 use rikka_humanoid::Anatomy;
 use rikka_model_core::NodeId;
 use rikka_physics_tailor::{
-    AnalyzedPiece, ClothAnalysis, ClothSettings, ClothTuning, Preset, Role, VertexKey,
+    AnalyzedPiece, ClothAnalysis, ClothSettings, ClothTuning, FastenerSettings, Preset, Role,
+    Strength, VertexKey,
 };
 
 use crate::support::miku;
@@ -16,9 +17,7 @@ fn first_piece() -> AnalyzedPiece {
 }
 
 #[test]
-fn settings_round_trip_through_sidecar() {
-    let folder = tempfile::tempdir().expect("a folder");
-    let model = folder.path().join("miku.pmx");
+fn settings_round_trip_through_json() {
     let mut cloth_settings = ClothSettings::new();
     let vertex = VertexKey::new(NodeId(2), 17);
     cloth_settings.paint_role(vertex, Some(Role::Pinned));
@@ -33,24 +32,17 @@ fn settings_round_trip_through_sidecar() {
         ..ClothTuning::NEUTRAL
     });
 
-    cloth_settings.save_for_model(&model).expect("saved");
-    assert!(folder.path().join("miku.pmx.rcloth").exists());
-    let read = ClothSettings::load_for_model(&model).expect("readable");
+    cloth_settings.set_fastener(
+        "dress#button",
+        FastenerSettings {
+            strength: Some(Strength::Newtons(30.0)),
+            place: Some(1.5),
+        },
+    );
+
+    let stored = serde_json::to_string(&cloth_settings).expect("written");
+    let read: ClothSettings = serde_json::from_str(&stored).expect("readable");
     assert_eq!(read, cloth_settings);
     assert_eq!(read.paint_at(vertex).spread, Some(1.5));
-}
-
-#[test]
-fn missing_sidecar_reads_as_new_and_malformed_is_rejected() {
-    let folder = tempfile::tempdir().expect("a folder");
-    let read = ClothSettings::load_for_model(&folder.path().join("absent.pmx"));
-    assert_eq!(read.expect("no sidecar"), ClothSettings::new());
-    let path = folder.path().join("broken.rcloth");
-    for text in [
-        "[1, 2]",
-        r#"{"format":"rikka-cut","version":1,"content":{}}"#,
-    ] {
-        std::fs::write(&path, text).expect("the file writes");
-        assert!(ClothSettings::load(&path).is_err(), "{text}");
-    }
+    assert_eq!(read.fastener("dress#button").place, Some(1.0));
 }

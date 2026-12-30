@@ -5,10 +5,11 @@ use crate::geometry::{
     HoleLimit, Shell, Sides, Union, fill_holes, is_proper, quality, side_key, sides_of,
 };
 use crate::proxy::UNMAPPED;
+use crate::tailoring::Cut;
 
 use super::cluster::Clustered;
 use super::orient::orient;
-use super::subdivide::subdivide;
+use super::refine::refine;
 
 const FOLDED: f32 = 0.5;
 const MIN_TRIANGLE_QUALITY: f32 = 0.05;
@@ -18,17 +19,19 @@ const FLIP_SWEEPS: usize = 24;
 const FLIP_MARGIN: f32 = 0.05;
 const FLIP_TURN: f32 = 0.7;
 const MIN_COMPONENT_TRIANGLES: usize = 4;
-const SUBDIVIDED_ABOVE: f32 = 1.75;
-const SUBDIVISIONS: usize = 3;
+const LONGEST: f32 = 2.2;
+const REFINEMENTS: usize = 32;
 const PINCH_SHIFT: f32 = 0.1;
 const PINCH_APART: f32 = 1.0e-5;
 
 pub(crate) struct Envelope {
     pub(crate) positions: Vec<Vec3>,
     pub(crate) pinned: Vec<bool>,
+    pub(crate) cuts: Vec<Cut>,
     pub(crate) triangles: Vec<[u32; 3]>,
     pub(crate) index: Vec<u32>,
     pub(crate) blended: Vec<(u32, [u32; 2])>,
+    pub(crate) torn: Vec<[u32; 2]>,
 }
 
 impl Envelope {
@@ -42,10 +45,11 @@ impl Envelope {
         let Clustered {
             mut positions,
             mut pinned,
+            mut cuts,
             index,
         } = clustered;
         let candidates = candidates(&positions, &index, seeds);
-        let mut triangles = manifold(&positions, candidates);
+        let mut triangles = manifold(&positions, &candidates);
         let pins: Vec<Vec3> = positions
             .iter()
             .zip(&pinned)
@@ -54,6 +58,9 @@ impl Envelope {
             .collect();
         orient(&positions, &mut triangles, body, &pins);
         let mut blended = unpinch(&mut positions, &mut pinned, &mut triangles);
+        for (_, [source, _]) in &blended {
+            cuts.push(cuts[*source as usize]);
+        }
         let pinches = blended.clone();
         fill_holes(
             &positions,
@@ -62,23 +69,62 @@ impl Envelope {
                 sides: HOLE_SIDES,
                 perimeter: radius * HOLE_REACH,
             },
+            |hole| {
+                let mut sides = hole.iter().map(|&corner| cuts[corner as usize]);
+                sides.any(|one| {
+                    hole.iter()
+                        .any(|&other| one.is_across(cuts[other as usize]))
+                })
+            },
         );
         improve(&positions, &mut triangles);
-        remove_small_components(&mut triangles);
+        remove_small_components(&mut triangles, positions.len());
         let drawn = index.len();
-        for _ in 0..SUBDIVISIONS {
-            if mean_edge(&positions, &triangles) <= SUBDIVIDED_ABOVE * spacing
-                || positions.len() >= drawn
-            {
+        for _ in 0..REFINEMENTS {
+            let first = positions.len() as u32;
+            let sources = refine(
+                &mut positions,
+                &mut pinned,
+                &mut triangles,
+                LONGEST * spacing,
+                drawn,
+            );
+            if sources.is_empty() {
                 break;
             }
-            let first = positions.len() as u32;
-            let sources = subdivide(&mut positions, &mut pinned, &mut triangles);
+            for [one, other] in &sources {
+                cuts.push(cuts[*one as usize].joined(cuts[*other as usize]));
+            }
             blended.extend((first..).zip(sources));
+            improve(&positions, &mut triangles);
         }
         part_pinches(&mut positions, &triangles, &pinches);
-        compact(positions, pinned, triangles, &index, &blended)
+        let torn = torn(&triangles, &candidates, &pinches, &cuts);
+        compact(positions, pinned, cuts, triangles, &index, &blended, &torn)
     }
+}
+
+fn torn(
+    triangles: &[[u32; 3]],
+    drawn: &[[u32; 3]],
+    pinches: &[(u32, [u32; 2])],
+    cuts: &[Cut],
+) -> Vec<[u32; 2]> {
+    let (labels, _) = components(triangles, cuts.len());
+    let sides = drawn
+        .iter()
+        .flat_map(|[a, b, c]| [[*a, *b], [*b, *c], [*c, *a]])
+        .chain(pinches.iter().map(|(copy, [vertex, _])| [*copy, *vertex]));
+    let mut torn: Vec<[u32; 2]> = sides
+        .filter(|ends| {
+            let [one, other] = ends.map(|end| end as usize);
+            labels[one] != labels[other] && !cuts[one].is_apart(cuts[other])
+        })
+        .map(|[one, other]| [one.min(other), one.max(other)])
+        .collect();
+    torn.sort_unstable();
+    torn.dedup();
+    torn
 }
 
 fn candidates(positions: &[Vec3], index: &[u32], seeds: &[([u32; 3], f32)]) -> Vec<[u32; 3]> {
@@ -116,10 +162,19 @@ fn candidates(positions: &[Vec3], index: &[u32], seeds: &[([u32; 3], f32)]) -> V
         .collect()
 }
 
-fn manifold(positions: &[Vec3], candidates: Vec<[u32; 3]>) -> Vec<[u32; 3]> {
+fn components(triangles: &[[u32; 3]], count: usize) -> (Vec<u32>, usize) {
+    let mut union = Union::new(count);
+    for [a, b, c] in triangles {
+        union.join(*a, *b);
+        union.join(*a, *c);
+    }
+    union.labels()
+}
+
+fn manifold(positions: &[Vec3], candidates: &[[u32; 3]]) -> Vec<[u32; 3]> {
     let mut sides: Sides = FxHashMap::default();
     let mut accepted: Vec<[u32; 3]> = Vec::new();
-    for triangle in candidates {
+    for &triangle in candidates {
         let fits = (0..3).all(|side| {
             let (a, b) = (triangle[side], triangle[(side + 1) % 3]);
             let third = triangle[(side + 2) % 3];
@@ -316,19 +371,8 @@ fn flip(
     (proper && better).then_some(swapped)
 }
 
-fn remove_small_components(triangles: &mut Vec<[u32; 3]>) {
-    let highest = triangles
-        .iter()
-        .flatten()
-        .copied()
-        .max()
-        .map_or(0, |top| top + 1);
-    let mut union = Union::new(highest as usize);
-    for [a, b, c] in triangles.iter() {
-        union.join(*a, *b);
-        union.join(*a, *c);
-    }
-    let (labels, count) = union.labels();
+fn remove_small_components(triangles: &mut Vec<[u32; 3]>, points: usize) {
+    let (labels, count) = components(triangles, points);
     let mut sizes = vec![0usize; count];
     for triangle in triangles.iter() {
         sizes[labels[triangle[0] as usize] as usize] += 1;
@@ -340,17 +384,21 @@ fn remove_small_components(triangles: &mut Vec<[u32; 3]>) {
 fn compact(
     positions: Vec<Vec3>,
     pinned: Vec<bool>,
+    cuts: Vec<Cut>,
     triangles: Vec<[u32; 3]>,
     index: &[u32],
     blended: &[(u32, [u32; 2])],
+    torn: &[[u32; 2]],
 ) -> Envelope {
     let mut slot = vec![UNMAPPED; positions.len()];
     let mut envelope = Envelope {
         positions: Vec::new(),
         pinned: Vec::new(),
+        cuts: Vec::new(),
         triangles: Vec::new(),
         index: Vec::new(),
         blended: Vec::new(),
+        torn: Vec::new(),
     };
     for triangle in &triangles {
         for corner in triangle {
@@ -358,7 +406,13 @@ fn compact(
                 slot[*corner as usize] = envelope.positions.len() as u32;
                 envelope.positions.push(positions[*corner as usize]);
                 envelope.pinned.push(pinned[*corner as usize]);
+                envelope.cuts.push(cuts[*corner as usize]);
             }
+        }
+    }
+    for (copy, [vertex, other]) in blended {
+        if vertex == other && slot[*vertex as usize] == UNMAPPED {
+            slot[*vertex as usize] = slot[*copy as usize];
         }
     }
     envelope.triangles = triangles
@@ -373,7 +427,14 @@ fn compact(
                 sources.map(|source| slot[source as usize]),
             )
         })
-        .filter(|(vertex, sources)| *vertex != UNMAPPED && !sources.contains(&UNMAPPED))
+        .filter(|(vertex, sources)| {
+            *vertex != UNMAPPED && !sources.contains(&UNMAPPED) && !sources.contains(vertex)
+        })
+        .collect();
+    envelope.torn = torn
+        .iter()
+        .map(|ends| ends.map(|end| slot[end as usize]))
+        .filter(|ends| !ends.contains(&UNMAPPED) && ends[0] != ends[1])
         .collect();
     envelope.index = index
         .iter()
@@ -383,13 +444,4 @@ fn compact(
         })
         .collect();
     envelope
-}
-
-fn mean_edge(positions: &[Vec3], triangles: &[[u32; 3]]) -> f32 {
-    let total: f32 = triangles
-        .iter()
-        .flat_map(|triangle| (0..3).map(move |side| (triangle[side], triangle[(side + 1) % 3])))
-        .map(|(a, b)| positions[a as usize].distance(positions[b as usize]))
-        .sum();
-    total / (triangles.len() * 3).max(1) as f32
 }

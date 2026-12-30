@@ -49,6 +49,7 @@ pub(crate) struct Topology {
     pub(crate) edge_starts: Vec<u32>,
     pub(crate) edge_items: Vec<u32>,
     pub(crate) edge_owners: Vec<u32>,
+    pub(crate) ties: Vec<(usize, usize)>,
     pub(crate) bends: Vec<(usize, usize)>,
     pub(crate) bend_starts: Vec<u32>,
     pub(crate) bend_slots: Vec<[u32; 4]>,
@@ -105,6 +106,7 @@ impl Topology {
             edge_starts: Vec::new(),
             edge_items: Vec::new(),
             edge_owners: Vec::new(),
+            ties: Vec::new(),
             bends: Vec::new(),
             bend_starts: Vec::new(),
             bend_slots: Vec::new(),
@@ -207,6 +209,7 @@ impl Topology {
             elements += 1;
         };
         let mut edges = Vec::new();
+        let mut ties = Vec::new();
         let mut bends = Vec::new();
         for &piece in pieces {
             let described = &asset.pieces[piece];
@@ -216,6 +219,12 @@ impl Topology {
                 {
                     edges.push((piece, index));
                     touch(piece, &edge.ends);
+                }
+            }
+            for (index, tie) in described.ties.iter().enumerate() {
+                if tie.ends.iter().any(|&end| movable(piece, end)) {
+                    ties.push((piece, index));
+                    touch(piece, &tie.ends);
                 }
             }
             for (index, kink) in chains[piece].kinks.iter().enumerate() {
@@ -278,6 +287,7 @@ impl Topology {
         };
         let bend_base = self.bends.len();
         self.edges.extend(edges);
+        self.ties.extend(ties);
         self.bends.extend(bends);
         let follower_base = self.followers.len();
         for &piece in pieces {
@@ -312,8 +322,16 @@ impl Topology {
         }
         self.incident_starts = csr(&incident, &mut self.incident);
         let mut edges: Vec<Vec<u32>> = vec![Vec::new(); count];
-        for (item, &(piece, index)) in self.edges.iter().enumerate() {
-            for end in asset.pieces[piece].edges[index].ends {
+        let ends = self.edges.iter().map(|&(piece, index)| {
+            let ends = asset.pieces[piece].edges[index].ends;
+            (piece, ends)
+        });
+        let tied = self.ties.iter().map(|&(piece, index)| {
+            let ends = asset.pieces[piece].ties[index].ends;
+            (piece, ends)
+        });
+        for (item, (piece, ends)) in ends.chain(tied).enumerate() {
+            for end in ends {
                 edges[self.gpu[piece][end as usize] as usize].push(item as u32);
             }
         }

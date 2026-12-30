@@ -28,7 +28,7 @@ impl Fitted {
                 rest: asset.rest_worlds[collider.node.index()],
                 inradius: inradius(&collider.shape),
                 shape: collider.shape.clone(),
-                limb: limb_code(asset.limbs.get(collider.node.index()).copied().flatten()),
+                limb: limb_code(asset.limb(collider.node)),
             })
             .collect()
     }

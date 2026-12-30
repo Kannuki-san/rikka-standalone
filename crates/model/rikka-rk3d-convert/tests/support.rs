@@ -1,18 +1,15 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use rikka_fbx::{FbxExporter, FbxImporter};
-use rikka_gltf::{GltfExporter, GltfImporter};
-use rikka_mmd::{PmxExporter, PmxImporter};
+use rikka_fbx::FbxImporter;
+use rikka_gltf::GltfImporter;
+use rikka_mmd::PmxImporter;
 use rikka_model_core::glam::{Mat4, Vec3};
-use rikka_model_core::{
-    Bounds, Export, Import, ImportOptions, MemoryResolver, MemorySink, Model, ModelFile, NodeId,
-    Registry,
-};
+use rikka_model_core::{Bounds, Import, Model, ModelFile, NodeId, Registry};
 use rikka_rk3d::{Document, Key};
 use rikka_rk3d_convert::{Converted, FromFile, Rk3dFiles};
 use rikka_unity::UnityPackages;
-use rikka_vrm::{VrmExporter, VrmImporter};
+use rikka_vrm::VrmImporter;
 
 pub(crate) const AVATAR: &str = "rikka-vrm/assets/avatar.vrm";
 pub(crate) const MIKU: &str = "rikka-mmd/assets/mmd/miku.pmx";
@@ -27,11 +24,7 @@ pub(crate) fn registry() -> Arc<Registry> {
             .with_importer(FbxImporter)
             .with_importer(PmxImporter)
             .with_container(Rk3dFiles)
-            .with_container(UnityPackages)
-            .with_exporter(GltfExporter::binary())
-            .with_exporter(VrmExporter)
-            .with_exporter(FbxExporter::binary())
-            .with_exporter(PmxExporter),
+            .with_container(UnityPackages),
     )
 }
 
@@ -55,26 +48,6 @@ pub(crate) fn document(name: &str) -> Document {
 
 pub(crate) fn imported(name: &str) -> Model {
     Import::open(asset(name), registry()).run().unwrap()
-}
-
-pub(crate) fn round_trip(model: &Model, name: &str) -> Model {
-    let sink = Arc::new(MemorySink::new());
-    let exported = Export::new(model, registry())
-        .sink(sink.clone())
-        .to_bytes(name)
-        .unwrap();
-    let resolver = sink
-        .names()
-        .into_iter()
-        .fold(MemoryResolver::new(), |resolver, name| {
-            let bytes = sink.get(&name).unwrap();
-            resolver.with_file(&name, bytes)
-        });
-    Import::named_bytes(name, exported.bytes, registry())
-        .resolver(Arc::new(resolver))
-        .options(ImportOptions::new().detailed(true))
-        .run()
-        .unwrap()
 }
 
 pub(crate) fn vertices(model: &Model) -> Vec<Vec3> {

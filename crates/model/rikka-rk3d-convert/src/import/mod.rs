@@ -1,9 +1,12 @@
 mod animation;
+mod bodies;
+mod cloth;
 mod faces;
 mod geometry;
 mod material;
 mod outfit;
 mod parts;
+mod patches;
 mod pmx;
 mod pose;
 mod rig;
@@ -18,19 +21,22 @@ use std::sync::Arc;
 use rikka_humanoid::Anatomy;
 use rikka_mmd::Pmx;
 use rikka_model_core::{
-    HumanBone, ImageId, Import, ImportOptions, Limits, MaterialId, Model, ModelFile, NodeId,
-    PartSlot, Progress, Registry, Warning,
+    HumanBone, Import, ImportOptions, Limits, MaterialId, Model, ModelFile, NodeId, PartSlot,
+    Progress, Registry, Warning,
 };
+use rikka_physics_tailor::ClothSettings;
 use rikka_rk3d::{
-    Digest, Document, ElementRef, Hasher, Key, KeyMaker, ModelId, ModelInfo, ModelKind, Outfit,
-    OutfitDefinition, Owner, Part, PartRef, Source,
+    Digest, Document, ElementRef, Hasher, Key, KeyMaker, ModelId, ModelInfo, ModelKind,
+    NaturalShape, Outfit, OutfitDefinition, Owner, Part, PartRef, PoseRole, Source,
 };
 use rikka_types::CancelToken;
 use rikka_vrm::Vrm;
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::error::{Error, Result};
+use cloth::Cloth;
 use geometry::MorphPlace;
+use patches::Patches;
 use rig::Bones;
 
 pub use outfit::{Added, add_outfit};
@@ -46,7 +52,7 @@ pub struct FromModel {
     kind: Option<ModelKind>,
     source: Option<(String, Digest)>,
     member: Option<String>,
-    splits: bool,
+    cloth_settings: ClothSettings,
 }
 
 impl FromModel {
@@ -57,7 +63,7 @@ impl FromModel {
             kind: None,
             source: None,
             member: None,
-            splits: true,
+            cloth_settings: ClothSettings::new(),
         }
     }
 
@@ -80,9 +86,9 @@ impl FromModel {
         self
     }
 
-    /// Keeps every mesh whole instead of parting clothes, hair and body by their materials.
-    pub fn whole_meshes(mut self) -> FromModel {
-        self.splits = false;
+    /// Takes what a person set on the clothes of the model over what is recognized.
+    pub fn cloth_settings(mut self, cloth_settings: ClothSettings) -> FromModel {
+        self.cloth_settings = cloth_settings;
         self
     }
 }
@@ -100,6 +106,7 @@ pub struct Converted {
 pub struct FromFile {
     file: ModelFile,
     import: Import,
+    cloth_settings: ClothSettings,
 }
 
 impl FromFile {
@@ -114,7 +121,14 @@ impl FromFile {
         FromFile {
             file: file.clone(),
             import: Import::file(file, registry).options(options),
+            cloth_settings: ClothSettings::new(),
         }
+    }
+
+    /// Does what [`FromModel::cloth_settings`] does.
+    pub fn cloth_settings(mut self, cloth_settings: ClothSettings) -> FromFile {
+        self.cloth_settings = cloth_settings;
+        self
     }
 
     pub fn cancel(mut self, cancel: CancelToken) -> FromFile {
@@ -141,12 +155,18 @@ impl FromFile {
     }
 
     fn read(self, name: &str) -> Result<(Model, FromModel)> {
-        let FromFile { file, import } = self;
+        let FromFile {
+            file,
+            import,
+            cloth_settings,
+        } = self;
         let sha256 = File::open(file.path())
             .and_then(Digest::from_reader)
             .map_err(rikka_model_core::Error::from)?;
         let model = import.run()?;
-        let options = FromModel::new(name).source(file.file_name(), sha256);
+        let options = FromModel::new(name)
+            .source(file.file_name(), sha256)
+            .cloth_settings(cloth_settings);
         let options = match file.member() {
             Some(member) => options.member(member),
             None => options,
@@ -191,19 +211,33 @@ pub fn from_model(model: &Model, options: &FromModel) -> Result<Converted> {
             sha256: *sha256,
         });
     }
+    let (patches, cloth) = match kind {
+        ModelKind::Character => {
+            let mut patches = Patches::guess(model);
+            let cloth = Cloth::find(model, &anatomy, &mut patches, &options.cloth_settings);
+            (patches, cloth)
+        }
+        ModelKind::Prop => (Patches::of_prop(model), Cloth::default()),
+    };
     let mut reading = Reading {
         model,
         seed,
         kind,
-        splits: options.splits && kind == ModelKind::Character,
-        bones: Bones::new(model, &anatomy),
+        patches,
+        bones: Bones::new(model, &anatomy, &cloth.spared),
+        flesh: anatomy
+            .swings()
+            .iter()
+            .filter(|swing| swing.is_flesh())
+            .map(|swing| swing.root())
+            .collect(),
+        cloth,
         document: Document::new(info),
         parts: BTreeMap::new(),
         pulls: BTreeMap::new(),
         materials: FxHashMap::default(),
         morphs: FxHashMap::default(),
         nodes: FxHashMap::default(),
-        images: FxHashMap::default(),
         expressions: KeyMaker::new(),
         warnings,
     };
@@ -236,15 +270,16 @@ struct Reading<'m> {
     model: &'m Model,
     seed: Hasher,
     kind: ModelKind,
-    splits: bool,
+    patches: Patches,
     bones: Bones,
+    flesh: FxHashSet<NodeId>,
+    cloth: Cloth,
     document: Document,
     parts: BTreeMap<PartRef, Part>,
     pulls: BTreeMap<PartRef, Vec<f32>>,
     materials: FxHashMap<MaterialId, ElementRef>,
     morphs: FxHashMap<(NodeId, u32), Vec<MorphPlace>>,
     nodes: FxHashMap<NodeId, Vec<PartRef>>,
-    images: FxHashMap<ImageId, ElementRef>,
     expressions: KeyMaker,
     warnings: Vec<Warning>,
 }
@@ -267,10 +302,41 @@ impl Reading<'_> {
         self.read_animations();
         self.settle();
         self.read_poses();
+        self.lower_sleeves();
         if !self.model.cameras.is_empty() || !self.model.lights.is_empty() {
             self.lose("cameras and lights are not kept");
         }
         Ok(())
+    }
+
+    fn lower_sleeves(&mut self) {
+        let hanging = self.document.poses.iter();
+        let Some(hanging) = hanging
+            .filter(|(_, pose)| pose.role == Some(PoseRole::APose))
+            .map(|(key, _)| key.clone())
+            .next()
+        else {
+            return;
+        };
+        let arms: Vec<ElementRef> = [HumanBone::LeftUpperArm, HumanBone::RightUpperArm]
+            .into_iter()
+            .filter_map(|arm| Some(self.bones.place(self.bones.find(arm)?)))
+            .collect();
+        let parts = self.document.outfits.values_mut();
+        for part in parts.flat_map(|outfit| outfit.parts.values_mut()) {
+            let has_sleeves = part.mesh.weights.as_ref().is_some_and(|weights| {
+                let mut joints = weights.joints.iter();
+                joints.any(|joint| arms.contains(joint))
+            });
+            if has_sleeves && part.definition.garment.is_some() {
+                let part = Arc::make_mut(part);
+                if let Some(garment) = &mut part.definition.garment {
+                    garment.natural = NaturalShape::Posed {
+                        pose: hanging.clone(),
+                    };
+                }
+            }
+        }
     }
 
     fn lose(&mut self, what: impl Into<String>) {

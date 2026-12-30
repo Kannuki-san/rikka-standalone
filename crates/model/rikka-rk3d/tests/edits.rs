@@ -1,4 +1,4 @@
-use rikka_rk3d::{Document, EditError, ElementNames, Owner, PartRef, Swing};
+use rikka_rk3d::{EditError, ElementNames, Owner, PartRef};
 
 use crate::support::{element, key, part, sample};
 
@@ -21,12 +21,12 @@ fn renames_reach_every_reference_and_lead_back() {
         (ElementNames::Bone, "body#hips", "pelvis"),
         (ElementNames::Morph, "body/trunk#smile", "grin"),
         (ElementNames::Region, "body/trunk#chest", "breast"),
+        (ElementNames::Path, "winter/shirt#over", "placket"),
         (ElementNames::Material, "winter#cotton", "linen"),
         (ElementNames::Image, "winter#cloth", "weave"),
         (ElementNames::Collider, "body#leg", "thigh"),
         (ElementNames::Shape, "body#bust", "volume"),
         (ElementNames::Expression, "body#happy", "joy"),
-        (ElementNames::MmdBody, "winter/skirt#front", "panel"),
     ];
     for (names, from, to) in elements {
         history.push(
@@ -86,7 +86,6 @@ fn used_parts_and_outfits_stay() {
     );
     assert!(document.remove_outfit(&key("uniform")).is_err());
     document.outfits.remove(&key("summer"));
-    document.targets.vrchat = None;
     document.info.default_outfit = None;
     document.remove_outfit(&key("uniform")).unwrap();
     assert!(document.validate().is_empty(), "{}", document.validate());
@@ -113,34 +112,8 @@ fn detached_outfit_looks_the_same_on_its_own() {
     assert!(copy.mesh.is_related(&source.mesh));
     assert_ne!(copy.mesh.lineage, source.mesh.lineage);
 
-    document.targets.vrchat = None;
     document.info.default_outfit = None;
     document.remove_outfit(&key("uniform")).unwrap();
     let alone = document.resolve(Some(&key("summer"))).unwrap();
     assert_eq!(alone, after);
-}
-
-#[test]
-fn values_from_a_file_hold_until_the_swing_moves_differently() {
-    let mut document = sample();
-    let skirt = part("uniform/skirt");
-    fn swing<'d>(document: &'d mut Document, skirt: &PartRef) -> &'d mut Swing {
-        &mut document.part_mut(skirt).unwrap().definition.swings[0]
-    }
-    swing(&mut document, &skirt).mark_described();
-    document
-        .rename_element(
-            ElementNames::Bone,
-            &element("uniform/skirt#front-1"),
-            key("fold"),
-        )
-        .unwrap();
-    let held = swing(&mut document, &skirt);
-    assert_eq!(held.strands[0][0], element("#fold"));
-    assert_eq!(held.vrm[0].joints[0].bone, element("#fold"));
-    assert!(held.is_described());
-    held.feel.hertz.value *= 2.0;
-    assert!(!held.is_described());
-    held.feel.hertz.value /= 2.0;
-    assert!(held.is_described());
 }

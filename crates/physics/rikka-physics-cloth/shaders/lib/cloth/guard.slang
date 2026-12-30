@@ -112,6 +112,11 @@ struct Surface : INonWritable {
         return pieces[PIECE_VECS * piece_of(particle) + PIECE_CONTACT].x > 0.5;
     }
 
+    float roughness(uint particle) {
+        float fastening = grasp_of(pieces, piece_of(particle)).fastening;
+        return traits[TRAIT_VECS * particle + 5u].x * fastening;
+    }
+
     bool sewn(uint particle) {
         return is_sewn(traits, pieces, particle, velocities[particle]);
     }

@@ -9,14 +9,6 @@ use rikka_physics_tailor::{
 
 pub type AnalysisResult = Result<Arc<ClothAnalysis>, Arc<rikka_physics_tailor::Error>>;
 
-#[derive(Debug, thiserror::Error)]
-pub enum SaveError {
-    #[error("the figure was not read from a file")]
-    NoSourceFile,
-    #[error("cannot write the cloth settings")]
-    Write(#[source] rikka_physics_tailor::Error),
-}
-
 #[derive(Clone, Debug, PartialEq)]
 pub struct Garment {
     pub preset: Preset,
@@ -38,7 +30,7 @@ impl Garment {
             tuning: settings.map_or(ClothTuning::NEUTRAL, |settings| settings.tuning),
             style: settings.map_or_else(
                 || preset.style(),
-                |settings| settings.resolved_style(preset),
+                |settings| settings.resolved_style(&preset.style()),
             ),
             detailed: settings.is_some_and(|settings| settings.style.is_some()),
             enabled: settings.is_none_or(|settings| settings.enabled),
@@ -139,17 +131,16 @@ impl Cloth {
         analysis
     }
 
-    pub fn save(&mut self) -> Result<(), SaveError> {
-        let Some(path) = self.model_file.as_ref().map(ModelFile::sibling_path) else {
-            return Err(SaveError::NoSourceFile);
-        };
-        let mut saved = (*self.cloth_settings).clone();
+    pub fn to_save(&self) -> ClothSettings {
+        let mut settings = (*self.cloth_settings).clone();
         if let Some(analysis) = self.analysis().filter(|_| !self.is_analyzing()) {
-            saved.sync_pieces(analysis.pieces());
+            settings.sync_pieces(analysis.pieces());
         }
-        saved.save_for_model(&path).map_err(SaveError::Write)?;
-        self.saved = Arc::clone(&self.cloth_settings);
-        Ok(())
+        settings
+    }
+
+    pub fn is_saved(&mut self, settings: Arc<ClothSettings>) {
+        self.saved = settings;
     }
 }
 

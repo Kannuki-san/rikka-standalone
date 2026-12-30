@@ -240,6 +240,10 @@ impl rikka_physics::SceneSource for LiquidScene {
                     .playback
                     .as_ref()
                     .map(|playback| playback.holds().as_ref()),
+                outfit: member
+                    .playback
+                    .as_ref()
+                    .map(|playback| &playback.take().outfit),
                 cloth_asset: self
                     .cloth_scene
                     .as_ref()

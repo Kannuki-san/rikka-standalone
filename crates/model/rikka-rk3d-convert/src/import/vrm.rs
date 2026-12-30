@@ -3,20 +3,17 @@ use std::f32::consts::{FRAC_PI_2, PI};
 
 use glam::{Quat, Vec3};
 use rikka_model_core::{MaterialId, NodeId};
-use rikka_rk3d as rk3d;
 use rikka_rk3d::{
     Axes, Bone, Collider, ColliderShape, Constraint, ConstraintSource, ConstraintStage, ElementRef,
-    Expression, FirstPerson, Key, KeyMaker, LegacyUser, LegacyVrm, LookAt, LookAtKind, LookRange,
-    MaterialBind, MaterialOperation, MaterialProperty, MorphBind, Owner, PartRef, Profile, Role,
-    Rule, Scope, Suppression, Swing, SwingLimit, SwingRange, TextureBind, VrmJoint, VrmMeta,
-    VrmSpring, VrmTarget, WorldUp,
+    Expression, Gaze, GazeBy, GazeRange, KeyMaker, License, MaterialBind, MaterialOperation,
+    MaterialProperty, MorphBind, Owner, PartRef, Profile, Role, Rule, Scope, Suppression, Swing,
+    SwingLimit, SwingRange, TextureBind, WorldUp,
 };
-use rikka_vrm::{self as vrm, ExtendedColliders, Vrm, VrmLegacy};
-use rustc_hash::FxHashMap;
+use rikka_vrm::{self as vrm, ExtendedColliders, Vrm};
 
 use super::Reading;
 use super::faces::viseme;
-use crate::swinging::{feel_of_vrm, limit_of_vrm};
+use crate::swinging::{SpringJoint, feel_of_vrm, limit_of_vrm};
 
 impl Reading<'_> {
     pub(super) fn read_vrm(&mut self) {
@@ -27,91 +24,11 @@ impl Reading<'_> {
         if !source.meta.authors.is_empty() {
             self.document.info.authors.clone_from(&source.meta.authors);
         }
-        let legacy = model.extensions.get::<VrmLegacy>();
-        let keys = self.vrm_expressions(source);
-        let look_at = &source.look_at;
-        let range = |range: vrm::RangeMap| LookRange {
-            input_max_degrees: range.input_max_degrees,
-            output_scale: range.output_scale,
-        };
-        let target = VrmTarget {
-            meta: self.meta(&source.meta),
-            look_at: Some(LookAt {
-                kind: match look_at.kind {
-                    vrm::LookAtKind::Bone => LookAtKind::Bone,
-                    vrm::LookAtKind::Expression => LookAtKind::Expression,
-                },
-                offset_from_head: look_at.offset_from_head,
-                horizontal_inner: range(look_at.horizontal_inner),
-                horizontal_outer: range(look_at.horizontal_outer),
-                vertical_down: range(look_at.vertical_down),
-                vertical_up: range(look_at.vertical_up),
-            }),
-            first_person: source
-                .first_person
-                .iter()
-                .flat_map(|annotation| {
-                    let kind = match annotation.kind {
-                        vrm::FirstPersonKind::Auto => FirstPerson::Auto,
-                        vrm::FirstPersonKind::Both => FirstPerson::Both,
-                        vrm::FirstPersonKind::ThirdPersonOnly => FirstPerson::ThirdPersonOnly,
-                        vrm::FirstPersonKind::FirstPersonOnly => FirstPerson::FirstPersonOnly,
-                    };
-                    self.nodes
-                        .get(&annotation.node)
-                        .into_iter()
-                        .flatten()
-                        .map(move |part| (part.clone(), kind))
-                })
-                .collect(),
-            legacy: legacy.map(|legacy| self.legacy(legacy, &keys)),
-        };
-        self.document.targets.vrm = Some(target);
+        self.document.info.license = license_of(&source.meta);
+        self.vrm_expressions(source);
+        self.document.body.definition.gaze = Some(gaze_of(&source.look_at));
         self.vrm_springs(source, model.extensions.get::<ExtendedColliders>());
         self.vrm_constraints(source);
-    }
-
-    fn meta(&self, meta: &vrm::Meta) -> VrmMeta {
-        VrmMeta {
-            version: meta.version.clone(),
-            copyright: meta.copyright.clone(),
-            contact: meta.contact.clone(),
-            references: meta.references.clone(),
-            third_party_licenses: meta.third_party_licenses.clone(),
-            thumbnail: meta
-                .thumbnail
-                .and_then(|image| self.images.get(&image).cloned()),
-            license_url: meta.license_url.clone(),
-            other_license_url: meta.other_license_url.clone(),
-            avatar_permission: match meta.avatar_permission {
-                vrm::AvatarPermission::OnlyAuthor => rk3d::AvatarPermission::OnlyAuthor,
-                vrm::AvatarPermission::OnlySeparatelyLicensedPerson => {
-                    rk3d::AvatarPermission::OnlySeparatelyLicensedPerson
-                }
-                vrm::AvatarPermission::Everyone => rk3d::AvatarPermission::Everyone,
-            },
-            commercial_usage: match meta.commercial_usage {
-                vrm::CommercialUsage::PersonalNonProfit => rk3d::CommercialUsage::PersonalNonProfit,
-                vrm::CommercialUsage::PersonalProfit => rk3d::CommercialUsage::PersonalProfit,
-                vrm::CommercialUsage::Corporation => rk3d::CommercialUsage::Corporation,
-            },
-            credit_notation: match meta.credit_notation {
-                vrm::CreditNotation::Required => rk3d::CreditNotation::Required,
-                vrm::CreditNotation::Unnecessary => rk3d::CreditNotation::Unnecessary,
-            },
-            modification: match meta.modification {
-                vrm::Modification::Prohibited => rk3d::Modification::Prohibited,
-                vrm::Modification::AllowModification => rk3d::Modification::AllowModification,
-                vrm::Modification::AllowModificationRedistribution => {
-                    rk3d::Modification::AllowModificationRedistribution
-                }
-            },
-            allow_redistribution: meta.allow_redistribution,
-            allow_excessively_violent_usage: meta.allow_excessively_violent_usage,
-            allow_excessively_sexual_usage: meta.allow_excessively_sexual_usage,
-            allow_political_or_religious_usage: meta.allow_political_or_religious_usage,
-            allow_antisocial_or_hate_usage: meta.allow_antisocial_or_hate_usage,
-        }
     }
 
     pub(super) fn morph_binds(&self, node: NodeId, target: u32, weight: f32) -> Vec<MorphBind> {
@@ -130,14 +47,12 @@ impl Reading<'_> {
         self.materials.get(&material).cloned()
     }
 
-    fn vrm_expressions(&mut self, source: &Vrm) -> FxHashMap<vrm::ExpressionName, Key> {
-        let mut keys = FxHashMap::default();
+    fn vrm_expressions(&mut self, source: &Vrm) {
         for (index, held) in source.expressions.iter().enumerate() {
             let name = held.name.as_str();
             let key = self
                 .expressions
                 .make(name, &format!("expression-{}", index + 1));
-            keys.insert(held.name.clone(), key.clone());
             let preset = held.name.preset();
             let mut roles: Vec<Role> = preset
                 .map(|preset| Role::Vrm {
@@ -197,79 +112,6 @@ impl Reading<'_> {
             };
             self.document.body.expressions.push(expression);
         }
-        keys
-    }
-
-    fn legacy(&self, legacy: &VrmLegacy, keys: &FxHashMap<vrm::ExpressionName, Key>) -> LegacyVrm {
-        let license = &legacy.license;
-        let humanoid = legacy.humanoid;
-        LegacyVrm {
-            allowed_user: match license.allowed_user {
-                vrm::LegacyUser::OnlyAuthor => LegacyUser::OnlyAuthor,
-                vrm::LegacyUser::ExplicitlyLicensedPerson => LegacyUser::ExplicitlyLicensedPerson,
-                vrm::LegacyUser::Everyone => LegacyUser::Everyone,
-            },
-            violent_usage: license.violent_usage,
-            sexual_usage: license.sexual_usage,
-            commercial_usage: license.commercial_usage,
-            other_permission_url: license.other_permission_url.clone(),
-            license: license.license.name().to_owned(),
-            other_license_url: license.other_license_url.clone(),
-            muscles: rk3d::Muscles {
-                arm_stretch: humanoid.arm_stretch,
-                leg_stretch: humanoid.leg_stretch,
-                upper_arm_twist: humanoid.upper_arm_twist,
-                lower_arm_twist: humanoid.lower_arm_twist,
-                upper_leg_twist: humanoid.upper_leg_twist,
-                lower_leg_twist: humanoid.lower_leg_twist,
-                feet_spacing: humanoid.feet_spacing,
-                has_translation_dof: humanoid.has_translation_dof,
-            },
-            bone_limits: legacy
-                .bone_limits
-                .iter()
-                .map(|(bone, limit)| {
-                    let limit = rk3d::BoneLimit {
-                        use_default_values: limit.use_default_values,
-                        min: limit.min,
-                        max: limit.max,
-                        center: limit.center,
-                        axis_length: limit.axis_length,
-                    };
-                    (*bone, limit)
-                })
-                .collect(),
-            first_person_bone: legacy
-                .first_person_bone
-                .and_then(|node| self.bones.node_place(node)),
-            gaze_curves: rk3d::GazeCurves {
-                horizontal_inner: legacy.look_at_curves.horizontal_inner.clone(),
-                horizontal_outer: legacy.look_at_curves.horizontal_outer.clone(),
-                vertical_down: legacy.look_at_curves.vertical_down.clone(),
-                vertical_up: legacy.look_at_curves.vertical_up.clone(),
-            },
-            expressions: legacy
-                .expressions
-                .iter()
-                .filter_map(|held| {
-                    Some(rk3d::LegacyExpression {
-                        expression: keys.get(&held.name)?.clone(),
-                        group_name: held.group_name.clone(),
-                        material_values: held
-                            .material_values
-                            .iter()
-                            .filter_map(|value| {
-                                Some(rk3d::LegacyMaterialValue {
-                                    material: self.material_place(value.material)?,
-                                    property: value.property.clone(),
-                                    value: value.target_value.clone(),
-                                })
-                            })
-                            .collect(),
-                    })
-                })
-                .collect(),
-        }
     }
 
     pub(super) fn add_collider(&mut self, at: usize, collider: Collider) -> ElementRef {
@@ -293,8 +135,6 @@ impl Reading<'_> {
         ElementRef { scope: place, key }
     }
 
-    /// Gives a swing with these strands to the parts its bones belong to. Whatever a file says
-    /// about it holds until someone changes the swing.
     pub(super) fn add_swing(&mut self, strands: Vec<Vec<usize>>, swing: &Swing) {
         let mut held: BTreeMap<PartRef, Vec<Vec<usize>>> = BTreeMap::new();
         for strand in strands {
@@ -314,27 +154,11 @@ impl Reading<'_> {
                 .map(|strand| strand.into_iter().filter(|&at| seen.insert(at)).collect())
                 .filter(|strand: &Vec<usize>| !strand.is_empty())
                 .collect();
-            let bones: BTreeSet<ElementRef> = seen.iter().map(|&at| self.bones.place(at)).collect();
             let mut colliders: Vec<ElementRef> = Vec::new();
             for collider in swing.colliders.iter().map(near) {
                 if !colliders.contains(&collider) {
                     colliders.push(collider);
                 }
-            }
-            let mut vrm = swing.vrm.clone();
-            vrm.retain(|spring| {
-                let mut joints = spring.joints.iter();
-                joints.any(|joint| bones.contains(&joint.bone))
-            });
-            for spring in &mut vrm {
-                spring.center = spring.center.as_ref().map(near);
-                for joint in &mut spring.joints {
-                    joint.bone = near(&joint.bone);
-                }
-            }
-            let mut physbone = swing.physbone.clone();
-            if let Some(physbone) = &mut physbone {
-                physbone.ignored = physbone.ignored.iter().map(near).collect();
             }
             let strands = strands
                 .iter()
@@ -346,20 +170,15 @@ impl Reading<'_> {
             let swings = &mut part.definition.swings;
             let key = KeyMaker::with_taken(swings.iter().map(|swing| &swing.key))
                 .make(swing.key.as_str(), "swing");
-            let mut made = Swing {
+            swings.push(Swing {
                 key,
                 strands,
                 colliders,
-                vrm,
-                physbone,
                 ..swing.clone()
-            };
-            made.mark_described();
-            swings.push(made);
+            });
         }
     }
 
-    /// Bones in the order a file lists them, parted wherever one does not hang from the last.
     pub(super) fn chained(&self, bones: &[usize]) -> Vec<Vec<usize>> {
         let mut chains: Vec<Vec<usize>> = Vec::new();
         for &bone in bones {
@@ -375,7 +194,6 @@ impl Reading<'_> {
         chains
     }
 
-    /// Says where a bone ends that has no other below it.
     pub(super) fn end_bone(&mut self, at: usize, tail: Vec3) {
         let key = self.bones.key(at).clone();
         let bones = match &self.bones.owners[at] {
@@ -449,12 +267,6 @@ impl Reading<'_> {
                     (shape, false)
                 }
             };
-            let groups: Vec<String> = held
-                .collider_groups
-                .iter()
-                .filter(|group| group.colliders.contains(&index) && !group.name.is_empty())
-                .map(|group| group.name.clone())
-                .collect();
             let name = self.model.node(collider.node).name.clone();
             let collider = Collider {
                 key: self.bones.key(at).clone(),
@@ -465,9 +277,6 @@ impl Reading<'_> {
                 },
                 shape,
                 inside,
-                global: false,
-                bones_as_spheres: false,
-                groups,
             };
             places.push(Some(self.add_collider(at, collider)));
         }
@@ -489,10 +298,9 @@ impl Reading<'_> {
                 let turned = self.bones.rest(last).inverse().transform_vector3(along);
                 self.end_bone(last, turned);
             }
-            let joints: Vec<VrmJoint> = known
+            let joints: Vec<SpringJoint> = known
                 .iter()
-                .map(|(at, joint)| VrmJoint {
-                    bone: self.bones.place(*at),
+                .map(|(at, joint)| SpringJoint {
                     radius: self.bones.local_length(*at, joint.hit_radius),
                     stiffness: joint.stiffness,
                     drag: joint.drag,
@@ -518,7 +326,7 @@ impl Reading<'_> {
                 .iter()
                 .map(|joint| joint.radius.clamp(0.0, Swing::MOST_RADIUS))
                 .collect();
-            let feel = feel_of_vrm(swinging, &lengths);
+            let feel = feel_of_vrm(swinging, &lengths, spring.center.is_some());
             let limit = limit_of_vrm(swinging);
             let name = match spring.name.is_empty() {
                 true => self.model.node(known[0].1.node).name.clone(),
@@ -539,12 +347,6 @@ impl Reading<'_> {
                 radius: Profile::through(&radii),
                 limit,
                 colliders,
-                vrm: vec![VrmSpring {
-                    center: spring
-                        .center
-                        .and_then(|center| self.bones.node_place(center)),
-                    joints,
-                }],
                 ..Swing::new(key, Vec::new(), feel)
             };
             let together = alike.iter_mut().find(|(other, held)| {
@@ -555,10 +357,7 @@ impl Reading<'_> {
                 is_alike(other, &swing) && root(held) == root(&strands)
             });
             match together {
-                Some((other, held)) => {
-                    other.vrm.extend(swing.vrm);
-                    held.extend(strands);
-                }
+                Some((_, held)) => held.extend(strands),
                 None => alike.push((swing, strands)),
             }
         }
@@ -651,10 +450,66 @@ impl Reading<'_> {
     }
 }
 
-/// VRM 0.x swings the last bone of a chain too, as if it were this long.
+fn gaze_of(look_at: &vrm::LookAt) -> Gaze {
+    let range = |range: vrm::RangeMap| GazeRange {
+        angle: range.input_max_degrees,
+        reach: range.output_scale,
+    };
+    Gaze {
+        by: match look_at.kind {
+            vrm::LookAtKind::Bone => GazeBy::Bones,
+            vrm::LookAtKind::Expression => GazeBy::Expressions,
+        },
+        from: look_at.offset_from_head,
+        inward: range(look_at.horizontal_inner),
+        outward: range(look_at.horizontal_outer),
+        down: range(look_at.vertical_down),
+        up: range(look_at.vertical_up),
+    }
+}
+
+fn license_of(meta: &vrm::Meta) -> Option<License> {
+    let may = |allowed: bool| match allowed {
+        true => "allowed",
+        false => "not allowed",
+    };
+    let mut terms = vec![
+        format!("May be worn by: {:?}", meta.avatar_permission),
+        format!("Commercial use: {:?}", meta.commercial_usage),
+        format!("Credit: {:?}", meta.credit_notation),
+        format!("Changes: {:?}", meta.modification),
+        format!("Passing on: {}", may(meta.allow_redistribution)),
+        format!("Violent use: {}", may(meta.allow_excessively_violent_usage)),
+        format!("Sexual use: {}", may(meta.allow_excessively_sexual_usage)),
+        format!(
+            "Political or religious use: {}",
+            may(meta.allow_political_or_religious_usage)
+        ),
+        format!(
+            "Antisocial or hateful use: {}",
+            may(meta.allow_antisocial_or_hate_usage)
+        ),
+    ];
+    let more = [
+        ("Copyright", &meta.copyright),
+        ("Contact", &meta.contact),
+        ("Licenses of others", &meta.third_party_licenses),
+        ("Further terms", &meta.other_license_url),
+    ];
+    for (what, value) in more {
+        if let Some(value) = value.as_deref().filter(|value| !value.is_empty()) {
+            terms.push(format!("{what}: {value}"));
+        }
+    }
+    Some(License {
+        name: "VRM".to_owned(),
+        url: Some(meta.license_url.clone()).filter(|url| !url.is_empty()),
+        terms: Some(terms.join("\n")),
+    })
+}
+
 const LEGACY_TAIL: f32 = 0.07;
 
-/// Whether two springs feel so much the same that they are strands of one swing.
 fn is_alike(one: &Swing, other: &Swing) -> bool {
     let near = |one: &Profile, other: &Profile| {
         [0.0, 0.5, 1.0].iter().all(|&along| {
@@ -663,10 +518,9 @@ fn is_alike(one: &Swing, other: &Swing) -> bool {
         })
     };
     let (this, that) = (&one.feel, &other.feel);
-    let center = |swing: &Swing| swing.vrm.first().and_then(|spring| spring.center.clone());
     one.colliders == other.colliders
         && one.limit == other.limit
-        && center(one) == center(other)
+        && this.carried == that.carried
         && near(&one.radius, &other.radius)
         && near(&this.hertz, &that.hertz)
         && near(&this.air, &that.air)

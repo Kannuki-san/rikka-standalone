@@ -315,6 +315,7 @@ dependencies = [
  "rikka-assist",
  "rikka-assist-steps",
  "rikka-model-core",
+ "rikka-physics-tailor",
  "rikka-physics-trial",
  "rikka-prompt",
  "rikka-rk3d",
@@ -338,6 +339,7 @@ dependencies = [
  "rikka-model-core",
  "rikka-model-gpu",
  "rikka-parallel",
+ "rikka-physics-dress",
  "rikka-renderer",
  "rikka-renderer-3d",
  "rikka-rk3d",
@@ -367,8 +369,10 @@ dependencies = [
  "rikka-mesh-build",
  "rikka-mesh-check",
  "rikka-model",
+ "rikka-physics-dress",
  "rikka-physics-trial",
  "rikka-pixel-shader",
+ "rikka-polymesh",
  "rikka-psd",
  "rikka-psd-flatten",
  "rikka-rk3d",
@@ -1155,6 +1159,7 @@ name = "animator-hold"
 version = "0.1.0"
 dependencies = [
  "animator-body",
+ "animator-wardrobe",
  "rikka-humanoid",
  "rikka-mmd",
  "rikka-model-core",
@@ -1641,6 +1646,7 @@ dependencies = [
  "animator-timeline",
  "animator-transport",
  "animator-ui",
+ "animator-wardrobe",
  "animator-wind",
  "rikka-app",
  "rikka-i18n",
@@ -10681,6 +10687,7 @@ dependencies = [
  "rikka-file-kind",
  "rikka-format",
  "rikka-fs",
+ "rikka-gpu",
  "rikka-i18n",
  "rikka-image",
  "rikka-markdown",
@@ -10688,6 +10695,7 @@ dependencies = [
  "rikka-model-gpu",
  "rikka-movie",
  "rikka-open",
+ "rikka-physics-dress",
  "rikka-physics-trial",
  "rikka-psd-flatten",
  "rikka-renderer",
@@ -10701,6 +10709,7 @@ dependencies = [
  "rikka-viewport",
  "rikka-widgets",
  "tempfile",
+ "thiserror 2.0.21",
  "tracing",
 ]
 
@@ -12683,6 +12692,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "rikka-physics-dress"
+version = "0.1.0"
+dependencies = [
+ "glam",
+ "rikka-gpu",
+ "rikka-humanoid",
+ "rikka-model-core",
+ "rikka-physics-cloth",
+ "rikka-physics-tailor",
+ "rikka-physics-trial",
+ "rikka-polymesh",
+ "rikka-rk3d",
+ "rikka-rk3d-convert",
+ "rikka-spatial",
+ "rikka-vrm",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "rikka-physics-fluid"
 version = "0.1.0"
 dependencies = [
@@ -12753,7 +12781,6 @@ name = "rikka-physics-tailor"
 version = "0.1.0"
 dependencies = [
  "glam",
- "rikka-file-format",
  "rikka-humanoid",
  "rikka-mmd",
  "rikka-model-core",
@@ -12762,7 +12789,7 @@ dependencies = [
  "rikka-vrm",
  "rustc-hash 2.1.4",
  "serde",
- "tempfile",
+ "serde_json",
  "thiserror 2.0.21",
 ]
 
@@ -13634,12 +13661,10 @@ dependencies = [
 name = "rikka-rk3d-convert"
 version = "0.1.0"
 dependencies = [
- "flate2",
  "glam",
  "rikka-fbx",
  "rikka-gltf",
  "rikka-humanoid",
- "rikka-image",
  "rikka-mmd",
  "rikka-model-core",
  "rikka-physics-bones",
@@ -13651,7 +13676,6 @@ dependencies = [
  "rikka-unity",
  "rikka-vrm",
  "rustc-hash 2.1.4",
- "tar",
  "tempfile",
  "thiserror 2.0.21",
 ]

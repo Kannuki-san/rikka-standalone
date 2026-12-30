@@ -11,8 +11,11 @@ use rikka_rk3d::{
 use rikka_tool::Reply;
 
 use crate::activity::Activity;
+use crate::describe_cloth::describe_cloth;
 use crate::workshop::Desk;
 use crate::{Told, listed, place, words};
+
+const MOST_BONES: usize = 24;
 
 fn size_of(part: &Part) -> String {
     let bounds = Bounds::from_points(part.mesh.positions.iter().copied());
@@ -237,12 +240,26 @@ fn detailed(name: &PartRef, part: &Part) -> String {
     );
     match (&mesh.weights, &definition.attach) {
         (Some(weights), _) => {
-            let _ = write!(text, "\nHangs on: {}", listed(&weights.joints));
+            let shown = weights.joints.iter().take(MOST_BONES);
+            let _ = write!(text, "\nHangs on: {}", listed(shown));
+            if let Some(more) = weights.joints.len().checked_sub(MOST_BONES + 1) {
+                let _ = write!(text, " and {} more", more + 1);
+            }
         }
         (None, Some(bone)) => {
             let _ = write!(text, "\nAttached to {bone}");
         }
         (None, None) => text.push_str("\nHangs on no bone"),
+    }
+    if !mesh.paths.is_empty() {
+        let lines = mesh
+            .paths
+            .iter()
+            .map(|(key, path)| format!("{key} ({} points)", path.points.len()));
+        let _ = write!(text, "\nLines: {}", listed(lines));
+    }
+    if let Some(garment) = &definition.garment {
+        text.push_str(&describe_cloth(garment));
     }
     if !definition.swings.is_empty() {
         let swings = definition.swings.iter().map(|swing| {

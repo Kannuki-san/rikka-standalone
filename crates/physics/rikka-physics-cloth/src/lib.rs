@@ -28,7 +28,7 @@ pub use drape::Drape;
 pub use error::{ClothAssetError, Error, PieceError, Result};
 pub use figure::FigureId;
 pub use inputs::Inputs;
-pub use readback::{Particle, READBACK_LAG};
+pub use readback::{Particle, READBACK_LAG, Strain};
 pub use recorded::Recorded;
 pub use rikka_physics_gpu::{REACTION_BYTES, REACTION_UNIT};
 pub use rikka_renderer_3d::DRAPE_VERTEX_BYTES;

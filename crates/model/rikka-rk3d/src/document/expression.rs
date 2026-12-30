@@ -30,8 +30,6 @@ pub struct Expression {
     pub bones: Vec<BoneBind>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub expressions: Vec<ExpressionBind>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub mmd: Option<MmdExpression>,
 }
 
 impl Expression {
@@ -51,7 +49,6 @@ impl Expression {
             textures: Vec::new(),
             bones: Vec::new(),
             expressions: Vec::new(),
-            mmd: None,
         }
     }
 }
@@ -106,10 +103,10 @@ impl Viseme {
     ];
 }
 
-/// The panel of MMD that lists an expression.
+/// The part of the face an expression is listed under.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
-pub enum MmdPanel {
+pub enum FacePanel {
     Eyebrow,
     Eye,
     Mouth,
@@ -117,7 +114,7 @@ pub enum MmdPanel {
     Hidden,
 }
 
-/// What other programs know an expression as.
+/// What an expression is known as.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum Role {
@@ -128,8 +125,8 @@ pub enum Role {
     Viseme {
         sound: Viseme,
     },
-    Mmd {
-        panel: MmdPanel,
+    Panel {
+        panel: FacePanel,
     },
     /// A shape of Unified Expressions, such as `JawOpen`.
     Unified {
@@ -217,23 +214,4 @@ pub struct BoneBind {
 pub struct ExpressionBind {
     pub expression: Key,
     pub weight: f32,
-}
-
-/// Morph kinds only PMX 2.1 has.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct MmdExpression {
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub flips: Vec<ExpressionBind>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub impulses: Vec<Impulse>,
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Impulse {
-    pub body: ElementRef,
-    pub local: bool,
-    pub velocity: Vec3,
-    pub torque: Vec3,
 }

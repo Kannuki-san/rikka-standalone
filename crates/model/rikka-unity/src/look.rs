@@ -6,7 +6,6 @@ use rikka_model_core::{
 };
 
 use crate::asset::{Guid, TexEnv, UnityMaterial};
-use crate::writing::UnityYaml;
 
 const BUILTIN_EXTRA: Guid = Guid::new(0x0000_0000_0000_0000_f000_0000_0000_0000);
 const STANDARD: i64 = 46;
@@ -22,48 +21,17 @@ const TRANSPARENT_QUEUE: i32 = 3000;
 const RENDER_ORDER_REACH: i32 = 9;
 
 const LILTOON_VERSION: &str = "_lilToonVersion";
-const LILTOON_OPAQUE: i32 = 0;
 const LILTOON_CUTOUT: i32 = 1;
 const LILTOON_TRANSPARENT: i32 = 2;
 const LILTOON_MATCAP_ADD: i32 = 1;
 
-/// How wide lilToon draws an outline of width 1.
-pub const LILTOON_OUTLINE_METRES: f32 = 0.01;
+const LILTOON_OUTLINE_METRES: f32 = 0.01;
 
-/// How a material of Unity treats what is not opaque.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum UnityBlending {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum UnityBlending {
     Opaque,
     Cutout,
     Transparent,
-}
-
-impl UnityBlending {
-    /// The number lilToon keeps for it in `_TransparentMode`.
-    #[must_use]
-    pub fn liltoon_mode(self) -> i32 {
-        match self {
-            Self::Opaque => LILTOON_OPAQUE,
-            Self::Cutout => LILTOON_CUTOUT,
-            Self::Transparent => LILTOON_TRANSPARENT,
-        }
-    }
-}
-
-/// The shader of lilToon for such a material.
-#[must_use]
-pub fn liltoon_shader(mode: UnityBlending, outline: bool) -> Guid {
-    LILTOON
-        .iter()
-        .find(|variant| variant.mode == mode && variant.outline == outline)
-        .expect("every mode has a shader with and without an outline")
-        .shader
-}
-
-/// Points at the standard shader that comes with Unity.
-#[must_use]
-pub fn standard_shader() -> UnityYaml {
-    UnityYaml::built_in(STANDARD, BUILTIN_EXTRA)
 }
 
 struct Variant {
@@ -288,10 +256,6 @@ pub(crate) fn alpha(unity: &UnityMaterial) -> Alpha {
         },
         UnityBlending::Transparent => Alpha::Blend,
     }
-}
-
-pub(crate) fn is_liltoon(unity: &UnityMaterial) -> bool {
-    matches!(Shader::identify(unity), Shader::LilToon(_))
 }
 
 pub(crate) fn look(

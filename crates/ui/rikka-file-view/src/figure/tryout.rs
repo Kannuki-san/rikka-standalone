@@ -8,6 +8,7 @@ use rikka_widgets::{
 };
 
 use crate::figure::Figure;
+use crate::figure::tried::Fastened;
 use crate::view::FileView;
 
 const CARD: f32 = 300.0;
@@ -16,13 +17,15 @@ const INSET: f32 = 12.0;
 const STRONGEST_WIND: f32 = 12.0;
 const TURBULENCE: f32 = 0.4;
 const MOST_GRAVITY: f32 = 2.0;
-const ACTS: [MaterialSymbol; 6] = [
+const ACTS: [MaterialSymbol; 8] = [
     MaterialSymbol::MAN,
     MaterialSymbol::DIRECTIONS_WALK,
     MaterialSymbol::ROTATE_RIGHT,
     MaterialSymbol::ARROW_UPWARD,
     MaterialSymbol::FACE,
     MaterialSymbol::ARROW_DOWNWARD,
+    MaterialSymbol::EMOJI_PEOPLE,
+    MaterialSymbol::CHAIR,
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -137,6 +140,8 @@ fn act_name(act: Act) -> Label {
         Act::Jump => tr!("file-view.tryout.act.jump"),
         Act::ShakeHead => tr!("file-view.tryout.act.shake_head"),
         Act::Crouch => tr!("file-view.tryout.act.crouch"),
+        Act::RaiseArms => tr!("file-view.tryout.act.raise_arms"),
+        Act::Sit => tr!("file-view.tryout.act.sit"),
     }
 }
 
@@ -199,9 +204,25 @@ fn playing(tryout: &Tryout) -> Element {
     .any()
 }
 
+fn fastening(fastener: &Fastened) -> Element {
+    let name = fastener.name.clone();
+    line(
+        Label::from(fastener.title.as_str()),
+        switch(fastener.is_closed)
+            .control_size(ControlSize::Small)
+            .on_toggle(move |view: &mut FileView, on: bool| {
+                view.on_figure(|figure| {
+                    figure.fasten(&name, on);
+                    true
+                });
+            }),
+    )
+}
+
 pub(crate) fn card(
     tryout: &Tryout,
     abilities: Option<Abilities>,
+    fasteners: &[Fastened],
     is_animated: bool,
     trouble: Option<&str>,
 ) -> Element {
@@ -233,6 +254,11 @@ pub(crate) fn card(
             |tryout, on| tryout.aids.shapes = on,
         ));
     }
+    lines.extend(
+        fasteners
+            .iter()
+            .map(|fastener| motion::unfold(fastener.name.clone(), fastening(fastener))),
+    );
     lines.push(toggle(
         tr!("file-view.tryout.bones"),
         tryout.aids.bones,

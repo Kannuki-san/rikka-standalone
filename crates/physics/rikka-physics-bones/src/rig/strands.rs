@@ -14,6 +14,7 @@ const SHORTEST: f32 = 1.0e-3;
 const THINNEST: f32 = 1.0e-3;
 const LEAST_THICKNESS: f32 = 0.5;
 const LIGHTEST: f32 = 1.0e-4;
+const LEAST_BESIDE_NEXT: f32 = 0.25;
 const WIDEST_CONE: f32 = PI - 0.01;
 const LAST_CLASS: usize = 61;
 
@@ -230,6 +231,7 @@ pub(super) fn rig(model: &Model, swings: &Swings, rest: &[Mat4]) -> StrandRig {
             group: -(place.swing as i32 + 1),
         });
     }
+    balance(&mut rig.parts);
     stiffen(&mut rig.parts);
     rig.links = links(swings, &rig.parts, &part_of);
     rig.colliders = swings
@@ -397,6 +399,15 @@ fn shape(
             half_extents: Vec3::new(panel.width * 0.5, end.length() * 0.5, radius),
         },
         _ => StrandShape::Capsule { end, radius },
+    }
+}
+
+fn balance(parts: &mut [StrandPart]) {
+    for index in (0..parts.len()).rev() {
+        if let Holder::Part(holder) = parts[index].holder {
+            let least = parts[index].mass * LEAST_BESIDE_NEXT;
+            parts[holder].mass = parts[holder].mass.max(least);
+        }
     }
 }
 

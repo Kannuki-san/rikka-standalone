@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{
     Attribute, AttributeValues, ColorDeltas, ColorLayer, CornerDeltas, ElementKind, InBetween,
-    Mesh, Morph, MorphCategory, MorphShape, Origin, Region, Spherical, UvMap, Weights,
+    Mesh, Morph, MorphCategory, MorphShape, Origin, Path, Region, Spherical, UvMap, Weights,
 };
 use crate::array::{Array, Element};
 use crate::digest::{Digest, Hasher, Lineage};
@@ -38,6 +38,8 @@ pub(crate) struct MeshHeader {
     attributes: BTreeMap<Key, AttributeHeader>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     regions: BTreeMap<Key, RegionHeader>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    paths: BTreeMap<Key, PathHeader>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     morphs: Vec<MorphHeader>,
 }
@@ -101,6 +103,13 @@ struct AttributeHeader {
 struct RegionHeader {
     name: String,
     faces: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PathHeader {
+    name: String,
+    points: u32,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -266,6 +275,9 @@ impl Mesh {
         for (key, region) in &self.regions {
             listing.add(format!("regions/{key}"), &region.faces);
         }
+        for (key, path) in &self.paths {
+            listing.add(format!("paths/{key}"), &path.points);
+        }
         for morph in &self.morphs {
             let folder = format!("morphs/{}", morph.key);
             listing.shape(&folder, &morph.shape);
@@ -347,6 +359,17 @@ impl Mesh {
                     let header = RegionHeader {
                         name: region.name.clone(),
                         faces: count(region.faces.len()),
+                    };
+                    (key.clone(), header)
+                })
+                .collect(),
+            paths: self
+                .paths
+                .iter()
+                .map(|(key, path)| {
+                    let header = PathHeader {
+                        name: path.name.clone(),
+                        points: count(path.points.len()),
                     };
                     (key.clone(), header)
                 })
@@ -593,6 +616,17 @@ impl MeshHeader {
                     Ok((key.clone(), region))
                 })
                 .collect::<Result<_, _>>()?,
+            paths: self
+                .paths
+                .iter()
+                .map(|(key, path)| {
+                    let path = Path {
+                        name: path.name.clone(),
+                        points: reader.read(&format!("paths/{key}"), path.points)?,
+                    };
+                    Ok((key.clone(), path))
+                })
+                .collect::<Result<_, _>>()?,
             morphs: self
                 .morphs
                 .iter()
@@ -656,6 +690,9 @@ impl MeshHeader {
         for region in self.regions.values_mut() {
             region.faces = 0;
         }
+        for path in self.paths.values_mut() {
+            path.points = 0;
+        }
         for morph in &mut self.morphs {
             morph.shape.clear();
             for between in morph.between.values_mut() {
@@ -713,6 +750,9 @@ impl MeshHeader {
         }
         for (key, region) in &mut self.regions {
             region.faces = count(&format!("regions/{key}"));
+        }
+        for (key, path) in &mut self.paths {
+            path.points = count(&format!("paths/{key}"));
         }
         for morph in &mut self.morphs {
             let folder = format!("morphs/{}", morph.key);

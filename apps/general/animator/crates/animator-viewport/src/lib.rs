@@ -19,6 +19,7 @@ mod tracing;
 mod wind;
 mod wording;
 
+pub use cloth::{FastenerAim, FastenerMark, FastenerSpot};
 pub use easy::Marker;
 pub use gesture::Gesture;
 pub use screen::{Aim, ClothAim, FigureAim, Marked, Screen};

@@ -261,8 +261,6 @@ pub(crate) enum ReadError {
     Import(#[from] rikka_model::Error),
     #[error("cannot read the file")]
     Io(#[from] std::io::Error),
-    #[error("cannot read the cloth settings")]
-    ClothSettings(#[from] rikka_physics_tailor::Error),
     #[error("cannot read the Rikka motion")]
     Motion(#[from] animator_document::Error),
     #[error("cannot use the look")]
@@ -542,16 +540,11 @@ impl Loader {
 
     fn figure(&mut self, file: &ModelFile, model: Model, clip: Option<usize>) {
         let name = model_name(&model, file);
-        let sibling = file.sibling_path();
-        let (cloth_settings, sidecar_error) = match ClothSettings::load_for_model(&sibling) {
-            Ok(cloth_settings) => (cloth_settings, None),
-            Err(error) => (ClothSettings::new(), Some(ReadError::from(error))),
-        };
         let loaded: LoadedFigure = Figure::load(
             name,
             model,
             Some(file.clone()),
-            cloth_settings,
+            ClothSettings::new(),
             self.uploads.as_ref(),
         );
         self.target = LoadTarget::Figure(FigureTarget::from_figure(&loaded.figure));
@@ -562,12 +555,6 @@ impl Loader {
         });
         if loaded.mapping_error.is_some() {
             self.reject_model(file, Rejection::NoSkeleton);
-        }
-        if let Some(error) = sidecar_error {
-            self.reject(
-                &ClothSettings::sidecar_path(&sibling),
-                Rejection::Unreadable(error),
-            );
         }
         if let (Some(clip), LoadTarget::Figure(target)) = (clip, &self.target) {
             let model = Arc::clone(&target.model);

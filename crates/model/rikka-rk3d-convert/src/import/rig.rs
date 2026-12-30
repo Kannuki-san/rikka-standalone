@@ -2,16 +2,16 @@ use std::collections::BTreeSet;
 
 use glam::{Mat4, Quat, Vec3};
 use rikka_humanoid::Anatomy;
-use rikka_mmd::Pmx;
+use rikka_mmd::{Pmx, PmxBone, PmxBoneFlags, PmxTail};
 use rikka_model_core::{HumanBone, Model, NodeId, SkinId, Transform};
 use rikka_rk3d::{
-    Bone, BoneTransform, ElementRef, Key, KeyMaker, Names, Owner, PartRef, Pose, Scope,
+    Bone, BoneTransform, ElementRef, Handle, Key, KeyMaker, Names, Owner, PartRef, Pose, Scope,
 };
 use rikka_unity::UnityAvatar;
 use rikka_vrm::Vrm;
 use rustc_hash::{FxHashMap, FxHashSet};
 
-use crate::export::ENGLISH;
+use super::pmx::{direction, english_names, order_of, stage_of};
 
 const SAME: f32 = 1e-4;
 const VISIBLE_ERROR: f32 = 1e-3;
@@ -86,8 +86,9 @@ fn needed(model: &Model, anatomy: &Anatomy) -> FxHashSet<NodeId> {
 }
 
 impl Bones {
-    pub(super) fn new(model: &Model, anatomy: &Anatomy) -> Bones {
-        let needed = needed(model, anatomy);
+    pub(super) fn new(model: &Model, anatomy: &Anatomy, spared: &FxHashSet<NodeId>) -> Bones {
+        let mut needed = needed(model, anatomy);
+        needed.retain(|node| !spared.contains(node));
         let mut index: FxHashMap<NodeId, usize> = FxHashMap::default();
         let mut nodes = Vec::new();
         for node in model.order() {
@@ -178,6 +179,9 @@ impl Bones {
                 }
             }
         }
+        let places: Vec<Mat4> = (0..model.skins.len())
+            .map(|skin| skin_place(&model.skins[skin], world, meshes[skin], self, &bound))
+            .collect();
         let mut full: Vec<Mat4> = Vec::with_capacity(self.nodes.len());
         for at in 0..self.nodes.len() {
             let whole = bound[at].unwrap_or_else(|| match self.parents[at] {
@@ -201,13 +205,15 @@ impl Bones {
         self.skins = model
             .skins
             .iter()
-            .map(|skin| {
+            .zip(places)
+            .map(|(skin, place)| {
                 skin.joints
                     .iter()
                     .zip(&skin.inverse_bind)
                     .map(|(joint, inverse)| match self.index.get(joint) {
                         Some(&at) => full[at] * *inverse,
-                        None => Mat4::IDENTITY,
+                        None if rests_in_nodes => world[joint.index()] * *inverse,
+                        None => place,
                     })
                     .collect()
             })
@@ -339,19 +345,13 @@ impl Bones {
     pub(super) fn bone(&self, model: &Model, at: usize) -> Bone {
         let node = self.nodes[at];
         let local = self.local(at, &self.rest);
-        let held = model
-            .extensions
-            .get::<Pmx>()
-            .and_then(|pmx| pmx.bones.iter().find(|bone| bone.node == node));
-        let mut names = Names::new();
-        if let Some(english) = held
-            .map(|bone| bone.english_name.clone())
-            .filter(|name| !name.is_empty())
-        {
-            names.insert(Key::new(ENGLISH).expect("the name is a key"), english);
-        }
+        let pmx = model.extensions.get::<Pmx>();
+        let held = pmx.and_then(|pmx| {
+            let index = pmx.bones.iter().position(|bone| bone.node == node)?;
+            Some((pmx, index, &pmx.bones[index]))
+        });
         Bone {
-            names,
+            names: held.map_or_else(Names::new, |(_, _, bone)| english_names(&bone.english_name)),
             parent: self.parents[at].map(|parent| {
                 let key = self.keys[parent].clone();
                 match self.owners[parent] == self.owners[at] {
@@ -364,11 +364,17 @@ impl Bones {
                 true => Quat::IDENTITY,
                 false => local.rotation,
             },
-            tail: held.and_then(|bone| match bone.tail {
-                rikka_mmd::PmxTail::Offset(offset) if offset != Vec3::ZERO => Some(offset),
-                _ => None,
+            tail: held.and_then(|(pmx, _, bone)| {
+                let offset = match bone.tail {
+                    PmxTail::Offset(offset) => offset,
+                    PmxTail::Bone(tail) => pmx.bones.get(tail?)?.position - bone.position,
+                };
+                (offset != Vec3::ZERO).then_some(offset)
             }),
             human: self.human[at],
+            handle: held.and_then(|(_, _, bone)| handle_of(bone)),
+            stage: held.map_or_else(Default::default, |(_, _, bone)| stage_of(bone.flags)),
+            order: held.map_or(0, |(_, index, bone)| order_of(bone.layer, index)),
             ..Bone::new(self.keys[at].clone(), model.node(node).name.clone(), None)
         }
     }
@@ -467,6 +473,21 @@ impl Bones {
         }
         .to_string()
     }
+}
+
+fn handle_of(bone: &PmxBone) -> Option<Handle> {
+    let has = |flag| bone.flags.has(flag);
+    let handle = Handle {
+        turns: has(PmxBoneFlags::ROTATABLE),
+        moves: has(PmxBoneFlags::TRANSLATABLE),
+        shown: has(PmxBoneFlags::VISIBLE),
+        used: has(PmxBoneFlags::OPERABLE),
+        axis: bone.fixed_axis.and_then(direction),
+        local_axes: bone
+            .local_axes
+            .and_then(|(x, z)| Some([direction(x)?, direction(z)?])),
+    };
+    (handle != Handle::default()).then_some(handle)
 }
 
 fn settled(vector: Vec3) -> Vec3 {

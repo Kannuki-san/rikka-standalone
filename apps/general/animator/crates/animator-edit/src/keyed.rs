@@ -170,6 +170,7 @@ impl Keyed for Take {
             .chain(every(&self.switches))
             .chain(every(&self.outside_parents))
             .chain(every(&self.outfit.keys))
+            .chain(every(&self.outfit.fasteners))
             .collect()
     }
 
@@ -180,6 +181,7 @@ impl Keyed for Take {
         gather(&self.outside_parents, ids, &mut keys);
         gather(&self.morphs, ids, &mut keys);
         gather(&self.outfit.keys, ids, &mut keys);
+        gather(&self.outfit.fasteners, ids, &mut keys);
         if let Some(human) = &self.human {
             gather(human.parts(), ids, &mut keys);
         }
@@ -192,6 +194,7 @@ impl Keyed for Take {
         remove(&mut self.outside_parents, ids);
         remove(&mut self.morphs, ids);
         remove(&mut self.outfit.keys, ids);
+        remove(&mut self.outfit.fasteners, ids);
         if let Some(human) = &mut self.human {
             for id in ids {
                 if let Some(part) = PartKey::id_in(&id.lane) {
@@ -216,6 +219,9 @@ impl Keyed for Take {
         }
         for key in laid(keys) {
             self.outfit.keys.insert(key);
+        }
+        for key in laid(keys) {
+            self.outfit.fasteners.insert(key);
         }
         for key in laid::<PartKey>(keys) {
             self.human.get_or_insert_default().insert(key);

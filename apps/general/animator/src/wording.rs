@@ -82,6 +82,11 @@ fn limit_exceeded(file: &str, limit: Limit, actual: u64, allowed: u64) -> Label 
     tr!(key, file = file, actual = actual, allowed = allowed)
 }
 
+pub(crate) fn saved_as(path: &Path) -> Label {
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    tr!("animator.cloth.saved_as", file = name.as_ref())
+}
+
 pub(crate) fn body_fit(file: &str, error: &dyn Error) -> Label {
     tr!(
         "animator.refused.body_fit",

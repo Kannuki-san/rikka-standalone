@@ -394,7 +394,8 @@ impl Timeline {
             | Lane::Follow
             | Lane::Cut
             | Lane::Switches
-            | Lane::Outfit(_) => None,
+            | Lane::Outfit(_)
+            | Lane::Fastener(_) => None,
         }
     }
 

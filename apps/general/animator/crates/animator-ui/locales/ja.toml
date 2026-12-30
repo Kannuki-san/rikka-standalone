@@ -78,6 +78,7 @@ track = "カメラ切替"
 
 [animator.wardrobe]
 outfit = "衣装"
+fasteners = "留め具"
 
 [animator.wardrobe.slot]
 top = "トップス"

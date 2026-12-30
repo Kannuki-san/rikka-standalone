@@ -7,6 +7,7 @@ use rikka_physics_gpu::words;
 use crate::cloth::Cloth;
 use crate::error::{Error, Result};
 use crate::figure::FigureId;
+use crate::layout::TIE_WORDS;
 
 pub const READBACK_LAG: u32 = 4;
 const LAG: u64 = READBACK_LAG as u64;
@@ -16,6 +17,15 @@ pub(crate) const STATS_WORDS: u64 = 1;
 pub struct Particle {
     pub position: Vec3,
     pub velocity: Vec3,
+}
+
+/// What a fastener bears.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Strain {
+    /// The strongest pull on one of its ties, in newtons.
+    pub load: f32,
+    /// The share of its ties that were torn open since they were closed.
+    pub torn: f32,
 }
 
 struct PendingStats {
@@ -150,6 +160,42 @@ impl Cloth {
             .map(|&index| Particle {
                 position: Vec3::from_slice(&positions[index as usize][..3]),
                 velocity: Vec3::from_slice(&velocities[index as usize][..3]),
+            })
+            .collect())
+    }
+
+    /// What every fastener of the cloth asset bears.
+    pub fn read_fasteners(&self, figure: FigureId) -> Result<Vec<Strain>> {
+        let figure_state = self.figure(figure)?;
+        let topology = &figure_state.topology;
+        let mut strains = vec![(Strain::default(), 0u32); figure_state.asset.fasteners.len()];
+        if topology.ties.is_empty() {
+            return Ok(strains.into_iter().map(|(strain, _)| strain).collect());
+        }
+        let bytes = topology.ties.len() as u64 * TIE_WORDS * 4;
+        let mut batch = self.compute.batch();
+        let download = batch.download_range(
+            &figure_state.state,
+            figure_state.state_layout.strained,
+            bytes,
+        );
+        batch.submit()?;
+        let ties: Vec<[u32; TIE_WORDS as usize]> = words(download, bytes, Error::ShortReadback)?;
+        let rounds = figure_state.grabbing.ties();
+        for (at, (&(piece, index), [torn, load])) in topology.ties.iter().zip(ties).enumerate() {
+            let tie = figure_state.asset.pieces[piece].ties[index];
+            let (strain, count) = &mut strains[tie.fastener as usize];
+            let load = f32::from_bits(load) * topology.mean_mass[piece];
+            let is_torn = rounds.get(at).is_some_and(|tie| tie.round == torn);
+            strain.load = strain.load.max(load);
+            strain.torn += f32::from(u8::from(is_torn));
+            *count += 1;
+        }
+        Ok(strains
+            .into_iter()
+            .map(|(strain, count)| Strain {
+                torn: strain.torn / count.max(1) as f32,
+                ..strain
             })
             .collect())
     }

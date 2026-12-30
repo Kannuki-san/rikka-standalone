@@ -496,6 +496,7 @@ rikka-physics-bones = { path = "crates/physics/rikka-physics-bones" }
 rikka-physics-cloth = { path = "crates/physics/rikka-physics-cloth" }
 rikka-physics-collision = { path = "crates/physics/rikka-physics-collision" }
 rikka-physics-core = { path = "crates/physics/rikka-physics-core" }
+rikka-physics-dress = { path = "crates/physics/rikka-physics-dress" }
 rikka-physics-fluid = { path = "crates/physics/rikka-physics-fluid" }
 rikka-physics-geometry = { path = "crates/physics/rikka-physics-geometry" }
 rikka-physics-gpu = { path = "crates/physics/rikka-physics-gpu" }

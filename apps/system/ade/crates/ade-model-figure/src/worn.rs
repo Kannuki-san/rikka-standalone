@@ -2,7 +2,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use glam::Vec3;
 use rikka_model_core::PartSlot;
-use rikka_rk3d::{Document, ElementRef, Key, Mesh, MorphShape, Part, PartRef, Result, Scope};
+use rikka_rk3d::{
+    Document, ElementRef, Garment, HoldTo, Holding, Key, Mesh, MorphShape, Part, PartRef, Result,
+    Scope,
+};
 
 const SWINGS: f32 = 0.05;
 
@@ -35,11 +38,27 @@ impl Surface {
     }
 }
 
-/// Which points of a part hang on bones that swing. Physics moves them out of the way of a pose,
-/// so only their place at rest tells anything.
+fn loose(mesh: &Mesh, garment: &Garment) -> Vec<bool> {
+    let mut loose = vec![true; mesh.point_count()];
+    let fixed = garment
+        .holds
+        .iter()
+        .filter(|hold| hold.how == Holding::Fixed && hold.to == HoldTo::Body)
+        .flat_map(|hold| mesh.region_points(&hold.region.key));
+    for point in fixed {
+        loose[point as usize] = false;
+    }
+    loose
+}
+
+/// Which points of a part are loose cloth or hang on bones that swing. Physics moves them out of
+/// the way of a pose, so only their place at rest tells anything.
 #[must_use]
 pub fn swinging(place: &PartRef, part: &Part) -> Vec<bool> {
     let mesh = &part.mesh;
+    if let Some(garment) = &part.definition.garment {
+        return loose(mesh, garment);
+    }
     let home = Scope::Part(place.clone());
     let bones: BTreeSet<ElementRef> = part
         .definition

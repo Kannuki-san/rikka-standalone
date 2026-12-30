@@ -114,14 +114,25 @@ fn piece(
     }
     for (at, edge) in piece.edges.iter().enumerate() {
         let [i, j] = edge.ends;
-        if !within(i) || !within(j) || i == j || !(edge.rest > 0.0 && edge.rest.is_finite()) {
+        let stiff = edge
+            .stiffness
+            .is_none_or(|stiffness| stiffness >= 0.0 && stiffness.is_finite());
+        if !within(i)
+            || !within(j)
+            || i == j
+            || !stiff
+            || !(edge.rest > 0.0 && edge.rest.is_finite())
+        {
             return Err(PieceError::Edge(at));
         }
     }
     for (at, bend) in piece.bends.iter().enumerate() {
         let ids = [bend.hinge[0], bend.hinge[1], bend.wings[0], bend.wings[1]];
         let distinct = ids.iter().collect::<BTreeSet<_>>().len() == 4;
-        if !ids.iter().all(|&id| within(id)) || !distinct || !bend.rest_angle.is_finite() {
+        let shaped = bend.shape.iter().all(|corner| corner.is_finite())
+            && bend.scale >= 0.0
+            && bend.scale.is_finite();
+        if !ids.iter().all(|&id| within(id)) || !distinct || !shaped {
             return Err(PieceError::Bend(at));
         }
     }
@@ -131,6 +142,17 @@ fn piece(
             || !(tether.length >= 0.0 && tether.length.is_finite())
         {
             return Err(PieceError::Tether(at));
+        }
+    }
+    for (at, tie) in piece.ties.iter().enumerate() {
+        let [i, j] = tie.ends;
+        if !within(i)
+            || !within(j)
+            || i == j
+            || tie.fastener as usize >= asset.fasteners.len()
+            || !(tie.rest >= 0.0 && tie.rest.is_finite() && tie.at.is_finite())
+        {
+            return Err(PieceError::Tie(at));
         }
     }
     for (at, corners) in piece.triangles.iter().enumerate() {

@@ -40,6 +40,7 @@ pub struct Names {
     pub follow: Label,
     pub cut: Label,
     pub outfit: Label,
+    pub fasteners: Label,
     pub automation: Label,
     pub sounds: Vec<Label>,
     pub hands: [Label; 2],
@@ -77,6 +78,7 @@ impl Names {
             GroupKind::Follow => self.follow.as_str(),
             GroupKind::Cuts => self.cut.as_str(),
             GroupKind::Outfit => self.outfit.as_str(),
+            GroupKind::Fasteners => self.fasteners.as_str(),
         })
     }
 

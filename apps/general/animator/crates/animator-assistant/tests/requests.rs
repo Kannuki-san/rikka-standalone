@@ -233,3 +233,38 @@ async fn exports_name_a_target_and_a_fitting_file() {
     .expect_err("video is no motion format");
     assert!(error.contains("vmd"), "{error}");
 }
+
+#[tokio::test]
+async fn fasteners_close_whole_open_or_along_a_stretch() {
+    let fasten = |closed: Value| {
+        json!({ "op": "figure.fasten", "figure": "rin", "fastener": "coat#zip",
+                "closed": closed, "frame": 12 })
+    };
+    let read = changes(json!([
+        fasten(json!(true)),
+        fasten(json!(false)),
+        fasten(json!([0.0, 0.4])),
+        { "op": "figure.fabric", "figure": "rin", "garment": "coat", "fabric": "denim" },
+    ]))
+    .await
+    .expect("the steps read");
+    let closed: Vec<Option<[f32; 2]>> = read
+        .iter()
+        .filter_map(|change| match change {
+            Change::Fasten(change) => Some(change.closed),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        closed,
+        [Some([0.0, 1.0]), Some([0.0, 0.0]), Some([0.0, 0.4])]
+    );
+    assert!(matches!(&read[3], Change::Fabric { garment, .. } if garment == "coat"));
+    refusal(fasten(json!([0.6, 0.2]))).await;
+    refusal(json!({ "op": "figure.fasten", "figure": "rin", "fastener": "coat#zip" })).await;
+    let error = refusal(
+        json!({ "op": "figure.fabric", "figure": "rin", "garment": "coat", "fabric": "felt" }),
+    )
+    .await;
+    assert!(error.contains("denim"), "{error}");
+}

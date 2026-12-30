@@ -1,5 +1,5 @@
-use rikka_model_core::glam::{Quat, Vec2, Vec3, Vec4};
-use rikka_model_core::{ImageId, NodeId, Sampler, Transform};
+use rikka_model_core::glam::{Quat, Vec3};
+use rikka_model_core::{NodeId, Transform};
 use rustc_hash::FxHashMap;
 
 use crate::asset::{Reference, local_id};
@@ -90,6 +90,12 @@ pub enum UnityValue {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct UnityFields(Vec<(String, UnityValue)>);
+
+impl FromIterator<(String, UnityValue)> for UnityFields {
+    fn from_iter<I: IntoIterator<Item = (String, UnityValue)>>(fields: I) -> UnityFields {
+        UnityFields(fields.into_iter().collect())
+    }
+}
 
 impl UnityFields {
     #[must_use]
@@ -217,25 +223,6 @@ impl UnityComponent {
         }
         found
     }
-}
-
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct UnityMaterialValues {
-    pub shader: String,
-    pub queue: Option<i32>,
-    pub keywords: Vec<String>,
-    pub numbers: Vec<(String, f32)>,
-    pub colors: Vec<(String, Vec4)>,
-    pub textures: Vec<UnityTexture>,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct UnityTexture {
-    pub name: String,
-    pub image: ImageId,
-    pub offset: Vec2,
-    pub scale: Vec2,
-    pub sampler: Sampler,
 }
 
 pub(crate) struct RawComponent {

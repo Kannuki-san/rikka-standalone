@@ -359,7 +359,9 @@ impl Document {
                 let mut found = false;
                 for target in self.selected(place, covered, &places) {
                     found = true;
-                    if let Some(worn) = resolved.parts.get_mut(&target) {
+                    if part.definition.garment.is_none()
+                        && let Some(worn) = resolved.parts.get_mut(&target)
+                    {
                         worn.hidden.add(covered.region.as_ref());
                     }
                 }

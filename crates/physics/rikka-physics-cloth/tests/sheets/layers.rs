@@ -80,6 +80,8 @@ fn layered() -> Layered {
         rest_worlds: model.world_transforms(),
         limbs: Vec::new(),
         pieces: vec![inner, outer],
+        garments: Vec::new(),
+        fasteners: Vec::new(),
         body: sheet.asset.body.clone(),
     };
     Layered {

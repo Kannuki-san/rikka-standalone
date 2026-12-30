@@ -131,6 +131,8 @@ impl Worn {
             rest_worlds: boxes.asset.rest_worlds.clone(),
             limbs: vec![None, Some(Limb::LeftArm)],
             pieces: vec![piece],
+            garments: Vec::new(),
+            fasteners: Vec::new(),
             body,
         });
         Worn { boxes, asset }

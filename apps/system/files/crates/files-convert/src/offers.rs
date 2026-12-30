@@ -3,7 +3,7 @@ use rikka_mime::MimeType;
 use crate::kind::Kind;
 use crate::picture::is_drawing;
 use crate::strip::can_strip;
-use crate::target::{ModelFormat, MovieFormat, PictureFormat, SoundFormat, Target, extension_of};
+use crate::target::{MovieFormat, PictureFormat, SoundFormat, Target, extension_of};
 use crate::tuning::Scale;
 
 const SHRINKS: [Scale; 4] = [
@@ -55,15 +55,7 @@ fn candidates(kind: Kind, names: &[&str]) -> Vec<Target> {
             .into_iter()
             .chain(SoundFormat::AUDIO_EXTRACTION.map(Target::Extract))
             .collect(),
-        Kind::Model => ModelFormat::ALL
-            .into_iter()
-            .filter(|format| match format {
-                ModelFormat::Vrm => all(is_avatar),
-                ModelFormat::Unity => all(is_figure),
-                _ => true,
-            })
-            .map(Target::Model)
-            .collect(),
+        Kind::Model => vec![Target::Model],
     }
 }
 
@@ -71,19 +63,4 @@ fn shrinkable(name: &str) -> bool {
     !is_drawing(std::path::Path::new(name))
         && rikka_image::Format::from_extension(extension_of(name))
             .is_some_and(rikka_image::Format::can_encode)
-}
-
-fn is_avatar(name: &str) -> bool {
-    is_one_of(name, &["vrm", "rk3d"])
-}
-
-fn is_figure(name: &str) -> bool {
-    is_one_of(name, &["vrm", "rk3d", "pmx"])
-}
-
-fn is_one_of(name: &str, extensions: &[&str]) -> bool {
-    let extension = extension_of(name);
-    extensions
-        .iter()
-        .any(|known| extension.eq_ignore_ascii_case(known))
 }

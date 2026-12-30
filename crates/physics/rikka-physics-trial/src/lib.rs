@@ -8,7 +8,7 @@ mod act;
 mod guides;
 mod trial;
 
-pub use act::Act;
+pub use act::{Act, Arms};
 pub use guides::{Aids, Guides};
 pub use rikka_physics_bones::{Error, Pull, Result, RigSource};
 pub use rikka_physics_tailor::Wind;

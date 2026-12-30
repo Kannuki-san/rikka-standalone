@@ -16,7 +16,7 @@ use crate::inputs::{Joint, Posture};
 use crate::launch::Extent;
 use crate::layout::{
     AIM_VECS, BEND_CORNERS, CONTACT_WORDS, ColliderRecord, GEOMETRY_VECS, GOAL_VECS, NEAREST_WORDS,
-    PLANE_VECS, PieceRecord, Sections, TARGET_VECS, Topology, bake,
+    PLANE_VECS, PieceRecord, Sections, TARGET_VECS, TIE_WORDS, Topology, bake,
 };
 
 pub(crate) const VEC4: u64 = 16;
@@ -46,6 +46,7 @@ pub(crate) struct State {
     pub(crate) velocities: u64,
     pub(crate) turns: u64,
     pub(crate) held: u64,
+    pub(crate) strained: u64,
     pub(crate) size: u64,
 }
 
@@ -66,6 +67,7 @@ pub(crate) struct FrameLayout {
     pub(crate) colliders: u64,
     pub(crate) planes: u64,
     pub(crate) grabs: u64,
+    pub(crate) ties: u64,
     pub(crate) step_plan: u64,
     pub(crate) grabbed: u64,
     pub(crate) outputs: u64,
@@ -130,7 +132,8 @@ impl Figure {
         .launchable(compute.widest_launch())?;
         let (bytes, sections) = bake(&topology, &asset, &styles);
         let statics = compute.buffer(bytes.len() as u64)?;
-        let state_layout = state(count, topology.bends.len() as u64, body);
+        let ties = topology.ties.len() as u64;
+        let state_layout = state(count, topology.bends.len() as u64, body, ties);
         let state = compute.buffer(state_layout.size)?;
         let contacts = compute.buffer((count * CONTACT_WORDS * WORD).max(VEC4))?;
         let normals = compute.buffer(count * VEC4)?;
@@ -145,6 +148,7 @@ impl Figure {
             asset.pieces.len() as u64,
             topology.nodes.len() as u64,
             (colliders.len() as u64, planes as u64),
+            ties,
         );
         let frame = compute.buffer(frame_layout.size)?;
         let mut batch = compute.batch();
@@ -239,6 +243,10 @@ impl Figure {
         self.state.address() + self.state_layout.held
     }
 
+    pub(crate) fn strained(&self) -> u64 {
+        self.state.address() + self.state_layout.strained
+    }
+
     pub(crate) fn body_offset(&self, boundary: u32) -> u64 {
         self.posed_layout.body + u64::from(boundary) * u64::from(self.body_vertices()) * VEC4
     }
@@ -272,6 +280,10 @@ impl Figure {
             + u64::from(boundary) * MAX_GRABS as u64 * VEC4
     }
 
+    pub(crate) fn ties(&self) -> u64 {
+        self.frame.address() + self.frame_layout.ties
+    }
+
     pub(crate) fn grabbed(&self) -> u64 {
         self.frame.address() + self.frame_layout.grabbed
     }
@@ -302,15 +314,17 @@ impl BufferCarver {
     }
 }
 
-fn state(count: u64, bends: u64, body: u64) -> State {
+fn state(count: u64, bends: u64, body: u64, ties: u64) -> State {
     let velocities = count * VEC4;
     let turns = 2 * count * VEC4;
     let held = turns + bends * VEC4;
+    let strained = held + body * VEC4;
     State {
         velocities,
         turns,
         held,
-        size: (held + body * VEC4).max(VEC4),
+        strained,
+        size: (strained + (ties * TIE_WORDS * WORD).next_multiple_of(VEC4)).max(VEC4),
     }
 }
 
@@ -343,7 +357,13 @@ fn posed(count: u64, body: u64) -> Posed {
     }
 }
 
-fn frame(slots: u64, pieces: u64, nodes: u64, (colliders, planes): (u64, u64)) -> FrameLayout {
+fn frame(
+    slots: u64,
+    pieces: u64,
+    nodes: u64,
+    (colliders, planes): (u64, u64),
+    ties: u64,
+) -> FrameLayout {
     let boundaries = u64::from(BOUNDARIES);
     let mut carver = BufferCarver::default();
     let palettes = carver.take(boundaries * slots * MAT4);
@@ -351,6 +371,7 @@ fn frame(slots: u64, pieces: u64, nodes: u64, (colliders, planes): (u64, u64)) -
     let colliders = carver.take(boundaries * colliders * size_of::<ColliderRecord>() as u64);
     let planes = carver.take(boundaries * planes * VEC4);
     let grabs = carver.take(boundaries * MAX_GRABS as u64 * VEC4);
+    let ties = carver.take(ties * VEC4);
     let grabbed = carver.take(MAX_GRABBED as u64 * VEC4);
     let outputs = carver.take(nodes * 8);
     FrameLayout {
@@ -359,6 +380,7 @@ fn frame(slots: u64, pieces: u64, nodes: u64, (colliders, planes): (u64, u64)) -
         colliders,
         planes,
         grabs,
+        ties,
         step_plan: grabbed,
         grabbed,
         outputs,

@@ -183,6 +183,11 @@ fn key_entry(look: &Animator, key: &Key) -> Json {
             "frame": key.frame,
             "shown": key.shown,
         }),
+        Key::Fastener(key) => json!({
+            "lane": key.fastener,
+            "frame": key.frame,
+            "closed": [key.closed.from, key.closed.to],
+        }),
     }
 }
 

@@ -1,19 +1,18 @@
 use glam::{Vec2, Vec3};
-use rikka_mesh_build::edge_loop;
 use rikka_polymesh::Polymesh;
 use rikka_rk3d::{Key, PartRef};
 use rikka_uv_unwrap::{
     Chart, FOLD, Laying, Packing, Pins, Quality, charts, cut_between, cut_folds, even_out, lay_out,
-    pack, relax, seam_through, stitch, straighten,
+    pack, relax, stitch, straighten,
 };
 use serde::Deserialize;
 
 use crate::Told;
 use crate::bench::Bench;
-use crate::mesh::nearest_edge;
+use crate::line::Line;
 use crate::step::Act;
 use crate::value::words;
-use crate::wheres::{Chosen, Where, nearest_point, region_mask};
+use crate::wheres::{Chosen, Where, region_mask};
 
 #[derive(Clone, Debug, Deserialize)]
 pub(crate) struct Unwrap {
@@ -340,30 +339,5 @@ impl Act for Stitch {
                 Ok(())
             },
         )
-    }
-}
-
-struct Line<'a> {
-    path: Option<&'a [Vec3]>,
-    around: Option<Vec3>,
-    along: Option<Vec3>,
-}
-
-impl Line<'_> {
-    fn edges(&self, mesh: &Polymesh) -> Told<Vec<u32>> {
-        let mut edges = Vec::new();
-        if let Some(path) = self.path {
-            let points: Vec<u32> = path
-                .iter()
-                .filter_map(|&at| nearest_point(mesh, at, |_| true))
-                .map(|point| point as u32)
-                .collect();
-            edges = seam_through(mesh, &points).ok_or("`path` leaps between separate pieces")?;
-        }
-        if let Some(around) = self.around {
-            let edge = nearest_edge(mesh, around, self.along).ok_or("no edge lies there")?;
-            edges.extend(edge_loop(mesh, edge));
-        }
-        Ok(edges)
     }
 }

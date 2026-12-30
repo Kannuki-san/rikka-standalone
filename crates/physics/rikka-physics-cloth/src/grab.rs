@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use glam::Vec3;
-use rikka_physics_tailor::{Arm, ClothAsset, Grab, Handling, MAX_GRABS};
+use rikka_physics_tailor::{Arm, ClothAsset, Grab, Handling, MAX_GRABS, Tie};
 
 use crate::error::{Error, Result};
 use crate::figure::{BOUNDARIES, FigureId};
@@ -21,6 +21,13 @@ pub(crate) struct GrabState {
     points: Vec<GrabPoint>,
     grips: [f32; 2],
     loosened: Vec<f32>,
+    ties: Vec<TieState>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct TieState {
+    closed: bool,
+    pub(crate) round: u32,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -31,6 +38,7 @@ pub(crate) struct GrabTransition {
     pub(crate) pieces: Vec<f32>,
     pub(crate) grips: [f32; 2],
     pub(crate) holds: Vec<f32>,
+    pub(crate) ties: Vec<[f32; 4]>,
     pub(crate) changed: bool,
 }
 
@@ -62,7 +70,37 @@ fn loosened(asset: &ClothAsset, handling: &Handling) -> Vec<f32> {
         .collect()
 }
 
+fn is_closed(tie: &Tie, handling: &Handling) -> bool {
+    let closing = handling
+        .closings
+        .iter()
+        .find(|closing| closing.fastener == tie.fastener as usize);
+    closing.is_none_or(|closing| closing.holds(tie.at))
+}
+
 impl GrabState {
+    fn tied(&self, topology: &Topology, asset: &ClothAsset, handling: &Handling) -> Vec<TieState> {
+        topology
+            .ties
+            .iter()
+            .enumerate()
+            .map(|(at, &(piece, index))| {
+                let closed = is_closed(&asset.pieces[piece].ties[index], handling);
+                match self.ties.get(at) {
+                    Some(before) => TieState {
+                        closed,
+                        round: before.round + u32::from(closed && !before.closed),
+                    },
+                    None => TieState { closed, round: 1 },
+                }
+            })
+            .collect()
+    }
+
+    pub(crate) fn ties(&self) -> &[TieState] {
+        &self.ties
+    }
+
     pub(crate) fn plan(
         &mut self,
         topology: &Topology,
@@ -92,6 +130,7 @@ impl GrabState {
             points: to.clone(),
             grips: grips(handling),
             loosened: loosened(asset, handling),
+            ties: self.tied(topology, asset, handling),
         };
         let changed = *self != next;
         *self = next;
@@ -135,6 +174,24 @@ impl GrabState {
                 .map(|piece| 1.0 - self.loosened.get(piece).copied().unwrap_or(0.0))
                 .collect(),
             pieces,
+            ties: topology
+                .ties
+                .iter()
+                .zip(&self.ties)
+                .map(|(&(piece, index), tie)| {
+                    let fastener = asset.pieces[piece].ties[index].fastener as usize;
+                    let strength = asset
+                        .fasteners
+                        .get(fastener)
+                        .and_then(|fastener| fastener.strength);
+                    [
+                        f32::from(u8::from(tie.closed)),
+                        strength.map_or(0.0, |strength| strength / topology.mean_mass[piece]),
+                        f32::from_bits(tie.round),
+                        topology.mean_mass[piece],
+                    ]
+                })
+                .collect(),
             changed,
         }
     }
@@ -174,9 +231,23 @@ pub(crate) fn validate(figure: FigureId, handling: &Handling, asset: &ClothAsset
         && handling
             .fastenings
             .iter()
-            .all(|fastening| fastening.hold.is_finite());
+            .all(|fastening| fastening.hold.is_finite())
+        && handling
+            .closings
+            .iter()
+            .all(|closing| closing.from.is_finite() && closing.to.is_finite());
     if !finite {
         return Err(Error::NonFiniteGrab(figure));
+    }
+    if let Some(closing) = handling
+        .closings
+        .iter()
+        .find(|closing| closing.fastener >= asset.fasteners.len())
+    {
+        return Err(Error::UnknownFastener {
+            figure,
+            fastener: closing.fastener,
+        });
     }
     if grabs.len() > MAX_GRABS {
         return Err(Error::TooManyGrabs {

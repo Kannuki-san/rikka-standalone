@@ -79,11 +79,8 @@ pub(crate) fn sheet_asset(
     }
     let mut edges = Vec::new();
     let link = |edges: &mut Vec<Edge>, a: u32, b: u32, kind: EdgeKind| {
-        edges.push(Edge {
-            ends: [a, b],
-            rest: rest[a as usize].distance(rest[b as usize]),
-            kind,
-        });
+        let apart = rest[a as usize].distance(rest[b as usize]);
+        edges.push(Edge::new([a, b], apart, kind));
     };
     for row in 0..rows {
         for column in 0..columns {
@@ -134,6 +131,9 @@ pub(crate) fn sheet_asset(
                 relief_depth: 0.0,
                 spread: 1.0,
                 support: Vec3::ZERO,
+                garment: None,
+                cling: None,
+                friction: None,
             })
         })
         .collect();
@@ -168,6 +168,7 @@ pub(crate) fn sheet_asset(
         edges,
         bends,
         tethers,
+        ties: Vec::new(),
         triangles: triangles.clone(),
         strand_nodes: Vec::new(),
         bindings,
@@ -185,6 +186,8 @@ pub(crate) fn sheet_asset(
         rest_worlds: model.world_transforms(),
         limbs: Vec::new(),
         pieces: vec![piece],
+        garments: Vec::new(),
+        fasteners: Vec::new(),
         body: Body::default(),
     };
     (model, Arc::new(asset))
@@ -211,13 +214,7 @@ fn hinges(triangles: &[[u32; 3]], rest: &[Vec3]) -> Vec<Bend> {
             };
             let (a, b) = (shared[0], shared[1]);
             let (c, d) = (wing(first), wing(second));
-            let mut bend = Bend {
-                hinge: [a, b],
-                wings: [c, d],
-                rest_angle: 0.0,
-            };
-            bend.rest_angle = bend.angle(rest);
-            bends.push(bend);
+            bends.push(Bend::resting([a, b], [c, d], rest));
         }
     }
     bends

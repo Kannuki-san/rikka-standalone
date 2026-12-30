@@ -4,7 +4,7 @@ use std::sync::Arc;
 use glam::{Quat, Vec3};
 use serde::{Deserialize, Serialize};
 
-use super::{Expression, Materials, Part, Skeleton};
+use super::{Expression, Gaze, Materials, Part, Skeleton};
 use crate::key::Key;
 use crate::reference::{ElementRef, PartRef};
 
@@ -26,6 +26,8 @@ pub struct BodyDefinition {
     pub wear: BTreeSet<PartRef>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub shapes: BTreeMap<Key, BodyShape>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gaze: Option<Gaze>,
 }
 
 /// A named measure of the figure, such as height, that moves morphs and bones together.

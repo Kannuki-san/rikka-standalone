@@ -4,7 +4,7 @@ mod round;
 
 use std::sync::Arc;
 
-use glam::Mat4;
+use glam::{Mat4, Vec3};
 use rikka_gpu::Batch;
 use rikka_model_core::NodeId;
 use rikka_physics_tailor::Arm;
@@ -40,6 +40,7 @@ pub(crate) struct StepPlan {
     pub(crate) colliders: Vec<ColliderRecord>,
     pub(crate) planes: Vec<[f32; 4]>,
     pub(crate) grabs: Vec<[f32; 4]>,
+    pub(crate) ties: Vec<[f32; 4]>,
     pub(crate) grabbed: u32,
     pub(crate) grips: [f32; 2],
     pub(crate) settling: bool,
@@ -205,6 +206,7 @@ impl Cloth {
             let mut inertia_context =
                 |figure: &mut Figure, from: &[Joint], to: &[Joint], warming: Option<[f32; 2]>| {
                     let Figure {
+                        asset,
                         topology,
                         styles,
                         motion,
@@ -217,7 +219,7 @@ impl Cloth {
                         holds: &grips.holds,
                         gravity,
                         dt,
-                        carried_whole: warming.is_some(),
+                        carried_whole: warming.is_some() && asset.garments.is_empty(),
                     };
                     let substeps = inertia_context.substeps(from, to, effort.substeps);
                     let mut pieces = inertia_context.pieces(from, to, &mut motion.smoothed);
@@ -229,7 +231,11 @@ impl Cloth {
                     for ((record, grab), hold) in
                         pieces.iter_mut().zip(&grips.pieces).zip(&grips.holds)
                     {
-                        record.grab = [grab.max(1.0 - hold), *hold, 0.0, 0.0];
+                        let eased = match asset.garments.is_empty() {
+                            true => 1.0 - hold,
+                            false => 0.0,
+                        };
+                        record.grab = [grab.max(1.0 - hold), *hold, eased, 0.0];
                         record.layer_triangles[2] &= !touching;
                     }
                     let mut palettes = Vec::with_capacity(from.len() * BOUNDARIES as usize);
@@ -248,6 +254,7 @@ impl Cloth {
                         colliders: placed,
                         planes,
                         grabs: grips.slots(warming),
+                        ties: grips.ties.clone(),
                         grabbed: grips.entries.len() as u32,
                         grips: grips.grips,
                         settling: warming.is_some(),
@@ -280,9 +287,14 @@ impl Cloth {
                 let share = |at: usize| (at as f32 / blended as f32).min(1.0);
                 let mut from = Vec::with_capacity(current.len());
                 let mut to = Vec::with_capacity(current.len());
-                blend_into(&bind, &current, share(0), &mut from);
+                let pivots: Vec<Vec3> = figure
+                    .inverse_rest
+                    .iter()
+                    .map(|inverse| inverse.inverse().w_axis.truncate())
+                    .collect();
+                pose_into(&bind, &current, &pivots, share(0), &mut from);
                 for (step, round) in rounds.iter_mut().enumerate().take(warm) {
-                    blend_into(&bind, &current, share(step + 1), &mut to);
+                    pose_into(&bind, &current, &pivots, share(step + 1), &mut to);
                     let warming = [share(step), share(step + 1)];
                     round.push(StepPlan {
                         fresh: step == 0,
@@ -366,6 +378,16 @@ fn blend_into(from: &[Joint], to: &[Joint], share: f32, blended: &mut Vec<Joint>
         from.iter()
             .zip(to)
             .map(|(start, end)| start.lerp(end, share)),
+    );
+}
+
+fn pose_into(from: &[Joint], to: &[Joint], pivots: &[Vec3], share: f32, posed: &mut Vec<Joint>) {
+    posed.clear();
+    posed.extend(
+        from.iter()
+            .zip(to)
+            .zip(pivots)
+            .map(|((start, end), pivot)| start.turned(end, *pivot, share)),
     );
 }
 

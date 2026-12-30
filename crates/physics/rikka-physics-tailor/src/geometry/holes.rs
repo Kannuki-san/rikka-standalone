@@ -44,9 +44,17 @@ pub(crate) fn quality(corners: [Vec3; 3]) -> f32 {
     }
 }
 
-pub(crate) fn fill_holes(positions: &[Vec3], triangles: &mut Vec<[u32; 3]>, limit: HoleLimit) {
+pub(crate) fn fill_holes(
+    positions: &[Vec3],
+    triangles: &mut Vec<[u32; 3]>,
+    limit: HoleLimit,
+    is_opening: impl Fn(&[u32]) -> bool,
+) {
     let mut sides = sides_of(triangles);
     for hole in loops(triangles, &sides) {
+        if is_opening(&hole) {
+            continue;
+        }
         let perimeter: f32 = (0..hole.len())
             .map(|at| {
                 positions[hole[at] as usize]

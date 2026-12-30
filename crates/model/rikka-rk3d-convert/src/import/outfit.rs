@@ -4,7 +4,7 @@ use std::sync::Arc;
 use glam::{Mat4, Quat};
 use rikka_model_core::{HumanBone, Model, PartSlot, Transform, Warning};
 use rikka_rk3d::{
-    Bone, Document, ElementNames, ElementRef, Key, KeyMaker, Mention, MmdPart, ModelKind, Outfit,
+    Bone, Document, ElementNames, ElementRef, Key, KeyMaker, Mention, ModelKind, Outfit,
     OutfitDefinition, Owner, PartDefinition, PartRef, Scope, Selected, Source,
 };
 use rustc_hash::FxHashMap;
@@ -13,7 +13,7 @@ use super::parts::layer;
 use super::shared::{BodyFaces, connected_to, keep_faces};
 use super::{Converted, FromModel, from_model};
 use crate::error::{Error, Result};
-use crate::skinning::{carried, follow, joint_bone};
+use crate::skinning::follow;
 
 const FAR_APART: f32 = 0.02;
 
@@ -182,9 +182,6 @@ impl<'d> Fitting<'d> {
                 follow(&mut part.mesh, &home, attach.as_ref(), |bone| {
                     moves.get(bone).copied()
                 });
-                if let Some(mmd) = &mut part.definition.targets.mmd {
-                    carry_physics(mmd, &home, &moves);
-                }
             }
         }
         self.pick_clothes(&places)?;
@@ -679,24 +676,5 @@ fn ornaments(figure: PartDefinition, is_new: impl Fn(&ElementRef) -> bool) -> Pa
         swings,
         constraints,
         ..PartDefinition::new("Accessories", slot)
-    }
-}
-
-fn carry_physics(mmd: &mut MmdPart, home: &Scope, moves: &BTreeMap<ElementRef, Mat4>) {
-    let of = |bone: Option<&ElementRef>| {
-        bone.and_then(|bone| moves.get(&bone.resolved(home)).copied())
-            .unwrap_or(Mat4::IDENTITY)
-    };
-    let of_joints: Vec<Mat4> = mmd
-        .joints
-        .iter()
-        .map(|joint| of(joint_bone(mmd, joint)))
-        .collect();
-    for (joint, moved) in mmd.joints.iter_mut().zip(of_joints) {
-        (joint.position, joint.rotation) = carried(moved, joint.position, joint.rotation);
-    }
-    for body in &mut mmd.bodies {
-        let moved = of(body.bone.as_ref());
-        (body.position, body.rotation) = carried(moved, body.position, body.rotation);
     }
 }

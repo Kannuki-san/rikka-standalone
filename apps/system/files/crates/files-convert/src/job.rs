@@ -83,8 +83,8 @@ fn one(source: &Path, request: &Request, watch: &Watch) -> Result<(), ConvertErr
         Target::Movie(format) => {
             write_output(&|draft| convert_movie(source, format, tuning, draft, watch))
         }
-        Target::Model(format) => {
-            convert_model(source, format, folder, &output, watch)?;
+        Target::Model => {
+            convert_model(source, folder, &output, watch)?;
             Ok(())
         }
     }

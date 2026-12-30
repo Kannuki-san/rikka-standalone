@@ -141,6 +141,10 @@ pub fn outfit_label() -> Label {
     tr!("animator.wardrobe.outfit")
 }
 
+pub fn fasteners_label() -> Label {
+    tr!("animator.wardrobe.fasteners")
+}
+
 pub fn slot_label(slot: PartSlot) -> Label {
     match slot {
         PartSlot::Top => tr!("animator.wardrobe.slot.top"),

@@ -46,6 +46,17 @@ impl Surface {
     }
 
     #[must_use]
+    pub fn place(&self, key: VertexKey) -> Option<Vec3> {
+        let sources = self.posed.sources();
+        let index = sources
+            .binary_search_by_key(&(key.node.0, key.vertex), |(node, vertex)| {
+                (node.0, *vertex)
+            })
+            .ok()?;
+        self.posed.points().get(index).copied()
+    }
+
+    #[must_use]
     pub fn points(&self) -> &[Vec3] {
         self.posed.points()
     }

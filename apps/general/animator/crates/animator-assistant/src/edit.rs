@@ -4,16 +4,16 @@ use animator_fluid::{Aim, EmitterSetting, Preset as LiquidPreset};
 use animator_prop::PropSetting;
 use animator_refine::{Dial, Preset as RefinePreset};
 use animator_screen::Fit;
-use rikka_assist_steps::{Fields, Parsed, change_name, steps, triple, unknown};
+use rikka_assist_steps::{Fields, Parsed, change_name, point, steps, triple, unknown};
 use rikka_mmd::VmdCurve;
-use rikka_model_core::PartSlot;
 use rikka_model_core::glam::Vec3;
+use rikka_model_core::{Fabric, PartSlot};
 use serde_json::{Map, Value as Json, json};
 
 use crate::request::{
-    BoneChange, BoneKey, BoneRef, Change, EditRequest, HoldChange, HolderRef, ItemStep,
-    LiquidChange, LiquidShape, LiquidStep, OutfitChange, ParentChange, ParentTo, RefineChange,
-    Resting, ScreenChange, ScreenShown, SpotChange, Step, TakeOffChange, ToolRequest,
+    BoneChange, BoneKey, BoneRef, Change, EditRequest, FastenChange, HoldChange, HolderRef,
+    ItemStep, LiquidChange, LiquidShape, LiquidStep, OutfitChange, ParentChange, ParentTo,
+    RefineChange, Resting, ScreenChange, ScreenShown, SpotChange, Step, TakeOffChange, ToolRequest,
 };
 use crate::steps::STEPS;
 use crate::vocabulary::side_named;
@@ -211,8 +211,52 @@ fn unread(op: &str) -> String {
     format!("`{op}` is not understood")
 }
 
+fn closed(value: &Json) -> Parsed<[f32; 2]> {
+    match value.as_bool() {
+        Some(true) => Ok([0.0, 1.0]),
+        Some(false) => Ok([0.0, 0.0]),
+        None => {
+            let span = point(value)?;
+            let (from, to) = (span.x, span.y);
+            let share = 0.0..=1.0;
+            match share.contains(&from) && share.contains(&to) && from <= to {
+                true => Ok([from, to]),
+                false => Err(format!(
+                    "takes true, false or a rising pair within 0 and 1, not {value}"
+                )),
+            }
+        }
+    }
+}
+
+fn fasten(fields: &mut Fields) -> Parsed<Change> {
+    let change = FastenChange {
+        figure: fields.needed_text("figure")?,
+        fastener: fields.needed_text("fastener")?,
+        closed: fields.read("closed", closed)?,
+        frame: fields.count("frame")?,
+        strength: fields.number("strength")?,
+        place: fields.number("place")?,
+    };
+    if change.closed.is_none() && change.strength.is_none() && change.place.is_none() {
+        return Err("figure.fasten needs `closed`, `strength` or `place`".to_owned());
+    }
+    Ok(Change::Fasten(change))
+}
+
 fn figure(op: &str, fields: &mut Fields) -> Parsed<Change> {
     Ok(match op {
+        "figure.fasten" => fasten(fields)?,
+        "figure.fabric" => {
+            let fabric = fields.needed_text("fabric")?;
+            Change::Fabric {
+                figure: fields.needed_text("figure")?,
+                garment: fields.needed_text("garment")?,
+                fabric: Fabric::named(&fabric).ok_or_else(|| {
+                    unknown("fabric", &fabric, Fabric::ALL.iter().map(|(name, _)| *name))
+                })?,
+            }
+        }
         "figure.outfit" => {
             let (parts, materials) = garments(fields)?;
             Change::Outfit(OutfitChange {

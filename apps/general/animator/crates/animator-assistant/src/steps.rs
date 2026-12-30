@@ -9,7 +9,7 @@ use rikka_assist_steps::kind::{
     choice, flag, integer, map, number, numbers, pair, text, text_or_integer, texts, triple,
 };
 use rikka_assist_steps::{Field, Op};
-use rikka_model_core::PartSlot;
+use rikka_model_core::{Fabric, PartSlot};
 use rikka_physics_tailor::Preset;
 use rikka_tool::{Schema, json};
 
@@ -168,6 +168,14 @@ fn pieces() -> Schema {
             .optional("reset", flag())
             .closed(),
     )
+}
+
+fn fabric() -> Schema {
+    choice(Fabric::ALL.map(|(name, _)| name))
+}
+
+fn flag_or_pair() -> Schema {
+    Schema::any_of([flag(), pair()])
 }
 
 fn bone_keys() -> Schema {
@@ -361,6 +369,27 @@ pub(crate) static STEPS: &[Op] = &[
             field("gravity", number),
             field("feel", feel),
             field("pieces", pieces),
+        ]],
+    ),
+    Op::new(
+        "figure.fabric",
+        "What a garment that the model tells of is made of.",
+        &[&[
+            FIGURE,
+            field("garment", text).needed(),
+            field("fabric", fabric).needed(),
+        ]],
+    ),
+    Op::new(
+        "figure.fasten",
+        "Closes or undoes a button, zipper or other fastener from `frame` on.",
+        &[&[
+            FIGURE,
+            field("fastener", text).needed(),
+            field("closed", flag_or_pair).about("a zipper also as [from, to], 0 its lower end"),
+            FRAME,
+            field("strength", number).about("newtons that tear it open, 0 for never"),
+            field("place", number).about("0–1 along its opening"),
         ]],
     ),
     Op::new(

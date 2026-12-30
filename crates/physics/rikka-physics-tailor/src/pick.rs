@@ -1,6 +1,6 @@
 use glam::Vec3;
 
-use crate::asset::ClothAsset;
+use crate::asset::{ClothAsset, Particle};
 
 const MIN_WEIGHT: f32 = 0.02;
 const LAYER_TIE: f32 = 0.003;
@@ -19,8 +19,31 @@ pub struct PickWeight {
 }
 
 impl ClothAsset {
+    /// The cloth around a place at rest, without what is sewn on.
     #[must_use]
     pub fn pick(&self, at: Vec3, radius: f32) -> Option<ParticlePick> {
+        self.pick_from(at, radius, |particle| !particle.pinned)
+    }
+
+    /// Like [`ClothAsset::pick`], with what is sewn on, for pieces whose seams let go.
+    #[must_use]
+    pub fn pick_loosened(&self, at: Vec3, radius: f32) -> Option<ParticlePick> {
+        self.pick_from(at, radius, |_| true)
+    }
+
+    /// The cloth of one garment around a place at rest, with what is sewn on.
+    #[must_use]
+    pub fn pick_garment(&self, garment: u32, at: Vec3, radius: f32) -> Option<ParticlePick> {
+        self.pick_from(at, radius, |particle| particle.garment == Some(garment))
+    }
+
+    fn pick_from(
+        &self,
+        at: Vec3,
+        radius: f32,
+        counts: impl Fn(&Particle) -> bool,
+    ) -> Option<ParticlePick> {
+        let counts = &counts;
         if radius.is_nan() || radius <= 0.0 || !at.is_finite() {
             return None;
         }
@@ -33,7 +56,7 @@ impl ClothAsset {
                     .particles
                     .iter()
                     .enumerate()
-                    .filter(|(_, particle)| !particle.pinned)
+                    .filter(|(_, particle)| counts(particle))
                     .map(move |(particle, data)| (index, particle, data.rest.distance(at)))
             })
             .min_by(|one, two| {
@@ -51,7 +74,7 @@ impl ClothAsset {
             .particles
             .iter()
             .enumerate()
-            .filter(|(_, particle)| !particle.pinned)
+            .filter(|(_, particle)| counts(particle))
             .filter_map(|(particle, data)| {
                 let weight = if particle == centre {
                     1.0

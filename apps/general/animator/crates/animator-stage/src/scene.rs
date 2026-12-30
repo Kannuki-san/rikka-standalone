@@ -14,7 +14,7 @@ use rikka_model::mmd::FRAMES_PER_SECOND;
 use rikka_physics_tailor::Quality;
 use rustc_hash::FxHashMap;
 
-use crate::cloth::FigureCloth;
+use crate::cloth::{ClothTool, FastenerDraft, FigureCloth};
 use crate::fluid::Liquids;
 use crate::marks::LightDraft;
 use crate::pending::Pending;
@@ -51,7 +51,8 @@ pub(super) struct Scene {
     pub(super) pending: Option<Pending>,
     pub(super) focus: Option<FigureId>,
     pub(super) figure_cloth: FxHashMap<FigureId, FigureCloth>,
-    pub(super) paint_figure: Option<FigureId>,
+    pub(super) cloth_tool: Option<(FigureId, ClothTool)>,
+    pub(super) fastening: Option<FastenerDraft>,
     pub(super) liquid_paused: bool,
     pub(super) recomputes: u64,
     pub(super) listening: Option<Arc<[Source]>>,
@@ -85,7 +86,8 @@ impl Scene {
             pending: None,
             focus: None,
             figure_cloth: FxHashMap::default(),
-            paint_figure: None,
+            cloth_tool: None,
+            fastening: None,
             liquid_paused: false,
             recomputes: 0,
             listening: None,

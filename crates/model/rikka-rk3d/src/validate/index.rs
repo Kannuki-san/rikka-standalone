@@ -67,13 +67,7 @@ impl Index {
                 );
             }
             index.add(ElementKind::Region, &scope, part.mesh.regions.keys());
-            if let Some(mmd) = &definition.targets.mmd {
-                index.add(
-                    ElementKind::MmdBody,
-                    &scope,
-                    mmd.bodies.iter().map(|body| &body.key),
-                );
-            }
+            index.add(ElementKind::Path, &scope, part.mesh.paths.keys());
             index.slots.extend(
                 definition
                     .materials

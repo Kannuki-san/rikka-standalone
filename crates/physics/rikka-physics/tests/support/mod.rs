@@ -80,11 +80,8 @@ pub(crate) fn curtain(columns: u32, rows: u32, spacing: f32, top: f32) -> Curtai
         for column in 0..columns {
             let mut link = |b: u32, kind: EdgeKind| {
                 let a = at(row, column);
-                edges.push(Edge {
-                    ends: [a, b],
-                    rest: rest[a as usize].distance(rest[b as usize]),
-                    kind,
-                });
+                let apart = rest[a as usize].distance(rest[b as usize]);
+                edges.push(Edge::new([a, b], apart, kind));
             };
             if column + 1 < columns {
                 link(at(row, column + 1), EdgeKind::Structural);
@@ -117,6 +114,9 @@ pub(crate) fn curtain(columns: u32, rows: u32, spacing: f32, top: f32) -> Curtai
                 relief_depth: 0.0,
                 spread: 1.0,
                 support: Vec3::ZERO,
+                garment: None,
+                cling: None,
+                friction: None,
             })
         })
         .collect();
@@ -148,6 +148,7 @@ pub(crate) fn curtain(columns: u32, rows: u32, spacing: f32, top: f32) -> Curtai
         edges,
         bends: hinges(&triangles, &rest),
         tethers,
+        ties: Vec::new(),
         triangles: triangles.clone(),
         strand_nodes: Vec::new(),
         bindings,
@@ -169,6 +170,8 @@ pub(crate) fn curtain(columns: u32, rows: u32, spacing: f32, top: f32) -> Curtai
         rest_worlds: model.world_transforms(),
         limbs: Vec::new(),
         pieces: vec![piece],
+        garments: Vec::new(),
+        fasteners: Vec::new(),
         body: Body::default(),
     };
     Curtain {
@@ -198,13 +201,7 @@ fn hinges(triangles: &[[u32; 3]], rest: &[Vec3]) -> Vec<Bend> {
             };
             let (a, b) = (shared[0], shared[1]);
             let (c, d) = (wing(first), wing(second));
-            let mut bend = Bend {
-                hinge: [a, b],
-                wings: [c, d],
-                rest_angle: 0.0,
-            };
-            bend.rest_angle = bend.angle(rest);
-            bends.push(bend);
+            bends.push(Bend::resting([a, b], [c, d], rest));
         }
     }
     bends

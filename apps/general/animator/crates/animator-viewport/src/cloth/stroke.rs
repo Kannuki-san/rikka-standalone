@@ -4,7 +4,7 @@ use animator_cast::FigureId;
 use animator_cloth::{Brush, Dab};
 use animator_stage::{Lens, Stage};
 use rikka_app::prelude::*;
-use rikka_physics_tailor::ClothSettings;
+use rikka_physics_tailor::{ClothSettings, VertexKey};
 
 const SPACING: f32 = 0.3;
 
@@ -78,13 +78,24 @@ impl Stroke {
             return false;
         };
         let (_, _, pixel) = lens.sideways(hit.point);
-        let mirror = stage
-            .figure_cloth_for(self.figure)
-            .map(|figure_cloth| Arc::clone(&figure_cloth.mirror));
+        let figure_cloth = stage.figure_cloth_for(self.figure);
+        let mirror = figure_cloth.map(|figure_cloth| Arc::clone(&figure_cloth.mirror));
+        let told = figure_cloth
+            .and_then(|figure_cloth| figure_cloth.analysis.as_deref())
+            .and_then(|analysis| analysis.garments());
+        let is_garment = |key: VertexKey| {
+            told.is_none_or(|garments| {
+                garments.garments.iter().any(|garment| {
+                    garment.node == key.node
+                        && (garment.first..garment.first + garment.count).contains(&key.vertex)
+                })
+            })
+        };
         brush.dab(
             &mut self.working,
             &paint_surface.surface,
             mirror.as_deref(),
+            is_garment,
             Dab {
                 centre: hit.point,
                 radius: brush.radius * pixel,

@@ -60,23 +60,11 @@ fn renumbered(base: &Document, ours: &Document, theirs: &Document) -> Document {
         let Some(part) = result.part_mut(&place) else {
             continue;
         };
-        let mut shown = None;
         for (at, mesh) in part.meshes_mut() {
             if let (Some(base), Some(ours)) = (base.mesh_at(&at), ours.mesh_at(&at))
                 && let Some(shift) = shift(base, ours, mesh)
             {
                 mesh.shift_ids(&shift);
-                if at == MeshPlace::Shown {
-                    shown = Some(shift);
-                }
-            }
-        }
-        if let (Some(shift), Some(mmd)) = (shown, &mut part.definition.targets.mmd) {
-            for body in &mut mmd.soft_bodies {
-                for anchor in &mut body.anchors {
-                    anchor.point = shift.point(anchor.point);
-                }
-                body.pins = body.pins.iter().map(|&id| shift.point(id)).collect();
             }
         }
     }

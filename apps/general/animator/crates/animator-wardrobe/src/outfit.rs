@@ -5,6 +5,8 @@ use rikka_keyframe::Framed;
 
 use rikka_model_core::PartSlot;
 
+use crate::fastening::{Closed, FastenerKey, Travel, closed_at};
+
 const FRAME_SLACK: f32 = 1e-3;
 
 fn whole_frame(frame: f32) -> u32 {
@@ -55,6 +57,7 @@ impl Keyframe for ShownKey {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Outfit {
     pub keys: Tracks<ShownKey>,
+    pub fasteners: Tracks<FastenerKey>,
     hidden: BTreeSet<String>,
     slots: BTreeMap<String, PartSlot>,
 }
@@ -63,11 +66,13 @@ impl Outfit {
     #[must_use]
     pub fn new(
         keys: Tracks<ShownKey>,
+        fasteners: Tracks<FastenerKey>,
         hidden: BTreeSet<String>,
         slots: BTreeMap<String, PartSlot>,
     ) -> Self {
         Self {
             keys,
+            fasteners,
             hidden,
             slots,
         }
@@ -75,7 +80,17 @@ impl Outfit {
 
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.keys.is_empty() && self.is_undressed()
+        !self.is_keyed_at_all() && self.is_undressed()
+    }
+
+    #[must_use]
+    pub fn is_keyed_at_all(&self) -> bool {
+        !self.keys.is_empty() || !self.fasteners.is_empty()
+    }
+
+    #[must_use]
+    pub fn closed(&self, fastener: &str, frame: f32, travel: Travel) -> Closed {
+        closed_at(&self.fasteners, fastener, frame, travel)
     }
 
     #[must_use]
@@ -160,6 +175,7 @@ impl Outfit {
     pub fn dressing(&self) -> Outfit {
         Self {
             keys: Tracks::default(),
+            fasteners: Tracks::default(),
             hidden: self.hidden.clone(),
             slots: self.slots.clone(),
         }
@@ -167,12 +183,13 @@ impl Outfit {
 
     pub fn merge(&mut self, other: Outfit) {
         self.keys.merge(other.keys);
+        self.fasteners.merge(other.fasteners);
         self.hidden.extend(other.hidden);
         self.slots.extend(other.slots);
     }
 
     #[must_use]
     pub fn last_frame(&self) -> Option<u32> {
-        self.keys.last_frame()
+        self.keys.last_frame().max(self.fasteners.last_frame())
     }
 }

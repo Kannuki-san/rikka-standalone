@@ -32,6 +32,7 @@ rikka-model-core.workspace = true
 rikka-model-gpu.workspace = true
 rikka-model.workspace = true
 rikka-parallel.workspace = true
+rikka-physics-dress.workspace = true
 rikka-renderer-3d.workspace = true
 rikka-renderer.workspace = true
 rikka-rk3d.workspace = true

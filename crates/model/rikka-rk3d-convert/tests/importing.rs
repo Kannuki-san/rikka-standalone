@@ -1,10 +1,10 @@
-use rikka_mmd::{Pmx, PmxMorph};
+use rikka_mmd::Pmx;
 use rikka_model_core::glam::Vec3;
 use rikka_model_core::{HumanBone, MorphTarget, Outline, OutlineWidth, Shading, Toon, Unlit};
 use rikka_rk3d::{
-    Document, MmdPanel, MmdTail, ModelKind, Owner, PartRef, PoseRole, RestPose, Role, Rule, Viseme,
+    Document, FacePanel, ModelKind, Owner, PartRef, PoseRole, RestPose, Role, Rule, Viseme,
 };
-use rikka_rk3d_convert::{FromModel, Purpose, from_model, to_model};
+use rikka_rk3d_convert::{FromModel, from_model, to_model};
 
 use crate::support::{AVATAR, FOX, KNIGHT, MIKU, converted, document, imported, key};
 
@@ -16,6 +16,25 @@ fn converted_models_can_be_saved_and_read_back() {
         let read = Document::from_bytes(&bytes).unwrap();
         assert_eq!(read.document, document, "{name}");
     }
+}
+
+#[test]
+fn triangles_without_an_area_are_left_out() {
+    let faces = |document: &Document| -> usize {
+        let parts = document.body.parts.values();
+        let worn = document
+            .outfits
+            .values()
+            .flat_map(|held| held.parts.values());
+        parts.chain(worn).map(|part| part.mesh.face_count()).sum()
+    };
+    let mut source = imported(FOX);
+    let whole = from_model(&source, &FromModel::new("Fox")).unwrap();
+    let mesh = &mut source.meshes[0];
+    mesh.indices[4] = mesh.indices[3];
+    let held = from_model(&source, &FromModel::new("Fox")).unwrap();
+    assert_eq!(faces(&held.document), faces(&whole.document) - 1);
+    Document::from_bytes(&held.document.to_bytes().unwrap()).unwrap();
 }
 
 #[test]
@@ -44,7 +63,7 @@ fn unlit_surfaces_and_see_through_outlines_survive_the_file() {
             .unwrap()
             .document;
         let read = Document::from_bytes(&held.to_bytes().unwrap()).unwrap();
-        let shown = to_model(&read.document, None, Purpose::View).unwrap();
+        let shown = to_model(&read.document, None).unwrap();
         assert!(!shown.materials.is_empty());
         for material in &shown.materials {
             assert_eq!(material.shading, shading);
@@ -89,7 +108,8 @@ fn avatar_keeps_what_vrm_says() {
         .map(|(_, part)| part.definition.swings.len())
         .sum();
     assert!(swings > 0);
-    assert!(document.targets.vrm.is_some());
+    assert!(document.info.license.is_some());
+    assert!(document.body.definition.gaze.is_some());
     assert!(
         document
             .poses
@@ -99,20 +119,17 @@ fn avatar_keeps_what_vrm_says() {
 }
 
 #[test]
-fn clothes_part_from_the_body_with_their_bones() {
+fn clothes_part_from_the_body_and_hang_without_bones() {
     let document = document(MIKU);
     let outfit = &document.outfits[&key("default")];
     assert!(!outfit.parts.is_empty());
-    let summary: Vec<String> = document
-        .parts()
-        .map(|(place, part)| format!("{place} {}", part.definition.bones.len()))
-        .collect();
-    let owned: usize = outfit
+    let mut hanging = outfit
         .parts
         .values()
-        .map(|part| part.definition.bones.len())
-        .sum();
-    assert!(owned > 0, "{summary:?}");
+        .filter(|part| part.definition.garment.is_some())
+        .peekable();
+    assert!(hanging.peek().is_some());
+    assert!(hanging.all(|part| part.definition.bones.is_empty()));
     let resolved = document.resolve(Some(&key("default"))).unwrap();
     assert_eq!(resolved.parts.len(), document.parts().count());
     assert!(resolved.is_complete());
@@ -121,14 +138,13 @@ fn clothes_part_from_the_body_with_their_bones() {
 }
 
 #[test]
-fn mmd_data_is_kept() {
+fn a_figure_of_mmd_keeps_its_rig() {
     let document = document(MIKU);
-    let mmd = document.targets.mmd.as_ref().unwrap();
-    assert!(
-        mmd.bones
-            .iter()
-            .any(|bone| matches!(bone.tail, MmdTail::Bone { .. }))
-    );
+    let skeleton = &document.body.skeleton;
+    assert!(!skeleton.groups.is_empty());
+    assert!(skeleton.bones.iter().any(|bone| bone.tail.is_some()));
+    let moves = |bone: &rikka_rk3d::Bone| bone.handle.as_ref().is_some_and(|held| held.moves);
+    assert!(skeleton.bones.iter().any(moves));
     let constraints: Vec<&Rule> = document
         .body
         .skeleton
@@ -141,12 +157,6 @@ fn mmd_data_is_kept() {
             .iter()
             .any(|rule| matches!(rule, Rule::Ik { .. }))
     );
-    let bodies: usize = document
-        .parts()
-        .filter_map(|(_, part)| part.definition.targets.mmd.as_ref())
-        .map(|mmd| mmd.bodies.len())
-        .sum();
-    assert!(bodies > 0);
     assert_eq!(document.body.skeleton.rest_pose, RestPose::A);
 }
 
@@ -164,7 +174,7 @@ fn props_stay_whole() {
 #[test]
 fn morphs_of_a_face_become_expressions() {
     let mut model = imported(MIKU);
-    let morphs = model.extensions.remove::<Pmx>().unwrap().morphs;
+    model.extensions.remove::<Pmx>().unwrap();
     let mesh = &mut model.meshes[0];
     let positions = &mesh.vertices.positions;
     let lowest = (0..positions.len())
@@ -187,18 +197,10 @@ fn morphs_of_a_face_become_expressions() {
     let preset = |name: &str| Role::Vrm {
         preset: name.to_owned(),
     };
-    let listed = |panel: MmdPanel| Role::Mmd { panel };
-    assert_eq!(blink.roles, [preset("blink"), listed(MmdPanel::Eye)]);
+    let listed = |panel: FacePanel| Role::Panel { panel };
+    assert_eq!(blink.roles, [preset("blink"), listed(FacePanel::Eye)]);
     let mouth = find("あ").unwrap();
     let sound = Role::Viseme { sound: Viseme::Aa };
-    assert_eq!(mouth.roles, [preset("aa"), sound, listed(MmdPanel::Mouth)]);
+    assert_eq!(mouth.roles, [preset("aa"), sound, listed(FacePanel::Mouth)]);
     assert!(find("Bigger feet").is_none());
-
-    let written = to_model(&document, None, Purpose::Mmd).unwrap();
-    let written = &written.extensions.get::<Pmx>().unwrap().morphs;
-    let of = |morphs: &[PmxMorph]| {
-        let blink = morphs.iter().find(|morph| morph.name == "まばたき");
-        blink.map(|morph| morph.panel)
-    };
-    assert_eq!(of(written), of(&morphs));
 }

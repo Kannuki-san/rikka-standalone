@@ -13,9 +13,7 @@ fn registry_covers_every_format() {
     );
     assert_eq!(
         shipped.export_extensions(),
-        [
-            "bvh", "fbx", "glb", "gltf", "pmx", "stl", "vmd", "vrm", "vrma"
-        ]
+        ["bvh", "fbx", "glb", "gltf", "vmd", "vrma"]
     );
 
     let writer = |name: &str| {

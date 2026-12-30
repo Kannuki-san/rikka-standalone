@@ -45,7 +45,7 @@ impl Take {
             && self.outside_parents.is_empty()
             && self.morphs.is_empty()
             && self.holds.is_empty()
-            && self.outfit.keys.is_empty()
+            && !self.outfit.is_keyed_at_all()
     }
 
     #[must_use]

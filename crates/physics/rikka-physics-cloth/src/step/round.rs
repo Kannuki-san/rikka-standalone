@@ -254,6 +254,7 @@ fn framed(layout: FrameLayout, step_plan: &StepPlan) -> Vec<u8> {
         (layout.colliders, bytemuck::cast_slice(&step_plan.colliders)),
         (layout.planes, bytemuck::cast_slice(&step_plan.planes)),
         (layout.grabs, bytemuck::cast_slice(&step_plan.grabs)),
+        (layout.ties, bytemuck::cast_slice(&step_plan.ties)),
     ] {
         let at = at as usize;
         bytes[at..at + section.len()].copy_from_slice(section);

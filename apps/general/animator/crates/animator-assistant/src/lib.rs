@@ -27,12 +27,13 @@ pub use offering::{KIT, functions};
 pub use parse::{EXPORT_FORMATS, MOST_KEYS};
 pub use request::{
     Aspect, BoneChange, BoneKey, BoneRef, CameraKey, CameraPosition, Change, EditRequest,
-    ExportRequest, ExportSpan, Extremity, GazeRequest, Hips, HistoryRequest, HoldChange, HolderRef,
-    ImportFile, ImportRole, InspectRequest, ItemStep, JointRotation, KeySpan, KeysAction, KeysCopy,
-    KeysRequest, KeysSubject, LaneRef, LibraryQuery, LiquidChange, LiquidShape, LiquidStep,
-    MotionExport, OutfitChange, ParentChange, ParentTo, PieceRequest, Placement, PoseKey,
-    RefineChange, RenderRequest, RenderView, Resting, ScreenChange, ScreenShown, SpotChange, Step,
-    TakeOffChange, TimelineRequest, ToolRequest, VideoExport, WindEdit, WindKeyRequest,
+    ExportRequest, ExportSpan, Extremity, FastenChange, GazeRequest, Hips, HistoryRequest,
+    HoldChange, HolderRef, ImportFile, ImportRole, InspectRequest, ItemStep, JointRotation,
+    KeySpan, KeysAction, KeysCopy, KeysRequest, KeysSubject, LaneRef, LibraryQuery, LiquidChange,
+    LiquidShape, LiquidStep, MotionExport, OutfitChange, ParentChange, ParentTo, PieceRequest,
+    Placement, PoseKey, RefineChange, RenderRequest, RenderView, Resting, ScreenChange,
+    ScreenShown, SpotChange, Step, TakeOffChange, TimelineRequest, ToolRequest, VideoExport,
+    WindEdit, WindKeyRequest,
 };
 pub use sound::{SoundEdits, SoundMode, SoundOp, TrackRef};
 pub use tool_error::ToolError;

@@ -1,7 +1,7 @@
 use std::ops::RangeInclusive;
 
 use rikka_model_core::glam::Vec3;
-use rikka_physics_tailor::{ClothSettings, Role};
+use rikka_physics_tailor::{ClothSettings, Role, VertexKey};
 
 use crate::mirror::Mirror;
 use crate::surface::Surface;
@@ -12,6 +12,7 @@ const UNSPREAD: f32 = 1.0;
 pub enum Tool {
     #[default]
     Free,
+    Close,
     Pinned,
     Skinned,
     Body,
@@ -19,7 +20,8 @@ pub enum Tool {
 }
 
 impl Tool {
-    pub const ALL: [Tool; 5] = [
+    pub const OF_GARMENTS: [Tool; 3] = [Tool::Free, Tool::Close, Tool::Pinned];
+    pub const OF_FIGURES: [Tool; 5] = [
         Tool::Free,
         Tool::Pinned,
         Tool::Skinned,
@@ -31,6 +33,7 @@ impl Tool {
     pub fn id(self) -> &'static str {
         match self {
             Tool::Free => "free",
+            Tool::Close => "close",
             Tool::Pinned => "pinned",
             Tool::Skinned => "skinned",
             Tool::Body => "body",
@@ -42,6 +45,7 @@ impl Tool {
     pub fn role(self) -> Option<Role> {
         match self {
             Tool::Free => Some(Role::Free),
+            Tool::Close => Some(Role::Clinging),
             Tool::Pinned => Some(Role::Pinned),
             Tool::Skinned => Some(Role::Skinned),
             Tool::Body => Some(Role::Body),
@@ -69,6 +73,7 @@ impl Brush {
         cloth_settings: &mut ClothSettings,
         surface: &Surface,
         mirror: Option<&Mirror>,
+        paints: impl Fn(VertexKey) -> bool,
         dab: Dab,
     ) -> usize {
         let affected: Vec<(usize, f32)> = surface.vertices_near(dab.centre, dab.radius).collect();
@@ -80,7 +85,7 @@ impl Brush {
         });
         let mut painted = 0;
         for (index, weight) in affected.iter().chain(twins.iter().flatten()) {
-            let Some(key) = surface.key(*index) else {
+            let Some(key) = surface.key(*index).filter(|key| paints(*key)) else {
                 continue;
             };
             match (self.tool.role(), dab.erase) {

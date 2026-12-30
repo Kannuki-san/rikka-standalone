@@ -233,12 +233,15 @@ impl Bench<'_> {
         })
     }
 
-    pub(crate) fn definition(&mut self, place: &PartRef) -> Told<&mut PartDefinition> {
+    pub(crate) fn part_mut(&mut self, place: &PartRef) -> Told<&mut Part> {
         self.part(place)?;
         self.document
             .part_mut(place)
-            .map(|part| &mut part.definition)
             .ok_or_else(|| format!("there is no part {place}"))
+    }
+
+    pub(crate) fn definition(&mut self, place: &PartRef) -> Told<&mut PartDefinition> {
+        self.part_mut(place).map(|part| &mut part.definition)
     }
 
     pub(crate) fn materials(&mut self, owner: &Owner) -> Told<&mut Materials> {
@@ -307,10 +310,7 @@ impl Bench<'_> {
         after.ensure_edges();
         carry_normals(before, &mut after);
         let dropped = {
-            let part = self
-                .document
-                .part_mut(place)
-                .ok_or_else(|| format!("there is no part {place}"))?;
+            let part = self.part_mut(place)?;
             let edited = part.edited_mesh_mut();
             let kept = edited.with_edits(&after);
             *edited = match kept {
@@ -426,6 +426,7 @@ impl Bench<'_> {
                 slots.push(PartMaterial {
                     key,
                     material: material.clone(),
+                    order: 0,
                 });
                 slots.len() - 1
             }

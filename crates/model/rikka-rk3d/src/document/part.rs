@@ -3,8 +3,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use rikka_model_core::PartSlot;
 use serde::{Deserialize, Serialize};
 
+use super::skeleton::is_zero;
 use super::{
-    Bone, Collider, Constraint, Construction, Contact, Expectations, MmdPart, Names, Overlap, Swing,
+    Bone, Collider, Constraint, Construction, Expectations, Garment, Names, Overlap, Swing,
 };
 use crate::key::Key;
 use crate::mesh::Mesh;
@@ -54,7 +55,8 @@ impl Part {
             .chain(levels.map(|(level, mesh)| (MeshPlace::Level(level.clone()), mesh)))
     }
 
-    pub(crate) fn meshes_mut(&mut self) -> impl Iterator<Item = (MeshPlace, &mut Mesh)> + '_ {
+    /// Every mesh the part holds, to be changed.
+    pub fn meshes_mut(&mut self) -> impl Iterator<Item = (MeshPlace, &mut Mesh)> + '_ {
         let cage = self.construction.iter_mut().map(|held| &mut held.cage);
         let levels = self.levels.iter_mut();
         std::iter::once((MeshPlace::Shown, &mut self.mesh))
@@ -135,18 +137,17 @@ pub struct PartDefinition {
     /// Morphs of this part that copy a body shape or another morph.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub follows: BTreeMap<ElementRef, ElementRef>,
+    /// How the part moves as cloth. Without it the mesh follows its bones.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub garment: Option<Garment>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub swings: Vec<Swing>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub colliders: Vec<Collider>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub contacts: Vec<Contact>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub overlaps: Vec<Overlap>,
     #[serde(default, skip_serializing_if = "Expectations::is_empty")]
     pub expect: Expectations,
-    #[serde(default, skip_serializing_if = "PartTargets::is_empty")]
-    pub targets: PartTargets,
 }
 
 impl PartDefinition {
@@ -164,12 +165,11 @@ impl PartDefinition {
             constraints: Vec::new(),
             covers: Covers::default(),
             follows: BTreeMap::new(),
+            garment: None,
             swings: Vec::new(),
             colliders: Vec::new(),
-            contacts: Vec::new(),
             overlaps: Vec::new(),
             expect: Expectations::default(),
-            targets: PartTargets::default(),
         }
     }
 }
@@ -180,12 +180,16 @@ impl PartDefinition {
 pub struct PartMaterial {
     pub key: Key,
     pub material: ElementRef,
+    /// See-through faces are drawn in rising order across all parts.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub order: i32,
 }
 
 /// What wearing a part does to the parts it covers.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Covers {
+    /// Cloth hides nothing, since it may open and come off.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub hide: BTreeSet<Selection>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -199,20 +203,5 @@ impl Covers {
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.hide.is_empty() && self.morphs.is_empty() && self.floor_offset.is_none()
-    }
-}
-
-/// Values only one target understands and that leave with the part.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct PartTargets {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub mmd: Option<MmdPart>,
-}
-
-impl PartTargets {
-    #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.mmd.is_none()
     }
 }

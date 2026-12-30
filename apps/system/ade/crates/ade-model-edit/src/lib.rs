@@ -4,10 +4,13 @@
 //! copy of a document: every step lands, or the document stays as it was.
 
 mod bench;
+mod cloth;
 mod combine;
 mod dress;
 mod fit;
+mod handover;
 mod joined;
+mod line;
 mod look;
 mod mesh;
 mod modify;
@@ -15,6 +18,7 @@ mod paint;
 mod rig;
 mod shape;
 mod sight;
+mod slit;
 mod step;
 mod unwrap;
 mod value;

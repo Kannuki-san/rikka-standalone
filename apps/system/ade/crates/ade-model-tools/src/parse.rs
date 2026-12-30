@@ -53,6 +53,7 @@ pub(crate) fn reading(tool: Tool) -> fn(Value) -> Parsed<Order> {
         Tool::Measure => |input| read(input).map(|order| Order::Measure(Box::new(order))),
         Tool::View => |input| read(input).map(|order| Order::View(Box::new(order))),
         Tool::Check => |input| read(input).map(Order::Check),
+        Tool::Wear => |input| read(input).map(Order::Wear),
         Tool::Edit => edit,
         Tool::Reference => |input| {
             let order: crate::order::ReferenceOrder = read(input)?;

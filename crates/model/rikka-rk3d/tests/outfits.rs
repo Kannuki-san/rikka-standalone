@@ -1,8 +1,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use rikka_rk3d::{Hidden, Notice};
+use rikka_rk3d::{Document, Hidden, Notice};
 
 use crate::support::{element, key, part, sample, selection};
+
+fn skinned(document: &mut Document, name: &str) {
+    let held = document.part_mut(&part(name)).unwrap();
+    held.definition.garment = None;
+}
 
 #[test]
 fn outfits_inherit_replace_and_remove() {
@@ -34,6 +39,7 @@ fn outfits_inherit_replace_and_remove() {
 #[test]
 fn covering_ends_when_a_part_comes_off() {
     let mut document = sample();
+    skinned(&mut document, "uniform/shirt");
     let uniform = document.outfits.get_mut(&key("uniform")).unwrap();
     uniform.definition.optional = BTreeSet::from([part("uniform/shirt"), part("uniform/tie")]);
     let torso = part("body/torso");
@@ -61,6 +67,14 @@ fn covering_ends_when_a_part_comes_off() {
         part: part("uniform/tie"),
         required: part("uniform/shirt"),
     }));
+}
+
+#[test]
+fn cloth_hides_nothing_but_still_shapes_what_it_covers() {
+    let document = sample();
+    let worn = document.resolve(Some(&key("uniform"))).unwrap();
+    assert_eq!(worn.parts[&part("body/torso")].hidden, Hidden::Nothing);
+    assert_eq!(worn.morphs[&element("body/torso#shrink")], 1.0);
 }
 
 #[test]
@@ -106,6 +120,7 @@ fn parent_edits_leave_the_child_savable() {
 #[test]
 fn covering_by_kind_finds_whatever_is_worn() {
     let mut document = sample();
+    skinned(&mut document, "uniform/shirt");
     let shirt = document.part_mut(&part("uniform/shirt")).unwrap();
     shirt.definition.covers.hide = BTreeSet::from([selection("@bottom"), selection("@hair")]);
     let uniform = document.resolve(Some(&key("uniform"))).unwrap();

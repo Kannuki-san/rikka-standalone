@@ -3,7 +3,7 @@ use serde::de::DeserializeOwned;
 
 use super::files::{ApprovalsFile, ExpressionsFile, MaterialsFile, PosesFile};
 use super::layout::{self, Place};
-use crate::document::{Body, Document, ModelInfo, Outfit, Targets};
+use crate::document::{Body, Document, ModelInfo, Outfit};
 
 pub(crate) trait Shelf {
     type Error;
@@ -39,19 +39,6 @@ pub(crate) fn put_all<S: Shelf>(document: &Document, shelf: &mut S) -> Result<()
     for (key, animation) in &document.animations {
         shelf.put(layout::animation(key), animation)?;
     }
-    let targets = &document.targets;
-    if let Some(target) = &targets.vrchat {
-        shelf.put(layout::VRCHAT.to_owned(), target)?;
-    }
-    if let Some(target) = &targets.vrm {
-        shelf.put(layout::VRM.to_owned(), target)?;
-    }
-    if let Some(target) = &targets.mmd {
-        shelf.put(layout::MMD.to_owned(), target)?;
-    }
-    if let Some(target) = &targets.engine {
-        shelf.put(layout::ENGINE.to_owned(), target)?;
-    }
     let body = &document.body;
     shelf.put(layout::BODY.to_owned(), &body.definition)?;
     shelf.put(layout::SKELETON.to_owned(), &body.skeleton)?;
@@ -86,12 +73,6 @@ pub(crate) fn take_all<S: Supply>(info: ModelInfo, supply: &mut S) -> Result<Doc
         .take::<ApprovalsFile>(layout::APPROVALS)?
         .map(|file| file.approvals)
         .unwrap_or_default();
-    document.targets = Targets {
-        vrchat: supply.take(layout::VRCHAT)?,
-        vrm: supply.take(layout::VRM)?,
-        mmd: supply.take(layout::MMD)?,
-        engine: supply.take(layout::ENGINE)?,
-    };
     document.body = Body {
         definition: supply.needed(layout::BODY)?,
         skeleton: supply.needed(layout::SKELETON)?,

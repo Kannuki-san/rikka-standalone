@@ -14,16 +14,20 @@ pub enum Act {
     Jump,
     ShakeHead,
     Crouch,
+    RaiseArms,
+    Sit,
 }
 
 impl Act {
-    pub const ALL: [Act; 6] = [
+    pub const ALL: [Act; 8] = [
         Act::Stand,
         Act::Walk,
         Act::Turn,
         Act::Jump,
         Act::ShakeHead,
         Act::Crouch,
+        Act::RaiseArms,
+        Act::Sit,
     ];
 
     /// The act with this [`Act::name`].
@@ -41,6 +45,8 @@ impl Act {
             Self::Jump => "jump",
             Self::ShakeHead => "shake-head",
             Self::Crouch => "crouch",
+            Self::RaiseArms => "raise-arms",
+            Self::Sit => "sit",
         }
     }
 
@@ -54,13 +60,41 @@ impl Act {
             Self::Jump => 2.0,
             Self::ShakeHead => 2.4,
             Self::Crouch => 3.0,
+            Self::RaiseArms => 5.0,
+            Self::Sit => 5.0,
         }
     }
 }
 
-const ARM_SPREAD: f32 = 0.25;
+/// How the figure holds its arms while an act does nothing with them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Arms {
+    #[default]
+    Hanging,
+    /// Out to the sides, out of the way of what is around the body.
+    Apart,
+    /// Behind the body, side by side, so that sleeves slip off together.
+    Behind,
+    /// Up, so that sleeves go over the hands with what is drawn over the head.
+    Raised,
+}
+
+impl Arms {
+    fn way(self, side: f32) -> Vec3 {
+        let way = match self {
+            Arms::Hanging => Vec3::new(side * 0.25, -1.0, 0.0),
+            Arms::Apart => Vec3::new(side, -0.4, 0.0),
+            Arms::Behind => Vec3::new(side * 0.35, -1.0, -0.7),
+            Arms::Raised => Vec3::new(side * 0.35, 1.0, 0.0),
+        };
+        way.normalize()
+    }
+}
+
 const WALKING_PACE: f32 = 1.3;
 const JUMP: f32 = 0.45;
+const ARMS_OVERHEAD: f32 = 150.0;
+const SEATED: f32 = 90.0;
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Build {
@@ -74,6 +108,7 @@ pub(crate) struct Moment {
     pub(crate) lift: f32,
     pub(crate) heading: f32,
     pub(crate) pace: f32,
+    pub(crate) arms: Arms,
 }
 
 fn degrees(x: f32, y: f32, z: f32) -> Quat {
@@ -84,6 +119,10 @@ fn degrees(x: f32, y: f32, z: f32) -> Quat {
 fn eased(share: f32) -> f32 {
     let share = share.clamp(0.0, 1.0);
     share * share * share * (share * (share * 6.0 - 15.0) + 10.0)
+}
+
+fn held(share: f32) -> f32 {
+    eased(share * 3.0).min(1.0 - eased(share * 3.0 - 2.0))
 }
 
 impl Build {
@@ -205,6 +244,26 @@ impl Build {
                 let depth = eased((share * 2.0 - 0.1) * 1.6).min(1.0 - eased(share * 5.0 - 3.6));
                 self.squat(&mut moment, 88.0 * depth);
             }
+            Act::RaiseArms => {
+                let raised = ARMS_OVERHEAD * held(share);
+                for (arm, side) in [
+                    (HumanBone::LeftUpperArm, 1.0),
+                    (HumanBone::RightUpperArm, -1.0),
+                ] {
+                    moment.turns.push((arm, degrees(0.0, 0.0, side * raised)));
+                }
+            }
+            Act::Sit => {
+                let bend = SEATED * held(share);
+                for (upper, lower) in [
+                    (HumanBone::LeftUpperLeg, HumanBone::LeftLowerLeg),
+                    (HumanBone::RightUpperLeg, HumanBone::RightLowerLeg),
+                ] {
+                    moment.turns.push((upper, degrees(-bend, 0.0, 0.0)));
+                    moment.turns.push((lower, degrees(bend, 0.0, 0.0)));
+                }
+                moment.lift = -self.thigh * (1.0 - bend.to_radians().cos());
+            }
         }
         moment
     }
@@ -227,7 +286,7 @@ pub(crate) fn pose(model: &Model, anatomy: &Anatomy, rest: &[Mat4], moment: &Mom
             continue;
         };
         let along = facing.inverse() * (to - from).normalize_or(Vec3::NEG_Y);
-        let hangs = Vec3::new(side * ARM_SPREAD, -1.0, 0.0).normalize();
+        let hangs = moment.arms.way(side);
         let down = match along.angle_between(hangs) < FRAC_PI_2 * 1.4 {
             true => Quat::from_rotation_arc(along, hangs),
             false => Quat::IDENTITY,

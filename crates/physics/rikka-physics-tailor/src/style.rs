@@ -128,7 +128,11 @@ pub struct Style {
 impl Style {
     #[must_use]
     pub fn reach_at(&self, reach: f32, spread: f32, depth: f32) -> f32 {
-        reach * spread.max(0.0) * self.max_distance.sample(depth)
+        let most = self.max_distance.sample(depth);
+        match most.is_infinite() {
+            true => f32::INFINITY,
+            false => reach * spread.max(0.0) * most,
+        }
     }
 
     #[must_use]

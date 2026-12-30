@@ -432,6 +432,7 @@ impl<'a> Edited<'a> {
         self.edges(&mut mesh, &ranks);
         self.weights(&mut mesh);
         self.morphs(&mut mesh);
+        mesh.paths = mesh.retraced(&self.original.paths);
         mesh
     }
 
@@ -676,7 +677,18 @@ impl<'a> Edited<'a> {
             .map(|weights| weights.joints.clone())
             .unwrap_or_default();
         joints.retain(|joint| named.iter().flatten().any(|named| named == joint));
-        for joint in named.iter().flatten() {
+        let mut is_used = vec![false; groups.groups.len()];
+        for point in 0..self.polymesh.point_count() {
+            for influence in groups.weights.get(point).unwrap_or_default() {
+                if let Some(used) = is_used.get_mut(influence.group as usize) {
+                    *used |= influence.weight != 0.0;
+                }
+            }
+        }
+        for (joint, _) in named.iter().zip(&is_used).filter(|(_, used)| **used) {
+            let Some(joint) = joint else {
+                continue;
+            };
             if !joints.contains(joint) {
                 joints.push(joint.clone());
             }

@@ -177,6 +177,15 @@ impl Mesh {
                     (key.clone(), region)
                 })
                 .collect(),
+            paths: self
+                .paths
+                .iter()
+                .filter_map(|(key, path)| {
+                    let points = path.points.iter().copied();
+                    let points = points.filter(|id| kept_points.contains(id)).collect();
+                    Some((key.clone(), super::Path::through(&path.name, points)?))
+                })
+                .collect(),
             morphs: self
                 .morphs
                 .iter()
@@ -226,6 +235,9 @@ impl Mesh {
         map(&mut self.spherical.points, |id| shift.point(id));
         for region in self.regions.values_mut() {
             map(&mut region.faces, |id| shift.face(id));
+        }
+        for path in self.paths.values_mut() {
+            map(&mut path.points, |id| shift.point(id));
         }
         for morph in &mut self.morphs {
             shift_shape(&mut morph.shape, shift);
@@ -380,13 +392,7 @@ impl Mesh {
     #[must_use]
     pub fn without_unused(mut self) -> Mesh {
         if let Some(weights) = &mut self.weights {
-            let mut used = vec![false; weights.joints.len()];
-            for &joint in weights.bones.iter() {
-                used[joint as usize] = true;
-            }
-            if used.contains(&false) {
-                weights.retain_joints(&used);
-            }
+            weights.drop_unused();
         }
         self.morphs.retain(|morph| {
             std::iter::once(&morph.shape)

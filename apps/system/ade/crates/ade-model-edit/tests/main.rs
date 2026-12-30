@@ -1,3 +1,4 @@
+mod cloth;
 mod clothes;
 mod mapping;
 mod painting;

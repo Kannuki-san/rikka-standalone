@@ -1,4 +1,5 @@
 mod bones;
+mod clothes;
 mod depth;
 mod garment;
 mod pieces;
@@ -19,12 +20,30 @@ pub(super) fn physics(desk: Desk<'_>) -> Element {
     let mut parts = vec![simulation(desk)];
     if let Some(figure) = desk.chosen_figure() {
         parts.push(motion::unfold("header", header(desk, figure)));
+        let garments = figure
+            .cloth
+            .analysis()
+            .and_then(|analysis| analysis.garments());
         match figure.physics.mode {
+            PhysicsMode::Mesh if garments.is_some() => {
+                parts.extend(
+                    garments
+                        .into_iter()
+                        .flat_map(|garments| clothes::clothes(desk, figure, garments)),
+                );
+                parts.push(motion::unfold(
+                    "painting",
+                    painting(desk, &Tool::OF_GARMENTS),
+                ));
+            }
             PhysicsMode::Mesh => {
                 parts.extend(tuning::figure(desk).map(|tuning| motion::unfold("tuning", tuning)));
                 parts.push(motion::unfold("pieces", pieces::pieces(desk, figure)));
                 parts.extend(garment::garment(desk));
-                parts.push(motion::unfold("painting", painting(desk)));
+                parts.push(motion::unfold(
+                    "painting",
+                    painting(desk, &Tool::OF_FIGURES),
+                ));
             }
             PhysicsMode::Bones => parts.push(motion::unfold("bones", bones::bones(desk, figure))),
         }
@@ -115,7 +134,7 @@ fn quality(desk: Desk<'_>) -> Element {
     )
 }
 
-fn painting(desk: Desk<'_>) -> Element {
+fn painting(desk: Desk<'_>, tools: &'static [Tool]) -> Element {
     let open = desk.controls().painting;
     let toggle = fold(open).ghost().on_press(desk.act(move |studio| {
         motion::reshape();
@@ -142,20 +161,25 @@ fn painting(desk: Desk<'_>) -> Element {
         .align_items(Align::Center)
         .fill_width()
         .any();
-    let body = open.then(|| column_of(brush(desk)).gap(Space::TIGHT).fill_width().any());
+    let body = open.then(|| {
+        column_of(brush(desk, tools))
+            .gap(Space::TIGHT)
+            .fill_width()
+            .any()
+    });
     folding(heading, body)
 }
 
-fn brush(desk: Desk<'_>) -> Vec<Element> {
+fn brush(desk: Desk<'_>, tools: &'static [Tool]) -> Vec<Element> {
     let current = desk.controls().brush;
-    let chosen = Tool::ALL.iter().position(|tool| *tool == current.tool);
+    let chosen = tools.iter().position(|tool| *tool == current.tool);
     let mut parts = vec![
         segmented(chosen.unwrap_or(0))
-            .segments(Tool::ALL.map(wording::brush))
+            .segments(tools.iter().copied().map(wording::brush))
             .control_size(ControlSize::Small)
             .focusless()
             .on_select(desk.act_with(move |studio, index: usize| {
-                if let Some(tool) = Tool::ALL.get(index) {
+                if let Some(tool) = tools.get(index) {
                     studio.controls_mut().brush.tool = *tool;
                 }
             }))

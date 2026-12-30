@@ -66,7 +66,7 @@ impl Bench {
 }
 
 #[test]
-fn a_figure_is_dressed_painted_checked_saved_and_exported() {
+fn a_figure_is_dressed_painted_checked_and_saved() {
     let bench = Bench::new();
     let path = bench.path("figure.rk3d");
     let made = bench.told(
@@ -164,20 +164,11 @@ fn a_figure_is_dressed_painted_checked_saved_and_exported() {
     assert!(refused.unwrap_err().contains("does not wear"));
 
     bench.told("save", json!({}));
-    for name in [
-        "figure.vrm",
-        "figure.pmx",
-        "figure.glb",
-        "figure.fbx",
-        "figure.unitypackage",
-    ] {
-        let path = bench.path(name);
-        let wrote = bench.told("export", json!({ "path": path }));
-        assert!(wrote.starts_with("Wrote"), "{wrote}");
-        assert!(std::fs::metadata(&path).unwrap().len() > 100_000, "{name}");
-    }
-    let refused = bench.call("export", json!({ "path": bench.path("figure.xyz") }));
-    assert!(refused.unwrap_err().contains("vrm"));
+    let refused = bench.call(
+        "export",
+        json!({ "path": bench.path("figure.vrm"), "material": "body#skin" }),
+    );
+    assert!(refused.unwrap_err().contains("psd"));
 }
 
 #[test]
@@ -498,4 +489,51 @@ fn the_programs_of_the_guide_run() {
         count += 1;
     }
     assert_eq!(count, 1);
+}
+
+#[test]
+fn clothes_are_worn_undone_and_taken_off() {
+    let bench = Bench::new();
+    let path = bench.path("figure.rk3d");
+    bench.told(
+        "new",
+        json!({ "path": path, "name": "Rin", "body": "female" }),
+    );
+    bench.told(
+        "edit",
+        json!({ "name": "Skirt", "steps": [
+            { "op": "shape.loft", "part": "casual/skirt", "slot": "bottom", "rows": 12, "sections": [
+                { "at": [0.0, 1.0, 0.0], "width": 0.3, "depth": 0.24 },
+                { "at": [0.0, 0.65, 0.0], "width": 0.6, "depth": 0.5 },
+            ] },
+            { "op": "fit.clear", "part": "casual/skirt" },
+            { "op": "cloth.set", "part": "casual/skirt", "fabric": "cotton" },
+            { "op": "cloth.hold", "part": "casual/skirt", "hold": "waist",
+              "where": { "box": [[-1, 0.96, -1], [1, 1.1, 1]] } },
+            { "op": "cloth.opening", "part": "casual/skirt", "opening": "side",
+              "cut": [[0.15, 1.0, 0.0], [0.24, 0.8, 0.0]] },
+            { "op": "cloth.fastener", "part": "casual/skirt", "fastener": "zip", "kind": "zipper",
+              "opening": "side" },
+            { "op": "outfit.set", "outfit": "casual", "default": true },
+        ] }),
+    );
+    let worn = bench
+        .call(
+            "wear",
+            json!({ "act": "raise-arms", "undo": ["casual/skirt#zip"],
+                    "take_off": ["casual/skirt"], "frames": 2, "width": 512, "quality": "low" }),
+        )
+        .unwrap();
+    assert_eq!(worn.images().len(), 1);
+    let told = worn.text();
+    assert!(told.contains("At worst during raise-arms"), "{told}");
+    assert!(told.contains("casual/skirt#zip bears"), "{told}");
+    assert!(told.contains("casual/skirt came off"), "{told}");
+    let refused = bench
+        .call(
+            "wear",
+            json!({ "undo": ["casual/skirt#button"], "frames": 0 }),
+        )
+        .unwrap_err();
+    assert!(refused.contains("casual/skirt#button"), "{refused}");
 }

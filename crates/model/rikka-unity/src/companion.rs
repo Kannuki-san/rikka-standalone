@@ -11,7 +11,6 @@ use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::asset::{Guid, UnityMaterial};
 use crate::avatar::{MODEL_EXTENSIONS, equip};
-use crate::component::{UnityMaterialValues, UnityTexture};
 use crate::look::{self, Look, RenderOrders};
 use crate::source::{Place, Source};
 
@@ -63,13 +62,13 @@ pub(crate) fn fit(
     ctx: &mut ImportCtx<'_>,
 ) -> Result<bool> {
     let asset = identify(source, model, file_name);
-    let dressed = dress_from(source, model, asset, ctx)?;
+    let is_dressed = dress_from(source, model, asset, ctx)?;
     match asset {
         Some(asset) => {
-            equip(source, model, asset, top, dressed.unwrap_or_default());
+            equip(source, model, asset, top);
             Ok(true)
         }
-        None => Ok(dressed.is_some()),
+        None => Ok(is_dressed),
     }
 }
 
@@ -102,23 +101,22 @@ fn identify(source: &Source, model: &Model, file_name: &str) -> Option<Guid> {
         })
 }
 
-type DressedMaterials = Vec<(MaterialId, UnityMaterialValues)>;
-
 fn dress_from(
     source: &Source,
     model: &mut Model,
     asset: Option<Guid>,
     ctx: &mut ImportCtx<'_>,
-) -> Result<Option<DressedMaterials>> {
+) -> Result<bool> {
     let bare = bare_materials(model);
     if bare.is_empty() {
-        return Ok(None);
+        return Ok(false);
     }
     let paths = source.paths();
-    match assign(source, &paths, model, &bare, asset) {
-        Some(assignments) => dress(model, source, &paths, &assignments, ctx).map(Some),
-        None => Ok(None),
-    }
+    let Some(assignments) = assign(source, &paths, model, &bare, asset) else {
+        return Ok(false);
+    };
+    dress(model, source, &paths, &assignments, ctx)?;
+    Ok(true)
 }
 
 fn bare_materials(model: &Model) -> Vec<MaterialId> {
@@ -210,7 +208,7 @@ fn dress(
     paths: &[(Guid, &str)],
     assignments: &[(MaterialId, Guid)],
     ctx: &mut ImportCtx<'_>,
-) -> Result<DressedMaterials> {
+) -> Result<()> {
     let paths: FxHashMap<Guid, &str> = paths.iter().copied().collect();
     let mut unity: Vec<(MaterialId, UnityMaterial)> = Vec::new();
     let mut used: Vec<Guid> = Vec::new();
@@ -244,15 +242,9 @@ fn dress(
             )
         })
         .collect();
-    let is_detailed = ctx.options().detailed;
-    let further = unity
-        .iter()
-        .filter(|(_, material)| is_detailed && look::is_liltoon(material))
-        .flat_map(|(_, material)| material.textures().map(|(_, held)| held.texture));
     let wanted: FxHashSet<Guid> = looks
         .iter()
         .flat_map(|(_, look)| look.textures.iter().map(|(_, guid)| *guid))
-        .chain(further)
         .collect();
     let contents = source.contents(&wanted, ctx)?;
 
@@ -265,39 +257,9 @@ fn dress(
         }
         model.materials[id.index()] = material;
     }
-    let mut values = Vec::new();
-    if is_detailed {
-        for (id, material) in &unity {
-            if !look::is_liltoon(material) {
-                continue;
-            }
-            let held = material
-                .textures()
-                .filter_map(|(name, held)| {
-                    let texture = add_texture(
-                        model,
-                        source,
-                        &paths,
-                        &contents,
-                        &mut textures,
-                        held.texture,
-                    )?;
-                    let texture = model.texture(texture);
-                    Some(UnityTexture {
-                        name: name.to_owned(),
-                        image: texture.image,
-                        sampler: texture.sampler,
-                        offset: held.offset,
-                        scale: held.scale,
-                    })
-                })
-                .collect();
-            values.push((*id, material.values(held)));
-        }
-    }
     used.extend(textures.into_keys());
     model.metadata.companions.extend(source.companions(&used));
-    Ok(values)
+    Ok(())
 }
 
 fn add_texture(

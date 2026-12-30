@@ -1,5 +1,5 @@
 use glam::{Mat4, Vec2, Vec3};
-use rikka_model_core::NodeId;
+use rikka_model_core::{FastenerKind, NodeId};
 use serde::{Deserialize, Serialize};
 
 use crate::preset::Preset;
@@ -13,7 +13,28 @@ pub struct ClothAsset {
     pub rest_worlds: Vec<Mat4>,
     pub limbs: Vec<Option<Limb>>,
     pub pieces: Vec<Piece>,
+    /// The names of the garments the model says it wears.
+    pub garments: Vec<String>,
+    pub fasteners: Vec<Fastener>,
     pub body: Body,
+}
+
+impl ClothAsset {
+    /// The part of the body a joint belongs to.
+    #[must_use]
+    pub fn limb(&self, joint: NodeId) -> Option<Limb> {
+        self.limbs.get(joint.index()).copied().flatten()
+    }
+}
+
+/// What keeps the ties of one or several pieces together until it is undone.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Fastener {
+    pub name: String,
+    pub title: String,
+    pub kind: FastenerKind,
+    /// The pull that tears it open, in newtons.
+    pub strength: Option<f32>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -62,6 +83,7 @@ pub struct Piece {
     pub edges: Vec<Edge>,
     pub bends: Vec<Bend>,
     pub tethers: Vec<Tether>,
+    pub ties: Vec<Tie>,
     pub triangles: Vec<[u32; 3]>,
     pub strand_nodes: Vec<StrandNode>,
     pub bindings: Vec<VertexBinding>,
@@ -82,6 +104,20 @@ pub struct Particle {
     pub relief_depth: f32,
     pub spread: f32,
     pub support: Vec3,
+    /// Its place in the garments of the cloth asset.
+    pub garment: Option<u32>,
+    pub cling: Option<Cling>,
+    /// In place of the friction of the style.
+    pub friction: Option<f32>,
+}
+
+/// How a particle keeps to the surface it lies on, in newtons per square metre.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Cling {
+    pub pressure: f32,
+    pub peel: f32,
+    /// The cloth the particle stands for, in square metres.
+    pub area: f32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -97,11 +133,32 @@ pub enum Anchor {
     },
 }
 
+impl Anchor {
+    /// The joint it follows most, if it follows joints.
+    #[must_use]
+    pub fn strongest(&self) -> Option<NodeId> {
+        match self {
+            Anchor::Skinned { joints, weights } => Some(strongest(joints, weights)),
+            Anchor::Surface { .. } => None,
+        }
+    }
+}
+
+fn strongest(joints: &[NodeId; 4], weights: &[f32; 4]) -> NodeId {
+    joints
+        .iter()
+        .zip(weights)
+        .max_by(|one, other| one.1.total_cmp(other.1))
+        .map_or(joints[0], |(joint, _)| *joint)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum EdgeKind {
     Structural,
     Shear,
     Lateral,
+    /// Only pulls, and however long it gets.
+    Elastic,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -109,13 +166,41 @@ pub struct Edge {
     pub ends: [u32; 2],
     pub rest: f32,
     pub kind: EdgeKind,
+    /// In newtons per metre. Without it the style decides.
+    pub stiffness: Option<f32>,
 }
 
+impl Edge {
+    #[must_use]
+    pub fn new(ends: [u32; 2], rest: f32, kind: EdgeKind) -> Edge {
+        Edge {
+            ends,
+            rest,
+            kind,
+            stiffness: None,
+        }
+    }
+}
+
+/// Two particles a fastener keeps within `rest` of each other. `at` is the share of the fastener
+/// before it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Tie {
+    pub ends: [u32; 2],
+    pub rest: f32,
+    pub fastener: u32,
+    pub at: f32,
+}
+
+/// Two triangles that meet at a hinge and keep the angle of `shape`, which places the hinge and
+/// the wings where nothing bends or stretches them.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Bend {
     pub hinge: [u32; 2],
     pub wings: [u32; 2],
-    pub rest_angle: f32,
+    pub shape: [Vec3; 4],
+    /// Its stiffness as a multiple of the one of the style.
+    pub scale: f32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -192,6 +277,14 @@ pub struct BodyVertex {
     pub weights: [f32; 4],
 }
 
+impl BodyVertex {
+    /// The joint it follows most.
+    #[must_use]
+    pub fn strongest(&self) -> NodeId {
+        strongest(&self.joints, &self.weights)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct BodyCollider {
     pub node: NodeId,
@@ -206,14 +299,56 @@ pub enum BodyShape {
 
 impl Bend {
     #[must_use]
+    pub fn resting(hinge: [u32; 2], wings: [u32; 2], positions: &[Vec3]) -> Bend {
+        let [h0, h1] = hinge.map(|end| positions[end as usize]);
+        let [w0, w1] = wings.map(|end| positions[end as usize]);
+        Bend {
+            hinge,
+            wings,
+            shape: [h0, h1, w0, w1],
+            scale: 1.0,
+        }
+    }
+
+    #[must_use]
     pub fn angle(&self, positions: &[Vec3]) -> f32 {
         let [h0, h1] = self.hinge.map(|end| positions[end as usize]);
         let [w0, w1] = self.wings.map(|end| positions[end as usize]);
-        let axis = (h1 - h0).normalize_or_zero();
-        let first = (h1 - h0).cross(w0 - h0).normalize_or_zero();
-        let second = (w1 - h0).cross(h1 - h0).normalize_or_zero();
-        first.cross(second).dot(axis).atan2(first.dot(second))
+        fold_angle([h0, h1, w0, w1])
     }
+
+    #[must_use]
+    pub fn rest_angle(&self) -> f32 {
+        fold_angle(self.shape)
+    }
+
+    /// The same fold with sides of other lengths: of the hinge, and from both ends of the hinge
+    /// to the first and to the second wing.
+    #[must_use]
+    pub fn sized(self, hinge: f32, first: [f32; 2], second: [f32; 2]) -> Bend {
+        let wing = |[from, to]: [f32; 2]| {
+            let along = (from * from - to * to + hinge * hinge) / (2.0 * hinge.max(1.0e-6));
+            (along, (from * from - along * along).max(0.0).sqrt())
+        };
+        let ((along, out), (other_along, other_out)) = (wing(first), wing(second));
+        let (sine, cosine) = self.rest_angle().sin_cos();
+        Bend {
+            shape: [
+                Vec3::ZERO,
+                Vec3::X * hinge,
+                Vec3::new(along, out, 0.0),
+                Vec3::new(other_along, -other_out * cosine, -other_out * sine),
+            ],
+            ..self
+        }
+    }
+}
+
+fn fold_angle([h0, h1, w0, w1]: [Vec3; 4]) -> f32 {
+    let axis = (h1 - h0).normalize_or_zero();
+    let first = (h1 - h0).cross(w0 - h0).normalize_or_zero();
+    let second = (w1 - h0).cross(h1 - h0).normalize_or_zero();
+    first.cross(second).dot(axis).atan2(first.dot(second))
 }
 
 impl BodyCollider {

@@ -1,13 +1,13 @@
 use rikka_model_core::glam::Vec3;
 use rikka_model_core::path::{has_extension, stem};
 use rikka_model_core::{
-    Axis, Conversion, CoordinateSystem, Extension, Follow, Humanoid, MaterialId, MeshId, Model,
-    NodeId, Rig, RigFacts,
+    Axis, Conversion, CoordinateSystem, Extension, Follow, Humanoid, MeshId, Model, NodeId, Rig,
+    RigFacts,
 };
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::asset::{Guid, Meta, Reference};
-use crate::component::{Resolving, UnityComponent, UnityMaterialValues};
+use crate::component::{Resolving, UnityComponent};
 use crate::model_object::ModelObject;
 use crate::prefab::{self, Change, Prefab};
 use crate::rig::Constrained;
@@ -31,7 +31,6 @@ pub struct UnityAvatar {
     pub swinging: Vec<NodeId>,
     pub constraints: Vec<RotationConstraint>,
     pub components: Vec<UnityComponent>,
-    pub materials: Vec<(MaterialId, UnityMaterialValues)>,
 }
 
 impl UnityAvatar {
@@ -52,7 +51,6 @@ impl UnityAvatar {
             && self.swinging.is_empty()
             && self.constraints.is_empty()
             && self.components.is_empty()
-            && self.materials.is_empty()
     }
 }
 
@@ -501,13 +499,7 @@ pub(crate) fn main_model(source: &Source, family: &Family, top: usize) -> Option
     models.first().map(|(_, _, guid)| *guid)
 }
 
-pub(crate) fn equip(
-    source: &Source,
-    model: &mut Model,
-    asset: Guid,
-    top: Option<Guid>,
-    materials: Vec<(MaterialId, UnityMaterialValues)>,
-) {
+pub(crate) fn equip(source: &Source, model: &mut Model, asset: Guid, top: Option<Guid>) {
     model.metadata.coordinates = as_unity_reads(model.metadata.coordinates);
     let meta = source.meta(asset);
     let objects = Objects::of(model, meta.as_ref());
@@ -549,7 +541,6 @@ pub(crate) fn equip(
         swinging: outfit.swinging,
         constraints: outfit.constraints,
         components: outfit.components,
-        materials,
     };
     if !avatar.is_empty() {
         model.extensions.insert(avatar);

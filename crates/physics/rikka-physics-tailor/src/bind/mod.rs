@@ -9,6 +9,7 @@ use crate::figure::{Figure, RestVertex};
 use crate::frame::Frame;
 use crate::geometry::{Hit, PointGrid, Shell, TriangleTree, Union};
 use crate::proxy::Proxy;
+use crate::tailoring::Cut;
 use patches::Patches;
 
 const REACH_SHARE: f32 = 0.75;
@@ -29,6 +30,14 @@ pub(crate) struct Binding<'a> {
     pub(crate) body: &'a Shell,
     pub(crate) far: f32,
     pub(crate) triangles: &'a TriangleTree,
+    pub(crate) cuts: &'a [Cut],
+    pub(crate) whole: bool,
+}
+
+impl Binding<'_> {
+    fn cut(&self, vertex: u32) -> Cut {
+        Cut::at(self.cuts, vertex)
+    }
 }
 
 struct BindCandidate {
@@ -76,7 +85,11 @@ pub(crate) fn bind(figure: &Figure<'_>, proxy: &Proxy, binding: &Binding<'_>) ->
                 bind: VertexBinding {
                     node: key.node,
                     vertex: key.vertex,
-                    blend: candidate.share * smoothstep(blend_depth, candidate.depth),
+                    blend: candidate.share
+                        * match binding.whole {
+                            true => 1.0,
+                            false => smoothstep(blend_depth, candidate.depth),
+                        },
                     gap: binding
                         .body
                         .signed(
@@ -141,16 +154,22 @@ fn on_triangles(figure: &Figure<'_>, proxy: &Proxy, binding: &Binding<'_>) -> Ve
     let everywhere = binding.triangles;
     let patches = Patches::new(figure, proxy);
     let width = (binding.spacing * REACH_SHARE).max(1e-4);
-    let welded = welded(figure, proxy);
+    let welded = welded(figure, proxy, binding);
     let mut candidates = Vec::with_capacity(proxy.vertex_map.len());
     let mut aparts: Vec<(f32, u32)> = Vec::with_capacity(proxy.vertex_map.len());
     for (at, (vertex, _)) in proxy.vertex_map.iter().enumerate() {
         let rest = &figure.vertices[*vertex as usize];
         let point = rest.position;
         let seed = welded[at];
+        let cut = binding.cut(*vertex);
+        let is_near = |triangle: u32| {
+            let mut corners = proxy.triangles[triangle as usize].iter();
+            binding.cuts.is_empty()
+                || corners.all(|&corner| !cut.is_apart(proxy.cuts[corner as usize]))
+        };
         let mut found: Vec<(f32, Hit)> = everywhere
             .nearest_few_where(seed, CANDIDATES, f32::INFINITY, |triangle| {
-                patches.admits(at, triangle)
+                patches.admits(at, triangle) && is_near(triangle)
             })
             .into_iter()
             .map(|hit| {
@@ -232,9 +251,10 @@ fn on_triangles(figure: &Figure<'_>, proxy: &Proxy, binding: &Binding<'_>) -> Ve
     candidates
 }
 
-fn welded(figure: &Figure<'_>, proxy: &Proxy) -> Vec<Vec3> {
+fn welded(figure: &Figure<'_>, proxy: &Proxy, binding: &Binding<'_>) -> Vec<Vec3> {
     let same = figure.same_distance();
     let position = |at: usize| figure.vertices[proxy.vertex_map[at].0 as usize].position;
+    let cut = |at: usize| binding.cut(proxy.vertex_map[at].0);
     let grid = PointGrid::new(
         (0..proxy.vertex_map.len()).map(|at| (at as u32, position(at))),
         same * 2.0,
@@ -242,7 +262,10 @@ fn welded(figure: &Figure<'_>, proxy: &Proxy) -> Vec<Vec3> {
     let mut union = Union::new(proxy.vertex_map.len());
     for at in 0..proxy.vertex_map.len() {
         for other in grid.near(position(at), same) {
-            if other as usize > at && position(other as usize).distance(position(at)) <= same {
+            if other as usize > at
+                && position(other as usize).distance(position(at)) <= same
+                && !cut(at).is_apart(cut(other as usize))
+            {
                 union.join(at as u32, other);
             }
         }

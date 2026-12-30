@@ -74,12 +74,15 @@ impl Components {
     }
 }
 
-struct Unions {
+/// Finds which of a number of elements belong together, one pair at a time.
+#[derive(Clone, Debug)]
+pub struct Unions {
     parents: Vec<u32>,
 }
 
 impl Unions {
-    fn new(len: usize) -> Unions {
+    #[must_use]
+    pub fn new(len: usize) -> Unions {
         Unions {
             parents: (0..len as u32).collect(),
         }
@@ -95,7 +98,7 @@ impl Unions {
         element
     }
 
-    fn join(&mut self, a: u32, b: u32) {
+    pub fn join(&mut self, a: u32, b: u32) {
         let (a, b) = (self.root(a), self.root(b));
         if a != b {
             let (low, high) = (a.min(b), a.max(b));
@@ -103,7 +106,9 @@ impl Unions {
         }
     }
 
-    fn components(mut self) -> Components {
+    /// The components, numbered by their first element.
+    #[must_use]
+    pub fn components(mut self) -> Components {
         let len = self.parents.len();
         let mut ids = vec![u32::MAX; len];
         let mut count = 0;

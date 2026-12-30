@@ -3,6 +3,7 @@ use rikka_model_core::Bounds;
 use super::class::Class;
 use super::features::{FREE_SHARE, MeshFeatures};
 use crate::cloth_settings::Role;
+use crate::tailoring::Tailoring;
 
 const SCALP: f32 = 0.012;
 const ROOT_BAND: f32 = 0.015;
@@ -76,6 +77,29 @@ pub(crate) fn decide(features: &mut MeshFeatures<'_, '_>) -> Auto {
         }
     }
     crop(features, &mut auto);
+    auto
+}
+
+pub(crate) fn decide_told(features: &MeshFeatures<'_, '_>, tailoring: &Tailoring) -> Auto {
+    let count = features.figure.vertices.len();
+    let mut auto = Auto {
+        roles: vec![Role::Skinned; count],
+        strands: vec![false; count],
+    };
+    for region in &features.regions {
+        match region.class {
+            Class::Skin => assign(&mut auto, &region.vertices, |_| Role::Body),
+            Class::Solid | Class::Garment | Class::Unknown if !region.hinted => {
+                rest(&mut auto, &region.vertices, &region.bounds);
+            }
+            Class::Solid | Class::Garment | Class::Unknown | Class::Detail | Class::Hair => {}
+        }
+    }
+    for (vertex, role) in auto.roles.iter_mut().enumerate() {
+        if tailoring.is_cloth(vertex as u32) {
+            *role = Role::Skinned;
+        }
+    }
     auto
 }
 

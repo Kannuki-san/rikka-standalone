@@ -2,6 +2,7 @@ use rikka_assist_steps::kind::{
     choice, flag, integer, number, object, points as pairs, text, texts, triple,
 };
 use rikka_assist_steps::{Field, Op};
+use rikka_model_core::FastenerKind;
 use rikka_tool::Schema;
 
 use crate::kind::{
@@ -18,6 +19,10 @@ fn ends() -> Schema {
 
 fn objects() -> Schema {
     Schema::array(object())
+}
+
+fn shares() -> Schema {
+    Schema::array(number())
 }
 
 fn index_lists() -> Schema {
@@ -498,6 +503,102 @@ pub(crate) static STEPS: &[Op] = &[
         ]],
     ),
     Op::new(
+        "cloth.set",
+        "Makes a part cloth, or changes what it is made of. `off` lets it follow the bones again.",
+        &[&[
+            PART,
+            field("fabric", wanted)
+                .about("cotton, coating, denim, knit, silk or leather, or {like, weight, thickness, stretch, bend, friction, damping}"),
+            field("fabrics", object).about("region to fabric, where it is another"),
+            field("natural", wanted)
+                .about("`modelled`, {pose} or {uv, size}: where it is neither stretched nor crumpled"),
+            field("off", flag),
+        ]],
+    ),
+    Op::new(
+        "cloth.line",
+        "Names a line along edges: a `path` of places, the loop `around` a place, or the whole `rim` near one.",
+        &[&[
+            PART,
+            field("line", text).needed(),
+            NAME,
+            field("path", places),
+            field("around", triple),
+            field("along", triple).about("which way the loop's edge runs"),
+            field("rim", triple),
+        ]],
+    ),
+    Op::new(
+        "cloth.hold",
+        "Keeps an area in place; everything else moves freely.",
+        &[&[
+            PART,
+            field("hold", text).needed(),
+            WHERE,
+            field("to", text).about("body, or the part it is sewn to"),
+            field("how", || choice(["fixed", "cling"])).about("fixed"),
+            field("pressure", number).about("N/m² a clinging area presses with, 60"),
+            field("peel", number).about("N/m² that lift it off, twice the pressure"),
+        ]],
+    ),
+    Op::new(
+        "cloth.elastic",
+        "A band along a line that draws itself together.",
+        &[&[
+            PART,
+            field("elastic", text).needed(),
+            field("line", text),
+            field("round", flag).about("when the line does not close by itself"),
+            field("relaxed", number).about("its length without pull as a share, 0.8"),
+            field("tension", number).about("N at twice that length, 8"),
+        ]],
+    ),
+    Op::new(
+        "cloth.opening",
+        "Two edges that part when nothing fastens them: cuts the mesh along `cut`, or takes two `lines` that lie side by side.",
+        &[&[
+            PART,
+            field("opening", text).needed(),
+            NAME,
+            field("cut", places).about("places along edges, from an open rim on"),
+            field("gap", number).about("0.001"),
+            field("lines", texts).about("#over, #under, both the same way"),
+        ]],
+    ),
+    Op::new(
+        "cloth.fastener",
+        "Holds an opening, or two lines, together until it is undone.",
+        &[&[
+            PART,
+            field("fastener", text).needed(),
+            field("kind", || choice(FastenerKind::ALL.map(FastenerKind::name))),
+            NAME.about("what the person sees"),
+            field("opening", text),
+            field("lines", texts).about("instead of `opening`; strap and buckle; both bands of a tie"),
+            field("at", number_or_triple).about("a place, or a share of the line"),
+            field("sliders", integer).about("of a zipper, 1 or 2"),
+            field("sides", objects).about("of a tape: two `where`"),
+            field("holes", shares).about("of a strap, as shares of its line"),
+            field("hole", integer).about("which hole is used, from 0"),
+            field("count", integer).about("pairs of eyelets, 6"),
+            field("gap", number).about("what a lacing leaves open"),
+            field("strength", number).about("N that tear it open; 0 for never"),
+            field("shown", wanted).about("the faces that look like it"),
+        ]],
+    ),
+    Op::new(
+        "cloth.remove",
+        "",
+        &[&[
+            PART,
+            field("hold", text),
+            field("elastic", text),
+            field("opening", text),
+            field("fastener", text),
+            field("line", text),
+        ]],
+    ),
+    Op::new(
         "rig.bone",
         "Adds or moves a bone, on the skeleton or of a `part`.",
         &[&[
@@ -522,22 +623,6 @@ pub(crate) static STEPS: &[Op] = &[
                 field("bones", integer).needed(),
                 WHERE,
                 field("mirror", flag),
-            ],
-            &SWING,
-        ],
-    ),
-    Op::new(
-        "rig.hang",
-        "Hangs a skirt, coat or cape on chains all around.",
-        &[
-            &[
-                PART,
-                NAME,
-                field("root", text).about("hips"),
-                field("chains", integer).about("8"),
-                field("bones", integer).about("per chain, 3"),
-                field("top", number).about("height it hangs from"),
-                WHERE,
             ],
             &SWING,
         ],

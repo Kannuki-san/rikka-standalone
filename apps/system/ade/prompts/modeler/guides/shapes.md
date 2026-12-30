@@ -2,7 +2,7 @@
 
 - Choose the step by the form. `shape.cover` for clothes close to the body. `shape.loft` for anything with changing outlines: skirts, sleeves, boots, bags, heads. `shape.tube` for cords, straps, handles, horns, tails. `shape.revolve` for round things: buttons, bottles, wheels. `shape.box` with `round` and `shape.plate` for hard parts. `shape.strands` for hair.
 - A loft follows its sections smoothly: 3–6 sections describe a sleeve or skirt, `rows` sets the density. `roundness` 2 is an ellipse, 3–4 a rounded box, 1 a diamond. Turn single sections with `turn`.
-- Joints need three or more rows across the bend. A whole figure for VRChat or VRM has 15,000–40,000 triangles.
+- Joints need three or more rows across the bend. A whole figure has 15,000–60,000 triangles.
 - `mesh.subdivide` refines a form shaped with few points. `mesh.move` with a `radius` sculpts softly; `mesh.pin` bends forms and keeps their volume; `mesh.smooth` with `along_surface` evens faces.
 - Symmetric things: build one side with `mirror`, or finish with `mesh.symmetrize`.
 - Sheets are thin and one-sided. Give hems, collars and cuffs a real edge with `mesh.thicken` (0.002–0.004), or make the material `double_sided`.

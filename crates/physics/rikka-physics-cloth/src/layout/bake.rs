@@ -1,14 +1,15 @@
 use glam::Vec3;
 use rikka_physics_tailor::{
-    Anchor, BindTarget, BodyShape, BodyVertex, ClothAsset, EdgeKind, Frame, Influence, Limb, Piece,
-    PieceKind, StrandBinding, Style, particle_normals,
+    Anchor, BindTarget, BodyShape, Cling, ClothAsset, EdgeKind, Frame, Influence, Piece, PieceKind,
+    StrandBinding, Style, particle_normals,
 };
 
 use crate::layout::chain::ABSENT;
 use crate::layout::records::{
-    AnchorRecord, BendRecord, BindRecord, FOLLOWER, InfluenceRecord, LINK_YIELDS, LinkRecord, NONE,
-    RELIEF_LEVELS, RELIEF_STEP, SEAM, STRAND, SURFACE, StrandNodeRecord, StrandRecord,
-    TetherRecord, TraitRecord, UNDER, Writer, limb_code, octahedral,
+    AnchorRecord, BendRecord, BindRecord, FOLLOWER, InfluenceRecord, LINK_PULLS, LINK_TIED,
+    LINK_YIELDS, LinkRecord, NONE, RELIEF_LEVELS, RELIEF_STEP, SEAM, STRAND, SURFACE,
+    StrandNodeRecord, StrandRecord, TetherRecord, TraitRecord, UNDER, Writer, limb_code,
+    octahedral,
 };
 use crate::layout::topology::Topology;
 
@@ -30,6 +31,9 @@ const OFF: f32 = -1.0;
 const NEAREST_GAP: f32 = 0.001;
 const TETHER_SLACK: f32 = 1.0e-3;
 const BACKSTOP_INSET: f32 = 0.005;
+const SOFTEST_LINK: f32 = 1.0e-3;
+const STIFFEST_LINK: f32 = 1.0e7;
+const MOST_FRICTION: f32 = 2.0;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Sections {
@@ -84,7 +88,8 @@ pub(crate) fn bake(
         .iter()
         .map(|vertex| skinning(topology, &vertex.joints, &vertex.weights))
         .collect();
-    let springs = springs(topology, asset, styles);
+    let mut springs = springs(topology, asset, styles);
+    springs.extend(ties(topology, asset));
     let borders: Vec<u32> = topology
         .borders
         .owned
@@ -115,7 +120,7 @@ pub(crate) fn bake(
                 .vertices
                 .iter()
                 .map(|vertex| {
-                    let limb = limb_code(strongest_limb(asset, vertex));
+                    let limb = limb_code(asset.limb(vertex.strongest()));
                     vertex.rest.extend(limb as f32).to_array()
                 })
                 .collect::<Vec<_>>(),
@@ -129,7 +134,7 @@ pub(crate) fn bake(
                 .map(|(index, corners)| {
                     let closed = u32::from(index < body.triangles.len());
                     let vertex = &body.vertices[corners[0] as usize];
-                    let limb = strongest_limb(asset, vertex);
+                    let limb = asset.limb(vertex.strongest());
                     [
                         corners[0],
                         corners[1],
@@ -144,13 +149,6 @@ pub(crate) fn bake(
         borders: writer.section(&borders),
     };
     (writer.finish(), sections)
-}
-
-fn strongest_limb(asset: &ClothAsset, vertex: &BodyVertex) -> Option<Limb> {
-    let strongest = (0..4)
-        .max_by(|a, b| vertex.weights[*a].total_cmp(&vertex.weights[*b]))
-        .map_or(vertex.joints[0], |at| vertex.joints[at]);
-    asset.limbs.get(strongest.index()).copied().flatten()
 }
 
 fn packed_relief(above: f32, below: f32) -> f32 {
@@ -245,6 +243,10 @@ fn traits(topology: &Topology, asset: &ClothAsset, styles: &[Style]) -> Vec<Trai
                 .iter()
                 .map(|solid| solid.distance(described.rest))
                 .fold(-BACKSTOP_INSET, f32::min);
+            let clings = |stress: fn(&Cling) -> f32| {
+                let cling = described.cling.as_ref();
+                cling.map_or(0.0, |cling| stress(cling) * cling.area / described.mass)
+            };
             TraitRecord {
                 a: [
                     topology.inverse_mass[index],
@@ -267,7 +269,7 @@ fn traits(topology: &Topology, asset: &ClothAsset, styles: &[Style]) -> Vec<Trai
                 c: [
                     carry.clamp(0.0, 1.0),
                     topology.root_distance[index],
-                    0.0,
+                    clings(|cling| cling.pressure),
                     1.0 / described.mass,
                 ],
                 d: [
@@ -281,11 +283,17 @@ fn traits(topology: &Topology, asset: &ClothAsset, styles: &[Style]) -> Vec<Trai
                 e: [
                     spring(style.restore.sample(depth)),
                     solid_gap,
-                    guides[index] as f32,
+                    match described.cling {
+                        Some(_) => clings(|cling| cling.peel),
+                        None => guides[index] as f32,
+                    },
                     described.clearance.clamp(0.0, radius),
                 ],
                 f: [
-                    style.friction.clamp(0.0, 1.0),
+                    described
+                        .friction
+                        .unwrap_or(style.friction)
+                        .clamp(0.0, MOST_FRICTION),
                     style.viscosity.clamp(0.0, 1.0),
                     SOFTEST_COMPRESSION
                         * 10.0f32.powf(COMPRESSION_DECADES * style.compression.clamp(0.0, 1.0)),
@@ -302,7 +310,7 @@ fn traits(topology: &Topology, asset: &ClothAsset, styles: &[Style]) -> Vec<Trai
 
 struct Spring {
     ends: [u32; 2],
-    yields: bool,
+    flags: u32,
     rest: f32,
     reduced_mass: f32,
     compliance: f32,
@@ -330,7 +338,7 @@ fn links(topology: &Topology, springs: &[Spring]) -> Vec<LinkRecord> {
             let spring = &springs[item as usize];
             let end = usize::from(spring.ends[0] != owner);
             LinkRecord {
-                other: spring.ends[1 - end] | if spring.yields { LINK_YIELDS } else { 0 },
+                other: spring.ends[1 - end] | spring.flags,
                 rest: spring.rest,
                 reduced_mass: spring.reduced_mass,
                 compliance: spring.compliance,
@@ -350,25 +358,56 @@ fn springs(topology: &Topology, asset: &ClothAsset, styles: &[Style]) -> Vec<Spr
                 EdgeKind::Structural => 1.0,
                 EdgeKind::Shear => SHEAR_SHARE,
                 EdgeKind::Lateral => LATERAL_SHARE,
+                EdgeKind::Elastic => 1.0,
             };
             let ends = edge.ends.map(|end| topology.gpu[piece][end as usize]);
-            let inverse: f32 = ends
-                .iter()
-                .map(|&id| topology.inverse_mass[id as usize])
-                .sum();
-            let reduced_mass = 1.0 / inverse.max(f32::MIN_POSITIVE);
+            let reduced_mass = reduced_mass(topology, ends);
             let hardness = (style.stretch * share).clamp(0.0, 1.0);
             let stiffness =
                 STRETCH_STIFFNESS * reduced_mass * 10.0f32.powf(STRETCH_DECADES * (hardness - 1.0));
+            let stiffness = match edge.stiffness {
+                Some(own) => (own / topology.mean_mass[piece]).clamp(SOFTEST_LINK, STIFFEST_LINK),
+                None => stiffness,
+            };
             Spring {
                 ends,
-                yields: edge.kind == EdgeKind::Lateral,
+                flags: match edge.kind {
+                    EdgeKind::Lateral => LINK_YIELDS,
+                    EdgeKind::Elastic => LINK_YIELDS | LINK_PULLS,
+                    EdgeKind::Structural | EdgeKind::Shear => 0,
+                },
                 rest: edge.rest,
                 reduced_mass,
                 compliance: 1.0 / stiffness,
             }
         })
         .collect()
+}
+
+fn ties(topology: &Topology, asset: &ClothAsset) -> impl Iterator<Item = Spring> {
+    topology
+        .ties
+        .iter()
+        .enumerate()
+        .map(|(at, &(piece, index))| {
+            let tie = asset.pieces[piece].ties[index];
+            let ends = tie.ends.map(|end| topology.gpu[piece][end as usize]);
+            Spring {
+                ends,
+                flags: LINK_TIED,
+                rest: tie.rest,
+                reduced_mass: reduced_mass(topology, ends),
+                compliance: f32::from_bits(at as u32),
+            }
+        })
+}
+
+fn reduced_mass(topology: &Topology, ends: [u32; 2]) -> f32 {
+    let inverse: f32 = ends
+        .iter()
+        .map(|&id| topology.inverse_mass[id as usize])
+        .sum();
+    1.0 / inverse.max(f32::MIN_POSITIVE)
 }
 
 fn bends(topology: &Topology, asset: &ClothAsset, styles: &[Style]) -> Vec<BendRecord> {
@@ -385,10 +424,13 @@ fn bends(topology: &Topology, asset: &ClothAsset, styles: &[Style]) -> Vec<BendR
                 ABSENT => NONE,
                 particle => topology.gpu[piece][particle as usize],
             });
-            let rest = corners.map(|particle| match particle {
-                ABSENT => Vec3::ZERO,
-                particle => described_piece.particles[particle as usize].rest,
-            });
+            let rest = match described_piece.kind {
+                PieceKind::Sheet => described_piece.bends[index].shape,
+                PieceKind::Strands => corners.map(|particle| match particle {
+                    ABSENT => Vec3::ZERO,
+                    particle => described_piece.particles[particle as usize].rest,
+                }),
+            };
             let centre = rest.iter().sum::<Vec3>() / count as f32;
             let lightest = ids
                 .iter()
@@ -406,7 +448,8 @@ fn bends(topology: &Topology, asset: &ClothAsset, styles: &[Style]) -> Vec<BendR
                         * ((p1 - p0).cross(p2 - p0).length() + (p1 - p0).cross(p3 - p0).length());
                     let height = (areas / hinge.max(f32::MIN_POSITIVE)).max(THINNEST_HINGE);
                     let rigidity = SOFTEST_RIGIDITY * 10.0f32.powf(RIGIDITY_DECADES * bend_share);
-                    6.0 * rigidity * hinge / (height.powi(3) * topology.mean_mass[piece])
+                    let scale = described_piece.bends[index].scale;
+                    scale * 6.0 * rigidity * hinge / (height.powi(3) * topology.mean_mass[piece])
                 }
                 PieceKind::Strands => {
                     lightest * SOFTEST_STRAND_BEND * 10.0f32.powf(STRAND_BEND_DECADES * bend_share)

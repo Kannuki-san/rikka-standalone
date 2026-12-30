@@ -1,7 +1,7 @@
 use rikka_mmd::{Pmx, PmxPanel};
 use rikka_model_core::{HumanBone, NodeId, PartSlot};
 use rikka_rk3d::{
-    ElementRef, Expression, Key, MmdPanel, Morph, MorphBind, MorphCategory, Role, Viseme,
+    ElementRef, Expression, FacePanel, Key, Morph, MorphBind, MorphCategory, Role, Viseme,
 };
 use rikka_vrm::{ExpressionPreset, Vrm};
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -23,13 +23,13 @@ pub(super) fn viseme(preset: ExpressionPreset) -> Option<Viseme> {
 
 pub(super) fn listing(panel: PmxPanel) -> Role {
     let panel = match panel {
-        PmxPanel::Hidden => MmdPanel::Hidden,
-        PmxPanel::Eyebrow => MmdPanel::Eyebrow,
-        PmxPanel::Eye => MmdPanel::Eye,
-        PmxPanel::Mouth => MmdPanel::Mouth,
-        PmxPanel::Other => MmdPanel::Other,
+        PmxPanel::Hidden => FacePanel::Hidden,
+        PmxPanel::Eyebrow => FacePanel::Eyebrow,
+        PmxPanel::Eye => FacePanel::Eye,
+        PmxPanel::Mouth => FacePanel::Mouth,
+        PmxPanel::Other => FacePanel::Other,
     };
-    Role::Mmd { panel }
+    Role::Panel { panel }
 }
 
 pub(super) fn category(panel: PmxPanel) -> MorphCategory {

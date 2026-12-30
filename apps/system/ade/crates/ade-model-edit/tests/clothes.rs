@@ -74,49 +74,6 @@ fn a_shirt_inside_the_body_comes_out() {
 }
 
 #[test]
-fn a_skirt_hangs_on_chains_below_the_hips() {
-    let made = done(
-        &figure(),
-        json!([
-            { "op": "shape.loft", "part": "uniform/skirt", "slot": "bottom", "rows": 9, "sections": [
-                { "at": [0.0, 1.05, 0.0], "width": 0.3, "depth": 0.2 },
-                { "at": [0.0, 0.6, 0.0], "width": 0.6, "depth": 0.5 },
-            ] },
-            { "op": "rig.collider", "collider": "thigh-left", "bone": "leftUpperLeg",
-              "from": [0.08, 0.85, 0.0], "to": [0.08, 0.5, 0.0], "radius": 0.07 },
-            { "op": "rig.hang", "part": "uniform/skirt", "chains": 8, "bones": 3 },
-            { "op": "fit.hide", "part": "uniform/skirt", "reach": 0.4 },
-        ]),
-    );
-    let skirt = part(&made.document, "uniform/skirt");
-    assert_eq!(skirt.definition.bones.len(), 24);
-    let [swing] = skirt.definition.swings.as_slice() else {
-        panic!("a skirt swings as one");
-    };
-    assert_eq!(
-        (swing.strands.len(), swing.weave),
-        (8, rikka_rk3d::Weave::Loop)
-    );
-    assert!(!swing.colliders.is_empty());
-    assert!(
-        weight(
-            &made.document,
-            "uniform/skirt",
-            "body#hips",
-            [0.15, 1.05, 0.0]
-        ) > 0.9
-    );
-    let hem = weight(
-        &made.document,
-        "uniform/skirt",
-        "uniform/skirt#skirt-1-3",
-        [0.0, 0.6, 0.25],
-    );
-    assert!(hem > 0.4, "{hem}");
-    assert!(!skirt.definition.covers.hide.is_empty());
-}
-
-#[test]
 fn strands_swing_on_their_own_bones_on_both_sides() {
     let made = done(
         &figure(),
@@ -201,7 +158,7 @@ fn a_hanging_skirt_keeps_its_form_when_it_is_cleared() {
                 { "at": [0.0, 1.05, 0.0], "width": 0.32, "depth": 0.24 },
                 { "at": [0.0, 0.6, 0.0], "width": 0.5, "depth": 0.4 },
             ] },
-            { "op": "rig.hang", "part": "uniform/skirt", "chains": 8, "bones": 3 },
+            { "op": "cloth.set", "part": "uniform/skirt", "fabric": "cotton" },
         ]);
         if clear {
             let steps = steps.as_array_mut().unwrap();

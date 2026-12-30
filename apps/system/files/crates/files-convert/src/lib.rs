@@ -18,5 +18,5 @@ mod tuning;
 pub use compress::{Codec, Compress, Compression, compress, compressible};
 pub use job::{Request, convert};
 pub use offers::offers;
-pub use target::{ModelFormat, MovieFormat, PictureFormat, SoundFormat, Target};
+pub use target::{MovieFormat, PictureFormat, SoundFormat, Target};
 pub use tuning::{Quality, Scale, Tuning};

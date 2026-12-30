@@ -7,6 +7,7 @@ autotests = false
 [package.metadata.rikka]
 visibility = ["apps/system/ade/**"]
 inputs = [
+    "apps/system/ade/prompts/modeler/guides/cloth.md",
     "apps/system/ade/prompts/modeler/guides/clothes.md",
     "apps/system/ade/prompts/modeler/guides/painting.md",
     "apps/system/ade/prompts/modeler/guides/references.md",
@@ -25,6 +26,7 @@ inputs = [
     "apps/system/ade/prompts/modeler/tools/reference.md",
     "apps/system/ade/prompts/modeler/tools/save.md",
     "apps/system/ade/prompts/modeler/tools/view.md",
+    "apps/system/ade/prompts/modeler/tools/wear.md",
 ]
 
 [lints]
@@ -44,6 +46,7 @@ ade-shaders.workspace = true
 rikka-assist-steps.workspace = true
 rikka-assist.workspace = true
 rikka-model-core.workspace = true
+rikka-physics-tailor.workspace = true
 rikka-physics-trial.workspace = true
 rikka-prompt.workspace = true
 rikka-rk3d.workspace = true

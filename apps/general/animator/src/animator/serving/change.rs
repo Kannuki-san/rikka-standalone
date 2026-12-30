@@ -262,6 +262,12 @@ impl Animator {
                 feel,
                 pieces,
             } => self.set_cloth(&figure, physics, gravity, &feel, &pieces),
+            Change::Fabric {
+                figure,
+                garment,
+                fabric,
+            } => self.make_of(&figure, &garment, fabric),
+            Change::Fasten(change) => self.set_fastener_of(&change),
             Change::Outfit(change) => self.wear(&change),
             Change::TakeOff(change) => match readied.garments.pop_front() {
                 Some((order, taken)) => self.land_garment(&change, order, taken),

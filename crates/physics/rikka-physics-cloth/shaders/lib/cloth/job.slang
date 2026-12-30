@@ -24,6 +24,8 @@ struct Trait : INonWritable {
 typealias Traits = NonWritableBuffer<Trait, 16>;
 
 static const uint LINK_YIELDS = 0x80000000u;
+static const uint LINK_TIED = 0x40000000u;
+static const uint LINK_PULLS = 0x20000000u;
 
 struct Link : INonWritable {
     uint4 ids;
@@ -33,7 +35,19 @@ struct Link : INonWritable {
     }
 
     uint other() {
-        return ids.x & ~LINK_YIELDS;
+        return ids.x & ~(LINK_YIELDS | LINK_TIED | LINK_PULLS);
+    }
+
+    bool tied() {
+        return (ids.x & LINK_TIED) != 0u;
+    }
+
+    uint tie() {
+        return ids.w;
+    }
+
+    bool pulls() {
+        return (ids.x & LINK_PULLS) != 0u;
     }
 
     bool yields() {
@@ -151,7 +165,7 @@ struct Job : INonWritable {
     ReadVec4s normals;
     Pieces pieces;
     ReadVec4s piece_vecs;
-    ReadUints padding;
+    ReadVec4s ties;
     Vec4s geometry;
     ExchangedUints contacts;
     Figures figures;
@@ -173,6 +187,8 @@ struct Job : INonWritable {
     ReadVec4s grabs_from;
     ReadVec4s grabs_to;
     ReadUvec4s followers;
+    ExchangedUints strained;
+    ReadUints padding;
     uint4 range;
     uint4 colours;
     uint4 bends_range;
@@ -211,7 +227,7 @@ struct Job : INonWritable {
             load_non_writable<8>(__getAddress(address->normals)),
             load_non_writable<8>(__getAddress(address->pieces)),
             load_non_writable<8>(__getAddress(address->piece_vecs)),
-            load_non_writable<8>(__getAddress(address->padding)),
+            load_non_writable<8>(__getAddress(address->ties)),
             load_non_writable<8>(__getAddress(address->geometry)),
             load_non_writable<8>(__getAddress(address->contacts)),
             load_non_writable<8>(__getAddress(address->figures)),
@@ -233,6 +249,8 @@ struct Job : INonWritable {
             load_non_writable<8>(__getAddress(address->grabs_from)),
             load_non_writable<8>(__getAddress(address->grabs_to)),
             load_non_writable<8>(__getAddress(address->followers)),
+            load_non_writable<8>(__getAddress(address->strained)),
+            load_non_writable<8>(__getAddress(address->padding)),
             load_non_writable<16>(__getAddress(address->range)),
             load_non_writable<16>(__getAddress(address->colours)),
             load_non_writable<16>(__getAddress(address->bends_range)),

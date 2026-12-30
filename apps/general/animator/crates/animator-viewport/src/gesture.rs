@@ -9,6 +9,7 @@ use animator_motion::PoseSample;
 use animator_prop::PropSetting;
 use animator_sound::{SoundSetting, TrackId};
 use animator_stage::SurfaceHit;
+use animator_wardrobe::Closed;
 use rikka_model::glam::Vec3;
 use rikka_physics_tailor::ClothSettings;
 use rikka_shader_graph::NodeId;
@@ -31,6 +32,7 @@ pub enum Gesture {
     },
     Wind(animator_wind::WindSetting, f32),
     Tailor(FigureId, Arc<ClothSettings>),
+    Fasten(FigureId, String, Closed),
     Place(NodeId, Vec3),
     PlaceLight {
         node: NodeId,

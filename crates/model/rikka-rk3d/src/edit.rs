@@ -18,8 +18,8 @@ pub enum ElementNames {
     Material,
     Image,
     Region,
+    Path,
     Collider,
-    MmdBody,
     Shape,
     Expression,
 }
@@ -178,8 +178,8 @@ impl Document {
             ElementNames::Material => kind == ElementKind::Material,
             ElementNames::Image => kind == ElementKind::Image,
             ElementNames::Region => kind == ElementKind::Region,
+            ElementNames::Path => kind == ElementKind::Path,
             ElementNames::Collider => kind == ElementKind::Collider,
-            ElementNames::MmdBody => kind == ElementKind::MmdBody,
             ElementNames::Shape => kind == ElementKind::Control,
             ElementNames::Expression => false,
         };
@@ -243,8 +243,8 @@ impl Document {
             ElementNames::Material => ElementKind::Material,
             ElementNames::Image => ElementKind::Image,
             ElementNames::Region => ElementKind::Region,
+            ElementNames::Path => ElementKind::Path,
             ElementNames::Collider => ElementKind::Collider,
-            ElementNames::MmdBody => ElementKind::MmdBody,
         };
         Index::new(self).holds(kind, element)
     }
@@ -288,11 +288,6 @@ impl Document {
                         let colliders = &mut part.definition.colliders;
                         set_key(colliders.iter_mut().map(|held| &mut held.key), old, to);
                     }
-                    ElementNames::MmdBody => {
-                        if let Some(mmd) = &mut part.definition.targets.mmd {
-                            set_key(mmd.bodies.iter_mut().map(|held| &mut held.key), old, to);
-                        }
-                    }
                     ElementNames::Morph => {
                         for (_, mesh) in part.meshes_mut() {
                             let morphs = &mut mesh.morphs;
@@ -302,6 +297,11 @@ impl Document {
                     ElementNames::Region => {
                         for (_, mesh) in part.meshes_mut() {
                             move_key(&mut mesh.regions, old, to);
+                        }
+                    }
+                    ElementNames::Path => {
+                        for (_, mesh) in part.meshes_mut() {
+                            move_key(&mut mesh.paths, old, to);
                         }
                     }
                     _ => {}
@@ -659,8 +659,8 @@ impl Document {
                         ElementKind::Material => ElementNames::Material,
                         ElementKind::Image => ElementNames::Image,
                         ElementKind::Region => ElementNames::Region,
+                        ElementKind::Path => ElementNames::Path,
                         ElementKind::Collider => ElementNames::Collider,
-                        ElementKind::MmdBody => ElementNames::MmdBody,
                         ElementKind::Control if element.scope == Scope::Owner(Owner::Body) => {
                             ElementNames::Shape
                         }

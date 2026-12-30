@@ -70,7 +70,6 @@ fn plain(document: &mut Document) -> Result<()> {
         material
             .textures
             .retain(|slot, _| matches!(slot, TextureSlot::BaseColor | TextureSlot::Shade));
-        material.targets = Default::default();
         material.emissive = Default::default();
     }
     let used: Vec<ElementRef> = materials
@@ -211,7 +210,6 @@ fn pressed(from: &Path, name: &str) -> Result<Document> {
         .body
         .parts
         .retain(|key, _| !key.as_str().starts_with("hair"));
-    document.targets = Default::default();
     document.approvals.clear();
     document.drop_broken_references();
     plain(&mut document)?;

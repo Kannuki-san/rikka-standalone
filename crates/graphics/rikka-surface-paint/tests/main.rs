@@ -45,6 +45,7 @@ fn board() -> Document {
     definition.materials = vec![PartMaterial {
         key: key("front"),
         material: "body#wood".parse().expect("a name"),
+        order: 0,
     }];
     let mut document = Document::new(ModelInfo::new(ModelId([2; 16]), ModelKind::Prop, "Board"));
     document.body.materials.materials = BTreeMap::from([(key("wood"), Material::new("Wood"))]);

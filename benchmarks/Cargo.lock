@@ -8917,10 +8917,10 @@ name = "rikka-physics-tailor"
 version = "0.1.0"
 dependencies = [
  "glam 0.34.3",
- "rikka-file-format",
  "rikka-humanoid",
  "rikka-model-core",
  "rikka-parallel",
+ "rikka-spatial",
  "rustc-hash 2.1.4",
  "serde",
  "thiserror 2.0.21",
@@ -9115,11 +9115,10 @@ name = "rikka-rk3d-convert"
 version = "0.1.0"
 dependencies = [
  "glam 0.34.3",
- "rikka-fbx",
  "rikka-humanoid",
- "rikka-image",
  "rikka-mmd",
  "rikka-model-core",
+ "rikka-physics-tailor",
  "rikka-polymesh",
  "rikka-rk3d",
  "rikka-spatial",

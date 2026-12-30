@@ -41,6 +41,9 @@ pub enum Error {
     #[error("{figure:?} has no piece {piece}")]
     UnknownPiece { figure: FigureId, piece: usize },
 
+    #[error("{figure:?} has no fastener {fastener}")]
+    UnknownFastener { figure: FigureId, fastener: usize },
+
     #[error("{figure:?} expects {expected} node matrices, got {actual}")]
     PoseMismatch {
         figure: FigureId,
@@ -136,6 +139,9 @@ pub enum PieceError {
 
     #[error("tether {0} does not join two particles")]
     Tether(usize),
+
+    #[error("tie {0} does not join two distinct particles through a fastener")]
+    Tie(usize),
 
     #[error("triangle {0} indexes past the particles")]
     Triangle(usize),

@@ -1,8 +1,8 @@
 use rikka_model_core::glam::Vec3;
 use rikka_polymesh::{Domain, ElementId, FACE_ID, MergeData, POINT_ID};
-use rikka_rk3d::{Lineage, Mesh, compare_surfaces};
+use rikka_rk3d::{Lineage, Mesh, Path, compare_surfaces};
 
-use crate::support::{part, sample, strip};
+use crate::support::{key, part, sample, strip};
 
 fn torso() -> Mesh {
     sample().part(&part("body/torso")).unwrap().mesh.clone()
@@ -54,6 +54,23 @@ fn splitting_and_deleting_never_reuse_ids() {
         [points + 1, points + 2]
     );
     assert_eq!(edited.next_point_id, points + 3);
+}
+
+#[test]
+fn lines_follow_the_edges_between_the_points_that_are_left() {
+    let mesh = strip(1, 2, 3);
+    let retraced = |points: &[u32]| {
+        let path = Path {
+            name: "edge".to_owned(),
+            points: points.to_vec().into(),
+        };
+        let mut kept = mesh.retraced(&[(key("edge"), path)].into());
+        kept.remove(&key("edge")).map(|path| path.points.to_vec())
+    };
+    assert_eq!(retraced(&[1, 4, 7]), Some(vec![1, 4, 7]));
+    assert_eq!(retraced(&[10, 1]), Some(vec![10, 7, 4, 1]));
+    assert_eq!(retraced(&[1, 99, 7]), Some(vec![1, 4, 7]));
+    assert_eq!(retraced(&[1, 99]), None);
 }
 
 #[test]

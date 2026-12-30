@@ -26,6 +26,7 @@ pub enum Work {
     Measuring(PartRef),
     Looking,
     Checking,
+    Wearing,
     /// By the name the change will have.
     Editing(String),
     Hanging(String),
@@ -79,6 +80,7 @@ impl Work {
             Order::Model(_) => Work::Reading,
             Order::Measure(order) => Work::Measuring(order.part.clone()),
             Order::View(_) => Work::Looking,
+            Order::Wear(_) => Work::Wearing,
             Order::Check(_) => Work::Checking,
             Order::Edit(order) => Work::Editing(order.name.clone()),
             Order::Reference(order) => Work::Hanging(order.reference.to_string()),

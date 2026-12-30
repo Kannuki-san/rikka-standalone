@@ -28,6 +28,7 @@ fn document(names: &[&str]) -> Document {
                 materials: vec![PartMaterial {
                     key: paint.clone(),
                     material: ElementRef::body(paint),
+                    order: 0,
                 }],
                 ..PartDefinition::new(*name, PartSlot::Other)
             },
