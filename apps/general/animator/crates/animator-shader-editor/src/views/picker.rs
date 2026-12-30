@@ -98,6 +98,7 @@ pub(crate) fn picker(desk: Desk<'_>, at: &GraphRef) -> Option<Element> {
         .placeholder(tr!("animator.shader.find_effect"))
         .control_size(ControlSize::Small)
         .autofocus(true)
+        .claims_focus(true)
         .on_change(desk.act(|studio| studio.preview_effect(None)))
         .on_submit(desk.act(move |studio| {
             if let Some(recipe) = first {

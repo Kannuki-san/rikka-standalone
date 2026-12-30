@@ -36,6 +36,7 @@ pub(super) fn page(installer: &Installer) -> impl View {
                 fields::text_input(&forms.full_name)
                     .placeholder(tr!("installer.account.full-name-placeholder"))
                     .autofocus(true)
+                    .claims_focus(true)
                     .fill_width(),
                 None,
             )
