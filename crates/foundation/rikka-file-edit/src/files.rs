@@ -126,7 +126,7 @@ impl Files {
     }
 
     fn read_bytes(&self, path: &Path, relative_path: &str) -> Result<Option<Vec<u8>>> {
-        match std::fs::read(path) {
+        match rikka_fs::read_at_most(path, u64::MAX) {
             Ok(bytes) => Ok(Some(bytes)),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
             Err(error) => Err(Error::Io {

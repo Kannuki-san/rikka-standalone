@@ -5,7 +5,7 @@ use crate::text::Text;
 use crate::error::{Error, Result};
 use crate::writer::{self, Precondition};
 
-pub(crate) const MAX_BYTES: u64 = 8 * 1024 * 1024;
+const MAX_BYTES: u64 = 8 * 1024 * 1024;
 
 #[derive(Clone)]
 pub struct TextFile {
@@ -37,7 +37,7 @@ impl TextFile {
             });
         }
 
-        let bytes = std::fs::read(path).map_err(|error| Error::Io {
+        let bytes = rikka_fs::read_at_most(path, MAX_BYTES).map_err(|error| Error::Io {
             path: display(),
             reason: error.to_string(),
         })?;
