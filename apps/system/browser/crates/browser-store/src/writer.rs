@@ -223,8 +223,12 @@ impl Writer {
             Err(error) => {
                 let error = Error::from(error);
                 for entry in entries.into_iter().flatten() {
-                    if let Entry::Call(call) = entry {
-                        deliveries.push(call(Err(error.clone())).deliver);
+                    match entry {
+                        Entry::Job(_) => {}
+                        Entry::Call(call) => {
+                            deliveries.push(call(Err(error.clone())).deliver);
+                        }
+                        Entry::Session => drop(self.session.lock().take()),
                     }
                 }
                 return Err(error);
