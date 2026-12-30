@@ -4121,9 +4121,11 @@ dependencies = [
  "rikka-archive",
  "rikka-file-operations",
  "rikka-format",
+ "rikka-fs",
  "rikka-mime",
  "rikka-sync",
  "rikka-types",
+ "tracing",
 ]
 
 [[package]]

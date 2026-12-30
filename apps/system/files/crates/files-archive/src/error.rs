@@ -10,6 +10,13 @@ pub(crate) enum ArchiveError {
 }
 
 impl ArchiveError {
+    pub(crate) fn from_io(error: &std::io::Error) -> Self {
+        match error.kind() {
+            std::io::ErrorKind::AlreadyExists => Self::Exists,
+            _ => Self::Other(error.to_string()),
+        }
+    }
+
     pub(crate) fn from_archive(error: &rikka_archive::Error) -> Self {
         use rikka_archive::Error as LibraryError;
 

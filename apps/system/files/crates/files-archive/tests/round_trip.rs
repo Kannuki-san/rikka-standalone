@@ -57,6 +57,73 @@ fn read(backend: &ArchiveBackend, at: &Location) -> String {
     text
 }
 
+fn packing(sandbox: &Sandbox, sources: &[&str], password: Option<&str>) -> Packing {
+    Packing {
+        sources: sources.iter().map(|source| sandbox.at(source)).collect(),
+        into: sandbox.at("out.zip"),
+        format: Format::Zip,
+        level: Level::Balanced,
+        password: password.map(str::to_owned),
+    }
+}
+
+#[test]
+fn packing_over_an_archive_leaves_it_alone() {
+    let sandbox = Sandbox::new("occupied");
+    sandbox.write("photos/a.txt", "hello");
+    sandbox.write("out.zip", "an earlier archive");
+
+    let outcome = files_archive::compress(packing(&sandbox, &["photos"], None)).wait();
+    assert_eq!(outcome.failures.len(), 1);
+    assert_eq!(
+        std::fs::read_to_string(sandbox.at("out.zip")).expect("the earlier archive stays"),
+        "an earlier archive"
+    );
+}
+
+#[test]
+fn unpacking_beside_the_same_folder_changes_nothing_in_it() {
+    let sandbox = Sandbox::new("beside");
+    sandbox.write("photos/a.txt", "packed");
+    finished(&files_archive::compress(packing(
+        &sandbox,
+        &["photos"],
+        None,
+    )));
+    sandbox.write("photos/a.txt", "edited since");
+
+    let unpacking = files_archive::extract(sandbox.at("out.zip"), sandbox.0.clone(), None);
+    finished(&unpacking);
+
+    let read = |relative: &str| std::fs::read_to_string(sandbox.at(relative)).expect("read file");
+    assert_eq!(read("photos/a.txt"), "edited since");
+    assert_eq!(read("out/photos/a.txt"), "packed");
+}
+
+#[test]
+fn unpacking_with_the_password_after_a_refusal_leaves_one_folder() {
+    let sandbox = Sandbox::new("locked");
+    sandbox.write("a.txt", "one");
+    sandbox.write("b.txt", "two");
+    let locked = packing(&sandbox, &["a.txt", "b.txt"], Some("secret"));
+    finished(&files_archive::compress(locked));
+    let extract = |password: Option<&str>| {
+        let password = password.map(str::to_owned);
+        files_archive::extract(sandbox.at("out.zip"), sandbox.0.clone(), password)
+    };
+
+    assert_eq!(extract(None).wait().failures.len(), 1);
+    assert!(
+        !sandbox.at("out").exists(),
+        "a refused archive leaves nothing"
+    );
+    finished(&extract(Some("secret")));
+    assert_eq!(
+        std::fs::read_to_string(sandbox.at("out/a.txt")).expect("read extracted file"),
+        "one"
+    );
+}
+
 #[test]
 fn packed_folder_round_trips() {
     let sandbox = Sandbox::new("round-trip");
