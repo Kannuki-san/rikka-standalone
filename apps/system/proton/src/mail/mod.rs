@@ -8,10 +8,9 @@ use std::time::Duration;
 
 use proton_config::Config;
 use proton_mailbox::{
-    Ask, Attaching, Draft, Folder, Invalidation, Link, Listing, Mailbox, MessageAttachment,
-    OpenedMessage, OpenedThread, Row, RowId, ThreadCache, attachment, cached_folders, cached_page,
-    delete, folders, mark_read, move_rows, page, prefetch, prefetch_candidates, read, set_label,
-    trash,
+    Ask, Draft, Folder, Invalidation, Link, Listing, Mailbox, MessageAttachment, OpenedMessage,
+    OpenedThread, Row, RowId, ThreadCache, attachment, cached_folders, cached_page, delete,
+    folders, mark_read, move_rows, page, prefetch, prefetch_candidates, read, set_label, trash,
 };
 use proton_session::{ErrorBanner, Failure};
 use rikka_app::prelude::*;
@@ -21,7 +20,7 @@ use rikka_ui::Place;
 use rikka_widgets::{column, row};
 
 use crate::clients::Clients;
-use crate::mail::compose::Compose;
+use crate::mail::compose::{Chosen, Compose, ComposeId};
 use crate::pane::{self, Seeking};
 use crate::workspace::{ProductState, Workspace, WorkspaceId};
 
@@ -53,6 +52,7 @@ pub(crate) struct Mail {
     place: Place,
     #[state]
     compose: Option<Compose>,
+    set_aside: Vec<Compose>,
 }
 
 impl Mail {
@@ -79,6 +79,7 @@ impl Mail {
             started: false,
             place: Place::default(),
             compose: None,
+            set_aside: Vec::new(),
         }
     }
 
@@ -96,7 +97,7 @@ impl Mail {
             return;
         }
         self.grouped = grouped;
-        self.mailbox.clear_folder_cache();
+        self.mailbox.forget_listings();
         self.reading = None;
         self.selected = None;
         self.refresh();
@@ -167,7 +168,7 @@ impl Mail {
         if self.loading || !self.mailbox.has_more() {
             return;
         }
-        self.read_page(self.mailbox.page() + 1);
+        self.read_page(self.mailbox.next_page());
     }
 
     pub(crate) fn select(&mut self, at: usize) {
@@ -179,7 +180,7 @@ impl Mail {
             return;
         }
         self.selected = Some(row.id.clone());
-        self.compose = None;
+        self.set_compose_aside();
         if row.unread {
             self.read_now(&row.id);
         }
@@ -235,7 +236,7 @@ impl Mail {
     }
 
     pub(crate) fn write(&mut self) {
-        self.compose = Some(Compose::fresh(self.clients.session(), self.workspace_id));
+        self.compose_with(Draft::blank(None));
     }
 
     pub(crate) fn answer(&mut self, everyone: bool) {
@@ -243,11 +244,7 @@ impl Mail {
             return;
         };
         let header = reply_header(&opened);
-        self.compose = Some(Compose::from_draft(
-            Draft::replying(&opened, everyone, None, &header),
-            self.clients.session(),
-            self.workspace_id,
-        ));
+        self.compose_with(Draft::replying(&opened, everyone, None, &header));
     }
 
     pub(crate) fn pass_on(&mut self) {
@@ -255,11 +252,7 @@ impl Mail {
             return;
         };
         let header = reply_header(&opened);
-        self.compose = Some(Compose::from_draft(
-            Draft::forwarding(&opened, None, &header),
-            self.clients.session(),
-            self.workspace_id,
-        ));
+        self.compose_with(Draft::forwarding(&opened, None, &header));
     }
 
     pub(crate) fn follow(&mut self, target: &str) {
@@ -269,13 +262,7 @@ impl Mail {
                     self.error.set(error);
                 }
             }
-            Some(Link::Compose(draft)) => {
-                self.compose = Some(Compose::from_draft(
-                    draft,
-                    self.clients.session(),
-                    self.workspace_id,
-                ));
-            }
+            Some(Link::Compose(draft)) => self.compose_with(draft),
             None => self
                 .error
                 .set(Failure::new(tr!("proton.mail.unopenable-link").as_str())),
@@ -286,24 +273,52 @@ impl Mail {
         let Some(opened) = self.newest() else {
             return;
         };
+        self.compose_with(Draft::editing(&opened));
+    }
+
+    fn compose_with(&mut self, draft: Draft) {
+        self.set_compose_aside();
         self.compose = Some(Compose::from_draft(
-            Draft::editing(&opened),
+            draft,
             self.clients.session(),
             self.workspace_id,
         ));
     }
 
+    fn set_compose_aside(&mut self) {
+        let Some(mut compose) = self.compose.take() else {
+            return;
+        };
+        if !compose.is_busy() {
+            if !compose.is_touched() {
+                return;
+            }
+            compose.working();
+            self.deliver(compose.compose_id(), compose.draft(), false);
+        }
+        self.set_aside.push(compose);
+    }
+
     pub(crate) fn close_compose(&mut self) {
         self.compose = None;
+        self.reopen_unsaved();
+    }
+
+    fn reopen_unsaved(&mut self) {
+        if self.compose.is_none()
+            && let Some(at) = self.set_aside.iter().position(|aside| !aside.is_busy())
+        {
+            self.compose = Some(self.set_aside.remove(at));
+        }
     }
 
     pub(crate) fn discard_draft(&mut self) {
         let Some(id) = self.compose.as_ref().and_then(Compose::draft_id) else {
-            self.compose = None;
+            self.close_compose();
             return;
         };
 
-        self.compose = None;
+        self.close_compose();
         let client = self.clients.mail();
         self.spawn(
             async move { Ok(proton_mailbox::discard_draft(&client, &id).await?) },
@@ -322,9 +337,13 @@ impl Mail {
         self.give(false);
     }
 
-    pub(crate) fn attached(&mut self, files: Vec<Attaching>) {
-        match self.compose.as_mut() {
-            Some(compose) => compose.took(files),
+    pub(crate) fn attached(&mut self, id: ComposeId, chosen: Result<Chosen, Failure>) {
+        match self
+            .compose
+            .as_mut()
+            .filter(|compose| compose.compose_id() == id)
+        {
+            Some(compose) => compose.attached(chosen),
             None => skip_view(),
         }
     }
@@ -336,14 +355,8 @@ impl Mail {
         }
     }
 
-    pub(crate) fn compose_failed(&mut self, reason: Failure) {
-        if let Some(compose) = self.compose.as_mut() {
-            compose.failed(reason);
-        }
-    }
-
     fn give(&mut self, now: bool) {
-        let Some(compose) = self.compose.as_mut() else {
+        let Some(compose) = self.compose.as_mut().filter(|compose| !compose.is_busy()) else {
             return;
         };
         let draft = compose.draft();
@@ -353,6 +366,11 @@ impl Mail {
         }
 
         compose.working();
+        let id = compose.compose_id();
+        self.deliver(id, draft, now);
+    }
+
+    fn deliver(&self, id: ComposeId, draft: Draft, now: bool) {
         let client = self.clients.mail();
         self.spawn(
             async move {
@@ -362,18 +380,44 @@ impl Mail {
                 }
                 .map_err(Failure::from)
             },
-            |mail: &mut Mail, done: Result<(), Failure>| match done {
-                Ok(()) => mail.sent(),
-                Err(reason) => mail.compose_failed(reason),
+            move |mail: &mut Mail, done: Result<(), Failure>| match done {
+                Ok(()) => mail.delivered(id),
+                Err(reason) => mail.undelivered(id, reason),
             },
         );
     }
 
-    pub(crate) fn sent(&mut self) {
-        self.compose = None;
-        self.reading = None;
-        self.selected = None;
+    fn delivered(&mut self, id: ComposeId) {
+        if self
+            .compose
+            .take_if(|compose| compose.compose_id() == id)
+            .is_some()
+        {
+            self.reading = None;
+            self.selected = None;
+            self.reopen_unsaved();
+        }
+        self.set_aside.retain(|aside| aside.compose_id() != id);
         self.refresh();
+    }
+
+    fn undelivered(&mut self, id: ComposeId, reason: Failure) {
+        if let Some(compose) = self
+            .compose
+            .iter_mut()
+            .chain(&mut self.set_aside)
+            .find(|compose| compose.compose_id() == id)
+        {
+            compose.failed(reason.clone());
+            self.reopen_unsaved();
+        }
+        if self
+            .compose
+            .as_ref()
+            .is_none_or(|compose| compose.compose_id() != id)
+        {
+            self.error.set(reason);
+        }
     }
 
     pub(crate) fn star(&mut self, starred: bool) {
@@ -655,9 +699,9 @@ impl Mail {
         let client = self.clients.mail();
         self.spawn(
             async move { work(client).await.map_err(Failure::from) },
-            |mail: &mut Mail, done: Result<(), Failure>| match done {
-                Ok(()) => mail.refresh(),
-                Err(reason) => mail.error.set(reason),
+            |mail: &mut Mail, done: Result<(), Failure>| {
+                mail.error.capture(done);
+                mail.refresh();
             },
         );
     }
