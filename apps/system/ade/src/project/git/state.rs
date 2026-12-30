@@ -31,6 +31,16 @@ struct Shown {
     painted: Rc<Painted>,
 }
 
+impl Shown {
+    fn draws(&self, read: &Result<Read, String>) -> bool {
+        match (&self.read, read) {
+            (Some(Ok(drawn)), Ok(read)) => drawn.patch == read.patch,
+            (Some(Err(told)), Err(message)) => told.as_ref() == message,
+            _ => false,
+        }
+    }
+}
+
 pub(crate) struct Git {
     repo: Option<Repo>,
     handle: ProjectHandle,
@@ -48,6 +58,7 @@ pub(crate) struct Git {
     showing: Showing,
     unticked: BTreeSet<PathBuf>,
     shown: Option<Shown>,
+    asked: u64,
     summary: TextDocument,
     description: TextDocument,
     operation: Option<GitOperation>,
@@ -101,6 +112,7 @@ impl Git {
             showing: Showing::default(),
             unticked: BTreeSet::new(),
             shown: None,
+            asked: 0,
             summary: TextDocument::new(""),
             description: TextDocument::new(""),
             operation: None,
@@ -316,18 +328,25 @@ impl Git {
             return;
         };
         self.recalling = true;
+        let head = self.status.head().map(str::to_owned);
         spawn_blocking(
             move || repo.history().map_err(|error| error.to_string()),
-            landing(&self.root, Git::recalled),
+            landing(
+                &self.root,
+                move |git, recalled: Result<Vec<Commit>, String>| {
+                    git.recalled(head.clone(), recalled);
+                },
+            ),
         );
     }
 
-    fn recalled(&mut self, recalled: Result<Vec<Commit>, String>) {
+    fn recalled(&mut self, head: Option<String>, recalled: Result<Vec<Commit>, String>) {
         self.recalling = false;
         match recalled {
             Ok(history) => {
                 self.history = Arc::from(history);
-                self.recalled_at = self.status.head().map(str::to_owned);
+                self.recalled_at = head;
+                self.recall();
             }
             Err(message) => self.error_message = Some(Arc::from(message)),
         }
@@ -421,24 +440,28 @@ impl Git {
                 painted: Rc::default(),
             });
         }
+        self.asked += 1;
+        let asked = self.asked;
         let headed = matches!(subject, Subject::Commit(_));
         spawn_blocking(
             move || request.read().map(|patch| Read::from_patch(patch, headed)),
             landing(&self.root, move |git, read: Result<Read, String>| {
-                git.showed(&subject, read);
+                git.showed(asked, read);
             }),
         );
     }
 
-    fn showed(&mut self, subject: &Subject, read: Result<Read, String>) {
-        if self.shown.as_ref().is_none_or(|shown| &shown.of != subject) {
+    fn showed(&mut self, asked: u64, read: Result<Read, String>) {
+        let Some(shown) = self
+            .shown
+            .as_mut()
+            .filter(|shown| self.asked == asked && !shown.draws(&read))
+        else {
+            skip_view();
             return;
-        }
-        self.shown = Some(Shown {
-            of: subject.clone(),
-            read: Some(read.map_err(Arc::from)),
-            painted: Rc::default(),
-        });
+        };
+        shown.read = Some(read.map_err(Arc::from));
+        shown.painted = Rc::default();
     }
 
     pub(crate) fn tick_all(&mut self, ticked: bool) {
