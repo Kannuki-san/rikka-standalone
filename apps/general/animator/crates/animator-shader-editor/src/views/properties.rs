@@ -2,7 +2,7 @@ use animator_effects::recipe_for;
 use animator_look::{GraphRef, SocketKey, Target};
 use animator_ui::{glyph, heading, labelled};
 use rikka_app::prelude::*;
-use rikka_shader_graph::{Graph, NodeId, PortRef, Scope, SocketRef, SocketValue};
+use rikka_shader_graph::{Connection, Graph, NodeId, PortRef, Scope, SocketRef, SocketValue};
 use rikka_widgets::node_canvas::{FrameKey, Selection};
 
 use crate::canvas_data::{FrameId, frame_id};
@@ -159,22 +159,16 @@ pub(crate) fn socket(
                     .no_wrap()
                     .any()
             });
-            let detached: Vec<(PortRef, PortRef)> = sources
+            let detached: Vec<Connection> = sources
                 .iter()
-                .map(|source| {
-                    (
-                        PortRef::new(source.node, source.port.clone()),
-                        PortRef::new(id, row.port.clone()),
-                    )
+                .map(|source| Connection {
+                    from: PortRef::new(source.node, source.port.clone()),
+                    to: PortRef::new(id, row.port.clone()),
                 })
                 .collect();
             let disconnect = glyph(MaterialSymbol::LINK_OFF)
                 .ghost()
-                .on_press(desk.act(move |studio| {
-                    for (from, to) in &detached {
-                        studio.detach(from.clone(), to.clone());
-                    }
-                }))
+                .on_press(desk.act(move |studio| studio.detach(&detached)))
                 .tooltip(tr!("animator.shader.disconnect"));
             labelled(
                 label,
