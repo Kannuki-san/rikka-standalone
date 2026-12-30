@@ -68,6 +68,8 @@ impl Discussion {
 
 #[derive(Default)]
 pub(crate) struct Chat {
+    pub(crate) draft: TextDocument,
+    pub(crate) sending: bool,
     pub(crate) messages: Vec<ChatMessage>,
     pub(crate) older: Option<u64>,
     pub(crate) loading: bool,
@@ -289,10 +291,15 @@ impl Feeds {
     pub(crate) fn discussion_landed(
         &mut self,
         thread: Thread,
+        sort: CommentSort,
         more: bool,
         result: Result<CommentPage>,
     ) {
-        let Some(discussion) = self.discussions.get_mut(&thread) else {
+        let Some(discussion) = self
+            .discussions
+            .get_mut(&thread)
+            .filter(|discussion| discussion.sort == sort)
+        else {
             return;
         };
         discussion.loading = false;
@@ -434,6 +441,28 @@ impl Feeds {
     pub(crate) fn chat(&self, talker: Mid) -> Option<&Chat> {
         self.catalog.read();
         self.chats.get(&talker)
+    }
+
+    pub(crate) fn begin_message(&mut self, talker: Mid) -> Option<String> {
+        let chat = self.chats.get_mut(&talker)?;
+        let text = chat.draft.text();
+        if chat.sending || text.trim().is_empty() {
+            return None;
+        }
+        chat.sending = true;
+        self.catalog.changed();
+        Some(text)
+    }
+
+    pub(crate) fn message_sent(&mut self, talker: Mid, sent: Option<&str>) {
+        let Some(chat) = self.chats.get_mut(&talker) else {
+            return;
+        };
+        chat.sending = false;
+        if sent == Some(chat.draft.text().as_str()) {
+            chat.draft.clear();
+        }
+        self.catalog.changed();
     }
 
     pub(crate) fn begin_chat(&mut self, talker: Mid, older: bool) -> Option<Option<u64>> {

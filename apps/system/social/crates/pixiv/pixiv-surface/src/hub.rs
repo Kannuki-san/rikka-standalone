@@ -298,9 +298,7 @@ impl Pixiv {
 
     pub(crate) fn failed(&mut self, error: &pixiv_api::Error) {
         if error.is_signed_out() {
-            if let Some(key) = self.current_key().map(str::to_owned) {
-                self.signed_out(&key);
-            }
+            self.recheck_sign_in();
             return;
         }
         self.show_toast(error.to_string());

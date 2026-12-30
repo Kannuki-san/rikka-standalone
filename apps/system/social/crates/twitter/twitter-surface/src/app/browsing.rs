@@ -94,17 +94,21 @@ impl Twitter {
         if !self.here_mut().feeds.begin(&key, loading) {
             return;
         }
+        let account = self.current_key().map(str::to_owned);
         let cursor = self.here_mut().feeds.cursor(&key, loading);
         let request_key = key.clone();
         spawn_keyed(
             ("twitter-feed", key.clone(), loading as u8),
             fetch(client, request_key, cursor),
             move |twitter: &mut Twitter, result: twitter_core::Result<Loaded>| {
+                if twitter.current_key() != account.as_deref() {
+                    skip_view();
+                    return;
+                }
                 if let Err(error) = &result
                     && error.is_signed_out()
                 {
-                    twitter.signed_out_here();
-                    return;
+                    twitter.recheck_sign_in();
                 }
                 if matches!(loading, Loading::First | Loading::Newer)
                     && let (FeedKey::Notifications(tab), Ok(Loaded::Page(page))) = (&key, &result)
@@ -192,8 +196,7 @@ impl Twitter {
                 if let Err(error) = &result
                     && error.is_signed_out()
                 {
-                    twitter.signed_out_here();
-                    return;
+                    twitter.recheck_sign_in();
                 }
                 twitter.here_mut().feeds.profile_landed(&handle, result);
                 twitter.open_top();

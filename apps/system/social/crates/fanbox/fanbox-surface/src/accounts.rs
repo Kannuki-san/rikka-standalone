@@ -130,6 +130,12 @@ impl Fanbox {
         self.open_top();
     }
 
+    pub(crate) fn recheck_sign_in(&mut self) {
+        if let Some(key) = self.current_key().map(str::to_owned) {
+            act_unscoped(move |fanbox: &mut Fanbox| fanbox.poll_notices(key.clone()));
+        }
+    }
+
     fn poll_notices(&mut self, key: String) {
         skip_view();
         let Some(client) = self.client_of(&key) else {
@@ -352,7 +358,7 @@ impl Fanbox {
         self.family.forget(&key);
     }
 
-    pub(crate) fn disconnected(&mut self, key: &str) {
+    fn disconnected(&mut self, key: &str) {
         stop_notices(key);
         if let Some(linked) = self.linked_mut(key) {
             linked.bond.set(Bond::Unconnected);

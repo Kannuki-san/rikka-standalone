@@ -463,7 +463,7 @@ impl Twitter {
             }
             Err(error) => {
                 if error.is_signed_out() {
-                    self.signed_out_here();
+                    self.recheck_sign_in();
                 }
                 self.composer_mut(spot)
                     .error_message

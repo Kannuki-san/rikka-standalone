@@ -136,6 +136,8 @@ fn chat(bili: &Bili, talker: Mid) -> Element {
     let older = chat.is_some_and(|chat| chat.older.is_some());
     let loading = chat.is_none_or(|chat| chat.loading);
     let error = chat.and_then(|chat| chat.error.clone());
+    let draft = chat.map(|chat| chat.draft.clone()).unwrap_or_default();
+    let sending = chat.is_none_or(|chat| chat.sending);
     let head = usize::from(older || loading);
     let count = messages.len() + head;
     let translations = bili.translations.clone();
@@ -166,13 +168,15 @@ fn chat(bili: &Bili, talker: Mid) -> Element {
         error.map(|error| text(error).caption().danger().align(TextAlign::Center).fill_width());
         list.grow(1.0).fill_width();
         row! {
-            text_field(&bili.here().chat_draft)
+            text_field(&draft)
                 .placeholder(tr!("bilibili.messages.placeholder"))
                 .max_len(MOST_MESSAGE)
+                .enabled(!sending)
                 .on_submit(move |bili: &mut Bili| bili.send_message(talker))
                 .grow(1.0);
             button(text(tr!("bilibili.messages.send")))
                 .primary()
+                .enabled(!sending)
                 .on_press(move |bili: &mut Bili| bili.send_message(talker));
         }
         .gap(Space::SNUG)

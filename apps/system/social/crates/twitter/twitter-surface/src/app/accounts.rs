@@ -17,6 +17,7 @@ const PORTAL: &str = "twitter-sign-in-portal";
 const SIGN_IN: &str = "twitter-sign-in";
 const RESUME: &str = "twitter-resume";
 const BADGES: &str = "twitter-badges";
+const BADGE_READ: &str = "twitter-badges-read";
 const BADGE_PERIOD: Duration = Duration::from_secs(60);
 
 impl Twitter {
@@ -290,7 +291,8 @@ impl Twitter {
         let Some(client) = self.client_of(&key) else {
             return;
         };
-        spawn(
+        spawn_keyed(
+            (BADGE_READ, key.clone()),
             async move { client.badge_counts().await },
             move |twitter: &mut Twitter, counts: twitter_core::Result<BadgeCounts>| match counts {
                 Ok(counts) => twitter.badges_landed(&key, counts),
@@ -370,9 +372,9 @@ impl Twitter {
         }
     }
 
-    pub(crate) fn signed_out_here(&mut self) {
+    pub(crate) fn recheck_sign_in(&mut self) {
         if let Some(key) = self.current_key().map(str::to_owned) {
-            self.signed_out(&key);
+            act_unscoped(move |twitter: &mut Twitter| twitter.poll_badges(key.clone()));
         }
     }
 

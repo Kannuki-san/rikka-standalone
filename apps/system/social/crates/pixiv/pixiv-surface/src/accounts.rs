@@ -354,6 +354,12 @@ impl Pixiv {
         }
     }
 
+    pub(crate) fn recheck_sign_in(&mut self) {
+        if let Some(key) = self.current_key().map(str::to_owned) {
+            act_unscoped(move |pixiv: &mut Pixiv| pixiv.poll_notices(key.clone()));
+        }
+    }
+
     pub(crate) fn signed_out(&mut self, key: &str) {
         if self.linked(key).is_none() {
             return;

@@ -622,6 +622,7 @@ impl Bili {
         }
         let bvid = Bvid::from_aid(filing.aid);
         let favorited = !filing.chosen.is_empty();
+        let was_favorited = !filing.before.is_empty();
         self.patch_relation(&bvid, |relation| relation.favorited = favorited);
         self.here_mut().feeds.folders = None;
         for folder in add.iter().chain(&remove) {
@@ -634,7 +635,7 @@ impl Bili {
             move |bili: &mut Bili, done: bilibili_api::Result<()>| match done {
                 Ok(()) => bili.tell(tr!("bilibili.video.filed").to_string()),
                 Err(error) => {
-                    bili.patch_relation(&bvid, |relation| relation.favorited = !favorited);
+                    bili.patch_relation(&bvid, |relation| relation.favorited = was_favorited);
                     bili.failed(&error);
                 }
             },
@@ -715,7 +716,9 @@ impl Bili {
             ("bilibili-comments", thread.kind, thread.oid, more),
             async move { client.comments(thread, sort, offset).await },
             move |bili: &mut Bili, page: bilibili_api::Result<CommentPage>| {
-                bili.here_mut().feeds.discussion_landed(thread, more, page);
+                bili.here_mut()
+                    .feeds
+                    .discussion_landed(thread, sort, more, page);
             },
         );
     }
@@ -885,20 +888,23 @@ impl Bili {
             return;
         };
         let text = self.here().post_draft.text().trim().to_owned();
-        if text.is_empty() && forwarding.is_none() {
+        if *self.here().posting || (text.is_empty() && forwarding.is_none()) {
             return;
         }
-        spawn_keyed(
-            "bilibili-post",
+        self.here_mut().posting.set(true);
+        spawn(
             async move { client.post_dynamic(&text, forwarding.as_deref()).await },
-            |bili: &mut Bili, done: bilibili_api::Result<()>| match done {
-                Ok(()) => {
-                    bili.here_mut().post_draft.set_text("");
-                    bili.here_mut().feeds.forget(&Source::Dynamics);
-                    bili.load_feed(Source::Dynamics, Loading::First);
-                    bili.tell(tr!("bilibili.dynamics.posted").to_string());
+            |bili: &mut Bili, done: bilibili_api::Result<()>| {
+                bili.here_mut().posting.set(false);
+                match done {
+                    Ok(()) => {
+                        bili.here_mut().post_draft.set_text("");
+                        bili.here_mut().feeds.forget(&Source::Dynamics);
+                        bili.load_feed(Source::Dynamics, Loading::First);
+                        bili.tell(tr!("bilibili.dynamics.posted").to_string());
+                    }
+                    Err(error) => bili.failed(&error),
                 }
-                Err(error) => bili.failed(&error),
             },
         );
     }
@@ -997,23 +1003,27 @@ impl Bili {
     }
 
     pub(crate) fn send_message(&mut self, talker: Mid) {
-        let text = self.here().chat_draft.text().trim().to_owned();
-        if text.is_empty() {
+        let Some(client) = self.signed_client() else {
             return;
-        }
-        let client = self.client();
-        spawn_keyed(
-            "bilibili-message-send",
+        };
+        let Some(written) = self.here_mut().feeds.begin_message(talker) else {
+            return;
+        };
+        let text = written.trim().to_owned();
+        spawn(
             async move { client.send_message(talker, &text).await },
             move |bili: &mut Bili, done: bilibili_api::Result<()>| match done {
                 Ok(()) => {
-                    bili.here_mut().chat_draft.set_text("");
+                    bili.here_mut().feeds.message_sent(talker, Some(&written));
                     let Some(cursor) = bili.here_mut().feeds.begin_chat(talker, false) else {
                         return;
                     };
                     bili.fetch_chat(talker, cursor, false);
                 }
-                Err(error) => bili.failed(&error),
+                Err(error) => {
+                    bili.here_mut().feeds.message_sent(talker, None);
+                    bili.failed(&error);
+                }
             },
         );
     }

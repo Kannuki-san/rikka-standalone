@@ -111,7 +111,6 @@ impl Pixiv {
                     && error.is_signed_out()
                 {
                     pixiv.failed(error);
-                    return;
                 }
                 pixiv.here_mut().feeds.landed(&source, loading, result);
             },

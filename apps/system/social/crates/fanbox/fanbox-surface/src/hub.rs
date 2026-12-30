@@ -243,10 +243,8 @@ impl Fanbox {
     }
 
     pub(crate) fn failed(&mut self, error: &fanbox_api::Error) {
-        if error.is_signed_out()
-            && let Some(key) = self.current_key().map(str::to_owned)
-        {
-            self.disconnected(&key);
+        if error.is_signed_out() {
+            self.recheck_sign_in();
             return;
         }
         self.show_toast(error.to_string());

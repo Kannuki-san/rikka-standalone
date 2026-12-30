@@ -157,7 +157,7 @@ impl Bili {
         });
     }
 
-    pub(crate) fn signed_out(&mut self, key: &str) {
+    fn signed_out(&mut self, key: &str) {
         self.expired(key);
         self.links.retain(|linked| linked.key != key);
         self.joined.changed();
