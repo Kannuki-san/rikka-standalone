@@ -1,6 +1,7 @@
+use std::cell::Cell;
 use std::path::Path;
 
-use rikka_svg::Svg;
+use rikka_svg::{Bitmap, Svg};
 use rustix::fs::{CWD, Mode, mkfifoat};
 
 const TILE: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10">
@@ -48,6 +49,29 @@ fn links_reach_only_files_beside_the_document() {
     ] {
         assert!(!paints(&opened(&folder, refused)), "{refused}");
     }
+}
+
+#[test]
+fn pictures_shown_many_times_are_decoded_once() {
+    let decoded = Cell::new(0);
+    let decoder = |_: &[u8], _: usize| {
+        decoded.set(decoded.get() + 1);
+        Some(Bitmap {
+            width: 1,
+            height: 1,
+            rgba: vec![0, 255, 0, 255],
+        })
+    };
+    let image = r#"<image href="data:image/png,pixel" width="10" height="10"/>"#;
+    let source = format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10">{}</svg>"#,
+        image.repeat(20)
+    );
+    let document = Svg::decoding(&decoder)
+        .from_bytes(source.as_bytes())
+        .expect("valid document");
+    assert!(paints(&document));
+    assert_eq!(decoded.get(), 1);
 }
 
 #[test]
