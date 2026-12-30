@@ -32,7 +32,10 @@ enum ContainerKind {
 }
 
 pub fn read(path: impl AsRef<Path>) -> Result<Tagged> {
-    let path = path.as_ref();
+    contained(path.as_ref())
+}
+
+fn contained(path: &Path) -> Result<Tagged> {
     panic::catch_unwind(|| parse(path))
         .unwrap_or_else(|_| Err(Error::Unreadable("its parser gave up".to_owned())))
 }
