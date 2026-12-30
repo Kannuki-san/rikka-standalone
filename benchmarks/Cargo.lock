@@ -7537,7 +7537,7 @@ dependencies = [
  "thiserror 2.0.21",
  "tracing",
  "zbus 6.6.0",
- "zruntime",
+ "zruntime 0.3.1",
 ]
 
 [[package]]
@@ -8169,7 +8169,7 @@ dependencies = [
  "thiserror 2.0.21",
  "tracing",
  "zbus 6.6.0",
- "zruntime",
+ "zruntime 0.3.1",
 ]
 
 [[package]]
@@ -12764,7 +12764,7 @@ dependencies = [
  "zbus_macros 6.6.0",
  "zbus_utils",
  "zcheapstr",
- "zruntime",
+ "zruntime 0.2.5",
 ]
 
 [[package]]
@@ -13073,6 +13073,18 @@ dependencies = [
  "tracing",
  "windows-sys 0.61.2",
  "zocket",
+]
+
+[[package]]
+name = "zruntime"
+version = "0.3.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e2cd8a3fd6e3ebdf7f59450972a15f22d86fb97c6e6b07b574f9c7391ec20e4f"
+dependencies = [
+ "futures-core",
+ "futures-io",
+ "libc",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]

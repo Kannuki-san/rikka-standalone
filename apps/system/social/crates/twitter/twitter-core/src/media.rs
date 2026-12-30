@@ -50,11 +50,6 @@ impl Media {
     }
 
     #[must_use]
-    pub fn is_playable(&self) -> bool {
-        !matches!(self.kind, MediaKind::Photo)
-    }
-
-    #[must_use]
     pub fn variants(&self) -> &[Variant] {
         match &self.kind {
             MediaKind::Photo => &[],

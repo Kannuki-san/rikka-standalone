@@ -159,11 +159,6 @@ impl MediaCategory {
             MediaCategory::Video => "tweet_video",
         }
     }
-
-    #[must_use]
-    pub fn needs_processing(self) -> bool {
-        !matches!(self, MediaCategory::Image)
-    }
 }
 
 #[must_use]

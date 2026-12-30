@@ -178,11 +178,6 @@ impl Request {
     }
 
     #[must_use]
-    pub fn home_page() -> Request {
-        Request::get("https://www.bilibili.com", "/")
-    }
-
-    #[must_use]
     pub fn activate(payload: &str) -> Request {
         Request::post(API, "/x/internal/gaia-gateway/ExClimbWuzhi")
             .json(json!({ "payload": payload }))
