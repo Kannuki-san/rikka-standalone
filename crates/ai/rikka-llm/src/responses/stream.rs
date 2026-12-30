@@ -140,7 +140,7 @@ impl Assembler {
     }
 
     fn completed(&mut self, data: &Value) -> Result<Vec<Event>> {
-        let Some(response) = data.get("response") else {
+        let Some(response) = data.get("response").filter(|response| response.is_object()) else {
             return Err(Error::Malformed(
                 "the stream finished without the answer".to_owned(),
             ));
