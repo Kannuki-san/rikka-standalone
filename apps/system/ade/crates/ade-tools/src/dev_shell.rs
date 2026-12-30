@@ -15,7 +15,7 @@ use tokio::task::AbortHandle;
 
 use crate::environment::Environment;
 use crate::output_buffer::OutputBuffer;
-use crate::shell::KillGroupOnDrop;
+use crate::process_group::KillGroupOnDrop;
 use crate::unseen;
 
 const FLAKE: &str = "flake.nix";
