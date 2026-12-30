@@ -288,7 +288,6 @@ impl Launcher {
             runtime: &self.runtime,
             targets: &programs.targets,
             log: &log,
-            is_fast: settings.performance_mode && matches!(purpose, Purpose::Program(_)),
             is_detailed: settings.detailed_log,
             has_secret_arguments: matches!(invocation, Invocation::Link(_)),
         };

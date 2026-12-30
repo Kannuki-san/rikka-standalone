@@ -44,8 +44,4 @@ pub(crate) trait Profiles {
 
     #[zbus(property)]
     fn set_active_profile(&self, profile: &str) -> zbus::Result<()>;
-
-    fn hold_profile(&self, profile: &str, reason: &str, application_id: &str) -> zbus::Result<u32>;
-
-    fn release_profile(&self, cookie: u32) -> zbus::Result<()>;
 }

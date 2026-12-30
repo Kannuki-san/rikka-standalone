@@ -159,11 +159,6 @@ fn graphics(host: &Host, settings: &Settings) -> impl View {
                 |settings, is_on| settings.reflex = is_on,
             );
         }
-        toggle(
-            tr!("settings.windows-apps.options.performance"),
-            settings.performance_mode,
-            |settings, is_on| settings.performance_mode = is_on,
-        );
     }
     .gap(Space::NORMAL)
     .fill_width()

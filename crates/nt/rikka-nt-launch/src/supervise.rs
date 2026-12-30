@@ -4,13 +4,9 @@ use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-use rikka_power_profiles::{Profile, ProfileHold};
-
 use crate::error::{At, Error, Result};
 use crate::target::Target;
 
-const APPLICATION: &str = "rikka-windows";
-const REASON: &str = "Running a Windows program";
 const DETAILED: &str = "warn,rikka_nt=debug,rikka_nt_kernel=debug,rikka_nt_win32k=debug,\
                         rikka_nt_graphics=debug,rikka_nt_vulkan=debug";
 
@@ -19,7 +15,6 @@ pub(crate) struct Plan<'a> {
     pub(crate) runtime: &'a Path,
     pub(crate) targets: &'a [Target],
     pub(crate) log: &'a Path,
-    pub(crate) is_fast: bool,
     pub(crate) is_detailed: bool,
     pub(crate) has_secret_arguments: bool,
 }
@@ -77,12 +72,6 @@ pub(crate) fn install(
 
 pub(crate) fn supervise(plan: &Plan<'_>) -> Result<(Option<i32>, Duration)> {
     let mut log = begin_log(plan)?;
-    let hold = plan
-        .is_fast
-        .then(|| ProfileHold::acquire(Profile::Performance, REASON, APPLICATION));
-    if let Some(Err(error)) = &hold {
-        let _ = writeln!(log, "{error}");
-    }
     let started = Instant::now();
     let mut children = Vec::new();
     for target in plan.targets {

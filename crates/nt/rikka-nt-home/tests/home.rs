@@ -95,3 +95,25 @@ fn programs_have_settings_of_their_own() {
     assert!(!settings.hdr);
     assert!(config.settings.hdr);
 }
+
+#[test]
+fn choices_that_are_no_longer_offered_are_ignored() {
+    let place = Place::new();
+    let installation = place
+        .home
+        .update(|config| {
+            config.settings.scale = Some(150);
+            let id = config.add_program("Game", "C:\\Game.exe".to_owned(), String::new());
+            config.program_mut(&id).expect("the program").settings.hdr = Some(false);
+        })
+        .expect("a change");
+    let file = place.home.folder().join("windows.json");
+    let mut written = fs::read_to_string(&file).expect("the choices");
+    for known in ["\"scale\": 150", "\"hdr\": false"] {
+        assert_eq!(written.matches(known).count(), 1, "{known}");
+        written = written.replace(known, &format!("\"performance_mode\": true, {known}"));
+    }
+    fs::write(&file, written).expect("older choices");
+    let read = place.home.read().expect("the choices are read");
+    assert_eq!(read.config, installation.config);
+}

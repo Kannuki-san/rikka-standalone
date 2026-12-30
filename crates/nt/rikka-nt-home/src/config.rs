@@ -37,9 +37,9 @@ pub struct Variable {
     pub value: String,
 }
 
-/// What the person chose for all programs.
+/// What the person chose for all programs. Choices it does not know are left
+/// out when it is read.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct Settings {
     /// How large programs show everything, in percent; none as the display
     /// wants it.
@@ -54,8 +54,6 @@ pub struct Settings {
     pub frame_limit: Option<u32>,
     /// Whether how many it shows is written over them.
     pub shows_frame_rate: bool,
-    /// Whether the machine runs at full speed while programs do.
-    pub performance_mode: bool,
     /// None for the one Windows was installed in.
     pub language: Option<Language>,
     /// The Windows programs are told they run on; none for the one they do.
@@ -74,7 +72,6 @@ impl Default for Settings {
             reflex: true,
             frame_limit: None,
             shows_frame_rate: false,
-            performance_mode: true,
             language: None,
             compatibility: None,
             variables: Vec::new(),
@@ -84,9 +81,9 @@ impl Default for Settings {
 }
 
 /// What the person chose for one program and those it starts; nothing where it
-/// is as for all.
+/// is as for all. Choices it does not know are left out when it is read.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields, default)]
+#[serde(default)]
 pub struct ProgramSettings {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub gpu: Option<String>,
@@ -99,8 +96,6 @@ pub struct ProgramSettings {
     pub frame_limit: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub shows_frame_rate: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub performance_mode: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub language: Option<Language>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -129,7 +124,6 @@ impl Settings {
         settings.frame_limit = own.frame_limit.or(settings.frame_limit);
         settings.frame_limit = settings.frame_limit.filter(|limit| *limit > 0);
         settings.shows_frame_rate = own.shows_frame_rate.unwrap_or(settings.shows_frame_rate);
-        settings.performance_mode = own.performance_mode.unwrap_or(settings.performance_mode);
         settings.language = own.language.or(settings.language);
         settings.compatibility = own.compatibility.or(settings.compatibility);
         settings.variables.extend(own.variables.iter().cloned());
