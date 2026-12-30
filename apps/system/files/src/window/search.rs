@@ -66,12 +66,13 @@ impl WindowState {
         if found.is_empty() {
             return;
         }
+        let searched = tab.at().clone();
         let vfs = Arc::clone(&self.services.vfs);
         let mime = Arc::clone(&self.services.mime);
         spawn_blocking(
             move || {
                 let entries = found.iter().filter_map(|at| vfs.stat(at).ok()).collect();
-                listing::described(&mime, entries)
+                listing::described(&mime, &searched, entries)
             },
             move |window: &mut WindowState, hits: Vec<Described>| window.hits(id, round, hits),
         );

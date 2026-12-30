@@ -311,9 +311,10 @@ impl Tab {
         let (places, entries): (Vec<usize>, Vec<Entry>) = changed.into_iter().unzip();
         let mut rows = self.rows.to_vec();
         let mut thumbnails = self.thumbnails.borrow().clone();
-        for (index, (entry, row)) in places
-            .into_iter()
-            .zip(listing::described(&services.mime, entries))
+        for (index, (entry, row)) in
+            places
+                .into_iter()
+                .zip(listing::described(&services.mime, self.at(), entries))
         {
             self.entries[index] = entry;
             rows[index] = row;

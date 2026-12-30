@@ -41,6 +41,16 @@ impl WindowState {
             );
         }
         items::open_with(self, rows);
+        if tab
+            .only_selected()
+            .is_some_and(|row| !row.folder.is_empty())
+        {
+            rows.command(
+                tr!("files.menu.open-folder"),
+                MaterialSymbol::FOLDER_OPEN,
+                WindowState::open_folder_of_selection,
+            );
+        }
         if tab.at().is_local() && tab.chosen_count() == 1 && tab.any_folder_selected() {
             rows.command(
                 tr!("files.menu.terminal"),

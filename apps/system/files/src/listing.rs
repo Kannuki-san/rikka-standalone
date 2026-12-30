@@ -18,12 +18,12 @@ pub(crate) const LOADING_GRACE: Duration = Duration::from_millis(500);
 
 pub(crate) type Described = (Entry, Arc<Row>);
 
-pub(crate) fn described(mime: &Database, entries: Vec<Entry>) -> Vec<Described> {
+pub(crate) fn described(mime: &Database, listed: &Location, entries: Vec<Entry>) -> Vec<Described> {
     mime.set_language(&rikka_i18n::current_locale().to_string());
     entries
         .into_iter()
         .map(|entry| {
-            let row = Arc::new(Row::build(&entry, describe(mime, &entry)));
+            let row = Arc::new(Row::build(&entry, listed, describe(mime, &entry)));
             (entry, row)
         })
         .collect()
@@ -71,8 +71,8 @@ pub(crate) fn read<M>(
             let remembered = views.recall(&at);
             Listed {
                 ticket,
+                described: described(&mime, &at, entries),
                 at,
-                described: described(&mime, entries),
                 failure,
                 denied,
                 kind,

@@ -22,6 +22,17 @@ impl WindowState {
         }
     }
 
+    pub(super) fn open_folder_of_selection(&mut self) {
+        let tab = self.tabs.active_mut();
+        let Some(at) = tab.only_selected().map(|row| row.at.clone()) else {
+            return;
+        };
+        if let Some(folder) = at.parent() {
+            tab.select_on_arrival(vec![at]);
+            self.navigate_active(folder);
+        }
+    }
+
     pub(super) fn open_terminal_here(&mut self) {
         if let Some(folder) = self.tabs.active().at().to_path() {
             self.open_terminal(&folder);
