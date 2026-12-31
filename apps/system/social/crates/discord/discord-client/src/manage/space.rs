@@ -72,8 +72,7 @@ impl Client {
     }
 
     pub async fn delete_space(&self, space: &SpaceId) -> discord_core::Result<()> {
-        self.command(Method::POST, format!("/guilds/{space}/delete"), json!({}))
-            .await
+        self.remove(format!("/guilds/{space}")).await
     }
 
     pub async fn require_mfa(&self, space: &SpaceId, required: bool) -> discord_core::Result<()> {

@@ -2,6 +2,7 @@ mod cipher;
 mod codec;
 mod discovery;
 mod packet;
+mod ping;
 mod rtcp;
 mod rtp;
 mod stream;
@@ -11,6 +12,7 @@ pub use cipher::{Cipher, KEY_LEN, Mode};
 pub use codec::{OPUS_PAYLOAD_TYPE, Payload, SENT_CODEC, VIDEO_CODECS};
 pub use discovery::{DISCOVERY_LEN, Discovered};
 pub use packet::Opened;
+pub use ping::ping;
 pub use rtcp::{
     Feedback, ReportBlock, SenderInfo, nack, ntp_now, parse_rtcp, picture_loss, receiver_report,
     sender_report,

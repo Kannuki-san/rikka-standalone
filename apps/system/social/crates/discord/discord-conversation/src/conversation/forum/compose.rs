@@ -1,4 +1,4 @@
-use discord_core::{Abilities, Channel, ForumSettings};
+use discord_core::{Abilities, Channel, ForumSettings, Permissions};
 use discord_hub::chat::Chat;
 use discord_hub::conversation::composer::uploads::Attach;
 use discord_hub::conversation::forum::{EMOJI_BUTTON, Forum};
@@ -22,7 +22,7 @@ const ICON: f32 = 20.0;
 
 pub(super) fn view(forum: &Channel, settings: &ForumSettings, state: &Forum) -> Element {
     let attaching = forum.abilities.contains(Abilities::ATTACH);
-    let manages = forum.abilities.contains(Abilities::MANAGE_MESSAGES);
+    let manages = forum.permissions.contains(Permissions::MANAGE_THREADS);
     let ready = state.ready(settings);
     let posting = *state.posting;
     let head = row! {
@@ -45,6 +45,7 @@ pub(super) fn view(forum: &Channel, settings: &ForumSettings, state: &Forum) -> 
             text_editor(&state.body)
                 .placeholder(tr!("discord.forum.message"))
                 .gutter(false)
+                .family(Family::SansSerif)
                 .font_size(BODY_SIZE)
                 .line_height(LINE)
                 .fits_text(SHORTEST..=TALLEST)

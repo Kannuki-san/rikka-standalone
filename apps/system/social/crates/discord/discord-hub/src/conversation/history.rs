@@ -27,8 +27,7 @@ impl Chat {
         if moved {
             let since = self.linked(&key).and_then(|linked| {
                 linked
-                    .unseen(&channel)
-                    .unread
+                    .has_unread(&channel)
                     .then(|| match linked.last_read(&channel) {
                         Some(read) => Since::After(*read),
                         None => Since::Start,

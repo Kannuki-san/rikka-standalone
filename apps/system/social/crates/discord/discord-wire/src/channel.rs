@@ -47,6 +47,8 @@ pub struct Channel {
     pub default_auto_archive_duration: Option<u32>,
     pub default_thread_rate_limit_per_user: Option<u32>,
     pub member: Option<serde_json::Value>,
+    #[serde(deserialize_with = "flex::flag")]
+    pub newly_created: bool,
 }
 
 impl Channel {
@@ -63,6 +65,20 @@ impl Channel {
             self.kind,
             kind::NEWS_THREAD | kind::PUBLIC_THREAD | kind::PRIVATE_THREAD
         )
+    }
+
+    pub fn is_archived(&self) -> bool {
+        self.thread_metadata
+            .as_ref()
+            .is_some_and(|metadata| metadata.archived)
+    }
+
+    pub fn holds_only_threads(&self) -> bool {
+        matches!(self.kind, kind::FORUM | kind::MEDIA)
+    }
+
+    pub fn has_voice(&self) -> bool {
+        matches!(self.kind, kind::VOICE | kind::STAGE)
     }
 
     pub fn is_private(&self) -> bool {

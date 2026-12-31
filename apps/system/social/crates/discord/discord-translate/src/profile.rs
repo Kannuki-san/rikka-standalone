@@ -48,10 +48,7 @@ pub fn profile(wire: &wire::Profile, space: Option<&str>) -> Profile {
                 .or(wire.user.banner.as_deref())
                 .map(|hash| cdn::user_banner(id, hash))
         }),
-        accent: local
-            .accent_color
-            .or(about.accent_color)
-            .or(wire.user.accent_color),
+        accent: about.accent_color.or(wire.user.accent_color),
         theme: theme(&local).or_else(|| theme(&about)),
         badges: wire
             .guild_badges

@@ -45,6 +45,59 @@ pub struct Message {
     pub webhook_id: Option<String>,
 }
 
+pub mod kind {
+    pub const DEFAULT: u8 = 0;
+    pub const RECIPIENT_ADD: u8 = 1;
+    pub const RECIPIENT_REMOVE: u8 = 2;
+    pub const CALL: u8 = 3;
+    pub const CHANNEL_NAME_CHANGE: u8 = 4;
+    pub const CHANNEL_ICON_CHANGE: u8 = 5;
+    pub const CHANNEL_PINNED_MESSAGE: u8 = 6;
+    pub const USER_JOIN: u8 = 7;
+    pub const BOOST: u8 = 8;
+    pub const BOOST_TIER_3: u8 = 11;
+    pub const CHANNEL_FOLLOW_ADD: u8 = 12;
+    pub const DISCOVERY_DISQUALIFIED: u8 = 14;
+    pub const DISCOVERY_FINAL_WARNING: u8 = 17;
+    pub const THREAD_CREATED: u8 = 18;
+    pub const REPLY: u8 = 19;
+    pub const CHAT_INPUT_COMMAND: u8 = 20;
+    pub const THREAD_STARTER_MESSAGE: u8 = 21;
+    pub const GUILD_INVITE_REMINDER: u8 = 22;
+    pub const CONTEXT_MENU_COMMAND: u8 = 23;
+    pub const AUTO_MODERATION_ACTION: u8 = 24;
+    pub const ROLE_SUBSCRIPTION_PURCHASE: u8 = 25;
+    pub const INTERACTION_PREMIUM_UPSELL: u8 = 26;
+    pub const STAGE_START: u8 = 27;
+    pub const STAGE_END: u8 = 28;
+    pub const STAGE_SPEAKER: u8 = 29;
+    pub const STAGE_TOPIC: u8 = 31;
+    pub const PREMIUM_REFERRAL: u8 = 35;
+    pub const INCIDENT_ALERT_MODE_ENABLED: u8 = 36;
+    pub const INCIDENT_REPORT_FALSE_ALARM: u8 = 39;
+    pub const DEADCHAT_REVIVE_PROMPT: u8 = 40;
+    pub const GAMING_STATS_PROMPT: u8 = 42;
+    pub const POLL_RESULT: u8 = 46;
+    pub const CHANGELOG: u8 = 47;
+    pub const CHANNEL_LINKED_TO_LOBBY: u8 = 49;
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct PinPage {
+    #[serde(deserialize_with = "flex::list")]
+    pub items: Vec<Pin>,
+    #[serde(deserialize_with = "flex::flag")]
+    pub has_more: bool,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct Pin {
+    pub pinned_at: Option<String>,
+    pub message: Message,
+}
+
 pub mod flags {
     pub const HAS_THREAD: u64 = 1 << 5;
     pub const SUPPRESS_NOTIFICATIONS: u64 = 1 << 12;

@@ -2,9 +2,9 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use discord_core::{
-    Area, Bond, Channel, ChannelId, Emoji, Folder, Friend, LinkState, Member, MessageId, Presence,
-    RailItem, Ringing, Role, RoleId, Roster, Section, Space, SpaceId, Sticker, Store, Timeline,
-    Unseen, User, UserId, VoiceState,
+    Area, Bond, Channel, ChannelId, Emoji, Folder, Friend, Limits, LinkState, Member, MessageId,
+    Presence, RailItem, Ringing, Role, RoleId, Roster, Section, Space, SpaceId, Sticker, Store,
+    Timeline, Unseen, User, UserId, VoiceState,
 };
 
 use crate::account::LinkedAccount;
@@ -177,6 +177,28 @@ impl LinkedAccount {
 
     pub fn typers(&self, channel: &ChannelId, now: Instant) -> Vec<&UserId> {
         self.watching([Area::Typing(*channel)]).typers(channel, now)
+    }
+
+    pub fn limits(&self, channel: Option<&ChannelId>) -> Limits {
+        let boosts = channel
+            .and_then(|channel| self.channel(channel)?.space)
+            .and_then(|space| self.space(&space))
+            .map_or(0, |space| space.premium_tier);
+        Limits::new(self.client.nitro(), boosts)
+    }
+
+    pub fn awaits_reading(&self, channel: &ChannelId) -> bool {
+        self.watching([Area::Unread(*channel)])
+            .awaits_reading(channel)
+    }
+
+    pub fn space_awaits_reading(&self, space: &SpaceId) -> bool {
+        self.watching([Area::Unseen(Some(*space))])
+            .space_awaits_reading(space)
+    }
+
+    pub(crate) fn has_unread(&self, channel: &ChannelId) -> bool {
+        self.watching([Area::Unread(*channel)]).has_unread(channel)
     }
 
     pub(crate) fn last_read(&self, channel: &ChannelId) -> Option<&MessageId> {

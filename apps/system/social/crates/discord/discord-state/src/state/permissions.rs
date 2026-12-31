@@ -26,6 +26,8 @@ pub(crate) mod bits {
     pub(crate) const USE_EXTERNAL_STICKERS: u64 = Permissions::USE_EXTERNAL_STICKERS.bits();
     pub(crate) const SEND_MESSAGES_IN_THREADS: u64 = Permissions::SEND_MESSAGES_IN_THREADS.bits();
     pub(crate) const PIN_MESSAGES: u64 = Permissions::PIN_MESSAGES.bits();
+    pub(crate) const MANAGE_CHANNELS: u64 = Permissions::MANAGE_CHANNELS.bits();
+    pub(crate) const BYPASS_SLOWMODE: u64 = Permissions::BYPASS_SLOWMODE.bits();
     pub(crate) const ALL: u64 = Permissions::ALL.bits();
 }
 
@@ -99,10 +101,6 @@ pub(crate) fn abilities(permissions: u64, thread: Option<bool>) -> Abilities {
         (true, Abilities::VIEW),
         (has(bits::READ_MESSAGE_HISTORY), Abilities::READ_HISTORY),
         (can_send, Abilities::SEND),
-        (
-            has(bits::SEND_MESSAGES_IN_THREADS),
-            Abilities::SEND_IN_THREADS,
-        ),
         (can_send && has(bits::ATTACH_FILES), Abilities::ATTACH),
         (can_send && has(bits::EMBED_LINKS), Abilities::EMBED_LINKS),
         (has(bits::ADD_REACTIONS), Abilities::REACT),
@@ -122,6 +120,10 @@ pub(crate) fn abilities(permissions: u64, thread: Option<bool>) -> Abilities {
         (has(bits::USE_VAD), Abilities::VOICE_ACTIVITY),
         (has(bits::STREAM), Abilities::STREAM),
         (has(bits::MUTE_MEMBERS), Abilities::MUTE_MEMBERS),
+        (
+            has(bits::BYPASS_SLOWMODE | bits::MANAGE_MESSAGES | bits::MANAGE_CHANNELS),
+            Abilities::BYPASS_SLOWMODE,
+        ),
         (
             can_send && has(bits::USE_EXTERNAL_STICKERS),
             Abilities::STICKERS,

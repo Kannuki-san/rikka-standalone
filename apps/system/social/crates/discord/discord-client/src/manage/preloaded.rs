@@ -1,8 +1,8 @@
-use discord_core::{Folder, PrivacyChange, SpaceId, SpacePrivacy, Update};
-use discord_state::State;
-use discord_wire::{Preloaded, StringValue, UInt64Value};
+use discord_core::{Folder, PrivacyChange, SpaceId, SpacePrivacy, Status, Update};
+use discord_state::{Moment, State};
+use discord_wire::{Preloaded, StringValue, UInt64Value, commands};
 use serde::Deserialize;
-use serde_json::json;
+use serde_json::{Value, json};
 
 use crate::client::Client;
 use crate::error::{Error, Result};
@@ -35,11 +35,32 @@ async fn write_settings(
     session.absorb("USER_SETTINGS_PROTO_UPDATE", event.to_string().as_bytes())
 }
 
-fn unreadable_privacy() -> Error {
-    Error::Unreadable("Discord sent privacy settings that could not be read".into())
+fn unreadable(settings: &str) -> Error {
+    Error::Unreadable(format!(
+        "Discord sent {settings} settings that could not be read"
+    ))
 }
 
 impl Client {
+    pub async fn set_status(&self, status: Status) -> discord_core::Result<()> {
+        self.work(move |session| async move {
+            write_settings(&session, |state| {
+                state
+                    .status_patch(status)
+                    .ok_or_else(|| unreadable("status"))
+            })
+            .await?;
+            let activities: Vec<Value> = session
+                .state()
+                .custom_activity(Moment::now())
+                .into_iter()
+                .collect();
+            session.send(commands::presence(status, activities));
+            Ok(())
+        })
+        .await
+    }
+
     pub async fn arrange_folders(&self, folders: Vec<Folder>) -> discord_core::Result<()> {
         self.work(move |session| async move {
             let written = write_settings(&session, |state| {
@@ -97,7 +118,7 @@ impl Client {
             .session()
             .state()
             .space_privacy(*space)
-            .ok_or_else(unreadable_privacy)?)
+            .ok_or_else(|| unreadable("privacy"))?)
     }
 
     pub async fn change_privacy(
@@ -110,7 +131,7 @@ impl Client {
             write_settings(&session, |state| {
                 state
                     .privacy_patch(space, change)
-                    .ok_or_else(unreadable_privacy)
+                    .ok_or_else(|| unreadable("privacy"))
             })
             .await
         })

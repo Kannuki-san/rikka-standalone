@@ -20,6 +20,14 @@ impl Chat {
         if self.conversation_mut().forum.enter(&seat, view) {
             self.reload_posts();
         }
+        self.acknowledge(&seat, None);
+    }
+
+    pub(crate) fn read_shown_forum(&mut self, seat: &Seat) {
+        skip_view();
+        if self.conversation().shown() == Some(seat) {
+            self.acknowledge(seat, None);
+        }
     }
 
     pub(super) fn shown_forum(&self) -> Option<(Seat, &ForumSettings)> {

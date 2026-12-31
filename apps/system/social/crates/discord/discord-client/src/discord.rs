@@ -4,7 +4,7 @@ use std::sync::Arc;
 use discord_core::{Account, Updates, UserId, account_secret};
 use discord_wire as wire;
 use discord_wire::snowflake;
-use serde::{Deserialize, Serialize};
+use rikka_account_book::Renewals;
 use tokio::runtime::Handle;
 use tokio::sync::OnceCell;
 
@@ -14,7 +14,7 @@ use crate::gateway::First;
 use crate::identity::Identity;
 use crate::rest::{Rest, Token};
 use crate::runtime;
-use crate::session::Session;
+use crate::session::{SavedSession, Session};
 use crate::signin;
 use crate::signing::{Method, Prompt};
 
@@ -36,11 +36,6 @@ struct Shared {
     identity: OnceCell<Arc<Identity>>,
 }
 
-#[derive(Serialize, Deserialize)]
-struct SavedSession {
-    token: String,
-}
-
 impl Discord {
     #[must_use]
     pub fn open(cache: impl Into<PathBuf>) -> Discord {
@@ -58,7 +53,7 @@ impl Discord {
         };
         let shared = Arc::clone(&self.shared);
         let handle = runtime::handle();
-        let work = connect(shared, handle.clone(), saved.token);
+        let work = connect(shared, handle.clone(), saved.token, renewals(folder));
         match runtime::run(&handle, work).await {
             Ok(link) => Ok(Some(link)),
             Err(Error::SignedOut) => {
@@ -94,7 +89,7 @@ impl Discord {
                 )
                 .await
                 .map_err(discord_core::Error::from)?;
-            connect(shared, runtime, token).await
+            connect(shared, runtime, token, renewals(&folder)).await
         };
         Ok(runtime::run(&handle, work).await?)
     }
@@ -128,12 +123,21 @@ impl Shared {
     }
 }
 
-async fn connect(shared: Arc<Shared>, runtime: Handle, token: String) -> Result<Link> {
+fn renewals(folder: &Path) -> Renewals {
+    Renewals::new(account_secret(folder), SIGN_IN_LABEL)
+}
+
+async fn connect(
+    shared: Arc<Shared>,
+    runtime: Handle,
+    token: String,
+    renewals: Renewals,
+) -> Result<Link> {
     let base = shared.identity().await;
     let identity = Arc::new(Identity::new(base.build()));
     let rest = Rest::new(Arc::new(Token::new(token)), identity)?;
     let me: wire::User = rest.get("/users/@me").parse().await?;
-    let (session, updates, first) = Session::start(runtime, rest);
+    let (session, updates, first) = Session::start(runtime, rest, renewals);
     match first.await {
         Ok(First::SignedOut) => {
             session.close();

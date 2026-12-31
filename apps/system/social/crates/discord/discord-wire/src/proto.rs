@@ -89,23 +89,32 @@ impl Fields {
     }
 
     pub(crate) fn set_fixed64s(&mut self, tag: u32, values: &[u64]) {
-        let at = self.0.iter().position(|field| field.tag == tag);
-        self.0.retain(|field| field.tag != tag);
         if values.is_empty() {
+            self.clear(tag);
             return;
         }
         let packed = values
             .iter()
             .flat_map(|value| value.to_le_bytes())
             .collect();
+        self.set_bytes(tag, packed);
+    }
+
+    pub(crate) fn set_bytes(&mut self, tag: u32, bytes: Vec<u8>) {
+        let at = self.0.iter().position(|field| field.tag == tag);
+        self.clear(tag);
         let field = Field {
             tag,
-            payload: Payload::Length(packed),
+            payload: Payload::Length(bytes),
         };
         match at {
             Some(at) => self.0.insert(at.min(self.0.len()), field),
             None => self.0.push(field),
         }
+    }
+
+    pub(crate) fn clear(&mut self, tag: u32) {
+        self.0.retain(|field| field.tag != tag);
     }
 }
 

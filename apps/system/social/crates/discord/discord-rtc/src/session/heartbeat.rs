@@ -23,15 +23,19 @@ impl Heartbeat {
     }
 
     pub(crate) fn beat(&mut self, now: Instant) -> Option<u64> {
-        if self.pending.is_some() {
-            return None;
+        match self.pending {
+            Some(_) => None,
+            None => Some(self.beat_now(now)),
         }
+    }
+
+    pub(crate) fn beat_now(&mut self, now: Instant) -> u64 {
         let nonce = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_or(0, |since| since.as_millis() as u64);
         self.pending = Some((nonce, now));
         self.due = now + self.interval;
-        Some(nonce)
+        nonce
     }
 
     pub(crate) fn acknowledged(&mut self, nonce: u64, now: Instant) -> Option<Duration> {

@@ -106,13 +106,18 @@ impl Client {
 
     pub async fn sync_permissions(
         &self,
+        space: &SpaceId,
         channel: &ChannelId,
         parent: &ChannelId,
     ) -> discord_core::Result<()> {
         self.command(
             Method::PATCH,
-            format!("/channels/{channel}"),
-            json!({ "parent_id": parent.to_string(), "lock_permissions": true }),
+            format!("/guilds/{space}/channels"),
+            json!([{
+                "id": channel.to_string(),
+                "parent_id": parent.to_string(),
+                "lock_permissions": true,
+            }]),
         )
         .await
     }
@@ -170,6 +175,23 @@ impl Client {
                 .iter()
                 .map(|overwrite| overwrite_body(&translate::overwrite(overwrite)))
                 .collect();
+            let reaction = source.default_reaction_emoji.as_ref().map(|reaction| {
+                json!({ "emoji_id": reaction.emoji_id, "emoji_name": reaction.emoji_name })
+            });
+            let tags = source.holds_only_threads().then(|| {
+                source
+                    .available_tags
+                    .iter()
+                    .map(|tag| {
+                        json!({
+                            "name": tag.name,
+                            "moderated": tag.moderated,
+                            "emoji_id": tag.emoji_id,
+                            "emoji_name": tag.emoji_name,
+                        })
+                    })
+                    .collect::<Vec<Value>>()
+            });
             let wire: wire::Channel = session
                 .rest()
                 .post(format!("/guilds/{space}/channels"))
@@ -183,6 +205,16 @@ impl Client {
                     "rate_limit_per_user": source.rate_limit_per_user,
                     "parent_id": source.parent_id,
                     "permission_overwrites": overwrites,
+                    "rtc_region": source.rtc_region,
+                    "video_quality_mode": source.video_quality_mode,
+                    "default_auto_archive_duration": source.default_auto_archive_duration,
+                    "default_thread_rate_limit_per_user":
+                        source.default_thread_rate_limit_per_user,
+                    "default_sort_order": source.default_sort_order,
+                    "default_forum_layout": source.default_forum_layout,
+                    "default_tag_setting": source.default_tag_setting,
+                    "default_reaction_emoji": reaction,
+                    "available_tags": tags,
                 }))
                 .parse()
                 .await?;

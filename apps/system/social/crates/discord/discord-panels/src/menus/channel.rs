@@ -22,19 +22,19 @@ pub(super) fn items(chat: &Chat, linked: &LinkedAccount, channel: &ChannelId) ->
     let mut items = Vec::new();
     {
         let key = key.clone();
-        let unread = match category {
+        let awaits_reading = match category {
             true => linked
                 .sections(&space)
                 .iter()
                 .filter(|section| section.category.is_some_and(|parent| parent.id == channel))
                 .flat_map(|section| section.rows.iter())
-                .any(|row| linked.unseen(&row.channel.id).unread),
-            false => linked.unseen(&channel).unread,
+                .any(|row| linked.awaits_reading(&row.channel.id)),
+            false => linked.awaits_reading(&channel),
         };
         items.push(
             menu_item(tr!("discord.menu.mark-read"))
                 .icon(MaterialSymbol::MARK_CHAT_READ)
-                .enabled(unread)
+                .enabled(awaits_reading)
                 .on_press(move |chat: &mut Chat| chat.mark_beneath_read(&key, &channel)),
         );
     }

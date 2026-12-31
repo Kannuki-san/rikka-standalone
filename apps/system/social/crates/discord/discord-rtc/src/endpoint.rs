@@ -2,7 +2,7 @@ use discord_core::{ChannelId, UserId};
 
 use crate::error::{Error, Result};
 
-const GATEWAY_VERSION: u8 = 8;
+const GATEWAY_VERSION: u8 = 9;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Role {

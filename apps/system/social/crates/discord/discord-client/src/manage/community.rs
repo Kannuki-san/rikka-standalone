@@ -281,10 +281,11 @@ impl Client {
     }
 
     pub async fn save_vanity(&self, space: &SpaceId, code: &str) -> discord_core::Result<()> {
+        let code = Some(code.trim()).filter(|code| !code.is_empty());
         self.command(
             Method::PATCH,
             format!("/guilds/{space}/vanity-url"),
-            json!({ "code": code.trim() }),
+            json!({ "code": code }),
         )
         .await
     }

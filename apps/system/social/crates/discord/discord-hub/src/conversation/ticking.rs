@@ -26,7 +26,7 @@ impl Chat {
             linked.change(|store| store.expire_typing(now));
             if let Some(channel_info) = linked.channel(channel)
                 && channel_info.slowmode > 0
-                && !channel_info.abilities.contains(Abilities::MANAGE_MESSAGES)
+                && !channel_info.abilities.contains(Abilities::BYPASS_SLOWMODE)
             {
                 let slowmode = channel_info.slowmode;
                 cooldown = self

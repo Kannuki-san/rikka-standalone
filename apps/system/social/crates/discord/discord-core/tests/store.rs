@@ -1,6 +1,6 @@
 use discord_core::{
     ChannelId, Delivery, Draft, Emoji, Message, MessageId, MessageKind, Page, Presence, Reaction,
-    ReactionChange, ReactionKind, Ready, ReplyTo, Rich, Store, Update, User, UserId,
+    ReactionChange, ReactionKind, Ready, ReplyTo, Rich, Store, Unread, Update, User, UserId,
 };
 
 const CHANNEL: ChannelId = ChannelId::new(7);
@@ -83,6 +83,28 @@ fn listed(store: &Store) -> Vec<u64> {
         .iter()
         .map(|message| message.id.get())
         .collect()
+}
+
+#[test]
+fn a_quiet_channel_shows_no_mark_but_can_still_be_read() {
+    let cases = [
+        ("newer messages", true, false, 0, true, true),
+        ("quiet newer messages", true, true, 0, false, true),
+        ("quiet mention", false, true, 1, false, true),
+        ("nothing new", false, false, 0, false, false),
+    ];
+    for (name, unread, quiet, mentions, marked, awaits_reading) in cases {
+        let mut store = signed_in();
+        store.apply(Update::Unread(Unread {
+            channel: CHANNEL,
+            unread,
+            quiet,
+            mentions,
+            last_read: None,
+        }));
+        assert_eq!(store.unseen(&CHANNEL).unread, marked, "{name}");
+        assert_eq!(store.awaits_reading(&CHANNEL), awaits_reading, "{name}");
+    }
 }
 
 #[test]

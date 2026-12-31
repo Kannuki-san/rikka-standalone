@@ -17,7 +17,7 @@ const NEWEST_FIRST: u8 = 1;
 
 fn edit_entry(edit: &MemberEdit) -> Result<(&'static str, Value)> {
     Ok(match edit {
-        MemberEdit::Nickname(nick) => ("nick", json!(nick.as_deref().unwrap_or_default())),
+        MemberEdit::Nickname(nick) => ("nick", json!(nick)),
         MemberEdit::Roles(roles) => ("roles", snowflakes(roles)),
         MemberEdit::Timeout(until) => ("communication_disabled_until", iso(*until)?),
         MemberEdit::Mute(on) => ("mute", json!(on)),
@@ -101,7 +101,7 @@ impl Client {
         self.command(
             Method::PATCH,
             format!("/guilds/{space}/members/@me"),
-            json!({ "nick": nickname.unwrap_or_default() }),
+            json!({ "nick": nickname }),
         )
         .await
     }

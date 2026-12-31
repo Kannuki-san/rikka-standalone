@@ -44,10 +44,12 @@ impl State {
             .unwrap_or_default();
         self.notifications = Notifications::from_settings(&ready.user_guild_settings);
         self.reads = Reads::load(&ready.read_state);
-        self.blocked = ready
+        self.notification_flags = ready.notification_settings.unwrap_or_default().flags;
+        self.session = ready.session_id.clone();
+        self.unheard = ready
             .relationships
             .iter()
-            .filter(|relationship| relationship.kind == 2)
+            .filter(|relationship| relationship.is_blocked() || relationship.user_ignored)
             .map(|relationship| relationship.user_id().to_owned())
             .collect();
         self.sessions = ready.sessions.clone();
@@ -106,10 +108,7 @@ impl State {
                 thread.member.is_some(),
             );
         }
-        self.known_members
-            .entry(guild.id.clone())
-            .or_default()
-            .insert(self.me.id.clone());
+        self.lookups.learn(&guild.id, &self.me.id);
     }
 
     pub(super) fn supplemental(&mut self, data: &str, outcome: &mut Outcome) {

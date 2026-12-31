@@ -26,8 +26,8 @@ pub use channel::{
 pub use events::{
     ChannelRecipient, GuildDelete, GuildEmojis, GuildRole, GuildRoleDelete, GuildStickers,
     ListGroup, ListItem, ListOp, MemberListUpdate, MemberRemove, MembersChunk, MessageDelete,
-    MessageDeleteBulk, PassiveUpdate, ReactionEvent, ReactionMany, ReactionUsers,
-    RelationshipRemove, ThreadListSync, ThreadMember, ThreadMembersUpdate, Typing,
+    MessageDeleteBulk, PassiveUpdate, RateLimited, RateLimitedRequest, ReactionEvent, ReactionMany,
+    ReactionUsers, ThreadListSync, ThreadMember, ThreadMembersUpdate, Typing,
 };
 pub use gateway::{Closing, Frame, Hello, ReadySession};
 pub use guild::{Emoji, Guild, Incidents, Member, Properties, Role, RoleColors, Sound, Sticker};
@@ -43,7 +43,8 @@ pub use manage::{
 };
 pub use message::{
     Attachment, CallInfo, Embed, EmbedAuthor, EmbedField, EmbedFooter, EmbedMedia, EmbedProvider,
-    Message, Reaction, Reference, Snapshot, StickerItem, flags as message_flags,
+    Message, Pin, PinPage, Reaction, Reference, Snapshot, StickerItem, flags as message_flags,
+    kind as message_kind,
 };
 pub use preloaded::{
     Coverage, CustomStatus, GuildFolder, GuildFolders, Int64Value, Localization, Preloaded,
@@ -53,10 +54,13 @@ pub use profile::{About, Badge, Connected, MutualGuild, Note, Profile};
 pub use ready::{MergedPresences, Ready, Supplemental, SupplementalGuild};
 pub use search::{Created, Post, PostData, ThreadSearch};
 pub use settings::{
-    Ack, ChannelOverride, ChannelUnread, GuildSettings, MuteConfig, ProtoBlob, ReadState,
-    SettingsProto, UnreadUpdate, highlights as notify_highlights, level as notification_level,
+    Ack, ChannelOverride, ChannelUnread, GuildSettings, MuteConfig, NotificationSettings,
+    ProtoBlob, ReadState, SettingsProto, UnreadUpdate, guild_flags,
+    highlights as notify_highlights, level as notification_level, notification_flags,
+    override_flags,
 };
 pub use user::{
     Activity, ActivityAssets, ActivityTimes, ClientStatus, Presence, Relationship, Session, User,
+    bond,
 };
 pub use voice::{Call, Stream, StreamDelete, StreamServer, VoiceServer, VoiceState};

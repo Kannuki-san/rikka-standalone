@@ -3,9 +3,12 @@ use discord_wire::notification_level;
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Arrival {
     pub(crate) from_me: bool,
-    pub(crate) from_blocked: bool,
+    pub(crate) from_unheard: bool,
+    pub(crate) recipient_left: bool,
     pub(crate) silent: bool,
     pub(crate) private: bool,
+    pub(crate) voice: bool,
+    pub(crate) counts_every_message: bool,
     pub(crate) busy: bool,
     pub(crate) muted: bool,
     pub(crate) level: u8,
@@ -24,11 +27,21 @@ impl Arrival {
     }
 
     pub(crate) fn counts_as_mention(&self) -> bool {
-        !self.from_me && (self.private || self.mentions_me())
+        if self.from_me || self.from_unheard {
+            return false;
+        }
+        if self.private {
+            return !self.recipient_left && (!self.muted || self.mentions_me());
+        }
+        let every_message = self.counts_every_message
+            && !self.voice
+            && !self.muted
+            && self.level == notification_level::ALL;
+        every_message || self.mentions_me()
     }
 
     pub(crate) fn notifies(&self) -> bool {
-        if self.from_me || self.from_blocked || self.silent || self.busy || self.muted {
+        if self.from_me || self.from_unheard || self.silent || self.busy || self.muted {
             return false;
         }
         if self.private {

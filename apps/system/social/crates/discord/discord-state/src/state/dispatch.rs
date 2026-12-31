@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use discord_core::{
@@ -5,11 +6,14 @@ use discord_core::{
 };
 
 use super::ingest::{parse, presence_of, ringing, voice_in};
+use super::reads::{self, Acknowledged};
 use super::{Outcome, Signal, State, StreamSignal};
 use discord_translate as translate;
 use discord_wire as wire;
-use discord_wire::Preloaded;
 use discord_wire::snowflake;
+use discord_wire::{Preloaded, message_kind};
+
+const REQUEST_MEMBERS: u8 = 8;
 
 impl State {
     pub(super) fn route(&mut self, event: &str, data: &str, outcome: &mut Outcome) {
@@ -42,9 +46,7 @@ impl State {
             }
             "GUILD_MEMBER_REMOVE" => {
                 if let Some(removed) = parse::<wire::MemberRemove>(event, data) {
-                    if let Some(known) = self.known_members.get_mut(&removed.guild_id) {
-                        known.remove(&removed.user.id);
-                    }
+                    self.lookups.forget(&removed.guild_id, &removed.user.id);
                     outcome.update(Update::MemberGone {
                         space: snowflake::id::<SpaceId>(removed.guild_id.as_str()),
                         user: snowflake::id::<UserId>(removed.user.id.as_str()),
@@ -53,10 +55,23 @@ impl State {
             }
             "GUILD_MEMBERS_CHUNK" => {
                 if let Some(chunk) = parse::<wire::MembersChunk>(event, data) {
+                    for user in &chunk.not_found {
+                        self.lookups.learn(&chunk.guild_id, user);
+                    }
                     self.members_out(&chunk.guild_id, &chunk.members, outcome);
                     for presence in &chunk.presences {
                         self.presence_out(presence, outcome);
                     }
+                }
+            }
+            "RATE_LIMITED" => {
+                if let Some(limited) = parse::<wire::RateLimited>(event, data)
+                    && limited.opcode == REQUEST_MEMBERS
+                    && let Some(guild) = limited.meta.guild_id
+                {
+                    let wait = (limited.retry_after.max(0.0) * 1000.0).ceil() as i64;
+                    self.lookups
+                        .refused(&guild, self.now.unix_ms.saturating_add(wait));
                 }
             }
             "GUILD_EMOJIS_UPDATE" => {
@@ -126,23 +141,27 @@ impl State {
             }
             "RELATIONSHIP_ADD" | "RELATIONSHIP_UPDATE" => self.relationship(event, data, outcome),
             "RELATIONSHIP_REMOVE" => {
-                if let Some(removed) = parse::<wire::RelationshipRemove>(event, data) {
-                    self.blocked.remove(&removed.id);
-                    outcome.update(Update::FriendGone(snowflake::id::<UserId>(
-                        removed.id.as_str(),
-                    )));
+                if let Some(removed) = parse::<wire::Relationship>(event, data) {
+                    let user = removed.user_id();
+                    self.hear(user, !removed.user_ignored);
+                    outcome.update(Update::FriendGone(snowflake::id::<UserId>(user)));
                 }
             }
             "MESSAGE_ACK" => {
-                if let Some(ack) = parse::<wire::Ack>(event, data) {
-                    let mentions = ack.mention_count.unwrap_or(0);
-                    if ack.manual {
-                        self.reads
-                            .rewind(&ack.channel_id, ack.message_id.as_deref(), mentions);
-                    } else {
-                        self.reads
-                            .read(&ack.channel_id, ack.message_id.as_deref(), mentions);
-                    }
+                if let Some(ack) = parse::<wire::Ack>(event, data)
+                    && ack.ack_type == reads::CHANNEL
+                {
+                    let last_message = self
+                        .channels
+                        .get(&ack.channel_id)
+                        .and_then(|tracked| tracked.wire.last_message_id.as_deref());
+                    self.reads.acknowledged(&Acknowledged {
+                        channel: &ack.channel_id,
+                        message: ack.message_id.as_deref(),
+                        mentions: ack.mention_count,
+                        manual: ack.manual,
+                        last_message,
+                    });
                     self.unread_of(&ack.channel_id, outcome);
                 }
             }
@@ -157,8 +176,17 @@ impl State {
                     self.notifications.insert(settings);
                     if let Some(guild) = guild.as_deref() {
                         self.space_out(guild, false, outcome);
+                        self.unreads_out(guild, outcome);
                     }
                     self.refresh(guild.as_deref(), outcome);
+                }
+            }
+            "NOTIFICATION_SETTINGS_UPDATE" => {
+                if let Some(settings) = parse::<wire::NotificationSettings>(event, data) {
+                    self.notification_flags = settings.flags;
+                    for guild in self.guild_channels.keys() {
+                        self.unreads_out(guild, outcome);
+                    }
                 }
             }
             "USER_SETTINGS_PROTO_UPDATE" => {
@@ -303,7 +331,9 @@ impl State {
         let Some(known) = self.guilds.get_mut(&guild.id) else {
             return;
         };
+        let level_before = known.properties.default_message_notifications;
         known.properties = guild.properties();
+        let has_new_level = known.properties.default_message_notifications != level_before;
         if !guild.roles.is_empty() {
             known.roles = guild.roles.clone();
             outcome.update(Update::Roles {
@@ -313,6 +343,9 @@ impl State {
         }
         self.space_out(&guild.id, false, outcome);
         self.refresh(Some(&guild.id), outcome);
+        if has_new_level {
+            self.unreads_out(&guild.id, outcome);
+        }
     }
 
     fn guild_delete(&mut self, data: &str, outcome: &mut Outcome) {
@@ -331,7 +364,7 @@ impl State {
             self.channels.remove(&channel);
         }
         self.lists.retain(|(guild, _), _| guild != &removed.id);
-        self.known_members.remove(&removed.id);
+        self.lookups.forget_guild(&removed.id);
         outcome.update(Update::SpaceGone(snowflake::id::<SpaceId>(
             removed.id.as_str(),
         )));
@@ -355,14 +388,13 @@ impl State {
                     .and_then(|parent| self.guild_of(parent))
             });
         let id = wire.id.clone();
-        let last_message = wire
-            .last_message_id
-            .clone()
-            .or_else(|| known.and_then(|tracked| tracked.wire.last_message_id.clone()));
-        let mut wire = wire;
-        wire.last_message_id = last_message;
         let parent_of_threads = !wire.is_thread();
+        let posted_in = wire.parent_id.clone().filter(|_| wire.newly_created);
+        let is_mine = wire.owner_id.as_deref() == Some(self.me.id.as_str());
         self.track(wire, guild.clone(), joined);
+        if let Some(forum) = posted_in {
+            self.posted(&forum, &id, is_mine, outcome);
+        }
         self.channel_out(&id, true, outcome);
         if parent_of_threads && let Some(guild) = guild.as_deref() {
             self.refresh(Some(guild), outcome);
@@ -370,19 +402,69 @@ impl State {
         self.unread_of(&id, outcome);
     }
 
+    fn posted(&mut self, forum: &str, post: &str, is_mine: bool, outcome: &mut Outcome) {
+        let Some(tracked) = self
+            .channels
+            .get_mut(forum)
+            .filter(|tracked| tracked.wire.holds_only_threads())
+        else {
+            return;
+        };
+        tracked.reaches(post);
+        if is_mine {
+            self.reads.read(forum, Some(post), 0);
+        }
+        self.unread_of(forum, outcome);
+    }
+
+    fn archive_unlisted(&mut self, sync: &wire::ThreadListSync, outcome: &mut Outcome) {
+        let listed: HashSet<&str> = sync
+            .threads
+            .iter()
+            .map(|thread| thread.id.as_str())
+            .collect();
+        let covers = |parent: Option<&str>| match (&sync.channel_ids, parent) {
+            (Some(parents), Some(parent)) => parents.iter().any(|known| known == parent),
+            (Some(_), None) => false,
+            (None, _) => true,
+        };
+        let ended: Vec<String> = self
+            .guild_channels
+            .get(&sync.guild_id)
+            .into_iter()
+            .flatten()
+            .filter(|id| !listed.contains(id.as_str()))
+            .filter(|id| {
+                self.channels.get(*id).is_some_and(|tracked| {
+                    tracked.wire.is_thread()
+                        && !tracked.wire.is_archived()
+                        && covers(tracked.wire.parent_id.as_deref())
+                })
+            })
+            .cloned()
+            .collect();
+        for id in ended {
+            if let Some(tracked) = self.channels.get_mut(&id) {
+                tracked
+                    .wire
+                    .thread_metadata
+                    .get_or_insert_default()
+                    .archived = true;
+            }
+            self.channel_out(&id, false, outcome);
+        }
+    }
+
     fn thread_sync(&mut self, data: &str, outcome: &mut Outcome) {
         let Some(sync) = parse::<wire::ThreadListSync>("THREAD_LIST_SYNC", data) else {
             return;
         };
+        self.archive_unlisted(&sync, outcome);
         for thread in &sync.threads {
             let joined = sync
                 .members
                 .iter()
-                .any(|member| member.id.as_deref() == Some(thread.id.as_str()))
-                || self
-                    .channels
-                    .get(&thread.id)
-                    .is_some_and(|tracked| tracked.joined);
+                .any(|member| member.id.as_deref() == Some(thread.id.as_str()));
             self.track(thread.clone(), Some(sync.guild_id.clone()), joined);
             self.channel_out(&thread.id, false, outcome);
             self.unread_of(&thread.id, outcome);
@@ -396,10 +478,14 @@ impl State {
         let Some(thread) = member.id.as_deref() else {
             return;
         };
-        if let Some(tracked) = self.channels.get_mut(thread) {
-            tracked.joined = true;
-        }
+        let Some(tracked) = self.channels.get_mut(thread) else {
+            return;
+        };
+        let was_joined = std::mem::replace(&mut tracked.joined, true);
         self.channel_out(thread, false, outcome);
+        if !was_joined {
+            self.unread_of(thread, outcome);
+        }
     }
 
     fn thread_members(&mut self, data: &str, outcome: &mut Outcome) {
@@ -413,6 +499,7 @@ impl State {
         if let Some(count) = update.member_count {
             tracked.wire.member_count = Some(count);
         }
+        let was_joined = tracked.joined;
         if update
             .added_members
             .iter()
@@ -423,7 +510,11 @@ impl State {
         if update.removed_member_ids.contains(&me) {
             tracked.joined = false;
         }
+        let has_changed = tracked.joined != was_joined;
         self.channel_out(&update.id, false, outcome);
+        if has_changed {
+            self.unread_of(&update.id, outcome);
+        }
     }
 
     fn recipient(&mut self, event: &str, data: &str, outcome: &mut Outcome) {
@@ -497,11 +588,8 @@ impl State {
         if !users.is_empty() {
             outcome.update(Update::Users(users));
         }
-        let known = self.known_members.entry(guild.to_owned()).or_default();
-        for member in members {
-            if let Some(user) = member.user_id() {
-                known.insert(user.to_owned());
-            }
+        for user in members.iter().filter_map(wire::Member::user_id) {
+            self.lookups.learn(guild, user);
         }
         let translated: Vec<_> = members
             .iter()
@@ -561,16 +649,10 @@ impl State {
         };
         let channel = wire.channel_id.clone();
         if let Some(tracked) = self.channels.get_mut(&channel)
-            && tracked
-                .wire
-                .last_message_id
-                .as_deref()
-                .is_none_or(|last| snowflake::newer(&wire.id, last))
+            && tracked.reaches(&wire.id)
+            && tracked.wire.is_thread()
         {
-            tracked.wire.last_message_id = Some(wire.id.clone());
-            if tracked.wire.is_thread() {
-                tracked.wire.message_count = Some(tracked.wire.message_count.unwrap_or(0) + 1);
-            }
+            tracked.wire.message_count = Some(tracked.wire.message_count.unwrap_or(0) + 1);
         }
         let guild = wire.guild_id.clone().or_else(|| self.guild_of(&channel));
         if let (Some(guild), Some(member), Some(author)) =
@@ -586,7 +668,9 @@ impl State {
         };
         outcome.update(Update::Message(message.clone()));
         if arrival.from_me {
-            self.reads.read(&channel, Some(&wire.id), 0);
+            if wire.kind != message_kind::POLL_RESULT {
+                self.reads.read(&channel, Some(&wire.id), 0);
+            }
         } else if arrival.counts_as_mention() {
             self.reads.mentioned(&channel);
         }
@@ -676,11 +760,10 @@ impl State {
             return;
         };
         let user = relationship.user_id().to_owned();
-        if relationship.kind == 2 {
-            self.blocked.insert(user.clone());
-        } else {
-            self.blocked.remove(&user);
-        }
+        self.hear(
+            &user,
+            !relationship.is_blocked() && !relationship.user_ignored,
+        );
         if let Some(full) = relationship.user.as_ref().filter(|user| user.is_full()) {
             outcome.update(Update::Users(vec![translate::user(full)]));
         }
@@ -690,17 +773,29 @@ impl State {
         }
     }
 
+    fn hear(&mut self, user: &str, heard: bool) {
+        match heard {
+            true => {
+                self.unheard.remove(user);
+            }
+            false => {
+                self.unheard.insert(user.to_owned());
+            }
+        }
+    }
+
+    fn unreads_out(&self, guild: &str, outcome: &mut Outcome) {
+        for id in self.guild_channels.get(guild).into_iter().flatten() {
+            self.unread_of(id, outcome);
+        }
+    }
+
     fn last_messages(&mut self, updates: &[wire::ChannelUnread], outcome: &mut Outcome) {
         for update in updates {
             if let Some(tracked) = self.channels.get_mut(&update.id)
                 && let Some(last) = &update.last_message_id
-                && tracked
-                    .wire
-                    .last_message_id
-                    .as_deref()
-                    .is_none_or(|known| snowflake::newer(last, known))
+                && tracked.reaches(last)
             {
-                tracked.wire.last_message_id = Some(last.clone());
                 self.unread_of(&update.id, outcome);
             }
         }

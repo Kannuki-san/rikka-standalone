@@ -35,9 +35,22 @@ pub struct Relationship {
     pub user: Option<User>,
     pub user_id: Option<String>,
     pub nickname: Option<String>,
+    #[serde(deserialize_with = "flex::flag")]
+    pub user_ignored: bool,
+}
+
+pub mod bond {
+    pub const FRIEND: u8 = 1;
+    pub const BLOCKED: u8 = 2;
+    pub const INCOMING_REQUEST: u8 = 3;
+    pub const OUTGOING_REQUEST: u8 = 4;
 }
 
 impl Relationship {
+    pub fn is_blocked(&self) -> bool {
+        self.kind == bond::BLOCKED
+    }
+
     pub fn user_id(&self) -> &str {
         self.user
             .as_ref()

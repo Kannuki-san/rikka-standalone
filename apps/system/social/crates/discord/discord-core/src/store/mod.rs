@@ -819,9 +819,25 @@ impl Store {
         self.unread
             .get(channel)
             .map_or_else(Unseen::default, |unread| Unseen {
-                unread: unread.unread,
+                unread: unread.is_marked(),
                 mentions: unread.mentions,
             })
+    }
+
+    #[must_use]
+    pub fn awaits_reading(&self, channel: &ChannelId) -> bool {
+        self.unread.get(channel).is_some_and(Unread::awaits_reading)
+    }
+
+    #[must_use]
+    pub fn space_awaits_reading(&self, space: &SpaceId) -> bool {
+        self.placed(Some(*space))
+            .any(|channel| self.awaits_reading(&channel.id))
+    }
+
+    #[must_use]
+    pub fn has_unread(&self, channel: &ChannelId) -> bool {
+        self.unread.get(channel).is_some_and(|known| known.unread)
     }
 
     #[must_use]
@@ -850,7 +866,7 @@ impl Store {
             };
             let muted = muted_scope || channel.muted || self.parent_muted(channel);
             total.mentions += unread.mentions;
-            total.unread |= unread.unread && !muted;
+            total.unread |= unread.is_marked() && !muted;
         }
         total
     }

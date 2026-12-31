@@ -101,6 +101,27 @@ fn gateway_message_becomes_model_message() {
 }
 
 #[test]
+fn a_thread_starter_shows_the_message_it_began_with() {
+    let payload = wire(
+        r#"{
+            "id": "30", "channel_id": "15", "type": 21, "content": "",
+            "author": {"id": "8", "username": "opener"},
+            "message_reference": {"message_id": "15", "channel_id": "20", "type": 0},
+            "referenced_message": {
+                "id": "15", "channel_id": "20",
+                "author": {"id": "7", "username": "ann"},
+                "content": "the topic"
+            }
+        }"#,
+    );
+    let translated = message(&payload, &reader(&[])).unwrap();
+    assert_eq!(translated.id, MessageId::new(30));
+    assert_eq!(translated.author.id, UserId::new(7));
+    assert_eq!(translated.content, Rich::plain("the topic"));
+    assert_eq!(translated.reply, None);
+}
+
+#[test]
 fn mentions_follow_suppression() {
     let roles = ["9".to_owned()];
     let cases = [

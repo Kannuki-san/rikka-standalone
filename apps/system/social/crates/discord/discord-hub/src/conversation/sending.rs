@@ -10,7 +10,7 @@ use discord_core::{
 use rikka_app::prelude::*;
 
 use crate::chat::Chat;
-use crate::conversation::composer::{Picked, sendable};
+use crate::conversation::composer::Picked;
 
 #[derive(Debug)]
 pub struct Outgoing {
@@ -59,17 +59,17 @@ impl Chat {
         let Some(channel_info) = linked.channel(channel) else {
             return;
         };
-        if !sendable(channel_info) {
+        if !channel_info.abilities.contains(Abilities::SEND) {
             return;
         }
         let client = linked.client().clone();
-        let bypass = channel_info.abilities.contains(Abilities::MANAGE_MESSAGES);
+        let bypass = channel_info.abilities.contains(Abilities::BYPASS_SLOWMODE);
         let text = self.conversation().composer().text().trim().to_owned();
         let composer = &self.conversation().composer;
         if text.is_empty() && composer.uploads().is_empty() {
             return;
         }
-        let limits = client.limits();
+        let limits = linked.limits(Some(channel));
         if text.chars().count() > limits.message_chars {
             let caption = tr!(
                 "discord.conversation.too-long",

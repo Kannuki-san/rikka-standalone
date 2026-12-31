@@ -1,10 +1,11 @@
 use std::ops::Range;
 use std::time::Duration;
 
-use discord_core::{ChannelId, Delivery, MessageId, Unread, Update};
+use discord_core::{ChannelId, Delivery, MessageId};
 use rikka_app::prelude::*;
 
 use crate::chat::Chat;
+use crate::conversation::Seat;
 use crate::conversation::list::items::Since;
 
 const READ_AFTER: Duration = Duration::from_millis(800);
@@ -148,46 +149,42 @@ impl Chat {
             reading.revealed();
         }
         if at_end && viewport.newest {
-            after_keyed(READING, READ_AFTER, |chat: &mut Chat| chat.read_shown());
+            let seat = (viewport.key.clone(), viewport.channel);
+            after_keyed(READING, READ_AFTER, move |chat: &mut Chat| {
+                chat.read_to_end(&seat)
+            });
         }
     }
 
-    pub(crate) fn read_shown(&mut self) {
-        let Some((key, channel)) = self.conversation().shown().cloned() else {
-            return;
-        };
-        if self.conversation().reading.keep_unread_divider {
+    fn read_to_end(&mut self, seat: &Seat) {
+        skip_view();
+        let conversation = self.conversation();
+        if conversation.shown() != Some(seat) || conversation.reading.keep_unread_divider {
             return;
         }
-        let Some(linked) = self.linked_mut(&key) else {
+        let (key, channel) = seat;
+        let Some(linked) = self.linked(key) else {
             return;
         };
-        let Some(last) = linked
-            .timeline(&channel)
-            .and_then(|timeline| timeline.last().cloned())
+        let Some(timeline) = linked
+            .timeline(channel)
+            .filter(|timeline| timeline.reached_newest())
         else {
             return;
         };
-        let unseen = linked.unseen(&channel);
-        let read = linked.last_read(&channel) == Some(&last);
-        if read && !unseen.unread && unseen.mentions == 0 {
+        let seen = timeline.last().copied();
+        self.acknowledge(seat, seen);
+    }
+
+    pub(crate) fn acknowledge(&mut self, seat: &Seat, seen: Option<MessageId>) {
+        let (key, channel) = seat;
+        let Some(client) = self.linked(key).map(|linked| linked.client().clone()) else {
             return;
-        }
-        linked.apply(Update::Unread(Unread {
-            channel,
-            unread: false,
-            mentions: 0,
-            last_read: Some(last),
-        }));
-        let client = linked.client().clone();
+        };
+        let channel = *channel;
         spawn(
-            async move { client.mark_read(&channel, &last).await },
-            |marked: discord_core::Result<()>| {
-                if let Err(error) = marked {
-                    tracing::debug!("failed to mark channel read: {error}");
-                }
-                skip_view();
-            },
+            async move { client.read_to_end(&channel, seen.as_ref()).await },
+            marker_moved,
         );
     }
 
@@ -195,41 +192,46 @@ impl Chat {
         let Some((key, channel)) = self.conversation().shown().cloned() else {
             return;
         };
-        let Some(linked) = self.linked_mut(&key) else {
+        let Some(linked) = self.linked(&key) else {
             return;
         };
-        let Some(timeline) = linked.timeline(&channel) else {
+        let (Some(timeline), Some(info)) = (linked.timeline(&channel), linked.channel(&channel))
+        else {
             return;
         };
-        let delivered: Vec<&MessageId> = timeline
+        let private = info.kind.is_private();
+        let delivered: Vec<_> = timeline
             .messages()
             .iter()
             .filter(|known| known.delivery == Delivery::Delivered)
-            .map(|known| &known.id)
             .collect();
-        let Some(at) = delivered.iter().position(|known| *known == message) else {
+        let Some(at) = delivered.iter().position(|known| known.id == *message) else {
             return;
         };
-        let before = at.checked_sub(1).map(|at| *delivered[at]);
-        linked.apply(Update::Unread(Unread {
-            channel,
-            unread: true,
-            mentions: 0,
-            last_read: before,
-        }));
+        let mentions = delivered[at..]
+            .iter()
+            .filter(|unread| !linked.is_me(&unread.author.id))
+            .filter(|unread| private || unread.mentions_me)
+            .count() as u32;
+        let previous = at.checked_sub(1).map(|before| delivered[before].id);
+        let read = previous.unwrap_or_else(|| MessageId::new(message.get().saturating_sub(1)));
         let client = linked.client().clone();
         let reading = &mut self.conversation_mut().reading;
         reading.keep_unread_divider = true;
-        reading.since.set(Some(match &before {
-            Some(read) => Since::After(*read),
-            None => Since::Start,
-        }));
+        reading
+            .since
+            .set(Some(previous.map_or(Since::Start, Since::After)));
         cancel(READING);
-        if let Some(before) = before {
-            spawn(
-                async move { client.mark_read(&channel, &before).await },
-                |_: discord_core::Result<()>| skip_view(),
-            );
-        }
+        spawn(
+            async move { client.mark_unread(&channel, &read, mentions).await },
+            marker_moved,
+        );
     }
+}
+
+fn marker_moved(moved: discord_core::Result<()>) {
+    if let Err(error) = moved {
+        tracing::debug!("failed to move the read marker: {error}");
+    }
+    skip_view();
 }

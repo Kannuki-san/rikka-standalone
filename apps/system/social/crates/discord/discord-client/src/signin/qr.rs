@@ -65,6 +65,7 @@ async fn round(keys: &Keys, prompt: &Prompt, rest: &Rest) -> Result<Round> {
     let mut every: Option<Duration> = None;
     let mut next = far_future();
     let mut scanned = false;
+    let mut answered = true;
     loop {
         tokio::select! {
             received = socket.recv() => {
@@ -112,11 +113,15 @@ async fn round(keys: &Keys, prompt: &Prompt, rest: &Rest) -> Result<Round> {
                         let token = String::from_utf8(keys.decrypt(&login.encrypted_token)?).map_err(Error::unreadable)?;
                         return Ok(Round::Token(token));
                     }
+                    "heartbeat_ack" => answered = true,
                     "cancel" => return Ok(Round::Again),
                     _ => {}
                 }
             }
             () = tokio::time::sleep_until(next), if every.is_some() => {
+                if !std::mem::take(&mut answered) {
+                    return Ok(Round::Again);
+                }
                 next = Instant::now() + every.unwrap_or_default();
                 send(&mut socket, json!({ "op": "heartbeat" })).await?;
             }

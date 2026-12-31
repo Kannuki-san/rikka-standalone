@@ -206,9 +206,11 @@ impl Voice {
             } => {
                 if let Some(active) = inner.active.clone()
                     && active.hosts(guild.as_deref(), channel.as_deref())
-                    && let Some(endpoint) = endpoint.clone()
                 {
-                    active.reopen(token.clone(), endpoint);
+                    match endpoint.clone() {
+                        Some(endpoint) => active.reopen(token.clone(), endpoint),
+                        None => active.connection.suspend(),
+                    }
                 }
                 inner.server = Some(Server {
                     guild,
@@ -286,14 +288,6 @@ impl Voice {
             muted,
             deafened,
         ));
-        if private && !running {
-            account
-                .rest()
-                .post(format!("/channels/{channel}/call/ring"))
-                .json(json!({ "recipients": null }))
-                .done()
-                .await?;
-        }
         let answered =
             tokio::time::timeout(ANSWER_WITHIN, voice.answered(guild.as_deref(), &channel)).await;
         let Ok((voice_session, server, endpoint)) = answered else {
@@ -302,6 +296,18 @@ impl Voice {
                 "Discord did not answer the voice request in time".into(),
             ));
         };
+        if private && !running {
+            let ringing = account
+                .rest()
+                .post(format!("/channels/{channel}/call/ring"))
+                .json(json!({ "recipients": null }))
+                .done()
+                .await;
+            if let Err(error) = ringing {
+                account.send(commands::voice_state(guild.as_deref(), None, false, false));
+                return Err(error);
+            }
+        }
         let host = snowflake::value(guild.as_deref().unwrap_or(&channel));
         let user = snowflake::id::<UserId>(&me);
         let (sink, events) = VoiceSink::new();

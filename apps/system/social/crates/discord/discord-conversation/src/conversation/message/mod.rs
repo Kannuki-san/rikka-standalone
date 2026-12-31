@@ -11,7 +11,6 @@ use std::sync::atomic::Ordering;
 
 use discord_core::{Abilities, ChannelId, Delivery, Message, MessageId, SpaceId};
 use discord_hub::chat::Chat;
-use discord_hub::conversation::composer::sendable;
 use discord_hub::conversation::lightbox::{Album, Sender};
 use discord_hub::conversation::overlay::{Overlay, row_key};
 use discord_hub::conversation::sending::Outgoing;
@@ -154,7 +153,7 @@ pub(crate) fn view(chat: &Chat, props: &Props) -> Element {
     };
     let allowed = Allowed {
         react: delivered && abilities.contains(Abilities::REACT),
-        reply: delivered && sendable(channel_info),
+        reply: delivered && channel_info.abilities.contains(Abilities::SEND),
         edit: delivered && mine,
     };
     let mentioned = message.mentions_me;
@@ -164,6 +163,7 @@ pub(crate) fn view(chat: &Chat, props: &Props) -> Element {
         column! {
             text_editor(&draft)
                 .gutter(false)
+                .family(Family::SansSerif)
                 .font_size(15.0)
                 .line_height(22.0)
                 .fits_text(EDIT_SHORTEST..=EDIT_TALLEST)
