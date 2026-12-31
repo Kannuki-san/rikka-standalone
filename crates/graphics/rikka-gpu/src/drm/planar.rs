@@ -1,21 +1,16 @@
 use std::sync::Arc;
 
+use rikka_dmabuf_placement::Memory;
 use rikka_vulkan::vk;
 
 use crate::core::convert::{ConvertPlane, ConvertPush, DEEP_FORMAT, FX_FORMAT};
 use crate::core::device::RenderDevice;
 use crate::core::image::{ImageAccess, QueueTransfer, color_subresource_range, image_barrier};
 use crate::drm::format::{PlanarLayout, SAMPLE_USE, TextureFormat, TextureLayout};
-use crate::drm::image::{DmabufSpec, bind_shared, create_image, create_placed, import_memory};
+use crate::drm::image::{DmabufSpec, PLANE_ASPECTS, bind_shared, create_placed, import_memory};
 use crate::drm::ycbcr::Ycbcr;
 use crate::error::{Error, Result};
 use crate::video::VideoPlane;
-
-const PLANE_ASPECTS: [vk::ImageAspectFlags; 3] = [
-    vk::ImageAspectFlags::PLANE_0,
-    vk::ImageAspectFlags::PLANE_1,
-    vk::ImageAspectFlags::PLANE_2,
-];
 
 pub(crate) struct PlanarDmabuf {
     device: Arc<RenderDevice>,
@@ -124,33 +119,18 @@ pub(crate) fn import_planar(
             spec.planes.len()
         )));
     }
-    let disjoint = spec.is_disjoint(&modifier);
-
-    let aspects: Vec<_> = PLANE_ASPECTS[..spec.planes.len()]
-        .iter()
-        .map(|aspect| Some(*aspect))
-        .collect();
-    let (image, places) = match disjoint {
-        true => create_placed(
-            &device,
-            spec,
-            format.image,
-            SAMPLE_USE.usage,
-            layout.views,
-            &aspects,
-        )?,
-        false => {
-            let image = create_image(
-                &device,
-                spec,
-                format.image,
-                SAMPLE_USE.usage,
-                layout.views,
-                false,
-            )?;
-            (image, Vec::new())
-        }
+    let memory = match spec.is_disjoint(&modifier) {
+        true => Memory::Disjoint,
+        false => Memory::Shared,
     };
+    let (image, places) = create_placed(
+        &device,
+        spec,
+        format.image,
+        SAMPLE_USE.usage,
+        layout.views,
+        memory,
+    )?;
     device.set_object_name(image, "rikka.dmabuf.planar");
     let mut import = PlanarDmabuf {
         device: device.clone(),
@@ -161,7 +141,7 @@ pub(crate) fn import_planar(
         ycbcr,
     };
 
-    if disjoint {
+    if memory == Memory::Disjoint {
         for (plane, place) in spec.planes.iter().zip(&places) {
             let memory = import_memory(&device, plane.fd, place.needs, None)?;
             import.memory.push(memory);
@@ -185,7 +165,7 @@ pub(crate) fn import_planar(
     } else {
         import
             .memory
-            .push(bind_shared(&device, image, spec.planes)?);
+            .push(bind_shared(&device, image, spec.planes, &places[0])?);
     }
 
     Ok(import)

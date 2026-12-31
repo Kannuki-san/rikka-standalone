@@ -2,6 +2,7 @@ use std::os::fd::{AsRawFd, BorrowedFd, IntoRawFd};
 use std::os::unix::fs::MetadataExt;
 use std::sync::Arc;
 
+use rikka_dmabuf_placement::{Memory, Placement};
 use rikka_vulkan::vk;
 
 use crate::core::device::RenderDevice;
@@ -14,6 +15,12 @@ use crate::error::{Error, Result};
 use crate::texture::packed::texel_bytes;
 
 pub(crate) const MAX_PLANES: usize = 4;
+
+pub(crate) const PLANE_ASPECTS: [vk::ImageAspectFlags; 3] = [
+    vk::ImageAspectFlags::PLANE_0,
+    vk::ImageAspectFlags::PLANE_1,
+    vk::ImageAspectFlags::PLANE_2,
+];
 
 #[derive(Clone, Copy, Debug)]
 pub struct DmabufPlane<'a> {
@@ -229,10 +236,10 @@ fn import_single(
     name: &str,
 ) -> Result<GpuImage> {
     spec.check_import(&device, format, purpose, &[])?;
-    let (image, places) = create_placed(&device, spec, format, purpose.usage, &[], &[None])?;
+    let (image, places) = create_placed(&device, spec, format, purpose.usage, &[], Memory::Shared)?;
     device.set_object_name(image, name);
     let mut partial = PartialImage::new(&device, image);
-    let memory = bind_single(&device, image, &spec.planes[0], &places[0])?;
+    let memory = bind_shared(&device, image, spec.planes, &places[0])?;
     partial.bound(ImageMemory::Imported(memory));
     GpuImage::finish_with(
         &device,
@@ -244,37 +251,30 @@ fn import_single(
     )
 }
 
-fn bind_single(
-    device: &RenderDevice,
-    image: vk::Image,
-    plane: &DmabufPlane<'_>,
-    place: &Place,
-) -> Result<vk::DeviceMemory> {
-    let dedicated = (plane.offset == 0).then_some(image);
-    let memory = import_memory(device, plane.fd, place.needs, dedicated)?;
-    bind(device, image, memory, place.offset)
-}
-
 pub(crate) fn bind_shared(
     device: &RenderDevice,
     image: vk::Image,
     planes: &[DmabufPlane<'_>],
+    place: &Place,
 ) -> Result<vk::DeviceMemory> {
-    let needs = memory_needs(device, image, None);
-    let is_covered = planes
-        .iter()
-        .all(|plane| u64::from(plane.offset) < needs.size);
-    let memory = import_memory(device, planes[0].fd, needs, is_covered.then_some(image))?;
-    bind(device, image, memory, 0)
-}
-
-fn bind(
-    device: &RenderDevice,
-    image: vk::Image,
-    memory: vk::DeviceMemory,
-    offset: u64,
-) -> Result<vk::DeviceMemory> {
-    if let Err(err) = unsafe { device.handle().bind_image_memory(image, memory, offset) } {
+    let is_covered = match planes {
+        [plane] => plane.offset == 0,
+        planes => planes
+            .iter()
+            .all(|plane| u64::from(plane.offset) < place.needs.size),
+    };
+    let memory = import_memory(
+        device,
+        planes[0].fd,
+        place.needs,
+        is_covered.then_some(image),
+    )?;
+    let bound = unsafe {
+        device
+            .handle()
+            .bind_image_memory(image, memory, place.offset)
+    };
+    if let Err(err) = bound {
         unsafe { device.handle().free_memory(memory) };
         return Err(err.into());
     }
@@ -292,43 +292,46 @@ pub(crate) fn create_placed(
     format: vk::Format,
     usage: vk::ImageUsageFlags,
     view_formats: &[vk::Format],
-    aspects: &[Option<vk::ImageAspectFlags>],
+    memory: Memory,
 ) -> Result<(vk::Image, Vec<Place>)> {
-    let is_disjoint = aspects.len() > 1;
-    let create = |planes: &[DmabufPlane<'_>]| {
-        let spec = DmabufSpec { planes, ..*spec };
-        create_image(device, &spec, format, usage, view_formats, is_disjoint)
-    };
-    let places = |image, offsets: &dyn Fn(usize) -> u64| -> Vec<Place> {
-        aspects
+    let offsets: Vec<u32> = spec.planes.iter().map(|plane| plane.offset).collect();
+    let create = |placement: &Placement| -> Result<(vk::Image, Vec<Place>)> {
+        let image = create_image(
+            device,
+            spec,
+            &placement.planes,
+            format,
+            usage,
+            view_formats,
+            memory,
+        )?;
+        let places = placement
+            .bindings
             .iter()
             .enumerate()
-            .map(|(index, aspect)| Place {
-                needs: memory_needs(device, image, *aspect),
-                offset: offsets(index),
+            .map(|(binding, &offset)| {
+                let aspect = match memory {
+                    Memory::Shared => None,
+                    Memory::Disjoint => Some(PLANE_ASPECTS[binding]),
+                };
+                Place {
+                    needs: memory_needs(device, image, aspect),
+                    offset,
+                }
             })
-            .collect()
+            .collect();
+        Ok((image, places))
     };
 
-    let from_start: Vec<_> = spec
-        .planes
-        .iter()
-        .map(|plane| DmabufPlane {
-            offset: 0,
-            ..*plane
-        })
-        .collect();
-    let image = create(&from_start)?;
-    let bound_at = places(image, &|index| u64::from(spec.planes[index].offset));
-    if bound_at
+    let (image, places) = create(&Placement::at_planes(&offsets, memory))?;
+    if places
         .iter()
         .all(|place| place.offset.is_multiple_of(place.needs.alignment))
     {
-        return Ok((image, bound_at));
+        return Ok((image, places));
     }
     unsafe { device.handle().destroy_image(image) };
-    let image = create(spec.planes)?;
-    Ok((image, places(image, &|_| 0)))
+    create(&Placement::at_buffer_start(&offsets, memory))
 }
 
 fn memory_needs(
@@ -351,19 +354,21 @@ fn memory_needs(
     requirements.memory_requirements
 }
 
-pub(crate) fn create_image(
+fn create_image(
     device: &RenderDevice,
     spec: &DmabufSpec<'_>,
+    plane_offsets: &[u64],
     format: vk::Format,
     usage: vk::ImageUsageFlags,
     view_formats: &[vk::Format],
-    disjoint: bool,
+    memory: Memory,
 ) -> Result<vk::Image> {
     let plane_layouts: Vec<vk::SubresourceLayout> = spec
         .planes
         .iter()
-        .map(|plane| vk::SubresourceLayout {
-            offset: plane.offset as u64,
+        .zip(plane_offsets)
+        .map(|(plane, &offset)| vk::SubresourceLayout {
+            offset,
             size: 0,
             row_pitch: plane.stride as u64,
             array_pitch: 0,
@@ -372,7 +377,7 @@ pub(crate) fn create_image(
         .collect();
 
     let mut flags = mutable_flags(view_formats);
-    if disjoint {
+    if memory == Memory::Disjoint {
         flags |= vk::ImageCreateFlags::DISJOINT;
     }
 

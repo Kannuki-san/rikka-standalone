@@ -343,6 +343,7 @@ rikka-deflate = { path = "crates/foundation/rikka-deflate" }
 rikka-dialog = { path = "crates/desktop/rikka-dialog" }
 rikka-dirs = { path = "crates/foundation/rikka-dirs" }
 rikka-dmabuf-convert = { path = "crates/media/rikka-dmabuf-convert" }
+rikka-dmabuf-placement = { path = "crates/graphics/rikka-dmabuf-placement" }
 rikka-effects = { path = "crates/graphics/rikka-effects" }
 rikka-effects-forms = { path = "crates/ui/rikka-effects-forms" }
 rikka-embed = { path = "crates/ui/rikka-embed" }
