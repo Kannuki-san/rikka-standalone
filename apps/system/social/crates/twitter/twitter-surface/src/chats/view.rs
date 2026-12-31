@@ -1,3 +1,4 @@
+use std::ops::RangeInclusive;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -25,6 +26,7 @@ const PHOTO: f32 = 260.0;
 const HEADER_FACE: f32 = 32.0;
 const PROFILE_FACE: f32 = 64.0;
 const PREVIEW: usize = 80;
+const EDITOR: RangeInclusive<f32> = 36.0..=160.0;
 const PASSCODE_WIDTH: f32 = 340.0;
 const REACTIONS: [&str; 6] = ["❤️", "😂", "😮", "😢", "👍", "👎"];
 const ESTIMATE: f32 = 56.0;
@@ -958,7 +960,8 @@ fn composer(twitter: &Twitter) -> Element {
     let editor = text_editor(chats.draft())
         .placeholder(tr!("twitter.chats.placeholder"))
         .gutter(false)
-        .fits_text(36.0..=160.0)
+        .family(Family::SansSerif)
+        .fits_text(EDITOR)
         .on_change(Chats::typed)
         .on_submit(Twitter::send_chat)
         .grow(1.0);
@@ -976,7 +979,8 @@ fn composer(twitter: &Twitter) -> Element {
                     .tooltip(tr!("twitter.chats.send"));
             }
             .gap(Space::TIGHT)
-            .align_items(Align::End),
+            .align_items(Align::End)
+            .fill_width(),
         )
         .padding(Inset::xy(Space::SNUG, Space::TIGHT))
         .background(palette().surface_variant)

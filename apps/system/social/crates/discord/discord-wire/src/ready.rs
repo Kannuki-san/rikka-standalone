@@ -3,7 +3,7 @@ use serde::Deserialize;
 use crate::channel::Channel;
 use crate::flex;
 use crate::guild::{Guild, Member};
-use crate::settings::{GuildSettings, ReadState};
+use crate::settings::{GuildSettings, NotificationSettings, ReadState};
 use crate::user::{Presence, Relationship, Session, User};
 use crate::voice::VoiceState;
 
@@ -25,6 +25,7 @@ pub struct Ready {
     pub read_state: Vec<ReadState>,
     #[serde(deserialize_with = "flex::listed")]
     pub user_guild_settings: Vec<GuildSettings>,
+    pub notification_settings: Option<NotificationSettings>,
     pub user_settings_proto: Option<String>,
     #[serde(deserialize_with = "flex::list")]
     pub sessions: Vec<Session>,

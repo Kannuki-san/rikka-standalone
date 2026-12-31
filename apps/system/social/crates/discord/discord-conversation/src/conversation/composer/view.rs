@@ -6,7 +6,7 @@ use discord_hub::account::LinkedAccount;
 use discord_hub::chat::Chat;
 use discord_hub::conversation::composer::complete::{Look, Offer};
 use discord_hub::conversation::composer::uploads::{Attach, Pending};
-use discord_hub::conversation::composer::{Composer, EMOJI_BUTTON, sendable};
+use discord_hub::conversation::composer::{Composer, EMOJI_BUTTON};
 use discord_hub::conversation::overlay::{Overlay, PickerTarget, Tab};
 use discord_parts::pictures;
 use rikka_app::prelude::*;
@@ -34,7 +34,7 @@ pub fn view(chat: &Chat, channel: &ChannelId) -> Element {
     };
     let composer = chat.conversation().composing();
     let foot = foot(linked, channel_info, composer);
-    let body = match sendable(channel_info) {
+    let body = match channel_info.abilities.contains(Abilities::SEND) {
         false => container(
             text(tr!("discord.conversation.read-only"))
                 .label()
@@ -81,6 +81,7 @@ fn writing(linked: &LinkedAccount, channel: &Channel, composer: &Composer) -> El
     let editor = text_editor(composer.draft())
         .placeholder(placeholder)
         .gutter(false)
+        .family(Family::SansSerif)
         .font_size(15.0)
         .line_height(LINE)
         .fits_text(SHORTEST..=TALLEST)
@@ -313,7 +314,7 @@ fn tile(composer: &Composer, pending: &Pending) -> Element {
 }
 
 fn foot(linked: &LinkedAccount, channel: &Channel, composer: &Composer) -> Element {
-    let limit = linked.client().limits().message_chars;
+    let limit = linked.limits(Some(&channel.id)).message_chars;
     let draft = composer.draft().clone();
     let cooldown = composer.cooldown();
     let slowmode = channel.slowmode;

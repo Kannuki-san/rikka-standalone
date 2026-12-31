@@ -1,6 +1,7 @@
 mod dispatch;
 mod ingest;
 mod looks;
+mod lookups;
 mod notifications;
 mod notify;
 mod permissions;
@@ -18,12 +19,17 @@ use serde_json::Value;
 
 use discord_translate as translate;
 use discord_wire as wire;
-use discord_wire::{GuildFolders, Preloaded, Properties, commands};
+use discord_wire::{GuildFolders, Preloaded, Properties, commands, snowflake};
 
 use crate::moment::Moment;
+use lookups::Lookups;
 use notifications::Notifications;
+pub use reads::Ack;
 use reads::{ChannelActivity, Reads};
 use roster::MemberList;
+
+const READS_GUILD_CHANNEL: u8 = 1 << 0;
+const READS_THREAD: u8 = 1 << 1;
 
 pub const SUPPLEMENT_WAIT: std::time::Duration = std::time::Duration::from_secs(15);
 
@@ -100,6 +106,28 @@ struct Tracked {
     shown: Option<Channel>,
 }
 
+impl Tracked {
+    fn reaches(&mut self, message: &str) -> bool {
+        let newer = self
+            .wire
+            .last_message_id
+            .as_deref()
+            .is_none_or(|last| snowflake::newer(message, last));
+        if newer {
+            self.wire.last_message_id = Some(message.to_owned());
+        }
+        newer
+    }
+
+    fn read_flags(&self) -> u8 {
+        let guild = self.guild.as_ref().map_or(0, |_| READS_GUILD_CHANNEL);
+        match self.wire.is_thread() {
+            true => guild | READS_THREAD,
+            false => guild,
+        }
+    }
+}
+
 struct Pending {
     ready: wire::Ready,
     buffered: Vec<(String, String)>,
@@ -113,16 +141,18 @@ pub struct State {
     sessions: Vec<wire::Session>,
     guilds: HashMap<String, Guild>,
     channels: HashMap<String, Tracked>,
+    session: String,
     notifications: Notifications,
+    notification_flags: u64,
     guild_channels: HashMap<String, HashSet<String>>,
     reads: Reads,
-    blocked: HashSet<String>,
+    unheard: HashSet<String>,
     calls: HashMap<String, Ringing>,
     pending: Option<Pending>,
     focus: Focus,
     ranges: Vec<[u32; 2]>,
     lists: HashMap<(String, String), MemberList>,
-    known_members: HashMap<String, HashSet<String>>,
+    lookups: Lookups,
     ticked: i64,
 }
 
@@ -147,16 +177,18 @@ impl State {
             sessions: Vec::new(),
             guilds: HashMap::new(),
             channels: HashMap::new(),
+            session: String::new(),
             notifications: Notifications::default(),
+            notification_flags: 0,
             guild_channels: HashMap::new(),
             reads: Reads::default(),
-            blocked: HashSet::new(),
+            unheard: HashSet::new(),
             calls: HashMap::new(),
             pending: None,
             focus: Focus::default(),
             ranges: Vec::new(),
             lists: HashMap::new(),
-            known_members: HashMap::new(),
+            lookups: Lookups::default(),
             ticked: now.unix_ms,
         }
     }
@@ -164,6 +196,25 @@ impl State {
     #[must_use]
     pub fn me(&self) -> &str {
         &self.me.id
+    }
+
+    #[must_use]
+    pub fn session(&self) -> &str {
+        &self.session
+    }
+
+    #[must_use]
+    pub fn boosts_of(&self, channel: &str) -> u8 {
+        self.channels
+            .get(channel)
+            .and_then(|tracked| self.guilds.get(tracked.guild.as_deref()?))
+            .and_then(|guild| guild.properties.premium_tier)
+            .unwrap_or(0)
+    }
+
+    #[must_use]
+    pub fn status_patch(&self, status: Status) -> Option<String> {
+        self.settings.status_patch(status)
     }
 
     #[must_use]
@@ -296,33 +347,73 @@ impl State {
         outcome
     }
 
-    pub fn mark_read(&mut self, channel: &str, message: &str) -> Outcome {
+    pub fn read_to_end(&mut self, channel: &str, seen: Option<&str>) -> Option<(Ack, Outcome)> {
+        let tracked = self.channels.get_mut(channel)?;
+        if let Some(seen) = seen {
+            tracked.reaches(seen);
+        }
         let mut outcome = Outcome::default();
-        self.reads.read(channel, Some(message), 0);
-        self.unread_of(channel, &mut outcome);
-        outcome
+        let ack = self.catch_up(channel, &mut outcome)?;
+        Some((ack, outcome))
     }
 
-    pub fn unread_in(&self, guild: &str) -> Vec<(String, String)> {
-        self.unread_where(|tracked| tracked.guild.as_deref() == Some(guild))
+    pub fn read_guild(&mut self, guild: &str) -> (Vec<Ack>, Outcome) {
+        self.read_where(|tracked| tracked.guild.as_deref() == Some(guild))
     }
 
-    pub fn unread_beneath(&self, channel: &str) -> Vec<(String, String)> {
-        self.unread_where(|tracked| {
+    pub fn read_beneath(&mut self, channel: &str) -> (Vec<Ack>, Outcome) {
+        self.read_where(|tracked| {
             tracked.wire.id == channel || tracked.wire.parent_id.as_deref() == Some(channel)
         })
     }
 
-    fn unread_where(&self, chosen: impl Fn(&Tracked) -> bool) -> Vec<(String, String)> {
-        self.channels
+    pub fn mark_unread(
+        &mut self,
+        channel: &str,
+        read: &str,
+        mentions: u32,
+    ) -> Option<(Ack, Outcome)> {
+        let ack = Ack {
+            channel: channel.to_owned(),
+            message: read.to_owned(),
+            flags: self.channels.get(channel)?.read_flags(),
+        };
+        let mut outcome = Outcome::default();
+        self.reads.rewind(channel, Some(read), mentions);
+        self.unread_of(channel, &mut outcome);
+        Some((ack, outcome))
+    }
+
+    fn read_where(&mut self, chosen: impl Fn(&Tracked) -> bool) -> (Vec<Ack>, Outcome) {
+        let unread: Vec<String> = self
+            .channels
             .iter()
             .filter(|(_, tracked)| chosen(tracked))
-            .filter_map(|(id, tracked)| {
-                let last = tracked.wire.last_message_id.as_deref()?;
-                let unread = self.reads.unread(&self.activity(id, tracked));
-                (unread.unread || unread.mentions > 0).then(|| (id.clone(), last.to_owned()))
+            .filter(|(id, tracked)| {
+                self.reads
+                    .unread(&self.activity(id, tracked))
+                    .awaits_reading()
             })
-            .collect()
+            .map(|(id, _)| id.clone())
+            .collect();
+        let mut outcome = Outcome::default();
+        let acks = unread
+            .iter()
+            .filter_map(|channel| self.catch_up(channel, &mut outcome))
+            .collect();
+        (acks, outcome)
+    }
+
+    fn catch_up(&mut self, channel: &str, outcome: &mut Outcome) -> Option<Ack> {
+        let tracked = self.channels.get(channel)?;
+        let ack = Ack {
+            channel: channel.to_owned(),
+            message: self.reads.due(&self.activity(channel, tracked))?.to_owned(),
+            flags: tracked.read_flags(),
+        };
+        self.reads.read(channel, Some(&ack.message), 0);
+        self.unread_of(channel, outcome);
+        Some(ack)
     }
 
     pub fn absorb_members(&mut self, guild: &str, members: &[wire::Member]) -> Outcome {
@@ -351,16 +442,7 @@ impl State {
         guild: &str,
         users: impl Iterator<Item = &'a str>,
     ) -> Vec<Value> {
-        let known = self.known_members.entry(guild.to_owned()).or_default();
-        let mut missing: Vec<String> = users
-            .filter(|user| known.insert((*user).to_owned()))
-            .map(str::to_owned)
-            .collect();
-        missing.sort();
-        missing.dedup();
-        if missing.is_empty() {
-            return Vec::new();
-        }
+        let missing = self.lookups.ask(guild, users, self.now.unix_ms);
         commands::request_members(guild, &missing)
     }
 
@@ -411,6 +493,11 @@ impl State {
         {
             self.supplemental("{}", &mut outcome);
         }
+        for (guild, users) in self.lookups.due(now) {
+            for request in commands::request_members(&guild, &users) {
+                outcome.command(request);
+            }
+        }
         let since = std::mem::replace(&mut self.ticked, now);
         if !self.deadline_passed(since, now) {
             return outcome;
@@ -450,6 +537,7 @@ impl State {
             channel: id,
             last_message: tracked.wire.last_message_id.as_deref(),
             tracked_since,
+            quiet: self.is_quiet(tracked),
         }
     }
 

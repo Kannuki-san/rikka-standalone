@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use discord_client::Link;
-use discord_core::{Account, Area, Error, SavedAccount, Update, User};
+use discord_core::{Account, Area, ChannelKind, Error, SavedAccount, Update, User};
 use rikka_app::prelude::*;
 use social_kit::ViewId;
 use social_surface::UNREACHABLE_RETRY;
@@ -210,10 +210,19 @@ impl Chat {
             Update::Space(space) => Some(space.id),
             _ => None,
         };
+        let unread = match &update {
+            Update::Unread(unread) if unread.awaits_reading() => Some(unread.channel),
+            _ => None,
+        };
         let Some(linked) = self.linked_mut(key) else {
             return;
         };
         let areas = linked.apply(update);
+        let unread_forum = unread.filter(|channel| {
+            linked
+                .channel(channel)
+                .is_some_and(|known| known.kind == ChannelKind::Forum)
+        });
         if let Some(me) = me {
             self.describe(key, &account_of(&me));
         }
@@ -227,6 +236,15 @@ impl Chat {
                 let key = key.to_owned();
                 act_keyed(id, Chat::view_mut, move |chat: &mut Chat| {
                     chat.space_arrived(&key, &space);
+                });
+            }
+        }
+        if let Some(forum) = unread_forum {
+            let seat = (key.to_owned(), forum);
+            for id in self.views_of(key) {
+                let seat = seat.clone();
+                act_keyed(id, Chat::view_mut, move |chat: &mut Chat| {
+                    chat.read_shown_forum(&seat);
                 });
             }
         }

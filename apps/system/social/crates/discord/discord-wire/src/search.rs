@@ -18,7 +18,6 @@ pub struct ThreadSearch {
     pub has_more: bool,
     #[serde(deserialize_with = "flex::list")]
     pub first_messages: Vec<Message>,
-    pub retry_after: Option<f64>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]

@@ -3,6 +3,7 @@ use crate::error::Error;
 const FIRST_VOICE_CODE: u16 = 4000;
 const AUTHENTICATION_FAILED: u16 = 4004;
 const SESSION_INVALID: u16 = 4006;
+const CONNECTION_CRASHED: u16 = 4013;
 const DISCONNECTED: u16 = 4014;
 const SERVER_CRASHED: u16 = 4015;
 const CALL_TERMINATED: u16 = 4022;
@@ -17,7 +18,8 @@ pub(crate) enum Closing {
 pub(crate) fn closing(code: Option<u16>, reason: &str) -> Closing {
     match code {
         None => Closing::Resume,
-        Some(code) if code < FIRST_VOICE_CODE || code == SERVER_CRASHED => Closing::Resume,
+        Some(CONNECTION_CRASHED | SERVER_CRASHED) => Closing::Resume,
+        Some(code) if code < FIRST_VOICE_CODE => Closing::Resume,
         Some(DISCONNECTED | CALL_TERMINATED) => Closing::Finished,
         Some(SESSION_INVALID) => Closing::Failed(Error::SessionInvalid),
         Some(AUTHENTICATION_FAILED) => Closing::Failed(Error::Rejected),

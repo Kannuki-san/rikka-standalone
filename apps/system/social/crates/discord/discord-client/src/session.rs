@@ -5,7 +5,9 @@ use std::time::Duration;
 
 use discord_core::{Feed, LinkState, MessageId, Update, Updates};
 use futures_channel::oneshot;
+use rikka_account_book::Renewals;
 use rikka_sync::Mutex;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::runtime::Handle;
 
@@ -22,8 +24,14 @@ use crate::voice::Voice;
 
 const HOUSEKEEPING: Duration = Duration::from_secs(30);
 
+#[derive(Serialize, Deserialize)]
+pub(crate) struct SavedSession {
+    pub(crate) token: String,
+}
+
 pub(crate) struct Session {
     this: Weak<Session>,
+    renewals: Renewals,
     runtime: Handle,
     rest: Rest,
     identity: Arc<Identity>,
@@ -41,8 +49,9 @@ impl Session {
     pub(crate) fn start(
         runtime: Handle,
         rest: Rest,
+        renewals: Renewals,
     ) -> (Arc<Session>, Updates, oneshot::Receiver<First>) {
-        let (session, updates) = Session::offline(runtime.clone(), rest);
+        let (session, updates) = Session::offline(runtime.clone(), rest, renewals);
         let listener: Weak<Session> = Arc::downgrade(&session);
         let listener: Weak<dyn Listener> = listener;
         let (gateway, first) = Gateway::start(
@@ -56,11 +65,12 @@ impl Session {
         (session, updates, first)
     }
 
-    pub(crate) fn offline(runtime: Handle, rest: Rest) -> (Arc<Session>, Updates) {
+    fn offline(runtime: Handle, rest: Rest, renewals: Renewals) -> (Arc<Session>, Updates) {
         let (feed, updates) = Feed::new();
         let identity = Arc::clone(rest.identity());
         let session = Arc::new_cyclic(|this| Session {
             this: this.clone(),
+            renewals,
             runtime,
             rest,
             identity,
@@ -232,5 +242,16 @@ impl Listener for Session {
 
     fn link(&self, state: LinkState) {
         self.feed.send(Update::Link(state));
+    }
+
+    fn renewed(&self, token: &str) {
+        let saving = self.renewals.save(&SavedSession {
+            token: token.to_owned(),
+        });
+        self.runtime.spawn(async move {
+            if let Err(error) = saving.await {
+                tracing::warn!(%error, "failed to save the renewed Discord sign-in");
+            }
+        });
     }
 }

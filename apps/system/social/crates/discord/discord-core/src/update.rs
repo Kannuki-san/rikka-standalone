@@ -116,8 +116,24 @@ pub struct Ringing {
 pub struct Unread {
     pub channel: ChannelId,
     pub unread: bool,
+    /// The person wants to be told of mentions only, so newer messages do not mark the channel.
+    pub quiet: bool,
     pub mentions: u32,
     pub last_read: Option<MessageId>,
+}
+
+impl Unread {
+    /// Whether newer messages mark the channel for the person.
+    #[must_use]
+    pub fn is_marked(&self) -> bool {
+        self.unread && !self.quiet
+    }
+
+    /// Whether reading the channel would change anything, also where newer messages do not mark it.
+    #[must_use]
+    pub fn awaits_reading(&self) -> bool {
+        self.unread || self.mentions > 0
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

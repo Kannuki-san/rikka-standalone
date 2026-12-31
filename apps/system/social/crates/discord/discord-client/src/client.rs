@@ -5,16 +5,15 @@ use base64::Engine as _;
 use discord_core::{
     Channel, ChannelId, DISCORD_EPOCH_MS, Draft, Emoji, Focus, ForumPage, ForumPost, InviteCode,
     Limits, Message, MessageId, Page, PostQuery, PostSort, Profile, Progress, SpaceDraft, SpaceId,
-    SpaceTemplate, Status, StreamKey, TagId, TagMatch, Update, UserId,
+    SpaceTemplate, StreamKey, TagId, TagMatch, Update, UserId,
 };
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
-use rikka_types::saturating_seconds;
 use serde_json::{Value, json};
 
-use discord_state::Moment;
+use discord_state::{Ack, Moment, Outcome};
 use discord_translate as translate;
 use discord_wire as wire;
-use discord_wire::{Preloaded, channel_kind, commands, snowflake};
+use discord_wire::{channel_kind, snowflake};
 
 use crate::error::{Error, Result};
 use crate::rest;
@@ -26,10 +25,8 @@ const PAGE_SIZE: u32 = 50;
 const SEARCH_PAGE: u32 = 25;
 const SEARCH_NAME_CHARS: usize = 100;
 const MAX_THREADS: u32 = 100;
-const INDEX_TRIES: u32 = 5;
+const PINS_PER_PAGE: u32 = 50;
 const ACKS_PER_REQUEST: usize = 100;
-const MIB: u64 = 1024 * 1024;
-const MAX_UPLOADS: usize = 10;
 const SILENT: u64 = 1 << 12;
 const ARCHIVE_AFTER_MINUTES: u32 = 1440;
 const PUBLIC_THREAD: u8 = 11;
@@ -39,19 +36,6 @@ const REACTION_KEY: &AsciiSet = &NON_ALPHANUMERIC.remove(b':').remove(b'_').remo
 #[derive(Clone, Debug)]
 pub struct Client {
     session: Arc<Session>,
-}
-
-fn limits_for(premium: u8) -> Limits {
-    let (upload_bytes, message_chars) = match premium {
-        2 => (500 * MIB, 4000),
-        1 | 3 => (50 * MIB, 2000),
-        _ => (10 * MIB, 2000),
-    };
-    Limits {
-        upload_bytes,
-        message_chars,
-        uploads_per_message: MAX_UPLOADS,
-    }
 }
 
 fn reaction_key(emoji: &Emoji) -> String {
@@ -84,8 +68,11 @@ fn message_of(session: &Session, wire: &wire::Message) -> Result<Message> {
         .ok_or_else(|| Error::Unreadable("Discord answered with an incomplete message".into()))
 }
 
-fn check(session: &Session, draft: &Draft) -> Result<()> {
-    let limits = limits_for(session.state().premium());
+fn check(session: &Session, channel: &str, draft: &Draft) -> Result<()> {
+    let limits = {
+        let state = session.state();
+        Limits::new(state.premium(), state.boosts_of(channel))
+    };
     if draft.text.chars().count() > limits.message_chars {
         return Err(Error::TooLarge(format!(
             "a message of {} characters",
@@ -113,25 +100,13 @@ async fn search_threads(
     channel: &str,
     query: &[(&str, String)],
 ) -> Result<wire::ThreadSearch> {
-    for _ in 0..INDEX_TRIES {
-        let mut request = session
-            .rest()
-            .get(format!("/channels/{channel}/threads/search"));
-        for (name, value) in query {
-            request = request.query(name, value);
-        }
-        let (status, bytes) = request.respond().await?;
-        let results: wire::ThreadSearch =
-            serde_json::from_slice(&bytes).map_err(Error::unreadable)?;
-        if status != 202 {
-            return Ok(results);
-        }
-        let wait = results.retry_after.unwrap_or(1.0).max(1.0);
-        tokio::time::sleep(saturating_seconds(wait)).await;
+    let mut request = session
+        .rest()
+        .get(format!("/channels/{channel}/threads/search"));
+    for (name, value) in query {
+        request = request.query(name, value);
     }
-    Err(Error::Unreachable(
-        "Discord is still indexing these threads".into(),
-    ))
+    request.parse().await
 }
 
 fn joined_threads(session: &Session, results: &wire::ThreadSearch) -> Vec<String> {
@@ -159,16 +134,45 @@ pub(crate) fn adopt_one(session: &Session, wire: &wire::Channel) -> Result<Chann
     Ok(channel)
 }
 
-async fn ack_all(session: &Session, unread: &[(String, String)]) -> Result<()> {
-    for (channel, message) in unread {
-        let outcome = session.state().mark_read(channel, message);
-        session.apply(outcome);
+async fn acknowledge(
+    session: &Session,
+    moved: Option<(Ack, Outcome)>,
+    unread_mentions: Option<u32>,
+) -> Result<()> {
+    let Some((ack, outcome)) = moved else {
+        return Ok(());
+    };
+    session.apply(outcome);
+    let mut body = json!({
+        "token": null,
+        "last_viewed": days_since_epoch(),
+        "flags": ack.flags,
+    });
+    if let Some(mentions) = unread_mentions {
+        body["manual"] = json!(true);
+        body["mention_count"] = json!(mentions);
     }
-    for batch in unread.chunks(ACKS_PER_REQUEST) {
+    session
+        .rest()
+        .post(format!(
+            "/channels/{}/messages/{}/ack",
+            ack.channel, ack.message
+        ))
+        .json(body)
+        .done()
+        .await
+}
+
+async fn acknowledge_all(session: &Session, acks: &[Ack]) -> Result<()> {
+    for batch in acks.chunks(ACKS_PER_REQUEST) {
         let states: Vec<Value> = batch
             .iter()
-            .map(|(channel, message)| {
-                json!({ "channel_id": channel, "message_id": message, "read_state_type": 0 })
+            .map(|ack| {
+                json!({
+                    "channel_id": ack.channel,
+                    "message_id": ack.message,
+                    "read_state_type": 0,
+                })
             })
             .collect();
         session
@@ -224,8 +228,8 @@ impl Client {
     }
 
     #[must_use]
-    pub fn limits(&self) -> Limits {
-        limits_for(self.session.premium())
+    pub fn nitro(&self) -> u8 {
+        self.session.premium()
     }
 
     #[must_use]
@@ -301,7 +305,7 @@ impl Client {
         Ok(self
             .session
             .work(move |session| async move {
-                check(&session, &draft)?;
+                check(&session, &channel, &draft)?;
                 let attachments =
                     rest::upload(session.rest(), &channel, &draft.uploads, &progress).await?;
                 let mut body = message_body(&draft, attachments);
@@ -399,7 +403,7 @@ impl Client {
         message: &MessageId,
         on: bool,
     ) -> discord_core::Result<()> {
-        let path = format!("/channels/{channel}/pins/{message}");
+        let path = format!("/channels/{channel}/messages/pins/{message}");
         Ok(self
             .session
             .work(move |session| async move {
@@ -413,16 +417,32 @@ impl Client {
     }
 
     pub async fn pinned(&self, channel: &ChannelId) -> discord_core::Result<Vec<Message>> {
-        let path = format!("/channels/{channel}/pins");
+        let path = format!("/channels/{channel}/messages/pins");
         Ok(self
             .session
             .work(move |session| async move {
-                let wires: Vec<wire::Message> = session.rest().get(path).parse().await?;
-                let state = session.state();
-                Ok(wires
-                    .iter()
-                    .filter_map(|wire| state.message(wire))
-                    .collect())
+                let mut pinned = Vec::new();
+                let mut before: Option<String> = None;
+                loop {
+                    let mut request = session
+                        .rest()
+                        .get(path.as_str())
+                        .query("limit", PINS_PER_PAGE);
+                    if let Some(before) = &before {
+                        request = request.query("before", before);
+                    }
+                    let page: wire::PinPage = request.parse().await?;
+                    {
+                        let state = session.state();
+                        let shown = page.items.iter().map(|pin| &pin.message);
+                        pinned.extend(shown.filter_map(|wire| state.message(wire)));
+                    }
+                    let oldest = page.items.last().and_then(|pin| pin.pinned_at.clone());
+                    if !page.has_more || oldest.is_none() || oldest == before {
+                        return Ok(pinned);
+                    }
+                    before = oldest;
+                }
             })
             .await?)
     }
@@ -435,53 +455,45 @@ impl Client {
             .await?)
     }
 
-    pub async fn mark_read(
+    pub async fn read_to_end(
         &self,
         channel: &ChannelId,
-        message: &MessageId,
+        seen: Option<&MessageId>,
     ) -> discord_core::Result<()> {
         let channel = channel.to_string();
-        let message = message.to_string();
-        Ok(self
-            .session
-            .work(move |session| async move {
-                let (flags, outcome) = {
-                    let mut state = session.state();
-                    let flags = match (state.kind_of(&channel), state.guild_of(&channel)) {
-                        (
-                            Some(
-                                channel_kind::NEWS_THREAD
-                                | channel_kind::PUBLIC_THREAD
-                                | channel_kind::PRIVATE_THREAD,
-                            ),
-                            _,
-                        ) => 2,
-                        (_, Some(_)) => 1,
-                        _ => 0,
-                    };
-                    (flags, state.mark_read(&channel, &message))
-                };
-                session.apply(outcome);
-                session
-                    .rest()
-                    .post(format!("/channels/{channel}/messages/{message}/ack"))
-                    .json(
-                        json!({ "token": null, "last_viewed": days_since_epoch(), "flags": flags }),
-                    )
-                    .done()
-                    .await
-            })
-            .await?)
+        let seen = seen.map(ToString::to_string);
+        self.work(move |session| async move {
+            let read = session.state().read_to_end(&channel, seen.as_deref());
+            acknowledge(&session, read, None).await
+        })
+        .await
+    }
+
+    pub async fn mark_unread(
+        &self,
+        channel: &ChannelId,
+        read: &MessageId,
+        mentions: u32,
+    ) -> discord_core::Result<()> {
+        let channel = channel.to_string();
+        let read = read.to_string();
+        self.work(move |session| async move {
+            let rewound = session.state().mark_unread(&channel, &read, mentions);
+            acknowledge(&session, rewound, Some(mentions)).await
+        })
+        .await
     }
 
     pub async fn mark_spaces_read(&self, spaces: &[SpaceId]) -> discord_core::Result<()> {
         let spaces: Vec<String> = spaces.iter().map(ToString::to_string).collect();
         self.work(move |session| async move {
-            let unread: Vec<(String, String)> = spaces
-                .iter()
-                .flat_map(|space| session.state().unread_in(space))
-                .collect();
-            ack_all(&session, &unread).await
+            let mut acks = Vec::new();
+            for space in &spaces {
+                let (read, outcome) = session.state().read_guild(space);
+                session.apply(outcome);
+                acks.extend(read);
+            }
+            acknowledge_all(&session, &acks).await
         })
         .await
     }
@@ -489,8 +501,9 @@ impl Client {
     pub async fn mark_beneath_read(&self, channel: &ChannelId) -> discord_core::Result<()> {
         let channel = channel.to_string();
         self.work(move |session| async move {
-            let unread = session.state().unread_beneath(&channel);
-            ack_all(&session, &unread).await
+            let (acks, outcome) = session.state().read_beneath(&channel);
+            session.apply(outcome);
+            acknowledge_all(&session, &acks).await
         })
         .await
     }
@@ -569,6 +582,7 @@ impl Client {
                     return Err(Error::Missing(format!("server of invite {code}")));
                 };
                 let channel = invite.channel.unwrap_or_default();
+                let gateway = session.state().session().to_owned();
                 session
                     .rest()
                     .post(path)
@@ -578,7 +592,7 @@ impl Client {
                         "location_channel_id": channel.id,
                         "location_channel_type": channel.kind,
                     }))
-                    .json(json!({}))
+                    .json(json!({ "session_id": gateway }))
                     .done()
                     .await?;
                 Ok(snowflake::id::<SpaceId>(space.as_str()))
@@ -762,7 +776,7 @@ impl Client {
         Ok(self
             .session
             .work(move |session| async move {
-                check(&session, &draft)?;
+                check(&session, &forum, &draft)?;
                 let attachments =
                     rest::upload(session.rest(), &forum, &draft.uploads, &progress).await?;
                 let mut message = json!({ "content": draft.text });
@@ -818,27 +832,6 @@ impl Client {
                 }
                 let wire: wire::Profile = request.parse().await?;
                 Ok(translate::profile(&wire, space.as_deref()))
-            })
-            .await?)
-    }
-
-    pub async fn set_status(&self, status: Status) -> discord_core::Result<()> {
-        Ok(self
-            .session
-            .work(move |session| async move {
-                session
-                    .rest()
-                    .patch("/users/@me/settings-proto/1")
-                    .json(json!({ "settings": Preloaded::status_patch(status) }))
-                    .done()
-                    .await?;
-                let activities: Vec<Value> = session
-                    .state()
-                    .custom_activity(Moment::now())
-                    .into_iter()
-                    .collect();
-                session.send(commands::presence(status, activities));
-                Ok(())
             })
             .await?)
     }

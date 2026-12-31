@@ -261,6 +261,12 @@ impl Session {
                     self.forward_signals(signals);
                 }
             }
+            Inbound::BeatWanted => {
+                if let Some(heartbeat) = self.heartbeat.as_mut() {
+                    let nonce = heartbeat.beat_now(Instant::now());
+                    self.link.send(gateway::heartbeat(nonce, self.seq)).await;
+                }
+            }
             Inbound::Ack { nonce } => {
                 let latency = self
                     .heartbeat
@@ -343,6 +349,7 @@ impl Session {
             )));
         };
         media.secure(Cipher::new(mode, &description.key));
+        let ssrc = media.ssrc();
         tracing::debug!(
             role = ?self.role,
             codec = ?description.video_codec,
@@ -370,6 +377,12 @@ impl Session {
         }
         if self.live {
             return Step::Continue;
+        }
+        self.link
+            .send(gateway::speaking(false, ssrc, self.role))
+            .await;
+        if self.role.has_video() {
+            self.link.send(gateway::hidden_video(ssrc)).await;
         }
         self.live = true;
         let privacy = self.current_privacy();
@@ -402,7 +415,7 @@ impl Session {
             && let Some(shape) = broadcast.shape()
         {
             let sending = broadcast.sending(ssrc);
-            self.link.send(gateway::video(&sending, Some(shape))).await;
+            self.link.send(gateway::video(&sending, shape)).await;
         }
         if self.role == Role::Watch {
             self.want().await;
@@ -706,8 +719,11 @@ impl Session {
                     }
                     tracing::debug!(?shape, "announcing stream video");
                     let signals = broadcast.reshape(shape);
-                    let sending = broadcast.sending(ssrc);
-                    self.link.send(gateway::video(&sending, shape)).await;
+                    let state = match shape {
+                        Some(shape) => gateway::video(&broadcast.sending(ssrc), shape),
+                        None => gateway::hidden_video(ssrc),
+                    };
+                    self.link.send(state).await;
                     self.forward_signals(signals);
                     self.announce().await;
                 }

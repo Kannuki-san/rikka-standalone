@@ -6,10 +6,10 @@ use std::time::{Duration, Instant};
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use discord_rate_limit::{Headers, Limiter, Route, Throttle};
+use discord_rate_limit::{Headers, Limiter, Route, Throttle, unavailable};
 use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
 use rikka_net::{Form, Method, Part, header};
-use rikka_sync::Mutex;
+use rikka_sync::{Mutex, RwLock};
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
@@ -21,20 +21,25 @@ pub(crate) use upload::upload;
 pub(crate) const API: &str = "https://discord.com/api/v9";
 const LONGEST_WAIT: Duration = Duration::from_secs(10);
 const TRIES: u32 = 3;
+const PREPARING_TRIES: u32 = 5;
 const BUSY_PAUSE: Duration = Duration::from_secs(1);
 const MFA_LIFETIME: Duration = Duration::from_secs(4 * 60 + 30);
 const AUDIT_REASON: &str = "x-audit-log-reason";
 const MFA_AUTHORIZATION: &str = "x-discord-mfa-authorization";
 
-pub(crate) struct Token(String);
+pub(crate) struct Token(RwLock<String>);
 
 impl Token {
     pub(crate) fn new(token: impl Into<String>) -> Token {
-        Token(token.into())
+        Token(RwLock::new(token.into()))
     }
 
-    pub(crate) fn reveal(&self) -> &str {
-        &self.0
+    pub(crate) fn reveal(&self) -> String {
+        self.0.read().clone()
+    }
+
+    pub(crate) fn renew(&self, token: String) {
+        *self.0.write() = token;
     }
 }
 
@@ -220,23 +225,20 @@ impl Request<'_> {
     }
 
     pub(crate) async fn send(self) -> Result<rikka_net::Bytes> {
-        self.respond().await.map(|(_, bytes)| bytes)
-    }
-
-    pub(crate) async fn respond(self) -> Result<(u16, rikka_net::Bytes)> {
         let rest = self.rest;
         let route = Route::new(self.method.as_str(), &self.path);
         let url = format!("{API}{}", self.path);
-        let mut attempt = 0;
+        let mut refused = 0;
+        let mut preparing = 0;
         loop {
-            attempt += 1;
             rest.wait_for_rate_limit(&route).await;
             let mut builder = rest
                 .http
                 .request(self.method.clone(), url.as_str())
                 .headers(rest.identity.headers(REFERER));
-            if !rest.token.reveal().is_empty() {
-                builder = builder.header(header::AUTHORIZATION, rest.token.reveal());
+            let token = rest.token.reveal();
+            if !token.is_empty() {
+                builder = builder.header(header::AUTHORIZATION, token);
             }
             if !self.query.is_empty() {
                 builder = builder.query(&self.query);
@@ -266,21 +268,33 @@ impl Request<'_> {
             });
             rest.limiter.lock().record(&route, &limits, Instant::now());
             let bytes = response.bytes().await.map_err(Error::unreachable)?;
+            if let Some(wait) = unavailable(status, &bytes) {
+                preparing += 1;
+                if preparing >= PREPARING_TRIES {
+                    return Err(Error::Unreachable(
+                        "Discord is still preparing the answer".into(),
+                    ));
+                }
+                tokio::time::sleep(wait).await;
+                continue;
+            }
             match status {
-                200..=299 => return Ok((status, bytes)),
+                200..=299 => return Ok(bytes),
                 429 => {
+                    refused += 1;
                     let throttle = Throttle::read(&limits, &bytes);
-                    rest.limiter.lock().throttle(
-                        &route,
-                        throttle.retry_after,
-                        throttle.scope,
-                        Instant::now(),
-                    );
-                    if throttle.retry_after > LONGEST_WAIT || attempt >= TRIES {
-                        return Err(Error::Throttled(throttle.retry_after));
+                    let Some(wait) = throttle.retry_after else {
+                        return Err(failure(status, &bytes));
+                    };
+                    rest.limiter
+                        .lock()
+                        .throttle(&route, wait, throttle.scope, Instant::now());
+                    if wait > LONGEST_WAIT || refused >= TRIES {
+                        return Err(Error::Throttled(wait));
                     }
                 }
-                502..=504 if attempt < TRIES && self.method == Method::GET => {
+                502..=504 if refused + 1 < TRIES && self.method == Method::GET => {
+                    refused += 1;
                     tokio::time::sleep(BUSY_PAUSE).await;
                 }
                 _ => return Err(failure(status, &bytes)),

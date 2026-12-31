@@ -29,6 +29,7 @@ pub struct Hello {
 #[derive(Debug, Deserialize)]
 pub struct ReadySession {
     pub session_id: String,
+    pub auth_token: Option<String>,
     resume_gateway_url: Option<String>,
 }
 

@@ -86,18 +86,19 @@ pub(crate) struct Sending {
     pub(crate) repair: u32,
 }
 
-pub(crate) fn video(sending: &Sending, shape: Option<VideoShape>) -> Outbound {
-    let Some(shape) = shape else {
-        return payload(
-            opcode::VIDEO,
-            json!({
-                "audio_ssrc": sending.audio,
-                "video_ssrc": 0,
-                "rtx_ssrc": 0,
-                "streams": [],
-            }),
-        );
-    };
+pub(crate) fn hidden_video(audio: u32) -> Outbound {
+    payload(
+        opcode::VIDEO,
+        json!({
+            "audio_ssrc": audio,
+            "video_ssrc": 0,
+            "rtx_ssrc": 0,
+            "streams": [],
+        }),
+    )
+}
+
+pub(crate) fn video(sending: &Sending, shape: VideoShape) -> Outbound {
     payload(
         opcode::VIDEO,
         json!({

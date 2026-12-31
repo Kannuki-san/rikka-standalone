@@ -26,14 +26,14 @@ pub(super) fn items(linked: &LinkedAccount, space: &SpaceId) -> Vec<MenuItem> {
     let owner = me.is_some_and(|me| known.owned_by(&me));
     let notify = known.notify;
     let space = *space;
-    let unread = linked.space_unseen(&space).unread;
+    let awaits_reading = linked.space_awaits_reading(&space);
     let mut items = Vec::new();
     {
         let key = key.clone();
         items.push(
             menu_item(tr!("discord.menu.mark-read"))
                 .icon(MaterialSymbol::MARK_CHAT_READ)
-                .enabled(unread)
+                .enabled(awaits_reading)
                 .on_press(move |chat: &mut Chat| chat.mark_space_read(&key, &space)),
         );
     }
@@ -195,17 +195,17 @@ fn notify_items(key: &str, space: SpaceId, notify: discord_core::SpaceNotify) ->
 pub(super) fn folder_items(linked: &LinkedAccount, folder: &str) -> Vec<MenuItem> {
     let key = linked.key().to_owned();
     let (read_key, read_folder) = (key.clone(), folder.to_owned());
-    let unread = linked.folder(folder).is_some_and(|found| {
+    let awaits_reading = linked.folder(folder).is_some_and(|found| {
         found
             .spaces
             .iter()
-            .any(|space| linked.space_unseen(space).unread)
+            .any(|space| linked.space_awaits_reading(space))
     });
     let edited = folder.to_owned();
     vec![
         menu_item(tr!("discord.menu.mark-folder-read"))
             .icon(MaterialSymbol::MARK_CHAT_READ)
-            .enabled(unread)
+            .enabled(awaits_reading)
             .on_press(move |chat: &mut Chat| chat.mark_folder_read(&read_key, &read_folder)),
         menu_item(tr!("discord.menu.folder-settings"))
             .icon(MaterialSymbol::FOLDER)

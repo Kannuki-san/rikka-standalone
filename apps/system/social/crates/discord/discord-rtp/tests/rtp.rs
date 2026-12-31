@@ -1,4 +1,9 @@
-use discord_rtp::{DISCOVERY_LEN, Discovered, Fields, Header};
+use discord_rtp::{DISCOVERY_LEN, Discovered, Fields, Header, ping};
+
+#[test]
+fn pings_carry_their_magic_and_sequence() {
+    assert_eq!(ping(258), [0x13, 0x37, 0xCA, 0xFE, 0, 0, 1, 2]);
+}
 
 #[test]
 fn header_reads_csrcs_extension_and_flags() {

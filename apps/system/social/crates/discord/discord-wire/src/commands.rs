@@ -20,7 +20,7 @@ const CAPABILITIES: u32 = (1 << 0)
     | (1 << 17)
     | (1 << 19)
     | (1 << 20);
-const QOS_VERSION: u32 = 30;
+const QOS_VERSION: u32 = 31;
 const MEMBERS_PER_REQUEST: usize = 100;
 
 pub fn identify(token: &str, properties: &impl Serialize) -> Value {

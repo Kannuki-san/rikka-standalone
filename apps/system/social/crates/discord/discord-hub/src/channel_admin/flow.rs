@@ -208,17 +208,17 @@ impl Chat {
         let Some((key, channel)) = self.channel_target() else {
             return;
         };
-        let Some(parent) = self
+        let Some((space, parent)) = self
             .channel_admin()
             .draft()
-            .and_then(|settings| settings.parent)
+            .and_then(|settings| Some((settings.space, settings.parent?)))
         else {
             return;
         };
         self.act(
             &key,
             move |client| async move {
-                client.sync_permissions(&channel, &parent).await?;
+                client.sync_permissions(&space, &channel, &parent).await?;
                 client.channel_settings(&channel).await
             },
             move |chat: &mut Chat, settings: ChannelSettings| {

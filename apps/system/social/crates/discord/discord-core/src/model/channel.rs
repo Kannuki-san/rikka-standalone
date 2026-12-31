@@ -129,7 +129,7 @@ impl Abilities {
     pub const VIEW: Abilities = Abilities(1);
     pub const READ_HISTORY: Abilities = Abilities(1 << 1);
     pub const SEND: Abilities = Abilities(1 << 2);
-    pub const SEND_IN_THREADS: Abilities = Abilities(1 << 3);
+    pub const BYPASS_SLOWMODE: Abilities = Abilities(1 << 3);
     pub const ATTACH: Abilities = Abilities(1 << 4);
     pub const EMBED_LINKS: Abilities = Abilities(1 << 5);
     pub const REACT: Abilities = Abilities(1 << 6);

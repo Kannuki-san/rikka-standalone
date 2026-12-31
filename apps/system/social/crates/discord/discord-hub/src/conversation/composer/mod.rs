@@ -5,7 +5,7 @@ pub mod uploads;
 use std::collections::HashMap;
 use std::time::Instant;
 
-use discord_core::{Abilities, Channel, ChannelKind, Emoji, Limits, MessageId};
+use discord_core::{Emoji, Limits, MessageId};
 use rikka_app::prelude::*;
 
 use crate::conversation::Seat;
@@ -14,19 +14,6 @@ use crate::conversation::composer::uploads::{Pending, PickedFiles};
 pub use complete::{Offers, Picked};
 
 pub const EMOJI_BUTTON: &str = "discord-composer-emoji";
-
-pub fn sendable(channel: &Channel) -> bool {
-    match channel.kind {
-        ChannelKind::Thread => {
-            let open = channel.thread.as_ref().is_none_or(|thread| {
-                !thread.locked || channel.abilities.contains(Abilities::MANAGE_MESSAGES)
-            });
-            open && (channel.abilities.contains(Abilities::SEND_IN_THREADS)
-                || channel.abilities.contains(Abilities::SEND))
-        }
-        _ => channel.abilities.contains(Abilities::SEND),
-    }
-}
 
 pub(crate) fn write_emoji(draft: &TextDocument, picked: &mut Vec<(String, Picked)>, emoji: &Emoji) {
     let display = match emoji.is_custom() {

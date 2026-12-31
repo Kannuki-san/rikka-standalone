@@ -9,7 +9,10 @@ use super::{Guild, Outcome, State, Tracked};
 use discord_translate::{self as translate, Reader};
 use discord_wire as wire;
 use discord_wire::snowflake;
-use discord_wire::{ChannelOverride, MuteConfig, notification_level, notify_highlights};
+use discord_wire::{
+    ChannelOverride, MuteConfig, guild_flags, message_kind, notification_flags, notification_level,
+    notify_highlights, override_flags,
+};
 
 const DEFAULT_LEVEL: u8 = notification_level::ALL;
 
@@ -22,30 +25,30 @@ pub(super) fn silenced(muted: bool, config: Option<&MuteConfig>, now: i64) -> bo
 
 impl State {
     pub(super) fn track(&mut self, wire: wire::Channel, guild: Option<String>, joined: bool) {
-        let shown = match self.channels.remove(&wire.id) {
-            Some(old) => {
-                if old.guild != guild {
-                    self.unindex(old.guild.as_deref(), &wire.id);
-                }
-                old.shown
-            }
-            None => None,
-        };
+        let old = self.channels.remove(&wire.id);
+        if let Some(old) = old.as_ref().filter(|old| old.guild != guild) {
+            self.unindex(old.guild.as_deref(), &wire.id);
+        }
         if let Some(guild) = guild.as_deref() {
             self.guild_channels
                 .entry(guild.to_owned())
                 .or_default()
                 .insert(wire.id.clone());
         }
-        self.channels.insert(
-            wire.id.clone(),
-            Tracked {
-                wire,
-                guild,
-                joined,
-                shown,
-            },
-        );
+        let id = wire.id.clone();
+        let mut tracked = Tracked {
+            wire,
+            guild,
+            joined,
+            shown: None,
+        };
+        if let Some(old) = old {
+            if let Some(last) = &old.wire.last_message_id {
+                tracked.reaches(last);
+            }
+            tracked.shown = old.shown;
+        }
+        self.channels.insert(id, tracked);
     }
 
     pub(super) fn channel_now(&self, id: &str) -> Option<Channel> {
@@ -254,6 +257,43 @@ impl State {
         }
     }
 
+    pub(super) fn is_quiet(&self, tracked: &Tracked) -> bool {
+        let Some(guild) = tracked.guild.as_deref() else {
+            return false;
+        };
+        if tracked.wire.holds_only_threads()
+            && let Some(own) = self.override_of(Some(guild), &tracked.wire.id)
+        {
+            if own.flags & override_flags::NEW_FORUM_THREADS_OFF != 0 {
+                return true;
+            }
+            if own.flags & override_flags::NEW_FORUM_THREADS_ON != 0 {
+                return false;
+            }
+        }
+        for id in self.lineage(tracked) {
+            let flags = self
+                .override_of(Some(guild), id)
+                .map_or(0, |entry| entry.flags);
+            if flags & override_flags::UNREADS_ALL_MESSAGES != 0 {
+                return false;
+            }
+            if flags & override_flags::UNREADS_ONLY_MENTIONS != 0 {
+                return true;
+            }
+        }
+        let flags = self
+            .notifications
+            .get(Some(guild))
+            .map_or(0, |settings| settings.flags);
+        if flags & guild_flags::UNREADS_ALL_MESSAGES != 0 {
+            return false;
+        }
+        flags & guild_flags::UNREADS_ONLY_MENTIONS != 0
+            || (self.notification_flags & notification_flags::SEPARATE_UNREADS != 0
+                && self.level(tracked) != notification_level::ALL)
+    }
+
     pub(super) fn reader(&self, guild: Option<&str>) -> Reader<'_> {
         let settings = self.notifications.get(guild);
         Reader {
@@ -276,9 +316,14 @@ impl State {
         let now = self.now.unix_ms;
         Arrival {
             from_me: author == self.me.id,
-            from_blocked: self.blocked.contains(author),
+            from_unheard: self.unheard.contains(author),
+            recipient_left: wire.kind == message_kind::RECIPIENT_REMOVE,
             silent: wire.flags & wire::message_flags::SUPPRESS_NOTIFICATIONS != 0,
             private: guild.is_none(),
+            voice: tracked.is_some_and(|tracked| tracked.wire.has_voice()),
+            counts_every_message: self.notification_flags
+                & notification_flags::MENTION_ON_ALL_MESSAGES
+                != 0,
             busy: self.status() == discord_core::Status::Busy,
             muted: tracked.is_some_and(|tracked| self.muted_anywhere(tracked, now)),
             level: tracked.map_or(notification_level::ALL, |tracked| self.level(tracked)),

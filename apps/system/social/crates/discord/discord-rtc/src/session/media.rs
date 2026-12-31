@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use discord_rtp::{
     Cipher, DISCOVERY_LEN, Discovered, Feedback, Opened, Plain, SenderInfo, VoiceStream, is_rtcp,
-    ntp_now, parse_rtcp,
+    ntp_now, parse_rtcp, ping,
 };
 use tokio::net::UdpSocket;
 use tokio::time::Instant;
@@ -122,10 +122,8 @@ impl Media {
     }
 
     pub(crate) async fn keepalive(&mut self) {
-        let mut packet = [0; 8];
-        packet[..4].copy_from_slice(&self.keepalives.to_le_bytes());
+        self.transmit(&ping(self.keepalives)).await;
         self.keepalives = self.keepalives.wrapping_add(1);
-        self.transmit(&packet).await;
     }
 
     pub(crate) async fn receive(&self, buffer: &mut [u8]) -> std::io::Result<usize> {

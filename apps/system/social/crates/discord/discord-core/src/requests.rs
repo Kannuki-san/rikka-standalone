@@ -29,6 +29,31 @@ pub struct Limits {
     pub uploads_per_message: usize,
 }
 
+impl Limits {
+    const MIB: u64 = 1024 * 1024;
+    const MOST_UPLOADS: usize = 10;
+
+    /// What an account with this Nitro type may send in a server with this boost level.
+    #[must_use]
+    pub fn new(nitro: u8, boosts: u8) -> Limits {
+        let (own, message_chars) = match nitro {
+            2 => (500, 4000),
+            1 | 3 => (50, 2000),
+            _ => (10, 2000),
+        };
+        let boosted = match boosts {
+            0 | 1 => 10,
+            2 => 50,
+            _ => 100,
+        };
+        Limits {
+            upload_bytes: own.max(boosted) * Limits::MIB,
+            message_chars,
+            uploads_per_message: Limits::MOST_UPLOADS,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Focus {
     pub space: Option<SpaceId>,

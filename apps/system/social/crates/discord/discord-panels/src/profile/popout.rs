@@ -149,7 +149,7 @@ pub(super) fn actions(look: &Look<'_>) -> Vec<Element> {
 }
 
 fn message_box(chat: &Chat, look: &Look<'_>) -> Element {
-    let limits = look.linked.client().limits();
+    let limits = look.linked.limits(None);
     text_field(chat.profiles().message())
         .placeholder(tr!(
             "discord.profile.message-to",

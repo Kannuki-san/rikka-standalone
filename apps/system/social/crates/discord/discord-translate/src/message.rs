@@ -9,8 +9,8 @@ use discord_core::{
 use super::{guild, instant, user};
 use crate::cdn;
 use discord_wire as wire;
-use discord_wire::message_flags;
 use discord_wire::snowflake;
+use discord_wire::{message_flags, message_kind};
 
 const SPOILER_PREFIX: &str = "SPOILER_";
 const SPOILER_FLAG: u64 = 1 << 3;
@@ -45,7 +45,12 @@ impl Reader<'_> {
 }
 
 pub fn message(wire: &wire::Message, reader: &Reader<'_>) -> Option<Message> {
-    let author = wire.author.as_ref()?;
+    let started = (wire.kind == message_kind::THREAD_STARTER_MESSAGE)
+        .then_some(wire.referenced_message.as_deref())
+        .flatten();
+    let author = started
+        .and_then(|starter| starter.author.as_ref())
+        .or(wire.author.as_ref())?;
     let forwarded = (wire
         .message_reference
         .as_ref()
@@ -56,7 +61,7 @@ pub fn message(wire: &wire::Message, reader: &Reader<'_>) -> Option<Message> {
             .map(|snapshot| &snapshot.message)
     })
     .flatten();
-    let body = forwarded.unwrap_or(wire);
+    let body = started.or(forwarded).unwrap_or(wire);
     let text = body.content.clone().unwrap_or_default();
     let kind = kind(wire);
     let content = match kind {
@@ -115,20 +120,34 @@ fn kind(wire: &wire::Message) -> MessageKind {
         )
     };
     let event = match wire.kind {
-        0 | 19 | 20 | 21 | 23 => return MessageKind::Normal,
-        1 => SystemEvent::RecipientAdded(mentioned()),
-        2 => SystemEvent::RecipientRemoved(mentioned()),
-        3 => SystemEvent::Call {
+        message_kind::DEFAULT
+        | message_kind::REPLY
+        | message_kind::CHAT_INPUT_COMMAND
+        | message_kind::THREAD_STARTER_MESSAGE
+        | message_kind::CONTEXT_MENU_COMMAND
+        | message_kind::INTERACTION_PREMIUM_UPSELL
+        | message_kind::PREMIUM_REFERRAL
+        | message_kind::DEADCHAT_REVIVE_PROMPT
+        | message_kind::GAMING_STATS_PROMPT
+        | message_kind::CHANGELOG
+        | message_kind::CHANNEL_LINKED_TO_LOBBY => return MessageKind::Normal,
+        message_kind::RECIPIENT_ADD => SystemEvent::RecipientAdded(mentioned()),
+        message_kind::RECIPIENT_REMOVE => SystemEvent::RecipientRemoved(mentioned()),
+        message_kind::CALL => SystemEvent::Call {
             ended: wire
                 .call
                 .as_ref()
                 .and_then(|call| instant(call.ended_timestamp.as_deref())),
         },
-        4 => SystemEvent::Renamed(wire.content.clone().unwrap_or_default()),
-        6 => SystemEvent::Pinned,
-        7 => SystemEvent::Joined,
-        8..=11 => SystemEvent::Boosted,
-        18 => SystemEvent::ThreadCreated(wire.content.clone().unwrap_or_default()),
+        message_kind::CHANNEL_NAME_CHANGE => {
+            SystemEvent::Renamed(wire.content.clone().unwrap_or_default())
+        }
+        message_kind::CHANNEL_PINNED_MESSAGE => SystemEvent::Pinned,
+        message_kind::USER_JOIN => SystemEvent::Joined,
+        message_kind::BOOST..=message_kind::BOOST_TIER_3 => SystemEvent::Boosted,
+        message_kind::THREAD_CREATED => {
+            SystemEvent::ThreadCreated(wire.content.clone().unwrap_or_default())
+        }
         other => SystemEvent::Other(system_name(other).to_owned()),
     };
     MessageKind::System(event)
@@ -136,23 +155,28 @@ fn kind(wire: &wire::Message) -> MessageKind {
 
 fn system_name(kind: u8) -> &'static str {
     match kind {
-        5 => "icon_changed",
-        12 => "channel_followed",
-        14..=17 => "discovery",
-        22 => "invite_reminder",
-        24 => "auto_moderation",
-        25 => "role_subscription",
-        27 => "stage_start",
-        28 => "stage_end",
-        29 => "stage_speaker",
-        31 => "stage_topic",
-        36..=39 => "incident",
-        46 => "poll_result",
+        message_kind::CHANNEL_ICON_CHANGE => "icon_changed",
+        message_kind::CHANNEL_FOLLOW_ADD => "channel_followed",
+        message_kind::DISCOVERY_DISQUALIFIED..=message_kind::DISCOVERY_FINAL_WARNING => "discovery",
+        message_kind::GUILD_INVITE_REMINDER => "invite_reminder",
+        message_kind::AUTO_MODERATION_ACTION => "auto_moderation",
+        message_kind::ROLE_SUBSCRIPTION_PURCHASE => "role_subscription",
+        message_kind::STAGE_START => "stage_start",
+        message_kind::STAGE_END => "stage_end",
+        message_kind::STAGE_SPEAKER => "stage_speaker",
+        message_kind::STAGE_TOPIC => "stage_topic",
+        message_kind::INCIDENT_ALERT_MODE_ENABLED..=message_kind::INCIDENT_REPORT_FALSE_ALARM => {
+            "incident"
+        }
+        message_kind::POLL_RESULT => "poll_result",
         _ => "unknown",
     }
 }
 
 fn reply(wire: &wire::Message) -> Option<Reply> {
+    if wire.kind == message_kind::THREAD_STARTER_MESSAGE && wire.referenced_message.is_some() {
+        return None;
+    }
     let reference = wire
         .message_reference
         .as_ref()

@@ -1,7 +1,6 @@
 use discord_client::writing;
 use discord_core::{Abilities, ChannelKind, Delivery, MessageId};
 use discord_hub::chat::Chat;
-use discord_hub::conversation::composer::sendable;
 use discord_hub::conversation::lightbox::Shot;
 use discord_hub::conversation::overlay::{Overlay, OverlayAnchor, PickerTarget, Tab};
 use discord_parts::rich::Shaping;
@@ -37,7 +36,7 @@ pub(super) fn view(
                 }),
         );
     }
-    if delivered && sendable(channel_info) {
+    if delivered && channel_info.abilities.contains(Abilities::SEND) {
         items.push(
             menu_item(tr!("discord.conversation.reply"))
                 .icon(MaterialSymbol::REPLY)

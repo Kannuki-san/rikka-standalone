@@ -25,6 +25,7 @@ pub(crate) enum Inbound {
     Speaking { user: UserId, ssrc: u32 },
     Video(Video),
     Wanted(Wants),
+    BeatWanted,
     Ack { nonce: u64 },
     Resumed,
     Joined(Vec<UserId>),
@@ -254,6 +255,7 @@ pub(crate) fn text(json: &str) -> Result<Received> {
             })
         }
         opcode::MEDIA_SINK_WANTS => Inbound::Wanted(wants(&data)),
+        opcode::HEARTBEAT => Inbound::BeatWanted,
         opcode::HEARTBEAT_ACK => Inbound::Ack {
             nonce: match parse(data)? {
                 Ack::Nonce { t } | Ack::Bare(t) => t,

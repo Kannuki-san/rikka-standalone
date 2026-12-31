@@ -4,10 +4,11 @@ use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use discord_core::LinkState;
+use discord_rate_limit::Pace;
 use discord_wire::{Closing, Frame, Hello, Inflater, ReadySession, commands};
 use futures_channel::oneshot;
 use rand::RngExt;
-use rikka_net::{Message, header};
+use rikka_net::{CloseCode, CloseFrame, Message, header};
 use serde_json::Value;
 use serde_json::value::RawValue;
 use tokio::runtime::Handle;
@@ -21,6 +22,9 @@ const GATEWAY: &str = "wss://gateway.discord.gg";
 const QUERY: &str = "/?encoding=json&v=9&compress=zlib-stream";
 const LONGEST_BACKOFF: Duration = Duration::from_secs(60);
 const FAREWELL_PATIENCE: Duration = Duration::from_secs(1);
+const MOST_COMMANDS: usize = 110;
+const COMMANDS_WITHIN: Duration = Duration::from_secs(60);
+const SILENT_CONNECTION: CloseCode = CloseCode::new(4000);
 
 use farewell::Visit;
 pub use farewell::wait_for_closed_sessions;
@@ -29,6 +33,8 @@ pub(crate) trait Listener: Send + Sync + 'static {
     fn dispatch(&self, event: &str, data: &str);
 
     fn link(&self, state: LinkState);
+
+    fn renewed(&self, token: &str);
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -174,6 +180,9 @@ impl Connection {
             Err(error) => {
                 tracing::debug!(%error, "Discord gateway unreachable");
                 self.resolve_first(First::Offline);
+                if let Some(session) = self.session.as_mut() {
+                    session.resume_url = None;
+                }
                 Ended::Resume
             }
         }
@@ -199,7 +208,9 @@ impl Connection {
         let mut inflater = Inflater::new();
         let mut beat: Option<Beat> = None;
         let mut identified = false;
+        let mut pace = Pace::new(MOST_COMMANDS, COMMANDS_WITHIN);
         loop {
+            let held = pace.held_until(std::time::Instant::now());
             let wake = beat.as_ref().map_or_else(far_future, |beat| beat.next);
             tokio::select! {
                 received = socket.recv() => {
@@ -236,6 +247,9 @@ impl Connection {
                             let data = frame.d.map_or("null", RawValue::get);
                             if event == "READY" {
                                 if let Ok(ready) = serde_json::from_str::<ReadySession>(data) {
+                                    if let Some(token) = ready.auth_token.as_deref().filter(|token| !token.is_empty()) {
+                                        self.renew(token);
+                                    }
                                     self.session = Some(Session {
                                         resume_url: ready.resume_url().map(str::to_owned),
                                         id: ready.session_id,
@@ -278,8 +292,8 @@ impl Connection {
                                 acknowledged: true,
                             });
                             let greeting = match &self.session {
-                                Some(session) => commands::resume(self.token.reveal(), &session.id, self.sequence),
-                                None => commands::identify(self.token.reveal(), &self.identity.properties(true)),
+                                Some(session) => commands::resume(&self.token.reveal(), &session.id, self.sequence),
+                                None => commands::identify(&self.token.reveal(), &self.identity.properties(true)),
                             };
                             if send(&mut socket, &greeting).await.is_err() {
                                 return Ended::Resume;
@@ -293,10 +307,12 @@ impl Connection {
                         _ => {}
                     }
                 }
-                command = self.inbox.recv(), if identified => {
+                () = tokio::time::sleep_until(held.map_or_else(far_future, Instant::from_std)), if held.is_some() => {}
+                command = self.inbox.recv(), if identified && held.is_none() => {
                     let Some(payload) = command else {
                         return self.part(socket, identified).await;
                     };
+                    pace.sent(std::time::Instant::now());
                     if send(&mut socket, &payload).await.is_err() {
                         return Ended::Resume;
                     }
@@ -308,7 +324,9 @@ impl Connection {
                     };
                     if !state.acknowledged {
                         tracing::debug!("Discord gateway missed heartbeat ack");
-                        let _ = socket.close().await;
+                        let _ = socket
+                            .close_with(CloseFrame::new(SILENT_CONNECTION, ""))
+                            .await;
                         return Ended::Resume;
                     }
                     state.acknowledged = false;
@@ -334,6 +352,13 @@ impl Connection {
             Err(_) => tracing::debug!("Discord gateway did not close in time"),
         }
         Ended::Stopped
+    }
+
+    fn renew(&self, token: &str) {
+        self.token.renew(token.to_owned());
+        if let Some(listener) = self.listener.upgrade() {
+            listener.renewed(token);
+        }
     }
 
     fn announce(&self, state: LinkState) {

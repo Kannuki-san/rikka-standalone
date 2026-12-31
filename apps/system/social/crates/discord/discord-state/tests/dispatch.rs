@@ -1,21 +1,12 @@
-use std::time::Instant;
-
 use discord_core::{Abilities, ChannelId, Ready, Update};
-use discord_state::{Moment, Outcome, State};
 use serde_json::{Value, json};
 
-const START: i64 = 1_700_000_000_000;
+use crate::support::started;
+
 const VIEW: u64 = 1 << 10;
 const SEND: u64 = 1 << 11;
 const READ: u64 = 1 << 16;
 const ADMINISTRATOR: u64 = 1 << 3;
-
-fn at(unix_ms: i64) -> Moment {
-    Moment {
-        unix_ms,
-        instant: Instant::now(),
-    }
-}
 
 fn guild(everyone: u64, overwrites: Value, member: Value) -> Value {
     json!({
@@ -38,35 +29,22 @@ fn member(roles: &[&str]) -> Value {
     json!({"user": {"id": "100", "username": "me"}, "roles": roles})
 }
 
-fn ready_payload(guild: &Value) -> String {
-    json!({
+fn signed_in(guild: &Value) -> Ready {
+    let (_, outcome) = started(&json!({
         "user": {"id": "100", "username": "me"},
         "session_id": "session",
         "guilds": [guild],
         "private_channels": [{"id": "30", "type": 1, "recipient_ids": ["7"]}],
         "read_state": {"entries": [], "partial": false}
-    })
-    .to_string()
-}
-
-fn ready(outcome: &Outcome) -> Option<&Ready> {
-    outcome.updates.iter().find_map(|update| match update {
-        Update::Ready(ready) => Some(&**ready),
-        _ => None,
-    })
-}
-
-fn signed_in(guild: &Value) -> (State, Ready) {
-    let mut state = State::new(at(START));
-    assert!(
-        state
-            .dispatch("READY", &ready_payload(guild), at(START))
-            .updates
-            .is_empty()
-    );
-    let outcome = state.dispatch("READY_SUPPLEMENTAL", "{}", at(START));
-    let ready = ready(&outcome).cloned().unwrap();
-    (state, ready)
+    }));
+    outcome
+        .updates
+        .into_iter()
+        .find_map(|update| match update {
+            Update::Ready(ready) => Some(*ready),
+            _ => None,
+        })
+        .unwrap()
 }
 
 fn abilities(ready: &Ready, channel: u64) -> Abilities {
@@ -145,11 +123,11 @@ fn channel_abilities_follow_permissions() {
         ),
     ];
     for (name, everyone, overwrites, mine, view, send) in cases {
-        let (_, ready) = signed_in(&guild(everyone, overwrites, mine));
+        let ready = signed_in(&guild(everyone, overwrites, mine));
         let channel = abilities(&ready, 20);
         assert_eq!(channel.contains(Abilities::VIEW), view, "{name}");
         assert_eq!(channel.contains(Abilities::SEND), send, "{name}");
     }
-    let (_, ready) = signed_in(&guild(VIEW, json!([]), member(&[])));
+    let ready = signed_in(&guild(VIEW, json!([]), member(&[])));
     assert!(abilities(&ready, 30).contains(Abilities::SEND));
 }

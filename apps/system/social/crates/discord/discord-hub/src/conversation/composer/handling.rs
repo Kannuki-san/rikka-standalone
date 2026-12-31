@@ -291,7 +291,10 @@ impl Chat {
     }
 
     fn attached(&mut self, seat: &Seat, to: Attach, picked: PickedFiles) {
-        let Some(limits) = self.linked(&seat.0).map(|linked| linked.client().limits()) else {
+        let Some(limits) = self
+            .linked(&seat.0)
+            .map(|linked| linked.limits(Some(&seat.1)))
+        else {
             return;
         };
         let conversation = self.conversation_mut();

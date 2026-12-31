@@ -12,12 +12,18 @@ mod privacy {
     pub(super) const REQUESTS_RESTRICTED: u32 = 16;
 }
 
+mod presence {
+    pub(super) const STATUS: u32 = 1;
+    pub(super) const STATUS_EXPIRES: u32 = 4;
+    pub(super) const STATUS_CREATED: u32 = 5;
+}
+
 #[derive(Clone, PartialEq, Message)]
 pub struct Preloaded {
     #[prost(bytes = "vec", optional, tag = "8")]
     pub privacy: Option<Vec<u8>>,
-    #[prost(message, optional, tag = "11")]
-    pub status: Option<StatusSettings>,
+    #[prost(bytes = "vec", optional, tag = "11")]
+    pub presence: Option<Vec<u8>>,
     #[prost(message, optional, tag = "12")]
     pub localization: Option<Localization>,
     #[prost(message, optional, tag = "14")]
@@ -175,15 +181,8 @@ impl Preloaded {
             }
             return;
         }
-        if let Some(status) = update.status {
-            let mut merged = self.status.take().unwrap_or_default();
-            if status.status.is_some() {
-                merged.status = status.status;
-            }
-            if status.custom_status.is_some() {
-                merged.custom_status = status.custom_status;
-            }
-            self.status = Some(merged);
+        if update.presence.is_some() {
+            self.presence = update.presence;
         }
         if update.localization.is_some() {
             self.localization = update.localization;
@@ -196,15 +195,12 @@ impl Preloaded {
         }
     }
 
-    fn privacy_fields(&self) -> Option<Fields> {
-        match self.privacy.as_deref() {
-            Some(bytes) => Fields::decode(bytes),
-            None => Some(Fields::default()),
-        }
+    fn encode_base64(&self) -> String {
+        STANDARD.encode(self.encode_to_vec())
     }
 
     pub fn space_privacy(&self, space: SpaceId) -> Option<SpacePrivacy> {
-        let fields = self.privacy_fields()?;
+        let fields = fields_of(self.privacy.as_deref())?;
         let open = |tag: u32| !fields.fixed64s(tag).contains(&space.get());
         Some(SpacePrivacy {
             directs: open(privacy::RESTRICTED_GUILDS),
@@ -215,7 +211,7 @@ impl Preloaded {
     }
 
     pub fn privacy_patch(&self, space: SpaceId, change: PrivacyChange) -> Option<String> {
-        let mut fields = self.privacy_fields()?;
+        let mut fields = fields_of(self.privacy.as_deref())?;
         let (tag, allowed) = match change {
             PrivacyChange::Directs(on) => (privacy::RESTRICTED_GUILDS, on),
             PrivacyChange::MessageRequests(on) => (privacy::REQUESTS_RESTRICTED, on),
@@ -233,21 +229,17 @@ impl Preloaded {
         fields.set_fixed64s(tag, &restricted);
         let patch = Preloaded {
             privacy: Some(fields.encode()),
-            status: None,
-            localization: None,
-            guild_folders: None,
+            ..Preloaded::default()
         };
-        Some(STANDARD.encode(patch.encode_to_vec()))
+        Some(patch.encode_base64())
     }
 
     pub fn folders_patch(folders: GuildFolders) -> String {
         let patch = Preloaded {
-            privacy: None,
-            status: None,
-            localization: None,
             guild_folders: Some(folders),
+            ..Preloaded::default()
         };
-        STANDARD.encode(patch.encode_to_vec())
+        patch.encode_base64()
     }
 
     pub fn folders(&self) -> Vec<Folder> {
@@ -258,12 +250,16 @@ impl Preloaded {
     }
 
     pub fn status(&self) -> Option<Status> {
-        let status = self.status.as_ref()?.status.as_ref()?;
+        let status = self.status_settings()?.status?;
         Some(status_named(&status.value))
     }
 
-    pub fn custom_status(&self, now_ms: i64) -> Option<&CustomStatus> {
-        let custom = self.status.as_ref()?.custom_status.as_ref()?;
+    fn status_settings(&self) -> Option<StatusSettings> {
+        StatusSettings::decode(self.presence.as_deref()?).ok()
+    }
+
+    pub fn custom_status(&self, now_ms: i64) -> Option<CustomStatus> {
+        let custom = self.status_settings()?.custom_status?;
         let live = custom.expires_at_ms == 0
             || i64::try_from(custom.expires_at_ms).is_ok_and(|expires| expires > now_ms);
         (live && (!custom.text.is_empty() || !custom.emoji_name.is_empty())).then_some(custom)
@@ -278,19 +274,26 @@ impl Preloaded {
             .filter(|locale| !locale.is_empty())
     }
 
-    pub fn status_patch(status: Status) -> String {
-        let patch = Preloaded {
-            privacy: None,
-            status: Some(StatusSettings {
-                status: Some(StringValue {
-                    value: status_name(status).to_owned(),
-                }),
-                custom_status: None,
-            }),
-            localization: None,
-            guild_folders: None,
+    pub fn status_patch(&self, status: Status) -> Option<String> {
+        let mut fields = fields_of(self.presence.as_deref())?;
+        let value = StringValue {
+            value: status_name(status).to_owned(),
         };
-        STANDARD.encode(patch.encode_to_vec())
+        fields.set_bytes(presence::STATUS, value.encode_to_vec());
+        fields.clear(presence::STATUS_EXPIRES);
+        fields.clear(presence::STATUS_CREATED);
+        let patch = Preloaded {
+            presence: Some(fields.encode()),
+            ..Preloaded::default()
+        };
+        Some(patch.encode_base64())
+    }
+}
+
+fn fields_of(settings: Option<&[u8]>) -> Option<Fields> {
+    match settings {
+        Some(bytes) => Fields::decode(bytes),
+        None => Some(Fields::default()),
     }
 }
 

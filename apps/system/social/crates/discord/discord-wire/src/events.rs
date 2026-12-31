@@ -19,6 +19,7 @@ pub struct GuildDelete {
 #[serde(default)]
 pub struct ThreadListSync {
     pub guild_id: String,
+    pub channel_ids: Option<Vec<String>>,
     #[serde(deserialize_with = "flex::list")]
     pub threads: Vec<Channel>,
     #[serde(deserialize_with = "flex::list")]
@@ -74,6 +75,23 @@ pub struct MembersChunk {
     pub members: Vec<Member>,
     #[serde(deserialize_with = "flex::list")]
     pub presences: Vec<Presence>,
+    #[serde(deserialize_with = "flex::snowflakes")]
+    pub not_found: Vec<String>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct RateLimited {
+    pub opcode: u8,
+    pub retry_after: f64,
+    pub meta: RateLimitedRequest,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct RateLimitedRequest {
+    #[serde(deserialize_with = "flex::id")]
+    pub guild_id: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -140,12 +158,6 @@ pub struct Typing {
     pub guild_id: Option<String>,
     pub user_id: String,
     pub member: Option<Member>,
-}
-
-#[derive(Clone, Debug, Default, Deserialize)]
-#[serde(default)]
-pub struct RelationshipRemove {
-    pub id: String,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]

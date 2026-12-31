@@ -106,10 +106,10 @@ pub fn presence(
 
 pub fn friend(wire: &wire::Relationship) -> Option<Friend> {
     let bond = match wire.kind {
-        1 => Bond::Friend,
-        2 => Bond::Blocked,
-        3 => Bond::Incoming,
-        4 => Bond::Outgoing,
+        wire::bond::FRIEND => Bond::Friend,
+        wire::bond::BLOCKED => Bond::Blocked,
+        wire::bond::INCOMING_REQUEST => Bond::Incoming,
+        wire::bond::OUTGOING_REQUEST => Bond::Outgoing,
         _ => return None,
     };
     Some(Friend {
