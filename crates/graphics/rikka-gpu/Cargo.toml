@@ -33,6 +33,7 @@ tracing.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 libloading.workspace = true
+rikka-dmabuf-placement.workspace = true
 rikka-gpu-drivers.workspace = true
 rikka-implicit-modifier.workspace = true
 

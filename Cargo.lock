@@ -10498,6 +10498,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "rikka-dmabuf-placement"
+version = "0.1.0"
+
+[[package]]
 name = "rikka-effects"
 version = "0.1.0"
 dependencies = [
@@ -10857,6 +10861,7 @@ dependencies = [
  "libloading 0.9.1",
  "rikka-color-lookup",
  "rikka-dirs",
+ "rikka-dmabuf-placement",
  "rikka-fs",
  "rikka-gpu-drivers",
  "rikka-implicit-modifier",
