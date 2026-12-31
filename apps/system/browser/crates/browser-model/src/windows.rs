@@ -2,6 +2,8 @@ use std::collections::HashMap;
 
 use rikka_ui::{Observers, Tracked};
 
+use browser_store::CLOSED_TABS_KEPT;
+
 use crate::closed::Closed;
 use crate::ids::{FavoriteId, PinnedTabId, SpaceId, TabId, WindowId};
 
@@ -193,6 +195,9 @@ impl Layout {
     }
 
     pub fn remember_closed(&mut self, closed: Closed) {
+        if self.closed.len() == CLOSED_TABS_KEPT {
+            self.closed.remove(0);
+        }
         self.closed.push(closed);
     }
 

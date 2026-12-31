@@ -1,9 +1,9 @@
 mod apply;
 
+use rikka_color_lookup::ColorLookup;
 use rikka_psd::{
-    Adjustment, AdjustmentLayer, BlackWhite, ColorLookup, CurveData, Curves, GradientMap,
-    HueSaturation, Levels, LutFormat, PhotoFilter, PhotoFilterColor, Vibrance, hsl_to_rgb,
-    lab_to_rgb, rgb_to_hsl,
+    Adjustment, AdjustmentLayer, BlackWhite, CurveData, Curves, GradientMap, HueSaturation, Levels,
+    PhotoFilter, PhotoFilterColor, Vibrance, hsl_to_rgb, lab_to_rgb, rgb_to_hsl,
 };
 use rikka_spline::Spline;
 use rikka_vector::luminosity;
@@ -394,149 +394,28 @@ fn sample_gradient_map(stops: &[(f32, f32, [f32; 3])], reversed: bool, rgb: [f32
     stops.last().map_or(rgb, |stop| stop.2)
 }
 
-pub(crate) struct Cube {
-    size: usize,
-    table: Vec<[f32; 3]>,
-    domain: ([f32; 3], [f32; 3]),
-}
-
-impl Cube {
-    pub(crate) fn parse(lookup: &ColorLookup) -> Option<Cube> {
-        let text = std::str::from_utf8(&lookup.data).ok()?;
-        match lookup.format {
-            LutFormat::Cube => Self::parse_cube(text),
-            LutFormat::ThreeDl => Self::parse_3dl(text),
-            LutFormat::Look | LutFormat::Other => {
-                Self::parse_cube(text).or_else(|| Self::parse_3dl(text))
-            }
-        }
-    }
-
-    fn parse_cube(text: &str) -> Option<Cube> {
-        let mut size = 0usize;
-        let mut domain = ([0.0f32; 3], [1.0f32; 3]);
-        let mut table = Vec::new();
-        for line in text.lines() {
-            let line = line.trim();
-            if line.is_empty() || line.starts_with('#') || line.starts_with("TITLE") {
-                continue;
-            }
-            let mut parts = line.split_whitespace();
-            let first = parts.next()?;
-            match first {
-                "LUT_3D_SIZE" => size = parts.next()?.parse().ok()?,
-                "LUT_1D_SIZE" => return None,
-                "DOMAIN_MIN" => {
-                    domain.0 = [
-                        parts.next()?.parse().ok()?,
-                        parts.next()?.parse().ok()?,
-                        parts.next()?.parse().ok()?,
-                    ]
-                }
-                "DOMAIN_MAX" => {
-                    domain.1 = [
-                        parts.next()?.parse().ok()?,
-                        parts.next()?.parse().ok()?,
-                        parts.next()?.parse().ok()?,
-                    ]
-                }
-                _ => {
-                    let r: f32 = first.parse().ok()?;
-                    let g: f32 = parts.next()?.parse().ok()?;
-                    let b: f32 = parts.next()?.parse().ok()?;
-                    table.push([r, g, b]);
-                }
-            }
-        }
-        (size >= 2 && table.len() == size * size * size).then_some(Cube {
-            size,
-            table,
-            domain,
-        })
-    }
-
-    fn parse_3dl(text: &str) -> Option<Cube> {
-        let mut rows: Vec<Vec<f32>> = text
-            .lines()
-            .map(str::trim)
-            .filter(|line| !line.is_empty() && !line.starts_with('#'))
-            .map(|line| {
-                line.split_whitespace()
-                    .filter_map(|value| value.parse().ok())
-                    .collect()
-            })
-            .collect();
-        let header = rows.iter().position(|row| row.len() > 3)?;
-        let size = rows[header].len();
-        let max_input = rows[header].last().copied().unwrap_or(1.0).max(1.0);
-        rows.drain(..=header);
-        let entries: Vec<[f32; 3]> = rows
-            .iter()
-            .filter(|row| row.len() == 3)
-            .map(|row| [row[0], row[1], row[2]])
-            .collect();
-        if entries.len() != size * size * size {
-            return None;
-        }
-        let peak = entries.iter().flatten().fold(1.0f32, |a, &b| a.max(b));
-        let bits = if peak > 4095.0 {
-            65535.0
-        } else if peak > 1023.0 {
-            4095.0
-        } else {
-            max_input.max(peak)
-        };
-        let mut table = vec![[0.0f32; 3]; entries.len()];
-        for r in 0..size {
-            for g in 0..size {
-                for b in 0..size {
-                    let source = entries[(r * size + g) * size + b];
-                    table[(b * size + g) * size + r] = source.map(|value| value / bits);
-                }
-            }
-        }
-        Some(Cube {
-            size,
-            table,
-            domain: ([0.0; 3], [1.0; 3]),
-        })
-    }
-
-    pub(crate) fn apply(&self, rgb: [f32; 3]) -> [f32; 3] {
-        let n = self.size - 1;
-        let position: [f32; 3] = [0, 1, 2].map(|channel| {
-            let span = (self.domain.1[channel] - self.domain.0[channel]).max(1e-6);
-            ((rgb[channel] - self.domain.0[channel]) / span).clamp(0.0, 1.0) * n as f32
+fn color_lookup(table: &ColorLookup, rgb: [f32; 3]) -> [f32; 3] {
+    let last = table.size() - 1;
+    let domain = table.domain();
+    let position: [f32; 3] = [0, 1, 2].map(|channel| {
+        let span = (domain.max[channel] - domain.min[channel]).max(1e-6);
+        ((rgb[channel] - domain.min[channel]) / span).clamp(0.0, 1.0) * last as f32
+    });
+    let low = position.map(|value| (value.floor() as usize).min(last));
+    let mut out = [0.0f32; 3];
+    for corner in 0..8usize {
+        let mut weight = 1.0;
+        let at = [0, 1, 2].map(|channel| {
+            let fraction = position[channel] - low[channel] as f32;
+            let is_high = corner >> channel & 1 != 0;
+            weight *= if is_high { fraction } else { 1.0 - fraction };
+            (low[channel] + usize::from(is_high)).min(last)
         });
-        let low = position.map(|value| (value.floor() as usize).min(n));
-        let high = low.map(|value| (value + 1).min(n));
-        let fraction = [0, 1, 2].map(|channel| position[channel] - low[channel] as f32);
-        let at = |r: usize, g: usize, b: usize| self.table[(b * self.size + g) * self.size + r];
-        let mut out = [0.0f32; 3];
-        for corner in 0..8usize {
-            let r = if corner & 1 != 0 { high[0] } else { low[0] };
-            let g = if corner & 2 != 0 { high[1] } else { low[1] };
-            let b = if corner & 4 != 0 { high[2] } else { low[2] };
-            let weight = (if corner & 1 != 0 {
-                fraction[0]
-            } else {
-                1.0 - fraction[0]
-            }) * (if corner & 2 != 0 {
-                fraction[1]
-            } else {
-                1.0 - fraction[1]
-            }) * (if corner & 4 != 0 {
-                fraction[2]
-            } else {
-                1.0 - fraction[2]
-            });
-            let value = at(r, g, b);
-            for channel in 0..3 {
-                out[channel] += value[channel] * weight;
-            }
+        for (value, entry) in out.iter_mut().zip(table.entry(at[0], at[1], at[2])) {
+            *value += entry * weight;
         }
-        out.map(|value| value.clamp(0.0, 1.0))
     }
+    out.map(|value| value.clamp(0.0, 1.0))
 }
 
 fn brightness_contrast(brightness: f32, contrast: f32, legacy: bool) -> Lut {
@@ -680,8 +559,9 @@ impl Operation {
                 Operation::Pixel(Box::new(black_white(settings)))
             }
             AdjustmentLayer::ColorLookup(lookup) => {
-                let cube = Cube::parse(&lookup)?;
-                Operation::Pixel(Box::new(move |rgb| cube.apply(rgb)))
+                let text = std::str::from_utf8(&lookup.data).ok()?;
+                let table = ColorLookup::parse(text).ok()?;
+                Operation::Pixel(Box::new(move |rgb| color_lookup(&table, rgb)))
             }
         })
     }

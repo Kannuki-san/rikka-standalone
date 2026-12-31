@@ -37,6 +37,8 @@ use crate::windows::{self, Windows};
 use crate::windows_apps::{self, WindowsApps};
 
 const PANEL: &str = "settings-panel";
+pub(crate) const STAGE: &str = "settings-stage";
+const LEAVING: &str = "settings-leaving";
 
 #[derive(State)]
 pub(crate) struct Settings {
@@ -76,6 +78,7 @@ pub(crate) struct Settings {
     system: System,
     backup: Backup,
     pending: Pending,
+    leaving: bool,
     session: Session,
 }
 
@@ -119,15 +122,32 @@ impl Settings {
                     settings.rebuild_progressed(progress);
                 });
             }),
+            leaving: false,
             session: Session::connect(),
         }
     }
 
     pub(crate) fn close_requested(&mut self) {
+        if self.backup.is_restoring() {
+            self.visit(Section::Backup);
+            return;
+        }
+        if self.pending.changed() && !self.pending.busy() {
+            self.leaving = true;
+            return;
+        }
         if self.appearance.holds_unsaved() && self.section != Section::Appearance {
             self.open(Section::Appearance);
         }
         self.appearance.close_requested();
+    }
+
+    fn answer_leaving(&mut self, leaves: bool) {
+        self.leaving = false;
+        if leaves {
+            self.discard();
+            self.close_requested();
+        }
     }
 
     pub(crate) fn start(&mut self) {
@@ -305,9 +325,28 @@ impl Settings {
 }
 pub(crate) fn view(settings: &Settings) -> impl View {
     let entries = settings.entries();
-    split_view(nav(settings, &entries), body(settings))
+    let pages = split_view(nav(settings, &entries), body(settings))
         .heading(section::title(settings.section))
-        .shows(settings.at(&entries).unwrap_or(0))
+        .shows(settings.at(&entries).unwrap_or(0));
+    let stage = container(pages).fill().build().keyed(STAGE);
+    let mut layers = vec![stage];
+    match settings.leaving {
+        true => layers.extend(leaving_prompt()),
+        false => layers.extend(appearance::prompts(&settings.appearance)),
+    }
+    column_of(layers).fill()
+}
+
+fn leaving_prompt() -> Vec<Element> {
+    confirm_prompt(
+        tr!("settings.pending.leaving"),
+        tr!("settings.pending.leaving-detail"),
+        tr!("settings.pending.leave"),
+        Settings::answer_leaving,
+    )
+    .keyed(LEAVING)
+    .centered_on(STAGE)
+    .with_scrim()
 }
 
 fn nav(settings: &Settings, entries: &[Entry]) -> impl View {

@@ -3,6 +3,7 @@ use rikka_app::prelude::*;
 
 use crate::channel_admin::ChannelAdmin;
 use crate::chat::Chat;
+use crate::manage::Prompt;
 
 impl Chat {
     pub fn create_channel_hook(&mut self) {
@@ -24,20 +25,22 @@ impl Chat {
         );
     }
 
-    pub fn delete_channel_hook(&mut self, hook: &discord_core::WebhookId) {
+    pub fn ask_delete_channel_hook(&mut self, hook: &discord_core::WebhookId) {
         let Some((key, channel)) = self.channel_target() else {
             return;
         };
         let hook = *hook;
-        self.act(
-            &key,
-            move |client| async move { client.delete_webhook(&hook).await },
-            move |chat: &mut Chat, ()| {
-                if let Some(admin) = chat.channel_admin_for(channel) {
-                    admin.change_hooks(|hooks| hooks.retain(|known| known.id != hook));
-                }
-            },
-        );
+        self.confirm(Prompt::delete_webhook(), move |chat: &mut Chat| {
+            chat.act(
+                &key,
+                move |client| async move { client.delete_webhook(&hook).await },
+                move |chat: &mut Chat, ()| {
+                    if let Some(admin) = chat.channel_admin_for(channel) {
+                        admin.change_hooks(|hooks| hooks.retain(|known| known.id != hook));
+                    }
+                },
+            );
+        });
     }
 }
 

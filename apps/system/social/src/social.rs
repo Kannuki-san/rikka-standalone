@@ -236,6 +236,7 @@ impl Social {
                     let view = ViewId::next();
                     if let Some(surface) = self.surface_mut(service) {
                         surface.open(view, opening);
+                        surface.wait_to_play(view);
                     }
                     Shown::Service { service, view }
                 }

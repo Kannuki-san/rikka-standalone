@@ -297,7 +297,7 @@ fn comment_view(
                     button(text(tr!("bilibili.comments.delete")).caption())
                         .ghost()
                         .small()
-                        .on_press(move |bili: &mut Bili| bili.delete_comment(thread, rpid));
+                        .on_press(move |bili: &mut Bili| bili.ask_to_delete(thread, rpid));
                 }
                 if comment.up_liked {
                     text(tr!("bilibili.comments.up-liked")).caption().color(brand::accent()).no_wrap();

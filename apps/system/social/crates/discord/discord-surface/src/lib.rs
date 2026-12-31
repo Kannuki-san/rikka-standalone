@@ -4,6 +4,7 @@ mod keys;
 use std::sync::Arc;
 
 use discord_client::Discord;
+pub use discord_client::wait_for_closed_sessions;
 use discord_core::SavedAccount;
 use discord_hub::chat::{Chat, Rendering};
 use discord_hub::surface::SERVICE;

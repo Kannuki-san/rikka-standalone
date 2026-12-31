@@ -42,6 +42,30 @@ async fn wrong_poses_are_refused_with_the_choices() {
 }
 
 #[tokio::test]
+async fn graph_edit_that_asks_for_two_things_is_refused() {
+    let graph = |edit: Value| json!({ "op": "look.graph", "graph": "world", "edits": [edit] });
+    for (edit, stray) in [
+        (
+            json!({ "connect": [1, "light"], "to": [2, "lights"], "set": [1, "pitch"], "value": 3 }),
+            "set",
+        ),
+        (json!({ "remove": 1, "unset": [2, "pitch"] }), "unset"),
+        (
+            json!({ "set": [1, "pitch"], "value": 3, "to": [2, "lights"] }),
+            "to",
+        ),
+    ] {
+        let error = refusal(graph(edit)).await;
+        assert!(error.contains(stray), "{error}");
+    }
+    changes(json!([graph(
+        json!({ "disconnect": [2, "lights"], "from": [1, "light"] })
+    )]))
+    .await
+    .expect("one thing is asked for");
+}
+
+#[tokio::test]
 async fn every_wrong_step_is_told_at_once() {
     let error = changes(json!([
         { "op": "item.remove", "item": "lamp" },

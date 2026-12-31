@@ -67,10 +67,13 @@ pub fn read(path: &Path, limit: u64) -> Result<Picked, String> {
     let failed =
         |error: &dyn std::fmt::Display| format!("failed to read {}: {error}", path.display());
     let mime = mime_of(path).ok_or_else(|| failed(&"unsupported file type"))?;
-    let bytes = std::fs::read(path).map_err(|error| failed(&error))?;
-    if bytes.len() as u64 > limit {
+    let size = std::fs::metadata(path)
+        .map_err(|error| failed(&error))?
+        .len();
+    if size > limit {
         return Err(too_large(limit));
     }
+    let bytes = std::fs::read(path).map_err(|error| failed(&error))?;
     let name = path
         .file_stem()
         .map(|stem| stem.to_string_lossy().into_owned())

@@ -139,6 +139,25 @@ fn sanitize_repairs_hostile_data() {
 }
 
 #[test]
+fn a_disc_of_many_triangles_finds_its_edges_and_normals() {
+    const RIM: u32 = 200_000;
+    let positions = std::iter::once(Vec3::ZERO)
+        .chain((0..RIM).map(|point| {
+            let angle = point as f32 / RIM as f32 * std::f32::consts::TAU;
+            Vec3::new(angle.cos(), angle.sin(), 0.0)
+        }))
+        .collect();
+    let triangles = (0..RIM).map(|point| [0, point + 1, (point + 1) % RIM + 1]);
+    let disc = Polymesh::from_polygons(positions, triangles);
+    disc.validate().unwrap();
+    assert_eq!(disc.edge_count(), RIM as usize * 2);
+    assert_eq!(disc.edges[..4], [[0, 1], [1, 2], [0, 2], [2, 3]]);
+    let leaning = vec![[i16::MAX; 2]; disc.corner_count()];
+    let mut normals = disc.decode_custom_normals(&leaning).into_iter();
+    assert!(normals.all(|normal| (normal.length() - 1.0).abs() < 1.0e-3));
+}
+
+#[test]
 fn ensure_edges_joins_corners_and_keeps_edge_data() {
     let mut mesh = cube();
     assert_eq!(mesh.edge_count(), 12);

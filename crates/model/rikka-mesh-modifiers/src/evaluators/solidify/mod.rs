@@ -1,7 +1,7 @@
 mod complex;
 mod simple;
 
-use rikka_polymesh::Polymesh;
+use rikka_polymesh::{Influence, Polymesh};
 
 use super::Scope;
 use crate::kinds::solidify::{Solidify, SolidifyMode};
@@ -81,8 +81,18 @@ pub(crate) fn mark_group(mesh: &mut Polymesh, name: &str, points: &[u32]) {
     let Some(group) = mesh.vertex_groups.index(name) else {
         return;
     };
-    mesh.vertex_groups.ensure_weights(mesh.positions.len());
+    let mut is_marked = vec![false; mesh.point_count()];
     for &point in points {
-        mesh.vertex_groups.set_weight(point as usize, group, 1.0);
+        is_marked[point as usize] = true;
     }
+    mesh.vertex_groups.ensure_weights(is_marked.len());
+    mesh.vertex_groups.weights.edit_rows(|point, row| {
+        if !is_marked[point] {
+            return;
+        }
+        match row.iter_mut().find(|influence| influence.group == group) {
+            Some(influence) => influence.weight = 1.0,
+            None => row.push(Influence { group, weight: 1.0 }),
+        }
+    });
 }

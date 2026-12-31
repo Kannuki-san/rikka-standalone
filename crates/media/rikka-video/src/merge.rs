@@ -23,9 +23,7 @@ impl Source {
     fn open(locator: &Locator, kind: AVMediaType, interrupt: &Interrupt) -> Result<Source> {
         let input = match locator {
             Locator::File(path) => InputContext::open(path)?,
-            Locator::Remote(remote) => {
-                InputContext::open_remote(remote.url(), remote.headers(), interrupt)?
-            }
+            Locator::Remote(remote) => InputContext::open_remote(remote, interrupt)?,
         };
         let stream = input.best_stream(kind, None).ok_or(Error::NothingToWrite)?;
         Ok(Source {

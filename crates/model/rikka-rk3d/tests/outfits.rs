@@ -1,8 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use rikka_rk3d::{
-    Alteration, CommercialUse, Document, Hidden, License, Notice, Permissions, Rights, TextureSlot,
-    TextureUse, Wearers,
+    Alteration, CommercialUse, Document, Expression, ExpressionBind, Hidden, License, Notice,
+    Permissions, Rights, TextureSlot, TextureUse, Wearers,
 };
 
 use crate::support::{element, key, part, sample, selection};
@@ -162,6 +162,32 @@ fn morphs_take_the_value_with_most_say() {
     assert_eq!(grinning.morphs[&element("body/torso#smile")], 0.625);
     let beaming = document.expressed(&uniform, &BTreeMap::from([(key("happy"), 1.0)]));
     assert_eq!(beaming.morphs[&element("body/torso#smile")], 1.0);
+}
+
+#[test]
+fn expressions_included_over_many_ways_add_up_at_once() {
+    const LEVELS: usize = 40;
+    let mut document = sample();
+    let bind = |level: usize, side: &str| ExpressionBind {
+        expression: key(&format!("{side}{level}")),
+        weight: 0.5,
+    };
+    document.body.expressions = (0..LEVELS)
+        .flat_map(|level| ["left", "right"].map(|side| (level, side)))
+        .map(|(level, side)| Expression {
+            expressions: match level + 1 < LEVELS {
+                true => vec![bind(level + 1, "left"), bind(level + 1, "right")],
+                false => Vec::new(),
+            },
+            ..Expression::new(key(&format!("{side}{level}")), side)
+        })
+        .collect();
+    document.to_bytes().expect("expressions without a loop");
+
+    let strengths = document.expanded(&BTreeMap::from([(key("left0"), 1.0)]));
+    assert_eq!(strengths.get(&key("right0")), None);
+    assert_eq!(strengths[&key("left1")], 0.5);
+    assert_eq!(strengths[&key("right39")], 0.5);
 }
 
 #[test]

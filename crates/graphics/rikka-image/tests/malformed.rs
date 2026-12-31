@@ -50,6 +50,62 @@ fn png_checksums_bombs_and_giant_headers_are_refused() {
     ));
 }
 
+#[test]
+fn pictures_whose_size_in_bytes_overflows_are_refused() {
+    const WINDOW: &[u8] = b"displayWindow\0box2i\0\x10\0\0\0";
+    let mut picture = std::fs::read("tests/fixtures/half.exr").unwrap();
+    let at = picture
+        .windows(WINDOW.len())
+        .position(|window| window == WINDOW)
+        .unwrap();
+    let last = (1 << 30) - 1;
+    let window = [0, 0, last, last].map(i32::to_le_bytes);
+    picture[at + WINDOW.len()..][..16].copy_from_slice(window.as_flattened());
+    for limited in [read(&picture), read(&picture).no_alloc_limit()] {
+        let refused = limited.decode();
+        assert!(
+            matches!(refused, Err(Error::LimitsExceeded(_))),
+            "{refused:?}"
+        );
+    }
+}
+
+#[test]
+fn bytes_after_an_animation_are_passed_over() {
+    let whole = std::fs::read("tests/fixtures/animated.jxl").unwrap();
+    let frames = read(&whole).animation().unwrap().frame_count();
+    let boxed = |parts: &[Vec<u8>]| {
+        let mut file = atom(b"JXL ", b"\r\n\x87\n");
+        file.extend(atom(b"ftyp", b"jxl \0\0\0\0jxl "));
+        file.extend(parts.concat());
+        file
+    };
+    let (first, second) = whole.split_at(whole.len() / 2);
+    let files = [
+        whole.clone(),
+        boxed(&[atom(b"jxlc", &whole)]),
+        boxed(&[
+            atom(b"jxlp", &[&[0, 0, 0, 0], first].concat()),
+            atom(b"jxlp", &[&[0x80, 0, 0, 1], second].concat()),
+        ]),
+    ];
+    let endless = b"\0\0\0\0free\0";
+    for (file, trailing) in [
+        (0, &b"\0"[..]),
+        (0, b"\xFF"),
+        (0, b"\0\0\0\x0CJXL"),
+        (0, b"trailing"),
+        (1, b""),
+        (1, endless),
+        (2, b""),
+        (2, endless),
+    ] {
+        let longer = [&files[file], trailing].concat();
+        let animation = read(&longer).animation().unwrap();
+        assert_eq!(animation.frame_count(), frames, "{file} {trailing:?}");
+    }
+}
+
 fn atom(kind: &[u8; 4], body: &[u8]) -> Vec<u8> {
     let mut out = (body.len() as u32 + 8).to_be_bytes().to_vec();
     out.extend_from_slice(kind);
@@ -103,6 +159,65 @@ fn heif_items_cannot_claim_more_than_the_file_holds() {
             "{name}: {decoded:?}"
         );
     }
+}
+
+#[test]
+fn heif_grid_of_endlessly_described_tiles_is_read_at_once() {
+    const SIDE: u16 = 255;
+    const DESCRIPTIONS: u32 = 20_000;
+    let entry = |item: u8, kind: &[u8; 4]| {
+        atom(
+            b"infe",
+            &[&[2, 0, 0, 0, 0, item, 0, 0][..], kind, b"\0"].concat(),
+        )
+    };
+    let items = [
+        &[0, 0, 0, 0, 0, 2][..],
+        &entry(1, b"grid"),
+        &entry(2, b"av01"),
+    ]
+    .concat();
+    let mut tiles = [[0, 1], (SIDE * SIDE).to_be_bytes()].concat();
+    tiles.extend([0, 2].repeat(usize::from(SIDE * SIDE)));
+    let properties = [
+        atom(b"free", &[]),
+        atom(b"av1C", &[0x81, 0, 0, 0]),
+        atom(b"ispe", &[0, 0, 0, 0, 0, 0, 0, 8, 0, 0, 0, 8]),
+    ]
+    .concat();
+    let mut associations = [&[0; 4][..], &DESCRIPTIONS.to_be_bytes()].concat();
+    for index in 1..=DESCRIPTIONS {
+        associations.extend([0, 2, 255]);
+        associations.extend([1; 253]);
+        associations.extend(match index == DESCRIPTIONS {
+            true => [2, 3],
+            false => [1, 1],
+        });
+    }
+    let described = [atom(b"ipco", &properties), atom(b"ipma", &associations)].concat();
+    let side = (SIDE * 8).to_be_bytes();
+    let descriptor = [&[0, 0, 254, 254][..], &side, &side].concat();
+    let meta = [
+        vec![0; 4],
+        atom(b"pitm", &[0, 0, 0, 0, 0, 1]),
+        atom(b"iinf", &items),
+        atom(b"iref", &[&[0; 4][..], &atom(b"dimg", &tiles)].concat()),
+        atom(b"iprp", &described),
+        atom(
+            b"iloc",
+            &[
+                1, 0, 0, 0, 0x44, 0, 0, 1, 0, 1, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 8,
+            ],
+        ),
+        atom(b"idat", &descriptor),
+    ]
+    .concat();
+    let file = [atom(b"ftyp", b"avif\0\0\0\0avifmif1"), atom(b"meta", &meta)].concat();
+
+    let begun = std::time::Instant::now();
+    let probed = read(&file).probe();
+    assert!(probed.is_err(), "{probed:?}");
+    assert!(begun.elapsed() < std::time::Duration::from_secs(5));
 }
 
 fn radiance(width: usize, pixels: &[[u8; 4]]) -> Vec<u8> {

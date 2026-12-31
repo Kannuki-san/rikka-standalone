@@ -16,6 +16,8 @@ const PICTURED: &str = "pictured";
 const AIMED: &str = "aimed";
 const CUT: &str = "cut";
 const CUT_FADE: f32 = 0.5;
+const FOLDER_GAP: f32 = 12.0;
+const FOLDER_FLOOR: f32 = 48.0;
 
 pub(crate) struct Cell {
     pub(crate) browser: Rc<Browser>,
@@ -216,6 +218,23 @@ impl Cell {
                 false => palette.text_muted,
             };
             ctx.draw_text(at, TextRun::new(shown.text.as_str(), 13.0), tone);
+
+            let beside = room - shown.width - FOLDER_GAP;
+            if column == 0 && !row.folder.is_empty() && beside >= FOLDER_FLOOR {
+                let metrics = TextRun::new(row.folder.as_str(), 12.0).no_wrap();
+                let folder = fitted_line(&metrics, beside);
+                let at = Rect::new(
+                    x + shown.width + FOLDER_GAP,
+                    line.origin.y + (ROW - 16.0) / 2.0,
+                    folder.width + 2.0,
+                    16.0,
+                );
+                ctx.draw_text(
+                    at,
+                    TextRun::new(folder.text.as_str(), 12.0),
+                    palette.text_muted,
+                );
+            }
         }
     }
 

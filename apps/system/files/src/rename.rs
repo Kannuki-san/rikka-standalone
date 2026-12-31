@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use files_core::Location;
 use files_vfs::{Error, Vfs};
 use rikka_file_operations::Store;
@@ -77,7 +79,7 @@ impl Renaming {
         })
     }
 
-    pub(crate) fn follow(&mut self, rows: &[Row]) {
+    pub(crate) fn follow(&mut self, rows: &[Arc<Row>]) {
         if self
             .open
             .as_ref()

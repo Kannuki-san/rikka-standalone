@@ -336,6 +336,42 @@ fn reused_triangulator_matches_fresh_runs() {
 }
 
 #[test]
+fn polygons_of_any_size_and_shape_are_split_in_time() {
+    const CORNERS: usize = 100_000;
+    let comb: Vec<Vec3> = (0..CORNERS)
+        .map(|corner| match corner {
+            0 => Vec3::new(0.0, -10.0, 0.0),
+            1 => Vec3::new(CORNERS as f32, -10.0, 0.0),
+            _ => Vec3::new((CORNERS - corner) as f32, (corner % 2) as f32 * 5.0, 0.0),
+        })
+        .collect();
+    let mut triangulator = Triangulator::new();
+    let area: f64 = triangulator
+        .triangulate(&comb)
+        .iter()
+        .map(|triangle| {
+            let [a, b, c] = triangle.map(|corner| comb[corner as usize].as_dvec3());
+            (b - a).cross(c - a).z * 0.5
+        })
+        .inspect(|area| assert!(*area >= 0.0))
+        .sum();
+    let expected = 12.5 * CORNERS as f64;
+    assert!((area - expected).abs() < expected * 1.0e-4, "{area}");
+
+    let line = |corner: usize| Vec3::new((corner * 7919 % CORNERS) as f32, 0.0, 0.0);
+    let broken = |corner: usize| Vec3::new(f32::NAN, corner as f32, 0.0);
+    let scattered = |corner: usize| {
+        let angle = (corner * 7919 % CORNERS) as f32;
+        Vec3::new(angle.cos(), angle.sin() * angle, 0.0)
+    };
+    let shapes: [&dyn Fn(usize) -> Vec3; 3] = [&line, &broken, &scattered];
+    for shape in shapes {
+        let polygon: Vec<Vec3> = (0..CORNERS).map(shape).collect();
+        assert_eq!(triangulator.triangulate(&polygon).len(), CORNERS - 2);
+    }
+}
+
+#[test]
 fn assembler_records_polygons_and_conversion_flips_them() {
     let mut assembler = MeshAssembler::new();
     let square = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];

@@ -40,3 +40,4 @@ serde_json.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 zbus.workspace = true
+zruntime.workspace = true

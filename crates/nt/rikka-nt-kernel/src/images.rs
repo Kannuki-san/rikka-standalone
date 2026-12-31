@@ -10,9 +10,9 @@ use std::sync::Arc;
 
 use rikka_nt_abi::NtStatus;
 use rikka_nt_image::{FlatImage, Headers, Image, Machine, Managed, redirected_stub, relocate};
+use rikka_nt_image_cache::ImageCache;
 use rikka_nt_shared::{Descriptor, Mutex};
 
-use crate::image_cache;
 use crate::installation::IN_CONTAINER;
 use crate::memory::{AddressSpace, Bounds, Kind, Placement, Protect, Source, View};
 use crate::shared_data::ENTRY_POINTER;
@@ -65,7 +65,8 @@ const FORWARDED: [(&str, &str, &str); 9] = [
         "rikkarestart.InitiateSystemShutdownW",
     ),
 ];
-const LAYOUT: u32 = 4;
+const LAYOUT: u32 = 5;
+const MOST_CACHED: u64 = 16 << 30;
 const MEDIA_CONTROLS: &str = "Windows.Media.MediaControl.dll";
 const SLOT_LEN: u64 = 0x1_0000;
 const HEADERS_READ: usize = 0x1000;
@@ -91,7 +92,7 @@ impl Identity {
 
     fn file_name(&self) -> String {
         format!(
-            "{:x}-{:x}-{:x}-{:x}.{:x}-{LAYOUT}",
+            "{:x}-{:x}-{:x}-{:x}.{:x}",
             self.device, self.inode, self.len, self.modified.0, self.modified.1
         )
     }
@@ -114,7 +115,7 @@ pub(crate) struct LoadedImage {
 
 #[derive(Debug)]
 pub(crate) struct ImageStore {
-    folder: PathBuf,
+    cache: ImageCache,
     layers: Arc<Layers>,
     loaded: Mutex<HashMap<Identity, Arc<LoadedImage>>>,
 }
@@ -212,10 +213,9 @@ fn adapt_media_controls(flat: &mut FlatImage) -> rikka_nt_image::Result<()> {
 }
 
 impl ImageStore {
-    pub(crate) fn new(folder: PathBuf, layers: Arc<Layers>) -> io::Result<Self> {
-        let folder = image_cache::prepare(&folder)?;
+    pub(crate) fn new(folder: &Path, layers: Arc<Layers>) -> io::Result<Self> {
         Ok(Self {
-            folder,
+            cache: ImageCache::open(folder, LAYOUT, MOST_CACHED)?,
             layers,
             loaded: Mutex::default(),
         })
@@ -236,10 +236,10 @@ impl ImageStore {
         if is_named(path, MEDIA_CONTROLS) {
             name.push_str("-adapted");
         }
-        let stored = self.folder.join(name);
+        let stored = self.cache.place(&name);
         let flat = match File::open(&stored) {
             Ok(flat) => {
-                image_cache::note_use(&flat);
+                self.cache.note_use(&flat);
                 flat
             }
             Err(error) if error.kind() == io::ErrorKind::NotFound => {

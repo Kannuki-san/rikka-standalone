@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use rikka_app::prelude::*;
 use rikka_settings::session::appearance;
 use rikka_theme::{Accent, MaterialYou, Role, Theme, ThemeColors, ThemeSpec, UserThemes, Variant};
-use rikka_widgets::{Unsaved, column, column_of};
+use rikka_widgets::{Unsaved, column};
 use settings_themes::Draft;
 
 use crate::appearance::accent::accent;
@@ -23,7 +23,6 @@ use crate::session::Session;
 
 const MATERIAL: &str = "settings-appearance-material";
 const ACCENT: &str = "settings-appearance-accent";
-const STAGE: &str = "settings-appearance-stage";
 
 type Saved = Result<(ThemeSpec, PathBuf), String>;
 
@@ -492,7 +491,7 @@ impl Appearance {
 }
 
 pub(crate) fn view(appearance: &Appearance) -> impl View {
-    let stage = page_stack(
+    page_stack(
         usize::from(appearance.editor.is_some()),
         match &appearance.editor {
             Some(editor) => editor::view(editor).build(),
@@ -500,14 +499,9 @@ pub(crate) fn view(appearance: &Appearance) -> impl View {
         },
     )
     .fill_width()
-    .build()
-    .keyed(STAGE);
-    let mut layers = vec![stage];
-    layers.extend(prompts(appearance));
-    column_of(layers).fill_width()
 }
 
-fn prompts(appearance: &Appearance) -> Vec<Element> {
+pub(crate) fn prompts(appearance: &Appearance) -> Vec<Element> {
     if let Some(editor) = &appearance.editor
         && editor.leaving().is_some()
     {
@@ -517,7 +511,7 @@ fn prompts(appearance: &Appearance) -> Vec<Element> {
             Appearance::answer_leaving,
         )
         .keyed("settings-appearance-unsaved")
-        .centered_on(STAGE)
+        .centered_on(crate::settings::STAGE)
         .with_scrim();
     }
     if let Some(theme) = appearance.deleting() {
@@ -528,7 +522,7 @@ fn prompts(appearance: &Appearance) -> Vec<Element> {
             Appearance::answer_deleting,
         )
         .keyed("settings-appearance-delete")
-        .centered_on(STAGE)
+        .centered_on(crate::settings::STAGE)
         .with_scrim();
     }
     Vec::new()

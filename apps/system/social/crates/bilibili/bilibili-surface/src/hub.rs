@@ -107,6 +107,7 @@ pub(crate) struct BiliView {
     pub(crate) toast: Tracked<Option<Toast>>,
     pub(crate) controls: Tracked<bool>,
     pub(crate) coining: Tracked<Option<Coining>>,
+    pub(crate) deleting: Tracked<Option<(Thread, Rpid)>>,
     pub(crate) filing: Tracked<Option<Filing>>,
     pub(crate) suggestions: Tracked<Option<Vec<String>>>,
     pub(crate) description_open: Tracked<bool>,
@@ -115,9 +116,8 @@ pub(crate) struct BiliView {
     #[untracked]
     pub(crate) danmaku_draft: TextDocument,
     #[untracked]
-    pub(crate) chat_draft: TextDocument,
-    #[untracked]
     pub(crate) post_draft: TextDocument,
+    pub(crate) posting: Tracked<bool>,
     #[untracked]
     pub(crate) page_place: Place,
     #[untracked]
@@ -141,13 +141,14 @@ impl BiliView {
             toast: Tracked::new(None),
             controls: Tracked::new(true),
             coining: Tracked::new(None),
+            deleting: Tracked::new(None),
             filing: Tracked::new(None),
             suggestions: Tracked::new(None),
             description_open: Tracked::new(false),
             search: TextDocument::new(""),
             danmaku_draft: TextDocument::new(""),
-            chat_draft: TextDocument::new(""),
             post_draft: TextDocument::new(""),
+            posting: Tracked::new(false),
             page_place: Place::new(),
             side_place: Place::new(),
             nav: Navigation::new(),
@@ -342,7 +343,7 @@ impl Bili {
             && let Some(key) = self.current_key().map(str::to_owned)
             && self.linked(&key).is_some()
         {
-            self.signed_out(&key);
+            self.poll(key);
             return;
         }
         let message = match error {

@@ -138,7 +138,7 @@ pub(crate) fn view(form: &VaultForm) -> Element {
                         tr!("proton.pass.vault-name"),
                         text_field(&form.name)
                             .placeholder(tr!("proton.pass.vault-untitled"))
-                            .autofocus(true)
+                            .claims_focus(true)
                             .on_submit(|vault: &mut Pass| vault.keep_vault())
                             .fill_width(),
                     )
@@ -163,7 +163,7 @@ pub(crate) fn view(form: &VaultForm) -> Element {
                     row! {
                         button(pane::labelled(MaterialSymbol::DELETE, tr!("proton.pass.vault-drop")))
                             .danger()
-                            .on_press(|vault: &mut Pass| vault.drop_vault());
+                            .on_press(|vault: &mut Pass| vault.ask_drop_vault());
                         spacer().grow(1.0);
                     }
                     .fill_width();

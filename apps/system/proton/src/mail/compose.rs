@@ -1,3 +1,5 @@
+use std::path::Path;
+
 use proton_mailbox::{Answering, Attaching, Draft};
 use proton_session::{ErrorBanner, Failure};
 use rikka_app::prelude::*;
@@ -12,6 +14,10 @@ use crate::workspace::{WorkspaceId, landing, ticking};
 use crate::{pane, wording};
 
 const DROPPING: &str = "mail.compose.dropping";
+const LARGEST_FILE: u64 = 25 * 1024 * 1024;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct ComposeId(u64);
 
 #[derive(Debug)]
 struct Attached {
@@ -22,6 +28,7 @@ struct Attached {
 
 #[derive(Debug, State)]
 pub(crate) struct Compose {
+    compose_id: ComposeId,
     addresses: Vec<(AddressId, String)>,
     from: usize,
     to: TextDocument,
@@ -39,10 +46,6 @@ pub(crate) struct Compose {
 }
 
 impl Compose {
-    pub(crate) fn fresh(session: &Session, workspace_id: WorkspaceId) -> Compose {
-        Compose::from_draft(Draft::blank(None), session, workspace_id)
-    }
-
     pub(crate) fn from_draft(
         draft: Draft,
         session: &Session,
@@ -60,6 +63,7 @@ impl Compose {
             .unwrap_or_default();
 
         Compose {
+            compose_id: ComposeId(pane::fresh_key()),
             addresses,
             from,
             to: TextDocument::new(&draft.to),
@@ -77,6 +81,19 @@ impl Compose {
         }
     }
 
+    pub(crate) fn compose_id(&self) -> ComposeId {
+        self.compose_id
+    }
+
+    pub(crate) fn is_busy(&self) -> bool {
+        self.busy
+    }
+
+    pub(crate) fn is_touched(&self) -> bool {
+        let written = [&self.to, &self.cc, &self.bcc, &self.subject, &self.body];
+        !self.files.is_empty() || written.into_iter().any(TextDocument::is_modified)
+    }
+
     pub(crate) fn choose_from(&mut self, at: usize) {
         self.from = at.min(self.addresses.len().saturating_sub(1));
     }
@@ -88,30 +105,37 @@ impl Compose {
 
     pub(crate) fn attach(&mut self) {
         let parent = window_identifier();
+        let compose_id = self.compose_id;
         spawn_blocking(
             move || {
                 Chooser::open(tr!("proton.mail.attach").as_str())
                     .parent(parent)
                     .multiple(true)
                     .run()
+                    .map_err(Failure::from)
                     .map(read)
-                    .unwrap_or_default()
             },
             landing(
                 self.workspace_id,
-                |mail: &mut Mail, files: Vec<Attaching>| {
-                    mail.attached(files);
+                move |mail: &mut Mail, chosen: Result<Chosen, Failure>| {
+                    mail.attached(compose_id, chosen);
                 },
             ),
         );
     }
 
-    pub(crate) fn took(&mut self, files: Vec<Attaching>) {
+    pub(crate) fn attached(&mut self, chosen: Result<Chosen, Failure>) {
+        let Some(Chosen { files, unread }) = self.error.capture(chosen) else {
+            return;
+        };
         self.files.extend(files.into_iter().map(|file| Attached {
             key: pane::fresh_key(),
             file,
             leaving: false,
         }));
+        if let Some(failure) = unread {
+            self.error.set(failure);
+        }
     }
 
     pub(crate) fn drop_file(&mut self, key: u64) {
@@ -166,22 +190,55 @@ impl Compose {
     }
 }
 
-fn read(chosen: ChooserResponse) -> Vec<Attaching> {
-    let ChooserResponse::Files(paths) = chosen else {
-        return Vec::new();
+#[derive(Debug, Default)]
+pub(crate) struct Chosen {
+    files: Vec<Attaching>,
+    unread: Option<Failure>,
+}
+
+fn attachable(path: &Path) -> Result<Vec<u8>, String> {
+    let size = std::fs::metadata(path)
+        .map_err(|error| error.to_string())?
+        .len();
+    if size > LARGEST_FILE {
+        let limit = rikka_format::format_bytes(LARGEST_FILE);
+        return Err(tr!("proton.mail.too-large", limit = limit.as_str()).to_string());
+    }
+    std::fs::read(path).map_err(|error| error.to_string())
+}
+
+fn read(response: ChooserResponse) -> Chosen {
+    let ChooserResponse::Files(paths) = response else {
+        return Chosen::default();
     };
 
-    paths
-        .into_iter()
-        .filter_map(|path| {
-            let bytes = std::fs::read(&path).ok()?;
-            let name = path.file_name()?.to_string_lossy().into_owned();
-            let media_type = mime_guess::from_path(&path)
-                .first_or_octet_stream()
-                .to_string();
-            Some(Attaching::new(name, media_type, bytes))
-        })
-        .collect()
+    let mut chosen = Chosen::default();
+    for path in paths {
+        let name = path
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned();
+        match attachable(&path) {
+            Ok(bytes) => {
+                let media_type = mime_guess::from_path(&path)
+                    .first_or_octet_stream()
+                    .to_string();
+                chosen.files.push(Attaching::new(name, media_type, bytes));
+            }
+            Err(reason) => {
+                chosen.unread = Some(Failure::new(
+                    tr!(
+                        "proton.mail.unread-file",
+                        name = &name,
+                        reason = reason.as_str()
+                    )
+                    .as_str(),
+                ));
+            }
+        }
+    }
+    chosen
 }
 
 pub(crate) fn view(compose: &Compose) -> impl View {

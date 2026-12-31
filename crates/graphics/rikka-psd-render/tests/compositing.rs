@@ -1,6 +1,7 @@
 use rikka_psd::{
-    BlendMode, ChannelId, Color, ColorMode, Compression, Depth, Document, Effects, Group, Layer,
-    LayerMask, Node, Overlay, Plane, Rect, RgbaImage, Shadow, Stroke,
+    BlendMode, ChannelId, Color, ColorMode, Compression, Depth, Descriptor, Document, Effects,
+    Group, Info, Key, Layer, LayerMask, Node, Overlay, Plane, Rect, RgbaImage, Shadow, Stroke,
+    Value,
 };
 use rikka_psd_render::{Renderer, render_rgba};
 
@@ -64,6 +65,69 @@ fn sizes_a_file_makes_up_cost_no_more_than_the_canvas() {
         data: rikka_psd::Encoded::Raw(vec![0; 2].into()),
     });
     assert!(render_rgba(&document(8, 8, vec![endless.into()])).is_err());
+}
+
+#[test]
+fn an_artboard_larger_than_any_canvas_covers_it() {
+    let rect = Descriptor::new("classFloatRect")
+        .with("Top ", -1e12)
+        .with("Left", -1e12)
+        .with("Btom", 1e12)
+        .with("Rght", 1e12);
+    let mut group = Group::new("artboard");
+    group.layer.set_info(Info::descriptor(
+        Key::new(b"artb"),
+        Descriptor::new("artboard")
+            .with("artboardRect", Value::Descriptor(rect))
+            .with("artboardBackgroundType", 2),
+    ));
+    let image = render_rgba(&document(8, 8, vec![group.into()])).unwrap();
+    assert_eq!(pixel(&image, 0, 7), [0, 0, 0, 255]);
+}
+
+#[test]
+fn faint_groups_in_faint_groups_are_drawn_promptly() {
+    const LEVELS: i32 = 24;
+    let mut node: Node = solid("base", Rect::new(0, 0, 32, 32), [64, 128, 191, 255]).into();
+    let mut shown = 1.0;
+    for _ in 0..LEVELS {
+        let mut group = Group::new("faint").with_children(vec![node]);
+        group.set_blend_mode(BlendMode::PassThrough);
+        group.layer.set_fill_opacity(0.98);
+        shown *= group.layer.fill_opacity();
+        node = group.into();
+    }
+    let image = render_rgba(&document(32, 32, vec![node])).unwrap();
+    let expected = (shown * 255.0).round() as u8;
+    let got = pixel(&image, 16, 16);
+    assert!(close(got, [64, 128, 191, expected]), "{got:?}");
+}
+
+#[test]
+fn numbers_of_fills_and_lookups_reserve_nothing() {
+    let mut noisy = Layer::new("noise");
+    let gradient = Descriptor::new("Grdn")
+        .with("GrdF", Value::Enum("GrdF".into(), "ClNs".into()))
+        .with("Smth", 1e300)
+        .with("Mxm ", vec![Value::Integer(100); 4]);
+    noisy.set_info(Info::descriptor(
+        Key::new(b"GdFl"),
+        Descriptor::new("null").with("Grad", Value::Descriptor(gradient)),
+    ));
+    let image = render_rgba(&document(8, 8, vec![noisy.into()])).unwrap();
+    assert_eq!(pixel(&image, 4, 4)[3], 255);
+
+    let mut lookup = Layer::new("lookup");
+    lookup.set_info(Info::descriptor(
+        Key::new(b"clrL"),
+        Descriptor::new("null").with(
+            "LUT3DFileData",
+            Value::RawData(b"LUT_3D_SIZE 4194304\n".to_vec()),
+        ),
+    ));
+    let below = solid("below", Rect::new(0, 0, 8, 8), [64, 128, 191, 255]);
+    let image = render_rgba(&document(8, 8, vec![below.into(), lookup.into()])).unwrap();
+    assert_eq!(pixel(&image, 4, 4), [64, 128, 191, 255]);
 }
 
 #[test]

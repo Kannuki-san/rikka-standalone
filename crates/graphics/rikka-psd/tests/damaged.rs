@@ -1,4 +1,6 @@
-use rikka_psd::{Depth, Document, Version};
+use rikka_psd::{
+    ColorMode, Depth, Document, ResourceData, Thumbnail, ThumbnailFormat, Version, resource_id,
+};
 use rikka_test_property::Property;
 
 use crate::round_trip::rich_document;
@@ -20,6 +22,25 @@ fn exercise(document: &Document) {
     }
     for pattern in document.patterns() {
         let _ = pattern.pixels();
+    }
+}
+
+#[test]
+fn thumbnails_of_absurd_size_have_no_pixels() {
+    for (width, height) in [(0, 0), (0, 40), (u32::MAX, u32::MAX)] {
+        let mut document = Document::new(4, 4, Depth::Eight, ColorMode::Rgb);
+        let thumbnail = Thumbnail {
+            format: ThumbnailFormat::Raw,
+            width,
+            height,
+            data: vec![0; 64],
+        };
+        let resources = &mut document.resources;
+        resources.set(resource_id::THUMBNAIL, ResourceData::Thumbnail(thumbnail));
+        let read = Document::read(&document.to_bytes().unwrap()).unwrap();
+        let read = read.resources.thumbnail().unwrap();
+        assert_eq!((read.width, read.height), (width, height));
+        assert_eq!(read.raw_rgb8(), None);
     }
 }
 

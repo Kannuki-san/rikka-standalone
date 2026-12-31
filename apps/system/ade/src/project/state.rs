@@ -33,6 +33,7 @@ use rikka_terminal::Report;
 use rikka_ui::search::Action;
 use rikka_widgets::Ratio;
 
+use crate::occupancy::Occupancy;
 use crate::project::act::given_with_setup;
 use crate::project::file::Viewer;
 use crate::project::git::Git;
@@ -78,7 +79,7 @@ pub(crate) struct Project {
     lifetime: Tracked<Lifetime>,
     temporary: Tracked<BTreeSet<String>>,
     #[untracked]
-    reported: bool,
+    reported: Occupancy,
     #[untracked]
     asleep: bool,
     #[untracked]
@@ -156,7 +157,7 @@ impl Project {
             realm,
             lifetime: Tracked::new(Lifetime::Kept),
             temporary: Tracked::default(),
-            reported: false,
+            reported: Occupancy::default(),
             asleep: false,
             slept: BTreeSet::new(),
             cut_short: BTreeSet::new(),
@@ -267,13 +268,13 @@ impl Project {
     }
 
     fn report(&mut self) {
-        let occupied = self.is_occupied();
-        if occupied == self.reported {
+        let occupancy = self.occupancy();
+        if occupancy == self.reported {
             return;
         }
-        self.reported = occupied;
+        self.reported = occupancy;
         let id = self.id;
-        act_unscoped(move |roster: &mut Roster| roster.occupy(id, occupied));
+        act_unscoped(move |roster: &mut Roster| roster.occupy(id, occupancy));
     }
 
     pub(crate) fn workspace(&mut self, root: &Path) -> Option<&mut Workspace> {
@@ -379,6 +380,18 @@ impl Project {
         match self.shown_workspace() {
             Some(workspace) => workspace.file(act),
             None => skip_view(),
+        }
+    }
+
+    pub(crate) fn save_edits(&mut self) {
+        for workspace in self.workspaces.values_mut() {
+            workspace.viewer_mut().save_all();
+        }
+    }
+
+    pub(crate) fn discard_edits(&mut self) {
+        for workspace in self.workspaces.values_mut() {
+            workspace.file(Viewer::discard_unsaved);
         }
     }
 

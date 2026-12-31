@@ -1,6 +1,8 @@
 mod page;
 mod status;
 
+use std::path::Path;
+
 use rikka_app::prelude::*;
 use rikka_file_admin::Access;
 use rikka_file_kind::Kind;
@@ -10,6 +12,8 @@ use rikka_ui::search::Action;
 use crate::open_file::OpenFile;
 use crate::screen::page::Page;
 use crate::screen::status::StatusView;
+
+pub(crate) use page::Written;
 
 #[derive(Debug, State)]
 pub(crate) enum Screen {
@@ -96,6 +100,10 @@ impl Screen {
             Self::Page(page) => page.unsaved(),
             Self::File(_) | Self::Status(_) => false,
         }
+    }
+
+    pub(crate) fn page_of(&mut self, path: &Path) -> Option<&mut Page> {
+        self.page().filter(|page| page.path() == path)
     }
 
     fn page(&mut self) -> Option<&mut Page> {

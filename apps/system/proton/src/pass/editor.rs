@@ -41,6 +41,7 @@ pub(crate) enum Where {
 
 #[derive(Debug, State)]
 pub(crate) struct Editor {
+    key: u64,
     item_type: ItemType,
     id: Option<rikka_proton_pass::ItemId>,
     title: TextDocument,
@@ -72,11 +73,14 @@ pub(crate) struct Editor {
     busy: bool,
     error: ErrorBanner,
     origin: Draft,
+    unchanged: Draft,
 }
 
 impl Editor {
     pub(crate) fn from_draft(draft: Draft) -> Editor {
-        Editor {
+        let mut editor = Editor {
+            key: pane::fresh_key(),
+            unchanged: draft.clone(),
             item_type: draft.item_type,
             id: draft.id.clone(),
             title: TextDocument::new(&draft.title),
@@ -122,7 +126,17 @@ impl Editor {
             busy: false,
             error: ErrorBanner::default(),
             origin: draft,
-        }
+        };
+        editor.unchanged = editor.draft();
+        editor
+    }
+
+    pub(crate) fn key(&self) -> u64 {
+        self.key
+    }
+
+    pub(crate) fn is_changed(&self) -> bool {
+        !self.prefix.is_empty() || self.draft() != self.unchanged
     }
 
     pub(crate) fn is_new(&self) -> bool {
@@ -135,6 +149,7 @@ impl Editor {
 
     pub(crate) fn move_to(&mut self, at: Location) -> bool {
         let moved_vault = at.share != self.origin.share;
+        self.unchanged.place(at.clone());
         self.origin.place(at);
         moved_vault
     }
@@ -373,7 +388,7 @@ pub(crate) fn view(editor: &Editor, spots: &[(Location, String)]) -> impl View {
                     tr!("proton.pass.title"),
                     text_field(&editor.title)
                         .placeholder(tr!("proton.pass.untitled"))
-                        .autofocus(true)
+                        .claims_focus(true)
                         .fill_width(),
                 );
                 body(editor);

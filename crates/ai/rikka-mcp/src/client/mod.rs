@@ -30,6 +30,7 @@ const ABANDONED: &str = "the client stopped waiting";
 const RESULT_TYPE: &str = "resultType";
 const COMPLETE: &str = "complete";
 const INPUT_REQUIRED: &str = "input_required";
+const MOST_PAGES: usize = 1000;
 
 const RELISTEN_FIRST: Duration = Duration::from_secs(1);
 const RELISTEN_CEILING: Duration = Duration::from_secs(60);
@@ -169,7 +170,7 @@ impl Client {
     pub async fn list_all<T: Listable>(&self) -> Result<Vec<T>, Failure> {
         let mut items = Vec::new();
         let mut cursor = None;
-        loop {
+        for _ in 0..MOST_PAGES {
             let page = self.page::<T>(cursor.as_deref()).await?;
             items.extend(page.items);
             cursor = page.next_cursor;
@@ -177,6 +178,7 @@ impl Client {
                 return Ok(items);
             }
         }
+        Err(Failure::EndlessList)
     }
 
     pub async fn call_tool(

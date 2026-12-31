@@ -4,14 +4,16 @@ use rikka_mesh_bevel::{
 };
 use rikka_polymesh::Polymesh;
 
-use super::Scope;
 use super::editing::Editing;
+use super::{Scope, is_too_large};
 use crate::kinds::bevel::{
     Bevel, BevelAffect, BevelFaceStrength, BevelLimitMethod, BevelMiter, BevelOffsetType,
     BevelProfileType, BevelVertexMesh, CustomProfile, ProfileHandle,
 };
 use crate::normals;
 use crate::note::SkipReason;
+
+const CORNERS_PER_FACE: usize = 4;
 
 pub(crate) fn evaluate(
     settings: &Bevel,
@@ -41,6 +43,11 @@ pub(crate) fn evaluate(
     .map_err(|_| SkipReason::InvalidSettings)?;
     if !mesh.vertex_groups.has_weights() {
         input.vertex_group = None;
+    }
+    let rounded = input.verts.len().max(input.edges.len()) * CORNERS_PER_FACE;
+    let patch = (options.segments as usize + 1).pow(2);
+    if is_too_large(rounded, patch) {
+        return Err(SkipReason::TooLarge);
     }
     bevel(&mut editing.mesh, &input, &options).map_err(|_| SkipReason::InvalidMesh)?;
     let mut result = editing.finish();

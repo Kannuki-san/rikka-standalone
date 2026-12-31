@@ -3,6 +3,7 @@ use std::f32::consts::{FRAC_PI_2, PI};
 
 use glam::Vec3;
 use rikka_model_core::polygon;
+use rustc_hash::FxHashMap;
 
 use crate::PARALLEL;
 use crate::names::SHARP_EDGE;
@@ -55,6 +56,38 @@ enum Link {
     One { corner: usize, towards: bool },
     Two { first: usize, second: usize },
     Sharp,
+}
+
+const SEARCHED_NEIGHBOURS: usize = 32;
+
+#[derive(Default)]
+struct Neighbours {
+    points: Vec<u32>,
+    places: FxHashMap<u32, usize>,
+}
+
+impl Neighbours {
+    fn clear(&mut self) {
+        self.points.clear();
+        self.places.clear();
+    }
+
+    fn place(&mut self, point: u32) -> usize {
+        let known = match self.points.len() > SEARCHED_NEIGHBOURS {
+            true => self.places.get(&point).copied(),
+            false => self.points.iter().position(|&known| known == point),
+        };
+        known.unwrap_or_else(|| {
+            let place = self.points.len();
+            self.points.push(point);
+            if place > SEARCHED_NEIGHBOURS {
+                self.places.insert(point, place);
+            } else if place == SEARCHED_NEIGHBOURS {
+                self.places.extend(self.points.iter().copied().zip(0..));
+            }
+            place
+        })
+    }
 }
 
 struct CornerInfo {
@@ -485,7 +518,7 @@ impl Polymesh {
         let mut written: Vec<(u32, Vec3)> = Vec::new();
         let mut found: Vec<Fan> = Vec::new();
         let mut infos: Vec<CornerInfo> = Vec::new();
-        let mut others: Vec<u32> = Vec::new();
+        let mut others = Neighbours::default();
         let mut links: Vec<Link> = Vec::new();
         let mut directions: Vec<Vec3> = Vec::new();
         let mut visited: Vec<bool> = Vec::new();
@@ -500,23 +533,13 @@ impl Polymesh {
             }
             infos.clear();
             others.clear();
-            let local_edge = |other: u32, others: &mut Vec<u32>| match others
-                .iter()
-                .position(|&candidate| candidate == other)
-            {
-                Some(index) => index,
-                None => {
-                    others.push(other);
-                    others.len() - 1
-                }
-            };
             for &face in around {
                 let face = face as usize;
                 let corner = corner_of(self, face, point as u32);
                 let previous = self.corner_verts[self.previous_corner(face, corner)];
                 let next = self.corner_verts[self.next_corner(face, corner)];
-                let edge_previous = local_edge(previous, &mut others);
-                let edge_next = local_edge(next, &mut others);
+                let edge_previous = others.place(previous);
+                let edge_next = others.place(next);
                 infos.push(CornerInfo {
                     face,
                     corner,
@@ -526,7 +549,7 @@ impl Polymesh {
             }
 
             links.clear();
-            links.resize(others.len(), Link::Open);
+            links.resize(others.points.len(), Link::Open);
             for (local, info) in infos.iter().enumerate() {
                 if sharpness.face(info.face) {
                     links[info.edge_previous] = Link::Sharp;
@@ -573,6 +596,7 @@ impl Polymesh {
             directions.clear();
             directions.extend(
                 others
+                    .points
                     .iter()
                     .map(|&other| (self.positions[other as usize] - position).normalize_or_zero()),
             );
@@ -612,13 +636,13 @@ impl Polymesh {
                     let space =
                         NormalSpace::define(normal, directions[first], directions[last], &edges);
                     if let Some(custom) = custom {
-                        let mut sum = [0i32; 2];
+                        let mut sum = [0i64; 2];
                         for &local in &fan {
                             let data = custom[infos[local].corner];
-                            sum[0] += i32::from(data[0]);
-                            sum[1] += i32::from(data[1]);
+                            sum[0] += i64::from(data[0]);
+                            sum[1] += i64::from(data[1]);
                         }
-                        let count = fan.len() as i32;
+                        let count = fan.len() as i64;
                         normal = space.decode([(sum[0] / count) as i16, (sum[1] / count) as i16]);
                     }
                     if want_fans {

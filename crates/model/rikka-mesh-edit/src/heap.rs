@@ -15,6 +15,13 @@ pub struct Heap<T> {
     free: Vec<u32>,
 }
 
+fn ordered(value: f32) -> f32 {
+    match value.is_nan() {
+        true => f32::MAX,
+        false => value,
+    }
+}
+
 impl<T: Copy> Default for Heap<T> {
     fn default() -> Heap<T> {
         Heap::new()
@@ -96,7 +103,7 @@ impl<T: Copy> Heap<T> {
     pub fn insert(&mut self, value: f32, item: T) -> HeapNode {
         let position = self.tree.len() as u32;
         let entry = HeapEntry {
-            value,
+            value: ordered(value),
             position,
             item,
         };
@@ -177,6 +184,7 @@ impl<T: Copy> Heap<T> {
     }
 
     pub fn update(&mut self, node: HeapNode, value: f32) {
+        let value = ordered(value);
         let entry = &mut self.entries[node.0 as usize];
         let position = entry.position as usize;
         if value < entry.value {

@@ -84,7 +84,7 @@ fn actions(opened: &OpenedItem) -> impl View {
                 button(pane::labelled(MaterialSymbol::DELETE_FOREVER, tr!("proton.pass.erase")))
                 .danger()
                 .small()
-                .on_press(|vault: &mut Pass| vault.erase());
+                .on_press(|vault: &mut Pass| vault.ask_erase());
             } else {
                 button(pane::labelled(MaterialSymbol::EDIT, tr!("proton.pass.edit")))
                 .small()

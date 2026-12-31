@@ -1,3 +1,4 @@
+mod closing;
 mod command;
 mod following;
 mod group;

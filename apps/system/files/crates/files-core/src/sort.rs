@@ -77,6 +77,17 @@ impl Sorting {
         entries.sort_by(|one, other| self.cmp(one, other));
     }
 
+    /// Where each of `entries` belongs, for lists that are kept beside them.
+    #[must_use]
+    pub fn arrange(self, entries: &[Entry]) -> Arrangement {
+        let mut order: Vec<usize> = (0..entries.len()).collect();
+        order.sort_by(|&one, &other| self.cmp(&entries[one], &entries[other]));
+        Arrangement {
+            order,
+            before: entries.len(),
+        }
+    }
+
     #[must_use]
     pub fn cmp(self, one: &Entry, other: &Entry) -> Ordering {
         if self.folders_first {
@@ -95,6 +106,48 @@ impl Sorting {
         };
         self.order
             .apply(by_key.then_with(|| natural_cmp(&one.name, &other.name)))
+    }
+}
+
+/// Which items of a list stay, and in which order.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Arrangement {
+    order: Vec<usize>,
+    before: usize,
+}
+
+impl Arrangement {
+    /// Keeps the items `keeps` answers for, in the order they stand in.
+    #[must_use]
+    pub fn keeping(count: usize, keeps: impl Fn(usize) -> bool) -> Self {
+        Self {
+            order: (0..count).filter(|&index| keeps(index)).collect(),
+            before: count,
+        }
+    }
+
+    #[must_use]
+    pub fn is_unchanged(&self) -> bool {
+        self.order.len() == self.before && self.order.is_sorted()
+    }
+
+    /// Where each earlier item stands now, if it stayed.
+    #[must_use]
+    pub fn places(&self) -> Vec<Option<usize>> {
+        let mut places = vec![None; self.before];
+        for (now, &before) in self.order.iter().enumerate() {
+            places[before] = Some(now);
+        }
+        places
+    }
+
+    #[must_use]
+    pub fn apply<T>(&self, items: Vec<T>) -> Vec<T> {
+        let mut items: Vec<Option<T>> = items.into_iter().map(Some).collect();
+        self.order
+            .iter()
+            .filter_map(|&before| items.get_mut(before)?.take())
+            .collect()
     }
 }
 

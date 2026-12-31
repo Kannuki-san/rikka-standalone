@@ -115,6 +115,9 @@ fn mask_editor(desk: Desk<'_>, scope: &Scope, id: NodeId, mask: &str) -> Element
     let reading = document.clone();
     let scope = scope.clone();
     let commit = desk.act(move |studio| {
+        if !reading.is_modified() {
+            return;
+        }
         let mask = reading.text().trim().to_owned();
         set_kind(studio, &scope, id, NodeKind::Swizzle(mask), None);
         reading.mark_saved();

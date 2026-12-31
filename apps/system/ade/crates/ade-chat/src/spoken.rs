@@ -102,7 +102,7 @@ pub(crate) fn editor<C: Chat>(
         ..
     } = amends;
     let editor = text_editor(&draft)
-        .autofocus(true)
+        .claims_focus(true)
         .gutter(false)
         .family(Family::parse("sans-serif"))
         .font_size(14.0)

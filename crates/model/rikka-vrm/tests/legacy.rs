@@ -1,7 +1,8 @@
 use rikka_model_core::glam::{Vec2, Vec3, Vec4};
 use rikka_model_core::{
-    Alpha, Export, ExportOptions, HumanBone, Import, Instance, Material, Mesh, Model, ModelBuilder,
-    MorphTarget, Node, OutlineWidth, Shading, Submesh, ToonSurface, Transform, Unlit, Vertices,
+    Alpha, Error, Export, ExportOptions, HumanBone, Import, ImportOptions, Instance, Limit, Limits,
+    Material, Mesh, Model, ModelBuilder, MorphTarget, Node, OutlineWidth, Shading, Submesh,
+    ToonSurface, Transform, Unlit, Vertices,
 };
 use rikka_vrm::{ColliderShape, ExpressionPreset, Expressive, VrmVersion};
 use std::sync::Arc;
@@ -132,6 +133,10 @@ fn legacy_avatar() -> Model {
 }
 
 fn legacy_avatar_described(described: serde_json::Value) -> Model {
+    read_described(described, Limits::default()).expect("the avatar is read")
+}
+
+fn read_described(described: serde_json::Value, limits: Limits) -> Result<Model, Error> {
     let exported = Export::new(&legacy_model(), registry())
         .options(ExportOptions::new().embed_resources(true))
         .to_bytes("legacy.gltf")
@@ -146,8 +151,30 @@ fn legacy_avatar_described(described: serde_json::Value) -> Model {
         serde_json::to_vec(&document).expect("a document"),
         registry(),
     )
+    .options(ImportOptions::new().limits(limits))
     .run()
-    .expect("the avatar is read")
+}
+
+#[test]
+fn one_chain_named_again_and_again_stops_at_the_byte_limit() {
+    let mut described = described();
+    described["secondaryAnimation"]["boneGroups"][0]["bones"] = vec![0; 50_000].into();
+    let limits = Limits {
+        max_total_bytes: 1 << 20,
+        ..Limits::default()
+    };
+    let outcome = read_described(described, limits);
+    assert!(
+        matches!(
+            outcome,
+            Err(Error::LimitsExceeded {
+                limit: Limit::TotalBytes,
+                ..
+            })
+        ),
+        "{:?}",
+        outcome.err()
+    );
 }
 
 #[test]

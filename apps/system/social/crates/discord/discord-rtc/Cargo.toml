@@ -20,10 +20,11 @@ name = "main"
 path = "tests/main.rs"
 
 [dependencies]
-davey.workspace = true
 discord-core.workspace = true
+discord-dave.workspace = true
 discord-rtp.workspace = true
 futures-channel.workspace = true
+futures-util.workspace = true
 rikka-net.workspace = true
 rikka-rate-control.workspace = true
 rikka-sync.workspace = true

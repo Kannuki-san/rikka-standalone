@@ -9,6 +9,7 @@ use rikka_web::{
     CloseReason, Event, InjectAt, MessageHandler, SignInPortal, UserContent, UserScript, World,
 };
 use social_kit::{Alert, AlertKind, ViewId};
+use social_surface::UNREACHABLE_RETRY;
 
 use crate::hub::{Bili, Linked, Qr};
 use crate::nav::Route;
@@ -83,6 +84,10 @@ impl Bili {
         if self.failures.contains_key(&key) {
             self.failures.remove(&key);
         }
+        self.reach(key);
+    }
+
+    fn reach(&mut self, key: String) {
         let service = self.service.clone();
         let resumed = key.clone();
         spawn_keyed(
@@ -93,6 +98,14 @@ impl Bili {
                 Ok(None) => bili.expired(&key),
                 Err(error) => {
                     bili.failures.insert(key.clone(), error.to_string());
+                    if matches!(error, bilibili_api::Error::Unreachable(_)) {
+                        let again = key.clone();
+                        after_keyed(
+                            (RESUME, key.clone()),
+                            UNREACHABLE_RETRY,
+                            move |bili: &mut Bili| bili.reach(again.clone()),
+                        );
+                    }
                 }
             },
         );
@@ -157,7 +170,7 @@ impl Bili {
         });
     }
 
-    pub(crate) fn signed_out(&mut self, key: &str) {
+    fn signed_out(&mut self, key: &str) {
         self.expired(key);
         self.links.retain(|linked| linked.key != key);
         self.joined.changed();
@@ -192,7 +205,10 @@ impl Bili {
         self.joined.changed();
         self.failures.remove(key);
         self.saved.set(self.service.accounts());
-        unscoped(|| cancel((POLL, key.to_owned())));
+        unscoped(|| {
+            cancel((RESUME, key.to_owned()));
+            cancel((POLL, key.to_owned()));
+        });
         let next = self.links.first().map(|linked| linked.key.clone());
         let orphans: Vec<ViewId> = self
             .views

@@ -27,6 +27,27 @@ fn captions_strip_timing_tags_and_rolling_lines() {
 }
 
 #[test]
+fn line_said_again_later_is_shown_again() {
+    let captions = Captions::parse(
+        "WEBVTT
+
+00:00:01.000 --> 00:00:02.000
+No.
+
+00:00:05.000 --> 00:00:06.000
+No.
+",
+    );
+    assert_eq!(captions.at(Duration::from_secs(5)).as_deref(), Some("No."));
+}
+
+#[test]
+fn escaped_entities_are_decoded_once() {
+    let captions = Captions::parse("WEBVTT\n\n00:01.000 --> 00:02.000\n&amp;lt;b&amp;gt;\n");
+    assert_eq!(captions.cues()[0].text, "&lt;b&gt;");
+}
+
+#[test]
 fn captions_show_cue_at_time() {
     let captions = Captions::parse(AUTOMATIC);
     assert_eq!(

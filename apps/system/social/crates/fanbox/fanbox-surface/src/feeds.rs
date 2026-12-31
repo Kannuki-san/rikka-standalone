@@ -234,19 +234,19 @@ impl Feeds {
         self.catalog.changed();
     }
 
-    pub(crate) fn patch_like(&mut self, id: &PostId) {
+    pub(crate) fn patch_like(&mut self, id: &PostId, liked: bool) {
         for posts in self.posts.values_mut() {
             for post in &mut posts.items {
                 if &post.id == id {
-                    *post = Arc::new(post.with_like());
+                    *post = Arc::new(post.with_like(liked));
                 }
             }
         }
         for article in self.articles.values_mut() {
             if &article.post.id == id {
-                let mut liked = (**article).clone();
-                liked.post = liked.post.with_like();
-                *article = Arc::new(liked);
+                let mut changed = (**article).clone();
+                changed.post = changed.post.with_like(liked);
+                *article = Arc::new(changed);
             }
         }
         self.catalog.changed();

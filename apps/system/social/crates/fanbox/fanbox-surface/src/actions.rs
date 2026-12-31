@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -53,12 +54,16 @@ impl Fanbox {
         let Some(client) = self.client() else {
             return;
         };
-        self.here_mut().feeds.patch_like(&id);
+        self.here_mut().feeds.patch_like(&id, true);
+        let liked = id.clone();
         spawn(
             async move { client.like(id).await },
-            |fanbox: &mut Fanbox, result: fanbox_api::Result<()>| match result {
+            move |fanbox: &mut Fanbox, result: fanbox_api::Result<()>| match result {
                 Ok(()) => skip_view(),
-                Err(error) => fanbox.failed(&error),
+                Err(error) => {
+                    fanbox.here_mut().feeds.patch_like(&liked, false);
+                    fanbox.failed(&error);
+                }
             },
         );
     }
@@ -129,7 +134,19 @@ impl Fanbox {
         );
     }
 
-    pub(crate) fn delete_comment(&mut self, post: PostId, comment: &Comment) {
+    pub(crate) fn ask_to_delete(&mut self, post: PostId, comment: Comment) {
+        self.here_mut().deleting.set(Some((post, comment)));
+    }
+
+    pub(crate) fn answer_deleting(&mut self, deletes: bool) {
+        if let Some((post, comment)) = self.here_mut().deleting.take()
+            && deletes
+        {
+            self.delete_comment(post, &comment);
+        }
+    }
+
+    fn delete_comment(&mut self, post: PostId, comment: &Comment) {
         let Some(client) = self.client() else {
             return;
         };
@@ -158,10 +175,14 @@ impl Fanbox {
         spawn(
             async move {
                 let count = savings.len();
+                let mut taken = HashSet::with_capacity(count);
                 for (index, saving) in savings.into_iter().enumerate() {
                     let name = rikka_format::safe_file_name(&saving.name)
                         .unwrap_or_else(|| format!("{:03}", index + 1));
-                    client.download(saving.url, folder.join(name)).await?;
+                    let name =
+                        rikka_format::unique_name(&name, |candidate| taken.contains(candidate));
+                    client.download(saving.url, folder.join(&name)).await?;
+                    taken.insert(name);
                 }
                 Ok::<_, fanbox_api::Error>((count, folder))
             },

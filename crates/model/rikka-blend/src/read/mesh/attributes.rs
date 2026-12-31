@@ -1,5 +1,6 @@
 use rikka_model_core::Endian;
 use rikka_types::srgb;
+use rustc_hash::FxHashMap;
 
 use crate::file::{Record, Table, f32s, i16s, i32s};
 
@@ -70,10 +71,13 @@ pub(crate) struct Layer<'a> {
 
 impl<'a> Layer<'a> {
     pub(crate) fn raw(&self) -> Option<&'a [u8]> {
-        self.holder.raw("data")
+        self.holder
+            .raw("data")
+            .filter(|bytes| self.holder.blend().copies(bytes.len()))
     }
 
     pub(crate) fn table(&self, layout: &str) -> Option<Table<'a>> {
+        self.raw()?;
         self.holder.table("data", layout)
     }
 
@@ -81,6 +85,7 @@ impl<'a> Layer<'a> {
         let bytes = self.raw()?;
         let width = data.width();
         match self.single {
+            true if !self.holder.blend().copies(count * width) => None,
             true => bytes.get(..width),
             false => bytes.get(..count * width),
         }
@@ -235,22 +240,10 @@ impl<'a> Attributes<'a> {
 fn custom_data<'a>(data: Record<'a>, domain: Domain, generic: bool, layers: &mut Vec<Layer<'a>>) {
     let records = data.deref_all("layers");
     let total = data.int("totlayer").unwrap_or(0).max(0) as usize;
-    let mut first_of_type: Vec<(i64, usize)> = Vec::new();
+    let mut first_of_type: FxHashMap<i64, usize> = FxHashMap::default();
     for (index, layer) in records.iter().take(total).enumerate() {
         let kind = layer.int("type").unwrap_or(-1);
-        if !first_of_type
-            .iter()
-            .any(|(first_kind, _)| *first_kind == kind)
-        {
-            first_of_type.push((kind, index));
-        }
-    }
-    for (index, layer) in records.iter().take(total).enumerate() {
-        let kind = layer.int("type").unwrap_or(-1);
-        let first = first_of_type
-            .iter()
-            .find(|(first_kind, _)| *first_kind == kind)
-            .map_or(index, |(_, first)| *first);
+        let first = *first_of_type.entry(kind).or_insert(index);
         let leader = records[first];
         let place = (index - first) as i64;
         layers.push(Layer {

@@ -7,6 +7,7 @@ use rikka_ui::{
 };
 
 use crate::control::ControlSize;
+use crate::controls::focus_ring;
 use crate::controls::grab::{Grab, GrabStep};
 use crate::controls::ripple::engaged;
 
@@ -268,12 +269,14 @@ impl Widget for Slider {
         let center = Point::new(bounds.x() + knob / 2.0 + travel * offset, center_y);
         let gripped = knob * grip;
 
+        let handle = Rect::from_circle(center, gripped / 2.0);
         ctx.draw_quad(
-            Quad::new(Rect::from_circle(center, gripped / 2.0))
+            Quad::new(handle)
                 .fill(knob_color)
                 .stroke(1.0, palette.outline)
                 .radius(gripped / 2.0),
         );
+        focus_ring::paint_around(ctx, handle, gripped / 2.0);
     }
 
     fn event(&self, state: &mut SliderState, event: &Event, ctx: &mut EventCtx<'_>) {

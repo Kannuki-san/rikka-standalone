@@ -16,6 +16,7 @@ name = "main"
 path = "tests/main.rs"
 
 [dependencies]
+rikka-color-lookup.workspace = true
 rikka-parallel.workspace = true
 rikka-psd.workspace = true
 rikka-simd.workspace = true

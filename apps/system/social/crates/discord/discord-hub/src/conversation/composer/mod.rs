@@ -5,11 +5,11 @@ pub mod uploads;
 use std::collections::HashMap;
 use std::time::Instant;
 
-use discord_core::{Abilities, Channel, ChannelKind, Emoji, MessageId};
+use discord_core::{Abilities, Channel, ChannelKind, Emoji, Limits, MessageId};
 use rikka_app::prelude::*;
 
 use crate::conversation::Seat;
-use crate::conversation::composer::uploads::Pending;
+use crate::conversation::composer::uploads::{Pending, PickedFiles};
 
 pub use complete::{Offers, Picked};
 
@@ -200,15 +200,42 @@ impl Composer {
             .collect()
     }
 
-    fn admit(&mut self, admitted: Vec<Pending>, refused: Vec<String>) {
-        for pending in &admitted {
-            self.descriptions.insert(pending.id, TextDocument::new(""));
-        }
+    fn admit(&mut self, picked: PickedFiles, limits: Limits) {
+        let mut refused = picked.refused;
+        let (admitted, more) =
+            uploads::admit(&self.uploads, picked.uploads, limits, &mut self.next_upload);
+        refused.extend(more);
+        self.describe(&admitted);
         if !admitted.is_empty() {
             self.uploads.extend(admitted);
         }
         self.refused
             .set((!refused.is_empty()).then(|| refused.join("\n")));
+    }
+
+    fn admit_away(&mut self, seat: &Seat, picked: PickedFiles, limits: Limits) -> Vec<String> {
+        let mut refused = picked.refused;
+        if !picked.uploads.is_empty() {
+            let draft = self.drafts.entry(seat.clone()).or_default();
+            let (admitted, more) = uploads::admit(
+                &draft.uploads,
+                picked.uploads,
+                limits,
+                &mut self.next_upload,
+            );
+            refused.extend(more);
+            draft.uploads.extend(admitted.iter().cloned());
+            self.describe(&admitted);
+        }
+        refused
+    }
+
+    fn describe(&mut self, admitted: &[Pending]) {
+        self.descriptions.extend(
+            admitted
+                .iter()
+                .map(|pending| (pending.id, TextDocument::new(""))),
+        );
     }
 
     pub(super) fn cleared(&mut self) {

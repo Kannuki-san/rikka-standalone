@@ -8,7 +8,7 @@ use crate::timeline::rows::{Row, Rows};
 use crate::timeline::sizing::{GRIP, Sizing};
 use crate::wording;
 
-pub(crate) const WIDTH: f32 = 132.0;
+pub(crate) const WIDTH: f32 = 164.0;
 const GLYPH: f32 = 16.0;
 
 pub(crate) fn headers(project: &Project, rows: &Rows, opening: Option<Element>) -> impl View {

@@ -58,20 +58,12 @@ impl Timeline {
         fetched.sort_by_key(|message| message.id);
         match page {
             Page::Latest => {
-                let pending: Vec<Arc<Message>> = self
-                    .messages
-                    .drain(..)
-                    .filter(|message| message.delivery != Delivery::Delivered)
-                    .collect();
-                self.messages = fetched;
+                self.replace(fetched);
                 self.oldest = fetched_nothing;
                 self.newest = true;
-                for message in pending {
-                    self.place(message);
-                }
             }
             Page::Around(_) => {
-                self.messages = fetched;
+                self.replace(fetched);
                 self.oldest = false;
                 self.newest = false;
             }
@@ -95,6 +87,20 @@ impl Timeline {
                     self.place(message);
                 }
                 self.trim_oldest();
+            }
+        }
+    }
+
+    fn replace(&mut self, fetched: Vec<Arc<Message>>) {
+        let shown = std::mem::replace(&mut self.messages, fetched);
+        for message in shown {
+            let is_unsent = message.delivery != Delivery::Delivered
+                && !self
+                    .messages
+                    .iter()
+                    .any(|sent| sent.nonce.is_some() && sent.nonce == message.nonce);
+            if is_unsent {
+                self.place(message);
             }
         }
     }

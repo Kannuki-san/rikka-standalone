@@ -8,6 +8,12 @@ title = "终端"
 [terminal.tab]
 untitled = "终端"
 
+[terminal.closing]
+tab = "要关闭此标签页吗？"
+window = "要关闭此窗口吗？"
+running = "正在运行：{commands}。关闭后将终止。"
+close = "关闭"
+
 [terminal.settings]
 title = "终端设置"
 appearance = "外观"

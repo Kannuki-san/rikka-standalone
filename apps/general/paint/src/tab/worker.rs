@@ -28,6 +28,7 @@ pub(crate) enum Report {
         facts: DocumentInfo,
         layers: Vec<Layer>,
         figure_ids: FigureIds,
+        history_view: HistoryView,
     },
     Failed(Error),
     Changed {
@@ -42,7 +43,10 @@ pub(crate) enum Report {
     Refused(Error),
     Thumbnails(Vec<(LayerId, Thumbnail)>),
     ThumbnailRefresh(Vec<(LayerId, Thumbnail)>),
-    Chronicled(HistoryView),
+    Settled {
+        generation: u64,
+        history_view: Option<HistoryView>,
+    },
     Selected {
         generation: u64,
         region: Region,
@@ -63,6 +67,7 @@ pub(crate) enum Report {
         path: PathBuf,
         saved: Saved,
         facts: DocumentInfo,
+        history_view: HistoryView,
     },
     Unsaved(Error),
     Sampled {
@@ -343,11 +348,11 @@ fn serve(
     if is_closed() {
         return;
     }
-    report(Report::Chronicled(HistoryView::from_document(&document)));
     report(Report::Opened {
         facts: DocumentInfo::from_document(&document),
         layers: document.layers(),
         figure_ids: document.figure_ids(),
+        history_view: HistoryView::from_document(&document),
     });
     drawing.draw(&mut document, 0, report);
     if is_closed() {
@@ -528,9 +533,10 @@ impl Batch {
                 region: document.selection().clone(),
             });
         }
-        if change.history {
-            report(Report::Chronicled(HistoryView::from_document(document)));
-        }
+        report(Report::Settled {
+            generation,
+            history_view: change.history.then(|| HistoryView::from_document(document)),
+        });
         if let Some(error) = refusal {
             report(Report::Refused(error));
         }
@@ -560,14 +566,12 @@ fn show_preview(document: &mut Document, previewing: Previewing, report: &impl F
 
 fn save(document: &mut Document, path: PathBuf, saving: &Saving, report: &impl Fn(Report)) {
     match document.save(&path, saving) {
-        Ok(saved) => {
-            report(Report::Saved {
-                path,
-                saved,
-                facts: DocumentInfo::from_document(document),
-            });
-            report(Report::Chronicled(HistoryView::from_document(document)));
-        }
+        Ok(saved) => report(Report::Saved {
+            path,
+            saved,
+            facts: DocumentInfo::from_document(document),
+            history_view: HistoryView::from_document(document),
+        }),
         Err(error) => report(Report::Unsaved(error)),
     }
 }

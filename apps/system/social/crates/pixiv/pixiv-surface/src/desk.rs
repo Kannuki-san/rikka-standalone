@@ -1,6 +1,7 @@
 use pixiv_api::Visibility;
 use rikka_app::prelude::*;
 use rikka_widgets::{column, row};
+use social_surface::comments;
 
 use crate::hub::{Marking, Pixiv, Stage};
 use crate::{brand, pages, rail, signing, viewer};
@@ -90,6 +91,9 @@ fn overlays(pixiv: &Pixiv) -> Element {
     let mut layers: Vec<Element> = Vec::new();
     if let Some(marking) = pixiv.here().marking.as_ref() {
         layers.extend(marking_sheet(marking));
+    }
+    if pixiv.here().deleting.is_some() {
+        layers.extend(comments::delete_prompt(body(), Pixiv::answer_deleting));
     }
     if pixiv.here().viewer.viewing().is_some() {
         layers.push(

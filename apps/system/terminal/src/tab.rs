@@ -17,6 +17,16 @@ use crate::terminal::Terminal;
 struct Wire {
     sender: Sender<Terminal>,
     id: u64,
+    exited: bool,
+}
+
+impl Wire {
+    fn send(&self, report: Report) {
+        let id = self.id;
+        let _ = self
+            .sender
+            .send(move |terminal: &mut Terminal| terminal.report(id, report));
+    }
 }
 
 #[derive(Debug)]
@@ -24,23 +34,26 @@ struct Reporter(Mutex<Wire>);
 
 impl Reporter {
     fn new(sender: Sender<Terminal>, id: u64) -> Self {
-        Self(Mutex::new(Wire { sender, id }))
+        Self(Mutex::new(Wire {
+            sender,
+            id,
+            exited: false,
+        }))
     }
 
     fn forward(&self, report: Report) {
-        let wire = self.wire();
-        let id = wire.id;
-        let _ = wire
-            .sender
-            .send(move |terminal: &mut Terminal| terminal.report(id, report));
+        let mut wire = self.0.lock();
+        wire.exited |= matches!(report, Report::Exited);
+        wire.send(report);
     }
 
     fn rewire(&self, sender: Sender<Terminal>, id: u64) {
-        *self.wire() = Wire { sender, id };
-    }
-
-    fn wire(&self) -> rikka_sync::MutexGuard<'_, Wire> {
-        self.0.lock()
+        let mut wire = self.0.lock();
+        wire.sender = sender;
+        wire.id = id;
+        if wire.exited {
+            wire.send(Report::Exited);
+        }
     }
 }
 
@@ -108,6 +121,10 @@ impl Tab {
 
     pub(crate) fn working_directory(&self) -> Option<PathBuf> {
         self.session.working_directory()
+    }
+
+    pub(crate) fn running_command(&self) -> Option<String> {
+        self.session.running_command()
     }
 
     pub(crate) fn open_find(&self) {

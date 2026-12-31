@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::document::{Document, OutfitDefinition, Overlap};
+use crate::document::{Document, Expression, OutfitDefinition, Overlap};
 use crate::error::{Error, Result};
 use crate::key::Key;
 use crate::mesh::{Mesh, Morph};
@@ -494,6 +494,13 @@ impl Document {
     #[must_use]
     pub fn expanded(&self, expressions: &BTreeMap<Key, f32>) -> BTreeMap<Key, f32> {
         crate::expression::expand(&self.body.expressions, expressions)
+    }
+
+    /// The expression and all it includes, each with the whole weight it takes when the
+    /// expression is fully on.
+    #[must_use]
+    pub fn included(&self, expression: &Key) -> Vec<(&Expression, f32)> {
+        crate::expression::included(&self.body.expressions, expression)
     }
 }
 

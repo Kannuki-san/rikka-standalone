@@ -4,6 +4,7 @@ name = "简体中文"
 
 [settings]
 title = "设置"
+unchosen = "未选择"
 
 [settings.group]
 personal = "个性化"
@@ -525,6 +526,9 @@ items = "已保存的密码和登录信息"
 empty = "没有已保存的项目"
 locked-items = "解锁密钥环以查看已保存的项目。"
 owner = "{app} · {date} 更改"
+delete = "删除"
+"delete-cancel" = "取消"
+"delete-body" = "保存它的应用将无法再读取，可能需要重新登录。此操作无法撤销。"
 unavailable = "无法连接密钥环：{reason}"
 
 [settings.keyring.app]
@@ -537,6 +541,7 @@ remote = "远程桌面"
 twitter = "X"
 pixiv = "pixiv"
 bilibili = "哔哩哔哩"
+youtube = "YouTube"
 web-search = "ADE 网页搜索"
 other = "其他应用"
 
@@ -1135,6 +1140,9 @@ close = "关闭"
 overridden = "{files} 在“设置”之外被更改，此处的编辑已放弃。请检查后重新应用。"
 refused = "无法写入设置：{reason}"
 unavailable = "无法读取 NixOS 配置：{reason}"
+leaving = "不应用就关闭吗？"
+leaving-detail = "系统更改尚未应用。关闭“设置”会放弃这些更改。"
+leave = "放弃并关闭"
 
 [settings.system]
 machine = "设备"

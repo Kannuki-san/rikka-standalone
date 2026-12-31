@@ -2,14 +2,15 @@ use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use discord_core::{EncodedVideo, VideoShape};
+use discord_dave::SILENCE;
 use rikka_sync::Mutex;
 use tokio::sync::Notify;
-
-use crate::format::{SILENCE, SILENCE_FRAMES};
 
 const FRAMES: usize = 16;
 
 const VIDEO_FRAMES: usize = 8;
+
+const SILENCE_FRAMES: usize = 5;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Outgoing {

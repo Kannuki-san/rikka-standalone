@@ -13,6 +13,7 @@ use crate::io::{ByteSource, CustomIo};
 use crate::options::Options;
 use crate::packet::Packet;
 use crate::path::file_url;
+use rikka_types::Remote;
 
 const ARRIVING_PROBE_PACKETS: core::ffi::c_int = 1;
 const NETWORK: &[(&CStr, &CStr)] = &[
@@ -43,18 +44,19 @@ impl InputContext {
         )
     }
 
-    pub fn open_remote(
-        url: &str,
-        headers: &[(String, String)],
-        interrupt: &Interrupt,
-    ) -> Result<Self> {
-        let url = CString::new(url).map_err(|_| Error::Unsupported("url contains NUL".into()))?;
+    pub fn open_remote(remote: &Remote, interrupt: &Interrupt) -> Result<Self> {
+        let url = CString::new(remote.url())
+            .map_err(|_| Error::Unsupported("url contains NUL".into()))?;
         let mut options = Confinement::Web.options()?;
         for (key, value) in NETWORK {
             options.set(key, value)?;
         }
-        if let Some(headers) = header_block(headers)? {
+        if let Some(headers) = header_block(remote.headers())? {
             options.set(c"headers", &headers)?;
+        }
+        if let Some(piece) = remote.piece() {
+            options.set_text(c"request_size", piece.to_string())?;
+            options.set(c"multiple_requests", c"1")?;
         }
         let ctx = allocated()?;
         unsafe { (*ctx).interrupt_callback = interrupt.callback() };

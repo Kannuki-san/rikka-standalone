@@ -1,7 +1,8 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use rikka_app::prelude::*;
 
+use crate::occupancy::{Edits, Occupancy};
 use crate::project;
 use crate::screen::Screen;
 use crate::vigil::Vigil;
@@ -37,7 +38,7 @@ struct Window {
 pub(crate) struct Roster {
     frames: Tracked<BTreeMap<FrameId, Frame>>,
     #[untracked]
-    occupied: BTreeSet<ProjectId>,
+    occupied: BTreeMap<ProjectId, Occupancy>,
     #[untracked]
     windows: BTreeMap<FrameId, Window>,
     #[untracked]
@@ -191,18 +192,43 @@ impl Roster {
     }
 
     pub(crate) fn is_occupied(&self, project: ProjectId) -> bool {
-        self.occupied.contains(&project)
+        self.occupied.contains_key(&project)
     }
 
-    pub(crate) fn occupy(&mut self, project: ProjectId, occupied: bool) {
-        match occupied {
-            true => self.occupied.insert(project),
-            false => self.occupied.remove(&project),
+    pub(crate) fn edits_of(&self, project: ProjectId) -> Edits {
+        self.occupied
+            .get(&project)
+            .map_or(Edits::Saved, |occupancy| occupancy.edits)
+    }
+
+    pub(crate) fn is_last_visible(&self, id: FrameId) -> bool {
+        self.windows
+            .iter()
+            .all(|(other, window)| *other == id || window.hidden)
+    }
+
+    pub(crate) fn tuck_away(&self, id: FrameId) {
+        let Some(window) = self.windows.get(&id) else {
+            return;
+        };
+        let hidden = window
+            .sender
+            .send(|_: &mut Shared<Workbench>| request_window(WindowRequest::Hide));
+        if hidden.is_err() {
+            tracing::warn!("failed to hide an ADE window");
+        }
+    }
+
+    pub(crate) fn occupy(&mut self, project: ProjectId, occupancy: Occupancy) {
+        match occupancy.is_idle() {
+            true => self.occupied.remove(&project),
+            false => self.occupied.insert(project, occupancy),
         };
         self.watch_over();
-        if !occupied && self.shown_in(project).is_none() {
+        if occupancy.is_idle() && self.shown_in(project).is_none() {
             act_unscoped(move |workbench: &mut Workbench| workbench.retire_later(project));
         }
+        act_unscoped(Workbench::edits_settled);
         self.settle_residency();
     }
 
@@ -212,9 +238,9 @@ impl Roster {
     }
 
     fn watch_over(&mut self) {
-        let occupied = !self.occupied.is_empty();
+        let answering = self.occupied.values().any(|occupancy| occupancy.answering);
         if let Some(vigil) = self.vigil.as_mut() {
-            vigil.occupied(occupied);
+            vigil.occupied(answering);
         }
     }
 

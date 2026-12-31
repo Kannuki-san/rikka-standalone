@@ -10,6 +10,7 @@ use crate::{brand, pictures, wording};
 pub(crate) const CAPTION: f32 = 76.0;
 const LABEL_LINE: f32 = 20.0;
 const FACE: f32 = 40.0;
+const ROOM_FOR_DANMAKU: f32 = 200.0;
 
 fn overlay_badge(label: String, tint: Color) -> Element {
     container(
@@ -41,7 +42,7 @@ pub(crate) fn thumbnail(video: &Video, width: f32) -> Element {
             .any(),
         );
     }
-    if video.stat.danmaku > 0 {
+    if video.stat.danmaku > 0 && width >= ROOM_FOR_DANMAKU {
         stats.push(
             row! {
                 icon(MaterialSymbol::SUBTITLES).extent(Length::px(14.0)).color(Color::WHITE);
@@ -113,10 +114,12 @@ pub(crate) fn video_tile(video: &Video, width: f32) -> Element {
         thumbnail(video, width);
         clamp(text(video.title.clone()).label().semibold(), 2.0, LABEL_LINE);
         if let Some(reason) = reason {
-            container(text(reason).caption().color(brand::accent()).no_wrap())
-                .padding(Inset::xy(Space::TIGHT, Space::NONE))
-                .radius(Corner::Detail)
-                .background(brand::accent().with_alpha(0.12));
+            row! {
+                container(text(reason).caption().color(brand::accent()).no_wrap())
+                    .padding(Inset::xy(Space::TIGHT, Space::NONE))
+                    .radius(Corner::Detail)
+                    .background(brand::accent().with_alpha(0.12));
+            };
         }
         row! {
             owner_link(video.owner.name.clone(), video.owner.mid).shrink(1.0).min_width(0.0);

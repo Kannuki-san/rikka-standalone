@@ -1,4 +1,5 @@
 use std::fmt;
+use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -11,6 +12,7 @@ pub enum Locator {
 pub struct Remote {
     url: String,
     headers: Vec<(String, String)>,
+    piece: Option<NonZeroU32>,
 }
 
 impl Remote {
@@ -19,7 +21,20 @@ impl Remote {
         Remote {
             url: url.into(),
             headers: Vec::new(),
+            piece: None,
         }
+    }
+
+    /// Asks for this many bytes at a time, for servers that refuse to hand out a whole file at once.
+    #[must_use]
+    pub fn in_pieces_of(mut self, bytes: NonZeroU32) -> Remote {
+        self.piece = Some(bytes);
+        self
+    }
+
+    #[must_use]
+    pub fn piece(&self) -> Option<NonZeroU32> {
+        self.piece
     }
 
     #[must_use]

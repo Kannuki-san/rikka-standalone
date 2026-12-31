@@ -24,6 +24,10 @@ pub trait Surface: State {
 
     fn close(&mut self, view: ViewId);
 
+    fn wait_to_play(&mut self, view: ViewId) {
+        let _ = view;
+    }
+
     fn arrange(&mut self, view: ViewId, room: Room);
 
     fn view(&self, view: ViewId) -> Element;

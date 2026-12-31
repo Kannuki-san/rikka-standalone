@@ -15,7 +15,6 @@ use crate::status_error::{BODY_LIMIT, StatusError};
 
 pub(crate) type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
-#[derive(Debug)]
 pub(crate) struct Connector {
     pub(crate) url: Url,
     pub(crate) headers: HeaderMap,

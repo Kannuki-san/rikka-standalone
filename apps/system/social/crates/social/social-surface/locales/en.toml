@@ -20,6 +20,11 @@ hours = "{count}h ago"
 days = "{count}d ago"
 date = "{month}/{day}/{year}"
 
+[social.comments]
+delete-title = "Delete this comment?"
+delete-body = "This can’t be undone."
+delete = "Delete"
+
 [social.downloads]
 open-folder = "Open folder"
 preparing = "Preparing…"

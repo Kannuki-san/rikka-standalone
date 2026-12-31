@@ -216,6 +216,7 @@ fn editing(form: &PasswordForm) -> impl View {
             tr!("settings.users.current-password"),
             secret_field(form, &form.current)
                 .autofocus(true)
+                .claims_focus(true)
                 .error(form.failure == Some(Failure::Incorrect)),
         );
         field(

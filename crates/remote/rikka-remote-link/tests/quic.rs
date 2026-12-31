@@ -1,8 +1,8 @@
-use std::net::{Ipv6Addr, SocketAddr};
+use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
 
 use rikka_remote_link::{
-    LinkError, SERVER_NAME, ServerIdentity, Trust, client_config, client_endpoint, read_message,
-    server_endpoint,
+    IDLE_TIMEOUT, LinkError, SERVER_NAME, ServerIdentity, Trust, client_config, client_endpoint,
+    connect, read_message, server_endpoint,
 };
 use rikka_remote_wire::{ClientMessage, LONGEST_MESSAGE, ServerMessage};
 
@@ -26,6 +26,44 @@ fn identities_persist_with_owner_only_permissions() {
     assert_eq!(made.pin(), loaded.pin());
     let mode = std::fs::metadata(&path).unwrap().permissions().mode();
     assert_eq!(mode & 0o777, 0o600);
+}
+
+#[test]
+fn server_is_reached_past_an_address_that_stays_silent() {
+    let folder = tempfile::tempdir().unwrap();
+    let identity = ServerIdentity::load_or_create(&folder.path().join("a.pem"), "host").unwrap();
+    let impostor = ServerIdentity::load_or_create(&folder.path().join("b.pem"), "host").unwrap();
+    let silent = std::net::UdpSocket::bind((Ipv6Addr::LOCALHOST, 0)).unwrap();
+    runtime().block_on(async {
+        let server = server_endpoint(&identity, 0).unwrap();
+        let port = server.local_addr().unwrap().port();
+        let serving = tokio::spawn(async move {
+            let mut kept = Vec::new();
+            while let Some(incoming) = server.accept().await {
+                kept.extend(incoming.await);
+            }
+        });
+        let addresses = [
+            silent.local_addr().unwrap(),
+            SocketAddr::new(Ipv4Addr::LOCALHOST.into(), port),
+        ];
+        let client = client_endpoint().unwrap();
+        let (connection, pin) = tokio::time::timeout(
+            IDLE_TIMEOUT / 2,
+            connect(&client, addresses, Some(identity.pin())),
+        )
+        .await
+        .expect("the silent address holds nothing up")
+        .unwrap();
+        assert_eq!(connection.remote_address().port(), port);
+        assert_eq!(pin, Some(identity.pin()));
+
+        let changed = connect(&client, addresses, Some(impostor.pin())).await;
+        assert!(matches!(changed, Err(LinkError::PinChanged(seen)) if seen == identity.pin()));
+        let nowhere = connect(&client, [], None).await;
+        assert!(matches!(nowhere, Err(LinkError::NoAddress)));
+        serving.abort();
+    });
 }
 
 #[test]

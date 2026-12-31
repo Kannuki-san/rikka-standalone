@@ -9,6 +9,7 @@ use crate::stat::{self, Identity, Stat};
 use crate::users::Users;
 
 const SLOW_REFRESH: Duration = Duration::from_secs(4);
+const LONGEST_COMM: usize = 15;
 
 #[derive(Clone, Copy, Debug)]
 struct Counter {
@@ -182,12 +183,23 @@ fn share(ticks_per_second: f32, capacity: f32) -> f32 {
 
 fn name(pid: i32, stat: &Stat, identity: &Identity) -> String {
     if !stat.comm.is_empty() {
-        return stat.comm.clone();
+        return whole_name(&stat.comm, &identity.command)
+            .unwrap_or(&stat.comm)
+            .to_owned();
     }
     if !identity.program.is_empty() {
         return identity.program.clone();
     }
     pid.to_string()
+}
+
+fn whole_name<'a>(comm: &str, command: &'a str) -> Option<&'a str> {
+    if comm.len() < LONGEST_COMM {
+        return None;
+    }
+    let program = command.split(' ').next()?;
+    let name = program.rsplit('/').next()?;
+    name.starts_with(comm).then_some(name)
 }
 
 fn pids() -> Vec<i32> {

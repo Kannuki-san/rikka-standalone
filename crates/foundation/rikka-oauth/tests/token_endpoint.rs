@@ -47,6 +47,41 @@ async fn exchanges_code_with_verifier_and_secret() {
 }
 
 #[tokio::test]
+async fn redirect_never_carries_a_secret_to_another_origin() {
+    let (elsewhere, leaked) = serve("200 OK", json!({ "access_token": "stolen" })).await;
+    let (endpoint, asked) = serve(
+        format!("307 Temporary Redirect\r\nLocation: {elsewhere}").leak(),
+        json!({}),
+    )
+    .await;
+    let client = Client::builder("rikka", endpoint)
+        .secret("notasecret")
+        .build()
+        .expect("a client");
+
+    let answer = client.refresh("old").send().await;
+
+    assert!(
+        matches!(answer, Err(Error::Http(rikka_net::Error::ForeignRedirect))),
+        "{answer:?}"
+    );
+    asked.await.expect("the server ran");
+    assert!(!leaked.is_finished());
+}
+
+#[tokio::test]
+async fn endless_lifetime_is_kept() {
+    let (endpoint, _request) = serve(
+        "200 OK",
+        json!({ "access_token": "fresh", "expires_in": u64::MAX }),
+    )
+    .await;
+    let client = Client::new("rikka", endpoint).expect("a client");
+    let token = client.refresh("old").send().await.expect("a token");
+    assert_eq!(token.expires_at(), Some(u64::MAX));
+}
+
+#[tokio::test]
 async fn refresh_keeps_unrotated_refresh_token() {
     let (endpoint, request) = serve("200 OK", json!({ "access_token": "renewed" })).await;
     let client = Client::builder("rikka", endpoint)

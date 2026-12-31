@@ -1,6 +1,23 @@
 use rikka_net::EventDecoder;
 
 #[test]
+fn endless_event_ends_decoding() {
+    let filler = [vec![b'a'; (1 << 20) - 6], b"\ndata:".to_vec()].concat();
+    for unbroken in [&vec![b'a'; 1 << 20], &filler] {
+        let mut decoder = EventDecoder::new();
+        decoder.push(b"data: kept\n\ndata:");
+        for _ in 0..65 {
+            decoder.push(unbroken);
+        }
+        decoder.push(b"\n\ndata: ignored\n\n");
+
+        assert!(decoder.is_overlong());
+        assert_eq!(decoder.next_event().unwrap().data(), "kept");
+        assert!(decoder.next_event().is_none());
+    }
+}
+
+#[test]
 fn decodes_standard_event_stream_across_chunks() {
     let stream = "\u{feff}id: a\0b\ndata: x\n\n: keep-alive\r\n\r\nevent: ping\n\ndata: cr\r\rdata: one\r\ndata: two\r\n\r\nid: 7\ndata\n\ndata: b\n\n";
     let mut decoder = EventDecoder::new();

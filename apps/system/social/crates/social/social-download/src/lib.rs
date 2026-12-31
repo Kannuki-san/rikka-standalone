@@ -9,7 +9,7 @@ use rikka_types::{CancelToken, Locator};
 
 const EXTENSION: &str = "mp4";
 const PARTIAL: &str = "part";
-const LONGEST_TITLE: usize = 150;
+const LONGEST_TITLE: usize = 180;
 const FORBIDDEN: &[char] = &['/', '\\', ':', '*', '?', '"', '<', '>', '|', '\0'];
 
 #[derive(Debug, thiserror::Error)]
@@ -92,12 +92,8 @@ pub fn file_stem(title: &str, id: &str) -> String {
             },
         )
         .collect();
-    let title: String = title
-        .trim()
-        .trim_matches('.')
-        .chars()
-        .take(LONGEST_TITLE)
-        .collect();
+    let title = title.trim().trim_matches('.');
+    let title = title[..title.floor_char_boundary(LONGEST_TITLE)].trim_end();
     match title.is_empty() {
         true => id.to_owned(),
         false => format!("{title} [{id}]"),

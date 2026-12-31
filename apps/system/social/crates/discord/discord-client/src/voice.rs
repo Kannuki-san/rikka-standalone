@@ -1,9 +1,8 @@
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use discord_core::{ChannelId, UserId, VoiceEvent, VoiceEvents, VoiceSink};
-use discord_rtc::{Endpoint, Role, Transport};
+use discord_rtc::{Connection, Endpoint, Role};
 use rikka_sync::Mutex;
 use serde_json::json;
 use tokio::runtime::Handle;
@@ -52,8 +51,7 @@ struct Active {
     channel: Mutex<String>,
     session: Mutex<String>,
     sink: VoiceSink,
-    transport: Mutex<Option<Arc<Transport>>>,
-    leaving: AtomicBool,
+    connection: Arc<Connection>,
     runtime: Handle,
 }
 
@@ -66,37 +64,18 @@ impl Active {
         }
     }
 
-    fn shut(&self) {
-        self.leaving.store(true, Ordering::SeqCst);
-        if let Some(transport) = self.transport.lock().take() {
-            transport.close();
-        }
-    }
-
-    fn reopen(self: &Arc<Self>, token: String, endpoint: String) {
-        let active = Arc::clone(self);
-        self.runtime.spawn(async move {
-            if let Some(old) = active.transport.lock().take() {
-                old.close();
-            }
-            let channel = snowflake::id(&active.channel.lock());
-            let target = Endpoint {
-                endpoint,
-                token,
-                server: active.server,
-                channel,
-                group: ChannelId::get(channel),
-                user: active.user,
-                session: active.session.lock().clone(),
-            };
-            match Transport::open(target, Role::Voice, active.sink.clone()).await {
-                Ok(transport) if !active.leaving.load(Ordering::SeqCst) => {
-                    *active.transport.lock() = Some(Arc::new(transport));
-                }
-                Ok(transport) => transport.close(),
-                Err(error) => active.sink.send(VoiceEvent::Ended(Some(error))),
-            }
-        });
+    fn reopen(&self, token: String, endpoint: String) {
+        let channel = snowflake::id(&self.channel.lock());
+        let target = Endpoint {
+            endpoint,
+            token,
+            server: self.server,
+            channel,
+            group: ChannelId::get(channel),
+            user: self.user,
+            session: self.session.lock().clone(),
+        };
+        self.runtime.spawn(self.connection.reopen(target));
     }
 }
 
@@ -131,15 +110,11 @@ impl std::fmt::Debug for Line {
 
 impl Line {
     pub fn send(&self, opus: &[u8]) {
-        if let Some(transport) = self.active.transport.lock().as_ref() {
-            transport.send(opus);
-        }
+        self.active.connection.send(opus);
     }
 
     pub fn speaking(&self, on: bool) {
-        if let Some(transport) = self.active.transport.lock().as_ref() {
-            transport.speaking(on);
-        }
+        self.active.connection.speaking(on);
     }
 
     pub fn set_self(&self, muted: bool, deafened: bool) {
@@ -155,10 +130,9 @@ impl Line {
     }
 
     pub fn leave(&self) {
-        if self.active.leaving.load(Ordering::SeqCst) {
+        if !self.active.connection.end(None) {
             return;
         }
-        self.active.shut();
         if let Some(account) = self.account.upgrade() {
             account.streams().end_all(&account);
             account.voice().forget(&self.active);
@@ -182,7 +156,7 @@ pub(crate) struct Seat {
 impl Voice {
     pub(crate) fn seat(&self) -> Option<Seat> {
         let active = self.inner.lock().active.clone()?;
-        if active.leaving.load(Ordering::SeqCst) {
+        if active.connection.has_ended() {
             return None;
         }
         let channel = active.channel.lock().clone();
@@ -209,10 +183,7 @@ impl Voice {
                     match channel.as_deref() {
                         None => {
                             inner.active = None;
-                            if !active.leaving.load(Ordering::SeqCst) {
-                                active.shut();
-                                active.sink.send(VoiceEvent::Ended(None));
-                            }
+                            active.connection.end(None);
                         }
                         Some(moved) if *active.channel.lock() != moved => {
                             *active.channel.lock() = moved.to_owned();
@@ -256,7 +227,7 @@ impl Voice {
             return;
         };
         account.streams().end_all(account);
-        active.shut();
+        active.connection.end(None);
         account.send(commands::voice_state(
             active.guild.as_deref(),
             None,
@@ -299,7 +270,7 @@ impl Voice {
             inner.active.take()
         };
         if let Some(previous) = previous {
-            previous.shut();
+            previous.connection.end(None);
             if previous.guild != guild {
                 account.send(commands::voice_state(
                     previous.guild.as_deref(),
@@ -337,20 +308,18 @@ impl Voice {
         let voice_channel: ChannelId = snowflake::id(&channel);
         let target = Endpoint {
             endpoint,
-            token: server.token,
+            token: server.token.clone(),
             server: host,
             channel: voice_channel,
             group: voice_channel.get(),
             user,
             session: voice_session.session.clone(),
         };
-        let transport = match Transport::open(target, Role::Voice, sink.clone()).await {
-            Ok(transport) => transport,
-            Err(error) => {
-                account.send(commands::voice_state(guild.as_deref(), None, false, false));
-                return Err(error.into());
-            }
-        };
+        let connection = Arc::new(Connection::new(Role::Voice, sink.clone()));
+        if let Err(error) = connection.open(target).await {
+            account.send(commands::voice_state(guild.as_deref(), None, false, false));
+            return Err(error.into());
+        }
         let active = Arc::new(Active {
             guild,
             server: host,
@@ -358,11 +327,21 @@ impl Voice {
             channel: Mutex::new(channel.clone()),
             session: Mutex::new(voice_session.session),
             sink,
-            transport: Mutex::new(Some(Arc::new(transport))),
-            leaving: AtomicBool::new(false),
+            connection,
             runtime: account.runtime().clone(),
         });
-        voice.inner.lock().active = Some(Arc::clone(&active));
+        let newest = {
+            let mut inner = voice.inner.lock();
+            inner.active = Some(Arc::clone(&active));
+            inner.server.clone()
+        };
+        if let Some(newest) = newest
+            && newest.token != server.token
+            && active.hosts(newest.guild.as_deref(), newest.channel.as_deref())
+            && let Some(endpoint) = newest.endpoint
+        {
+            active.reopen(newest.token, endpoint);
+        }
         Ok(Call {
             channel: snowflake::id(&channel),
             line: Line {

@@ -16,6 +16,9 @@ pub enum Error {
         source: serde_json::Error,
     },
 
+    #[error("failed to encode the sign-in: {0}")]
+    Value(#[source] serde_json::Error),
+
     #[error("failed to reach the keyring: {0}")]
     Keyring(#[from] rikka_secrets::Error),
 

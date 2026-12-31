@@ -198,7 +198,7 @@ impl Session {
         for HostFile { place, file } in &place.files {
             volume.provide(place, file.clone());
         }
-        let images = ImageStore::new(place.cache.clone(), volume.layers().clone())?;
+        let images = ImageStore::new(&place.cache, volume.layers().clone())?;
         let mapped = AddressSpace::default();
         processor::expect_needed()?;
         Topology::current().keep_to_numbered()?;

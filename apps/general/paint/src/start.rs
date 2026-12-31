@@ -15,6 +15,15 @@ const TILE: f32 = 168.0;
 const WIDEST: f32 = 920.0;
 const GLYPH: f32 = 32.0;
 
+fn labelled(symbol: MaterialSymbol, label: Label) -> impl View {
+    row! {
+        icon(symbol);
+        text(label);
+    }
+    .gap(Space::SNUG)
+    .align_items(Align::Center)
+}
+
 pub(crate) fn page(paint: &Paint) -> impl View {
     let recent = paint.recent();
     let tiles: Vec<Element> = recent.iter().map(|file| tile(file).build()).collect();
@@ -23,17 +32,17 @@ pub(crate) fn page(paint: &Paint) -> impl View {
             .extent(Length::px(EMBLEM))
             .color(palette().accent);
         text(tr!("paint.title")).title();
-        button(
-            row! {
-                icon(MaterialSymbol::FOLDER_OPEN);
-                text(tr!("paint.start.open"));
-            }
-            .gap(Space::SNUG)
-            .align_items(Align::Center),
-        )
-        .primary()
-        .large()
-        .on_press(Paint::show_open_dialog);
+        row! {
+            button(labelled(MaterialSymbol::FOLDER_OPEN, tr!("paint.start.open")))
+                .primary()
+                .large()
+                .on_press(Paint::show_open_dialog);
+            button(labelled(MaterialSymbol::NOTE_ADD, tr!("paint.start.new")))
+                .secondary()
+                .large()
+                .on_press(Paint::begin_new_image);
+        }
+        .gap(Space::SNUG);
         if !tiles.is_empty() {
             column! {
                 text(tr!("paint.start.recent")).bold();

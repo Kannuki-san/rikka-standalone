@@ -20,6 +20,7 @@ name = "main"
 path = "tests/main.rs"
 
 [dependencies]
+futures-util.workspace = true
 rikka-fs.workspace = true
 rikka-net.workspace = true
 tracing.workspace = true

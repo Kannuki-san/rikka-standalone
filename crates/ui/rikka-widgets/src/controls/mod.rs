@@ -4,6 +4,7 @@ pub(crate) mod choice;
 pub(crate) mod color;
 pub(crate) mod copy_button;
 pub(crate) mod drag_source;
+pub(crate) mod focus_ring;
 pub(crate) mod gauge;
 pub(crate) mod grab;
 pub(crate) mod live_progress;

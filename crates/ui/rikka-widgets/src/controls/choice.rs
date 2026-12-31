@@ -1,7 +1,8 @@
 use rikka_types::{Rect, RoundedRect};
-use rikka_ui::{Align, Env, Inset, Layout, Length, PaintCtx, Style};
+use rikka_ui::{Align, Corner, Env, Inset, Layout, Length, PaintCtx, Style};
 
 use crate::control::ControlSize;
+use crate::controls::focus_ring;
 use crate::controls::press::Press;
 use crate::controls::ripple::Ripple;
 
@@ -53,5 +54,6 @@ pub(crate) fn paint_row(
         RoundedRect::circle(indicator.center(), target / 2.0),
         interactive,
     );
+    focus_ring::paint_within(ctx, bounds, Corner::Item.into());
     indicator
 }

@@ -79,6 +79,7 @@ fn backup(installer: &Installer) -> rikka_widgets::Flex {
             text_field(&forms.backup_path)
                 .placeholder("/run/rikka-installer/drives/…/laptop.rikka-backup")
                 .on_change(Installer::restore_typed)
+                .enabled(!restoring.reading)
                 .fill_width(),
             fields::problem(installer, Topic::BackupPath),
         )
@@ -88,7 +89,8 @@ fn backup(installer: &Installer) -> rikka_widgets::Flex {
             row! {
                 fields::secret_input(installer, &forms.backup_passphrase)
                     .on_change(Installer::restore_typed)
-                    .on_submit(Installer::next);
+                    .on_submit(Installer::next)
+                    .enabled(!restoring.reading);
                 fields::reveal(installer);
             }
             .gap(Space::TIGHT)
@@ -115,6 +117,7 @@ fn repository(installer: &Installer) -> rikka_widgets::Flex {
                 .placeholder("https://example.com/me/rikka.git")
                 .on_change(Installer::restore_typed)
                 .on_submit(Installer::next)
+                .enabled(!installer.restoring().reading)
                 .fill_width(),
             fields::problem(installer, Topic::Repository),
         )

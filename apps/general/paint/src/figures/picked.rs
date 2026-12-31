@@ -80,13 +80,26 @@ impl FigureSelection {
         if let Some(live) = self.0.live.borrow().as_ref() {
             return live.clone();
         }
+        self.latest(committed)
+    }
+
+    pub(crate) fn latest(&self, committed: &[Figure]) -> Vec<Figure> {
+        self.0.observers.read();
         let ids = self.0.ids.borrow();
         let settling = self.0.settling.borrow();
-        let source = settling
+        let ordered = settling
             .as_ref()
-            .map_or(committed, |(figures, _)| figures.as_slice());
-        source
+            .map_or(&[][..], |(figures, _)| figures.as_slice());
+        let arriving = ordered
             .iter()
+            .filter(|figure| committed.iter().all(|held| held.id != figure.id));
+        committed
+            .iter()
+            .map(|held| {
+                let changed = ordered.iter().find(|figure| figure.id == held.id);
+                changed.unwrap_or(held)
+            })
+            .chain(arriving)
             .filter(|figure| ids.contains(&figure.id))
             .cloned()
             .collect()

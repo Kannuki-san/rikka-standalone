@@ -259,6 +259,7 @@ pub(crate) struct Animator {
     seat: Option<ToolRegistration>,
     undo_groups: u64,
     job: Option<Job>,
+    leaving_export: bool,
     exporter: Option<serving::Answer>,
     seen: Option<serving::Seen>,
     pouring: Pouring,
@@ -356,6 +357,7 @@ impl Animator {
             seat: None,
             undo_groups: 0,
             job: None,
+            leaving_export: false,
             exporter: None,
             seen: None,
             pouring: Pouring {

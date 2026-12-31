@@ -1,6 +1,7 @@
 mod animation;
 mod budget;
 mod codecs;
+mod damaged;
 mod ffmpeg;
 mod fixtures;
 mod gradient;

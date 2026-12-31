@@ -1,5 +1,8 @@
+use std::cell::Cell;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::{Arc, LazyLock, mpsc};
+use std::time::{Duration, Instant};
 
 use music_core::{Error, Result};
 use music_stream::{Scan, answer_text, api_client};
@@ -21,6 +24,9 @@ const SOLVER_THREAD: &str = "rikka-youtube-js";
 const JS_STACK: usize = 16 * 1024 * 1024;
 const THREAD_STACK: usize = 64 * 1024 * 1024;
 const MEMORY: usize = 512 * 1024 * 1024;
+const PREPARING: Duration = Duration::from_secs(60);
+const SOLVING: Duration = Duration::from_secs(10);
+const TRUSTED_FOR: Duration = Duration::from_hours(6);
 
 const PREPROCESS: &str = r#"
 var __prepared = jsc({
@@ -61,7 +67,13 @@ const RUN: &str = r#"
 pub(crate) struct Solving {
     http: Http,
     cache: PathBuf,
-    ready: Mutex<Option<Arc<Solver>>>,
+    ready: Mutex<Option<Ready>>,
+}
+
+#[derive(Debug)]
+struct Ready {
+    solver: Arc<Solver>,
+    checked: Instant,
 }
 
 impl Solving {
@@ -75,29 +87,47 @@ impl Solving {
 
     pub(crate) async fn solver(&self) -> Result<Arc<Solver>> {
         let mut ready = self.ready.lock().await;
-        if let Some(solver) = ready.as_ref() {
-            return Ok(Arc::clone(solver));
+        if let Some(known) = ready
+            .as_ref()
+            .filter(|known| known.checked.elapsed() < TRUSTED_FOR)
+        {
+            return Ok(Arc::clone(&known.solver));
+        }
+        let id = match (self.current_player().await, ready.as_ref()) {
+            (Ok(id), _) => id,
+            (Err(_), Some(known)) => return Ok(Arc::clone(&known.solver)),
+            (Err(error), None) => return Err(error),
+        };
+        if let Some(known) = ready.as_mut().filter(|known| known.solver.id == id) {
+            known.checked = Instant::now();
+            return Ok(Arc::clone(&known.solver));
         }
         let cache_file = self.cache.join(CACHE_FILE);
-        let script = self.script(&cache_file).await?;
+        let script = self.script(id, &cache_file).await?;
         let solver = Arc::new(Solver::start(script, cache_file).await?);
-        *ready = Some(Arc::clone(&solver));
+        *ready = Some(Ready {
+            solver: Arc::clone(&solver),
+            checked: Instant::now(),
+        });
         Ok(solver)
     }
+
     pub(crate) async fn outdated(&self, solver: &Arc<Solver>) {
         let mut ready = self.ready.lock().await;
         if ready
             .as_ref()
-            .is_some_and(|current| Arc::ptr_eq(current, solver))
+            .is_some_and(|current| Arc::ptr_eq(&current.solver, solver))
         {
             *ready = None;
         }
     }
 
-    async fn script(&self, cache_file: &Path) -> Result<Script> {
+    async fn current_player(&self) -> Result<String> {
         let page = answer_text(self.http.get(IFRAME_API)).await?;
-        let id = player_id(&page)
-            .ok_or_else(|| Error::Unreadable("the iframe API has no player".into()))?;
+        player_id(&page).ok_or_else(|| Error::Unreadable("the iframe API has no player".into()))
+    }
+
+    async fn script(&self, id: String, cache_file: &Path) -> Result<Script> {
         if let Some(known) = load_cached(cache_file, &id) {
             return Ok(Script {
                 id: known.id,
@@ -135,6 +165,7 @@ struct Job {
 
 #[derive(Debug)]
 pub(crate) struct Solver {
+    id: String,
     sts: u32,
     jobs: mpsc::Sender<Job>,
 }
@@ -156,7 +187,7 @@ struct CachedSolver {
 
 impl Solver {
     async fn start(script: Script, cache_file: PathBuf) -> Result<Solver> {
-        let sts = script.sts;
+        let (id, sts) = (script.id.clone(), script.sts);
         let (jobs, queue) = mpsc::channel();
         let (ready, started) = oneshot::channel();
         std::thread::Builder::new()
@@ -167,7 +198,7 @@ impl Solver {
         started
             .await
             .map_err(|_| Error::Unreadable("the player solver stopped while starting".into()))??;
-        Ok(Solver { sts, jobs })
+        Ok(Solver { id, sts, jobs })
     }
 
     pub(crate) fn sts(&self) -> u32 {
@@ -202,7 +233,8 @@ fn serve(
     queue: &mpsc::Receiver<Job>,
     ready: oneshot::Sender<Result<()>>,
 ) {
-    let context = match prepare(script, cache_file) {
+    let deadline = Rc::new(Cell::new(Instant::now() + PREPARING));
+    let context = match prepare(script, cache_file, Rc::clone(&deadline)) {
         Ok(context) => context,
         Err(error) => {
             let _ = ready.send(Err(error));
@@ -213,15 +245,21 @@ fn serve(
         return;
     }
     while let Ok(job) = queue.recv() {
+        deadline.set(Instant::now() + SOLVING);
         let answered = answer(&context, job.signature.as_deref(), job.throttle.as_deref());
         let _ = job.reply.send(answered);
     }
 }
 
-fn prepare(script: &Script, cache_file: &Path) -> Result<rquickjs::Context> {
+fn prepare(
+    script: &Script,
+    cache_file: &Path,
+    deadline: Rc<Cell<Instant>>,
+) -> Result<rquickjs::Context> {
     let runtime = rquickjs::Runtime::new().map_err(unreadable)?;
     runtime.set_max_stack_size(JS_STACK);
     runtime.set_memory_limit(MEMORY);
+    runtime.set_interrupt_handler(Some(Box::new(move || Instant::now() >= deadline.get())));
     let context = rquickjs::Context::full(&runtime).map_err(unreadable)?;
     context.with(|ctx| -> Result<()> {
         let sources: &[&str] = match script.prepared {

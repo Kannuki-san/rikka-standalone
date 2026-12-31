@@ -118,7 +118,7 @@ pub(crate) fn path_bar<G, E, B, S>(
     };
     text_field(typed)
         .placeholder(tr!("files.toolbar.path"))
-        .autofocus(true)
+        .claims_focus(true)
         .on_submit(submit)
         .on_blur(blur)
         .grow(1.0)

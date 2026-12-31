@@ -2,6 +2,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 use std::{fs, io};
 
+use futures_util::future::join_all;
 use rikka_net::Client;
 
 use crate::subscription::Subscription;
@@ -51,11 +52,10 @@ impl FilterStore {
             .chain([(RESOURCES.to_owned(), RESOURCES_URL)])
             .filter(|(file, _)| !self.is_fresh(file))
             .collect();
-        let mut changed = false;
-        for (file, url) in wanted {
-            changed |= self.fetch(&client, &file, url).await;
-        }
-        changed
+        let fetches = wanted
+            .iter()
+            .map(|(file, url)| self.fetch(&client, file, url));
+        join_all(fetches).await.contains(&true)
     }
 
     async fn fetch(&self, client: &Client, file: &str, url: &str) -> bool {
@@ -64,6 +64,10 @@ impl FilterStore {
             response.bytes_limited(LARGEST).await
         };
         let bytes = match fetched.await {
+            Ok(bytes) if is_page(&bytes) => {
+                tracing::warn!(%url, "a web page came instead of a filter list");
+                return false;
+            }
             Ok(bytes) => bytes,
             Err(error) => {
                 tracing::warn!(%error, %url, "failed to fetch filter list");
@@ -94,6 +98,10 @@ impl FilterStore {
             Err(error) => Err(error),
         }
     }
+}
+
+fn is_page(bytes: &[u8]) -> bool {
+    bytes.trim_ascii_start().starts_with(b"<")
 }
 
 fn file_of(subscription: &Subscription) -> String {

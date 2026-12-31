@@ -45,7 +45,7 @@ pub(crate) struct Gestures {
 }
 
 pub(crate) struct Browser {
-    rows: Rc<Vec<Row>>,
+    rows: Rc<Vec<Arc<Row>>>,
     thumbnails: Rc<RefCell<Vec<Option<Thumbnail>>>>,
     cut: Arc<CutFiles>,
     pub(crate) drawing: Watchers,
@@ -71,7 +71,7 @@ pub(crate) struct Browser {
 
 impl Browser {
     pub(crate) fn new(
-        rows: Rc<Vec<Row>>,
+        rows: Rc<Vec<Arc<Row>>>,
         thumbnails: Rc<RefCell<Vec<Option<Thumbnail>>>>,
         cut: Arc<CutFiles>,
         drawing: Watchers,
@@ -449,7 +449,7 @@ impl Browser {
         offer: &DragOffer,
     ) -> Option<usize> {
         let index = surface.at(position)?;
-        let folder = self.rows.get(index).is_some_and(Row::is_directory);
+        let folder = self.rows.get(index).is_some_and(|row| row.is_directory());
         let carried = offer.is_ours() && self.chosen.contains(&index);
         (folder && !carried).then_some(index)
     }
@@ -464,7 +464,7 @@ impl Browser {
             false => vec![index],
         };
         carried.sort_unstable();
-        let rows: Vec<&Row> = carried.iter().filter_map(|at| self.rows.get(*at)).collect();
+        let rows: Vec<&Arc<Row>> = carried.iter().filter_map(|at| self.rows.get(*at)).collect();
         let Some(art) = self.art(index, &ctx.theme().palette()) else {
             return;
         };

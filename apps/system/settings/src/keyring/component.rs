@@ -18,8 +18,9 @@ const UNLOCK: &str = "settings-keyring-unlock";
 const LOCKED_ITEMS: &str = "settings-keyring-locked-items";
 const EMPTY: &str = "settings-keyring-empty";
 const ITEM_LIST: &str = "settings-keyring-item-list";
+const DELETING: &str = "settings-keyring-deleting";
 
-const APPS: [(&str, &str); 10] = [
+const APPS: [(&str, &str); 11] = [
     (schema::LLM, "settings.keyring.app.llm"),
     (schema::MCP, "settings.keyring.app.mcp"),
     (schema::DISCORD, "settings.keyring.app.discord"),
@@ -29,6 +30,7 @@ const APPS: [(&str, &str); 10] = [
     (schema::TWITTER, "settings.keyring.app.twitter"),
     (schema::PIXIV, "settings.keyring.app.pixiv"),
     (schema::BILIBILI, "settings.keyring.app.bilibili"),
+    (schema::YOUTUBE, "settings.keyring.app.youtube"),
     (schema::WEB_SEARCH, "settings.keyring.app.web-search"),
 ];
 
@@ -37,6 +39,7 @@ pub(crate) struct Keyring {
     status: Option<Status>,
     items: Vec<StoredItem>,
     failure: Option<String>,
+    asking: Option<ItemId>,
 }
 
 struct Read {
@@ -108,7 +111,13 @@ impl Keyring {
         );
     }
 
+    fn ask_delete(&mut self, item: Option<ItemId>) {
+        motion::reshape();
+        self.asking = item;
+    }
+
     fn delete(&mut self, item: ItemId) {
+        self.ask_delete(None);
         spawn(
             async move { Secrets::shared().await?.delete(&item).await },
             |keyring: &mut Keyring, deleted: rikka_secrets::Result<()>| match deleted {
@@ -133,7 +142,7 @@ pub(crate) fn view(keyring: &Keyring) -> impl View {
         });
         if let Some(status) = &keyring.status {
             motion::unfold(STATE, section(tr!("settings.keyring.keyring"), state(status)));
-            motion::unfold(ITEMS, section(tr!("settings.keyring.items"), items(status, &keyring.items)));
+            motion::unfold(ITEMS, section(tr!("settings.keyring.items"), items(status, keyring)));
         }
     }
     .gap(Space::ROOMY)
@@ -175,7 +184,8 @@ fn state(status: &Status) -> impl View {
     .gap(Space::SNUG)
 }
 
-fn items(status: &Status, items: &[StoredItem]) -> Element {
+fn items(status: &Status, keyring: &Keyring) -> Element {
+    let items = &keyring.items;
     if status.state != KeyringState::Unlocked {
         return motion::swap(
             LOCKED_ITEMS,
@@ -185,26 +195,26 @@ fn items(status: &Status, items: &[StoredItem]) -> Element {
     if items.is_empty() {
         return motion::swap(EMPTY, text(tr!("settings.keyring.empty")).caption().muted());
     }
-    column_of(
-        items
-            .iter()
-            .map(|stored| motion::unfold((stored.label.as_str(), stored.modified), item(stored))),
-    )
+    column_of(items.iter().map(|stored| {
+        let asking = keyring.asking.as_ref() == Some(&stored.id);
+        motion::unfold(stored.id.clone(), item(stored, asking))
+    }))
     .gap(Space::SNUG)
     .build()
     .keyed(ITEM_LIST)
     .transition(fade())
 }
 
-fn item(stored: &StoredItem) -> impl View {
+fn item(stored: &StoredItem, asking: bool) -> impl View {
     let id = stored.id.clone();
+    let deleted = stored.id.clone();
     let modified = i64::try_from(stored.modified)
         .ok()
         .filter(|seconds| *seconds > 0)
         .map(rikka_format::format_timestamp)
         .unwrap_or_default();
     let app = app_named(&stored.attributes).to_string();
-    row! {
+    let entry = row! {
         column! {
             text(Label::from(stored.label.as_str())).label();
             text(tr!(
@@ -221,10 +231,34 @@ fn item(stored: &StoredItem) -> impl View {
             .ghost()
             .small()
             .icon_only()
-            .on_press(move |keyring: &mut Keyring| keyring.delete(id.clone()))
+            .on_press(move |keyring: &mut Keyring| keyring.ask_delete(Some(id.clone())))
+    }
+    .gap(Space::SNUG)
+    .align_items(Align::Center);
+    let question = row! {
+        text(tr!("settings.keyring.delete-body"))
+            .caption()
+            .grow(1.0)
+            .min_width(0.0);
+        button(tr!("settings.keyring.delete-cancel"))
+            .ghost()
+            .small()
+            .on_press(|keyring: &mut Keyring| keyring.ask_delete(None));
+        button(tr!("settings.keyring.delete"))
+            .danger()
+            .small()
+            .on_press(move |keyring: &mut Keyring| keyring.delete(deleted.clone()));
     }
     .gap(Space::SNUG)
     .align_items(Align::Center)
+    .fill_width();
+    column! {
+        entry.fill_width();
+        if asking {
+            motion::unfold(DELETING, question);
+        }
+    }
+    .fill_width()
 }
 
 fn state_named(state: KeyringState) -> Label {

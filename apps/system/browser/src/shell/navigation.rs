@@ -47,16 +47,39 @@ impl Shell {
         }
         tab_entry.internal.set(None);
         tab_entry.visit_tracker.set_cause(cause);
-        match tab_entry.page().view() {
+        match tab_entry.page().view().filter(|view| view.is_open()) {
             Some(view) => view.load(destination),
             None => {
                 tab_entry.meta.url.set(destination);
                 tab_entry.set_page(Page::Unloaded);
+                drop(model);
+                self.forget_crash(tab);
             }
         }
     }
 
+    fn tab_showing(&self, internal: &Internal) -> Option<TabId> {
+        let model = self.browser.model();
+        let tabs = model.window(self.id)?.today_here();
+        tabs.iter().copied().find(|tab| {
+            let shown = model.tab(*tab).and_then(|entry| entry.internal.as_ref());
+            match (shown, internal) {
+                (Some(Internal::Settings(_)), Internal::Settings(_)) => true,
+                (shown, wanted) => shown == Some(wanted),
+            }
+        })
+    }
+
     pub(crate) fn open_internal(&mut self, internal: Internal) {
+        if let Some(tab) = self.tab_showing(&internal) {
+            if internal != Internal::Settings(None)
+                && let Some(entry) = self.browser.edit().tab_mut(tab)
+            {
+                entry.internal.set(Some(internal));
+            }
+            self.select(tab);
+            return;
+        }
         self.browser
             .edit()
             .open_tab(self.id, Some(internal.address()), Placement::Top, true);
@@ -107,6 +130,12 @@ impl Shell {
     }
 
     pub(crate) fn reload(&mut self, bypassing_cache: bool) {
+        if let Some(tab) = self.active_tab()
+            && self.view_of(tab).is_some_and(|view| !view.is_open())
+        {
+            self.reload_crashed(tab);
+            return;
+        }
         match (
             self.active_session_with_cause(Cause::Reload),
             bypassing_cache,

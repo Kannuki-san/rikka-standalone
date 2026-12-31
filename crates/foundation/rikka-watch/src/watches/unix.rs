@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ffi::OsStr;
 use std::mem::MaybeUninit;
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
@@ -19,6 +19,8 @@ const READ_BUFFER: usize = 16 * 1024;
 pub struct Watches {
     inotify: OwnedFd,
     spots: HashMap<i32, Spot>,
+    lost: BTreeMap<PathBuf, Reach>,
+    anchors: HashSet<i32>,
 }
 
 #[derive(Debug)]
@@ -35,11 +37,14 @@ impl Watches {
         Ok(Watches {
             inotify,
             spots: HashMap::new(),
+            lost: BTreeMap::new(),
+            anchors: HashSet::new(),
         })
     }
 
     pub fn watch(&mut self, path: &Path, reach: Reach) -> Result<()> {
         self.add(path, path, reach)?;
+        self.lost.remove(path);
         if reach == Reach::Tree {
             for folder in tree::walk(path).folders {
                 if folder != path {
@@ -51,12 +56,20 @@ impl Watches {
     }
 
     pub fn unwatch(&mut self, path: &Path) {
-        let inotify = &self.inotify;
+        self.lost.remove(path);
+        self.release(path);
+    }
+
+    fn release(&mut self, root: &Path) {
+        let (inotify, anchors) = (&self.inotify, &self.anchors);
         self.spots.retain(|descriptor, spot| {
-            if spot.root != path {
+            if spot.root != root {
                 return true;
             }
-            forget(inotify, *descriptor, &spot.path);
+            match anchors.contains(descriptor) {
+                true => keep_anchor(inotify, &spot.path),
+                false => forget(inotify, *descriptor, &spot.path),
+            }
             false
         });
     }
@@ -65,6 +78,8 @@ impl Watches {
         let mut events = Vec::new();
         let mut grown: Vec<(PathBuf, PathBuf)> = Vec::new();
         let mut moved: Vec<PathBuf> = Vec::new();
+        let mut gone: Vec<(PathBuf, Reach)> = Vec::new();
+        let mut is_unsettled = false;
         let mut buffer = [MaybeUninit::<u8>::uninit(); READ_BUFFER];
         let mut reader = inotify::Reader::new(&self.inotify, &mut buffer);
         loop {
@@ -77,10 +92,17 @@ impl Watches {
             let flags = event.events();
             if flags.contains(ReadFlags::QUEUE_OVERFLOW) {
                 events.push(Event::Lost);
+                is_unsettled = true;
                 continue;
             }
+            is_unsettled |= self.anchors.contains(&event.wd());
             if flags.contains(ReadFlags::IGNORED) {
-                self.spots.remove(&event.wd());
+                self.anchors.remove(&event.wd());
+                if let Some(spot) = self.spots.remove(&event.wd())
+                    && spot.path == spot.root
+                {
+                    gone.push((spot.root, spot.reach));
+                }
                 continue;
             }
             let Some(spot) = self.spots.get(&event.wd()) else {
@@ -92,8 +114,11 @@ impl Watches {
                 None => spot.path.clone(),
             };
             let own = flags.intersects(ReadFlags::DELETE_SELF | ReadFlags::MOVE_SELF);
-            if own && spot.path != spot.root {
-                continue;
+            if own {
+                if spot.path != spot.root {
+                    continue;
+                }
+                gone.push((spot.root.clone(), spot.reach));
             }
             if spot.reach == Reach::Tree && flags.contains(ReadFlags::ISDIR) {
                 if flags.intersects(ReadFlags::CREATE | ReadFlags::MOVED_TO) {
@@ -130,7 +155,53 @@ impl Watches {
                 })
             }));
         }
+        is_unsettled |= !gone.is_empty();
+        for (root, reach) in gone {
+            self.release(&root);
+            if reach != Reach::Uses {
+                self.lost.insert(root, reach);
+            }
+        }
+        if is_unsettled {
+            self.settle(&mut events);
+        }
         Ok(events)
+    }
+
+    fn settle(&mut self, events: &mut Vec<Event>) {
+        let mut needed = HashSet::new();
+        for (root, reach) in std::mem::take(&mut self.lost) {
+            loop {
+                let above = tree::nearest_above(&root);
+                let anchor = above.and_then(|above| self.anchor(above));
+                if self.watch(&root, reach).is_ok() {
+                    events.extend(tree::appeared(&root, reach));
+                    break;
+                }
+                if tree::nearest_above(&root) == above {
+                    needed.extend(anchor);
+                    self.lost.insert(root, reach);
+                    break;
+                }
+            }
+        }
+        for stale in self.anchors.difference(&needed) {
+            if !self.spots.contains_key(stale) {
+                forget(&self.inotify, *stale, Path::new(""));
+            }
+        }
+        self.anchors = needed;
+    }
+
+    fn anchor(&mut self, folder: &Path) -> Option<i32> {
+        let added = flags(Reach::Entries) | WatchFlags::MASK_ADD;
+        let descriptor = inotify::add_watch(&self.inotify, folder, added)
+            .inspect_err(|error| {
+                tracing::debug!(%error, path = %folder.display(), "failed to await a lost folder");
+            })
+            .ok()?;
+        self.anchors.insert(descriptor);
+        Some(descriptor)
     }
 
     fn add(&mut self, path: &Path, root: &Path, reach: Reach) -> Result<()> {
@@ -189,6 +260,12 @@ impl AsFd for Watches {
     }
 }
 
+fn keep_anchor(inotify: &OwnedFd, path: &Path) {
+    if let Err(error) = inotify::add_watch(inotify, path, flags(Reach::Entries)) {
+        tracing::debug!(%error, path = %path.display(), "failed to await a lost folder");
+    }
+}
+
 fn forget(inotify: &OwnedFd, descriptor: i32, path: &Path) {
     if let Err(error) = inotify::remove_watch(inotify, descriptor)
         && error != Errno::INVAL
@@ -236,4 +313,7 @@ fn kinds(flags: ReadFlags, reach: Reach) -> impl Iterator<Item = ChangeKind> {
     .into_iter()
     .filter(move |(mask, _)| flags.intersects(*mask))
     .map(|(_, kind)| kind)
+    .filter(move |kind| {
+        reach != Reach::Uses || matches!(kind, ChangeKind::Opened | ChangeKind::Closed)
+    })
 }

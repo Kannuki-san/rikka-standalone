@@ -1,3 +1,4 @@
+use crate::cmap::LAST_CODEPOINT;
 use crate::parse::bytes::Bytes;
 use crate::sfnt::glyph_id::GlyphId;
 
@@ -69,7 +70,7 @@ impl<'a> Groups<'a> {
                 return;
             };
             if start > end
-                || end > 0x10FFFF
+                || end > LAST_CODEPOINT
                 || previous_end.is_some_and(|previous| start <= previous)
             {
                 continue;

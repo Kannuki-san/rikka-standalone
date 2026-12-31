@@ -7,6 +7,7 @@ use rikka_ui::text::{Label, TextRun};
 use rikka_ui::{PaintCtx, Quad, measure_text, motion};
 
 use crate::control::ControlSize;
+use crate::controls::focus_ring;
 use crate::rows;
 
 pub(crate) const PADDING: f32 = 3.0;
@@ -202,6 +203,7 @@ impl Track {
             let measured = self.contents[index];
             facet(index).paint(ctx, spans.content(index), measured, self.font_size, color);
         }
+        focus_ring::paint_within(ctx, bounds, (radius + PADDING).into());
     }
 
     fn inset(&self) -> f32 {

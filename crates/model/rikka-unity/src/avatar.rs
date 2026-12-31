@@ -15,6 +15,8 @@ use crate::source::Source;
 
 pub(crate) const MODEL_EXTENSIONS: &[&str] = &["fbx", "obj", "dae", "blend"];
 const ROOT_NAME: &str = "//RootNode";
+const LONGEST_PATH: usize = 4096;
+const MOST_CHANGES: usize = 1 << 20;
 const AXES: [Vec3; 3] = [Vec3::X, Vec3::Y, Vec3::Z];
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -124,15 +126,18 @@ impl Objects {
             }
         };
         name(Place::Root, "");
-        let mut paths = vec![String::new(); model.nodes.len()];
+        let mut paths: Vec<Option<String>> = vec![None; model.nodes.len()];
         for node in model.order() {
             let above = match model.node(node).parent {
-                Some(parent) => paths[parent.index()].as_str(),
-                None => "",
+                Some(parent) => paths[parent.index()].as_deref(),
+                None => Some(""),
+            };
+            let Some(above) = above.filter(|above| above.len() < LONGEST_PATH) else {
+                continue;
             };
             let path = format!("{above}/{}", model.node(node).name);
             name(Place::Node(node), &path);
-            paths[node.index()] = path;
+            paths[node.index()] = Some(path);
         }
         for (id, named) in meta.map(Meta::named_objects).unwrap_or_default() {
             let place = match named == ROOT_NAME {
@@ -304,6 +309,7 @@ impl Outfit {
                 ));
             }
         }
+        let mut room = MOST_CHANGES;
         for (_, outer) in &parsed {
             for instance in &outer.instances {
                 let Some((_, inner)) = parsed.iter().find(|(guid, _)| *guid == instance.source)
@@ -321,14 +327,16 @@ impl Outfit {
                     .iter_mut()
                     .filter(|(guid, _)| *guid == instance.source)
                 {
-                    wearing.changes.extend(
-                        instance.changes.iter().filter_map(|(target, change)| {
-                            Some((through(target)?, change.clone()))
-                        }),
-                    );
-                    wearing
-                        .removed
-                        .extend(instance.removed.iter().filter_map(through));
+                    let held = wearing.changes.len() + wearing.removed.len();
+                    let changes = instance
+                        .changes
+                        .iter()
+                        .filter_map(|(target, change)| Some((through(target)?, change.clone())));
+                    wearing.changes.extend(changes.take(room));
+                    let removed = instance.removed.iter().filter_map(through);
+                    wearing.removed.extend(removed.take(room));
+                    let added = wearing.changes.len() + wearing.removed.len() - held;
+                    room = room.saturating_sub(added);
                 }
             }
         }
@@ -397,13 +405,10 @@ impl Outfit {
         }
         for (_, prefab) in parsed.iter().filter(|(guid, _)| worn.contains(guid)) {
             let first = outfit.components.len();
-            let found = Resolving {
-                prefab,
-                place: &|id| {
-                    let origin = prefab.origin(id).filter(|origin| origin.guid == asset)?;
-                    objects.place(origin.file_id).map(Place::node)
-                },
-            }
+            let found = Resolving::new(prefab, &|id| {
+                let origin = prefab.origin(id).filter(|origin| origin.guid == asset)?;
+                objects.place(origin.file_id).map(Place::node)
+            })
             .components(first);
             outfit.components.extend(found);
         }

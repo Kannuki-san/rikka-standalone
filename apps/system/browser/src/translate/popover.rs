@@ -55,7 +55,7 @@ pub(crate) fn popover(shell: &Shell, target: &'static str) -> Option<Element> {
     .width(WIDTH);
     let panel = container(body)
         .glass()
-        .background(palette().surface.with_alpha(0.94))
+        .background(palette().surface)
         .border(1.0, palette().outline.with_alpha(0.5))
         .radius(Corner::Panel);
     Some(

@@ -4,13 +4,13 @@ use std::sync::Arc;
 use glam::{Mat4, Vec2, Vec3};
 use rikka_polymesh::{MergeData, Polymesh};
 
-use super::Scope;
+use super::{Scope, elements, is_too_large};
 use crate::kinds::array::{Array, FitType};
 use crate::note::NoteKind;
 use crate::origins;
 use crate::space::inverse;
 
-const MAX_VERTICES: usize = 1 << 26;
+const MOST_COPIES: usize = 1 << 20;
 const UNMAPPED: i64 = -1;
 const FIT_EPSILON: f32 = 1.0e-6;
 const UNIT_SCALE_EPSILON: f32 = 1.0e-6;
@@ -47,22 +47,16 @@ pub(crate) fn evaluate(array: &Array, mesh: &mut Polymesh, scope: &mut Scope<'_>
     };
     let start_cap = cap(array.start_cap);
     let end_cap = cap(array.end_cap);
-    let cap_vertices = start_cap.as_ref().map_or(0, |cap| cap.positions.len())
-        + end_cap.as_ref().map_or(0, |cap| cap.positions.len());
 
     let mut count = array.count as usize;
     if array.fit_type == FitType::FitLength {
         let distance = offset.w_axis.truncate().length();
         count = match distance > FIT_EPSILON {
-            true => ((array.fit_length + FIT_EPSILON) / distance) as usize + 1,
+            true => (((array.fit_length + FIT_EPSILON) / distance) as usize).saturating_add(1),
             false => 1,
         };
     }
-    if count
-        .saturating_mul(chunk_vertices)
-        .saturating_add(cap_vertices)
-        > MAX_VERTICES
-    {
+    if count > MOST_COPIES || is_too_large(elements(mesh), count) {
         scope.note(NoteKind::CountReduced {
             requested: count.min(u32::MAX as usize) as u32,
             evaluated: 1,

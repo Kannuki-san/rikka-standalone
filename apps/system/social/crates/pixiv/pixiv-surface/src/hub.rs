@@ -68,6 +68,7 @@ pub(crate) struct PixivView {
     pub(crate) size: Tracked<Size>,
     pub(crate) toast: Tracked<Option<Toast>>,
     pub(crate) marking: Tracked<Option<Marking>>,
+    pub(crate) deleting: Tracked<Option<(Subject, CommentId)>>,
     pub(crate) revealed: Tracked<HashSet<(u8, u64)>>,
     pub(crate) reading: Tracked<HashMap<pixiv_api::NovelId, usize>>,
     pub(crate) pages: Tracked<HashSet<pixiv_api::IllustId>>,
@@ -97,6 +98,7 @@ impl PixivView {
             revealed: Tracked::new(HashSet::new()),
             reading: Tracked::new(HashMap::new()),
             pages: Tracked::new(HashSet::new()),
+            deleting: Tracked::new(None),
             page_place: Place::new(),
             nav: Navigation::new(),
             feeds: Feeds::new(),
@@ -298,9 +300,7 @@ impl Pixiv {
 
     pub(crate) fn failed(&mut self, error: &pixiv_api::Error) {
         if error.is_signed_out() {
-            if let Some(key) = self.current_key().map(str::to_owned) {
-                self.signed_out(&key);
-            }
+            self.recheck_sign_in();
             return;
         }
         self.show_toast(error.to_string());

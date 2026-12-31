@@ -477,9 +477,11 @@ impl ImageCache {
                 stale.uploaded.retire(&mut self.retired);
             }
             let made = match arrival.content {
-                Content::Video(frame) => uploads
-                    .blank(size.0, size.1)
-                    .and_then(|id| unsafe { uploads.submit_video_frame(id, frame) }.map(|()| id)),
+                Content::Video(frame) => uploads.blank(size.0, size.1).and_then(|id| {
+                    unsafe { uploads.submit_video_frame(id, frame) }
+                        .map(|()| id)
+                        .inspect_err(|_| self.retired.retire(id, None))
+                }),
                 Content::Pixels(pixels) => uploads.create(Pixels::rgba8(size.0, size.1, pixels)),
             };
             match made {

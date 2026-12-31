@@ -10,11 +10,6 @@ pub enum Work {
 
 impl Work {
     pub const ALL: [Work; 3] = [Work::Illust, Work::Manga, Work::Novel];
-
-    #[must_use]
-    pub fn is_novel(self) -> bool {
-        self == Work::Novel
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

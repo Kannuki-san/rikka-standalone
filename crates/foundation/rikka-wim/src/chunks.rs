@@ -9,6 +9,7 @@ use crate::lzx::Lzx;
 use crate::xpress;
 
 const LARGEST_CHUNK: u32 = 1 << 30;
+const MOST_CHUNKS: usize = 1 << 28;
 
 #[derive(Debug, Default)]
 pub(crate) struct Decompressor {
@@ -61,13 +62,12 @@ fn format(compression: Compression, chunk_size: u32) -> Result<Format> {
     })
 }
 
-fn count(len: u64, chunk_size: usize) -> Result<usize> {
-    const MOST: u64 = 1 << 28;
+fn count(len: u64, chunk_size: usize, most: usize) -> Result<usize> {
     let count = len.div_ceil(chunk_size as u64);
-    if count > MOST {
-        return Err(Error::Damaged("length of a resource"));
-    }
-    Ok(count as usize)
+    usize::try_from(count)
+        .ok()
+        .filter(|count| *count <= most)
+        .ok_or(Error::Damaged("length of a resource"))
 }
 
 impl Chunks {
@@ -78,7 +78,7 @@ impl Chunks {
         chunk_size: u32,
     ) -> Result<Self> {
         let format = format(compression, chunk_size)?;
-        let count = count(resource.original, format.chunk_size)?;
+        let count = count(resource.original, format.chunk_size, MOST_CHUNKS)?;
         let is_long = resource.original > u64::from(u32::MAX);
         let entry_len = if is_long { 8 } else { 4 };
         let mut table = vec![0; count.saturating_sub(1) * entry_len];
@@ -96,7 +96,11 @@ impl Chunks {
         Self::new(format, resource.original, starts)
     }
 
-    pub(crate) fn read_solid(source: &impl ReadAt, resource: Resource) -> Result<Self> {
+    pub(crate) fn read_solid(
+        source: &impl ReadAt,
+        resource: Resource,
+        most: usize,
+    ) -> Result<Self> {
         const HEAD_LEN: usize = 16;
         const ENTRY_LEN: usize = 4;
         let mut head = [0; HEAD_LEN];
@@ -113,7 +117,7 @@ impl Chunks {
         };
         let format = format(compression, head.u32(8))?;
         let len = head.u64(0);
-        let mut table = vec![0; count(len, format.chunk_size)? * ENTRY_LEN];
+        let mut table = vec![0; count(len, format.chunk_size, most)? * ENTRY_LEN];
         let table_at = resource.offset + HEAD_LEN as u64;
         source
             .read_exact_at(&mut table, table_at)

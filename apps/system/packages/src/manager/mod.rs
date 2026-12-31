@@ -69,6 +69,7 @@ pub(crate) struct Manager {
     listing_view: ListingView,
     generations: Vec<Generation>,
     work: Work,
+    leaving: bool,
     error: Option<Error>,
 }
 
@@ -96,6 +97,7 @@ impl Manager {
             listing_view: ListingView::default(),
             generations: Vec::new(),
             work: Work::new(),
+            leaving: false,
             error: None,
         }
     }
@@ -107,6 +109,21 @@ impl Manager {
         self.read_options();
         self.read_declared();
         self.read_generations();
+    }
+
+    pub(crate) fn close_requested(&mut self) {
+        let is_applied = self.plan.is_unchanged() || self.work.running(Job::Apply).is_some();
+        match is_applied {
+            true => request_window(WindowRequest::Close),
+            false => self.leaving = true,
+        }
+    }
+
+    fn answer_leaving(&mut self, leaves: bool) {
+        self.leaving = false;
+        if leaves {
+            request_window(WindowRequest::Close);
+        }
     }
 
     fn open_index(&mut self) {
@@ -258,12 +275,15 @@ impl Manager {
         let cancel = self.reading_options.renew();
         spawn_blocking(
             move || Options::open(platform::SYSTEM, &cache, &cancel),
-            |manager: &mut Manager, read: nixpkgs_search::Result<Options>| match read {
-                Ok(options) => {
+            |manager: &mut Manager, read: nixpkgs_search::Result<Options>| match unless_cancelled(
+                read,
+            ) {
+                Some(Ok(options)) => {
                     manager.options = Some(options);
                     manager.merge_declared();
                 }
-                Err(error) => manager.error = Some(error.into()),
+                Some(Err(error)) => manager.error = Some(error.into()),
+                None => skip_view(),
             },
         );
     }
@@ -583,6 +603,12 @@ impl Manager {
         }
         if matches!(self.index, Index::Failed(_)) {
             self.open_index();
+        }
+        if self.options.is_none() {
+            self.read_options();
+        }
+        if self.modules.is_none() {
+            self.read_declared();
         }
     }
 

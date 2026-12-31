@@ -327,6 +327,7 @@ pub fn dissolve_limited_geometry(
     delimit: Delimit,
 ) -> IdSet<FaceId> {
     let delimiter = Delimiter::new(mesh, delimit);
+    let angle_limit = angle_limit.clamp(0.0, std::f32::consts::PI);
     let angle_limit_cos_neg = -angle_limit.cos();
     let mut region: IdSet<FaceId> = IdSet::new();
     let mut verts: Vec<Option<VertId>> = verts
@@ -350,10 +351,9 @@ pub fn dissolve_limited_geometry(
         table.push(Some(heap.insert(edge_cost(mesh, &delimiter, edge), edge)));
         edge_index.insert(edge, index);
     }
-    while let Some((top, value, edge)) = heap.top() {
-        if value >= angle_limit_cos_neg {
-            break;
-        }
+    while let Some((top, value, edge)) = heap.top()
+        && value < angle_limit_cos_neg
+    {
         let index = edge_index.copied(edge).unwrap_or(usize::MAX);
         let mut joined = None;
         if mesh.is_edge_manifold(edge)
@@ -425,10 +425,9 @@ pub fn dissolve_limited_geometry(
                 vert_index.insert(vert, index);
             }
         }
-        while let Some((top, value, vert)) = heap.top() {
-            if value >= angle_limit {
-                break;
-            }
+        while let Some((top, value, vert)) = heap.top()
+            && value < angle_limit
+        {
             let index = vert_index.copied(vert).unwrap_or(usize::MAX);
             let mut created = None;
             if mesh.contains_vert(vert) && !is_vert_collapse_degenerate(mesh, vert) {

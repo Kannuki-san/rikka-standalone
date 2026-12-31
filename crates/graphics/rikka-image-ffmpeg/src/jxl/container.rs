@@ -1,4 +1,4 @@
-use crate::atoms::top_level;
+use crate::atoms::{Span, top_level};
 use crate::error::{Error, Result};
 use crate::fetch::Fetch;
 use crate::format::Format;
@@ -7,6 +7,9 @@ use crate::jxl::header::ImageHeader;
 const FORMAT: Format = Format::JpegXl;
 const CODESTREAM: [u8; 2] = [0xFF, 0x0A];
 const SIGNATURE_BOX: [u8; 12] = *b"\0\0\0\x0CJXL \r\n\x87\n";
+const FILE_TYPE_BOX: [u8; 20] = *b"\0\0\0\x14ftypjxl \0\0\0\0jxl ";
+const CODESTREAM_BOX: [u8; 4] = *b"jxlc";
+const EXTENDED_HEADER_BYTES: u64 = 16;
 const BRAND: [u8; 4] = *b"jxl ";
 const MOST_HEADER_BYTES: u64 = 1 << 20;
 const PART_INDEX_BYTES: u64 = 4;
@@ -26,12 +29,52 @@ pub(crate) fn image_header(fetch: &mut Fetch<'_>) -> Result<ImageHeader> {
     })
 }
 
+#[derive(Debug)]
+pub(super) struct Boxed<'d> {
+    header: Vec<u8>,
+    parts: Vec<&'d [u8]>,
+}
+
+impl<'d> Boxed<'d> {
+    pub(super) fn new(data: &'d [u8]) -> Result<Boxed<'d>> {
+        let spans = codestream(&mut Fetch::slice(FORMAT, data))?;
+        let length = spans.iter().map(|span| span.len).sum::<u64>() + EXTENDED_HEADER_BYTES;
+        let mut header = [&SIGNATURE_BOX[..], &FILE_TYPE_BOX].concat();
+        header.extend_from_slice(&1u32.to_be_bytes());
+        header.extend_from_slice(&CODESTREAM_BOX);
+        header.extend_from_slice(&length.to_be_bytes());
+        let part = |span: &Span| &data[span.at as usize..(span.at + span.len) as usize];
+        Ok(Boxed {
+            header,
+            parts: spans.iter().map(part).collect(),
+        })
+    }
+
+    pub(super) fn packets(&self) -> impl Iterator<Item = &[u8]> {
+        let parts = self.parts.iter().copied();
+        std::iter::once(self.header.as_slice()).chain(parts)
+    }
+}
+
 fn codestream_head(fetch: &mut Fetch<'_>) -> Result<Vec<u8>> {
+    let mut head = Vec::new();
+    for span in codestream(fetch)? {
+        let room = MOST_HEADER_BYTES - head.len() as u64;
+        head.extend_from_slice(&fetch.fetch(span.at, span.len.min(room))?);
+    }
+    Ok(head)
+}
+
+fn codestream(fetch: &mut Fetch<'_>) -> Result<Vec<Span>> {
     let start = fetch
         .fetch_up_to(0, SIGNATURE_BOX.len() as u64)?
         .into_owned();
     if start.starts_with(&CODESTREAM) {
-        return Ok(fetch.fetch_up_to(0, MOST_HEADER_BYTES)?.into_owned());
+        return Ok(vec![Span {
+            kind: CODESTREAM_BOX,
+            at: 0,
+            len: fetch.len(),
+        }]);
     }
     if start != SIGNATURE_BOX {
         return Err(match SIGNATURE_BOX.starts_with(&start) {
@@ -47,18 +90,17 @@ fn codestream_head(fetch: &mut Fetch<'_>) -> Result<Vec<u8>> {
     if fetch.fetch(brand.at, BRAND.len() as u64)?.as_ref() != BRAND {
         return Err(Error::malformed(FORMAT, "file type brand"));
     }
-    let mut head = Vec::new();
+    let mut found = Vec::new();
     let mut whole = false;
     let mut parts = 0u32;
-    for span in &spans[2..] {
-        let room = MOST_HEADER_BYTES - head.len() as u64;
+    for &span in &spans[2..] {
         match &span.kind {
-            b"jxlc" if parts == 0 && !whole => {
-                head.extend_from_slice(&fetch.fetch(span.at, span.len.min(room))?);
+            &CODESTREAM_BOX if parts == 0 && !whole => {
+                found.push(span);
                 whole = true;
             }
             b"jxlp" if !whole => {
-                let body = span
+                let len = span
                     .len
                     .checked_sub(PART_INDEX_BYTES)
                     .ok_or_else(|| Error::malformed(FORMAT, "partial codestream box"))?;
@@ -69,9 +111,10 @@ fn codestream_head(fetch: &mut Fetch<'_>) -> Result<Vec<u8>> {
                 }
                 parts += 1;
                 whole = index & LAST_PART != 0;
-                head.extend_from_slice(&fetch.fetch(span.at + PART_INDEX_BYTES, body.min(room))?);
+                let at = span.at + PART_INDEX_BYTES;
+                found.push(Span { at, len, ..span });
             }
-            b"jxlc" | b"jxlp" => return Err(Error::malformed(FORMAT, "codestream boxes")),
+            &CODESTREAM_BOX | b"jxlp" => return Err(Error::malformed(FORMAT, "codestream boxes")),
             b"brob" => {
                 let inner = match span.len >= KIND_BYTES {
                     true => fetch.fetch(span.at, KIND_BYTES)?,
@@ -84,12 +127,10 @@ fn codestream_head(fetch: &mut Fetch<'_>) -> Result<Vec<u8>> {
             b"JXL " | b"ftyp" => return Err(Error::malformed(FORMAT, "repeated header box")),
             _ => {}
         }
-        if head.len() as u64 >= MOST_HEADER_BYTES {
-            break;
-        }
     }
-    match head.is_empty() {
+    found.retain(|span| span.len > 0);
+    match found.is_empty() {
         true => Err(Error::malformed(FORMAT, "file without a codestream")),
-        false => Ok(head),
+        false => Ok(found),
     }
 }

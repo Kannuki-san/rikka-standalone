@@ -31,6 +31,10 @@ const MAP_ALPHA: i64 = 1 << 7;
 const MAP_EMIT: i64 = 1 << 6;
 const TEX_IMAGE: i64 = 8;
 const SOCK_RGBA: i64 = 2;
+const MOST_SLOTS: i64 = i16::MAX as i64;
+const MOST_VISITS: usize = 1 << 16;
+const DEEPEST_SHADER: usize = 32;
+const DEEPEST_VALUE: usize = 16;
 const NODE_MATH_MULTIPLY: i64 = 2;
 const NODE_MATH_SUBTRACT: i64 = 1;
 const NODE_MATH_ROUND: i64 = 14;
@@ -212,14 +216,7 @@ impl Library {
                     let input = tree.nodes[output].input(&["Surface"])?;
                     tree.linked(output, input)
                 })
-                .and_then(|link| {
-                    Walker {
-                        tree,
-                        notes: &mut *notes,
-                        name: &name,
-                    }
-                    .shader(link, 0)
-                }),
+                .and_then(|link| Walker::new(tree, notes, &name).shader(link, 0)),
             None => None,
         };
         let surface = match (surface, &tree) {
@@ -457,6 +454,10 @@ impl Store for ModelBuilder {
     }
 }
 
+pub(crate) fn slot_count(owner: &Record<'_>) -> usize {
+    owner.int("totcol").unwrap_or(0).clamp(0, MOST_SLOTS) as usize
+}
+
 fn same<'a>(first: &Picture<'a>, second: &Picture<'a>) -> bool {
     first.image.identity() == second.image.identity()
 }
@@ -552,9 +553,33 @@ struct Walker<'t, 'a, 'n> {
     tree: &'t Tree<'a>,
     notes: &'n mut Notes,
     name: &'t str,
+    visits_left: usize,
 }
 
-impl<'t, 'a> Walker<'t, 'a, '_> {
+impl<'t, 'a, 'n> Walker<'t, 'a, 'n> {
+    fn new(tree: &'t Tree<'a>, notes: &'n mut Notes, name: &'t str) -> Self {
+        Self {
+            tree,
+            notes,
+            name,
+            visits_left: MOST_VISITS,
+        }
+    }
+
+    fn visits(&mut self, depth: usize, deepest: usize) -> bool {
+        if depth > deepest || self.visits_left == 0 {
+            return false;
+        }
+        self.visits_left -= 1;
+        if self.visits_left == 0 {
+            self.notes.unsupported(format!(
+                "material \"{}\": too many connections, the rest is left out",
+                self.name
+            ));
+        }
+        true
+    }
+
     fn node(&self, link: Link) -> &'t Node<'a> {
         &self.tree.nodes[link.node]
     }
@@ -565,7 +590,7 @@ impl<'t, 'a> Walker<'t, 'a, '_> {
     }
 
     fn shader(&mut self, link: Link, depth: usize) -> Option<Surface<'a>> {
-        if depth > 32 {
+        if !self.visits(depth, DEEPEST_SHADER) {
             return None;
         }
         let index = link.node;
@@ -757,7 +782,7 @@ impl<'t, 'a> Walker<'t, 'a, '_> {
     }
 
     fn paint_from(&mut self, link: Link, fallback: Vec4, depth: usize) -> Paint<'a> {
-        if depth > 16 {
+        if !self.visits(depth, DEEPEST_VALUE) {
             return Paint {
                 constant: fallback,
                 ..Paint::default()
@@ -1003,7 +1028,7 @@ impl<'t, 'a> Walker<'t, 'a, '_> {
     }
 
     fn amount_from(&mut self, link: Link, fallback: f32, depth: usize) -> Amount<'a> {
-        if depth > 16 {
+        if !self.visits(depth, DEEPEST_VALUE) {
             return constant(fallback);
         }
         let source = self.node(link);

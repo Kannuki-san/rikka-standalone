@@ -26,16 +26,27 @@ impl Column {
         [Column::Name, Column::Modified, Column::Kind, Column::Size];
 
     pub(crate) fn spec(self) -> ColumnSpec {
-        let (heading, floor, ceiling) = match self {
-            Column::Name => ("proton.drive.column-name", 120.0, 520.0),
-            Column::Modified => ("proton.drive.column-modified", 96.0, 200.0),
-            Column::Kind => ("proton.drive.column-kind", 72.0, 240.0),
-            Column::Size => ("proton.drive.column-size", 64.0, 140.0),
+        let (heading, widest, floor, ceiling) = match self {
+            Column::Name => ("proton.drive.column-name", "", 120.0, 520.0),
+            Column::Modified => (
+                "proton.drive.column-modified",
+                "0000/00/00 00:00",
+                96.0,
+                200.0,
+            ),
+            Column::Kind => (
+                "proton.drive.column-kind",
+                "application/octet-stream",
+                72.0,
+                240.0,
+            ),
+            Column::Size => ("proton.drive.column-size", "1000.0 MiB", 64.0, 140.0),
         };
 
         column_spec(tr!(heading).to_string())
             .floor(floor)
             .ceiling(ceiling)
+            .widest(widest)
             .right_aligned(self.right_aligned())
     }
 

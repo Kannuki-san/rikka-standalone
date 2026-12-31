@@ -20,6 +20,11 @@ hours = "{count} 小时前"
 days = "{count} 天前"
 date = "{year}年{month}月{day}日"
 
+[social.comments]
+delete-title = "要删除这条评论吗？"
+delete-body = "此操作无法撤消。"
+delete = "删除"
+
 [social.downloads]
 open-folder = "打开文件夹"
 preparing = "正在准备…"

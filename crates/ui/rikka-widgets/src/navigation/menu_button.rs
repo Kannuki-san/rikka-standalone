@@ -132,9 +132,7 @@ impl Widget for MenuButton {
         let open = state.menu.is_open();
         if state.menu.event(event, ctx) {
             if open && !state.menu.is_open() {
-                if !self.focusless {
-                    ctx.return_focus();
-                }
+                ctx.return_focus();
                 ctx.request_paint();
             }
             return;
@@ -159,8 +157,9 @@ impl Widget for MenuButton {
         }
     }
 
-    fn behavior(&self, _state: &MenuButtonState) -> Behavior {
-        Behavior::TRACKS_HOVER | Behavior::FOCUSABLE.when(self.face.enabled && !self.focusless)
+    fn behavior(&self, state: &MenuButtonState) -> Behavior {
+        let focusable = self.face.enabled && (!self.focusless || state.menu.is_open());
+        Behavior::TRACKS_HOVER | Behavior::FOCUSABLE.when(focusable)
     }
 }
 

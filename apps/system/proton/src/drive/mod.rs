@@ -39,6 +39,7 @@ const UPLOADS_AT_ONCE: usize = 3;
 pub(crate) enum Sheet {
     Naming(TextDocument),
     Renaming(LinkId, TextDocument),
+    Erasing(LinkId, String),
 }
 
 #[derive(Debug, State)]
@@ -328,17 +329,32 @@ impl Drive {
         );
     }
 
-    pub(crate) fn erase(&mut self) {
-        let (Some(entry), Some(volume)) = (self.chosen().cloned(), self.tree.volume_id().cloned())
-        else {
+    pub(crate) fn ask_erase(&mut self) {
+        let Some(entry) = self.chosen() else {
+            return;
+        };
+        self.sheet = Some(Sheet::Erasing(entry.id.clone(), entry.name.clone()));
+    }
+
+    pub(crate) fn answer_erase(&mut self, accepted: bool) {
+        let Some(Sheet::Erasing(id, _)) = self.sheet.take() else {
+            return;
+        };
+        if accepted {
+            self.erase(id);
+        }
+    }
+
+    fn erase(&mut self, id: LinkId) {
+        let Some(volume) = self.tree.volume_id().cloned() else {
             return;
         };
 
-        self.tree.remove(std::slice::from_ref(&entry.id));
+        self.tree.remove(std::slice::from_ref(&id));
         self.selected = None;
         self.loading = true;
         let client = self.clients.drive();
-        let ids = vec![entry.id];
+        let ids = vec![id];
         self.spawn(
             async move { Ok(client.delete(&volume, &ids).await.map(drop)?) },
             |drive: &mut Drive, done: Result<(), Failure>| drive.acted(done),

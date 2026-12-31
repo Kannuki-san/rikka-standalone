@@ -35,6 +35,15 @@ impl Drafts {
         }
     }
 
+    pub fn add(&mut self, id: &str, attachments: Vec<Attachment>, typed: Option<&str>) {
+        let mut draft = self.restore(id).unwrap_or_default();
+        draft.attached.extend(attachments);
+        if let Some(typed) = typed {
+            draft.text.insert(typed);
+        }
+        self.stash(id, draft);
+    }
+
     pub fn restore(&mut self, id: &str) -> Option<Draft> {
         self.drafts.remove(id)
     }

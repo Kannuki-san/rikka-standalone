@@ -111,6 +111,15 @@ zoom = "Zoom"
 default-zoom = "Default zoom"
 delete-profile = "Delete"
 
+[browser.deleting]
+profile = "Delete the profile “{name}”?"
+profile-detail = "Its sign-ins, cookies, history and site data will be deleted for good."
+space = "Delete the space “{name}”?"
+space-detail = "Its pinned tabs and folders will be deleted and its open tabs closed."
+folder = "Delete the folder “{name}”?"
+folder-detail = "The pinned tabs in it will be deleted too."
+delete = "Delete"
+
 [browser.missing]
 title = "Page not found"
 
@@ -409,6 +418,9 @@ copy-link-to-text = "Copy link to highlight"
 reload-frame = "Reload frame"
 
 [browser.downloads]
+leaving = "Stop downloading?"
+leaving-detail = "{count, plural, one {# download is} other {# downloads are}} still running and will stop if you close the browser."
+leave = "Stop and close"
 title = "Downloads"
 show-all = "Show all"
 empty = "No downloads"

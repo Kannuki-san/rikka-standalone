@@ -1,3 +1,4 @@
+use crate::cmap::LAST_CODEPOINT;
 use crate::cmap::format4::Format4;
 use crate::cmap::groups::{GroupMapping, Groups};
 use crate::parse::array::Array;
@@ -82,7 +83,7 @@ impl<'a> CmapSubtable<'a> {
             }
             Kind::SegmentDelta(format4) => format4.for_each_mapping(f),
             Kind::Trimmed { first, glyphs } => {
-                for (codepoint, glyph) in (first..).zip(glyphs) {
+                for (codepoint, glyph) in (first..=LAST_CODEPOINT).zip(glyphs) {
                     if glyph != 0 {
                         f(codepoint, GlyphId(glyph));
                     }

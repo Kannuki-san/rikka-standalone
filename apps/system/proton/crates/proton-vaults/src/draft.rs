@@ -11,7 +11,7 @@ use crate::location::Location;
 use crate::opened::OpenedItem;
 use crate::values::{Card, CustomField, Group, Ssh, Wifi};
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub struct Draft {
     pub share: ShareId,
     pub folder: Option<FolderId>,

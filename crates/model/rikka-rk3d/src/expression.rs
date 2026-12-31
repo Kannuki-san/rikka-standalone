@@ -59,27 +59,63 @@ pub(crate) fn expand(expressions: &[Expression], asked: &BTreeMap<Key, f32>) -> 
         remaining(Suppressed::LookAt),
         remaining(Suppressed::Mouth),
     );
-    let mut strengths = BTreeMap::new();
-    for (expression, weight) in expressions.iter().zip(weights) {
+    let asked = expressions.iter().zip(weights).map(|(expression, weight)| {
         let factor = match suppressed_as(expression) {
             Some(Suppressed::Blink) => blink,
             Some(Suppressed::LookAt) => look_at,
             Some(Suppressed::Mouth) => mouth,
             None => 1.0,
         };
-        let mut waiting = vec![(expression, weight * factor, 0)];
-        while let Some((expression, weight, depth)) = waiting.pop() {
-            if weight == 0.0 || depth > expressions.len() {
-                continue;
-            }
-            *strengths.entry(expression.key.clone()).or_default() += weight;
-            for bind in &expression.expressions {
-                if let Some(included) = expressions.iter().find(|held| held.key == bind.expression)
-                {
-                    waiting.push((included, weight * bind.weight, depth + 1));
-                }
+        weight * factor
+    });
+    spread(expressions, asked.collect())
+        .map(|(expression, strength)| (expression.key.clone(), strength))
+        .collect()
+}
+
+pub(crate) fn included<'e>(
+    expressions: &'e [Expression],
+    whole: &Key,
+) -> Vec<(&'e Expression, f32)> {
+    let asked = expressions
+        .iter()
+        .map(|expression| f32::from(expression.key == *whole));
+    let mut included: Vec<_> = spread(expressions, asked.collect()).collect();
+    included.sort_by_key(|(expression, _)| expression.key != *whole);
+    included
+}
+
+fn spread(
+    expressions: &[Expression],
+    mut strengths: Vec<f32>,
+) -> impl Iterator<Item = (&Expression, f32)> {
+    let places: BTreeMap<&Key, usize> = expressions
+        .iter()
+        .enumerate()
+        .map(|(place, expression)| (&expression.key, place))
+        .collect();
+    let included = |place: usize| {
+        let binds = expressions[place].expressions.iter();
+        binds.filter_map(|bind| Some((*places.get(&bind.expression)?, bind.weight)))
+    };
+    let mut includers = vec![0usize; expressions.len()];
+    for (target, _) in (0..expressions.len()).flat_map(included) {
+        includers[target] += 1;
+    }
+    let mut settled: Vec<usize> = (0..expressions.len())
+        .filter(|&place| includers[place] == 0)
+        .collect();
+    while let Some(place) = settled.pop() {
+        for (target, weight) in included(place) {
+            strengths[target] += strengths[place] * weight;
+            includers[target] -= 1;
+            if includers[target] == 0 {
+                settled.push(target);
             }
         }
     }
-    strengths
+    expressions
+        .iter()
+        .zip(strengths)
+        .filter(|(_, strength)| *strength != 0.0)
 }

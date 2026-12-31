@@ -1,3 +1,5 @@
+mod leaving;
+
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -13,11 +15,14 @@ use rikka_llm_accounts::AccountsChanged;
 use rikka_sync::Mutex;
 
 use crate::frame::Doors;
+use crate::occupancy::Edits;
 use crate::project::{self, Library, Project, ProjectHandle, Realm, Renaming, Scope};
 use crate::roster::Roster;
 use crate::screen::Screen;
 use crate::settings::{Section, Settings};
 use crate::setup::Setup;
+
+pub(crate) use leaving::Leaving;
 
 const RETIRE_AFTER: Duration = Duration::from_secs(10 * 60);
 const RETIRING: &str = "ade-retire";
@@ -168,6 +173,7 @@ pub(crate) struct Workbench {
     index: Arc<Mutex<Index>>,
     renamings: Tracked<BTreeMap<FrameId, Renaming>>,
     untrusted: Tracked<BTreeMap<FrameId, Untrusted>>,
+    leaving: Tracked<BTreeMap<FrameId, Leaving>>,
     #[untracked]
     doors: Doors,
     #[untracked]
@@ -189,6 +195,7 @@ impl Workbench {
             index: Arc::default(),
             renamings: Tracked::default(),
             untrusted: Tracked::default(),
+            leaving: Tracked::default(),
             doors,
             next_frame: FrameId::FIRST.0 + 1,
         }
@@ -493,6 +500,9 @@ impl Workbench {
         if let Some(frame) = self.roster.shown_in(id) {
             self.roster.show(frame, None);
         }
+        if self.roster.edits_of(id) != Edits::Saved {
+            within(id, |project, _| project.discard_edits());
+        }
         self.retire(id);
     }
 
@@ -660,7 +670,7 @@ impl Workbench {
         self.roster.settle_residency();
     }
 
-    pub(crate) fn hide(&mut self, frame: FrameId) {
+    fn hide(&mut self, frame: FrameId) {
         self.untrusted.remove(&frame);
         self.close_library(frame);
         self.renamings.remove(&frame);

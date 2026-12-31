@@ -28,6 +28,10 @@ impl Tree {
 
     pub fn opened(&mut self, folder: PathBuf, entries: Vec<Entry>) {
         self.read.insert(folder, entries);
+        self.watch_read();
+    }
+
+    fn watch_read(&mut self) {
         self.watch.set_folders(self.read.keys().cloned().collect());
     }
 
@@ -94,11 +98,16 @@ impl Tree {
     }
 
     pub fn moved(&mut self, from: &Path, to: &Path) {
-        self.open = self
-            .open
-            .iter()
-            .map(|path| rebased(path, from, to).unwrap_or_else(|| path.clone()))
+        let follow = |path: PathBuf| rebased(&path, from, to).unwrap_or(path);
+        self.open = std::mem::take(&mut self.open)
+            .into_iter()
+            .map(follow)
             .collect();
+        self.read = std::mem::take(&mut self.read)
+            .into_iter()
+            .map(|(folder, entries)| (follow(folder), entries))
+            .collect();
+        self.watch_read();
     }
 
     #[must_use]

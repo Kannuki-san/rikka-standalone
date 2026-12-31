@@ -1,16 +1,22 @@
 use std::pin::Pin;
 
 use futures_util::{Stream, StreamExt};
-use rikka_bluetooth::{Action, Bluetooth, Event, Request, State};
+use rikka_bluetooth::{Action, Bluetooth, Event, Question, Reply, Request, State};
 use rikka_test_bus::{PrivateBus, TIMEOUT};
 use rikka_test_objects::{FakeService, monitor};
 use tokio::runtime::Runtime;
-use zbus::{MessageStream, Variant};
+use zbus::{Connection, MessageStream, ObjectPath, Variant};
 
 const SERVICE: &str = "org.bluez";
 const ROOT: &str = "/";
 const ADAPTER: &str = "org.bluez.Adapter1";
+const DEVICE: &str = "org.bluez.Device1";
+const AGENT_MANAGER: &str = "org.bluez.AgentManager1";
+const AGENT: &str = "org.bluez.Agent1";
+const BLUEZ: &str = "/org/bluez";
 const HCI0: &str = "/org/bluez/hci0";
+const KEYBOARD: &str = "/org/bluez/hci0/dev_AA";
+const HEADPHONES: &str = "/org/bluez/hci0/dev_BB";
 const IN_PROGRESS: &str = "org.bluez.Error.InProgress";
 const NAME_HAS_OWNER: &str = "NameHasOwner";
 const ABSENCE_CHECK: &str =
@@ -24,7 +30,10 @@ struct Bench {
 
 impl Bench {
     fn start() -> Bench {
-        let bluetooth = Bluetooth::start();
+        Bench::of(Bluetooth::start())
+    }
+
+    fn of(bluetooth: Bluetooth) -> Bench {
         let events = Box::pin(bluetooth.events());
         Bench {
             runtime: Runtime::new().expect("a runtime"),
@@ -53,20 +62,34 @@ impl Bench {
         })
     }
 
-    fn until_called(&self, calls: &mut MessageStream, member: &str) {
+    fn until_called(&self, calls: &mut MessageStream, member: &str) -> String {
         self.runtime.block_on(async {
             tokio::time::timeout(TIMEOUT, async {
                 while let Some(message) = calls.next().await {
                     let message = message.expect("the monitor should read the bus");
-                    if message.header().member().map(|name| name.as_str()) == Some(member) {
-                        return;
+                    let header = message.header();
+                    if header.member().map(|name| name.as_str()) == Some(member) {
+                        return header
+                            .sender()
+                            .expect("calls name their sender")
+                            .to_string();
                     }
                 }
                 panic!("bus monitor ended")
             })
             .await
-            .expect("the call should be made in time");
-        });
+            .expect("the call should be made in time")
+        })
+    }
+
+    fn next_event(&mut self) -> Event {
+        let Bench {
+            runtime, events, ..
+        } = self;
+        runtime
+            .block_on(async { tokio::time::timeout(TIMEOUT, events.next()).await })
+            .expect("bluetooth should report in time")
+            .expect("the event stream should stay open")
     }
 
     fn answer(&mut self, wanted: Action) -> Option<String> {
@@ -125,6 +148,76 @@ fn radio_appears_when_bluez_starts_after_the_monitor() {
     let _bluez = bluez(true);
     bench.wait_for(State::is_on);
     assert_eq!(bench.bluetooth.unavailable(), None);
+}
+
+#[test]
+fn pairing_question_outlives_another_device_connecting() {
+    let Some(bus) = PrivateBus::start() else {
+        return;
+    };
+    bus.stand_in_for_system_bus();
+    let bluez = bluez(true);
+    bluez.add(BLUEZ, AGENT_MANAGER, []);
+    for member in ["RegisterAgent", "RequestDefaultAgent"] {
+        bluez.answer(BLUEZ, AGENT_MANAGER, member, ());
+    }
+    for device in [KEYBOARD, HEADPHONES] {
+        let adapter = ObjectPath::try_from(HCI0).expect("the adapter path should be valid");
+        bluez.add(device, DEVICE, [("Adapter", Variant::from(adapter))]);
+        bluez.answer(device, DEVICE, "Connect", ());
+    }
+    let mut calls = monitor(&["type='method_call',member='RequestDefaultAgent'"]);
+    let mut bench = Bench::of(Bluetooth::answering());
+    let agent = bench.until_called(&mut calls, "RequestDefaultAgent");
+
+    let caller = zbus::block_on(Connection::session()).expect("the bus should accept a client");
+    let asking = std::thread::spawn(move || {
+        let device = ObjectPath::try_from(KEYBOARD).expect("the device path should be valid");
+        zbus::block_on(caller.call_method(
+            Some(agent.as_str()),
+            "/org/rikka/settings/bluetooth/agent",
+            Some(AGENT),
+            "RequestConfirmation",
+            &(device, 123_456_u32),
+        ))
+        .map(drop)
+    });
+    let prompt = loop {
+        if let Event::Asked(prompt) = bench.next_event() {
+            break prompt;
+        }
+    };
+    assert_eq!(prompt.question, Question::Confirm(123_456));
+
+    let state = bench.wait_for(|state| state.snapshot.devices.len() == 2);
+    let headphones = state
+        .snapshot
+        .devices
+        .iter()
+        .find(|device| device.id != prompt.device)
+        .map(|device| device.id.clone())
+        .expect("both devices should be listed");
+    bench.bluetooth.connect(&headphones, true);
+    loop {
+        match bench.next_event() {
+            Event::Answered {
+                action: Action::Connect,
+                error,
+                ..
+            } => {
+                assert_eq!(error, None);
+                break;
+            }
+            Event::Withdrew(_) => panic!("the pairing question should stay open"),
+            _ => {}
+        }
+    }
+
+    bench.bluetooth.answer(prompt.id, Reply::Yes);
+    asking
+        .join()
+        .expect("the asking thread should end")
+        .expect("the pairing should be confirmed");
 }
 
 #[test]

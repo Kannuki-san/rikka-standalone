@@ -31,7 +31,8 @@ pub fn easing_grid(rows: impl IntoIterator<Item = EasingRow>) -> Element {
             .muted()
             .no_wrap()
             .align(TextAlign::Center)
-            .width(TILE_WIDTH)
+            .min_width(TILE_WIDTH)
+            .shrink(0.0)
             .build()
     }));
     let mut lines = vec![row_of(heading).gap(Space::TIGHT).build()];

@@ -235,6 +235,10 @@ impl Engine {
                     range.start
                 )));
             }
+            let known = state.and_then(ResumeState::total);
+            if known.is_some() && range.total.is_some() && known != range.total {
+                return Ok(Attempt::Restart);
+            }
             range.total
         } else {
             response.content_length()

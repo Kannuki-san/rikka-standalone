@@ -29,7 +29,6 @@ impl Http {
     pub fn new() -> Result<Http> {
         let client = Client::builder()
             .cookies(false)
-            .referer(false)
             .retry(RetryPolicy::never())
             .timeout(TIMEOUT)
             .connect_timeout(CONNECT_TIMEOUT)

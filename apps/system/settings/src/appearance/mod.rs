@@ -8,4 +8,4 @@ mod themes;
 mod wallpapers;
 mod work;
 
-pub(crate) use component::{Appearance, view};
+pub(crate) use component::{Appearance, prompts, view};

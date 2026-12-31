@@ -50,6 +50,7 @@ fn window(viewer: Viewer, size: (f32, f32)) -> Window<Viewer> {
     .size(size.0, size.1)
     .min_size(SMALLEST.0, SMALLEST.1)
     .on_start(|viewer: &mut Viewer| viewer.start())
+    .on_close_request(Viewer::ask_to_close)
 }
 
 fn size(file: &OpenFile) -> (f32, f32) {

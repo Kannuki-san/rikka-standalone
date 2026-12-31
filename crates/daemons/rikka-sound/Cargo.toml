@@ -29,5 +29,6 @@ rikka-fs.workspace = true
 rikka-pipewire.workspace = true
 rikka-sync.workspace = true
 rikka-worker.workspace = true
+serde_json.workspace = true
 thiserror.workspace = true
 tracing.workspace = true

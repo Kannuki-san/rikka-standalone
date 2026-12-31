@@ -5,11 +5,10 @@ use twitter_core::{Account, Cookies, Error, Result, User, account_secret, chat_s
 
 use crate::client::Client;
 use crate::runtime::run;
-use crate::session::Session;
+use crate::session::{SECRET_LABEL, Session};
 
 pub const SIGN_IN_URL: &str = "https://x.com/i/flow/login";
 pub const COOKIE_SITE: &str = "https://x.com";
-const SECRET_LABEL: &str = "X session";
 
 #[derive(Clone, Debug)]
 pub struct Link {

@@ -20,6 +20,7 @@ use crate::proxies::{HOST_PREFIX, WATCHER, WATCHER_PATH, WatcherProxy};
 use crate::registry::Registry;
 use crate::request::Request;
 use crate::session::programs::Programs;
+use crate::session::read::Reading;
 use crate::state::State;
 use crate::watcher::Watcher;
 use rikka_bus::{EventSink, Handler, Notifier, StartError, Watch};
@@ -33,6 +34,7 @@ pub(crate) struct Trays {
     serving: Option<Serving>,
     programs: Programs,
     owners: HashMap<String, String>,
+    unanswered: BTreeSet<String>,
     items: Vec<Item>,
     open: Option<ItemId>,
     _signals: Option<Watch>,
@@ -70,6 +72,7 @@ impl Handler for Trays {
             serving,
             programs: Programs::default(),
             owners: HashMap::new(),
+            unanswered: BTreeSet::new(),
             items: Vec::new(),
             open: None,
             _signals: signals,
@@ -125,7 +128,8 @@ impl Handler for Trays {
             self.announce("StatusNotifierItemUnregistered", &item.to_string());
         }
         let lost = !dropped.is_empty() || notice.gone.iter().any(|gone| self.shows(gone));
-        if notice.items || lost {
+        let answers = !self.unanswered.is_disjoint(&notice.changed);
+        if notice.items || lost || answers {
             self.reread(report);
         } else if !notice.changed.is_empty() {
             self.refresh(&notice.changed, report);
@@ -142,10 +146,18 @@ impl Trays {
             Some(serving) => serving.registry.items(),
             None => listed(&self.connection),
         };
-        let items: Vec<Item> = ids
-            .iter()
-            .filter_map(|id| read::item(&self.connection, &mut self.programs, id))
-            .collect();
+        self.unanswered.clear();
+        let mut items = Vec::with_capacity(ids.len());
+        for id in &ids {
+            match read::item(&self.connection, &mut self.programs, id) {
+                Reading::Item(item) => items.push(*item),
+                Reading::Unanswered => {
+                    self.unanswered.extend(owner(&self.connection, &id.service));
+                    items.extend(find(&self.items, id).cloned());
+                }
+                Reading::Gone => {}
+            }
+        }
         self.owners = items
             .iter()
             .filter_map(|item| {
@@ -173,11 +185,12 @@ impl Trays {
             }
             moved = true;
             match read::item(connection, programs, &item.id) {
-                Some(fresh) => {
-                    *item = fresh;
+                Reading::Item(fresh) => {
+                    *item = *fresh;
                     true
                 }
-                None => false,
+                Reading::Unanswered => true,
+                Reading::Gone => false,
             }
         });
         match moved {

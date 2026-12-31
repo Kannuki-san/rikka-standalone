@@ -1,17 +1,19 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use rikka_account_book::{FolderSecret, Vault};
+use rikka_account_book::{FolderSecret, Renewals, Vault};
 use rikka_app::prelude::*;
 use rikka_innertube::{Cookies, Innertube, Jar, Keep, Keeping, PROOF};
+use rikka_secrets::schema;
 use rikka_web::{CloseReason, Event, SignInPortal, UserContent};
+use social_surface::UNREACHABLE_RETRY;
 use youtube_api::{OwnedChannel, PageId, Roster, Subscription, YouTube};
 
 use crate::tube::Tube;
 
 pub(crate) use youtube_api::Account;
 
-const VAULT: Vault = Vault::new("os.rikka.YouTube");
+const VAULT: Vault = Vault::new(schema::YOUTUBE);
 const KIND: &str = "cookies";
 const LABEL: &str = "YouTube sign-in";
 const CHANNEL_KIND: &str = "channel";
@@ -36,15 +38,13 @@ pub(crate) enum Session {
     },
 }
 
-struct Keyring {
-    folder: PathBuf,
-}
+struct Keyring(Renewals);
 
 impl Keep for Keyring {
     fn keep(&self, cookies: Cookies) -> Keeping {
-        let secret = secret(&self.folder);
+        let saving = self.0.save(&cookies);
         Box::pin(async move {
-            if let Err(error) = secret.renew(LABEL, &cookies).await {
+            if let Err(error) = saving.await {
                 tracing::warn!("failed to save YouTube cookies: {error}");
             }
         })
@@ -76,20 +76,12 @@ async fn choose(folder: &Path, page: Option<&PageId>) -> Result<(), String> {
         .map_err(|error| error.to_string())
 }
 
-async fn account_of(tube: &Arc<Innertube>) -> Result<Account, String> {
-    YouTube::new(Arc::clone(tube))
-        .account()
-        .await
-        .map_err(|error| error.to_string())
+async fn account_of(tube: &Arc<Innertube>) -> youtube_api::Result<Account> {
+    YouTube::new(Arc::clone(tube)).account().await
 }
 
 fn innertube(folder: &Path, cookies: Cookies) -> rikka_innertube::Result<Arc<Innertube>> {
-    let jar = Jar::new(
-        cookies,
-        Keyring {
-            folder: folder.to_owned(),
-        },
-    )?;
+    let jar = Jar::new(cookies, Keyring(Renewals::new(secret(folder), LABEL)))?;
     Ok(Arc::new(Innertube::new(Tube::locale(), Some(jar))))
 }
 
@@ -99,7 +91,26 @@ struct Link {
     stranded: bool,
 }
 
-type Linked = Result<Option<Link>, String>;
+enum Unlinked {
+    Unreachable(String),
+    Expired(String),
+    Failed(String),
+}
+
+impl From<youtube_api::Error> for Unlinked {
+    fn from(error: youtube_api::Error) -> Unlinked {
+        let reason = error.to_string();
+        match error {
+            youtube_api::Error::Unreachable(_) => Unlinked::Unreachable(reason),
+            youtube_api::Error::Refused(_) => Unlinked::Expired(reason),
+            youtube_api::Error::Missing(_) | youtube_api::Error::Unreadable(_) => {
+                Unlinked::Failed(reason)
+            }
+        }
+    }
+}
+
+type Linked = Result<Option<Link>, Unlinked>;
 
 type Switched = Result<(Arc<Innertube>, Account), String>;
 
@@ -109,17 +120,17 @@ async fn link(folder: PathBuf, cookies: Option<Cookies>) -> Linked {
             secret(&folder)
                 .keep(LABEL, &cookies)
                 .await
-                .map_err(|error| error.to_string())?;
-            choose(&folder, None).await?;
+                .map_err(|error| Unlinked::Failed(error.to_string()))?;
+            choose(&folder, None).await.map_err(Unlinked::Failed)?;
             (cookies, None)
         }
         None => match secret(&folder).kept::<Cookies>().await {
             Ok(Some(cookies)) => (cookies, chosen(&folder).await),
             Ok(None) => return Ok(None),
-            Err(error) => return Err(error.to_string()),
+            Err(error) => return Err(Unlinked::Failed(error.to_string())),
         },
     };
-    let owner = innertube(&folder, cookies).map_err(|error| error.to_string())?;
+    let owner = innertube(&folder, cookies)?;
     if page.is_some() {
         let acting = Arc::new(owner.acting_for(page.clone()));
         match account_of(&acting).await {
@@ -169,19 +180,34 @@ impl Tube {
                 self.session = Session::Guest;
                 self.each_view(Tube::arrive);
             }
-            Err(reason) => {
-                tracing::warn!("YouTube sign-in failed: {reason}");
-                self.session = Session::Guest;
-                if asked {
-                    self.notify(
-                        tr!("youtube.account.failed", reason = reason.as_str()).to_string(),
-                    );
-                } else {
-                    self.notify(tr!("youtube.account.expired").to_string());
+            Err(Unlinked::Expired(reason)) if !asked => {
+                tracing::warn!("YouTube sign-in expired: {reason}");
+                self.stay_guest(tr!("youtube.account.expired").to_string());
+            }
+            Err(Unlinked::Expired(reason) | Unlinked::Failed(reason)) => {
+                self.sign_in_failed(&reason);
+            }
+            Err(Unlinked::Unreachable(reason)) => {
+                if !self.unreachable {
+                    self.unreachable = true;
+                    self.sign_in_failed(&reason);
                 }
-                self.each_view(Tube::arrive);
+                unscoped(|| after_keyed(RESUME, UNREACHABLE_RETRY, Tube::resume_account));
+                return;
             }
         }
+        self.unreachable = false;
+    }
+
+    fn sign_in_failed(&mut self, reason: &str) {
+        tracing::warn!("YouTube sign-in failed: {reason}");
+        self.stay_guest(tr!("youtube.account.failed", reason = reason).to_string());
+    }
+
+    fn stay_guest(&mut self, notice: String) {
+        self.session = Session::Guest;
+        self.notify(notice);
+        self.each_view(Tube::arrive);
     }
 
     pub(crate) fn sign_in(&mut self) {
@@ -297,7 +323,9 @@ impl Tube {
             spawn_keyed(
                 SWITCH,
                 async move {
-                    let account = account_of(&acting).await?;
+                    let account = account_of(&acting)
+                        .await
+                        .map_err(|error| error.to_string())?;
                     if let Err(reason) = choose(&folder, page.as_ref()).await {
                         tracing::warn!("failed to remember the chosen YouTube channel: {reason}");
                     }
@@ -357,6 +385,7 @@ impl Tube {
     pub(crate) fn sign_out(&mut self) {
         let account = VAULT.secret(&self.folders.state);
         unscoped(|| {
+            cancel(RESUME);
             cancel(SWITCH);
             cancel(ROSTER);
             spawn(

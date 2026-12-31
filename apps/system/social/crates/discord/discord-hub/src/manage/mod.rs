@@ -98,6 +98,16 @@ pub struct Prompt {
     pub accept: String,
 }
 
+impl Prompt {
+    pub(crate) fn delete_webhook() -> Prompt {
+        Prompt {
+            title: tr!("discord.admin.webhook-delete").to_string(),
+            body: tr!("discord.admin.webhook-delete-body").to_string(),
+            accept: tr!("discord.manage.delete").to_string(),
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MfaAsk {
     pub key: String,

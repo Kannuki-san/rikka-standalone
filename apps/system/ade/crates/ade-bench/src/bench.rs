@@ -1,9 +1,9 @@
 use std::io;
-use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, SendError, Sender, channel};
 use std::thread::{self, JoinHandle};
 
+use rikka_sync::catch_panic;
 use rikka_tool::Reply;
 use rikka_types::CancelToken;
 
@@ -147,7 +147,10 @@ fn work<C: Craft>(mut craft: C, orders: &Receiver<Job<C::Order>>) {
 }
 
 fn guarded<C: Craft, T>(work: impl FnOnce() -> T) -> Told<T> {
-    catch_unwind(AssertUnwindSafe(work)).map_err(|_| {
+    let mut work = Some(work);
+    let mut done = None;
+    let caught = catch_panic(&mut || done = work.take().map(|work| work()));
+    caught.ok().and(done).ok_or_else(|| {
         format!(
             "this failed inside the {}; read what is open again before going on",
             C::NAME

@@ -185,19 +185,20 @@ impl Feeds {
     }
 
     pub(crate) fn landed(&mut self, key: &FeedKey, head: Head, page: Page) {
-        self.listings.insert(
-            key.clone(),
-            Listing {
+        if let Some(listing) = self.listings.get_mut(key) {
+            *listing = Listing {
                 head,
                 entries: page.entries,
                 continuation: page.continuation,
                 status: Status::Idle,
-            },
-        );
+            };
+        }
     }
 
     pub(crate) fn grew(&mut self, key: &FeedKey, page: Page) {
-        if let Some(listing) = self.listings.get_mut(key) {
+        if let Some(listing) = self.listings.get_mut(key)
+            && matches!(listing.status, Status::More)
+        {
             listing.entries.extend(page.entries);
             listing.continuation = page.continuation;
             listing.status = Status::Idle;

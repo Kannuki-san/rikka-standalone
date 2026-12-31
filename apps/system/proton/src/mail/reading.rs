@@ -114,7 +114,7 @@ fn actions(mail: &Mail, reading: &OpenedThread) -> impl View {
                     .ghost()
                     .small()
                     .icon_only()
-                    .on_press(|mail: &mut Mail| mail.erase());
+                    .on_press(|mail: &mut Mail| mail.ask_erase());
             }
             spacer().grow(1.0);
             if !labels.is_empty() {

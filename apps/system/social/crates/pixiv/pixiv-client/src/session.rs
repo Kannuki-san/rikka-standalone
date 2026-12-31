@@ -3,7 +3,7 @@ use std::time::Duration;
 use jiff::ZonedDateTime;
 use pixiv_api::oauth::{self, ClientHash};
 use pixiv_api::{Error, Method, Request, Result, parse};
-use rikka_account_book::FolderSecret;
+use rikka_account_book::{FolderSecret, Renewals};
 use rikka_net::{Bytes, header};
 use rikka_oauth::{Refresh, RefreshingToken, Token};
 use serde_json::Value;
@@ -121,11 +121,11 @@ impl Session {
             .timeout(REQUEST_TIMEOUT)
             .build()
             .map_err(Error::unreachable)?;
+        let renewals = Renewals::new(secret, SECRET_LABEL);
         let tokens = RefreshingToken::new(tokens).on_refresh(move |renewed: &Tokens| {
-            let secret = secret.clone();
-            let token = renewed.token.clone();
+            let saving = renewals.save(&renewed.token);
             crate::runtime::handle().spawn(async move {
-                if let Err(error) = secret.renew(SECRET_LABEL, &token).await {
+                if let Err(error) = saving.await {
                     tracing::warn!("failed to keep the renewed pixiv sign-in: {error}");
                 }
             });

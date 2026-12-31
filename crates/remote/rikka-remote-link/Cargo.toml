@@ -2,6 +2,7 @@
 name = "rikka-remote-link"
 version.workspace = true
 edition.workspace = true
+autobenches = false
 autotests = false
 
 [lints]
@@ -10,6 +11,10 @@ workspace = true
 [lib]
 test = false
 doctest = false
+
+[[bench]]
+name = "recovery"
+harness = false
 
 [[test]]
 name = "main"
@@ -30,13 +35,13 @@ rustls.workspace = true
 sha2.workspace = true
 socket2.workspace = true
 thiserror.workspace = true
+tokio.workspace = true
 tracing.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 libc.workspace = true
-tokio.workspace = true
 
 [dev-dependencies]
+rikka-test-bench.workspace = true
 rikka-test-property.workspace = true
 tempfile.workspace = true
-tokio.workspace = true

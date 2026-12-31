@@ -29,15 +29,18 @@ pub(crate) fn feed(bili: &Bili) -> Element {
 
 fn composer(bili: &Bili) -> Element {
     let me = bili.me().cloned();
+    let posting = *bili.here().posting;
     let content = row! {
         me.map(|me| pictures::face(&me.face, &me.name, FACE));
         text_field(&bili.here().post_draft)
             .placeholder(tr!("bilibili.dynamics.placeholder"))
             .max_len(POST_LIMIT)
+            .enabled(!posting)
             .on_submit(|bili: &mut Bili| bili.post_dynamic(None))
             .grow(1.0);
         button(text(tr!("bilibili.dynamics.post")))
             .primary()
+            .enabled(!posting)
             .on_press(|bili: &mut Bili| bili.post_dynamic(None));
     }
     .gap(Space::SNUG)

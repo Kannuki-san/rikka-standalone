@@ -149,7 +149,7 @@ fn restore(backup: &Backup) -> impl View {
             }
             field(
                 tr!("settings.backup.passphrase"),
-                secret(backup, &backup.unlock).autofocus(true).on_submit(Backup::open),
+                secret(backup, &backup.unlock).claims_focus(true).on_submit(Backup::open),
             );
             row! {
                 button(tr!("settings.backup.other"))

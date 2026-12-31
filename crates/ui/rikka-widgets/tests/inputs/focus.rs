@@ -1,8 +1,10 @@
+use std::cell::Cell;
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use rikka_renderer::Scene;
 use rikka_theme::Theme;
-use rikka_types::{Modifiers, Point, PointerButton, Size};
+use rikka_types::{Key, KeyCode, KeyLocation, Modifiers, Point, PointerButton, Size};
 use rikka_ui::*;
 use rikka_widgets::{column, *};
 
@@ -97,6 +99,67 @@ impl Stage {
         self.ui.handle_event(Event::Commit(text.to_owned()));
         self.settle();
     }
+}
+
+#[derive(State)]
+struct Probed {
+    visible: Rc<Cell<bool>>,
+}
+
+struct Probe {
+    visible: Rc<Cell<bool>>,
+}
+
+impl Widget for Probe {
+    type State = ();
+
+    fn paint(&self, _state: &mut (), ctx: &mut PaintCtx<'_>) {
+        self.visible.set(ctx.focus_visible());
+    }
+
+    fn behavior(&self, _state: &()) -> Behavior {
+        Behavior::FOCUSABLE
+    }
+}
+
+fn probe_view(probed: &Probed) -> Element {
+    Element::new(Probe {
+        visible: Rc::clone(&probed.visible),
+    })
+    .width(Length::FILL)
+    .height(40.0)
+}
+
+#[test]
+fn focus_shows_only_where_the_keyboard_moved_it() {
+    let visible = Rc::new(Cell::new(false));
+    let probed = Probed {
+        visible: Rc::clone(&visible),
+    };
+    let mut ui = TypedUi::new(probed, probe_view, Theme::dark());
+    ui.set_viewport(VIEW, 1.0);
+    let mut scene = Scene::new();
+    let mut shown_after = |event: Event| {
+        ui.render(Rendering::new(&mut scene));
+        ui.handle_event(event);
+        ui.render(Rendering::new(&mut scene));
+        visible.get()
+    };
+    let press = Event::PointerPressed {
+        position: FIELD,
+        button: PointerButton::Primary,
+        modifiers: Modifiers::NONE,
+    };
+    let tab = Event::KeyPressed {
+        key: Key::Tab,
+        code: KeyCode::UNKNOWN,
+        location: KeyLocation::Standard,
+        modifiers: Modifiers::NONE,
+    };
+
+    assert!(!shown_after(press.clone()), "pressed");
+    assert!(shown_after(tab), "tabbed");
+    assert!(!shown_after(press), "pressed again");
 }
 
 #[test]

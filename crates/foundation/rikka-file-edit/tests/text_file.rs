@@ -1,4 +1,17 @@
-use rikka_file_edit::TextFile;
+use std::path::{Path, PathBuf};
+
+use rikka_file_edit::{Files, TextFile};
+
+#[test]
+fn devices_are_neither_read_nor_written() {
+    const ENDLESS: &str = "/dev/zero";
+    assert!(TextFile::read(Path::new(ENDLESS)).is_err());
+    let folder = tempfile::tempdir().expect("a temporary folder");
+    let files = Files::open(folder.path())
+        .expect("a project")
+        .with_granted([PathBuf::from("/dev")]);
+    assert!(files.write(ENDLESS, "text").is_err());
+}
 
 #[test]
 fn text_file_round_trips_line_endings() {

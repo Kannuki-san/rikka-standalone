@@ -19,14 +19,18 @@ use rikka_vector::{
     Transform,
 };
 
+use crate::budget::Cost;
 use crate::parse::values::{AspectRatio, ViewBox};
 use crate::tree::filters::Filter;
+
+const BITMAP_BYTES_PER_DRAWN_BYTE: usize = 16;
 
 #[derive(Clone, Debug)]
 pub(crate) struct Tree {
     pub(crate) width: f32,
     pub(crate) height: f32,
     pub(crate) root: Group,
+    pub(crate) cost: Cost,
 }
 
 #[derive(Clone, Debug)]
@@ -175,6 +179,7 @@ pub(crate) struct Pattern {
     pub(crate) rect: Rect,
     pub(crate) view: Option<(ViewBox, AspectRatio)>,
     pub(crate) content: Group,
+    pub(crate) cost: Cost,
 }
 
 #[derive(Clone, Debug)]
@@ -224,6 +229,18 @@ pub(crate) struct Picture {
 pub(crate) enum PictureContent {
     Raster(Arc<Pixmap>),
     Vector(Arc<Tree>),
+}
+
+impl PictureContent {
+    pub(crate) fn cost(&self) -> Cost {
+        match self {
+            PictureContent::Raster(pixmap) => Cost {
+                memory: pixmap.data().len(),
+                drawing: pixmap.data().len() / BITMAP_BYTES_PER_DRAWN_BYTE,
+            },
+            PictureContent::Vector(tree) => tree.cost,
+        }
+    }
 }
 
 #[derive(Clone, Debug)]

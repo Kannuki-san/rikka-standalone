@@ -35,6 +35,7 @@ lzma-rust2.workspace = true
 rikka-encoding.workspace = true
 rikka-fs.workspace = true
 rikka-parallel.workspace = true
+rikka-tar.workspace = true
 rikka-types.workspace = true
 sevenz-rust2.workspace = true
 tar.workspace = true
@@ -45,4 +46,5 @@ zstd.workspace = true
 
 [dev-dependencies]
 encoding_rs.workspace = true
+rikka-test-property.workspace = true
 tempfile.workspace = true

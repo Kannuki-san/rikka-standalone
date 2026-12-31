@@ -65,6 +65,19 @@ pub(crate) fn view(editor: &VideoEditor) -> impl View {
     if let Some(pasting) = editor.pasting() {
         layers.extend(attributes::sheet(pasting));
     }
+    if editor.is_leaving_export() {
+        layers.extend(
+            confirm_prompt(
+                tr!("video-editor.export.leaving"),
+                tr!("video-editor.export.leaving_detail"),
+                tr!("video-editor.export.leave"),
+                VideoEditor::leave_export,
+            )
+            .keyed(("video-editor-leaving", 0))
+            .centered_on(STAGE)
+            .with_scrim(),
+        );
+    }
     if let Some(prompt) = editor.unsaved_prompt() {
         layers.extend(
             unsaved_prompt(&editor.name(), prompt.is_saving(), VideoEditor::answer)

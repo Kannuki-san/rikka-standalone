@@ -365,8 +365,14 @@
     return title;
   };
 
+  const describedTitle = (ld) => {
+    const named = [ld && ld.headline, ld && ld.name].filter((name) => typeof name === "string").map(normalizeSpace).filter(comparable);
+    const shown = comparable(document.title);
+    return named.find((name) => shown.includes(comparable(name))) || named[0] || "";
+  };
+
   const chooseTitle = (metas, ld, site) => {
-    let title = normalizeSpace(ld && typeof ld.headline === "string" ? ld.headline : "") || metas.get("og:title") || metas.get("twitter:title") || normalizeSpace(document.title);
+    let title = describedTitle(ld) || metas.get("og:title") || metas.get("twitter:title") || normalizeSpace(document.title);
     title = stripSite(title || "", site);
     for (const heading of Array.from(document.querySelectorAll("h1")).slice(0, 6)) {
       if (!visible(heading)) continue;

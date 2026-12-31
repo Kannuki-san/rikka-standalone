@@ -8,7 +8,7 @@ use rustc_hash::FxHashMap;
 
 use super::animation::Clock;
 use super::armature::{self, Channel, Skeleton};
-use super::material::Library;
+use super::material::{Library, slot_count};
 use super::modifier::{self, Notes, Scope};
 use super::motion::Motion;
 use super::scene::{self, OB_ARMATURE, OB_CAMERA, OB_EMPTY, OB_LAMP, OB_MESH, Stage};
@@ -40,6 +40,8 @@ pub(crate) struct Assembly<'a> {
     pub(crate) nodes: Vec<Option<NodeId>>,
     pub(crate) rigs: FxHashMap<usize, Rig>,
     pub(crate) morphed: Vec<ShapeKeyBinding<'a>>,
+    vertices: u64,
+    indices: u64,
 }
 
 pub(crate) fn assemble<'a>(blend: &'a Blend<'a>, ctx: &mut ImportCtx<'_>) -> Result<Model> {
@@ -60,6 +62,8 @@ pub(crate) fn assemble<'a>(blend: &'a Blend<'a>, ctx: &mut ImportCtx<'_>) -> Res
         stage,
         rigs: FxHashMap::default(),
         morphed: Vec::new(),
+        vertices: 0,
+        indices: 0,
     };
     let needed = needed(&assembly.stage);
     for index in 0..assembly.stage.placements.len() {
@@ -392,6 +396,12 @@ fn geometry<'a>(
         options = options.joints(joint_of);
     }
     let mut converted = evaluated.mesh.to_mesh(&options);
+    assembly.vertices += converted.mesh.vertices.len() as u64;
+    assembly.indices += converted.mesh.indices.len() as u64;
+    let limits = &ctx.options().limits;
+    limits.check(Limit::Vertices, assembly.vertices)?;
+    limits.check(Limit::Indices, assembly.indices)?;
+    ctx.charge(converted.mesh.layer_bytes())?;
     for submesh in &mut converted.mesh.submeshes {
         if submesh.material.is_none() {
             submesh.material = Some(library.fallback(builder));
@@ -439,11 +449,7 @@ fn geometry<'a>(
 }
 
 fn material_slots<'a>(object: &Record<'a>, data: &Record<'a>) -> Vec<Option<Record<'a>>> {
-    let count = object
-        .int("totcol")
-        .unwrap_or(0)
-        .max(data.int("totcol").unwrap_or(0))
-        .max(0) as usize;
+    let count = slot_count(object).max(slot_count(data));
     let object_materials = object.pointers("mat");
     let data_materials = data.pointers("mat");
     let bits = object.raw("matbits").unwrap_or_default();

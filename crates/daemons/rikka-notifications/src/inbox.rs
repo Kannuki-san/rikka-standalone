@@ -58,12 +58,15 @@ impl Inbox {
 
 impl State {
     fn allocate_id(&mut self, replaces: u32) -> u32 {
-        if replaces == 0 {
-            self.last = self.last.checked_add(1).unwrap_or(1);
-            return self.last;
+        if replaces != 0 {
+            return replaces;
         }
-        self.last = self.last.max(replaces);
-        replaces
+        loop {
+            self.last = self.last.checked_add(1).unwrap_or(1);
+            if !self.open.contains(&self.last) {
+                return self.last;
+            }
+        }
     }
 }
 

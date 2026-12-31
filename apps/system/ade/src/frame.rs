@@ -16,13 +16,15 @@ use crate::screen::{Page, Screen};
 use crate::settings::{self, Section};
 use crate::trust;
 use crate::welcome;
-use crate::workbench::{FrameId, Projects, Workbench};
+use crate::workbench::{FrameId, Leaving, Projects, Workbench};
 
 const WIDTH: f32 = 1180.0;
 const HEIGHT: f32 = 780.0;
 const LEAST_WIDTH: f32 = 880.0;
 const LEAST_HEIGHT: f32 = 560.0;
 const NEW_WINDOW: &str = "--new-window";
+const STAGE: &str = "ade-stage";
+const LEAVING: &str = "ade-leaving";
 
 pub(crate) enum Arrival {
     Launch(LaunchRequest),
@@ -108,10 +110,7 @@ pub(crate) fn window(
         started(shared, &doors, frame, sender, arrival);
     })
     .on_focus(move |roster: &mut Roster| roster.focus(frame))
-    .on_close_request(move |workbench: &mut Workbench| {
-        workbench.hide(frame);
-        request_window(WindowRequest::Hide);
-    })
+    .on_close_request(move |workbench: &mut Workbench| workbench.ask_to_leave(frame))
     .on_chord(
         Key::Char('n'),
         Modifiers::CONTROL | Modifiers::SHIFT,
@@ -134,7 +133,10 @@ fn started(
     if first {
         workbench.roster_mut().start_vigil(sender);
         workbench.glance_shelf();
-        let leftovers = project::leftovers();
+        let leftovers = project::leftovers().unwrap_or_else(|error| {
+            tracing::warn!(%error, "keeping the files of chats that cannot be listed");
+            Vec::new()
+        });
         spawn_blocking(
             move || {
                 leftovers
@@ -375,7 +377,19 @@ fn view(workbench: &Workbench, frame: FrameId) -> Element {
         ),
         (Screen::Work, None, None) => (Page::Welcome, welcome::view(workbench, frame).any()),
     };
-    page_stack(page.at(), content).fill().any()
+    let stage = page_stack(page.at(), content).fill().build().keyed(STAGE);
+    let Some(leaving) = workbench.leaving(frame) else {
+        return column_of([stage]).fill().any();
+    };
+    let prompt = unsaved_prompt(
+        &workbench.unsaved_names(frame),
+        leaving == Leaving::Saving,
+        move |workbench: &mut Workbench, answer: Unsaved| workbench.answer_leaving(frame, answer),
+    )
+    .keyed(LEAVING)
+    .centered_on(STAGE)
+    .with_scrim();
+    column_of(std::iter::once(stage).chain(prompt)).fill().any()
 }
 
 fn bar(workbench: &Workbench, frame: FrameId) -> Option<CaptionBar> {

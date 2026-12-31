@@ -424,10 +424,15 @@ impl Jobs {
         });
 
         let pending = self.inner.notices.pending();
-        let jobs = self.clone();
+        let inner = Arc::downgrade(&self.inner);
         tokio::spawn(async move {
             let ended = running.wait_exit().await;
-            if let Some(changes) = watch.ended_later().await {
+            let changes = watch.ended_later().await;
+            let Some(inner) = inner.upgrade() else {
+                return;
+            };
+            let jobs = Jobs { inner };
+            if let Some(changes) = changes {
                 jobs.inner.changes.lock().push((watch.id(), changes));
             }
             jobs.ended(

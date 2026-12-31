@@ -53,6 +53,8 @@ pub(crate) struct Player {
     clock: Tracked<Clock>,
     playing: Tracked<bool>,
     loading: Tracked<bool>,
+    #[untracked]
+    has_finished: bool,
     volume: Tracked<f32>,
     #[untracked]
     unmuted: f32,
@@ -82,6 +84,7 @@ impl Player {
             clock: Tracked::default(),
             playing: Tracked::new(false),
             loading: Tracked::new(false),
+            has_finished: false,
             volume: Tracked::new(LOUDNESS),
             unmuted: LOUDNESS,
             misses: 0,
@@ -221,10 +224,19 @@ impl Player {
     }
 
     pub(crate) fn toggle(&mut self) {
+        let now = Instant::now();
+        if self.has_finished {
+            let at = self.clock.position(now);
+            self.misses = 0;
+            self.begin_at(match at < self.clock.length() {
+                true => at,
+                false => Duration::ZERO,
+            });
+            return;
+        }
         let Some(playback) = self.playback() else {
             return;
         };
-        let now = Instant::now();
         match *self.playing {
             true => {
                 playback.pause();
@@ -263,6 +275,11 @@ impl Player {
     }
 
     pub(crate) fn seek(&mut self, at: Duration) {
+        if self.has_finished {
+            self.clock.stop(at);
+            self.announce();
+            return;
+        }
         let Some(playback) = self.playback() else {
             return;
         };
@@ -367,6 +384,9 @@ impl Player {
         for linked in self.links.iter() {
             linked.connection.playback.set_quality(quality);
         }
+        if self.has_finished {
+            return;
+        }
         let (Some(playback), Some(route)) = (self.playback(), self.route.clone()) else {
             return;
         };
@@ -399,10 +419,16 @@ impl Player {
     }
 
     fn begin(&mut self) {
+        self.begin_at(Duration::ZERO);
+    }
+
+    fn begin_at(&mut self, at: Duration) {
         let Some(track) = self.queue.current().cloned() else {
             return;
         };
+        self.has_finished = false;
         self.clock.set(Clock::new(track.duration));
+        self.clock.stop(at);
         self.playing.set(true);
         self.loading.set(true);
         if self.via.is_some() {
@@ -417,6 +443,7 @@ impl Player {
     }
 
     fn sound(&mut self, key: String, track: Track) {
+        let at = self.clock.position(Instant::now());
         cancel(SUBSTITUTE);
         let Some(playback) = self.playback_of(&key) else {
             return;
@@ -425,7 +452,7 @@ impl Player {
         if !same && let Some(previous) = self.playback() {
             previous.pause();
         }
-        playback.load(&track.id, Duration::ZERO, true);
+        playback.load(&track.id, at, true);
         let via = (!self.is_now(&track)).then_some(track.service);
         if *self.via != via {
             self.via.set(via);
@@ -605,6 +632,7 @@ impl Player {
         }
         let length = self.clock.length();
         self.clock.stop(length);
+        self.has_finished = true;
         self.playing.set(false);
         self.announce();
     }
@@ -645,6 +673,7 @@ impl Player {
             PlaybackEvent::Loading { .. } => self.loading.set(true),
             PlaybackEvent::Playing { at, .. } => {
                 self.misses = 0;
+                self.has_finished = false;
                 self.loading.set(false);
                 self.playing.set(true);
                 self.clock.run(at, now);

@@ -154,7 +154,7 @@ pub(crate) fn view(form: &Form) -> Element {
                     tr!("proton.codes.title"),
                     text_field(&form.title)
                         .placeholder(tr!("proton.codes.title-hint"))
-                        .autofocus(true)
+                        .claims_focus(true)
                         .fill_width(),
                 );
                 pane::input(

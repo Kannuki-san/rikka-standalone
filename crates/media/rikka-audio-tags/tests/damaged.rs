@@ -1,4 +1,5 @@
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use rikka_audio_decode::WavDepth;
 use rikka_audio_tags::read;
@@ -23,6 +24,14 @@ const FILES: [fn(&Path) -> PathBuf; 7] = [
     },
     |dir| support::dff(dir, "g.dff", 2_822_400, 4096, &[]),
 ];
+
+#[test]
+fn a_file_of_unknown_length_claims_no_length() {
+    let folder = support::folder();
+    let path = support::mp4_of_unknown_length(folder.path(), "live.m4a", Sample::Aac);
+    let claimed = read(path).map(|tagged| tagged.audio.duration);
+    assert!(claimed.is_err() || claimed == Ok(Duration::ZERO));
+}
 
 #[test]
 fn damaged_files_never_panic() {

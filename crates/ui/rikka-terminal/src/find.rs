@@ -35,6 +35,17 @@ struct MatchCount {
     done: bool,
 }
 
+impl MatchCount {
+    fn start<T>(term: &Term<T>) -> MatchCount {
+        MatchCount {
+            from: GridPoint::new(term.topmost_line(), Column(0)),
+            count: 0,
+            current: None,
+            done: false,
+        }
+    }
+}
+
 #[derive(Debug, Default)]
 pub(crate) struct Found {
     dfas: Option<(u64, RegexSearch)>,
@@ -44,6 +55,7 @@ pub(crate) struct Found {
     count: usize,
     current: Option<usize>,
     current_match: Option<Match>,
+    history_size: usize,
     screen: Vec<Match>,
 }
 
@@ -103,15 +115,20 @@ impl Found {
         };
         if self.read != Some(read) {
             self.read = Some(read);
-            self.counting = Some(MatchCount {
-                from: GridPoint::new(term.topmost_line(), Column(0)),
-                count: 0,
-                current: None,
-                done: false,
-            });
+            self.follow_scrolling(term.history_size());
+            self.counting = Some(MatchCount::start(term));
         }
         self.mark(term);
         self.count(term);
+    }
+
+    fn follow_scrolling(&mut self, history_size: usize) {
+        let grown = history_size.saturating_sub(self.history_size);
+        self.history_size = history_size;
+        if let Some(current_match) = &self.current_match {
+            let moved = |at: GridPoint| GridPoint::new(at.line - grown, at.column);
+            self.current_match = Some(moved(*current_match.start())..=moved(*current_match.end()));
+        }
     }
 
     fn mark<T: EventListener>(&mut self, term: &Term<T>) {
@@ -182,6 +199,9 @@ impl Found {
         self.count = counting.count;
         if counting.done {
             self.current = counting.current;
+            if counting.current.is_none() && counting.count < MAX_MATCHES {
+                self.current_match = None;
+            }
         }
     }
 
@@ -209,20 +229,21 @@ impl Found {
         };
 
         self.current = next;
+        if next.is_none() {
+            self.counting = Some(MatchCount::start(term));
+        }
         term.scroll_to_point(*found.start());
         self.current_match = Some(found);
         self.mark(term);
     }
 
     fn next_index(&self, direction: Direction) -> Option<usize> {
-        if self.is_counting() || self.count == 0 {
-            return None;
-        }
+        let current = self.current.filter(|_| !self.is_counting())?;
         let direction = match direction {
             Direction::Right => rikka_ui::search::Direction::Forward,
             Direction::Left => rikka_ui::search::Direction::Backward,
         };
-        rikka_ui::search::stepped(self.current, self.count, direction)
+        rikka_ui::search::stepped(Some(current), self.count, direction)
     }
 
     fn from<T: EventListener>(&self, term: &Term<T>, direction: Direction) -> GridPoint {

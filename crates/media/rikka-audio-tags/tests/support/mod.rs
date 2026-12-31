@@ -97,11 +97,35 @@ pub(crate) enum Sample {
     Alac { bits: u8, rate: u32 },
 }
 
+impl Sample {
+    fn rate(&self) -> u32 {
+        match self {
+            Sample::Aac => 44_100,
+            Sample::Alac { rate, .. } => *rate,
+        }
+    }
+}
+
 pub(crate) fn mp4(dir: &Path, name: &str, sample: Sample) -> PathBuf {
-    let rate = match sample {
-        Sample::Aac => 44_100,
-        Sample::Alac { rate, .. } => rate,
-    };
+    let rate = sample.rate();
+    let mut mdhd = vec![0; 12];
+    mdhd.extend_from_slice(&rate.to_be_bytes());
+    mdhd.extend_from_slice(&(rate * 2).to_be_bytes());
+    mdhd.extend_from_slice(&[0; 4]);
+    mp4_with_header(dir, name, sample, &mdhd)
+}
+
+pub(crate) fn mp4_of_unknown_length(dir: &Path, name: &str, sample: Sample) -> PathBuf {
+    let mut mdhd = vec![1, 0, 0, 0];
+    mdhd.extend_from_slice(&[0; 16]);
+    mdhd.extend_from_slice(&sample.rate().to_be_bytes());
+    mdhd.extend_from_slice(&u64::MAX.to_be_bytes());
+    mdhd.extend_from_slice(&[0; 4]);
+    mp4_with_header(dir, name, sample, &mdhd)
+}
+
+fn mp4_with_header(dir: &Path, name: &str, sample: Sample, mdhd: &[u8]) -> PathBuf {
+    let rate = sample.rate();
     let mut entry = Vec::new();
     entry.extend_from_slice(&[0; 6]);
     entry.extend_from_slice(&1u16.to_be_bytes());
@@ -128,17 +152,13 @@ pub(crate) fn mp4(dir: &Path, name: &str, sample: Sample) -> PathBuf {
     let mut stsd = vec![0; 4];
     stsd.extend_from_slice(&1u32.to_be_bytes());
     stsd.extend(entry);
-    let mut mdhd = vec![0; 12];
-    mdhd.extend_from_slice(&rate.to_be_bytes());
-    mdhd.extend_from_slice(&(rate * 2).to_be_bytes());
-    mdhd.extend_from_slice(&[0; 4]);
     let mut hdlr = vec![0; 8];
     hdlr.extend_from_slice(b"soun");
     hdlr.extend_from_slice(&[0; 13]);
     let minf = atom(b"minf", &atom(b"stbl", &atom(b"stsd", &stsd)));
     let mdia = atom(
         b"mdia",
-        &[atom(b"mdhd", &mdhd), atom(b"hdlr", &hdlr), minf].concat(),
+        &[atom(b"mdhd", mdhd), atom(b"hdlr", &hdlr), minf].concat(),
     );
     let mut ftyp = b"M4A ".to_vec();
     ftyp.extend_from_slice(&[0; 4]);

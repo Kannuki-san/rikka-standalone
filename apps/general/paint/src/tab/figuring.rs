@@ -32,11 +32,7 @@ impl Tab {
         let Some(layer) = self.picked_layer() else {
             return Vec::new();
         };
-        self.figures_of(layer)
-            .iter()
-            .filter(|figure| self.picked.holds(figure.id))
-            .cloned()
-            .collect()
+        self.picked.latest(self.figures_of(layer))
     }
 
     pub(crate) fn has_picks(&self) -> bool {

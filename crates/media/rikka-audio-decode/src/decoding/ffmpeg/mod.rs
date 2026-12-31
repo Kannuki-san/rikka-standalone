@@ -43,10 +43,9 @@ impl Location {
                 InputContext::open_source(Box::new(source.clone()), name.as_deref())?,
                 source.len().is_some(),
             ),
-            Location::Remote { remote, interrupt } => (
-                InputContext::open_remote(remote.url(), remote.headers(), interrupt)?,
-                true,
-            ),
+            Location::Remote { remote, interrupt } => {
+                (InputContext::open_remote(remote, interrupt)?, true)
+            }
         })
     }
 

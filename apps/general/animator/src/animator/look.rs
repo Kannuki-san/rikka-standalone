@@ -59,6 +59,9 @@ impl Animator {
         let value = change(&mut after, self.workbench.library())?;
         let after = Arc::new(after);
         self.install_look(Arc::clone(&after));
+        if after == before {
+            return Ok(value);
+        }
         let edit = Edit::Replaced(Pair::new(
             Some(SubjectMotion::Look(before)),
             Some(SubjectMotion::Look(after)),

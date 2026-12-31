@@ -1,3 +1,4 @@
+pub mod comments;
 pub mod downloads;
 pub mod lines;
 mod navigation;
@@ -24,9 +25,13 @@ pub use translation::{Note, Plain, Shown, Translations};
 
 pub static CATALOGS: Catalogs = rikka_i18n::catalogs!();
 
+use std::time::Duration;
+
 use rikka_types::Color;
 use rikka_ui::IconSource;
 use social_kit::Service;
+
+pub const UNREACHABLE_RETRY: Duration = Duration::from_secs(15);
 
 #[must_use]
 pub fn mark(service: &Service) -> IconSource {

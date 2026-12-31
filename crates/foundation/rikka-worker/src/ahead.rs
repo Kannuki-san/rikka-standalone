@@ -3,8 +3,11 @@ use std::thread::JoinHandle;
 
 type Work<T> = Box<dyn FnOnce() -> T + Send>;
 
+/// Work started before its result is needed.
+///
+/// Dropping it waits for the work to end, so the work never runs on into the exit of the process.
 pub struct Ahead<T> {
-    state: State<T>,
+    state: Option<State<T>>,
 }
 
 enum State<T> {
@@ -36,11 +39,11 @@ impl<T: Send + 'static> Ahead<T> {
                 State::Inline(work)
             }
         };
-        Ahead { state }
+        Ahead { state: Some(state) }
     }
 
-    pub fn join(self) -> T {
-        match self.state {
+    pub fn join(mut self) -> T {
+        match self.state.take().expect("only joining takes the state") {
             State::Running { result, thread } => match result.recv() {
                 Ok(value) => value,
                 Err(_) => match thread.join() {
@@ -53,11 +56,22 @@ impl<T: Send + 'static> Ahead<T> {
     }
 }
 
+impl<T> Drop for Ahead<T> {
+    fn drop(&mut self) {
+        if let Some(State::Running { thread, .. }) = self.state.take()
+            && thread.join().is_err()
+        {
+            tracing::warn!("work started ahead panicked before anyone needed it");
+        }
+    }
+}
+
 impl<T> std::fmt::Debug for Ahead<T> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let state = match self.state {
-            State::Running { .. } => "running",
-            State::Inline(_) => "inline",
+            Some(State::Running { .. }) => "running",
+            Some(State::Inline(_)) => "inline",
+            None => "joined",
         };
         f.debug_struct("Ahead").field("state", &state).finish()
     }

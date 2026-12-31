@@ -167,7 +167,7 @@ pub(crate) fn view(chat: &Chat, props: &Props) -> Element {
                 .font_size(15.0)
                 .line_height(22.0)
                 .fits_text(EDIT_SHORTEST..=EDIT_TALLEST)
-                .autofocus(true)
+                .claims_focus(true)
                 .on_submit(|chat: &mut Chat| chat.save_edit())
                 .on_key(|chat: &mut Chat, key: Key, modifiers: Modifiers| chat.edit_key(key, modifiers))
                 .fill_width();

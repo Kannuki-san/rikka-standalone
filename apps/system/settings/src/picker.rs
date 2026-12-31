@@ -9,6 +9,7 @@ pub(crate) fn picker<M>(
 ) -> impl View {
     combo(selected)
         .options(options)
+        .placeholder(tr!("settings.unchosen"))
         .on_select(choose)
         .width(WIDTH)
 }

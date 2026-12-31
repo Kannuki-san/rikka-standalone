@@ -352,9 +352,8 @@ fn item_properties(format: Format, atom: Atom<'_>) -> Result<(Vec<Property>, Ass
                 0 => u32::from(bytes.u16_be()?),
                 _ => bytes.u32_be()?,
             };
-            let entries = bytes.u8()?;
-            let indexes = associations.entry(item).or_default();
-            for _ in 0..entries {
+            let mut indexes = Vec::new();
+            for _ in 0..bytes.u8()? {
                 let index = match flags & 1 {
                     1 => usize::from(bytes.u16_be()? & 0x7FFF),
                     _ => usize::from(bytes.u8()? & 0x7F),
@@ -363,6 +362,7 @@ fn item_properties(format: Format, atom: Atom<'_>) -> Result<(Vec<Property>, Ass
                     indexes.push(index - 1);
                 }
             }
+            associations.entry(item).or_insert(indexes);
         }
     }
     Ok((properties, associations))

@@ -76,6 +76,13 @@ impl Log {
         self.fetch(monitor.clone(), 0);
     }
 
+    pub(crate) fn catch_up(&mut self, monitor: &Monitor) {
+        if self.run.is_some() && !self.loading {
+            self.failure = None;
+            self.fetch(monitor.clone(), self.tail.next());
+        }
+    }
+
     pub(crate) fn receive(&mut self, lines: Lines, monitor: &Monitor) {
         if self.run != Some(lines.run) {
             return;

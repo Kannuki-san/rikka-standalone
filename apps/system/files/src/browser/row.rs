@@ -7,6 +7,7 @@ pub(crate) struct Row {
     pub(crate) id: u64,
     pub(crate) at: Location,
     pub(crate) name: String,
+    pub(crate) folder: String,
     pub(crate) modified: String,
     pub(crate) kind: String,
     pub(crate) size: String,
@@ -48,10 +49,11 @@ impl Row {
         }
     }
 
-    pub(crate) fn build(entry: &Entry, kind: String) -> Self {
+    pub(crate) fn build(entry: &Entry, listed: &Location, kind: String) -> Self {
         Self {
             id: hash_of(entry.location.as_str()),
             name: entry.name.clone(),
+            folder: folder_within(listed, &entry.location),
             modified: files_core::format::timestamp(entry.modified),
             kind,
             size: if entry.is_directory() {
@@ -66,4 +68,13 @@ impl Row {
             at: entry.location.clone(),
         }
     }
+}
+
+fn folder_within(listed: &Location, at: &Location) -> String {
+    at.path()
+        .parent()
+        .filter(|_| listed.scheme() == at.scheme())
+        .and_then(|folder| folder.strip_prefix(listed.path()).ok())
+        .map(|folder| folder.to_string_lossy().into_owned())
+        .unwrap_or_default()
 }

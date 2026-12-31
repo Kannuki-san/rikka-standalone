@@ -13,7 +13,7 @@ pub struct Animation<'d> {
 #[derive(Debug)]
 enum Source<'d> {
     Sequence(Box<heif::Playback<'d>>),
-    JpegXl(jxl::Playback<'d>),
+    JpegXl(Box<jxl::Playback<'d>>),
 }
 
 impl<'d> Animation<'d> {
@@ -21,7 +21,8 @@ impl<'d> Animation<'d> {
         let source = match format {
             Format::Avif | Format::Heif => heif::Playback::open(format, data, limits)?
                 .map(|playback| Source::Sequence(Box::new(playback))),
-            Format::JpegXl => jxl::Playback::open(data, limits)?.map(Source::JpegXl),
+            Format::JpegXl => jxl::Playback::open(data, limits)?
+                .map(|playback| Source::JpegXl(Box::new(playback))),
             Format::Tiff | Format::OpenExr | Format::Jpeg2000 => None,
         };
         Ok(source.map(|source| Animation { source }))

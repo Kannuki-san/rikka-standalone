@@ -100,13 +100,21 @@ impl WindowState {
     }
 
     pub(super) fn read(&mut self, id: u64) {
+        if self
+            .tabs
+            .by_id(id)
+            .is_some_and(|tab| tab.finding().is_active())
+        {
+            self.start_search(id);
+            return;
+        }
         self.start_loading(id);
-        let Some(tab) = self.tabs.by_id(id) else {
+        let Some(tab) = self.tabs.by_id_mut(id) else {
             return;
         };
         listing::read(
             &self.services,
-            tab.at(),
+            tab,
             move |window: &mut WindowState, listed: Listed| window.listed(id, listed),
         );
     }
@@ -175,7 +183,9 @@ impl WindowState {
         let Some(tab) = self.tabs.by_id_mut(id) else {
             return;
         };
+        let searching = tab.finding().is_active();
         match tab.settle() {
+            ChangeSet::Listing if searching => self.recheck_hits(id),
             ChangeSet::Listing => self.read(id),
             ChangeSet::Entries(at) if at.is_empty() => {}
             ChangeSet::Entries(at) => listing::stat_entries(
@@ -191,15 +201,6 @@ impl WindowState {
             return;
         };
         if tab.update_entries(fresh, &self.services) && self.tabs.active_id() == id {
-            self.thumbnails();
-        }
-    }
-
-    fn rebuild(&mut self, id: u64) {
-        if let Some(tab) = self.tabs.by_id_mut(id) {
-            tab.rebuild(&self.services);
-        }
-        if self.tabs.active_id() == id {
             self.thumbnails();
         }
     }
@@ -242,7 +243,7 @@ impl WindowState {
         let Some(tab) = self.tabs.by_id_mut(id) else {
             return;
         };
-        if listed.at != *tab.at() {
+        if !tab.awaits(&listed) {
             return;
         }
         let reselected = tab.listed(listed, &self.services);
@@ -291,7 +292,7 @@ impl WindowState {
         if self.services.vfs.browses(&entry.location) {
             let at = entry.location.clone();
             self.start_loading(self.tabs.active_id());
-            self.browse(at, None);
+            self.browse(self.tabs.active_id(), at, None);
             return;
         }
         let entry = Entry {
@@ -336,11 +337,9 @@ impl WindowState {
             let searching = self
                 .tabs
                 .by_id(id)
-                .is_some_and(|tab| tab.finding().has_query());
-            match (option, searching) {
-                (_, true) => self.start_search(id),
-                (ViewOption::Hidden, false) => self.read(id),
-                (ViewOption::SearchContents, false) => {}
+                .is_some_and(|tab| tab.finding().is_active());
+            if searching || option == ViewOption::Hidden {
+                self.read(id);
             }
         }
     }
@@ -382,6 +381,7 @@ impl WindowState {
         match self.tabs.showing(&at) {
             Some(index) => {
                 self.tabs.select(index);
+                self.tabs.active_mut().finding_mut().clear();
                 self.refresh_active();
             }
             None => self.open_tab(at, true),
@@ -406,7 +406,7 @@ impl WindowState {
             return String::new();
         }
         if tab.finding().is_running() {
-            return tr!("files.status.searching", count = tab.finding().waiting()).to_string();
+            return tr!("files.status.searching", count = tab.finding().count()).to_string();
         }
         let total = tab.rows().len();
         let count = tab.chosen_count();

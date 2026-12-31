@@ -522,8 +522,8 @@ impl Twitter {
     }
 
     pub(crate) fn send_chat(&mut self) {
-        let text = self.chats().draft.text();
-        let text = text.trim().to_owned();
+        let written = self.chats().draft.text();
+        let text = written.trim().to_owned();
         let Some(conversation) = self.chats().open_id().map(str::to_owned) else {
             return;
         };
@@ -536,6 +536,7 @@ impl Twitter {
         let reply = (*self.chats().reply).clone();
         self.here_mut().chats.sending.set(true);
         let chats = client.chats().clone();
+        let to = conversation.clone();
         spawn(
             async move { chats.send(conversation, text, reply).await },
             move |twitter: &mut Twitter, sent: twitter_core::Result<ChatSnapshot>| {
@@ -543,9 +544,11 @@ impl Twitter {
                 match sent {
                     Ok(snapshot) => {
                         let chats = &mut twitter.here_mut().chats;
-                        chats.draft.set_text("");
-                        chats.draft_empty.set(true);
-                        chats.reply.set(None);
+                        if chats.open_id() == Some(to.as_str()) && chats.draft.text() == written {
+                            chats.draft.set_text("");
+                            chats.draft_empty.set(true);
+                            chats.reply.set(None);
+                        }
                         landing(twitter, Ok(snapshot));
                     }
                     Err(error) if error.is_signed_out() => landing(twitter, Err(error)),

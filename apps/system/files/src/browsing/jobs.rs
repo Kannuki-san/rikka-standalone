@@ -35,7 +35,7 @@ impl Showing {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Asking {
     Volume { id: VolumeId, name: String },
-    Browse { archive: Location },
+    Browse { tab: u64, archive: Location },
     Extract { archive: Location, beside: Location },
 }
 
@@ -43,7 +43,7 @@ impl Asking {
     pub(crate) fn name(&self) -> String {
         match self {
             Self::Volume { name, .. } => name.clone(),
-            Self::Browse { archive } | Self::Extract { archive, .. } => archive.name(),
+            Self::Browse { archive, .. } | Self::Extract { archive, .. } => archive.name(),
         }
     }
 
@@ -61,25 +61,25 @@ pub(crate) enum After {
     ShowWallpaper(Library),
 }
 
-impl After {
-    fn outlives_replacement(&self) -> bool {
-        matches!(self, After::Journal(..) | After::ShowWallpaper(_))
-    }
-}
-
 #[derive(Debug)]
 pub(crate) struct Finished {
     pub(crate) outcome: Outcome,
     pub(crate) after: After,
 }
 
+struct Running {
+    id: u64,
+    operation: Operation,
+    after: After,
+}
+
 #[derive(State)]
 pub(crate) struct Jobs {
     showing: Tracked<Option<Showing>>,
     #[untracked]
-    running: Option<Operation>,
+    running: Vec<Running>,
     #[untracked]
-    after: After,
+    started: u64,
     #[untracked]
     filled: Rc<Cell<f32>>,
     #[untracked]
@@ -89,63 +89,72 @@ pub(crate) struct Jobs {
     #[untracked]
     counting: Watchers,
     #[untracked]
-    updated: Handler<(Snapshot,)>,
-    #[untracked]
     finished: Handler<(Finished,)>,
 }
 
 impl Jobs {
     pub(crate) fn new<M>(finished: impl IntoHandler<(Finished,), (), M>) -> Self {
-        let finished = finished.into_handler();
-        let relayed = finished.clone();
         Self {
             showing: Tracked::new(None),
-            running: None,
-            after: After::default(),
+            running: Vec::new(),
+            started: 0,
             filled: Rc::default(),
             filling: Watchers::new(),
             counted: Rc::default(),
             counting: Watchers::new(),
-            updated: Handler::relaying(move |reach, (snapshot,)| {
-                let done = reach.get::<Jobs>()?.apply(snapshot)?;
-                relayed.call(reach, (done,))
-            }),
-            finished,
+            finished: finished.into_handler(),
         }
     }
 
-    pub(crate) fn run(&mut self, job: Operation, after: After) {
-        self.replace();
-        let snapshot = job.snapshot();
-        *self.counted.borrow_mut() = wording::job_status(job.kind(), &snapshot.progress);
-        self.counting.rebuild();
-        self.filled.set(0.0);
-        self.filling.repaint();
-        motion::reshape();
-        self.showing.set(Some(Showing::from_snapshot(&snapshot)));
-        stream_keyed(UPDATES, job.updates(), self.updated.clone());
-        self.running = Some(job);
-        self.after = after;
-    }
-
-    fn replace(&mut self) {
-        let Some(previous) = self.running.take() else {
-            return;
-        };
-        previous.cancel();
-        let after = std::mem::take(&mut self.after);
-        if !after.outlives_replacement() {
-            return;
-        }
+    pub(crate) fn run(&mut self, operation: Operation, after: After) {
+        self.started += 1;
+        let id = self.started;
         let finished = self.finished.clone();
-        let after = Cell::new(Some(after));
-        spawn_blocking(
-            move || previous.wait(),
-            Handler::relaying(move |reach, (outcome,)| {
-                let after = after.take()?;
-                finished.call(reach, (Finished { outcome, after },))
+        stream_keyed(
+            (UPDATES, id),
+            operation.updates(),
+            Handler::relaying(move |reach, (snapshot,)| {
+                let done = reach.get::<Jobs>()?.apply(id, snapshot)?;
+                finished.call(reach, (done,))
             }),
         );
+        self.running.push(Running {
+            id,
+            operation,
+            after,
+        });
+        motion::reshape();
+        self.show();
+    }
+
+    fn shown(&self) -> Option<(&Running, Snapshot)> {
+        let newest = self.running.last()?;
+        self.running
+            .iter()
+            .map(|running| (running, running.operation.snapshot()))
+            .find(|(_, snapshot)| snapshot.question.is_some())
+            .or_else(|| Some((newest, newest.operation.snapshot())))
+    }
+
+    fn show(&mut self) {
+        let Some((running, snapshot)) = self.shown() else {
+            self.showing.set(None);
+            return;
+        };
+        let filled = snapshot.progress.fraction().unwrap_or_default();
+        let status = wording::job_status(
+            running.operation.kind(),
+            &snapshot.progress,
+            self.running.len() - 1,
+        );
+        if self.filled.replace(filled) != filled {
+            self.filling.repaint();
+        }
+        if *self.counted.borrow() != status {
+            *self.counted.borrow_mut() = status;
+            self.counting.rebuild();
+        }
+        self.showing.set(Some(Showing::from_snapshot(&snapshot)));
     }
 
     pub(crate) fn showing(&self) -> Option<&Showing> {
@@ -153,39 +162,33 @@ impl Jobs {
     }
 
     pub(crate) fn resolve(&mut self, resolution: Resolution, remember: bool) {
-        if let Some(job) = &self.running {
-            job.resolve(resolution, remember);
+        if let Some((running, _)) = self.shown() {
+            running.operation.resolve(resolution, remember);
         }
     }
 
     pub(crate) fn cancel(&mut self) {
-        if let Some(job) = &self.running {
-            job.cancel();
+        if let Some((running, _)) = self.shown() {
+            running.operation.cancel();
         }
     }
 
-    fn apply(&mut self, snapshot: Snapshot) -> Option<Finished> {
-        let job = self.running.as_ref()?;
-        let Some(outcome) = snapshot.outcome.clone() else {
-            let filled = snapshot.progress.fraction().unwrap_or_default();
-            if self.filled.replace(filled) != filled {
-                self.filling.repaint();
-            }
-            let status = wording::job_status(job.kind(), &snapshot.progress);
-            if *self.counted.borrow() != status {
-                *self.counted.borrow_mut() = status;
-                self.counting.rebuild();
-            }
-            self.showing.set(Some(Showing::from_snapshot(&snapshot)));
+    pub(crate) fn cancel_all(&mut self) {
+        for running in &self.running {
+            running.operation.cancel();
+        }
+    }
+
+    fn apply(&mut self, id: u64, snapshot: Snapshot) -> Option<Finished> {
+        let Some(outcome) = snapshot.outcome else {
+            self.show();
             return None;
         };
+        let at = self.running.iter().position(|running| running.id == id)?;
+        let Running { after, .. } = self.running.remove(at);
         motion::reshape();
-        self.showing.set(None);
-        self.running = None;
-        Some(Finished {
-            outcome,
-            after: std::mem::take(&mut self.after),
-        })
+        self.show();
+        Some(Finished { outcome, after })
     }
 }
 
@@ -193,7 +196,7 @@ impl std::fmt::Debug for Jobs {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Jobs")
             .field("showing", &self.showing)
-            .field("running", &self.running.is_some())
+            .field("running", &self.running.len())
             .finish_non_exhaustive()
     }
 }

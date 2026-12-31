@@ -62,6 +62,12 @@ fn some(hash: Hash) -> Option<Hash> {
     (hash != Hash::NONE).then_some(hash)
 }
 
+fn after(at: usize, len: usize) -> Result<usize> {
+    len.checked_next_multiple_of(ALIGNMENT)
+        .and_then(|len| at.checked_add(len))
+        .ok_or(Error::Damaged("list of files"))
+}
+
 struct Parser<'a> {
     bytes: &'a [u8],
     left: usize,
@@ -74,17 +80,23 @@ impl<'a> Parser<'a> {
             .ok_or(Error::Damaged("list of files"))
     }
 
+    fn take(&mut self, at: usize, len: usize) -> Result<&'a [u8]> {
+        self.left = self
+            .left
+            .checked_sub(len)
+            .ok_or(Error::Damaged("folders without end"))?;
+        self.part(at, len)
+    }
+
     fn entry(&mut self, at: usize, depth: usize) -> Result<Option<(File, usize)>> {
         let len = Fields(self.part(at, 8)?).u64(0) as usize;
         if len <= 8 {
             return Ok(None);
         }
-        self.left = self
-            .left
-            .checked_sub(1)
-            .filter(|_| depth < DEEPEST)
-            .ok_or(Error::Damaged("folders without end"))?;
-        let fields = Fields(self.part(at, HEAD_LEN)?);
+        if depth == DEEPEST {
+            return Err(Error::Damaged("folders without end"));
+        }
+        let fields = Fields(self.take(at, HEAD_LEN)?);
         let attributes = fields.u32(8);
         let is_reparse_point = attributes & IS_REPARSE_POINT != 0;
         let stream_count = fields.u16(96);
@@ -95,16 +107,16 @@ impl<'a> Parser<'a> {
             0 => name_at,
             len => name_at + len + 2,
         };
-        let name = from_utf16_bytes_lossy(self.part(name_at, name_len)?);
+        let name = from_utf16_bytes_lossy(self.take(name_at, name_len)?);
         let short_name = match short_len {
             0 => None,
-            len => Some(from_utf16_bytes_lossy(self.part(short_at, len)?)),
+            len => Some(from_utf16_bytes_lossy(self.take(short_at, len)?)),
         };
         let mut hash = some(Hash(*fields.array(64)));
         let mut streams = Vec::new();
-        let mut next = at + len.next_multiple_of(ALIGNMENT);
+        let mut next = after(at, len)?;
         for _ in 0..stream_count {
-            let fields = Fields(self.part(next, STREAM_HEAD_LEN)?);
+            let fields = Fields(self.take(next, STREAM_HEAD_LEN)?);
             let len = fields.u64(0) as usize;
             let own = some(Hash(*fields.array(16)));
             let name_len = usize::from(fields.u16(36));
@@ -112,14 +124,14 @@ impl<'a> Parser<'a> {
                 hash = hash.or(own);
             } else {
                 streams.push((
-                    from_utf16_bytes_lossy(self.part(next + STREAM_HEAD_LEN, name_len)?),
+                    from_utf16_bytes_lossy(self.take(next + STREAM_HEAD_LEN, name_len)?),
                     own,
                 ));
             }
             if len < STREAM_HEAD_LEN {
                 return Err(Error::Damaged("list of streams"));
             }
-            next = next.saturating_add(len.next_multiple_of(ALIGNMENT));
+            next = after(next, len)?;
         }
         let children_at = fields.u64(16) as usize;
         let children = if attributes & IS_DIRECTORY != 0 && !is_reparse_point && children_at != 0 {
@@ -161,7 +173,7 @@ impl Image {
     pub(crate) fn parse(bytes: &[u8]) -> Result<Self> {
         let mut parser = Parser {
             bytes,
-            left: bytes.len() / HEAD_LEN,
+            left: bytes.len(),
         };
         let head = Fields(parser.part(0, 8)?);
         let (total, count) = (head.u32(0) as usize, head.u32(4) as usize);

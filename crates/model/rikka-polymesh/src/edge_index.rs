@@ -86,24 +86,22 @@ impl Polymesh {
         let resolved: Vec<AtomicU32> = (0..candidates.len())
             .map(|_| AtomicU32::new(NONE))
             .collect();
-        PARALLEL.grain(GRAIN).collect(buckets, |bucket| {
-            let bucket = &entries[offsets[bucket] as usize..offsets[bucket + 1] as usize];
-            for entry in bucket.iter().filter(|entry| entry.corner) {
-                let existing = bucket
-                    .iter()
-                    .filter(|other| !other.corner && other.high == entry.high)
-                    .map(|other| other.index)
-                    .min();
-                let resolution = existing.unwrap_or_else(|| {
-                    let leader = bucket
-                        .iter()
-                        .filter(|other| other.corner && other.high == entry.high)
-                        .map(|other| candidates[other.index as usize])
-                        .min()
-                        .unwrap_or(candidates[entry.index as usize]);
-                    leader | GROUP
-                });
-                resolved[entry.index as usize].store(resolution, Ordering::Relaxed);
+        PARALLEL.grain(GRAIN).map_chunks(buckets, |range| {
+            let mut bucket: Vec<Entry> = Vec::new();
+            for low in range {
+                bucket.clear();
+                bucket
+                    .extend_from_slice(&entries[offsets[low] as usize..offsets[low + 1] as usize]);
+                bucket.sort_unstable_by_key(|entry| (entry.high, entry.corner, entry.index));
+                for alike in bucket.chunk_by(|one, other| one.high == other.high) {
+                    let resolution = match alike[0].corner {
+                        false => alike[0].index,
+                        true => candidates[alike[0].index as usize] | GROUP,
+                    };
+                    for entry in alike.iter().filter(|entry| entry.corner) {
+                        resolved[entry.index as usize].store(resolution, Ordering::Relaxed);
+                    }
+                }
             }
         });
         let mut assigned = vec![NONE; corners];

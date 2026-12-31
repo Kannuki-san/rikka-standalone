@@ -10,3 +10,11 @@ pub enum Error {
         source: std::io::Error,
     },
 }
+
+impl Error {
+    /// Whether the soundtrack itself could not be read, rather than this machine having no way to play it.
+    #[must_use]
+    pub fn is_unreadable(&self) -> bool {
+        matches!(self, Error::Sound(rikka_audio::Error::Decode(_)))
+    }
+}

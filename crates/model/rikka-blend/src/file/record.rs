@@ -64,8 +64,7 @@ impl<'a> Record<'a> {
 
     fn slot(&self, name: &str) -> Option<(&'a Field, &'a [u8])> {
         let field = self.layout.field(name)?;
-        let bytes = self.bytes.get(field.offset..field.offset + field.size)?;
-        Some((field, bytes))
+        Some((field, field.of(self.bytes)?))
     }
 
     fn scalars(&self, name: &str) -> Option<(Scalar, usize, &'a [u8])> {
@@ -208,7 +207,9 @@ impl<'a> Record<'a> {
     }
 
     pub(crate) fn string(&self, name: &str) -> Option<String> {
-        self.raw(name).map(c_string)
+        self.raw(name)
+            .filter(|bytes| self.blend.copies(bytes.len()))
+            .map(c_string)
     }
 
     pub(crate) fn pointers(&self, name: &str) -> Vec<u64> {
@@ -294,7 +295,11 @@ impl<'a> Table<'a> {
     fn column(&self, name: &str) -> Option<(&'a Field, Scalar, usize)> {
         let field = self.layout.field(name)?;
         let kind = &self.blend.sdna.kinds[field.kind];
-        (!field.pointer && kind.size > 0).then_some((field, kind.scalar, kind.size))
+        (!field.pointer && kind.size > 0 && field.count > 0).then_some((
+            field,
+            kind.scalar,
+            kind.size,
+        ))
     }
 
     pub(crate) fn floats<const N: usize>(&self, name: &str) -> Option<Vec<[f32; N]>> {

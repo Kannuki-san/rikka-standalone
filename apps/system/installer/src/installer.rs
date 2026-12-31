@@ -332,6 +332,9 @@ impl Installer {
     }
 
     pub(crate) fn choose_backup(&mut self, index: usize) {
+        if self.restoring.reading {
+            return skip_view();
+        }
         let Some(found) = self.restoring.found().get(index) else {
             return;
         };
@@ -406,6 +409,14 @@ impl Installer {
 
     pub(crate) fn join_network(&mut self) {
         self.link.join();
+    }
+
+    pub(crate) fn join_unanswered(&mut self) {
+        if self.link.give_up() {
+            motion::reshape();
+        } else {
+            skip_view();
+        }
     }
 
     pub(crate) fn use_wireless(&mut self, on: bool) {

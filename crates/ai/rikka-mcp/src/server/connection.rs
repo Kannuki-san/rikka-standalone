@@ -226,6 +226,9 @@ impl Connection {
             Some(Err(error)) => return self.refuse(id, ErrorObject::invalid_params(error)),
             None => return self.refuse(id, ErrorObject::invalid_params("tools/call needs a name")),
         };
+        if let Err(error) = self.room_for(&id) {
+            return self.refuse(id, error);
+        }
         let arguments = params.arguments.unwrap_or_default();
         let started = match self.tools.call(&params.name, arguments, progress) {
             Ok(started) => started,
@@ -233,17 +236,6 @@ impl Connection {
         };
 
         let mut state = self.state.lock();
-        if state.running.contains_key(&id) {
-            drop(state);
-            return self.refuse(id, ErrorObject::invalid_request("the request id is in use"));
-        }
-        if state.running.len() >= RUNNING_AT_MOST {
-            drop(state);
-            return self.refuse(
-                id,
-                ErrorObject::internal(format!("{RUNNING_AT_MOST} calls are already running")),
-            );
-        }
         let connection = Arc::clone(self);
         let key = id.clone();
         let task = tokio::spawn(async move {
@@ -254,6 +246,19 @@ impl Connection {
             }
         });
         state.running.insert(id, task.abort_handle());
+    }
+
+    fn room_for(&self, id: &RequestId) -> Result<(), ErrorObject> {
+        let state = self.state.lock();
+        if state.running.contains_key(id) {
+            return Err(ErrorObject::invalid_request("the request id is in use"));
+        }
+        if state.running.len() >= RUNNING_AT_MOST {
+            return Err(ErrorObject::internal(format!(
+                "{RUNNING_AT_MOST} calls are already running"
+            )));
+        }
+        Ok(())
     }
 
     fn listen(&self, id: RequestId, params: Option<Value>) {

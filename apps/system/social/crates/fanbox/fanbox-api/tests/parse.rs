@@ -36,7 +36,10 @@ fn feeds_read_items_and_next_pages() {
             .as_deref()
             .is_some_and(|cover| cover.ends_with("cover.jpeg"))
     );
-    assert_eq!(post.with_like().likes, 4);
+    let liked = post.with_like(true);
+    assert_eq!(liked.likes, 4);
+    assert_eq!(liked.with_like(true).likes, 4);
+    assert_eq!(liked.with_like(false), *post);
     assert_eq!(
         page.next,
         Some(Cursor(vec![

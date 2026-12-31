@@ -115,7 +115,7 @@ fn cell(entry: &StoredCode, now: jiff::Timestamp) -> Container {
                 .ghost()
                 .small()
                 .icon_only()
-                .on_press(move |codes: &mut Codes| codes.drop_code(&dropping));
+                .on_press(move |codes: &mut Codes| codes.ask_drop(&dropping));
         }
         .gap(Space::NORMAL)
         .align_items(Align::Center)

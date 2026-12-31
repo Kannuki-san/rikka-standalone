@@ -118,7 +118,7 @@ fn header(
     let name: Element = match renaming {
         Some(document) => text_field(document)
             .control_size(ControlSize::Small)
-            .autofocus(true)
+            .claims_focus(true)
             .on_submit(reach.act(finish_renaming))
             .on_blur(reach.act(finish_renaming))
             .grow(1.0)

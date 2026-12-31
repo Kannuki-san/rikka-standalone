@@ -1,4 +1,4 @@
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::MEDIA_TYPE_ENTRY;
 use crate::error::{Error, Result};
@@ -54,6 +54,7 @@ impl<S: Source> Archive<S> {
         let entries = directory(&source, end)?;
 
         let mut names = FxHashMap::default();
+        let mut folded = FxHashSet::default();
         let mut place = 0;
         let mut total = 0;
         for (index, entry) in entries.iter().enumerate() {
@@ -62,12 +63,10 @@ impl<S: Source> Archive<S> {
             }
             place = entry.end();
             total += entry.len();
-            if names
-                .insert(entry.name.to_ascii_lowercase().into_boxed_str(), index)
-                .is_some()
-            {
+            if !folded.insert(entry.name.to_ascii_lowercase()) {
                 return Err(Error::entry(&entry.name, "name is used twice"));
             }
+            names.insert(entry.name.clone(), index);
         }
         if place != u64::from(end.directory_offset) {
             return Err(Error::Directory("directory does not follow the last entry"));
@@ -117,10 +116,7 @@ impl<S: Source> Archive<S> {
 
     #[must_use]
     pub fn entry(&self, name: &str) -> Option<&Entry> {
-        self.names
-            .get(name)
-            .map(|&index| &self.entries[index])
-            .filter(|entry| &*entry.name == name)
+        self.names.get(name).map(|&index| &self.entries[index])
     }
 
     /// Unpacks an entry and compares it with the length and checksum of its header.

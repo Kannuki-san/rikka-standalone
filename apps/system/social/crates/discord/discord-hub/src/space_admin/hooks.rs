@@ -113,25 +113,18 @@ impl Chat {
             return;
         };
         let hook = *hook;
-        self.confirm(
-            Prompt {
-                title: tr!("discord.admin.webhook-delete").to_string(),
-                body: tr!("discord.admin.webhook-delete-body").to_string(),
-                accept: tr!("discord.manage.delete").to_string(),
-            },
-            move |chat: &mut Chat| {
-                chat.act(
-                    &key,
-                    move |client| async move { client.delete_webhook(&hook).await },
-                    move |chat: &mut Chat, ()| {
-                        if let Some(admin) = chat.admin_for(space) {
-                            admin.hook.set(None);
-                            admin.change_hooks(|hooks| hooks.retain(|known| known.id != hook));
-                        }
-                    },
-                );
-            },
-        );
+        self.confirm(Prompt::delete_webhook(), move |chat: &mut Chat| {
+            chat.act(
+                &key,
+                move |client| async move { client.delete_webhook(&hook).await },
+                move |chat: &mut Chat, ()| {
+                    if let Some(admin) = chat.admin_for(space) {
+                        admin.hook.set(None);
+                        admin.change_hooks(|hooks| hooks.retain(|known| known.id != hook));
+                    }
+                },
+            );
+        });
     }
 
     pub fn ask_remove_integration(&mut self, integration: &discord_core::IntegrationId) {

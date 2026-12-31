@@ -77,6 +77,28 @@ impl<'a> Scope<'a> {
     }
 }
 
+const MOST_ELEMENTS: usize = 1 << 26;
+
+pub(crate) fn elements(mesh: &Polymesh) -> usize {
+    mesh.point_count()
+        .max(mesh.edge_count())
+        .max(mesh.corner_count())
+}
+
+pub(crate) fn is_too_large(elements: usize, copies: usize) -> bool {
+    elements.saturating_mul(copies) > MOST_ELEMENTS
+}
+
+fn copies(kind: &ModifierKind) -> usize {
+    match kind {
+        ModifierKind::Mirror(mirror) => {
+            1 << mirror.use_axis.iter().filter(|mirrored| **mirrored).count()
+        }
+        ModifierKind::Subdivision(_) | ModifierKind::Solidify(_) => 4,
+        _ => 1,
+    }
+}
+
 pub(crate) fn target(
     ctx: &dyn Context,
     object: crate::reference::ObjectRef,
@@ -131,12 +153,14 @@ pub(crate) fn run(
     if let Some(reason) = disabled(kind, scope.ctx) {
         return Err(reason);
     }
+    if is_too_large(elements(mesh), copies(kind)) {
+        return Err(SkipReason::TooLarge);
+    }
     match kind {
         ModifierKind::Mirror(mirror) => mirror::evaluate(mirror, mesh, scope),
         ModifierKind::Subdivision(subdivision) => {
             let cached = slot.map(|slot| &mut slot.subdivision);
-            subdivision::evaluate(subdivision, mesh, scope, cached);
-            Ok(())
+            subdivision::evaluate(subdivision, mesh, scope, cached)
         }
         ModifierKind::Solidify(solidify) => solidify::evaluate(solidify, mesh, scope),
         ModifierKind::Array(array) => {

@@ -105,6 +105,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .i18n(services::catalogs(rikka_i18n::embedded!()))
         .window(window(social))
         .run()?;
+    discord_surface::wait_for_closed_sessions();
     rikka_web::wait_for_closed_runtimes();
     rikka_video::wait_for_closed_players();
     Ok(())

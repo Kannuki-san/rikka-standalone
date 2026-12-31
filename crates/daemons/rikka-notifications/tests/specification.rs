@@ -218,6 +218,31 @@ fn server_follows_notification_spec() {
             _ => {}
         }
     }
+
+    let notify = |replaces: u32| -> u32 {
+        zbus::block_on(proxy.call(
+            "Notify",
+            &(
+                "Files",
+                replaces,
+                "",
+                "Copying",
+                "",
+                Vec::<&str>::new(),
+                HashMap::<&str, Variant<'_>>::new(),
+                -1i32,
+            ),
+        ))
+        .expect("notification should be accepted")
+    };
+    let open = notify(0);
+    assert_eq!(notify(u32::MAX), u32::MAX, "a named id is kept");
+    assert_eq!(notify(open + 1), open + 1);
+    assert_eq!(
+        notify(0),
+        open + 2,
+        "a new notification never takes the id of an open one"
+    );
 }
 
 fn next_posted(notifier: &Notifier, woken: &Receiver<()>) -> Vec<Posted> {

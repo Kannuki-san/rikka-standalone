@@ -8,6 +8,7 @@ use crate::solver::Solving;
 use crate::stream;
 
 const AHEAD: usize = 4;
+const TRIES: u32 = 4;
 
 pub(crate) struct YouTubeOrigin {
     tube: Arc<Innertube>,
@@ -20,7 +21,9 @@ impl YouTubeOrigin {
         YouTubeOrigin {
             tube,
             solving,
-            fetcher: Fetcher::new(Client::VisionOs.agent()).ahead(AHEAD),
+            fetcher: Fetcher::new(Client::VisionOs.agent())
+                .ahead(AHEAD)
+                .tries(TRIES),
         }
     }
 }

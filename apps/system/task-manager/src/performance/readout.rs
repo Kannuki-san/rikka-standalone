@@ -24,7 +24,7 @@ fn detail(caption: Label, value: String) -> impl View {
     row! {
         text(caption).label().muted().no_wrap();
         spacer();
-        text(value).label().no_wrap();
+        text(value).label().no_wrap().shrink(0.0);
     }
     .gap(Space::NORMAL)
 }
@@ -37,6 +37,7 @@ pub(crate) fn details(entries: Vec<(Label, String)>) -> impl View {
     }
     .gap(Space::TIGHT)
     .width(280.0)
+    .shrink(0.0)
 }
 
 pub(crate) fn composition(parts: &[(f32, Color)]) -> impl View {

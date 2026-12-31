@@ -66,7 +66,7 @@ fn emoji_row(admin: &SpaceAdmin, emoji: &SpaceEmoji, manage: bool) -> Element {
         pictures::face(Some(&emoji.picture), &emoji.name, 32.0).radius(4.0);
         match renaming {
             true => text_field(&admin.docs.rename)
-                .autofocus(true)
+                .claims_focus(true)
                 .max_len(LONGEST_NAME)
                 .on_submit(move |chat: &mut Chat| chat.rename_emoji(&id))
                 .on_blur(|admin: &mut SpaceAdmin| admin.renaming.set(None))

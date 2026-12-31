@@ -100,6 +100,7 @@ impl Arrangement {
 
 pub(crate) fn read<'a>(mesh: Record<'a>, object: Option<Record<'a>>) -> Source {
     let blend = mesh.blend();
+    blend.start_mesh();
     let endian = blend.endian();
     let attributes = Attributes::of_mesh(mesh);
     let count = |name: &str, alias: &str, stride: usize| {
@@ -987,7 +988,10 @@ fn push_influences(weights: &mut VertexWeights, row: Record<'_>, groups: usize) 
         0 => None,
         _ => row.table("dw", "MDeformWeight"),
     };
-    let Some(entries) = entries else {
+    let copied = entries.as_ref().map_or(0, |entries| {
+        entries.len().min(total) * size_of::<Influence>()
+    });
+    let Some(entries) = entries.filter(|_| row.blend().copies(copied)) else {
         weights.push_row([]);
         return;
     };
@@ -1024,15 +1028,13 @@ fn read_shape_keys(
         };
     }
     let data = |block: &Record<'_>| -> Option<Vec<Vec3>> {
-        let values = crate::file::f32s(block.raw("data")?, endian);
-        let positions: Vec<Vec3> = values
-            .as_chunks::<3>()
-            .0
-            .iter()
-            .take(points)
-            .map(|point| Vec3::from_array(*point))
-            .collect();
-        (positions.len() == points).then_some(positions)
+        let values = block
+            .raw("data")?
+            .get(..points * size_of::<Vec3>())
+            .filter(|values| block.blend().copies(values.len()))?;
+        let values = crate::file::f32s(values, endian);
+        let (positions, _) = values.as_chunks::<3>();
+        Some(positions.iter().copied().map(Vec3::from_array).collect())
     };
     let mut kept: Vec<Option<usize>> = Vec::with_capacity(blocks.len());
     let mut keys: Vec<(ShapeKey, i64)> = Vec::new();

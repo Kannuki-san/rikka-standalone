@@ -73,6 +73,7 @@ pub(crate) struct Player {
     volume: f32,
     muted: bool,
     pending: Option<Duration>,
+    waits: bool,
     wants_captions: bool,
     caption_language: Option<String>,
     tracker: Option<Arc<Tracker>>,
@@ -110,6 +111,7 @@ impl Player {
             volume: preferences.volume(),
             muted: false,
             pending: resume,
+            waits: false,
             wants_captions: preferences.captions(),
             caption_language: preferences.caption_language(),
             tracker: None,
@@ -118,6 +120,10 @@ impl Player {
             last_remember: Instant::now(),
             remember: false,
         }
+    }
+
+    pub(crate) fn wait_to_play(&mut self) {
+        self.waits = true;
     }
 
     pub(crate) fn start_ticking() {
@@ -176,7 +182,8 @@ impl Player {
             .flatten();
         self.status = Status::Ready;
         let at = self.pending.take().unwrap_or_default();
-        self.mount(at, true, heard);
+        let playing = !std::mem::take(&mut self.waits);
+        self.mount(at, playing, heard);
         if let Some(track) = wanted {
             self.show_track(track, youtube);
         }

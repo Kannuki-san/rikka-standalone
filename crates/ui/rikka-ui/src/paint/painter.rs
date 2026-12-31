@@ -463,6 +463,7 @@ pub struct PaintCtx<'a> {
     pub(crate) clip: Option<RoundedRect>,
     pub(crate) hovered: bool,
     pub(crate) focused: bool,
+    pub(crate) tabbed: bool,
     pub(crate) focus_within: bool,
     pub(crate) departing: bool,
     pub(crate) clock: Clock,
@@ -578,6 +579,11 @@ impl PaintCtx<'_> {
 
     pub fn focused(&self) -> bool {
         self.focused
+    }
+
+    /// Whether the keyboard moved the focus here, so the widget has to show that it holds it.
+    pub fn focus_visible(&self) -> bool {
+        self.tabbed
     }
 
     pub fn focus_within(&self) -> bool {

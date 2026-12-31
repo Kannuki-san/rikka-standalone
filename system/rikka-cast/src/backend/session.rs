@@ -52,6 +52,21 @@ impl Sessions {
         true
     }
 
+    pub(crate) fn close_after(&self, session: &OwnedObjectPath, cast: u64) -> bool {
+        let ended = {
+            let mut entries = self.entries();
+            let is_shown = entries
+                .get(session)
+                .and_then(|entry| entry.cast.as_ref())
+                .is_some_and(|shown| shown.id() == cast);
+            match is_shown {
+                true => entries.remove(session),
+                false => None,
+            }
+        };
+        ended.is_some()
+    }
+
     pub(crate) fn close(&self, session: &OwnedObjectPath) {
         let closed = self.entries().remove(session);
         drop(closed);
@@ -59,6 +74,12 @@ impl Sessions {
 
     fn entries(&self) -> rikka_sync::MutexGuard<'_, HashMap<OwnedObjectPath, SessionEntry>> {
         self.0.lock()
+    }
+}
+
+pub(crate) async fn unexport(server: &ObjectServer, session: &OwnedObjectPath) {
+    if let Err(error) = server.remove::<Session, _>(session).await {
+        tracing::warn!("cannot unexport session {session}: {error}");
     }
 }
 
@@ -78,11 +99,9 @@ impl Session {
 impl Session {
     async fn close(&self, #[zbus(object_server)] server: &ObjectServer) {
         self.sessions.close(&self.path);
-        if let Err(error) = server.remove::<Session, _>(&self.path).await {
-            tracing::warn!("cannot unexport session {}: {error}", self.path);
-        }
+        unexport(server, &self.path).await;
     }
 
     #[zbus(signal)]
-    async fn closed(emitter: &SignalEmitter<'_>) -> zbus::Result<()>;
+    pub(crate) async fn closed(emitter: &SignalEmitter<'_>) -> zbus::Result<()>;
 }

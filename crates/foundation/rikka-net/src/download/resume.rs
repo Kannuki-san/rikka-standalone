@@ -2,13 +2,14 @@ use std::path::Path;
 
 use http::{HeaderMap, header};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use url::Url;
 
 use crate::error::{Error, Result};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct ResumeState {
-    url: String,
+    url_digest: String,
     etag: Option<String>,
     last_modified: Option<String>,
     total: Option<u64>,
@@ -17,7 +18,7 @@ pub(crate) struct ResumeState {
 impl ResumeState {
     pub(crate) fn new(url: &Url, headers: &HeaderMap, total: Option<u64>) -> ResumeState {
         ResumeState {
-            url: url.as_str().to_owned(),
+            url_digest: digest_of(url),
             etag: header_text(headers, header::ETAG),
             last_modified: header_text(headers, header::LAST_MODIFIED),
             total,
@@ -39,7 +40,7 @@ impl ResumeState {
     }
 
     pub(crate) fn is_for(&self, url: &Url) -> bool {
-        self.url == url.as_str()
+        self.url_digest == digest_of(url)
     }
 
     pub(crate) fn validator(&self) -> Option<&str> {
@@ -52,6 +53,10 @@ impl ResumeState {
     pub(crate) fn total(&self) -> Option<u64> {
         self.total
     }
+}
+
+fn digest_of(url: &Url) -> String {
+    rikka_types::hex::encode(Sha256::digest(url.as_str()))
 }
 
 fn header_text(headers: &HeaderMap, name: header::HeaderName) -> Option<String> {

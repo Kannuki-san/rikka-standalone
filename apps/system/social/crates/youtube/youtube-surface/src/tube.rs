@@ -111,6 +111,7 @@ pub(crate) struct Tube {
     pub(crate) youtube: YouTube,
     pub(crate) sponsorblock: SponsorBlock,
     pub(crate) session: Session,
+    pub(crate) unreachable: bool,
     pub(crate) bell: Bell,
     pub(crate) player: Option<Player>,
     pub(crate) details: HashMap<VideoId, Details>,
@@ -150,6 +151,7 @@ impl Tube {
             youtube: guest(),
             sponsorblock: SponsorBlock::new(),
             session: Session::Connecting,
+            unreachable: false,
             bell: Bell::new(),
             player: None,
             details: HashMap::new(),
@@ -253,6 +255,8 @@ impl Tube {
     pub(crate) fn signed_out(&mut self) {
         self.youtube = guest();
         self.session = Session::Guest;
+        self.ratings.clear();
+        self.subscribed.clear();
         self.stop_bell();
         self.forget_details();
         self.each_view(Tube::reopen);

@@ -1,18 +1,30 @@
 use std::time::Duration;
 
-use rikka_net::{HeaderMap, HeaderValue, RequestBuilder, StatusCode, Url, header};
+use rikka_net::{
+    ClientBuilder, HeaderMap, HeaderValue, Redirect, RequestBuilder, StatusCode, Url, header,
+};
 use serde_json::Value;
 
 use crate::error::{Error, ErrorResponse, Result};
 
 const TIMEOUT: Duration = Duration::from_secs(30);
+const REDIRECTS_FOLLOWED: usize = 5;
 
 pub(crate) fn client() -> Result<rikka_net::Client> {
-    Ok(rikka_net::Client::builder()
+    Ok(builder().build()?)
+}
+
+pub(crate) fn credential_client() -> Result<rikka_net::Client> {
+    Ok(builder()
+        .redirect(Redirect::SameOrigin(REDIRECTS_FOLLOWED))
+        .build()?)
+}
+
+fn builder() -> ClientBuilder {
+    rikka_net::Client::builder()
         .read_timeout(TIMEOUT)
         .connect_timeout(TIMEOUT)
         .cookies(false)
-        .build()?)
 }
 
 pub(crate) fn document(client: &rikka_net::Client, location: Url) -> RequestBuilder {

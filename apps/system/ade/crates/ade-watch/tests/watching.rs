@@ -24,6 +24,14 @@ fn reporting() -> (Sink, Receiver<BTreeSet<PathBuf>>) {
     (sink, receiver)
 }
 
+fn await_report(receiver: &Receiver<BTreeSet<PathBuf>>, folder: &Path) {
+    while !receiver
+        .recv_timeout(PATIENCE)
+        .unwrap_or_else(|_| panic!("{} is not reported", folder.display()))
+        .contains(folder)
+    {}
+}
+
 fn await_watching(receiver: &Receiver<BTreeSet<PathBuf>>, folder: &Path) {
     let deadline = Instant::now() + PATIENCE;
     while Instant::now() < deadline {
@@ -60,6 +68,27 @@ fn burst_of_writes_is_one_report() {
         .expect("writes not reported");
     assert!(reported.contains(&src), "{reported:?}");
     assert!(reported.len() <= 2, "{reported:?}");
+}
+
+#[test]
+fn folder_made_again_is_watched_again() {
+    let project = tempfile::tempdir().expect("failed to create temp dir");
+    let root = project.path().to_owned();
+    let src = root.join("src");
+    std::fs::create_dir(&src).expect("failed to create folder");
+
+    let (sink, receiver) = reporting();
+    let mut watch = Watch::new(QUIET, sink);
+    watch.set_folders(watching(&[&root, &src]));
+    await_watching(&receiver, &src);
+
+    std::fs::remove_dir_all(&src).expect("failed to remove folder");
+    await_report(&receiver, &root);
+    std::fs::create_dir(&src).expect("failed to create folder");
+    std::fs::write(src.join("main.rs"), "fn main() {}").expect("failed to write file");
+
+    await_report(&receiver, &src);
+    await_watching(&receiver, &src);
 }
 
 #[test]

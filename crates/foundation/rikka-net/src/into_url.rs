@@ -1,6 +1,7 @@
 use url::Url;
 
 use crate::error::{Error, Result};
+use crate::status_error::without_query;
 
 pub trait IntoUrl: sealed::Sealed {
     fn into_url(self) -> Result<Url>;
@@ -26,7 +27,7 @@ impl IntoUrl for &Url {
 impl IntoUrl for &str {
     fn into_url(self) -> Result<Url> {
         Url::parse(self)
-            .map_err(|error| Error::InvalidUrl(format!("\"{self}\": {error}")))?
+            .map_err(|error| Error::InvalidUrl(format!("\"{}\": {error}", without_query(self))))?
             .into_url()
     }
 }

@@ -1,6 +1,7 @@
 mod autosave;
 mod closing;
 mod commands;
+mod deleting;
 mod editing;
 mod events;
 mod home;
@@ -21,6 +22,8 @@ use rikka_appearance::Appearance;
 use rikka_image::ColorScheme;
 use rikka_web::{Load, Session};
 
+pub(crate) use deleting::Deleting;
+
 use crate::boot::Boot;
 use crate::browser::Browser;
 use crate::geometry::WindowStyle;
@@ -28,6 +31,7 @@ use crate::internal::Pages;
 use crate::internal::route::Presented;
 use crate::menus::Menus;
 use crate::model::Model;
+use crate::shell::closing::Leaving;
 use crate::shell::strip::Strip;
 use crate::sidebar::{Sidebar, titled};
 use crate::topbar::Address;
@@ -58,6 +62,8 @@ pub(crate) struct Shell {
     #[untracked]
     later: Vec<Reopening>,
     engine_error: Tracked<Option<String>>,
+    leaving: Tracked<Option<Leaving>>,
+    deleting: Tracked<Option<Deleting>>,
     #[state]
     sidebar: Sidebar,
     #[state]
@@ -173,6 +179,8 @@ impl Shell {
             page_shown: None,
             later: Vec::new(),
             engine_error: Tracked::new(None),
+            leaving: Tracked::new(None),
+            deleting: Tracked::new(None),
             sidebar: Sidebar::new(),
             address: Address::new(),
             menus: Menus::new(),

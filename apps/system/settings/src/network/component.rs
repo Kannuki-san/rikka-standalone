@@ -3,9 +3,13 @@ use std::time::Duration;
 use rikka_app::prelude::*;
 use rikka_widgets::{column, row};
 
-use rikka_network::{Action, ActiveId, Device, DeviceId, DeviceKind, Event, Request, Snapshot};
+use rikka_network::{
+    Action, ActiveId, Device, DeviceId, DeviceKind, DeviceState, Event, Failure, JoinTarget,
+    Joining, Progress, Request, Snapshot,
+};
 
 use crate::network::detail::{self, Detail};
+use crate::network::format;
 use crate::network::hotspot::{self, HotspotForm};
 use crate::network::join::{self, JoinForm};
 use crate::network::wireless;
@@ -39,6 +43,7 @@ pub(crate) struct Network {
     looking: bool,
     scanned: bool,
     error: Option<String>,
+    joining: Option<Joining>,
 }
 
 impl Page for Network {
@@ -50,7 +55,7 @@ impl Page for Network {
         stream_keyed(
             FOLLOWING,
             daemon.changes(),
-            |network: &mut Network, state: rikka_network::State| network.follow(state.snapshot),
+            |network: &mut Network, state: rikka_network::State| network.follow(state),
         );
         stream_keyed(
             HEARING,
@@ -63,9 +68,9 @@ impl Page for Network {
             |network: &mut Network, reason: Option<String>| network.unavailable = reason,
         );
         self.unavailable = daemon.unavailable();
-        let snapshot = daemon.state().snapshot;
+        let state = daemon.state();
         self.daemon = Some(daemon);
-        self.follow(snapshot);
+        self.follow(state);
     }
 
     fn closed(&mut self) {
@@ -85,16 +90,69 @@ impl Network {
             looking: false,
             scanned: false,
             error: None,
+            joining: None,
         }
     }
 
-    fn follow(&mut self, snapshot: Snapshot) {
+    fn follow(&mut self, state: rikka_network::State) {
         motion::reshape();
-        self.snapshot = snapshot;
+        self.follow_joining(&state);
+        self.snapshot = state.snapshot;
         if !self.scanned && self.radio().is_some() {
             self.scanned = true;
             self.scan();
         }
+    }
+
+    fn follow_joining(&mut self, state: &rikka_network::State) {
+        let Some(joining) = &mut self.joining else {
+            return;
+        };
+        let failure = match joining.follow(state) {
+            Progress::Pending => return,
+            Progress::Joined | Progress::Refused(_) => None,
+            Progress::Failed(failure) => Some(failure),
+        };
+        let ssid = joining.ssid().clone();
+        self.joining = None;
+        let Some(failure) = failure else {
+            return;
+        };
+        self.error = Some(format::state(DeviceState::Failed, failure).to_string());
+        let is_passphrase_wrong = matches!(failure, Failure::Secrets | Failure::Handshake);
+        if is_passphrase_wrong && matches!(self.screen, Screen::List) {
+            let saved = state.snapshot.profiles.iter().find(|profile| {
+                let wireless = profile.wireless.as_ref();
+                wireless.is_some_and(|wireless| wireless.ssid == ssid)
+            });
+            if let Some(profile) = saved {
+                self.screen = Screen::Inspecting(Box::new(Detail::new(profile)));
+            }
+        }
+    }
+
+    fn joining_for(&self, request: &Request) -> Option<Joining> {
+        let (ssid, device) = match request {
+            Request::Join(join) => {
+                let ssid = match &join.network {
+                    JoinTarget::Visible(id) => {
+                        let mut points = self.snapshot.access_points.iter();
+                        &points.find(|point| point.id == *id)?.ssid
+                    }
+                    JoinTarget::Hidden(ssid) => ssid,
+                };
+                (ssid, &join.device)
+            }
+            Request::Activate {
+                uuid,
+                device: Some(device),
+            } => {
+                let wireless = self.snapshot.profile(uuid)?.wireless.as_ref()?;
+                (&wireless.ssid, device)
+            }
+            _ => return None,
+        };
+        Some(Joining::new(ssid.clone(), device.clone()))
     }
 
     fn report(&mut self, event: Event) {
@@ -105,11 +163,13 @@ impl Network {
                 if self.busy == Some(action) {
                     self.busy = None;
                 }
-                self.error = error;
-                if self.error.is_none()
-                    && matches!(action, Action::Join | Action::Hotspot | Action::Save)
-                {
+                let is_done = error.is_none();
+                if is_done && matches!(action, Action::Join | Action::Hotspot | Action::Save) {
                     self.screen = Screen::List;
+                }
+                self.error = error.or(self.error.take());
+                if !is_done && matches!(action, Action::Join | Action::Activate) {
+                    self.joining = None;
                 }
             }
             Event::Revealed { uuid, secrets } => {
@@ -128,6 +188,18 @@ impl Network {
         };
         self.busy = Some(request.action());
         self.error = None;
+        let is_reconnecting = matches!(
+            request,
+            Request::Join(_)
+                | Request::Activate { .. }
+                | Request::Deactivate(_)
+                | Request::Disconnect(_)
+                | Request::Radio(_)
+                | Request::Networking(_)
+        );
+        if is_reconnecting {
+            self.joining = self.joining_for(&request);
+        }
         daemon.send(request);
     }
 

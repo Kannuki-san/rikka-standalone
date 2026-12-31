@@ -5,7 +5,7 @@ use rikka_types::Choice;
 use rikka_widgets::{column, row};
 
 use crate::menus::profile_name;
-use crate::shell::Shell;
+use crate::shell::{Deleting, Shell};
 use crate::sidebar::Renaming;
 use browser_model::ProfileId;
 use browser_pages::Internal;
@@ -249,7 +249,7 @@ fn profiles(shell: &Shell) -> Element {
                     .ghost()
                     .small()
                     .enabled(model.removable_profile(id))
-                    .on_press(move |shell: &mut Shell| shell.delete_profile(id));
+                    .on_press(move |shell: &mut Shell| shell.ask_to_delete(Deleting::Profile(id)));
             }
             .gap(Space::TIGHT)
             .any(),

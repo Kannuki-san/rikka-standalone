@@ -72,62 +72,66 @@ impl Cauchy {
     }
 
     pub fn reconstruct(&self, shards: &mut [Option<Vec<u8>>]) -> Result<(), FecError> {
-        let total = self.data + self.parity;
-        let present: Vec<usize> = (0..total.min(shards.len()))
-            .filter(|index| shards[*index].is_some())
-            .take(self.data)
+        let data = shards.len().min(self.data);
+        let missing: Vec<usize> = (0..data).filter(|index| shards[*index].is_none()).collect();
+        if data == self.data && missing.is_empty() {
+            return Ok(());
+        }
+        let repairs: Vec<usize> = (0..self.parity)
+            .filter(|row| {
+                shards
+                    .get(self.data + row)
+                    .is_some_and(|shard| shard.is_some())
+            })
+            .take(missing.len())
             .collect();
-        if present.len() < self.data {
+        let have = data - missing.len() + repairs.len();
+        if have < self.data {
             return Err(FecError::Short {
-                have: present.len(),
+                have,
                 need: self.data,
             });
         }
-        let missing: Vec<usize> = (0..self.data)
-            .filter(|index| shards[*index].is_none())
-            .collect();
-        if missing.is_empty() {
-            return Ok(());
-        }
+        let present: Vec<usize> = (0..data).filter(|index| shards[*index].is_some()).collect();
         let length = uniform(
             present
                 .iter()
-                .filter_map(|index| shards[*index].as_ref().map(Vec::len)),
+                .copied()
+                .chain(repairs.iter().map(|row| self.data + row))
+                .filter_map(|index| shards[index].as_ref().map(Vec::len)),
         )?;
-        let inverse = invert(&self.decoding_matrix(&present), self.data);
-        let mut restored = Vec::with_capacity(missing.len());
-        {
-            let sources: Vec<&[u8]> = present
-                .iter()
-                .filter_map(|index| shards[*index].as_deref())
-                .collect();
-            for &row in &missing {
-                let mut out = vec![0; length];
-                let coefficients = &inverse[row * self.data..(row + 1) * self.data];
-                kernel::combine(self.level, coefficients, &sources, &mut out);
-                restored.push((row, out));
-            }
-        }
-        for (row, out) in restored {
-            shards[row] = Some(out);
+
+        let sources: Vec<&[u8]> = present
+            .iter()
+            .filter_map(|index| shards[*index].as_deref())
+            .collect();
+        let remainders: Vec<Vec<u8>> = repairs
+            .iter()
+            .filter_map(|row| {
+                let mut remainder = shards[self.data + row].clone()?;
+                let coefficients = self.coefficients(*row, &present);
+                kernel::combine(self.level, &coefficients, &sources, &mut remainder);
+                Some(remainder)
+            })
+            .collect();
+        let remainders: Vec<&[u8]> = remainders.iter().map(Vec::as_slice).collect();
+
+        let system: Vec<u8> = repairs
+            .iter()
+            .flat_map(|row| self.coefficients(*row, &missing))
+            .collect();
+        let inverse = invert(system, missing.len());
+        for (&index, coefficients) in missing.iter().zip(inverse.chunks_exact(missing.len())) {
+            let mut restored = vec![0; length];
+            kernel::combine(self.level, coefficients, &remainders, &mut restored);
+            shards[index] = Some(restored);
         }
         Ok(())
     }
 
-    fn decoding_matrix(&self, present: &[usize]) -> Vec<u8> {
-        let mut matrix = vec![0; self.data * self.data];
-        for (row, &index) in present.iter().enumerate() {
-            let target = &mut matrix[row * self.data..(row + 1) * self.data];
-            match index < self.data {
-                true => target[index] = 1,
-                false => {
-                    let parity = index - self.data;
-                    target
-                        .copy_from_slice(&self.rows[parity * self.data..(parity + 1) * self.data]);
-                }
-            }
-        }
-        matrix
+    fn coefficients(&self, row: usize, columns: &[usize]) -> Vec<u8> {
+        let row = &self.rows[row * self.data..(row + 1) * self.data];
+        columns.iter().map(|column| row[*column]).collect()
     }
 }
 
@@ -143,8 +147,7 @@ fn uniform(mut lengths: impl Iterator<Item = usize>) -> Result<usize, FecError> 
     }
 }
 
-fn invert(matrix: &[u8], size: usize) -> Vec<u8> {
-    let mut work = matrix.to_vec();
+fn invert(mut work: Vec<u8>, size: usize) -> Vec<u8> {
     let mut inverse = vec![0; size * size];
     for index in 0..size {
         inverse[index * size + index] = 1;

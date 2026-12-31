@@ -15,6 +15,8 @@ use crate::header::{Header, Resource, kind};
 use crate::tree::Image;
 
 const LARGEST_XML: u64 = 64 << 20;
+const LARGEST_METADATA: u64 = 1 << 30;
+const MOST_SOLID_CHUNKS: usize = 1 << 24;
 const PIECE: usize = 1 << 20;
 
 /// Contents of files, which an image holds once however many have them.
@@ -75,12 +77,13 @@ impl<S: ReadAt> Wim<S> {
             solids: Vec::new(),
             unpacked: Mutex::default(),
         };
+        let mut room = MOST_SOLID_CHUNKS;
         for run in entries
             .chunk_by(|entry, next| entry.resource.is(kind::SOLID) && next.resource.is(kind::SOLID))
         {
             match run {
                 [entry] if !entry.resource.is(kind::SOLID) => wim.add_own(*entry),
-                run => wim.add_solid(run)?,
+                run => wim.add_solid(run, &mut room)?,
             }
         }
         if wim.metadata.len() < wim.header.images as usize {
@@ -101,12 +104,13 @@ impl<S: ReadAt> Wim<S> {
         self.blobs.insert(entry.hash, blob);
     }
 
-    fn add_solid(&mut self, run: &[Entry]) -> Result<()> {
+    fn add_solid(&mut self, run: &[Entry], room: &mut usize) -> Result<()> {
         let first = self.solids.len();
         let mut starts = Vec::new();
         let mut end = 0;
         for entry in run.iter().filter(|entry| is_solid_resource(entry)) {
-            let chunks = Chunks::read_solid(&self.source, entry.resource)?;
+            let chunks = Chunks::read_solid(&self.source, entry.resource, *room)?;
+            *room -= chunks.count();
             starts.push(end);
             end += chunks.len();
             self.solids.push(chunks);
@@ -158,9 +162,15 @@ impl<S: ReadAt> Wim<S> {
         let Some(entry) = place.and_then(|place| self.metadata.get(place)) else {
             return Err(missing);
         };
+        let Resource {
+            stored, original, ..
+        } = entry.resource;
+        if stored.max(original) > LARGEST_METADATA {
+            return Err(Error::Damaged("length of the list of files"));
+        }
         let blob = Blob {
             hash: entry.hash,
-            len: entry.resource.original,
+            len: original,
             place: Place::Own(entry.resource),
         };
         let mut bytes = Vec::new();

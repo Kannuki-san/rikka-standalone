@@ -81,26 +81,31 @@ pub(crate) fn clear_temporary() {
     }
 }
 
-pub(crate) fn leftovers() -> Vec<PathBuf> {
+pub(crate) fn leftovers() -> io::Result<Vec<PathBuf>> {
     let Some(chats) = chats() else {
-        return Vec::new();
+        return Ok(Vec::new());
     };
-    let kept: BTreeSet<OsString> = names_in(&chats.join(THREADS)).collect();
+    let kept = names_in(&chats.join(THREADS))?;
     let files = chats.join(FILES);
     let temporary = chats.join(TEMPORARY);
-    names_in(&files)
+    let orphaned = names_in(&files)?
+        .into_iter()
         .filter(|name| !kept.contains(name))
-        .map(|name| files.join(name))
-        .chain(names_in(&temporary).map(|name| temporary.join(name)))
-        .collect()
+        .map(|name| files.join(name));
+    let forgotten = names_in(&temporary)?
+        .into_iter()
+        .map(|name| temporary.join(name));
+    Ok(orphaned.chain(forgotten).collect())
 }
 
-fn names_in(folder: &Path) -> impl Iterator<Item = OsString> {
-    std::fs::read_dir(folder)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .map(|entry| entry.file_name())
+fn names_in(folder: &Path) -> io::Result<BTreeSet<OsString>> {
+    match std::fs::read_dir(folder) {
+        Ok(entries) => entries
+            .map(|entry| entry.map(|entry| entry.file_name()))
+            .collect(),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(BTreeSet::new()),
+        Err(error) => Err(error),
+    }
 }
 
 fn make_removable(folder: &Path) -> io::Result<()> {

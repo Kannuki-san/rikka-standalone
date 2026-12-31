@@ -3,6 +3,7 @@ mod frame;
 mod hint;
 mod labels;
 mod notice;
+mod occupancy;
 mod project;
 mod roster;
 mod screen;
@@ -36,6 +37,7 @@ fn main() -> rikka_app::Result<()> {
         )
         .on_activate(move |request: LaunchRequest| doors.arrive(&workbench, request))
         .run();
+    ade_tools::end_commands();
     rikka_web::wait_for_closed_runtimes();
     ran
 }

@@ -247,10 +247,20 @@ impl FastenerGizmo {
         }));
     }
 
-    pub(crate) fn release(&mut self, aim: &FastenerAim) -> Option<(String, Closed)> {
+    pub(crate) fn release(
+        &mut self,
+        aim: &FastenerAim,
+        stage: &mut Stage,
+    ) -> Option<(String, Closed)> {
         let drag = self.drag.take()?;
-        let mark = aim.marks.get(drag.handle.mark)?;
-        Some((mark.name.clone(), drag.closed))
+        let moved = aim
+            .marks
+            .get(drag.handle.mark)
+            .filter(|mark| mark.closed != drag.closed);
+        if moved.is_none() {
+            stage.draft_fastener(None);
+        }
+        Some((moved?.name.clone(), drag.closed))
     }
 
     pub(crate) fn cancel(&mut self, stage: &mut Stage) -> bool {

@@ -28,6 +28,16 @@ fn packbits_round_trips_awkward_rows() {
 }
 
 #[test]
+fn channels_too_large_to_count_are_refused() {
+    for depth in [Depth::Sixteen, Depth::ThirtyTwo] {
+        for encoded in [Encoded::default(), Encoded::Zip([0; 8].into())] {
+            assert!(encoded.decode(u32::MAX, u32::MAX, depth).is_err());
+            assert!(encoded.rows(u32::MAX, u32::MAX, depth).is_err());
+        }
+    }
+}
+
+#[test]
 fn every_compression_round_trips_every_depth() {
     for depth in [Depth::One, Depth::Eight, Depth::Sixteen, Depth::ThirtyTwo] {
         let values: Vec<f32> = (0..37 * 11)

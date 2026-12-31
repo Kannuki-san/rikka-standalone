@@ -1,4 +1,4 @@
-use rikka_model_core::glam::{Mat4, Vec3};
+use rikka_model_core::glam::Mat4;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::document::Node;
@@ -11,8 +11,6 @@ use rikka_model_core::Result;
 use rikka_model_core::Warning;
 use rikka_model_core::{BetweenTarget, INFLUENCES, MorphTarget, Repeats};
 use rikka_model_core::{Skin, SkinId};
-
-const DELTA_BYTES: usize = size_of::<u32>() + 2 * size_of::<Vec3>();
 
 pub(crate) struct Bound<'a> {
     pub nodes: &'a FxHashMap<i64, NodeId>,
@@ -188,10 +186,9 @@ pub(crate) fn morphs(
             let Some(last) = shapes.last() else {
                 continue;
             };
-            let Some(target) = target(last, &channel.name, shape) else {
+            let Some(target) = target(last, &channel.name, shape, ctx)? else {
                 continue;
             };
-            ctx.charge((target.vertices.len() * DELTA_BYTES) as u64)?;
             let place = shape.mesh.morph_targets.len() as u32;
             shape.mesh.morph_targets.push(target);
             if detailed {
@@ -227,8 +224,7 @@ fn betweens(
     };
     let mut betweens = Vec::new();
     for (object, weight) in shapes.iter().zip(&full).take(shapes.len() - 1) {
-        if let Some(found) = target(object, &object.name, shape) {
-            ctx.charge((found.vertices.len() * DELTA_BYTES) as u64)?;
+        if let Some(found) = target(object, &object.name, shape, ctx)? {
             betweens.push(BetweenTarget {
                 target: target_index,
                 weight: (weight / whole) as f32,
@@ -239,10 +235,18 @@ fn betweens(
     Ok(betweens)
 }
 
-fn target(shape_object: &Object<'_>, name: &str, shape: &Shape) -> Option<MorphTarget> {
+fn target(
+    shape_object: &Object<'_>,
+    name: &str,
+    shape: &Shape,
+    ctx: &mut ImportCtx<'_>,
+) -> Result<Option<MorphTarget>> {
     let node = shape_object.node;
-    let indices = node.child("Indexes")?.ints();
-    let positions = triples(node.child("Vertices")?);
+    let (Some(indices), Some(positions)) = (node.child("Indexes"), node.child("Vertices")) else {
+        return Ok(None);
+    };
+    let indices = indices.ints();
+    let positions = triples(positions);
     let normals = node.child("Normals").map(triples).unwrap_or_default();
 
     let mut target = MorphTarget::new(name);
@@ -254,10 +258,11 @@ fn target(shape_object: &Object<'_>, name: &str, shape: &Shape) -> Option<MorphT
         let Some(&position) = positions.get(slot) else {
             continue;
         };
+        ctx.charge(vertices.len() as u64 * MorphTarget::DELTA_BYTES)?;
         for &vertex in vertices {
             target.push(vertex, position, normals.get(slot).copied());
         }
     }
     target.merge(Repeats::KeepFirst);
-    (!target.vertices.is_empty()).then_some(target)
+    Ok((!target.vertices.is_empty()).then_some(target))
 }

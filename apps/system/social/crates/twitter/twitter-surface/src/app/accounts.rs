@@ -6,6 +6,7 @@ use rikka_account_book::PendingAccount;
 use rikka_app::prelude::*;
 use rikka_web::{CloseReason, Cookie, Event};
 use social_kit::ViewId;
+use social_surface::UNREACHABLE_RETRY;
 use twitter_client::{BadgeCounts, COOKIE_SITE, Feed, Link, SIGN_IN_URL};
 use twitter_core::{Cookies, Error, SavedAccount};
 
@@ -17,6 +18,7 @@ const PORTAL: &str = "twitter-sign-in-portal";
 const SIGN_IN: &str = "twitter-sign-in";
 const RESUME: &str = "twitter-resume";
 const BADGES: &str = "twitter-badges";
+const BADGE_READ: &str = "twitter-badges-read";
 const BADGE_PERIOD: Duration = Duration::from_secs(60);
 
 impl Twitter {
@@ -30,9 +32,12 @@ impl Twitter {
         if self.failures.contains_key(&saved.key) {
             self.failures.remove(&saved.key);
         }
-        let folder = self.accounts.folder(&saved.key);
+        self.reach(saved.key.clone());
+    }
+
+    fn reach(&mut self, key: String) {
+        let folder = self.accounts.folder(&key);
         let language = self.language.clone();
-        let key = saved.key.clone();
         spawn_keyed(
             (RESUME, key.clone()),
             async move { twitter_client::resume(&folder, &language).await },
@@ -61,6 +66,14 @@ impl Twitter {
             }
             Err(error) => {
                 self.failures.insert(key.to_owned(), error.to_string());
+                if matches!(error, Error::Unreachable(_)) {
+                    let again = key.to_owned();
+                    after_keyed(
+                        (RESUME, key.to_owned()),
+                        UNREACHABLE_RETRY,
+                        move |twitter: &mut Twitter| twitter.reach(again.clone()),
+                    );
+                }
             }
         }
     }
@@ -290,7 +303,8 @@ impl Twitter {
         let Some(client) = self.client_of(&key) else {
             return;
         };
-        spawn(
+        spawn_keyed(
+            (BADGE_READ, key.clone()),
             async move { client.badge_counts().await },
             move |twitter: &mut Twitter, counts: twitter_core::Result<BadgeCounts>| match counts {
                 Ok(counts) => twitter.badges_landed(&key, counts),
@@ -370,9 +384,9 @@ impl Twitter {
         }
     }
 
-    pub(crate) fn signed_out_here(&mut self) {
+    pub(crate) fn recheck_sign_in(&mut self) {
         if let Some(key) = self.current_key().map(str::to_owned) {
-            self.signed_out(&key);
+            act_unscoped(move |twitter: &mut Twitter| twitter.poll_badges(key.clone()));
         }
     }
 

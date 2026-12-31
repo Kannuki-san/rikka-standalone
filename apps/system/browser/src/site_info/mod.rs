@@ -69,6 +69,7 @@ impl std::fmt::Debug for SiteInfo {
 impl Shell {
     pub(crate) fn show_site_info(&mut self, tab: TabId) {
         cancel(CLEARING);
+        cancel(PERMISSIONS);
         self.overlays.site.certificate.set(false);
         self.overlays.site.clearing.set(Clearing::Idle);
         let asked = self

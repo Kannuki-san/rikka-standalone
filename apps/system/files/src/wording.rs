@@ -492,9 +492,9 @@ pub(crate) fn catalogs() -> rikka_i18n::I18nBuilder {
     rikka_i18n::embedded!()
 }
 
-pub(crate) fn job_status(kind: TaskKind, progress: &Progress) -> String {
+pub(crate) fn job_status(kind: TaskKind, progress: &Progress, others: usize) -> String {
     let task = job(kind);
-    match progress.phase {
+    let status = match progress.phase {
         Phase::Preparing => tr!("files.job.preparing", task = &task),
         _ => tr!(
             "files.job.progress",
@@ -503,7 +503,11 @@ pub(crate) fn job_status(kind: TaskKind, progress: &Progress) -> String {
             total = progress.items_total,
         ),
     }
-    .to_string()
+    .to_string();
+    match others {
+        0 => status,
+        _ => tr!("files.job.others", status = &status, count = others).to_string(),
+    }
 }
 
 pub(crate) fn conversion(target: Target) -> Label {

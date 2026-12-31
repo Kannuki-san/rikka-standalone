@@ -17,12 +17,22 @@ enum Host {
     MenuBar,
     Context,
     Row,
+    Focusless,
 }
+
+const HOSTS: [Host; 5] = [
+    Host::Combo,
+    Host::MenuBar,
+    Host::Context,
+    Host::Row,
+    Host::Focusless,
+];
 
 #[derive(State)]
 struct Picking {
     host: Host,
     chosen: Option<usize>,
+    note: TextDocument,
 }
 
 fn fruits() -> Vec<MenuItem> {
@@ -49,6 +59,11 @@ fn picking_view(picking: &Picking) -> Element {
             .height(100.0)
             .fill_width()
             .any(),
+        Host::Focusless => column! {
+            menu_button(text("Fruit"), fruits).focusless();
+            text_field(&picking.note).autofocus(true);
+        }
+        .any(),
     };
     column! {
         host;
@@ -67,7 +82,15 @@ struct Picker {
 
 impl Picker {
     fn opened(host: Host) -> Picker {
-        let mut ui = TypedUi::new(Picking { host, chosen: None }, picking_view, Theme::dark());
+        let mut ui = TypedUi::new(
+            Picking {
+                host,
+                chosen: None,
+                note: TextDocument::new(""),
+            },
+            picking_view,
+            Theme::dark(),
+        );
         ui.set_viewport(VIEW, 1.0);
         let mut picker = Picker {
             ui,
@@ -77,7 +100,7 @@ impl Picker {
         picker.settle();
         let button = match host {
             Host::Context | Host::Row => PointerButton::Secondary,
-            Host::Combo | Host::MenuBar => PointerButton::Primary,
+            Host::Combo | Host::MenuBar | Host::Focusless => PointerButton::Primary,
         };
         picker.click(Point::new(24.0, 24.0), button);
         picker
@@ -137,7 +160,7 @@ fn every_menu_host_walks_and_types_ahead_alike() {
         (&[Key::Char('b'), Key::Char('b')], 2),
         (&[Key::Char('B'), Key::Char('l')], 2),
     ];
-    for host in [Host::Combo, Host::MenuBar, Host::Context, Host::Row] {
+    for host in HOSTS {
         for (keys, expected) in cases {
             let mut picker = Picker::opened(host);
             for key in keys {
@@ -155,7 +178,7 @@ fn every_menu_host_walks_and_types_ahead_alike() {
 
 #[test]
 fn escape_closes_every_menu_host_without_choosing() {
-    for host in [Host::Combo, Host::MenuBar, Host::Context, Host::Row] {
+    for host in HOSTS {
         let mut picker = Picker::opened(host);
         picker.press(Key::ArrowDown);
         picker.press(Key::Escape);
@@ -163,4 +186,13 @@ fn escape_closes_every_menu_host_without_choosing() {
         picker.press(Key::Enter);
         assert_eq!(picker.ui.state().chosen, None, "{host:?}");
     }
+}
+
+#[test]
+fn a_focusless_menu_gives_the_keyboard_back_when_it_closes() {
+    let mut picker = Picker::opened(Host::Focusless);
+    picker.press(Key::Escape);
+    picker.settle();
+    picker.ui.handle_event(Event::Commit("typed".into()));
+    assert_eq!(picker.ui.state().note.text(), "typed");
 }

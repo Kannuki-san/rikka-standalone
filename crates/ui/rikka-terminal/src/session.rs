@@ -34,6 +34,9 @@ const WINDOW_ID: u64 = 1;
 
 const WHEEL_LINES: i32 = 3;
 
+const OWN_GROUP: usize = 2;
+const FOREGROUND_GROUP: usize = 5;
+
 const FOCUS_IN: &[u8] = b"\x1b[I";
 const FOCUS_OUT: &[u8] = b"\x1b[O";
 
@@ -115,6 +118,20 @@ impl Session {
 
     pub fn working_directory(&self) -> Option<PathBuf> {
         std::fs::read_link(format!("/proc/{}/cwd", self.child)).ok()
+    }
+
+    /// Name of the command that runs in the foreground of the shell, `None` while the shell waits at its prompt.
+    pub fn running_command(&self) -> Option<String> {
+        let status = std::fs::read_to_string(format!("/proc/{}/stat", self.child)).ok()?;
+        let (_, fields) = status.rsplit_once(')')?;
+        let fields: Vec<&str> = fields.split_ascii_whitespace().collect();
+        let own: i32 = fields.get(OWN_GROUP)?.parse().ok()?;
+        let foreground: i32 = fields.get(FOREGROUND_GROUP)?.parse().ok()?;
+        if foreground <= 0 || foreground == own {
+            return None;
+        }
+        let name = std::fs::read_to_string(format!("/proc/{foreground}/comm")).ok()?;
+        Some(name.trim_end().to_owned())
     }
 
     pub fn pixel_size(&self) -> Size {

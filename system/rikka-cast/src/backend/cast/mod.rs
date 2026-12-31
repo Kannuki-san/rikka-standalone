@@ -6,6 +6,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::convert::Infallible;
 use std::rc::{Rc, Weak};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use futures_channel::oneshot;
@@ -24,6 +25,8 @@ use crate::error::{Error, Result};
 use crate::protocol::{CastSource, SourceKind};
 
 const THREAD: &str = "rikka-screencast";
+
+static NEXT_CAST: AtomicU64 = AtomicU64::new(1);
 
 const NODE_TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -46,7 +49,24 @@ pub(crate) struct CastStream {
 }
 
 pub(crate) struct Cast {
+    id: u64,
     _worker: LoopWorker,
+}
+
+#[derive(Debug)]
+pub(crate) struct Ending(oneshot::Receiver<Infallible>);
+
+impl Ending {
+    pub(crate) async fn wait(self) {
+        let _ = self.0.await;
+    }
+}
+
+#[derive(Debug)]
+pub(crate) struct Started {
+    pub(crate) cast: Cast,
+    pub(crate) streams: Vec<CastStream>,
+    pub(crate) ending: Ending,
 }
 
 impl Cast {
@@ -54,31 +74,48 @@ impl Cast {
         sources: Vec<CastSource>,
         cursor: CursorMode,
         app: String,
-    ) -> Result<(Cast, Vec<CastStream>)> {
+    ) -> Result<Started> {
         if sources.is_empty() {
             return Err(Error::NoSources);
         }
         let (ready_sender, ready) = oneshot::channel();
+        let (running, ending) = oneshot::channel();
         let worker = rikka_pipewire::spawn(THREAD, move |stopped| {
-            Ok::<_, Infallible>(move || run(sources, cursor, &app, stopped, ready_sender))
+            Ok::<_, Infallible>(move || {
+                run(sources, cursor, &app, stopped, ready_sender);
+                drop(running);
+            })
         })
         .map_err(|error| match error {
             rikka_worker::Error::Spawn(error) => Error::Thread(error),
             rikka_worker::Error::Startup(_) | rikka_worker::Error::Exited => Error::NoResponse,
         })?;
 
-        let cast = Cast { _worker: worker };
+        let cast = Cast {
+            id: NEXT_CAST.fetch_add(1, Ordering::Relaxed),
+            _worker: worker,
+        };
         match ready.await {
-            Ok(Ok(streams)) => Ok((cast, streams)),
+            Ok(Ok(streams)) => Ok(Started {
+                cast,
+                streams,
+                ending: Ending(ending),
+            }),
             Ok(Err(error)) => Err(error),
             Err(_) => Err(Error::NoResponse),
         }
+    }
+
+    pub(crate) fn id(&self) -> u64 {
+        self.id
     }
 }
 
 impl std::fmt::Debug for Cast {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Cast").finish_non_exhaustive()
+        f.debug_struct("Cast")
+            .field("id", &self.id)
+            .finish_non_exhaustive()
     }
 }
 

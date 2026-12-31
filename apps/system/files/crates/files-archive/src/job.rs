@@ -1,4 +1,5 @@
 use std::collections::HashSet;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use files_core::Location;
@@ -8,6 +9,7 @@ use rikka_archive::{
 };
 use rikka_file_operations::{Plan, TaskKind};
 use rikka_format::unique_name;
+use rikka_fs::Replace;
 use rikka_types::Flow;
 
 use crate::error::ArchiveError;
@@ -29,11 +31,7 @@ pub fn compress(packing: Packing) -> Operation {
         let planned = plan(&packing.sources, reporter);
         reporter.totals(planned.items, planned.bytes);
 
-        let packed = pack(&packing, reporter);
-        if packed.is_err() {
-            std::fs::remove_file(&packing.into).ok();
-        }
-        outcome(&at, packed)
+        outcome(&at, pack(&packing, reporter))
     })
 }
 
@@ -66,7 +64,10 @@ fn pack(packing: &Packing, reporter: &Reporter) -> Result<(), ArchiveError> {
         options = options.password(password.as_str());
     }
 
-    let mut writer = ArchiveWriter::create_as(&packing.into, packing.format, options)
+    let draft = Replace::new(&packing.into)
+        .stage()
+        .map_err(|error| ArchiveError::from_io(&error))?;
+    let mut writer = ArchiveWriter::create_as(draft.path(), packing.format, options)
         .map_err(|error| ArchiveError::from_archive(&error))?;
     let mut used_names: HashSet<String> = HashSet::with_capacity(packing.sources.len());
     for source in &packing.sources {
@@ -80,7 +81,11 @@ fn pack(packing: &Packing, reporter: &Reporter) -> Result<(), ArchiveError> {
     }
     writer
         .finish()
-        .map_err(|error| ArchiveError::from_archive(&error))
+        .map_err(|error| ArchiveError::from_archive(&error))?;
+    draft
+        .commit_unused([packing.into.clone()])
+        .map(drop)
+        .map_err(|error| ArchiveError::from_io(&error))
 }
 
 fn unpack(
@@ -95,23 +100,40 @@ fn unpack(
     }
     .map_err(|error| ArchiveError::from_archive(&error))?;
 
-    let into = if wrapped(&opened) {
-        beside.to_path_buf()
-    } else {
-        destination(archive, beside)
+    let own_folder = wrapper(&opened)
+        .map(|root| beside.join(root))
+        .filter(|root| root.symlink_metadata().is_err());
+    let (into, made) = match own_folder {
+        Some(root) => (beside.to_path_buf(), root),
+        None => {
+            let folder = destination(archive, beside);
+            (folder.clone(), folder)
+        }
     };
-    std::fs::create_dir_all(&into).map_err(|error| ArchiveError::Other(error.to_string()))?;
+    std::fs::create_dir_all(&into).map_err(|error| ArchiveError::from_io(&error))?;
 
     let options = ExtractOptions::new().on_progress(unpacking(reporter.clone()));
-    let summary = opened
-        .extract_with(&into, options)
-        .map_err(|error| ArchiveError::from_archive(&error))?;
-
-    summary.metadata.warn();
-    Ok(())
+    match opened.extract_with(&into, options) {
+        Ok(summary) => {
+            summary.metadata.warn();
+            Ok(())
+        }
+        Err(error) => {
+            discard(&made);
+            Err(ArchiveError::from_archive(&error))
+        }
+    }
 }
 
-fn wrapped(archive: &Archive) -> bool {
+fn discard(made: &Path) {
+    if let Err(error) = std::fs::remove_dir_all(made)
+        && error.kind() != ErrorKind::NotFound
+    {
+        tracing::warn!(%error, folder = %made.display(), "failed to remove a partly extracted folder");
+    }
+}
+
+fn wrapper(archive: &Archive) -> Option<String> {
     let mut root: Option<String> = None;
     for entry in archive.entries() {
         let Some(first) = entry.name().split('/').find(|part| !part.is_empty()) else {
@@ -120,15 +142,15 @@ fn wrapped(archive: &Archive) -> bool {
         if !entry.name().trim_start_matches('/').contains('/')
             && entry.kind() != EntryKind::Directory
         {
-            return false;
+            return None;
         }
         match &root {
-            Some(root) if root != first => return false,
+            Some(root) if root != first => return None,
             Some(_) => {}
             None => root = Some(first.to_owned()),
         }
     }
-    root.is_some()
+    root
 }
 
 fn watching(reporter: Reporter) -> impl FnMut(Progress<'_>) -> Flow {

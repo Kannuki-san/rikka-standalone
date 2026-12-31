@@ -4,6 +4,7 @@ name = "English"
 
 [settings]
 title = "Settings"
+unchosen = "None selected"
 
 [settings.group]
 personal = "Personal"
@@ -525,6 +526,9 @@ items = "Saved passwords and sign-ins"
 empty = "No saved items"
 locked-items = "Unlock the keyring to view saved items."
 owner = "{app} · changed {date}"
+delete = "Delete"
+"delete-cancel" = "Cancel"
+"delete-body" = "The app that saved this can’t read it anymore, so you may have to sign in again. You can’t undo this."
 unavailable = "Couldn’t connect to the keyring: {reason}"
 
 [settings.keyring.app]
@@ -537,6 +541,7 @@ remote = "Remote Desktop"
 twitter = "X"
 pixiv = "pixiv"
 bilibili = "bilibili"
+youtube = "YouTube"
 web-search = "ADE web search"
 other = "Other apps"
 
@@ -1135,6 +1140,9 @@ close = "Close"
 overridden = "{files} changed outside Settings, so your edits here were discarded. Review the changes and apply again."
 refused = "Couldn’t write settings: {reason}"
 unavailable = "Couldn’t read NixOS configuration: {reason}"
+leaving = "Close without applying?"
+leaving-detail = "Your system changes have not been applied. Closing Settings discards them."
+leave = "Discard and close"
 
 [settings.system]
 machine = "Device"

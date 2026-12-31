@@ -1,7 +1,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use animator_look::Asset;
+use animator_look::{Asset, Look};
 use rikka_color_lookup::ColorLookup;
 use rikka_gpu::{Filtering, Pixels, TextureFormat, TextureId};
 use rikka_ies::IesProfile;
@@ -53,13 +53,27 @@ enum Loading {
     Reported,
 }
 
-type Shelf = Arc<Mutex<FxHashMap<Wanted, Loading>>>;
+#[derive(Debug)]
+struct Shelved {
+    loading: Loading,
+    asked: u64,
+    used: u64,
+}
+
+impl Shelved {
+    fn is_pending(&self) -> bool {
+        matches!(self.loading, Loading::Pending)
+    }
+}
+
+type Shelf = Arc<Mutex<FxHashMap<Wanted, Shelved>>>;
 
 #[derive(Debug, Default)]
 pub(super) struct Assets {
     shelf: Shelf,
     uploads: Option<Uploads>,
     profiles: FxHashMap<Asset, Option<LightProfileId>>,
+    frame: u64,
 }
 
 pub fn is_color_lookup(path: &Path) -> bool {
@@ -69,6 +83,27 @@ pub fn is_color_lookup(path: &Path) -> bool {
 }
 
 impl Assets {
+    pub(super) fn begin(&mut self) {
+        self.frame += 1;
+    }
+
+    pub(super) fn sweep(&mut self, look: &Look) {
+        let frame = self.frame;
+        let mut shelf = self.shelf.lock();
+        let unused = shelf.extract_if(|wanted, shelved| {
+            let is_idle = shelved.used != frame && !shelved.is_pending();
+            let is_sun = matches!(wanted, Wanted::Sun { .. });
+            is_idle && (is_sun || !look.names_asset(wanted.path()))
+        });
+        for (_, shelved) in unused {
+            if let (Loading::Ready(Loaded::Texture(id)), Some(uploads)) =
+                (shelved.loading, &self.uploads)
+            {
+                uploads.destroy(id);
+            }
+        }
+    }
+
     pub(super) fn texture(
         &mut self,
         renderer: &Renderer,
@@ -116,10 +151,43 @@ impl Assets {
             path: Asset::new(path),
             threshold: threshold.to_bits(),
         };
-        match self.fetch(renderer, wanted, wake, failures)? {
-            Loaded::Sun(sun) => sun,
-            Loaded::Texture(_) | Loaded::Profile(_) => None,
+        if self.is_finding_another_sun(&wanted) {
+            wake.wait();
+            return self.latest_sun(path);
         }
+        match self.fetch(renderer, wanted, wake, failures) {
+            Some(Loaded::Sun(sun)) => sun,
+            Some(Loaded::Texture(_) | Loaded::Profile(_)) => None,
+            None => self.latest_sun(path),
+        }
+    }
+
+    fn is_finding_another_sun(&self, wanted: &Wanted) -> bool {
+        let shelf = self.shelf.lock();
+        !shelf.contains_key(wanted)
+            && shelf.iter().any(|(other, shelved)| {
+                matches!(other, Wanted::Sun { .. })
+                    && other.path() == wanted.path()
+                    && shelved.is_pending()
+            })
+    }
+
+    fn latest_sun(&self, path: &str) -> Option<PanoramaSun> {
+        let mut shelf = self.shelf.lock();
+        let suns =
+            shelf
+                .iter_mut()
+                .filter_map(|(wanted, shelved)| match (wanted, &shelved.loading) {
+                    (Wanted::Sun { path: held, .. }, Loading::Ready(Loaded::Sun(sun)))
+                        if held.as_str() == path =>
+                    {
+                        Some((shelved.asked, *sun, &mut shelved.used))
+                    }
+                    _ => None,
+                });
+        let (_, sun, used) = suns.max_by_key(|(asked, ..)| *asked)?;
+        *used = self.frame;
+        sun
     }
 
     pub(super) fn profile(
@@ -156,23 +224,28 @@ impl Assets {
         wake: &Wake,
         failures: &mut Vec<String>,
     ) -> Option<Loaded> {
+        let frame = self.frame;
         let mut shelf = self.shelf.lock();
-        match shelf.get_mut(&wanted) {
-            Some(Loading::Ready(loaded)) => return Some(loaded.clone()),
-            Some(Loading::Pending) => {
-                wake.wait();
-                return None;
-            }
-            Some(Loading::Reported) => return None,
-            Some(failed @ Loading::Failed(_)) => {
-                if let Loading::Failed(reason) = std::mem::replace(failed, Loading::Reported) {
-                    failures.push(format!("{}: {reason}", wanted.path()));
+        if let Some(shelved) = shelf.get_mut(&wanted) {
+            shelved.used = frame;
+            match &mut shelved.loading {
+                Loading::Ready(loaded) => return Some(loaded.clone()),
+                Loading::Pending => wake.wait(),
+                Loading::Reported => {}
+                failed @ Loading::Failed(_) => {
+                    if let Loading::Failed(reason) = std::mem::replace(failed, Loading::Reported) {
+                        failures.push(format!("{}: {reason}", wanted.path()));
+                    }
                 }
-                return None;
             }
-            None => {}
+            return None;
         }
-        shelf.insert(wanted.clone(), Loading::Pending);
+        let shelved = Shelved {
+            loading: Loading::Pending,
+            asked: frame,
+            used: frame,
+        };
+        shelf.insert(wanted.clone(), shelved);
         wake.wait();
         drop(shelf);
         let uploads = self
@@ -189,15 +262,27 @@ impl Assets {
                     Ok(loaded) => Loading::Ready(loaded),
                     Err(reason) => Loading::Failed(reason),
                 };
-                shelf.lock().insert(key, loaded);
+                land(&shelf, &key, loaded, &uploads);
                 rouse();
             });
         if let Err(error) = spawned {
-            self.shelf
-                .lock()
-                .insert(wanted, Loading::Failed(error.to_string()));
+            let failed = Loading::Failed(error.to_string());
+            if let Some(uploads) = &self.uploads {
+                land(&self.shelf, &wanted, failed, uploads);
+            }
         }
         None
+    }
+}
+
+fn land(shelf: &Shelf, wanted: &Wanted, loaded: Loading, uploads: &Uploads) {
+    match shelf.lock().get_mut(wanted) {
+        Some(shelved) => shelved.loading = loaded,
+        None => {
+            if let Loading::Ready(Loaded::Texture(id)) = loaded {
+                uploads.destroy(id);
+            }
+        }
     }
 }
 
@@ -206,9 +291,9 @@ impl Drop for Assets {
         let Some(uploads) = &self.uploads else {
             return;
         };
-        for loading in self.shelf.lock().values() {
-            if let Loading::Ready(Loaded::Texture(id)) = loading {
-                uploads.destroy(*id);
+        for (_, shelved) in self.shelf.lock().drain() {
+            if let Loading::Ready(Loaded::Texture(id)) = shelved.loading {
+                uploads.destroy(id);
             }
         }
     }

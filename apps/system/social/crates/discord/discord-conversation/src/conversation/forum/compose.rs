@@ -39,7 +39,7 @@ pub(super) fn view(forum: &Channel, settings: &ForumSettings, state: &Forum) -> 
                 .plain(true)
                 .font_size(TITLE_SIZE)
                 .max_len(TITLE_CHARS)
-                .autofocus(true)
+                .claims_focus(true)
                 .on_change(|forum: &mut Forum| forum.refill())
                 .fill_width();
             text_editor(&state.body)

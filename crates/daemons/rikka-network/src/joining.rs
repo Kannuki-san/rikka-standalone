@@ -31,7 +31,8 @@ pub struct Joining {
 }
 
 impl Joining {
-    pub(crate) fn new(ssid: Ssid, device: DeviceId) -> Joining {
+    #[must_use]
+    pub fn new(ssid: Ssid, device: DeviceId) -> Joining {
         Joining {
             ssid,
             device,

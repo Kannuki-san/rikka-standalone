@@ -9,12 +9,12 @@ use crate::session;
 
 const THREAD: &str = "rikka-discord-rtc";
 
-pub struct Transport {
+pub(crate) struct Transport {
     outbox: Arc<Outbox>,
 }
 
 impl Transport {
-    pub async fn open(
+    pub(crate) async fn open(
         endpoint: Endpoint,
         role: Role,
         sink: VoiceSink,
@@ -35,27 +35,27 @@ impl Transport {
         }
     }
 
-    pub fn send(&self, opus: &[u8]) {
+    pub(crate) fn send(&self, opus: &[u8]) {
         self.outbox.frame(opus);
     }
 
-    pub fn speaking(&self, on: bool) {
+    pub(crate) fn speaking(&self, on: bool) {
         self.outbox.speaking(on);
     }
 
-    pub fn send_video(&self, frame: EncodedVideo) {
+    pub(crate) fn send_video(&self, frame: EncodedVideo) {
         self.outbox.video(frame);
     }
 
-    pub fn show_video(&self, shape: Option<VideoShape>) {
+    pub(crate) fn show_video(&self, shape: Option<VideoShape>) {
         self.outbox.shape(shape);
     }
 
-    pub fn refresh(&self, source: u32) {
+    pub(crate) fn refresh(&self, source: u32) {
         self.outbox.refresh(source);
     }
 
-    pub fn close(&self) {
+    pub(crate) fn close(&self) {
         self.outbox.close();
     }
 }

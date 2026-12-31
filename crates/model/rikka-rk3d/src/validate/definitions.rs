@@ -474,13 +474,13 @@ impl Values<'_> {
                 ..
             } => {
                 self.unit(key, *turn);
-                let count: usize = resolution.iter().map(|&side| side as usize).product();
+                let sides = resolution.iter().map(|&side| side as usize);
                 (
                     size.min_element() > 0.0
                         && resolution
                             .iter()
                             .all(|side| (2..=FINEST_LATTICE).contains(side))
-                        && points.len() == count,
+                        && points.len() == sides.product::<usize>(),
                     "a size, 2 to 64 points along each side and a place for each",
                 )
             }

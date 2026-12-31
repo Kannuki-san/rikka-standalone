@@ -5,6 +5,7 @@ use rikka_ui::{
 };
 
 use crate::blocks::springing::spring_height;
+use crate::controls::focus_ring;
 use crate::controls::press::Press;
 use crate::controls::ripple::Ripple;
 
@@ -340,6 +341,7 @@ impl Widget for Container {
                 RoundedRect::new(bounds, radius),
                 own_layer,
             );
+            focus_ring::paint_within(ctx, bounds, radius);
         }
     }
 

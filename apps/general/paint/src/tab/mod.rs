@@ -117,6 +117,7 @@ pub(crate) struct Tab {
     active_layer: Option<LayerId>,
     failure: Option<Label>,
     ordered: u64,
+    settled: u64,
     drawn: Option<u64>,
     reshaped: Option<Size>,
     reshaping: Option<u64>,
@@ -125,7 +126,7 @@ pub(crate) struct Tab {
     session: Option<Session>,
     previews: Previews,
     measured: Measured,
-    saving: Option<PathBuf>,
+    pending_saves: usize,
     camera: Camera,
     picture: Picture,
     pointer: Pointer,
@@ -192,6 +193,7 @@ impl Tab {
             active_layer: None,
             failure: None,
             ordered: 0,
+            settled: 0,
             drawn: None,
             reshaped: None,
             reshaping: None,
@@ -200,7 +202,7 @@ impl Tab {
             session: None,
             previews: Previews::default(),
             measured: Measured::default(),
-            saving: None,
+            pending_saves: 0,
             camera: Camera::default(),
             picture,
             pointer: Pointer::default(),
@@ -282,7 +284,7 @@ impl Tab {
     }
 
     pub(crate) fn is_modified(&self) -> bool {
-        self.history_view.is_modified()
+        self.settled < self.ordered || self.history_view.is_modified()
     }
 
     pub(crate) fn session(&self) -> Option<&Session> {
@@ -290,7 +292,7 @@ impl Tab {
     }
 
     pub(crate) fn is_saving(&self) -> bool {
-        self.saving.is_some()
+        self.pending_saves > 0
     }
 
     pub(crate) fn camera(&self) -> &Camera {
@@ -494,8 +496,8 @@ impl Tab {
         if let Some(worker) = &self.worker
             && self.is_loaded()
         {
-            worker.save(path.clone(), saving);
-            self.saving = Some(path);
+            worker.save(path, saving);
+            self.pending_saves += 1;
         }
     }
 
@@ -505,8 +507,10 @@ impl Tab {
                 facts,
                 layers,
                 figure_ids,
+                history_view,
             } => {
                 self.figure_ids = Some(figure_ids);
+                self.history_view = history_view;
                 let mime_type = facts.format.mime_type();
                 self.camera
                     .show(Size::new(facts.width as f32, facts.height as f32));
@@ -567,7 +571,15 @@ impl Tab {
                     .into_iter()
                     .map(|(layer, thumbnail)| (layer, source_of(thumbnail))),
             ),
-            Report::Chronicled(history_view) => self.history_view = history_view,
+            Report::Settled {
+                generation,
+                history_view,
+            } => {
+                self.settled = generation;
+                if let Some(history_view) = history_view {
+                    self.history_view = history_view;
+                }
+            }
             Report::Selected { generation, region } => {
                 if generation >= self.selected {
                     self.selection.adopt(region);
@@ -591,8 +603,14 @@ impl Tab {
                     };
                 }
             }
-            Report::Saved { path, saved, facts } => {
-                self.saving = None;
+            Report::Saved {
+                path,
+                saved,
+                facts,
+                history_view,
+            } => {
+                self.pending_saves -= 1;
+                self.history_view = history_view;
                 self.failure = None;
                 return match saved {
                     Saved::Document => {
@@ -605,7 +623,7 @@ impl Tab {
                 };
             }
             Report::Unsaved(error) => {
-                self.saving = None;
+                self.pending_saves -= 1;
                 self.failure = Some(wording::error_message(&error));
                 return TabEvent::Unsaved;
             }
@@ -669,11 +687,12 @@ impl std::fmt::Debug for Tab {
             .field("path", &self.path)
             .field("phase", &self.phase)
             .field("ordered", &self.ordered)
+            .field("settled", &self.settled)
             .field("drawn", &self.drawn)
             .field("chronicle", &self.history_view)
             .field("session", &self.session)
             .field("previews", &self.previews)
-            .field("saving", &self.saving)
+            .field("pending_saves", &self.pending_saves)
             .field("trouble", &self.failure)
             .finish_non_exhaustive()
     }

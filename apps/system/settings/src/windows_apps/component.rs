@@ -1,3 +1,4 @@
+use std::collections::VecDeque;
 use std::sync::Arc;
 
 use rikka_app::prelude::*;
@@ -23,8 +24,17 @@ pub(super) struct Form {
     pub(super) value: TextDocument,
 }
 
+type Work = dyn FnOnce(&Launcher) -> rikka_nt_launch::Result<()> + Send;
+
+struct Write {
+    work: Box<Work>,
+    then: fn(&mut WindowsApps),
+}
+
 pub(crate) struct WindowsApps {
     launcher: Result<Arc<Launcher>, String>,
+    writes: VecDeque<Write>,
+    is_writing: bool,
     reading: Option<Reading>,
     pane: Pane,
     unfolded: Option<String>,
@@ -54,6 +64,8 @@ impl WindowsApps {
             launcher: Launcher::new()
                 .map(Arc::new)
                 .map_err(|error| error.to_string()),
+            writes: VecDeque::new(),
+            is_writing: false,
             reading: None,
             pane: Pane::default(),
             unfolded: None,
@@ -166,18 +178,42 @@ impl WindowsApps {
         &mut self,
         work: impl FnOnce(&Launcher) -> rikka_nt_launch::Result<()> + Send + 'static,
     ) {
-        let Ok(launcher) = self.launcher.clone() else {
-            return;
-        };
+        self.work_then(work, |_| {});
+    }
+
+    fn work_then(
+        &mut self,
+        work: impl FnOnce(&Launcher) -> rikka_nt_launch::Result<()> + Send + 'static,
+        then: fn(&mut WindowsApps),
+    ) {
         self.failure = None;
+        self.writes.push_back(Write {
+            work: Box::new(work),
+            then,
+        });
+        self.write_next();
+    }
+
+    fn write_next(&mut self) {
+        if self.is_writing {
+            return;
+        }
+        let Ok(launcher) = self.launcher.clone() else {
+            return self.writes.clear();
+        };
+        let Some(Write { work, then }) = self.writes.pop_front() else {
+            return self.read();
+        };
+        self.is_writing = true;
         spawn_blocking(
             move || work(&launcher).map_err(|error| error.to_string()),
-            |page: &mut WindowsApps, done: Result<(), String>| {
-                page.is_resetting = false;
+            move |page: &mut WindowsApps, done: Result<(), String>| {
+                page.is_writing = false;
+                then(page);
                 if let Err(error) = done {
                     page.fail(error);
                 }
-                page.read();
+                page.write_next();
             },
         );
     }
@@ -289,10 +325,13 @@ impl WindowsApps {
     }
 
     pub(super) fn stop(&mut self) {
-        self.work(|launcher| {
-            launcher.stop();
-            Ok(())
-        });
+        let Ok(launcher) = self.launcher.clone() else {
+            return;
+        };
+        spawn_blocking(
+            move || launcher.stop(),
+            |page: &mut WindowsApps, ()| page.read(),
+        );
     }
 
     pub(super) fn ask_to_reset(&mut self) {
@@ -303,8 +342,11 @@ impl WindowsApps {
     pub(super) fn reset(&mut self) {
         motion::reshape();
         self.asks_to_reset = false;
-        self.work(|launcher| launcher.reset().map(drop));
         self.is_resetting = true;
+        self.work_then(
+            |launcher| launcher.reset().map(drop),
+            |page| page.is_resetting = false,
+        );
     }
 
     pub(super) fn open_drive(&mut self) {

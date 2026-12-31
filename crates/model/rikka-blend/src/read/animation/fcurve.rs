@@ -198,8 +198,12 @@ impl FCurve {
             if count > 0 {
                 highest = highest.min(count as f64);
             }
-            let mut cycle = lowest;
-            while cycle <= highest {
+            if highest < lowest {
+                continue;
+            }
+            let repeats = (highest - lowest).min(to - from + 1.0) as u64;
+            for repeat in 0..=repeats {
+                let cycle = lowest + repeat as f64;
                 let shift = side * cycle * width;
                 let mirrored = mode == CYCLIC_MIRROR && cycle % 2.0 != 0.0;
                 for at in points.clone() {
@@ -212,7 +216,6 @@ impl FCurve {
                         return;
                     }
                 }
-                cycle += 1.0;
             }
         }
     }

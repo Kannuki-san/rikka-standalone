@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 use futures_util::StreamExt;
-use rikka_net::{CancelToken, Client, Error, Proxy, RetryPolicy, StatusCode};
+use rikka_net::{CancelToken, Client, Error, Proxy, Redirect, RetryPolicy, StatusCode};
 use serde::{Deserialize, Serialize};
 
 use crate::support::{Request, response, spawn};
@@ -219,20 +219,25 @@ async fn errors_and_debug_output_keep_secrets_out() {
         .get(format!("{url}/file?signature=hidden"))
         .header("cookie", "session=hidden")
         .header("authorization", "hidden");
-    let shown = format!("{request:?}").replace("signature=hidden", "");
+    let shown = format!("{request:?}");
+    assert!(shown.contains(&format!("{url}/file")), "{shown}");
     assert!(!shown.contains("hidden"), "{shown}");
 
-    let error = request
-        .send()
-        .await
-        .unwrap()
-        .error_for_status()
-        .await
-        .unwrap_err();
+    let response = request.send().await.unwrap();
+    assert!(!format!("{response:?}").contains("hidden"), "{response:?}");
+    let error = response.error_for_status().await.unwrap_err();
     assert_eq!(
         error.to_string(),
         format!("HTTP 404 Not Found from {url}/file")
     );
+    assert!(!format!("{error:?}").contains("hidden"), "{error:?}");
+
+    let malformed = Client::new()
+        .get("http://[broken/file?token=hidden")
+        .send()
+        .await
+        .unwrap_err();
+    assert!(!malformed.to_string().contains("hidden"), "{malformed}");
 
     let unreachable = Client::builder()
         .retry(RetryPolicy::never())
@@ -307,4 +312,58 @@ async fn public_client_refuses_addresses_off_the_internet() {
         .get_text(&url)
         .await
         .expect("other clients reach local servers");
+}
+
+#[tokio::test]
+async fn a_redirect_tells_no_address_it_came_from() {
+    let elsewhere = spawn(|request: Request| {
+        Some(response(
+            200,
+            &[],
+            request.header("referer").unwrap_or_default().as_bytes(),
+        ))
+    })
+    .await;
+    let origin = spawn(move |_| Some(response(302, &[("location", &elsewhere)], b""))).await;
+    let told = Client::new()
+        .get_text(format!("{origin}/file?signature=secret"))
+        .await
+        .expect("the redirect is followed");
+    assert_eq!(told, "");
+}
+
+#[tokio::test]
+async fn same_origin_redirects_never_carry_a_key_elsewhere() {
+    let elsewhere = spawn(|request: Request| {
+        Some(response(
+            200,
+            &[],
+            request.header("x-api-key").unwrap_or_default().as_bytes(),
+        ))
+    })
+    .await;
+    let origin = spawn(move |request: Request| {
+        let target = match request.path.as_str() {
+            "/near" => "/here".to_owned(),
+            "/far" => elsewhere.clone(),
+            _ => return Some(response(200, &[], b"arrived")),
+        };
+        Some(response(307, &[("location", &target)], b""))
+    })
+    .await;
+    let client = Client::builder()
+        .redirect(Redirect::SameOrigin(5))
+        .build()
+        .expect("a client");
+    let ask = |path: &str| {
+        client
+            .get(format!("{origin}{path}"))
+            .header("x-api-key", "secret")
+            .send()
+    };
+
+    let near = ask("/near").await.expect("the redirect is followed");
+    assert_eq!(near.text().await.expect("a body"), "arrived");
+    let far = ask("/far").await;
+    assert!(matches!(far, Err(Error::ForeignRedirect)), "{far:?}");
 }

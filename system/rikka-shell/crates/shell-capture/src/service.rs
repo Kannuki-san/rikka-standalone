@@ -147,6 +147,11 @@ impl CaptureService {
             Ok(frozen) => frozen,
             Err(error) => {
                 tracing::warn!("failed to freeze the screen: {error}");
+                let words = picture_words();
+                Announcement::new(&words.app_name, &words.failed)
+                    .body(error.to_string())
+                    .urgent()
+                    .send(&self.shared.seam);
                 return;
             }
         };

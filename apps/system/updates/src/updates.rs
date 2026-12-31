@@ -163,10 +163,15 @@ impl Updates {
         let chosen = self
             .wanted
             .take()
-            .filter(|id| self.runs.iter().any(|run| run.id == *id))
+            .into_iter()
+            .chain(self.selected)
+            .find(|id| self.runs.iter().any(|run| run.id == *id))
             .or_else(|| self.runs.first().map(|run| run.id));
         if let Some(id) = chosen {
             self.choose(id);
+        }
+        if let Some(monitor) = &self.monitor {
+            self.log.catch_up(monitor);
         }
     }
 

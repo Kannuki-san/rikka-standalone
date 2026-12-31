@@ -1,6 +1,8 @@
-use rikka_mmd::Pmx;
-use rikka_model_core::glam::Vec3;
-use rikka_model_core::{HumanBone, MorphTarget, Outline, OutlineWidth, Shading, Toon, Unlit};
+use rikka_mmd::{Pmx, PmxGroupOffset, PmxMorph, PmxOffsets, PmxPanel};
+use rikka_model_core::glam::{Mat4, Vec3};
+use rikka_model_core::{
+    HumanBone, MorphTarget, Node, NodeId, Outline, OutlineWidth, Shading, Toon, Unlit,
+};
 use rikka_rk3d::{
     Document, FacePanel, ModelKind, Owner, PartRef, PoseRole, RestPose, Role, Rule, Viseme,
 };
@@ -158,6 +160,91 @@ fn a_figure_of_mmd_keeps_its_rig() {
             .any(|rule| matches!(rule, Rule::Ik { .. }))
     );
     assert_eq!(document.body.skeleton.rest_pose, RestPose::A);
+}
+
+#[test]
+fn morph_groups_that_add_themselves_are_kept_without_the_loop() {
+    let mut source = imported(MIKU);
+    let morphs = &mut source.extensions.get_mut::<Pmx>().unwrap().morphs;
+    let first = morphs.len();
+    let plain = morphs
+        .iter()
+        .position(|morph| morph.offsets == PmxOffsets::Vertex)
+        .unwrap();
+    let group = |name: &str, added: &[usize]| PmxMorph {
+        name: name.to_owned(),
+        english_name: String::new(),
+        panel: PmxPanel::Other,
+        offsets: PmxOffsets::Group(
+            added
+                .iter()
+                .map(|&morph| PmxGroupOffset { morph, ratio: 0.5 })
+                .collect(),
+        ),
+    };
+    morphs.extend([
+        group("itself", &[first, plain]),
+        group("below", &[plain]),
+        group("one", &[first + 1, first + 3]),
+        group("other", &[first + 2, plain]),
+    ]);
+    let held = from_model(&source, &FromModel::new("Miku")).unwrap();
+    let expressions = &held.document.body.expressions;
+    let added = |name: &str| -> Vec<&str> {
+        let found = expressions.iter().find(|held| held.name == name).unwrap();
+        let binds = found.expressions.iter();
+        binds.map(|bind| bind.expression.as_str()).collect()
+    };
+    let plain = expressions[plain].key.as_str();
+    assert_eq!(added("itself"), [plain]);
+    assert_eq!(added("one"), ["below", "other"]);
+    assert_eq!(added("other"), [plain]);
+}
+
+#[test]
+fn long_chains_of_bones_with_one_name_are_read_promptly() {
+    const COUNT: usize = 30_000;
+    let mut source = imported(FOX);
+    let mut above = source.skins[0].joints[0];
+    for _ in 0..COUNT {
+        let next = NodeId(source.nodes.len() as u32);
+        source.nodes[above.index()].children.push(next);
+        source.nodes.push(Node {
+            parent: Some(above),
+            ..Node::new("Bone")
+        });
+        above = next;
+    }
+    source.skins[0].joints.push(above);
+    source.skins[0].inverse_bind.push(Mat4::IDENTITY);
+    let held = from_model(&source, &FromModel::new("Fox")).unwrap();
+    assert!(held.document.body.skeleton.bones.len() > COUNT);
+}
+
+#[test]
+fn many_small_morphs_are_read_promptly_and_exactly() {
+    const COUNT: usize = 100_000;
+    let mut source = imported(FOX);
+    let mesh = &mut source.meshes[0];
+    let moved = mesh.indices[0];
+    let delta = Vec3::new(0.1, 0.0, 1e-6);
+    mesh.morph_targets = (0..COUNT)
+        .map(|_| {
+            let mut target = MorphTarget::new("Twitch");
+            target.push(moved, delta, None);
+            target
+        })
+        .collect();
+    let held = from_model(&source, &FromModel::new("Fox")).unwrap();
+    let (_, part) = held.document.parts().next().unwrap();
+    let morphs = &part.mesh.morphs;
+    assert_eq!(morphs.len(), COUNT);
+    for morph in [&morphs[0], &morphs[COUNT - 1]] {
+        let [kept] = morph.shape.positions[..] else {
+            panic!("{:?}", morph.shape.positions);
+        };
+        assert!(kept.abs_diff_eq(delta, 1e-9), "{kept} is not {delta}");
+    }
 }
 
 #[test]

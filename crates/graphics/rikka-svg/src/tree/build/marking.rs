@@ -3,6 +3,7 @@ use std::sync::Arc;
 use rikka_types::Rect;
 use rikka_vector::{Path, Transform};
 
+use crate::budget::Cost;
 use crate::parse::dom::{NodeId, Tag};
 use crate::parse::values::{aspect_ratio, fit, reference, view_box};
 use crate::tree::build::{Builder, ContextPaint};
@@ -24,7 +25,7 @@ struct Marker {
     window: Option<Rect>,
     orientation: Orientation,
     content: Vec<Node>,
-    cost: usize,
+    cost: Cost,
 }
 
 impl Builder<'_> {
@@ -57,8 +58,7 @@ impl Builder<'_> {
                 continue;
             };
             for vertex in vertices(path, position, marker.orientation) {
-                if !self.spend(marker.cost) {
-                    self.exhausted = true;
+                if !self.charge(marker.cost) {
                     return out;
                 }
                 let placement = marker
@@ -133,7 +133,7 @@ impl Builder<'_> {
             None => Rect::new(0.0, 0.0, width, height),
         });
         let orientation = orientation(context.attribute("orient"));
-        let before = self.sources.budget.remaining();
+        let before = self.sources.budget.left();
         let chain = std::mem::replace(&mut self.chain, ancestry);
         let outer_paint = self.context_paint.replace(paint.clone());
         self.building.push(node);
@@ -146,9 +146,8 @@ impl Builder<'_> {
         self.building.pop();
         self.context_paint = outer_paint;
         self.chain = chain;
-        let cost = before
-            .saturating_sub(self.sources.budget.remaining())
-            .max(size_of::<Node>());
+        self.spend(size_of::<Node>());
+        let cost = self.sources.budget.since(before);
         (!content.is_empty()).then_some(Marker {
             placement: Transform::translate(-reference_point.0, -reference_point.1),
             scale,

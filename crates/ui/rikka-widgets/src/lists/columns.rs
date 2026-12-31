@@ -23,9 +23,12 @@ const ARROW: &str = "arrow";
 
 const SLACK: f32 = 18.0;
 
+const MOST_BESIDE_FIRST: f32 = 0.5;
+
 #[derive(Clone, Debug)]
 pub struct ColumnSpec {
     heading: String,
+    widest: String,
     floor: f32,
     ceiling: f32,
     right_aligned: bool,
@@ -34,6 +37,7 @@ pub struct ColumnSpec {
 pub fn column_spec(heading: impl Into<String>) -> ColumnSpec {
     ColumnSpec {
         heading: heading.into(),
+        widest: String::new(),
         floor: 0.0,
         ceiling: f32::INFINITY,
         right_aligned: false,
@@ -41,6 +45,13 @@ pub fn column_spec(heading: impl Into<String>) -> ColumnSpec {
 }
 
 impl ColumnSpec {
+    /// Text as wide as the column's cells usually are. Columns start wide enough for it, those that need least first, while the first column keeps half the room.
+    #[must_use]
+    pub fn widest(mut self, widest: impl Into<String>) -> ColumnSpec {
+        self.widest = widest.into();
+        self
+    }
+
     #[must_use]
     pub fn floor(mut self, floor: f32) -> ColumnSpec {
         self.floor = floor;
@@ -225,7 +236,8 @@ impl ColumnHeader {
             return;
         }
         let metrics = TextRun::new("", MEASURE).no_wrap();
-        let natural: Vec<f32> = self
+        let measured = |text: &str| measure_text(&metrics.clone().content(text), None).width;
+        let mut natural: Vec<f32> = self
             .specs
             .iter()
             .enumerate()
@@ -234,12 +246,28 @@ impl ColumnHeader {
                     true => self.gutter,
                     false => 0.0,
                 };
-                measure_text(&metrics.clone().content(spec.heading()), None).width
-                    + SLACK
-                    + COLUMN_PADDING * 2.0
-                    + gutter
+                measured(spec.heading()) + SLACK + COLUMN_PADDING * 2.0 + gutter
             })
             .collect();
+        let mut growths: Vec<(usize, f32)> = self
+            .specs
+            .iter()
+            .zip(&natural)
+            .enumerate()
+            .skip(1)
+            .map(|(index, (spec, heading))| {
+                let holding = measured(&spec.widest) + COLUMN_PADDING * 2.0;
+                (index, (holding - heading).max(0.0))
+            })
+            .collect();
+        growths.sort_by(|(_, one), (_, other)| one.total_cmp(other));
+        let beside_first: f32 = natural.iter().skip(1).sum();
+        let mut spare = (room * MOST_BESIDE_FIRST - beside_first).max(0.0);
+        for (index, growth) in growths {
+            let granted = growth.min(spare);
+            natural[index] += granted;
+            spare -= granted;
+        }
         self.widths.fit(room, &natural, &self.specs);
         shared_widths.sized_for = room;
     }

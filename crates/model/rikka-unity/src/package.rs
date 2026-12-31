@@ -1,6 +1,7 @@
 use std::collections::VecDeque;
 use std::fs::File;
 use std::io::{self, BufReader, Read};
+use std::ops::ControlFlow;
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, LazyLock};
 use std::time::SystemTime;
@@ -9,6 +10,7 @@ use flate2::read::GzDecoder;
 use rikka_model_core::path::has_extension;
 use rikka_model_core::{Error, ImportCtx, Limit, Result, Warning};
 use rikka_sync::Mutex;
+use rikka_tar::{EntryType, Member};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::asset::{Guid, Meta, UnityMaterial};
@@ -160,18 +162,18 @@ impl Package {
 
     pub(crate) fn model(&self, guid: Guid, ctx: &mut ImportCtx<'_>) -> Result<Vec<u8>> {
         let limit = ctx.options().limits.max_file_bytes;
-        let mut archive = open(&self.file)?;
-        for entry in archive.entries()? {
+        let mut model = None;
+        visit(&self.file, |entry| {
             ctx.checkpoint()?;
-            let mut entry = entry?;
-            if located(&entry.path()?) != Some((guid, Part::Asset)) {
-                continue;
+            if located(entry)? != Some((guid, Part::Asset)) {
+                return Ok(ControlFlow::Continue(()));
             }
-            Limit::FileBytes.check(entry.size(), limit)?;
             let size = entry.size();
-            return read(&mut entry, size);
-        }
-        Err(Error::Read {
+            Limit::FileBytes.check(size, limit)?;
+            model = Some(read(entry, size)?);
+            Ok(ControlFlow::Break(()))
+        })?;
+        model.ok_or_else(|| Error::Read {
             uri: self.name(guid),
             reason: format!("no asset {guid} in {}", self.file.display()),
         })
@@ -194,22 +196,18 @@ impl Package {
             return Ok(found);
         }
         let allowed = ctx.options().limits.max_resource_bytes;
-        let mut archive = open(&self.file)?;
         let mut visited = 0;
-        for entry in archive.entries()? {
+        visit(&self.file, |entry| {
             ctx.checkpoint()?;
-            let mut entry = entry?;
-            let Some((guid, Part::Asset)) = located(&entry.path()?) else {
-                continue;
+            let guid = match located(entry)? {
+                Some((guid, Part::Asset)) if wanted.contains(&guid) => guid,
+                _ => return Ok(ControlFlow::Continue(())),
             };
-            if !wanted.contains(&guid) {
-                continue;
-            }
             visited += 1;
             let size = entry.size();
             match Limit::ResourceBytes.check(size, allowed) {
                 Ok(()) => {
-                    let bytes: Arc<[u8]> = read(&mut entry, size)?.into();
+                    let bytes: Arc<[u8]> = read(entry, size)?.into();
                     ctx.charge(bytes.len() as u64)?;
                     found.insert(guid, bytes);
                 }
@@ -218,10 +216,11 @@ impl Package {
                     reason: error.to_string(),
                 }),
             }
-            if visited == present {
-                break;
-            }
-        }
+            Ok(match visited == present {
+                true => ControlFlow::Break(()),
+                false => ControlFlow::Continue(()),
+            })
+        })?;
         Ok(found)
     }
 
@@ -244,29 +243,27 @@ impl Package {
 impl Index {
     fn read(file: &Path, checkpoint: &dyn Fn() -> Result<()>) -> Result<Self> {
         let mut index = Self::default();
-        let mut archive = open(file)?;
         let mut chunk = vec![0; 64 * 1024];
         let mut held = 0;
-        for entry in archive.entries()? {
+        visit(file, |entry| {
             checkpoint()?;
-            let mut entry = entry?;
-            let Some((guid, part)) = located(&entry.path()?) else {
-                continue;
+            let Some((guid, part)) = located(entry)? else {
+                return Ok(ControlFlow::Continue(()));
             };
             let packed = index.assets.entry(guid).or_default();
             held -= packed.text_bytes();
             match part {
                 Part::Pathname => {
-                    packed.path = text(&mut entry)?
+                    packed.path = text(entry)?
                         .lines()
                         .next()
                         .map(|path| path.trim().to_owned());
                 }
-                Part::Meta => packed.meta = Some(text(&mut entry)?),
+                Part::Meta => packed.meta = Some(text(entry)?),
                 Part::Asset => {
                     packed.size = entry.size();
                     let mut head = Vec::new();
-                    (&mut entry).take(HEADER_REACH).read_to_end(&mut head)?;
+                    entry.by_ref().take(HEADER_REACH).read_to_end(&mut head)?;
                     let mut hasher = crc32fast::Hasher::new();
                     hasher.update(&head);
                     let mut kept = (packed.size <= TEXT_LIMIT && is_yaml(&head)).then_some(head);
@@ -289,7 +286,8 @@ impl Index {
             }
             held += packed.text_bytes() + ENTRY_COST;
             Limit::TotalBytes.check(held, INDEX_LIMIT)?;
-        }
+            Ok(ControlFlow::Continue(()))
+        })?;
         for packed in index.assets.values_mut() {
             if !packed.is_read_as_text() {
                 packed.text = None;
@@ -299,13 +297,22 @@ impl Index {
     }
 }
 
-fn open(file: &Path) -> io::Result<tar::Archive<GzDecoder<BufReader<File>>>> {
-    Ok(tar::Archive::new(GzDecoder::new(BufReader::new(
-        File::open(file)?,
-    ))))
+fn visit(
+    file: &Path,
+    mut visit: impl FnMut(&mut Member<'_, '_>) -> Result<ControlFlow<()>>,
+) -> Result<()> {
+    let decoder = GzDecoder::new(BufReader::new(File::open(file)?));
+    rikka_tar::visit_decoded(decoder, |_, entry| match entry.header().entry_type() {
+        EntryType::Regular => visit(entry),
+        _ => Ok(ControlFlow::Continue(())),
+    })
 }
 
-fn located(path: &Path) -> Option<(Guid, Part)> {
+fn located(entry: &Member<'_, '_>) -> io::Result<Option<(Guid, Part)>> {
+    Ok(part_at(&entry.path()?))
+}
+
+fn part_at(path: &Path) -> Option<(Guid, Part)> {
     let mut names = path
         .components()
         .rev()

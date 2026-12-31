@@ -50,8 +50,8 @@ use rikka_video_playback::Transport;
 
 pub(crate) use animation_presets::{PresetSlot, PresetStyle};
 pub(crate) use clipboard::Clipboard;
-use files::Linked;
 pub(crate) use files::UnsavedPrompt;
+use files::{Linked, Writing};
 pub(crate) use keyframing::{Keyframing, Plot};
 pub(crate) use marking::Marking;
 pub(crate) use popup::Popup;
@@ -93,9 +93,12 @@ pub(crate) struct VideoEditor {
     quality: Quality,
     side: Side,
     job: Option<Job>,
+    leaving_export: bool,
     export_preview: ComputedImage,
     display: Display,
     trimmer: Trimmer,
+    #[untracked]
+    writing: Writing,
     #[untracked]
     linked: Option<Linked>,
     #[untracked]
@@ -153,9 +156,11 @@ impl VideoEditor {
             quality: Quality::default(),
             side: Side::default(),
             job: None,
+            leaving_export: false,
             export_preview: ComputedImage::default(),
             display: preferences.display(),
             trimmer: Trimmer::Select,
+            writing: Writing::default(),
             linked: None,
             asking_relink: false,
             offline_watch: None,

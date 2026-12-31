@@ -1,7 +1,10 @@
 use std::sync::Arc;
 
 use rikka_model_core::glam::{Vec3, Vec4};
-use rikka_model_core::{Alpha, Import, MemoryResolver, Model, Shading, TextureChannel, Track};
+use rikka_model_core::{
+    Alpha, Error, Import, ImportOptions, Limit, Limits, MemoryResolver, Model, Shading,
+    TextureChannel, Track,
+};
 
 use crate::support::{TEXTURE, read, registry, written};
 
@@ -95,6 +98,46 @@ fn declared_key_count_reserves_only_what_the_keys_hold() {
 }
 
 #[test]
+fn names_of_text_documents_keep_every_script() {
+    let model = read("body.fbx", LEGACY.replace("body", "体&quot;é").into_bytes());
+    assert_eq!(model.nodes[0].name, "体\"é");
+
+    let mut latin = LEGACY.replace("body", "b?dy").into_bytes();
+    latin
+        .iter_mut()
+        .filter(|byte| **byte == b'?')
+        .for_each(|byte| *byte = 0xF6);
+    let model = read("body.fbx", latin);
+    assert_eq!(model.nodes[0].name, "bödy");
+}
+
+#[test]
+fn curves_with_nonsense_repeat_counts_are_read() {
+    let text = "; FBX 7.4.0 project file\n\
+        FBXHeaderExtension:  {\n\tFBXVersion: 7400\n}\n\
+        Objects:  {\n\
+        \tAnimationStack: 1, \"AnimStack::take\", \"\" {\n\t}\n\
+        \tAnimationLayer: 2, \"AnimLayer::base\", \"\" {\n\t}\n\
+        \tAnimationCurve: 3, \"AnimCurve::\", \"\" {\n\
+        \t\tKeyTime: *2 {\n\t\t\ta: 0,46186158000\n\t\t}\n\
+        \t\tKeyValueFloat: *2 {\n\t\t\ta: 0,4\n\t\t}\n\
+        \t\tKeyAttrFlags: *1 {\n\t\t\ta: 4\n\t\t}\n\
+        \t\tKeyAttrRefCount: *1 {\n\t\t\ta: -2147483648\n\t\t}\n\
+        \t}\n\
+        \tModel: 4, \"Model::hip\", \"Null\" {\n\t}\n\
+        \tAnimationCurveNode: 5, \"AnimCurveNode::T\", \"\" {\n\t}\n\
+        }\n\
+        Connections:  {\n\
+        \tC: \"OO\",2,1\n\
+        \tC: \"OO\",5,2\n\
+        \tC: \"OP\",5,4,\"Lcl Translation\"\n\
+        \tC: \"OP\",3,5,\"d|X\"\n\
+        }\n";
+    let model = read("hip.fbx", text.as_bytes().to_vec());
+    assert_eq!(model.animations[0].channels.len(), 1);
+}
+
+#[test]
 fn repeated_connections_add_a_morph_target_once() {
     let connections = "\tC: \"OO\",60,50\n".repeat(64);
     let text = format!(
@@ -124,6 +167,144 @@ fn repeated_connections_add_a_morph_target_once() {
     );
     let model = read("face.fbx", text.into_bytes());
     assert_eq!(model.meshes[0].morph_targets.len(), 1);
+}
+
+#[test]
+fn layers_multiplied_by_the_corners_stop_at_the_byte_limit() {
+    const TRIANGLES: usize = 600;
+    let layer = |index: usize, mapping: &str, values: &[usize]| {
+        let count = values.len();
+        let values: Vec<String> = values.iter().map(usize::to_string).collect();
+        format!(
+            "\t\tLayerElementUV: {index} {{\n\
+             \t\t\tMappingInformationType: \"{mapping}\"\n\
+             \t\t\tReferenceInformationType: \"Direct\"\n\
+             \t\t\tUV: *{count} {{\n\t\t\t\ta: {}\n\t\t\t}}\n\t\t}}\n",
+            values.join(",")
+        )
+    };
+    let corners: Vec<usize> = (0..TRIANGLES * 6).collect();
+    let document = |further_sets: usize, moved: usize| {
+        let layers: String = std::iter::once(layer(0, "ByPolygonVertex", &corners))
+            .chain((1..=further_sets).map(|index| layer(index, "AllSame", &[0, 0])))
+            .collect();
+        format!(
+            "; FBX 7.4.0 project file\n\
+            FBXHeaderExtension:  {{\n\tFBXVersion: 7400\n}}\n\
+            Objects:  {{\n\
+            \tGeometry: 10, \"Geometry::body\", \"Mesh\" {{\n\
+            \t\tVertices: *9 {{\n\t\t\ta: 0,0,0,1,0,0,0,1,0\n\t\t}}\n\
+            \t\tPolygonVertexIndex: *{} {{\n\t\t\ta: {}\n\t\t}}\n\
+            {layers}\
+            \t}}\n\
+            \tModel: 20, \"Model::body\", \"Mesh\" {{\n\t}}\n\
+            \tDeformer: 50, \"Deformer::face\", \"BlendShape\" {{\n\t}}\n\
+            \tDeformer: 60, \"SubDeformer::smile\", \"BlendShapeChannel\" {{\n\t}}\n\
+            \tGeometry: 70, \"Geometry::smile\", \"Shape\" {{\n\
+            \t\tIndexes: *{moved} {{\n\t\t\ta: {}\n\t\t}}\n\
+            \t\tVertices: *{} {{\n\t\t\ta: {}\n\t\t}}\n\
+            \t}}\n\
+            }}\n\
+            Connections:  {{\n\
+            \tC: \"OO\",10,20\n\
+            \tC: \"OO\",50,10\n\
+            \tC: \"OO\",60,50\n\
+            \tC: \"OO\",70,60\n\
+            }}\n",
+            TRIANGLES * 3,
+            vec!["0,1,-3"; TRIANGLES].join(","),
+            vec!["0"; moved].join(","),
+            moved * 3,
+            vec!["0,0,1"; moved].join(","),
+        )
+    };
+    let read = |text: String| {
+        let limits = Limits {
+            max_total_bytes: 4 << 20,
+            ..Limits::default()
+        };
+        Import::named_bytes("layers.fbx", text.into_bytes(), registry())
+            .options(ImportOptions::new().detailed(true).limits(limits))
+            .run()
+    };
+
+    let model = read(document(1, 1)).expect("the document is read");
+    assert_eq!(
+        model.meshes[0].morph_targets[0].vertices.len(),
+        TRIANGLES,
+        "every vertex of the moved point"
+    );
+    for (what, text) in [
+        ("UV sets of one value", document(1000, 1)),
+        ("one point moved again and again", document(1, TRIANGLES)),
+    ] {
+        let outcome = read(text);
+        assert!(
+            matches!(
+                outcome,
+                Err(Error::LimitsExceeded {
+                    limit: Limit::TotalBytes,
+                    ..
+                })
+            ),
+            "{what}: {:?}",
+            outcome.err()
+        );
+    }
+}
+
+#[test]
+fn one_curve_driving_every_node_is_held_once_and_counted() {
+    const NODES: usize = 1000;
+    let document = |keys: usize| {
+        let times: Vec<String> = (0..keys).map(|key| (key * 1_000_000).to_string()).collect();
+        let values = vec!["0"; keys].join(",");
+        let mut objects = String::new();
+        let mut connections = String::new();
+        for node in 0..NODES {
+            let (model, driver) = (1000 + node, 100_000 + node);
+            objects += &format!(
+                "\tModel: {model}, \"Model::n{node}\", \"Null\" {{\n\t}}\n\
+                 \tAnimationCurveNode: {driver}, \"AnimCurveNode::T\", \"\" {{\n\t}}\n"
+            );
+            connections += &format!(
+                "\tC: \"OO\",{driver},2\n\
+                 \tC: \"OP\",{driver},{model},\"Lcl Translation\"\n\
+                 \tC: \"OP\",3,{driver},\"d|X\"\n"
+            );
+        }
+        let text = format!(
+            "; FBX 7.4.0 project file\n\
+            FBXHeaderExtension:  {{\n\tFBXVersion: 7400\n}}\n\
+            Objects:  {{\n\
+            \tAnimationStack: 1, \"AnimStack::take\", \"\" {{\n\t}}\n\
+            \tAnimationLayer: 2, \"AnimLayer::base\", \"\" {{\n\t}}\n\
+            \tAnimationCurve: 3, \"AnimCurve::\", \"\" {{\n\
+            \t\tKeyTime: *{keys} {{\n\t\t\ta: {}\n\t\t}}\n\
+            \t\tKeyValueFloat: *{keys} {{\n\t\t\ta: {values}\n\t\t}}\n\
+            \t}}\n\
+            {objects}\
+            }}\n\
+            Connections:  {{\n\tC: \"OO\",2,1\n{connections}}}\n",
+            times.join(",")
+        );
+        Import::named_bytes("shared.fbx", text.into_bytes(), registry()).run()
+    };
+
+    let model = document(2).expect("the document is read");
+    assert_eq!(model.animations[0].channels.len(), NODES);
+    let crowded = document(40_000);
+    assert!(
+        matches!(
+            crowded,
+            Err(Error::LimitsExceeded {
+                limit: Limit::Keyframes,
+                ..
+            })
+        ),
+        "{:?}",
+        crowded.err()
+    );
 }
 
 #[test]

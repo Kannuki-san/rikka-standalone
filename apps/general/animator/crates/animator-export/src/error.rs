@@ -12,6 +12,8 @@ pub enum ExportError {
     Encode(#[from] rikka_video::Error),
     #[error("cannot write the sound")]
     Sound(#[from] rikka_audio_decode::Error),
+    #[error("cannot write the exported file")]
+    Write(#[source] std::io::Error),
     #[error("there is no sound to export")]
     Silent,
     #[error("the encoder stopped unexpectedly")]

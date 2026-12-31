@@ -102,6 +102,10 @@ impl Workspace {
         }
     }
 
+    pub(crate) fn is_unsaved(&self) -> bool {
+        self.mail.is_unsaved() || self.pass.is_unsaved()
+    }
+
     pub(crate) fn opened(&mut self, product: Product) {
         match product {
             Product::Mail => self.mail.opened(),

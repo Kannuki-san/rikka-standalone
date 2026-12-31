@@ -176,8 +176,16 @@ impl Downloads {
         }
     }
 
+    pub fn running(&self) -> usize {
+        self.items.iter().filter(|item| !item.state.ended()).count()
+    }
+
     pub fn needs_loading(&mut self, profile: ProfileId) -> bool {
         self.loaded.insert(profile)
+    }
+
+    pub fn unload(&mut self, profile: ProfileId) {
+        self.loaded.remove(&profile);
     }
 
     pub fn knows(&self, web: &str) -> bool {

@@ -9,6 +9,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use discord_core::{Privacy, UserId, VideoCodec, VoiceEvent, VoicePacket, VoiceSink};
+use discord_dave::{Dave, Input, MAX_VERSION, Reply};
 use discord_rtp::{Cipher, Feedback, Header, Mode, Payload, SENT_CODEC, sender_report};
 use futures_channel::oneshot;
 use rikka_net::Client;
@@ -19,7 +20,6 @@ use self::heartbeat::Heartbeat;
 use self::link::{Event, Link};
 use self::media::{Arrival, Media};
 use self::watch::Watching;
-use crate::dave::{self, Dave, Input, Reply};
 use crate::endpoint::{Endpoint, Role};
 use crate::error::{Error, Result};
 use crate::gateway::{self, Closing, Description, Inbound, Ready};
@@ -84,10 +84,12 @@ async fn serve(
         }
     };
     let error = session.drive(&mut open_reply).await;
+    let ended_by_server = outbox.close();
     session.link.close().await;
-    outbox.close();
     if session.live {
-        sink.send(VoiceEvent::Ended(error.map(Into::into)));
+        if ended_by_server {
+            sink.send(VoiceEvent::Ended(error.map(Into::into)));
+        }
     } else if let (Some(open_reply), Some(error)) = (open_reply, error) {
         let _ = open_reply.send(Err(error));
     }
@@ -133,7 +135,7 @@ impl Session {
             .build()
             .map_err(Error::unreachable)?;
         let mut link = Link::connect(&client, &url).await?;
-        link.send(gateway::identify(&endpoint, role, dave::MAX_VERSION))
+        link.send(gateway::identify(&endpoint, role, MAX_VERSION))
             .await;
         Ok(Session {
             endpoint,
@@ -293,7 +295,7 @@ impl Session {
                 };
                 let members = self.roster.members(self.user);
                 if let Err(error) = dave.handle(input, &members, &mut self.replies) {
-                    return Step::Finished(Some(error));
+                    return Step::Finished(Some(error.into()));
                 }
                 self.answer().await;
             }
@@ -362,7 +364,7 @@ impl Session {
         if self.dave.is_none() {
             match self.start_dave(description.dave) {
                 Ok(dave) => self.dave = Some(dave),
-                Err(error) => return Step::Finished(Some(error)),
+                Err(error) => return Step::Finished(Some(error.into())),
             }
             self.answer().await;
         }
@@ -408,7 +410,7 @@ impl Session {
         Step::Continue
     }
 
-    fn start_dave(&mut self, version: u16) -> Result<Dave> {
+    fn start_dave(&mut self, version: u16) -> discord_dave::Result<Dave> {
         let mut dave = Dave::new(self.user, self.endpoint.group, version, &mut self.replies)?;
         let members = self.roster.members(self.user);
         for input in std::mem::take(&mut self.early) {
@@ -474,7 +476,7 @@ impl Session {
                         self.answer().await;
                         return Step::Continue;
                     }
-                    Err(error) => return Step::Finished(Some(error)),
+                    Err(error) => return Step::Finished(Some(error.into())),
                 }
             }
         };

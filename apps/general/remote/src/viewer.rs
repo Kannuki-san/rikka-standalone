@@ -15,6 +15,7 @@ use crate::tokens;
 const FOLDER: &str = "remote-viewer";
 const HOSTS: &str = "hosts.json";
 const LIST: f32 = 520.0;
+const OPENING: &str = "remote.opening";
 
 #[derive(State)]
 pub(crate) struct Viewer {
@@ -24,6 +25,7 @@ pub(crate) struct Viewer {
     address: TextDocument,
     problem: Option<String>,
     live: Option<Live>,
+    sessions: u64,
     device: String,
     fullscreen: bool,
     departed: Vec<Host>,
@@ -54,6 +56,7 @@ impl Viewer {
             address: TextDocument::new(""),
             problem: problem.or(unnamed),
             live: None,
+            sessions: 0,
             device,
             fullscreen: false,
             departed: Vec::new(),
@@ -88,14 +91,21 @@ impl Viewer {
     fn open(&mut self, host: Host) {
         self.departed.clear();
         match host.pin {
-            Some(pin) => spawn(tokens::token(pin), move |viewer: &mut Viewer, token| {
-                viewer.start(host.clone(), token);
-            }),
+            Some(pin) => spawn_keyed(
+                OPENING,
+                tokens::token(pin),
+                move |viewer: &mut Viewer, token| {
+                    viewer.start(host.clone(), token);
+                },
+            ),
             None => self.start(host, None),
         }
     }
 
     fn start(&mut self, host: Host, token: Option<Vec<u8>>) {
+        cancel(OPENING);
+        self.sessions += 1;
+        let session = self.sessions;
         let sender = self.sender.clone();
         let target = session::Target {
             address: host.address.clone(),
@@ -105,7 +115,7 @@ impl Viewer {
         };
         let reports = move |report: Report| {
             if sender
-                .send(move |viewer: &mut Viewer| viewer.report(report))
+                .send(move |viewer: &mut Viewer| viewer.report(session, report))
                 .is_err()
             {
                 tracing::debug!("a report after the window closed");
@@ -113,7 +123,7 @@ impl Viewer {
         };
         match Link::start(target, reports) {
             Ok(link) => {
-                if let Some(previous) = self.live.replace(Live::new(link, host)) {
+                if let Some(previous) = self.live.replace(Live::new(session, link, host)) {
                     self.retire(previous);
                 }
             }
@@ -127,9 +137,9 @@ impl Viewer {
         }
     }
 
-    fn report(&mut self, report: Report) {
-        let Some(live) = &mut self.live else {
-            return;
+    fn report(&mut self, session: u64, report: Report) {
+        let Some(live) = self.live.as_mut().filter(|live| live.session == session) else {
+            return skip_view();
         };
         let seen = live.seen;
         let signed_in = match &report {

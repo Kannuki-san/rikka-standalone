@@ -59,6 +59,7 @@ fn described(window: Window<WindowState>) -> Window<WindowState> {
         .size(1080.0, 700.0)
         .min_size(720.0, 420.0)
         .on_start(WindowState::start)
+        .on_close_request(WindowState::close_requested)
         .caption(|state: &WindowState| Some(caption().fill(window::strip(state)?).into()))
 }
 

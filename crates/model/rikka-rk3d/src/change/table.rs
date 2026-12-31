@@ -690,7 +690,10 @@ impl Assembly<'_> {
     }
 
     fn finish(mut self) -> Assembling<Arrays> {
-        let columns = std::mem::take(&mut self.columns);
+        let mut columns = std::mem::take(&mut self.columns);
+        for (name, column) in &mut columns {
+            column.on = self.header.chosen_kind(name).unwrap_or(column.on);
+        }
         let blank = Column::new(ElementKind::Point);
         let positions = columns.get("positions").unwrap_or(&blank);
         let faces = columns.get("faces").unwrap_or(&blank);
@@ -944,18 +947,14 @@ impl Expected {
 
     fn filled(&self, name: &str, column: &Column, default: u32) -> Assembling<Column> {
         self.contains(name, column)?;
+        let default = [default];
         let mut filled = Column::new(column.on);
-        let mut held = 0;
-        for &key in self.of(column.on) {
-            let is_held = column.keys.get(held) == Some(&key);
-            filled.push(
-                key,
-                match is_held {
-                    true => column.row(held).to_vec(),
-                    false => vec![default],
-                },
-            );
-            held += usize::from(is_held);
+        for key in self.of(column.on) {
+            let row = match column.keys.binary_search(key) {
+                Ok(held) => column.row(held),
+                Err(_) => &default,
+            };
+            filled.push(*key, row.iter().copied());
         }
         Ok(filled)
     }

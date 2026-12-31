@@ -4,6 +4,7 @@ use http::StatusCode;
 
 use crate::checksum::ChecksumAlgorithm;
 use crate::reach::Private;
+use crate::redirect::Foreign;
 use crate::status_error::StatusError;
 
 pub type Cause = Box<dyn StdError + Send + Sync>;
@@ -37,6 +38,9 @@ pub enum Error {
 
     #[error("too many redirects")]
     TooManyRedirects,
+
+    #[error("redirected to another origin")]
+    ForeignRedirect,
 
     #[error("failed to read response body")]
     Body(#[source] Cause),
@@ -205,6 +209,9 @@ impl From<reqwest::Error> for Error {
             chain(&error).find_map(<dyn StdError + 'static>::downcast_ref::<Private>)
         {
             return Error::PrivateAddress(private.0.clone());
+        }
+        if chain(&error).any(|cause| cause.is::<Foreign>()) {
+            return Error::ForeignRedirect;
         }
         if error.is_timeout() {
             return Error::Timeout;

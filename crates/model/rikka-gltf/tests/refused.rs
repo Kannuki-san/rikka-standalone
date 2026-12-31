@@ -1,4 +1,4 @@
-use rikka_model_core::{Error, Import, ImportOptions, Limit, Limits, Model, Result};
+use rikka_model_core::{Error, Import, ImportOptions, Limit, Limits, Model, Result, Warning};
 
 use crate::support::registry;
 
@@ -184,6 +184,64 @@ fn signed_index_accessor_is_rejected() {
         .expect_err("signed indices");
 
     assert!(matches!(error, Error::Damaged(_)), "{error}");
+}
+
+#[test]
+fn endless_warnings_are_cut_short() {
+    const TEXTURES: usize = 100_000;
+    let textures = vec!["{}"; TEXTURES].join(",");
+    let document = format!(r#"{{ "asset": {{ "version": "2.0" }}, "textures": [{textures}] }}"#);
+    let model = Import::named_bytes("model.gltf", document.into_bytes(), registry())
+        .run()
+        .expect("textures without images are left out");
+    assert!(model.warnings.len() < TEXTURES);
+    assert_eq!(model.warnings.last(), Some(&Warning::LeftOut));
+}
+
+#[test]
+fn scenes_of_very_many_nodes_are_read_promptly() {
+    const NODES: usize = 1_000_000;
+    let mut nodes: Vec<String> = (1..NODES)
+        .map(|child| format!(r#"{{"children":[{child}]}}"#))
+        .collect();
+    nodes.push("{}".to_owned());
+    let nodes = nodes.join(",");
+    let document = format!(r#"{{ "asset": {{ "version": "2.0" }}, "nodes": [{nodes}] }}"#);
+    let model = Import::named_bytes("model.gltf", document.into_bytes(), registry())
+        .run()
+        .expect("the nodes are read");
+    assert_eq!((model.nodes.len(), model.roots.len()), (NODES, 1));
+}
+
+#[test]
+fn nodes_sharing_one_mesh_stop_at_the_byte_limit() {
+    let weights = vec!["0"; 1000].join(",");
+    let nodes = vec![r#"{ "mesh": 0 }"#; 1000].join(",");
+    let document = format!(
+        r#"{{
+          "asset": {{ "version": "2.0" }},
+          "meshes": [{{ "primitives": [], "weights": [{weights}] }}],
+          "nodes": [{nodes}]
+        }}"#
+    );
+    let limits = Limits {
+        max_total_bytes: 64 * 1024,
+        ..Limits::default()
+    };
+    let outcome = Import::named_bytes("model.gltf", document.into_bytes(), registry())
+        .options(ImportOptions::new().limits(limits))
+        .run();
+    assert!(
+        matches!(
+            outcome,
+            Err(Error::LimitsExceeded {
+                limit: Limit::TotalBytes,
+                ..
+            })
+        ),
+        "{:?}",
+        outcome.err()
+    );
 }
 
 #[test]

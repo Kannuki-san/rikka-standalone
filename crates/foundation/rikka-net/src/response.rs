@@ -1,3 +1,4 @@
+use std::fmt;
 use std::net::SocketAddr;
 
 use bytes::Bytes;
@@ -8,14 +9,22 @@ use url::Url;
 
 use crate::cancel::{self, CancelToken};
 use crate::error::{Error, Result};
-use crate::status_error::{BODY_LIMIT, StatusError};
+use crate::status_error::{BODY_LIMIT, StatusError, without_query};
 
 const WHOLE_BODY_LIMIT: usize = 64 << 20;
 
-#[derive(Debug)]
 pub struct Response {
     inner: reqwest::Response,
     cancel: Option<CancelToken>,
+}
+
+impl fmt::Debug for Response {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Response")
+            .field("status", &self.status())
+            .field("url", &without_query(self.url().as_str()))
+            .finish_non_exhaustive()
+    }
 }
 
 impl Response {
