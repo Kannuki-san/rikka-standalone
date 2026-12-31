@@ -15,4 +15,4 @@ pub use compile::{Map, PixelShader, compile, compile_cover};
 pub use error::{Error, Result};
 
 /// The functions a program may call, as Slang source with a comment on each.
-pub const LIBRARY: &str = include_str!("library.slang");
+pub const LIBRARY: &str = include_str!("../shaders/library.slang");

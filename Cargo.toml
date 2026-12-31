@@ -47,6 +47,10 @@ members = [
     "xtask",
     "xtask/settings-catalog",
 ]
+exclude = [
+    "crates/graphics/rikka-pixel-shader/shaders",
+    "crates/graphics/rikka-shader-programs/shaders",
+]
 
 [workspace.package]
 version = "0.1.0"

@@ -1,4 +1,4 @@
-const ENTRIES: &str = include_str!("entries.slang");
+const ENTRIES: &str = include_str!("../shaders/entries.slang");
 
 pub(crate) const BLOCK: &str = "RikkaMaterialBlock";
 

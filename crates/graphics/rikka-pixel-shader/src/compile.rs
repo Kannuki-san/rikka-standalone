@@ -15,11 +15,11 @@ const MODULE: &str = "program";
 const PLACE: usize = 4;
 const KEPT: usize = 64;
 
-const FRAME: &str = include_str!("frame.slang");
-const PAINTS: &str = include_str!("paints.slang");
-const SURFACES: &str = include_str!("surfaces.slang");
-const PLACES: &str = include_str!("places.slang");
-const COVERS: &str = include_str!("covers.slang");
+const FRAME: &str = include_str!("../shaders/frame.slang");
+const PAINTS: &str = include_str!("../shaders/paints.slang");
+const SURFACES: &str = include_str!("../shaders/surfaces.slang");
+const PLACES: &str = include_str!("../shaders/places.slang");
+const COVERS: &str = include_str!("../shaders/covers.slang");
 
 static COMPILER: LazyLock<Result<Compiler, String>> = LazyLock::new(|| {
     Compiler::builder()
