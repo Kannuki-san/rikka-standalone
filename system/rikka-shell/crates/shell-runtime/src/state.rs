@@ -3,6 +3,7 @@ use std::sync::mpsc::Receiver;
 use std::time::Instant;
 
 use rikka_blur::{Glass, ShadowCasting};
+use rikka_drag::{DragEvent, Dragging};
 use rikka_seat::{SeatEvent, SeatHost, Seats};
 use rikka_ui_host::{Embedder, WakeHint};
 use rikka_ui_video::VideoStore;
@@ -19,7 +20,7 @@ use super::idling::Idling;
 use super::locking::Locker;
 use super::renderer_start::RendererStart;
 use super::screens::{self, Screens};
-use super::senders::{TaskMessage, TaskSender};
+use super::senders::{TaskMessage, TaskSender, drag_sink};
 use super::surfaces::{Surfaces, UnmapSync, Wayland};
 use super::timers::{Alarm, Timers};
 use crate::error::{Error, Result};
@@ -44,6 +45,8 @@ pub(super) struct ShellState {
     keyboard: KeyboardState,
     bridge: Bridge,
     tasks: Receiver<TaskMessage>,
+    dragging: Dragging<ObjectId>,
+    drag_events: Receiver<DragEvent>,
     timers: Timers,
     polling: Option<Instant>,
     stopped: bool,
@@ -84,6 +87,9 @@ impl ShellState {
         let alpha_modifier = display.bind_optional(1..=ALPHA_MODIFIER);
 
         let host = rikka_wayland::Host::read_by_owner(display);
+        host.set_serials(seats.serials());
+        let (drag_letters, drag_events) = shell.waker.channel::<DragEvent>();
+        let dragging = Dragging::open(&host, drag_sink(drag_letters));
         let glass = Glass::bind(&host);
         let shadow_casting = ShadowCasting::bind(&host);
         let window_views = WindowViews::bind(&host);
@@ -115,6 +121,8 @@ impl ShellState {
             keyboard: shell.keyboard,
             bridge,
             tasks,
+            dragging,
+            drag_events,
             timers: Timers::default(),
             polling: None,
             stopped: false,
@@ -123,6 +131,7 @@ impl ShellState {
     }
 
     pub(crate) fn finish(mut self) -> Result<()> {
+        self.dragging.release();
         self.surfaces.shutdown();
         match self.error.take() {
             Some(error) => Err(error),
@@ -230,6 +239,9 @@ impl ShellState {
         while let Ok((id, inbound)) = self.tasks.try_recv() {
             self.surfaces.deliver(&id, inbound);
         }
+        while let Ok(event) = self.drag_events.try_recv() {
+            self.dragging.handle_event(&mut self.surfaces, event);
+        }
         self.bridge.read_mail(&mut self.host);
     }
 
@@ -275,7 +287,12 @@ impl ShellState {
         self.surfaces.follow_geometry(&self.screens);
         let outcome = self.surfaces.frame();
         self.surfaces.follow_opacities();
-        self.surfaces.service(&mut self.seats);
+        for (id, start) in self.surfaces.service(&mut self.seats) {
+            self.dragging.begin(&mut self.surfaces, id, start);
+        }
+        if let Some(due) = self.dragging.paint_ghost(&mut self.surfaces) {
+            self.poll_by(due);
+        }
         self.surfaces.follow_exits(&self.screens);
         self.surfaces.follow_unmaps();
         self.poll_while_busy(outcome.wake);
@@ -288,7 +305,10 @@ impl ShellState {
         let Some(delay) = wake.delay() else {
             return;
         };
-        let due = Instant::now() + delay;
+        self.poll_by(Instant::now() + delay);
+    }
+
+    fn poll_by(&mut self, due: Instant) {
         if self.polling.is_some_and(|polling| polling <= due) {
             return;
         }

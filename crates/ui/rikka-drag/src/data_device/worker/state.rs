@@ -2,6 +2,9 @@ use std::os::unix::net::UnixStream;
 use std::sync::{Arc, Weak};
 use std::task::{Wake, Waker};
 
+use rikka_types::{DragAction, DragActions};
+use rikka_ui::DragEnd;
+use rikka_wayland::{EventLoop, Serial, SerialKind, Serials};
 use rikka_wayland_client::Connection;
 use rikka_wayland_client::wl_compositor::WlCompositor;
 use rikka_wayland_client::wl_data_device::{self, WlDataDevice};
@@ -12,16 +15,13 @@ use rikka_wayland_client::wl_surface::WlSurface;
 use rikka_wayland_client::xdg_toplevel::XdgToplevel;
 use rikka_wayland_client::xdg_toplevel_drag_manager_v1::XdgToplevelDragManagerV1;
 
-use rikka_types::{DragAction, DragActions};
-
-use crate::wayland::data_device::actions::{action_of, actions_of, wire_all};
-use crate::wayland::data_device::delivery::Delivery;
-use crate::wayland::data_device::drags::{Answer, DragStarted, Start};
-use crate::wayland::data_device::error::{Error, Result};
-use crate::wayland::data_device::worker::incoming::{Incoming, unanswered};
-use crate::wayland::data_device::worker::outgoing::OutgoingDrag;
-use crate::wayland::data_device::worker::{Command, CommandSender, DragEvent, End, EventSink};
-use rikka_wayland::{EventLoop, Serial, SerialKind, Serials};
+use crate::data_device::actions::{action_of, actions_of, wire_all};
+use crate::data_device::delivery::Delivery;
+use crate::data_device::drags::{Answer, DragStarted, Start};
+use crate::data_device::error::{Error, Result};
+use crate::data_device::worker::incoming::{Incoming, unanswered};
+use crate::data_device::worker::outgoing::OutgoingDrag;
+use crate::data_device::worker::{Command, CommandSender, DragEvent, EventSink, Step};
 
 const HOLDING: [SerialKind; 2] = [SerialKind::ButtonPressed, SerialKind::ButtonReleased];
 
@@ -177,16 +177,16 @@ impl State {
 
     pub(super) fn cancel(&mut self) {
         if self.outgoing.is_some() {
-            self.ended(End::Aborted);
+            self.ended(DragEnd::Aborted);
         }
     }
 
-    fn ended(&mut self, how: End) {
+    fn ended(&mut self, how: DragEnd) {
         let Some(outgoing) = self.outgoing.take() else {
             return;
         };
         outgoing.release();
-        self.dispatch_event(DragEvent::Ended(how));
+        self.report(Step::Ended(how));
     }
 
     fn entered(&mut self, serial: u32, surface: WlSurface, x: f64, y: f64, offer: WlDataOffer) {
@@ -196,7 +196,7 @@ impl State {
         let id = self.offers;
         self.hovering = Some(Incoming::new(id, offer, serial));
         let delivery = Delivery::new(id, mimes, actions, Arc::clone(&self.sender));
-        self.dispatch_event(DragEvent::Entered {
+        self.report(Step::Entered {
             surface,
             x,
             y,
@@ -210,7 +210,7 @@ impl State {
         };
         let action = incoming.chosen;
         self.dropped.push(incoming);
-        self.dispatch_event(DragEvent::Dropped { action });
+        self.report(Step::Dropped { action });
     }
 
     fn forget_hovering(&mut self) {
@@ -230,8 +230,8 @@ impl State {
         }
     }
 
-    fn dispatch_event(&self, event: DragEvent) {
-        (self.sink)(event);
+    fn report(&self, step: Step) {
+        (self.sink)(DragEvent(step));
     }
 }
 
@@ -266,12 +266,10 @@ fn on_wl_data_device(state: &mut State, _device: WlDataDevice, event: wl_data_de
             Some(offer) => state.entered(serial, surface, x, y, offer),
             None => state.incoming = IncomingOffer::default(),
         },
-        wl_data_device::Event::Motion { x, y, .. } => {
-            state.dispatch_event(DragEvent::Moved { x, y })
-        }
+        wl_data_device::Event::Motion { x, y, .. } => state.report(Step::Moved { x, y }),
         wl_data_device::Event::Leave => {
             state.forget_hovering();
-            state.dispatch_event(DragEvent::Left);
+            state.report(Step::Left);
         }
         wl_data_device::Event::Drop => state.dropped(),
         wl_data_device::Event::Selection { id } => {

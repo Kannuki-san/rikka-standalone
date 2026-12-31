@@ -9,7 +9,6 @@ use rikka_wayland_client::wl_surface::WlSurface;
 
 use crate::tasks::{LoopEvent, LoopProxy, WindowId};
 use crate::wayland::activation::Raise;
-use crate::wayland::data_device::{DragEvent, Drags};
 use crate::wayland::feedback::FeedbackTracker;
 use crate::wayland::inhibit::{ShortcutInhibitor, Shortcuts};
 
@@ -20,7 +19,6 @@ pub(crate) struct Session {
     opaque_regions: Option<OpaqueRegions>,
     shortcuts: Option<Shortcuts>,
     raise: Option<Raise>,
-    drags: Option<Drags>,
     presentation: Option<Arc<Presentation>>,
     app_id: String,
 }
@@ -33,15 +31,10 @@ impl Session {
             opaque_regions: OpaqueRegions::bind(host),
             shortcuts: Shortcuts::on(host),
             raise: Raise::on(host),
-            drags: drags(host, proxy.clone()),
             presentation: presentation(host, proxy.clone()),
             host: Some(host.clone()),
             app_id: app_id.to_owned(),
         }
-    }
-
-    pub(crate) fn drags(&self) -> Option<&Drags> {
-        self.drags.as_ref()
     }
 
     pub(crate) fn glaze(&self, surface: &WlSurface, blurs: bool, opaque: bool) -> SurfaceRegions {
@@ -93,7 +86,6 @@ impl Session {
 
     pub(crate) fn release(&mut self) {
         self.presentation = None;
-        self.drags = None;
         rikka_ui::clipboard::close_session();
         self.glass = None;
         self.opaque_regions = None;
@@ -108,19 +100,6 @@ impl std::fmt::Debug for Session {
         f.debug_struct("Session")
             .field("open", &self.host.is_some())
             .finish_non_exhaustive()
-    }
-}
-
-fn drags(host: &Host, proxy: LoopProxy) -> Option<Drags> {
-    let sink = move |event: DragEvent| {
-        let _ = proxy.send_event(LoopEvent::Drag(Box::new(event)));
-    };
-    match Drags::on(host, sink) {
-        Ok(drags) => Some(drags),
-        Err(error) => {
-            tracing::warn!("drag and drop unavailable: {error}");
-            None
-        }
     }
 }
 

@@ -1,5 +1,6 @@
-use rikka_mime::MimeType;
+use crate::mime_type::MimeType;
 
+/// What a file is to the person, whatever its exact type.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Family {
     Folder,

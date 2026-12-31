@@ -166,6 +166,21 @@ fn unwatched_folder_is_not_followed_when_made_again() {
 }
 
 #[test]
+fn awaited_folder_is_watched_once_it_is_there() {
+    let root = tempfile::tempdir().unwrap();
+    let folder = root.path().join("media").join("drive");
+    let mut watches = Watches::new().unwrap();
+    watches.await_path(&folder, Reach::Entries).unwrap();
+
+    std::fs::create_dir_all(&folder).unwrap();
+    changes(&mut watches);
+    let photo = folder.join("photo.png");
+    std::fs::write(&photo, "x").unwrap();
+
+    assert_eq!(changes(&mut watches), [(photo, ChangeKind::Created)]);
+}
+
+#[test]
 fn unwatch_stops_reports_and_missing_path_is_not_found() {
     let folder = tempfile::tempdir().unwrap();
     let mut watches = Watches::new().unwrap();

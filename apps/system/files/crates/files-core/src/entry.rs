@@ -1,9 +1,8 @@
 use std::time::SystemTime;
 
 use rikka_file_operations::{Attributes, EntryKind, Item, Link};
-use rikka_mime::MimeType;
+use rikka_mime::{Family, MimeType};
 
-use crate::family::Family;
 use crate::location::Location;
 
 #[derive(Clone, Debug, PartialEq)]

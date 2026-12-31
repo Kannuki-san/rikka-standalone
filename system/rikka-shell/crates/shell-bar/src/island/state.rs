@@ -1,16 +1,22 @@
+use std::path::Path;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::Duration;
 
 use jiff::civil::Date;
 use rikka_mpris::{Control, Player};
 use rikka_sound::Tap;
-use rikka_ui::{State, after_keyed, cancel, skip_view, stream};
+use rikka_ui::{
+    DragEnd, DragOffer, State, after_keyed, cancel, in_background, skip_view, spawn_blocking,
+    stream, tr,
+};
 use rikka_weather::TemperatureUnit;
 use shell_activity::{Activity, ActivityEvent};
 use shell_calendar::Turn;
 use shell_feeds::osd::{Gauge, KeyPress, Readout, SHOWN_FOR};
 use shell_feeds::{Feeds, ScreenRecording};
 use shell_kit::{Need, Period, Placement};
+use shell_stash::{Item, Stash};
 
 use crate::dock::Dock;
 use crate::island::clock::Clock;
@@ -27,6 +33,7 @@ const PEEK_FOR: Duration = Duration::from_millis(2600);
 const INTENT: &str = "island.intent";
 const PEEKING: &str = "island.peek";
 const READING: &str = "island.readout";
+const REFUSING: &str = "island.refused";
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Reading {
@@ -34,10 +41,21 @@ pub(crate) struct Reading {
     pub(crate) muted: bool,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum Arrival {
+    Hovering,
+    Filing,
+    Refused,
+}
+
 #[derive(Debug, State)]
 pub(crate) struct Island {
     feeds: Feeds,
     recording: ScreenRecording,
+    stash: Stash,
+    held: Arc<[Item]>,
+    arrival: Option<Arrival>,
+    filing: usize,
     output: String,
     dock: Dock,
     hovering: bool,
@@ -65,6 +83,7 @@ impl Island {
     pub(crate) fn new(
         feeds: Feeds,
         recording: ScreenRecording,
+        stash: Stash,
         output: String,
         dock: Dock,
     ) -> Island {
@@ -73,6 +92,10 @@ impl Island {
         Island {
             feeds,
             recording,
+            stash,
+            held: Arc::default(),
+            arrival: None,
+            filing: 0,
             output,
             dock,
             hovering: false,
@@ -108,6 +131,11 @@ impl Island {
         stream(weather.changes(), Island::forecasted);
         stream(self.feeds.scale.changes(), |island: &mut Island, unit| {
             island.unit = unit;
+        });
+        self.held = self.stash.items();
+        stream(self.stash.changes(), |island: &mut Island, held| {
+            island.held = held;
+            island.pace();
         });
         self.pace();
     }
@@ -175,28 +203,130 @@ impl Island {
         }
     }
 
-    fn settle(&mut self) {
-        self.aimed &= self.hovering;
-        let showing = self.aimed;
-        if self.showing == showing {
+    pub(crate) fn drag_over(&mut self, over: bool) {
+        match over {
+            true => {
+                self.arrival = Some(Arrival::Hovering);
+                self.aimed = true;
+                self.readout = None;
+                self.peek = None;
+                self.page = Page::Stash;
+                self.pace();
+                after_keyed(INTENT, OPEN_AFTER, Island::settle);
+            }
+            false => {
+                self.arrival = None;
+                after_keyed(INTENT, CLOSE_AFTER, Island::settle);
+            }
+        }
+    }
+
+    pub(crate) fn drop_in(&mut self, offer: DragOffer) {
+        self.arrival = None;
+        self.filing += 1;
+        cancel(INTENT);
+        self.show(true);
+        self.turned = true;
+        let stash = self.stash.clone();
+        let unnamed = tr!("shell.island.stash.unnamed").to_string();
+        spawn_blocking(move || stash.take_in(&offer, &unnamed), Island::filed);
+    }
+
+    fn filed(&mut self, taken: bool) {
+        self.filing -= 1;
+        self.held = self.stash.items();
+        if !taken && self.arrival != Some(Arrival::Hovering) {
+            self.arrival = Some(Arrival::Refused);
+            after_keyed(REFUSING, RETURN_WITHIN, Island::refusal_elapsed);
+        }
+        after_keyed(INTENT, RETURN_WITHIN, Island::settle);
+    }
+
+    fn refusal_elapsed(&mut self) {
+        if self.arrival != Some(Arrival::Refused) {
             skip_view();
             return;
+        }
+        self.arrival = None;
+        after_keyed(INTENT, CLOSE_AFTER, Island::settle);
+    }
+
+    pub(crate) fn taken_out(&mut self, taken: Arc<[Arc<Path>]>, end: DragEnd) {
+        skip_view();
+        if let DragEnd::Landed(_) = end {
+            let stash = self.stash.clone();
+            in_background(move || stash.release(&taken));
+        }
+    }
+
+    pub(crate) fn discard(&mut self, unwanted: Arc<Path>) {
+        skip_view();
+        let stash = self.stash.clone();
+        in_background(move || stash.discard(&unwanted));
+    }
+
+    pub(crate) fn clear_stash(&mut self) {
+        skip_view();
+        let stash = self.stash.clone();
+        in_background(move || stash.clear());
+    }
+
+    pub(crate) fn open_held(&mut self, uri: String) {
+        skip_view();
+        in_background(move || {
+            if let Err(error) = rikka_open::open(&uri) {
+                tracing::warn!("failed to open `{uri}`: {error}");
+            }
+        });
+    }
+
+    fn settle(&mut self) {
+        self.aimed &= self.hovering || self.arrival().is_some();
+        if !self.show(self.aimed) {
+            skip_view();
+        }
+    }
+
+    fn show(&mut self, showing: bool) -> bool {
+        if self.showing == showing {
+            return false;
         }
         self.showing = showing;
         self.turned = false;
         if showing {
             self.peek = None;
             self.month = 0;
-            self.page = match self.is_playing() {
-                true => Page::Media,
-                false => Page::Today,
-            };
+            self.page = self.first_page();
         }
         self.pace();
+        true
+    }
+
+    fn first_page(&self) -> Page {
+        if self.arrival().is_some() || !self.held.is_empty() {
+            return Page::Stash;
+        }
+        match self.is_playing() {
+            true => Page::Media,
+            false => Page::Today,
+        }
+    }
+
+    pub(crate) fn turn_by(&mut self, step: i32) {
+        let pages = self.pages();
+        let at = pages.iter().position(|page| *page == self.page());
+        let next = match step > 0 {
+            true => at.map(|at| at + 1),
+            false => at.and_then(|at| at.checked_sub(1)),
+        };
+        match next.and_then(|next| pages.get(next)) {
+            Some(page) => self.turn_to(*page),
+            None => skip_view(),
+        }
     }
 
     pub(crate) fn turn_to(&mut self, page: Page) {
-        if self.player().is_none() || self.page == page {
+        if self.page() == page || !self.pages().contains(&page) {
             skip_view();
             return;
         }
@@ -234,7 +364,8 @@ impl Island {
             }
             return self.show_readout(Readout::Gauge(gauge));
         }
-        let hidden = self.is_open() && matches!(activity_event, ActivityEvent::Track { .. });
+        let hidden = self.arrival().is_some()
+            || (self.is_open() && matches!(activity_event, ActivityEvent::Track { .. }));
         if hidden || !notice::shows_notice(&activity_event) {
             skip_view();
             return;
@@ -263,6 +394,10 @@ impl Island {
     }
 
     fn show_readout(&mut self, readout: Readout) {
+        if self.arrival().is_some() {
+            skip_view();
+            return;
+        }
         self.readout = Some(readout);
         self.aimed = false;
         self.showing = false;
@@ -383,10 +518,35 @@ impl Island {
 
     #[must_use]
     pub(crate) fn page(&self) -> Page {
-        match self.player() {
-            Some(_) => self.page,
-            None => Page::Today,
+        match self.pages().contains(&self.page) {
+            true => self.page,
+            false => Page::Today,
         }
+    }
+
+    #[must_use]
+    pub(crate) fn pages(&self) -> Vec<Page> {
+        let stays = self.showing && self.page == Page::Stash;
+        let stashes = stays || self.arrival().is_some() || !self.held.is_empty();
+        [
+            (Page::Media, self.player().is_some()),
+            (Page::Today, true),
+            (Page::Stash, stashes),
+        ]
+        .into_iter()
+        .filter_map(|(page, there)| there.then_some(page))
+        .collect()
+    }
+
+    #[must_use]
+    pub(crate) fn held(&self) -> &Arc<[Item]> {
+        &self.held
+    }
+
+    #[must_use]
+    pub(crate) fn arrival(&self) -> Option<Arrival> {
+        self.arrival
+            .or((self.filing > 0).then_some(Arrival::Filing))
     }
 
     #[must_use]
@@ -406,7 +566,7 @@ impl Island {
 
     #[must_use]
     pub(super) fn live_activities(&self) -> Vec<Live> {
-        live::ranked(&self.activities, self.recording.since())
+        live::ranked(&self.activities, self.recording.since(), self.held.len())
     }
 
     #[must_use]

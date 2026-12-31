@@ -11,6 +11,7 @@ pub(crate) enum Live {
     Sensor { sensor: Sensor, users: Vec<User> },
     LowBattery { charge: f32 },
     Charging { charge: f32, left: Option<Duration> },
+    Stash { count: usize },
 }
 
 impl Live {
@@ -32,12 +33,17 @@ impl Live {
             } => 4,
             Live::LowBattery { .. } => 5,
             Live::Charging { .. } => 6,
+            Live::Stash { .. } => 7,
         }
     }
 }
 
 #[must_use]
-pub(crate) fn ranked(activities: &[Activity], recording: Option<Instant>) -> Vec<Live> {
+pub(crate) fn ranked(
+    activities: &[Activity],
+    recording: Option<Instant>,
+    stashed: usize,
+) -> Vec<Live> {
     let mut live_activities: Vec<Live> = activities
         .iter()
         .filter_map(|activity| match activity {
@@ -54,6 +60,7 @@ pub(crate) fn ranked(activities: &[Activity], recording: Option<Instant>) -> Vec
             }),
         })
         .chain(recording.map(Live::Recording))
+        .chain((stashed > 0).then_some(Live::Stash { count: stashed }))
         .collect();
     live_activities.sort_by_key(Live::rank);
     live_activities

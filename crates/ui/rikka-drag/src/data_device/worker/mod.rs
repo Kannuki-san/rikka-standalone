@@ -7,6 +7,7 @@ use std::os::unix::net::UnixStream;
 use std::sync::Arc;
 
 use rikka_types::DragAction;
+use rikka_ui::DragEnd;
 use rikka_wayland::Host;
 use rikka_wayland_client::Connection;
 use rikka_wayland_client::wl_compositor::WlCompositor;
@@ -17,17 +18,37 @@ use rikka_wayland_client::xdg_toplevel::XdgToplevel;
 use rikka_wayland_client::xdg_toplevel_drag_manager_v1::XdgToplevelDragManagerV1;
 use rikka_worker::Reply;
 
-use crate::wayland::data_device::delivery::Delivery;
-use crate::wayland::data_device::drags::{Answer, DragStarted, Start};
-use crate::wayland::data_device::error::{Error, Result, startup};
+use crate::data_device::delivery::Delivery;
+use crate::data_device::drags::{Answer, DragStarted, Start};
+use crate::data_device::error::{Error, Result, startup};
 
 use state::State;
 
 pub(crate) type CommandSender = rikka_worker::CommandSender<Command>;
 type CommandReceiver = rikka_worker::CommandReceiver<Command>;
 
+/// What the session tells of the drag that is under way.
 #[derive(Debug)]
-pub(crate) enum DragEvent {
+pub struct DragEvent(pub(crate) Step);
+
+impl DragEvent {
+    /// Whether the drag came onto one of this program's surfaces or left it.
+    #[must_use]
+    pub fn crosses(&self) -> bool {
+        matches!(self.0, Step::Entered { .. } | Step::Left)
+    }
+
+    #[must_use]
+    pub fn end(&self) -> Option<DragEnd> {
+        match self.0 {
+            Step::Ended(end) => Some(end),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug)]
+pub(crate) enum Step {
     Entered {
         surface: WlSurface,
         x: f64,
@@ -42,14 +63,7 @@ pub(crate) enum DragEvent {
     Dropped {
         action: Option<DragAction>,
     },
-    Ended(End),
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum End {
-    Landed(DragAction),
-    Nowhere,
-    Aborted,
+    Ended(DragEnd),
 }
 
 pub(crate) type EventSink = Box<dyn Fn(DragEvent) + Send + 'static>;

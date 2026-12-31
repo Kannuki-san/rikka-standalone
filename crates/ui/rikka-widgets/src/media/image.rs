@@ -1,5 +1,5 @@
 use rikka_types::{CornerRadii, RoundedRect, Size};
-use rikka_ui::{ImageSource, Layout, MeasureSpec, PaintCtx, Style, Widget};
+use rikka_ui::{ImageSource, Layout, Length, MeasureSpec, PaintCtx, Style, Widget};
 
 use crate::media::fit::ImageFit;
 
@@ -76,6 +76,10 @@ impl Widget for Image {
     }
 
     fn measure(&self) -> Option<MeasureSpec> {
+        let fixed = |side: Option<Length>| side.and_then(Length::fixed).is_some();
+        if fixed(self.style.width) && fixed(self.style.height) {
+            return None;
+        }
         let natural = self.natural();
         (!natural.is_empty()).then_some(MeasureSpec::Fixed(natural))
     }

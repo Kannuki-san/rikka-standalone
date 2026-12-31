@@ -4,8 +4,8 @@ use std::time::Duration;
 use rikka_types::DragActions;
 use rikka_worker::StreamLimit;
 
-use crate::wayland::data_device::error::{Error, Result};
-use crate::wayland::data_device::worker::{Command, CommandSender};
+use crate::data_device::error::{Error, Result};
+use crate::data_device::worker::{Command, CommandSender};
 
 const TRANSFER: Duration = Duration::from_secs(5);
 const WHOLE_TRANSFER: StreamLimit = StreamLimit {

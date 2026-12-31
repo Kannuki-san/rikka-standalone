@@ -6,8 +6,8 @@ use rikka_wayland::Host;
 use rikka_wayland_client::wl_surface::WlSurface;
 use rikka_wayland_client::xdg_toplevel::XdgToplevel;
 
-use crate::wayland::data_device::error::{Error, Result};
-use crate::wayland::data_device::worker::{self, Command, DragEvent, Worker};
+use crate::data_device::error::{Error, Result};
+use crate::data_device::worker::{self, Command, DragEvent, Worker};
 
 const ANSWER: Duration = Duration::from_secs(2);
 

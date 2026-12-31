@@ -1,5 +1,4 @@
 mod layout;
-mod lifted;
 mod row;
 mod tile;
 
@@ -12,13 +11,12 @@ use std::sync::Arc;
 use files_core::{SortKey, Sorting, ViewMode};
 use files_thumbs::Thumbnail;
 use rikka_app::prelude::{Event as Input, *};
+use rikka_mime::Family;
 use rikka_ui::{
     Accept, DragAction, DragActions, DragOffer, DragStart, Element, Handler, IntoHandler, Offer,
     Place, URI_LIST, View,
 };
 use rikka_widgets::{Surface, column};
-
-use lifted::{Art, lifted};
 
 use crate::clipboard::CutFiles;
 use crate::listing;
@@ -471,19 +469,19 @@ impl Browser {
         let transferred = listing::transferred(rows.iter().map(|row| &row.at));
         let uris: Vec<&str> = transferred.uris.iter().map(String::as_str).collect();
         let offer = Offer::uris(&uris).with_text(transferred.text);
-        let icon = lifted(ctx.theme().clone(), art, rows.len());
+        let icon = drag_stack(ctx.theme().clone(), art, rows.len());
         ctx.start_drag(DragStart::new(offer, icon).actions(DragActions::COPY_OR_MOVE));
     }
 
-    fn art(&self, index: usize, palette: &Palette) -> Option<Art> {
+    fn art(&self, index: usize, palette: &Palette) -> Option<DragArt> {
         let row = self.rows.get(index)?;
         if let Some(thumbnail) = self.thumbnails.borrow().get(index).and_then(Option::as_ref) {
-            return Some(Art::Picture {
-                path: Arc::from(thumbnail.shown()),
+            return Some(DragArt::Picture {
+                source: ImageSource::from(thumbnail.shown()),
                 pixels: thumbnail.pixels(),
             });
         }
-        Some(Art::Glyph {
+        Some(DragArt::Glyph {
             symbol: row.symbol(),
             tint: faded_tint(row, palette),
         })
@@ -543,10 +541,10 @@ fn tint(row: &Row, palette: &Palette) -> Color {
         return theme().bright_hue(Hue::Yellow);
     }
     match row.family {
-        files_core::Family::Image => palette.success,
-        files_core::Family::Video => palette.accent,
-        files_core::Family::Audio => palette.warning,
-        files_core::Family::Archive => theme().bright_hue(Hue::Orange),
+        Family::Image => palette.success,
+        Family::Video => palette.accent,
+        Family::Audio => palette.warning,
+        Family::Archive => theme().bright_hue(Hue::Orange),
         _ => palette.text_muted,
     }
 }

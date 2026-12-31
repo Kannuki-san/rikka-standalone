@@ -1,5 +1,7 @@
-use files_core::{Entry, Family, Location};
+use files_core::{Entry, Location};
+use rikka_file_icon::file_symbol;
 use rikka_format::format_bytes;
+use rikka_mime::Family;
 use rikka_ui::{MaterialSymbol, hash_of};
 
 #[derive(Clone, Debug)]
@@ -19,20 +21,9 @@ pub(crate) struct Row {
 
 impl Row {
     pub(crate) fn symbol(&self) -> MaterialSymbol {
-        if self.broken {
-            return MaterialSymbol::LINK_OFF;
-        }
-        match self.family {
-            Family::Folder => MaterialSymbol::FOLDER,
-            Family::Image => MaterialSymbol::IMAGE,
-            Family::Audio => MaterialSymbol::AUDIO_FILE,
-            Family::Video => MaterialSymbol::MOVIE,
-            Family::Document => MaterialSymbol::DESCRIPTION,
-            Family::Text => MaterialSymbol::DRAFT,
-            Family::Archive => MaterialSymbol::FOLDER_ZIP,
-            Family::Program => MaterialSymbol::TERMINAL,
-            Family::Font => MaterialSymbol::FONT_DOWNLOAD,
-            Family::Other => MaterialSymbol::INSERT_DRIVE_FILE,
+        match self.broken {
+            true => MaterialSymbol::LINK_OFF,
+            false => file_symbol(self.family),
         }
     }
 

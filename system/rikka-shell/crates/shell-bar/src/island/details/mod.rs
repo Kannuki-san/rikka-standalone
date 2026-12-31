@@ -1,7 +1,9 @@
+mod highlight;
 mod media;
 mod opened;
 mod peek;
 mod rows;
+mod stash;
 mod today;
 
 use rikka_types::Point;

@@ -4,8 +4,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::SystemTime;
 
-use files_core::{Entry, Family, Location};
-use rikka_mime::MimeType;
+use files_core::{Entry, Location};
+use rikka_mime::{Family, MimeType};
 use rikka_thumbnails::{Cache, Size};
 use rikka_types::Size as Pixels;
 

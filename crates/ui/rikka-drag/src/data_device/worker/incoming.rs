@@ -5,9 +5,9 @@ use rikka_types::DragAction;
 use rikka_wayland_client::wl_data_device_manager::DndAction;
 use rikka_wayland_client::wl_data_offer::WlDataOffer;
 
-use crate::wayland::data_device::actions::{wire, wire_all};
-use crate::wayland::data_device::drags::Answer;
-use crate::wayland::data_device::error::{Error, Result};
+use crate::data_device::actions::{wire, wire_all};
+use crate::data_device::drags::Answer;
+use crate::data_device::error::{Error, Result};
 
 pub(super) struct Incoming {
     pub(super) id: u64,

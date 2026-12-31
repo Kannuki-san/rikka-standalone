@@ -11,15 +11,17 @@ use std::sync::{Arc, MutexGuard};
 pub(crate) use descs::{Descs, SurfaceId};
 pub(crate) use positioner_state::{PositionerState, Unmapping};
 use rikka_blur::{Glass, ShadowCasting};
+use rikka_drag::{DragHost, Origin};
 use rikka_present::Presenter;
 use rikka_renderer::Renderer;
 use rikka_seat::Seats;
 use rikka_types::Size;
-use rikka_ui::{DragEnd, Event, Handler, RuntimeMessage, Ui, clear_drag_payload};
+use rikka_ui::{DragStart, Handler, RuntimeMessage, Ui};
 use rikka_ui_host::{Embedder, FrameOutcome, Hosted};
 use rikka_wayland::Host;
 use rikka_wayland_client::wl_compositor::WlCompositor;
 use rikka_wayland_client::wl_output::WlOutput;
+use rikka_wayland_client::wl_surface::WlSurface;
 use rikka_wayland_client::wp_alpha_modifier_v1::WpAlphaModifierV1;
 use rikka_wayland_client::zwlr_layer_shell_v1::ZwlrLayerShellV1;
 use rikka_wayland_client::zwlr_layer_surface_v1::ZwlrLayerSurfaceV1;
@@ -453,18 +455,17 @@ impl Surfaces {
         })
     }
 
-    pub(crate) fn service(&mut self, seats: &mut Seats) {
-        for hosted in self.embedder.values_mut() {
+    pub(crate) fn service(&mut self, seats: &mut Seats) -> Vec<(ObjectId, DragStart)> {
+        let mut lifted = Vec::new();
+        for (id, hosted) in self.embedder.iter_mut() {
             for request in hosted.ui.take_window_requests() {
                 tracing::debug!("layer surface ignores window request {request:?}");
             }
-            if hosted.ui.take_drag_start().is_some() {
-                hosted.ui.handle_event(Event::DragEnded(DragEnd::Aborted));
-                clear_drag_payload();
-            }
+            lifted.extend(hosted.ui.take_drag_start().map(|start| (*id, start)));
             let scale = u32::try_from(hosted.state.scale).unwrap_or(1);
             seats.show_cursor(hosted.state.role.surface(), hosted.ui.cursor(), scale);
         }
+        lifted
     }
 
     fn notify_moved(&mut self, screens: &Screens) {
@@ -499,6 +500,35 @@ impl Surfaces {
     fn renderer(&mut self) -> Result<MutexGuard<'_, Renderer>> {
         let starting = &mut self.starting;
         Ok(self.embedder.renderer_or_try_init(|| starting.take())?)
+    }
+}
+
+impl DragHost for Surfaces {
+    type Key = ObjectId;
+
+    fn wayland(&self) -> &Host {
+        &self.host
+    }
+
+    fn drawing_on(&self, surface: &WlSurface) -> Option<ObjectId> {
+        let id = surface.object_id();
+        let hosted = self.embedder.get(&id)?;
+        (!self.descs[hosted.state.desc].is_leaving()).then_some(id)
+    }
+
+    fn origin(&self, id: ObjectId) -> Option<Origin> {
+        self.embedder.get(&id).map(|hosted| Origin {
+            surface: hosted.state.role.surface().clone(),
+            scale: f64::from(hosted.state.scale),
+        })
+    }
+
+    fn ui(&mut self, id: ObjectId) -> Option<&mut Ui> {
+        self.embedder.get_mut(&id).map(|hosted| &mut hosted.ui)
+    }
+
+    fn renderer(&mut self) -> Option<MutexGuard<'_, Renderer>> {
+        self.embedder.renderer()
     }
 }
 

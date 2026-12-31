@@ -64,6 +64,11 @@ impl Watcher {
         self.watches.lock().watch(path, reach)
     }
 
+    /// Like [`Watcher::watch`], but a missing `path` is watched once it is there.
+    pub fn await_path(&self, path: &Path, reach: Reach) -> Result<()> {
+        self.watches.lock().await_path(path, reach)
+    }
+
     pub fn unwatch(&self, path: &Path) {
         self.watches.lock().unwatch(path);
     }

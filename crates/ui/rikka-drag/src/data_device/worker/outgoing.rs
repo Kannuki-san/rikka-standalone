@@ -1,11 +1,10 @@
 use std::os::fd::OwnedFd;
 use std::sync::Arc;
 
+use rikka_types::DragAction;
+use rikka_ui::DragEnd;
 use rikka_wayland_client::wl_data_source::WlDataSource;
 use rikka_wayland_client::xdg_toplevel_drag_v1::XdgToplevelDragV1;
-
-use crate::wayland::data_device::worker::End;
-use rikka_types::DragAction;
 
 pub(super) struct OutgoingDrag {
     pub(super) source: WlDataSource,
@@ -45,14 +44,14 @@ impl OutgoingDrag {
         self.performed = true;
     }
 
-    pub(super) fn finished(&self) -> End {
-        End::Landed(self.action.unwrap_or(DragAction::Copy))
+    pub(super) fn finished(&self) -> DragEnd {
+        DragEnd::Landed(self.action.unwrap_or(DragAction::Copy))
     }
 
-    pub(super) fn cancelled(&self) -> End {
+    pub(super) fn cancelled(&self) -> DragEnd {
         match self.performed {
-            true => End::Nowhere,
-            false => End::Aborted,
+            true => DragEnd::Nowhere,
+            false => DragEnd::Aborted,
         }
     }
 

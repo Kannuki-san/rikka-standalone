@@ -1,15 +1,19 @@
-use std::hash::Hash;
+//! The picture that follows the pointer during a drag.
+
 use std::time::{Duration, Instant};
 
-use rikka_renderer::{Present, Renderer, Scene, Uploads};
+use rikka_renderer::{Renderer, Scene, Uploads};
+use rikka_sync::MutexGuard;
 use rikka_theme::Theme;
 use rikka_types::Color;
 use rikka_ui::{DragIcon, Element, Rendering, State, Ui};
-use rikka_ui_host::{Embedder, Resources};
+
+use crate::resources::Resources;
 
 const PICTURE_POLL: Duration = Duration::from_millis(16);
 
-pub(crate) struct Carried {
+/// A drag icon as an interface of its own, blank once hidden.
+pub struct Carried {
     ui: Ui,
     blank: Ui,
     shown: bool,
@@ -19,7 +23,8 @@ pub(crate) struct Carried {
 }
 
 impl Carried {
-    pub(crate) fn new(renderer: &Renderer, icon: DragIcon, scale: f32) -> Self {
+    #[must_use]
+    pub fn new(renderer: &Renderer, icon: DragIcon, scale: f32) -> Self {
         let size = icon.size;
         let theme = icon.theme().clone();
         let mut ui = Ui::new(
@@ -42,20 +47,22 @@ impl Carried {
         }
     }
 
-    pub(crate) fn is_shown(&self) -> bool {
+    #[must_use]
+    pub fn is_shown(&self) -> bool {
         self.shown
     }
 
-    pub(crate) fn hide(&mut self) {
+    pub fn hide(&mut self) {
         self.shown = false;
         self.blank.request_frame();
     }
 
-    pub(crate) fn wants_draw(&self) -> bool {
+    #[must_use]
+    pub fn wants_draw(&self) -> bool {
         self.drawn().needs_render() || self.scene.has_damage()
     }
 
-    pub(crate) fn render(&mut self) -> &mut Scene {
+    pub fn render(&mut self) -> &mut Scene {
         let drawn = match self.shown {
             true => &mut self.ui,
             false => &mut self.blank,
@@ -91,7 +98,16 @@ impl Drop for Carried {
     }
 }
 
-pub(crate) trait Ghost {
+impl std::fmt::Debug for Carried {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Carried")
+            .field("shown", &self.shown)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Where a window system puts a [`Carried`] on the screen.
+pub trait Ghost {
     fn carried(&mut self) -> &mut Carried;
 
     fn wants_draw(&self) -> bool;
@@ -99,17 +115,14 @@ pub(crate) trait Ghost {
     fn draw(&mut self, renderer: &mut Renderer);
 }
 
-pub(crate) fn paint<K, S, W>(
+/// Draws `ghost` if it changed, and says when to look again while its pictures still load.
+pub fn paint<'r>(
     ghost: &mut impl Ghost,
-    hosting: &mut Embedder<K, S, W>,
-) -> Option<Instant>
-where
-    K: Eq + Hash + Clone + Send + 'static,
-    W: Present,
-{
+    renderer: impl FnOnce() -> Option<MutexGuard<'r, Renderer>>,
+) -> Option<Instant> {
     ghost.carried().settle_pictures();
     if ghost.wants_draw()
-        && let Some(mut renderer) = hosting.renderer()
+        && let Some(mut renderer) = renderer()
     {
         ghost.draw(&mut renderer);
     }

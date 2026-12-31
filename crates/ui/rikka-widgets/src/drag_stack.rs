@@ -1,8 +1,13 @@
-use std::path::Path;
-use std::sync::Arc;
+use rikka_symbols::MaterialSymbol;
+use rikka_theme::Theme;
+use rikka_types::{Color, Point, Rect, Size};
+use rikka_ui::text::TextRun;
+use rikka_ui::{
+    Corner, DragIcon, Element, IconGlyph, ImageSource, Length, PaintCtx, Quad, Styled as _, Widget,
+    measure_text,
+};
 
-use rikka_app::prelude::*;
-use rikka_ui::{DragIcon, Element};
+use crate::media::fit::ImageFit;
 
 const ART: f32 = 72.0;
 const MARGIN: f32 = 14.0;
@@ -14,12 +19,12 @@ const BADGE: f32 = 22.0;
 const BADGE_TEXT: f32 = 12.0;
 
 #[derive(Clone, Debug)]
-pub(crate) enum Art {
-    Picture { path: Arc<Path>, pixels: Size },
+pub enum DragArt {
+    Picture { source: ImageSource, pixels: Size },
     Glyph { symbol: MaterialSymbol, tint: Color },
 }
 
-pub(crate) fn lifted(theme: Theme, art: Art, count: usize) -> DragIcon {
+pub fn drag_stack(theme: Theme, art: DragArt, count: usize) -> DragIcon {
     let hotspot = Point::new(SIDE / 2.0, MARGIN + ART * 0.6);
     DragIcon::new(Size::new(SIDE, SIDE), hotspot, theme, move || {
         Element::new(Lifted {
@@ -32,7 +37,7 @@ pub(crate) fn lifted(theme: Theme, art: Art, count: usize) -> DragIcon {
 }
 
 struct Lifted {
-    art: Art,
+    art: DragArt,
     count: usize,
 }
 
@@ -66,10 +71,10 @@ impl Lifted {
     fn paint_art(&self, ctx: &mut PaintCtx<'_>, front: Rect) {
         let inner = front.inflate(-INSET);
         match &self.art {
-            Art::Picture { path, pixels } => {
-                ctx.draw_image(ImageFit::Contain.place(inner, *pixels), Arc::clone(path));
+            DragArt::Picture { source, pixels } => {
+                ctx.draw_image(ImageFit::Contain.place(inner, *pixels), source.clone());
             }
-            Art::Glyph { symbol, tint } => {
+            DragArt::Glyph { symbol, tint } => {
                 let glyph = Rect::from_center(inner.center(), Size::new(GLYPH, GLYPH));
                 ctx.draw_icon(glyph, IconGlyph::from(*symbol).spec(GLYPH), *tint);
             }

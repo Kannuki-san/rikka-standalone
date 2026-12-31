@@ -384,6 +384,13 @@ hour = "{hour}時"
 [shell.island.page]
 media = "メディア"
 today = "今日"
+stash = "一時保管"
+
+[shell.island.stash]
+count = "{count}個"
+clear = "すべて取り除く"
+refused = "保管できませんでした"
+unnamed = "画像"
 
 [shell.island.profile]
 power-saver = "省電力"

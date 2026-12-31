@@ -6,4 +6,5 @@ mod worker;
 
 pub(crate) use delivery::Delivery;
 pub(crate) use drags::{Answer, Drags, Icon, Start};
-pub(crate) use worker::{DragEvent, End};
+pub use worker::DragEvent;
+pub(crate) use worker::Step;

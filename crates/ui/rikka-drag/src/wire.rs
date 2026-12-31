@@ -1,6 +1,6 @@
 use rikka_ui::{Accept, Delivery, Offer};
 
-use crate::wayland::data_device::{self, Answer};
+use crate::data_device::{self, Answer};
 
 pub(super) struct Wire(pub(super) data_device::Delivery);
 

@@ -1,0 +1,27 @@
+[package]
+name = "rikka-drag"
+version.workspace = true
+edition.workspace = true
+
+[package.metadata.rikka]
+platforms = ["linux"]
+
+[lints]
+workspace = true
+
+[lib]
+test = false
+doctest = false
+
+[dependencies]
+rikka-present.workspace = true
+rikka-renderer.workspace = true
+rikka-sync.workspace = true
+rikka-types.workspace = true
+rikka-ui-host.workspace = true
+rikka-ui.workspace = true
+rikka-wayland-client.workspace = true
+rikka-wayland.workspace = true
+rikka-worker.workspace = true
+thiserror.workspace = true
+tracing.workspace = true

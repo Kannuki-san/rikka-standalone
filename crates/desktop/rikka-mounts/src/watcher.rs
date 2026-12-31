@@ -1,14 +1,13 @@
 use std::convert::Infallible;
 use std::fs::File;
-use std::io::{Seek, SeekFrom};
+use std::io::{self, Seek, SeekFrom};
 
 use rikka_worker::{EventFd, EventNotifier, Stop, Worker};
 use rustix::event::{PollFd, PollFlags, poll};
 
-use crate::error::{Error, Result};
+use crate::table::MOUNTINFO;
 
-const THREAD: &str = "rikka-music-mounts";
-const MOUNT_TABLE: &str = "/proc/self/mountinfo";
+const THREAD: &str = "rikka-mounts";
 
 struct Ending(EventNotifier);
 
@@ -20,28 +19,27 @@ impl Stop for Ending {
     }
 }
 
+/// Calls back, on a thread of its own, whenever something was mounted or unmounted.
 #[derive(Debug)]
-pub(crate) struct Mounts {
+pub struct MountWatcher {
     _worker: Worker<Ending>,
 }
 
-impl Mounts {
-    pub(crate) fn start(changed: impl Fn() + Send + 'static) -> Result<Mounts> {
-        let table = File::open(MOUNT_TABLE)
-            .map_err(|error| Error::Open(format!("{MOUNT_TABLE}: {error}")))?;
-        let (notifier, wake_fd) =
-            rikka_worker::event_fd().map_err(|error| Error::Open(format!("{THREAD}: {error}")))?;
+impl MountWatcher {
+    pub fn start(changed: impl Fn() + Send + 'static) -> io::Result<MountWatcher> {
+        let table = File::open(MOUNTINFO)?;
+        let (notifier, wake_fd) = rikka_worker::event_fd()?;
         let worker = Worker::spawn(THREAD, Ending(notifier), move || {
             Ok::<_, Infallible>(move || follow(table, &wake_fd, &changed))
         })
-        .map_err(|error| Error::Open(format!("{THREAD}: {error}")))?;
-        Ok(Mounts { _worker: worker })
+        .map_err(io::Error::other)?;
+        Ok(MountWatcher { _worker: worker })
     }
 }
 
 fn follow(mut table: File, wake_fd: &EventFd, changed: &impl Fn()) {
     if let Err(error) = reread(&mut table) {
-        tracing::warn!(%error, "failed to read {MOUNT_TABLE}, no longer watching mounts");
+        tracing::warn!(%error, "failed to read {MOUNTINFO}, no longer watching mounts");
         return;
     }
     loop {
@@ -53,7 +51,7 @@ fn follow(mut table: File, wake_fd: &EventFd, changed: &impl Fn()) {
             Ok(_) => {}
             Err(rustix::io::Errno::INTR) => continue,
             Err(error) => {
-                tracing::warn!(%error, "failed to poll {MOUNT_TABLE}, no longer watching mounts");
+                tracing::warn!(%error, "failed to poll {MOUNTINFO}, no longer watching mounts");
                 return;
             }
         }
@@ -64,15 +62,15 @@ fn follow(mut table: File, wake_fd: &EventFd, changed: &impl Fn()) {
             continue;
         }
         if let Err(error) = reread(&mut table) {
-            tracing::warn!(%error, "failed to read {MOUNT_TABLE}, no longer watching mounts");
+            tracing::warn!(%error, "failed to read {MOUNTINFO}, no longer watching mounts");
             return;
         }
         changed();
     }
 }
 
-fn reread(table: &mut File) -> std::io::Result<()> {
+fn reread(table: &mut File) -> io::Result<()> {
     table.seek(SeekFrom::Start(0))?;
-    std::io::copy(table, &mut std::io::sink())?;
+    io::copy(table, &mut io::sink())?;
     Ok(())
 }

@@ -1,7 +1,7 @@
 use rikka_theme::Theme;
 use rikka_types::{Rect, Size, Stylus};
 
-use crate::input::{Accept, DragStart, DragWindow};
+use crate::input::{Accept, DragOrigin, DragStart, DragWindow};
 use crate::task::{Action, Handler, IntoHandler};
 use crate::view::{Chain, State, StateAccess};
 use crate::window::WindowRequest;
@@ -15,7 +15,7 @@ pub(crate) struct DispatchShared {
     pub(crate) focus: FocusRequest,
     pub(crate) pressed: Option<u64>,
     pub(crate) handled: bool,
-    pub(crate) drag_start: Option<(u64, DragStart)>,
+    pub(crate) drag_start: Option<(DragOrigin, DragStart)>,
     pub(crate) drag_accept: Option<(u64, Accept)>,
     pub(crate) drag_window: Option<DragWindow>,
 }
@@ -208,8 +208,10 @@ impl EventCtx<'_> {
         self.raw.shared.handled = true;
     }
 
-    pub fn start_drag(&mut self, drag: DragStart) {
-        self.raw.shared.drag_start = Some((self.raw.instance, drag));
+    pub fn start_drag(&mut self, mut drag: DragStart) {
+        let on_end = std::mem::take(&mut drag.on_end);
+        let origin = DragOrigin::new(self.raw.instance, on_end, self.raw.chain);
+        self.raw.shared.drag_start = Some((origin, drag));
     }
 
     pub fn accept_drag(&mut self, accept: Accept) {

@@ -7,8 +7,11 @@ use shell_apps::Apps;
 use shell_feeds::{Daemons, Feeds, ScreenRecording};
 use shell_ime::InputMethods;
 use shell_kit::taskbar::{Edge, Shape, TaskbarLayout};
-use shell_kit::{Feature, KeyboardMode, Layer, Presence, Shell, SurfaceDesc, appearance};
+use shell_kit::{
+    Feature, KeyboardMode, Layer, Presence, Shell, StateFile, SurfaceDesc, appearance,
+};
 use shell_notifications::{History, Quiet};
+use shell_stash::Stash;
 
 use crate::centre::{self, Centre};
 use crate::indicators::{
@@ -22,6 +25,8 @@ use crate::tray::{self, Flyout, Fold};
 use crate::{dropdown_panel, frame, strip};
 
 const NAME: &str = "taskbar";
+
+const STASH: &str = "stash.json";
 
 #[derive(Debug)]
 pub struct Taskbar {
@@ -67,6 +72,7 @@ impl Feature for Taskbar {
             quiet: self.quiet,
             history: self.history,
             recording: self.recording,
+            stash: Stash::open(StateFile::state(STASH)),
             taskbar_layout,
             shelf: shelf.clone(),
             usage: usage.clone(),

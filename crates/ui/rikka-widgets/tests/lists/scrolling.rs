@@ -124,6 +124,21 @@ fn scrollable_scrolls_at_any_depth() {
     assert!(broken.is_empty(), "did not scroll: {broken:?}");
 }
 
+fn small_picture() -> Element {
+    let pixels = vec![255; 512 * 512 * 4];
+    let picture = image(ImageSource::Rgba {
+        width: 512,
+        height: 512,
+        pixels: pixels.into(),
+    });
+    scrollable(picture.size(36.0, 36.0)).fill().build()
+}
+
+#[test]
+fn picture_shown_small_takes_no_more_room_than_its_size() {
+    assert!(!scrolls("small picture", small_picture));
+}
+
 fn settle<S: State>(ui: &mut TypedUi<S>, from: Instant, scene: &mut Scene) -> Instant {
     let mut now = from;
     for _ in 0..16 {

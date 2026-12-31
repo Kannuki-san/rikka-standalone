@@ -1,6 +1,7 @@
 mod blocks;
 mod control;
 mod controls;
+mod drag_stack;
 mod dragging;
 mod dsl;
 mod fade_in;
@@ -12,6 +13,7 @@ mod swap;
 mod text;
 
 pub use control::ControlSize;
+pub use drag_stack::{DragArt, drag_stack};
 pub use dragging::drag_chip;
 
 pub use blocks::animated_position::{AnimatedPosition, animated_position};

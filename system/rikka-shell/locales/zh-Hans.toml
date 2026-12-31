@@ -384,6 +384,13 @@ hour = "{hour}时"
 [shell.island.page]
 media = "媒体"
 today = "今天"
+stash = "暂存"
+
+[shell.island.stash]
+count = "{count} 项"
+clear = "全部移除"
+refused = "无法暂存"
+unnamed = "图片"
 
 [shell.island.profile]
 power-saver = "省电"

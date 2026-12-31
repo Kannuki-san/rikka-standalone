@@ -4133,6 +4133,7 @@ dependencies = [
  "rikka-dialog",
  "rikka-dirs",
  "rikka-file-admin",
+ "rikka-file-icon",
  "rikka-file-operations",
  "rikka-format",
  "rikka-i18n",
@@ -6774,6 +6775,7 @@ dependencies = [
  "rikka-dirs",
  "rikka-fs",
  "rikka-image",
+ "rikka-mounts",
  "rikka-pool",
  "rikka-sqlite",
  "rikka-sync",
@@ -9428,6 +9430,7 @@ dependencies = [
  "rikka-blur",
  "rikka-clipboard",
  "rikka-clipboard-core",
+ "rikka-drag",
  "rikka-gpu",
  "rikka-heap",
  "rikka-i18n",
@@ -10490,6 +10493,23 @@ name = "rikka-dmabuf-placement"
 version = "0.1.0"
 
 [[package]]
+name = "rikka-drag"
+version = "0.1.0"
+dependencies = [
+ "rikka-present",
+ "rikka-renderer",
+ "rikka-sync",
+ "rikka-types",
+ "rikka-ui",
+ "rikka-ui-host",
+ "rikka-wayland",
+ "rikka-wayland-client",
+ "rikka-worker",
+ "thiserror 2.0.21",
+ "tracing",
+]
+
+[[package]]
 name = "rikka-effects"
 version = "0.1.0"
 dependencies = [
@@ -10728,6 +10748,14 @@ dependencies = [
  "serde_json",
  "tempfile",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "rikka-file-icon"
+version = "0.1.0"
+dependencies = [
+ "rikka-mime",
+ "rikka-symbols",
 ]
 
 [[package]]
@@ -11710,6 +11738,11 @@ dependencies = [
 [[package]]
 name = "rikka-mounts"
 version = "0.1.0"
+dependencies = [
+ "rikka-worker",
+ "rustix 1.1.6",
+ "tracing",
+]
 
 [[package]]
 name = "rikka-movie"
@@ -16572,10 +16605,12 @@ dependencies = [
  "jiff 1.1.1",
  "rikka-battery",
  "rikka-bluetooth",
+ "rikka-file-icon",
  "rikka-format",
  "rikka-ime",
  "rikka-llm",
  "rikka-llm-accounts",
+ "rikka-mime",
  "rikka-mpris",
  "rikka-network",
  "rikka-open",
@@ -16604,6 +16639,7 @@ dependencies = [
  "shell-ime",
  "shell-kit",
  "shell-notifications",
+ "shell-stash",
  "tracing",
 ]
 
@@ -17047,6 +17083,7 @@ name = "shell-runtime"
 version = "0.1.0"
 dependencies = [
  "rikka-blur",
+ "rikka-drag",
  "rikka-gpu",
  "rikka-present",
  "rikka-renderer",
@@ -17062,6 +17099,32 @@ dependencies = [
  "rikka-worker",
  "shell-kit",
  "thiserror 2.0.21",
+ "tracing",
+]
+
+[[package]]
+name = "shell-stash"
+version = "0.1.0"
+dependencies = [
+ "futures-util",
+ "rikka-dirs",
+ "rikka-format",
+ "rikka-fs",
+ "rikka-image",
+ "rikka-mime",
+ "rikka-mounts",
+ "rikka-open",
+ "rikka-sync",
+ "rikka-thumbnails",
+ "rikka-trash",
+ "rikka-types",
+ "rikka-ui",
+ "rikka-watch",
+ "rikka-worker",
+ "serde",
+ "serde_json",
+ "shell-kit",
+ "tempfile",
  "tracing",
 ]
 

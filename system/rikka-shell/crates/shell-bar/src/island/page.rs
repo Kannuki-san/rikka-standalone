@@ -4,22 +4,13 @@ use rikka_ui::{Label, MaterialSymbol, tr};
 pub(crate) enum Page {
     Media,
     Today,
+    Stash,
 }
 
 impl Page {
-    pub(crate) const ALL: [Page; 2] = [Page::Media, Page::Today];
-
     #[must_use]
     pub(crate) fn index(self) -> usize {
         self as usize
-    }
-
-    #[must_use]
-    pub(crate) fn towards(step: i32) -> Page {
-        match step > 0 {
-            true => Page::Today,
-            false => Page::Media,
-        }
     }
 
     #[must_use]
@@ -27,6 +18,7 @@ impl Page {
         match self {
             Page::Media => tr!("shell.island.page.media"),
             Page::Today => tr!("shell.island.page.today"),
+            Page::Stash => tr!("shell.island.page.stash"),
         }
     }
 
@@ -35,6 +27,7 @@ impl Page {
         match self {
             Page::Media => MaterialSymbol::MUSIC_NOTE,
             Page::Today => MaterialSymbol::CALENDAR_MONTH,
+            Page::Stash => MaterialSymbol::INVENTORY_2,
         }
     }
 }

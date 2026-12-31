@@ -26,6 +26,7 @@ rikka-audio-tags.workspace = true
 rikka-dirs.workspace = true
 rikka-fs.workspace = true
 rikka-image.workspace = true
+rikka-mounts.workspace = true
 rikka-pool.workspace = true
 rikka-sqlite.workspace = true
 rikka-sync.workspace = true

@@ -4,6 +4,7 @@ use std::sync::OnceLock;
 use rikka_renderer::{OffscreenTarget, Renderer};
 use rikka_types::Size;
 use rikka_ui::DragIcon;
+use rikka_ui_host::carried::{self, Carried};
 use windows::Win32::Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, POINT, SIZE, WPARAM};
 use windows::Win32::Graphics::Gdi::{
     AC_SRC_ALPHA, AC_SRC_OVER, BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BLENDFUNCTION,
@@ -19,7 +20,6 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{PCWSTR, w};
 
-use crate::carried::{self, Carried};
 use crate::error::Result;
 use crate::win32::window::placement;
 

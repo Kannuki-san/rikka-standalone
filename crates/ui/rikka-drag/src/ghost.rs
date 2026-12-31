@@ -1,16 +1,13 @@
-use rikka_present::Presenter;
 use std::time::Duration;
 
+use rikka_present::Presenter;
 use rikka_renderer::{
     Acquired, FrameStart, Present as _, Recorded, Renderer, Scene, SurfaceConfig,
 };
 use rikka_ui::DragIcon;
+use rikka_ui_host::carried::{self, Carried};
 use rikka_wayland::Host;
 use rikka_wayland_client::wl_surface::WlSurface;
-
-use crate::carried::{self, Carried};
-use crate::error::Result;
-use crate::wayland::drag::pixels;
 
 pub(crate) struct Ghost {
     carried: Carried,
@@ -24,7 +21,7 @@ impl Ghost {
         surface: &WlSurface,
         icon: DragIcon,
         scale: f32,
-    ) -> Result<Self> {
+    ) -> rikka_renderer::Result<Self> {
         let size = icon.size;
         let config = SurfaceConfig {
             transparent: true,
@@ -86,4 +83,8 @@ fn record(
         Acquired::Image(image) => presenter.record_image(renderer, scene, image),
         Acquired::Stale | Acquired::NotReady => Ok(Recorded::default()),
     }
+}
+
+fn pixels(logical: f32, scale: f32) -> u32 {
+    (logical * scale).round().max(1.0) as u32
 }

@@ -26,5 +26,7 @@ pub(crate) fn island(island: &Island) -> Element {
         ),
         Island::hover,
     )
+    .on_drag(Island::drag_over)
+    .on_drop(Island::drop_in)
     .build()
 }
