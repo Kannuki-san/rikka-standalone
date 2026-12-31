@@ -29,5 +29,5 @@ pub use places::Places;
 pub use power::power_symbol;
 pub use recording::ScreenRecording;
 pub use services::Services;
-pub use sky::{TemperatureRange, degrees, describe, sky, symbol};
+pub use sky::{TemperatureRange, coming_hours, degrees, describe, high_low, sky, symbol};
 pub use waveform::{Levels, waveform};

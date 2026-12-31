@@ -1,5 +1,5 @@
-use desk_layout::FirstDay;
 use jiff::civil::Weekday;
+use rikka_types::LocaleCategory;
 
 const SUNDAY_FIRST: &[&str] = &[
     "AG", "AS", "BD", "BR", "BS", "BT", "BW", "BZ", "CA", "CO", "DM", "DO", "ET", "GT", "GU", "HK",
@@ -12,45 +12,57 @@ const SATURDAY_FIRST: &[&str] = &[
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct Week {
-    pub(crate) first: Weekday,
+pub struct Week {
+    first: Weekday,
     weekend: [Weekday; 2],
 }
 
 impl Week {
     #[must_use]
-    pub(super) fn from_first_day(choice: FirstDay) -> Week {
-        let region = region();
-        let region = region.as_deref().unwrap_or_default();
-        let resting_early = SATURDAY_FIRST.contains(&region);
-        let first = match choice {
-            FirstDay::Saturday => Weekday::Saturday,
-            FirstDay::Sunday => Weekday::Sunday,
-            FirstDay::Monday => Weekday::Monday,
-            FirstDay::Locale if resting_early => Weekday::Saturday,
-            FirstDay::Locale if SUNDAY_FIRST.contains(&region) => Weekday::Sunday,
-            FirstDay::Locale => Weekday::Monday,
-        };
-        let weekend = match resting_early {
-            true => [Weekday::Friday, Weekday::Saturday],
-            false => [Weekday::Saturday, Weekday::Sunday],
-        };
-        Week { first, weekend }
+    pub fn local() -> Week {
+        Week::of_region(&region().unwrap_or_default())
     }
 
     #[must_use]
-    pub(crate) fn days(self) -> [Weekday; 7] {
+    pub fn of_region(region: &str) -> Week {
+        if SATURDAY_FIRST.contains(&region) {
+            return Week {
+                first: Weekday::Saturday,
+                weekend: [Weekday::Friday, Weekday::Saturday],
+            };
+        }
+        Week {
+            first: match SUNDAY_FIRST.contains(&region) {
+                true => Weekday::Sunday,
+                false => Weekday::Monday,
+            },
+            weekend: [Weekday::Saturday, Weekday::Sunday],
+        }
+    }
+
+    #[must_use]
+    pub fn starting(self, first: Weekday) -> Week {
+        Week { first, ..self }
+    }
+
+    #[must_use]
+    pub fn first(self) -> Weekday {
+        self.first
+    }
+
+    #[must_use]
+    pub fn days(self) -> [Weekday; 7] {
         std::array::from_fn(|step| self.first.wrapping_add(step as i64))
     }
 
     #[must_use]
-    pub(super) fn rests(self, day: Weekday) -> bool {
+    pub fn rests(self, day: Weekday) -> bool {
         self.weekend.contains(&day)
     }
 }
 
 fn region() -> Option<String> {
-    rikka_types::LocaleCategory::Time
+    LocaleCategory::Time
         .locale()
         .and_then(|locale| locale.territory().map(str::to_ascii_uppercase))
         .or_else(|| {

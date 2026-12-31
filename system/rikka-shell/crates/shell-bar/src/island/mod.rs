@@ -8,6 +8,7 @@ mod forecast;
 mod level;
 mod live;
 mod notice;
+mod page;
 mod pill;
 mod readout;
 mod state;

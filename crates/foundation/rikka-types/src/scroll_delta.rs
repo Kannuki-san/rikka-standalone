@@ -39,6 +39,15 @@ impl ScrollDelta {
         self.offset
     }
 
+    /// The offset along whichever axis moved further, for what scrolls one way only.
+    #[must_use]
+    pub fn along(self) -> f32 {
+        match self.offset.y.abs() >= self.offset.x.abs() {
+            true => self.offset.y,
+            false => self.offset.x,
+        }
+    }
+
     #[must_use]
     pub fn content(self) -> Point {
         -self.offset

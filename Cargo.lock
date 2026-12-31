@@ -16599,11 +16599,24 @@ dependencies = [
  "rikka-worker",
  "shell-activity",
  "shell-apps",
+ "shell-calendar",
  "shell-feeds",
  "shell-ime",
  "shell-kit",
  "shell-notifications",
  "tracing",
+]
+
+[[package]]
+name = "shell-calendar"
+version = "0.1.0"
+dependencies = [
+ "jiff 1.1.1",
+ "rikka-i18n",
+ "rikka-types",
+ "rikka-ui",
+ "rikka-widgets",
+ "shell-feeds",
 ]
 
 [[package]]
@@ -16701,7 +16714,6 @@ dependencies = [
  "rikka-dialog",
  "rikka-dirs",
  "rikka-format",
- "rikka-i18n",
  "rikka-media-format",
  "rikka-mpris",
  "rikka-open",
@@ -16715,6 +16727,7 @@ dependencies = [
  "rikka-weather",
  "rikka-widgets",
  "rikka-worker",
+ "shell-calendar",
  "shell-feeds",
  "shell-kit",
  "shell-wallpaper",

@@ -46,6 +46,7 @@ rikka-widgets.workspace = true
 rikka-worker.workspace = true
 shell-activity.workspace = true
 shell-apps.workspace = true
+shell-calendar.workspace = true
 shell-feeds.workspace = true
 shell-ime.workspace = true
 shell-kit.workspace = true

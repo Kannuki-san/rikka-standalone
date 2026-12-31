@@ -208,13 +208,9 @@ impl Deck {
         source: ScrollSource,
         ctx: &mut EventCtx<'_>,
     ) {
-        let offset = delta.offset();
         match source {
             ScrollSource::Wheel => {
-                let along = match offset.y.abs() >= offset.x.abs() {
-                    true => offset.y,
-                    false => offset.x,
-                };
+                let along = delta.along();
                 let rested = state.wheeled.is_none_or(|at| at.elapsed() >= WHEEL_REST);
                 if along != 0.0 && rested {
                     state.wheeled = Some(Instant::now());
@@ -226,7 +222,7 @@ impl Deck {
                     state.scrolling = Some(Scrolling::new(state.focus));
                 }
                 if let Some(scrolling) = &mut state.scrolling {
-                    scrolling.moved(offset.x);
+                    scrolling.moved(delta.offset().x);
                 }
                 if phase == ScrollPhase::Ended
                     && let Some(scrolling) = state.scrolling.take()

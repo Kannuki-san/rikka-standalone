@@ -706,6 +706,7 @@ shaders-theme-wallpaper = { path = "crates/ui/rikka-theme-wallpaper/shaders" }
 shell-activity = { path = "system/rikka-shell/crates/shell-activity" }
 shell-apps = { path = "system/rikka-shell/crates/shell-apps" }
 shell-bar = { path = "system/rikka-shell/crates/shell-bar" }
+shell-calendar = { path = "system/rikka-shell/crates/shell-calendar" }
 shell-capture = { path = "system/rikka-shell/crates/shell-capture" }
 shell-clipboard = { path = "system/rikka-shell/crates/shell-clipboard" }
 shell-color-picker = { path = "system/rikka-shell/crates/shell-color-picker" }

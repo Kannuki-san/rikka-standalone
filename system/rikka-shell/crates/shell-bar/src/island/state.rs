@@ -1,11 +1,13 @@
 use std::rc::Rc;
 use std::time::Duration;
 
+use jiff::civil::Date;
 use rikka_mpris::{Control, Player};
 use rikka_sound::Tap;
 use rikka_ui::{State, after_keyed, cancel, skip_view, stream};
 use rikka_weather::TemperatureUnit;
 use shell_activity::{Activity, ActivityEvent};
+use shell_calendar::Turn;
 use shell_feeds::osd::{Gauge, KeyPress, Readout, SHOWN_FOR};
 use shell_feeds::{Feeds, ScreenRecording};
 use shell_kit::{Need, Period, Placement};
@@ -15,9 +17,11 @@ use crate::island::clock::Clock;
 use crate::island::forecast::Forecast;
 use crate::island::live::{self, Live};
 use crate::island::notice;
+use crate::island::page::Page;
 
 const OPEN_AFTER: Duration = Duration::from_millis(120);
 const CLOSE_AFTER: Duration = Duration::from_millis(260);
+const RETURN_WITHIN: Duration = Duration::from_millis(2600);
 const PEEK_FOR: Duration = Duration::from_millis(2600);
 
 const INTENT: &str = "island.intent";
@@ -39,6 +43,10 @@ pub(crate) struct Island {
     hovering: bool,
     aimed: bool,
     showing: bool,
+    page: Page,
+    month: i32,
+    #[untracked]
+    turned: bool,
     peek: Option<ActivityEvent>,
     readout: Option<Readout>,
     holding_readout: bool,
@@ -70,6 +78,9 @@ impl Island {
             hovering: false,
             aimed: false,
             showing: false,
+            page: Page::Today,
+            month: 0,
+            turned: false,
             peek: None,
             readout: None,
             holding_readout: false,
@@ -128,16 +139,28 @@ impl Island {
 
     fn counts_seconds(&self) -> bool {
         self.recording.since().is_some()
-            || (self.is_open() && self.player().is_some_and(Player::is_playing))
+            || (self.is_open() && self.page() == Page::Media && self.is_playing())
+    }
+
+    fn is_playing(&self) -> bool {
+        self.player().is_some_and(Player::is_playing)
     }
 
     pub(crate) fn hover(&mut self, over: bool) {
         self.hovering = over;
-        let wait = match over {
-            true => OPEN_AFTER,
-            false => CLOSE_AFTER,
+        let wait = match (over, self.turned) {
+            (true, _) => OPEN_AFTER,
+            (false, true) => RETURN_WITHIN,
+            (false, false) => CLOSE_AFTER,
         };
         after_keyed(INTENT, wait, Island::settle);
+        skip_view();
+    }
+
+    pub(crate) fn moved_within(&mut self, page: Page) {
+        if page == self.page() {
+            self.turned = false;
+        }
         skip_view();
     }
 
@@ -160,10 +183,38 @@ impl Island {
             return;
         }
         self.showing = showing;
+        self.turned = false;
         if showing {
             self.peek = None;
+            self.month = 0;
+            self.page = match self.is_playing() {
+                true => Page::Media,
+                false => Page::Today,
+            };
         }
         self.pace();
+    }
+
+    pub(crate) fn turn_to(&mut self, page: Page) {
+        if self.player().is_none() || self.page == page {
+            skip_view();
+            return;
+        }
+        self.page = page;
+        self.turned = true;
+        self.pace();
+    }
+
+    pub(crate) fn turn_month(&mut self, turn: Turn) {
+        let month = match turn {
+            Turn::By(by) => self.month.saturating_add(by),
+            Turn::Home => 0,
+        };
+        if self.month == month {
+            skip_view();
+            return;
+        }
+        self.month = month;
     }
 
     fn event(&mut self, activities: Vec<Activity>) {
@@ -215,6 +266,7 @@ impl Island {
         self.readout = Some(readout);
         self.aimed = false;
         self.showing = false;
+        self.turned = false;
         self.peek = None;
         cancel(PEEKING);
         self.pace();
@@ -326,11 +378,25 @@ impl Island {
 
     #[must_use]
     pub(crate) fn is_open(&self) -> bool {
-        self.showing && self.offers_controls()
+        self.showing
     }
 
-    fn offers_controls(&self) -> bool {
-        self.player().is_some() || self.recording.since().is_some()
+    #[must_use]
+    pub(crate) fn page(&self) -> Page {
+        match self.player() {
+            Some(_) => self.page,
+            None => Page::Today,
+        }
+    }
+
+    #[must_use]
+    pub(crate) fn month(&self) -> i32 {
+        self.month
+    }
+
+    #[must_use]
+    pub(crate) fn today(&self) -> Date {
+        self.feeds.wall.today()
     }
 
     #[must_use]

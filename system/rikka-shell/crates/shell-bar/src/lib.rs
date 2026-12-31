@@ -6,6 +6,7 @@ mod dropdown_panel;
 mod feature;
 mod frame;
 mod glide;
+mod hourly;
 mod indicators;
 mod island;
 mod rim;
