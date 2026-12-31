@@ -15,7 +15,6 @@ const ENVIRONMENT: &str = include_str!("../../../prompts/environment.md");
 const CHAT: &str = include_str!("../../../prompts/chat.md");
 const CHAT_ENVIRONMENT: &str = include_str!("../../../prompts/chat_environment.md");
 const GUIDES: &str = include_str!("../../../prompts/guides.md");
-const MEMORY: &str = include_str!("../../../prompts/memory.md");
 const SKILLS: &str = include_str!("../../../prompts/skills.md");
 const COMPACT: &str = include_str!("../../../prompts/compact.md");
 const INTERJECTED: &str = include_str!("../../../prompts/interjected.md");
@@ -38,7 +37,6 @@ pub struct Prompts {
     chat: Prompt,
     chat_environment: Prompt,
     guides: Prompt,
-    memory: Prompt,
     skills: Prompt,
     compact: Prompt,
     interjected: Prompt,
@@ -62,7 +60,6 @@ impl Prompts {
             chat: Prompt::read("chat", CHAT)?,
             chat_environment: Prompt::read("chat_environment", CHAT_ENVIRONMENT)?,
             guides: Prompt::read("guides", GUIDES)?,
-            memory: Prompt::read("memory", MEMORY)?,
             skills: Prompt::read("skills", SKILLS)?,
             compact: Prompt::read("compact", COMPACT)?,
             interjected: Prompt::read("interjected", INTERJECTED)?,
@@ -91,11 +88,6 @@ impl Prompts {
     #[must_use]
     pub fn guides(&self) -> &Prompt {
         &self.guides
-    }
-
-    #[must_use]
-    pub fn memory(&self) -> &Prompt {
-        &self.memory
     }
 
     #[must_use]

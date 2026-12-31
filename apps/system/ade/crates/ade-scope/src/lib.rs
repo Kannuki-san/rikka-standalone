@@ -10,5 +10,5 @@ mod scope;
 
 pub use diagnostic::Diagnostic;
 pub use front_matter_error::FrontMatterError;
-pub use matter::{Fields, List, Text};
+pub use matter::{Fields, Text};
 pub use scope::Scope;

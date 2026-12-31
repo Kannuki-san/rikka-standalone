@@ -1,6 +1,6 @@
 # Rikka
 
-A Linux-only operating system built around its own Wayland compositor. This file holds the rules; project memory holds the map and the details.
+A Linux-only operating system built around its own Wayland compositor. This file holds the rules.
 
 ## Build
 

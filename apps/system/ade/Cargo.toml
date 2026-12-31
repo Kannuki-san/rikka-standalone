@@ -25,7 +25,6 @@ ade-files.workspace = true
 ade-git.workspace = true
 ade-guide.workspace = true
 ade-mcp.workspace = true
-ade-memory.workspace = true
 ade-paths.workspace = true
 ade-prompt.workspace = true
 ade-scope.workspace = true

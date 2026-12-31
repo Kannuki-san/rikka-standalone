@@ -197,17 +197,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "ade-memory"
-version = "0.1.0"
-dependencies = [
- "ade-scope",
- "rikka-fs",
- "serde",
- "tempfile",
- "thiserror 2.0.21",
-]
-
-[[package]]
 name = "ade-model-bodies"
 version = "0.1.0"
 dependencies = [
@@ -8767,7 +8756,6 @@ dependencies = [
  "ade-git",
  "ade-guide",
  "ade-mcp",
- "ade-memory",
  "ade-paths",
  "ade-prompt",
  "ade-scope",

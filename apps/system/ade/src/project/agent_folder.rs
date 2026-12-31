@@ -4,7 +4,7 @@ use ade_git::{Error, Repo};
 use ade_scope::Scope;
 use rikka_sync::Mutex;
 
-const SUMMARY: &str = "update agent notes";
+const SUMMARY: &str = "update agent folder";
 
 static SYNCING: Mutex<()> = Mutex::new(());
 

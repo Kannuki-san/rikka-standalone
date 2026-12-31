@@ -57,16 +57,6 @@ impl Fields {
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct List(Vec<String>);
-
-impl List {
-    #[must_use]
-    pub fn into_vec(self) -> Vec<String> {
-        self.0
-    }
-}
-
 impl<'de> Deserialize<'de> for Text {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Text, D::Error> {
         deserializer.deserialize_any(TextVisitor)
@@ -76,12 +66,6 @@ impl<'de> Deserialize<'de> for Text {
 impl<'de> Deserialize<'de> for Fields {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Fields, D::Error> {
         deserializer.deserialize_any(FieldsVisitor)
-    }
-}
-
-impl<'de> Deserialize<'de> for List {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<List, D::Error> {
-        deserializer.deserialize_any(ListVisitor)
     }
 }
 
@@ -191,69 +175,5 @@ impl<'de> Visitor<'de> for FieldsVisitor {
     fn visit_seq<A: SeqAccess<'de>>(self, mut list: A) -> Result<Fields, A::Error> {
         while list.next_element::<IgnoredAny>()?.is_some() {}
         Ok(Fields::default())
-    }
-}
-
-struct ListVisitor;
-
-impl<'de> Visitor<'de> for ListVisitor {
-    type Value = List;
-
-    fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("a list of text")
-    }
-
-    fn visit_seq<A: SeqAccess<'de>>(self, mut list: A) -> Result<List, A::Error> {
-        let mut words = Vec::new();
-        while let Some(word) = list.next_element::<Text>()? {
-            if let Some(word) = word.some() {
-                words.push(word.to_owned());
-            }
-        }
-        Ok(List(words))
-    }
-
-    fn visit_str<E>(self, value: &str) -> Result<List, E> {
-        Ok(List(
-            value
-                .split(',')
-                .map(str::trim)
-                .filter(|word| !word.is_empty())
-                .map(str::to_owned)
-                .collect(),
-        ))
-    }
-
-    fn visit_unit<E>(self) -> Result<List, E> {
-        Ok(List::default())
-    }
-
-    fn visit_none<E>(self) -> Result<List, E> {
-        Ok(List::default())
-    }
-
-    fn visit_some<D: Deserializer<'de>>(self, inner: D) -> Result<List, D::Error> {
-        List::deserialize(inner)
-    }
-
-    fn visit_bool<E>(self, _said: bool) -> Result<List, E> {
-        Ok(List::default())
-    }
-
-    fn visit_i64<E>(self, _said: i64) -> Result<List, E> {
-        Ok(List::default())
-    }
-
-    fn visit_u64<E>(self, _said: u64) -> Result<List, E> {
-        Ok(List::default())
-    }
-
-    fn visit_f64<E>(self, _said: f64) -> Result<List, E> {
-        Ok(List::default())
-    }
-
-    fn visit_map<A: MapAccess<'de>>(self, mut mapping: A) -> Result<List, A::Error> {
-        while mapping.next_entry::<IgnoredAny, IgnoredAny>()?.is_some() {}
-        Ok(List::default())
     }
 }

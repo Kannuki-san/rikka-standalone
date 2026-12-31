@@ -4,7 +4,6 @@ use std::sync::Arc;
 use ade_browser::{Browser, Engine, KIT as BROWSER};
 use ade_guide::Nearby;
 use ade_mcp::Hub;
-use ade_memory::DESCRIBED;
 use ade_prompt::{AGENT, Facts, Prompt, Prompts, SKILL};
 use ade_stage::{AgentApp, Embedding, Installed, Stage};
 use ade_thread::Assistant;
@@ -198,14 +197,6 @@ fn standing(
         let mut facts = facts.clone();
         facts.set("guides", catalogs.guides.render());
         standing.push(prompts.guides().body(&facts)?);
-    }
-
-    let memory = catalogs.memories.render();
-    if !memory.is_empty() {
-        let mut facts = facts.clone();
-        facts.set("memory", memory);
-        facts.set("described", DESCRIBED.to_string());
-        standing.push(prompts.memory().body(&facts)?);
     }
 
     if !catalogs.skills.is_empty() {

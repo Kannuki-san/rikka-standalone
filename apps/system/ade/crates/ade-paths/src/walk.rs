@@ -11,7 +11,7 @@ const BATCH: usize = 1024;
 
 const VCS: [&str; 6] = [".git", ".svn", ".hg", ".bzr", ".jj", ".sl"];
 
-const SEALED: [&str; 3] = [".rikka/worktrees/", ".rikka/memory/", ".rikka/tmp/"];
+const SEALED: [&str; 2] = [".rikka/worktrees/", ".rikka/tmp/"];
 
 pub(crate) fn walk(root: &Path) -> (Vec<String>, bool) {
     let results = Mutex::new(Vec::new());

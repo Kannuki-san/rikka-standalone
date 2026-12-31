@@ -45,7 +45,6 @@ fn skips_vcs_directories() {
 fn rikka_folders_are_offered_as_folders() {
     let root = project(&[
         ".rikka/worktrees/feature/src/main.rs",
-        ".rikka/memory/overview.md",
         ".rikka/tmp/build.log",
         ".rikka/skills/review/SKILL.md",
     ]);
@@ -58,7 +57,6 @@ fn rikka_folders_are_offered_as_folders() {
         all,
         [
             ".rikka/",
-            ".rikka/memory/",
             ".rikka/skills/",
             ".rikka/skills/review/",
             ".rikka/skills/review/SKILL.md",

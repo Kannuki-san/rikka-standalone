@@ -16,7 +16,6 @@ inputs = [
     "apps/system/ade/prompts/environment.md",
     "apps/system/ade/prompts/guides.md",
     "apps/system/ade/prompts/interjected.md",
-    "apps/system/ade/prompts/memory.md",
     "apps/system/ade/prompts/skills.md",
     "apps/system/ade/prompts/slept.md",
     "apps/system/ade/prompts/subagent.md",

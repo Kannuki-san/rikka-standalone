@@ -1,5 +1,5 @@
 use ade_scope::matter::read;
-use ade_scope::{Fields, FrontMatterError, List, Text};
+use ade_scope::{Fields, FrontMatterError, Text};
 use serde::Deserialize;
 
 #[derive(Debug, Default, Deserialize)]
@@ -44,9 +44,9 @@ struct Written {
     #[serde(default)]
     metadata: Fields,
     #[serde(default)]
-    tags: List,
+    tags: Text,
     #[serde(default, rename = "allowed-tools")]
-    allowed_tools: List,
+    allowed_tools: Text,
 }
 
 #[test]
@@ -92,14 +92,8 @@ Body
         Some("example-org")
     );
     assert_eq!(metadata.get("version").map(String::as_str), Some("1.0"));
-    assert_eq!(
-        front.tags.into_vec(),
-        ["documents", "pdf, forms", "text"].map(str::to_owned)
-    );
-    assert_eq!(
-        front.allowed_tools.into_vec(),
-        ["Bash(pdftotext:*)", "Read"].map(str::to_owned)
-    );
+    assert_eq!(front.tags.some(), None);
+    assert_eq!(front.allowed_tools.some(), None);
     assert_eq!(body, "Body");
 
     let (literal, _): (Written, &str) =

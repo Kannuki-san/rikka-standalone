@@ -2,7 +2,6 @@ use std::path::{Path, PathBuf};
 
 use ade_command::Commands;
 use ade_guide::Guides;
-use ade_memory::Memories;
 use ade_scope::Scope;
 use ade_skill::Skills;
 
@@ -13,7 +12,6 @@ pub(crate) struct Catalogs {
     pub(crate) skills: Skills,
     pub(crate) commands: Commands,
     pub(crate) guides: Guides,
-    pub(crate) memories: Memories,
 }
 
 impl Catalogs {
@@ -25,23 +23,17 @@ impl Catalogs {
     }
 
     fn of_project(root: &Path) -> Catalogs {
-        let catalogs = Catalogs {
+        Catalogs {
             skills: Skills::find(Some(root)),
             commands: Commands::find(Some(root)),
             guides: Guides::find(Some(root)),
-            memories: Memories::find(Some(root)),
-        };
-        if let Err(error) = catalogs.memories.write_index() {
-            tracing::warn!(%error, "failed to write memory index");
         }
-        catalogs
     }
 
     pub(crate) fn project_folders(root: &Path) -> impl Iterator<Item = PathBuf> {
         [
             Skills::folder(Scope::Project, Some(root)),
             Commands::folder(Scope::Project, Some(root)),
-            Memories::folder(Some(root)),
         ]
         .into_iter()
         .flatten()
@@ -53,8 +45,7 @@ impl Catalogs {
             .diagnostics()
             .iter()
             .chain(self.commands.diagnostics())
-            .chain(self.guides.diagnostics())
-            .chain(self.memories.diagnostics());
+            .chain(self.guides.diagnostics());
         for diagnostic in diagnostics {
             tracing::info!(
                 path = %diagnostic.path().display(),
