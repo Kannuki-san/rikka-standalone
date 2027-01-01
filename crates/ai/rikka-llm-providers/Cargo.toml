@@ -19,6 +19,7 @@ path = "tests/main.rs"
 futures-util.workspace = true
 rikka-llm-adapter.workspace = true
 rikka-llm-anthropic.workspace = true
+rikka-llm-antigravity.workspace = true
 rikka-llm-claude-code.workspace = true
 rikka-llm-codex.workspace = true
 rikka-llm-compatible.workspace = true

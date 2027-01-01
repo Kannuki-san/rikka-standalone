@@ -5,5 +5,6 @@ pub(crate) static ALL: &[&dyn DynAdapter] = &[
     &rikka_llm_openrouter::OpenRouterAdapter,
     &rikka_llm_claude_code::ClaudeCodeAdapter,
     &rikka_llm_codex::CodexAdapter,
+    &rikka_llm_antigravity::AntigravityAdapter,
     &rikka_llm_lumo::LumoAdapter,
 ];

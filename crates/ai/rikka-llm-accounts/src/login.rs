@@ -1,5 +1,5 @@
 use futures_util::Stream;
-use rikka_llm::CancelToken;
+use rikka_llm::{CancelToken, Trouble};
 use rikka_llm_providers::{Backend, Credential, Login, Prompt};
 
 use crate::error::Error;
@@ -8,7 +8,7 @@ use crate::error::Error;
 pub enum Step {
     Prompt(Backend, Prompt),
     Done(Backend, Credential),
-    Failed(Backend, String),
+    Failed(Backend, Trouble),
 }
 
 pub fn sign_in(backend: Backend, cancel: CancelToken) -> impl Stream<Item = Step> + Send {
@@ -38,7 +38,7 @@ async fn start(backend: Backend, cancel: CancelToken) -> (Step, Stage) {
 
     let login = match outcome {
         Ok(login) => login,
-        Err(refused) => return (Step::Failed(backend, refused.to_string()), Stage::Ended),
+        Err(refused) => return (refusal(backend, &refused), Stage::Ended),
     };
     if cancel.is_cancelled() {
         return (gave_up(backend), Stage::Ended);
@@ -60,11 +60,21 @@ async fn finish(backend: Backend, login: Login, cancel: CancelToken) -> Step {
         () = cancel.cancelled() => gave_up(backend),
         redeemed = login.finish() => match redeemed {
             Ok(credential) => Step::Done(backend, credential),
-            Err(refused) => Step::Failed(backend, refused.to_string()),
+            Err(refused) => refusal(backend, &refused),
         },
     }
 }
 
+fn refusal(backend: Backend, refused: &rikka_llm_providers::Error) -> Step {
+    Step::Failed(
+        backend,
+        match refused {
+            rikka_llm_providers::Error::SignIn(error) => Trouble::from(error),
+            refused => Trouble::new(refused.to_string()),
+        },
+    )
+}
+
 fn gave_up(backend: Backend) -> Step {
-    Step::Failed(backend, Error::Stopped.to_string())
+    Step::Failed(backend, Trouble::new(Error::Stopped.to_string()))
 }

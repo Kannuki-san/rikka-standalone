@@ -101,6 +101,16 @@ async fn compatible_messages_declare_only_loaded_tools() {
 }
 
 #[tokio::test]
+async fn cloud_code_declares_only_loaded_tools() {
+    let server = Server::streaming(&[]);
+    let model = server.cloud_code("gemini-3-flash");
+    let body = sent(&model, &loading(&model), &server).await;
+
+    let declared = &body["request"]["tools"][0]["functionDeclarations"];
+    assert_eq!(named(declared), ["search", "weather"]);
+}
+
+#[tokio::test]
 async fn responses_insert_loaded_tool_in_place() {
     let server = Server::streaming(&[]);
     let model = server.responses("gpt-5.5", ResponsesDialect::OpenAi);

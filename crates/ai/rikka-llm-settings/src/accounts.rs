@@ -1,16 +1,18 @@
 use std::collections::BTreeMap;
 
+use rikka_llm::Trouble;
 use rikka_llm_accounts::{Account, AccountId, Backend, Llm, Step};
 
 use crate::endpoint_form::{EndpointForm, Filled};
 use crate::models::Models;
+use crate::notice::warning;
 use crate::prelude::*;
 use crate::signing::Signing;
 
 #[derive(Debug)]
 struct SignInError {
     backend: Backend,
-    reason: String,
+    trouble: Trouble,
 }
 
 #[derive(Debug)]
@@ -81,13 +83,14 @@ impl Accounts {
         }
     }
 
-    pub(crate) fn error(&self) -> Option<Label> {
+    pub(crate) fn error(&self) -> Option<Banner> {
         let error = self.error.as_ref()?;
-        Some(tr!(
+        let message = tr!(
             "llm-settings.failed",
             provider = error.backend.label(),
-            reason = error.reason.as_str()
-        ))
+            reason = error.trouble.reason()
+        );
+        Some(warning(message, &error.trouble))
     }
 
     pub(crate) fn key(&self, backend: Backend) -> Option<&TextDocument> {
@@ -196,9 +199,9 @@ impl Accounts {
                 llm.set_credential(backend, credential);
                 self.show_kept_key(backend, llm);
             }
-            Step::Failed(backend, reason) => {
+            Step::Failed(backend, trouble) => {
                 self.signing = None;
-                self.error = Some(SignInError { backend, reason });
+                self.error = Some(SignInError { backend, trouble });
             }
         }
     }

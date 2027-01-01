@@ -84,7 +84,5 @@ fn extra(body: &Value) -> Option<Window> {
 }
 
 fn resets_at(published: &Value) -> Option<u64> {
-    let reset_time = published.get("resets_at")?.as_str()?;
-    let at: jiff::Timestamp = reset_time.parse().ok()?;
-    u64::try_from(at.as_second()).ok()
+    wire::moment_of(published.get("resets_at")?.as_str()?)
 }

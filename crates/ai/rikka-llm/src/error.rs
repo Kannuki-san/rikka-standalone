@@ -11,6 +11,9 @@ pub enum Error {
     #[error("API key rejected")]
     Unauthorized,
 
+    #[error("account verification required")]
+    Unverified { url: String },
+
     #[error("quota exhausted or request exceeds account limits")]
     QuotaExceeded,
 
@@ -72,6 +75,13 @@ pub enum Error {
 pub type Result<T, E = Error> = std::result::Result<T, E>;
 
 impl Error {
+    pub(crate) fn broken_off() -> Error {
+        Error::Transport(Box::new(std::io::Error::new(
+            std::io::ErrorKind::UnexpectedEof,
+            "the answer broke off",
+        )))
+    }
+
     #[must_use]
     pub fn is_transient(&self) -> bool {
         matches!(
@@ -93,6 +103,14 @@ impl Error {
     pub fn retry_after(&self) -> Option<Duration> {
         match self {
             Error::RateLimited { retry_after } => *retry_after,
+            _ => None,
+        }
+    }
+
+    #[must_use]
+    pub fn verification_url(&self) -> Option<&str> {
+        match self {
+            Error::Unverified { url } => Some(url),
             _ => None,
         }
     }

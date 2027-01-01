@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use rikka_llm::wire::{CompletionsDialect, MessagesDialect, ResponsesDialect};
 use rikka_llm::{Error, Stop};
 use serde_json::json;
@@ -72,6 +74,80 @@ async fn answer_that_breaks_off_is_not_whole() {
     assert!(matches!(cut, Err(Error::Transport(_))), "{cut:?}");
     let whole = respond(&[half, stop]).await.expect("the answer is whole");
     assert_eq!(whole.text(), "half");
+}
+
+#[tokio::test]
+async fn account_verification_carries_its_google_page() {
+    let refusal = |url: &str| {
+        json!({"error": {
+            "code": 403,
+            "message": "Verify your account to continue.",
+            "status": "PERMISSION_DENIED",
+            "details": [
+                {
+                    "@type": "type.googleapis.com/google.rpc.ErrorInfo",
+                    "reason": "VALIDATION_REQUIRED",
+                    "domain": "cloudcode-pa.googleapis.com",
+                    "metadata": {"validation_url": url}
+                },
+                {"@type": "type.googleapis.com/google.rpc.Help", "links": [{"url": url}]}
+            ]
+        }})
+    };
+    let page = "https://accounts.google.com/v3/signin/continue?plt=token&flowName=GlifWebSignIn";
+
+    for (url, verification) in [
+        (page, Some(page)),
+        ("https://example.test/continue", None),
+        ("http://accounts.google.com/continue", None),
+    ] {
+        let server = Server::failing(403, &refusal(url));
+        let model = server.cloud_code("gemini-3.1-flash-lite");
+        let refused = answer(&model, &model.chat().user("hi").build())
+            .await
+            .expect_err("the account is refused");
+        assert_eq!(refused.verification_url(), verification, "{url}");
+        if verification.is_none() {
+            assert!(
+                matches!(&refused, Error::Rejected(reason) if reason == "Verify your account to continue."),
+                "{refused:?}"
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn google_reasons_tell_refusals_apart() {
+    let refused = async |status: u16, reason: &str| {
+        let server = Server::failing(
+            status,
+            &json!({"error": {
+                "code": status,
+                "message": "No.",
+                "details": [
+                    {"@type": "type.googleapis.com/google.rpc.ErrorInfo", "reason": reason},
+                    {"@type": "type.googleapis.com/google.rpc.RetryInfo", "retryDelay": "1.5s"}
+                ]
+            }}),
+        );
+        let model = server.cloud_code("gemini-3-flash");
+        answer(&model, &model.chat().user("hi").build())
+            .await
+            .expect_err("the request is refused")
+    };
+
+    let spent = refused(429, "QUOTA_EXHAUSTED").await;
+    assert!(matches!(spent, Error::QuotaExceeded), "{spent:?}");
+    let hurried = refused(429, "RATE_LIMIT_EXCEEDED").await;
+    assert!(matches!(hurried, Error::RateLimited { .. }), "{hurried:?}");
+    assert_eq!(hurried.retry_after(), Some(Duration::from_millis(1500)));
+    let crowded = refused(429, "MODEL_CAPACITY_EXHAUSTED").await;
+    assert!(matches!(crowded, Error::Overloaded), "{crowded:?}");
+    let suspended = refused(403, "TOS_VIOLATION").await;
+    assert!(
+        matches!(&suspended, Error::Rejected(reason) if reason == "No."),
+        "{suspended:?}"
+    );
 }
 
 #[tokio::test]

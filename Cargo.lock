@@ -11315,6 +11315,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "rikka-llm-antigravity"
+version = "0.1.0"
+dependencies = [
+ "rikka-llm",
+ "rikka-llm-adapter",
+ "rikka-net",
+ "rikka-oauth",
+ "rikka-sync",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "rikka-llm-brand"
 version = "0.1.0"
 dependencies = [
@@ -11327,7 +11342,6 @@ dependencies = [
 name = "rikka-llm-claude-code"
 version = "0.1.0"
 dependencies = [
- "jiff 1.1.1",
  "rikka-llm",
  "rikka-llm-adapter",
  "rikka-net",
@@ -11399,6 +11413,7 @@ dependencies = [
  "rikka-llm",
  "rikka-llm-adapter",
  "rikka-llm-anthropic",
+ "rikka-llm-antigravity",
  "rikka-llm-claude-code",
  "rikka-llm-codex",
  "rikka-llm-compatible",

@@ -3,11 +3,11 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::Arc;
 
-use rikka_llm::Model;
 use rikka_llm::wire::{
-    Completions, CompletionsDialect, Messages, MessagesDialect, Responses, ResponsesDialect,
-    Transport, endpoint,
+    CloudCode, Completions, CompletionsDialect, Messages, MessagesDialect, Responses,
+    ResponsesDialect, Transport, endpoint,
 };
+use rikka_llm::{Model, ModelInfo};
 use rikka_net::HeaderMap;
 use serde_json::Value;
 
@@ -117,6 +117,17 @@ impl Server {
     #[must_use]
     pub fn completions(&self, model: &str, dialect: CompletionsDialect) -> Model {
         Completions::new(self.transport(), model, dialect).build()
+    }
+
+    #[must_use]
+    pub fn cloud_code(&self, model: &str) -> Model {
+        let model = ModelInfo::new(model, model, 200_000, 64_000);
+        self.listed_cloud_code(model)
+    }
+
+    #[must_use]
+    pub fn listed_cloud_code(&self, model: ModelInfo) -> Model {
+        CloudCode::new(self.transport(), model, "projects/42").build()
     }
 
     fn transport(&self) -> Transport {

@@ -9,6 +9,7 @@ use crate::content::Content;
 use crate::error::{Error, Result};
 use crate::event::Event;
 use crate::failure;
+use crate::random;
 use crate::reasoning::Reasoning;
 use crate::response::Response;
 use crate::stop::Stop;
@@ -98,10 +99,7 @@ impl Assemble for Assembler {
             return Ok(Vec::new());
         }
         if !self.stopped {
-            return Err(Error::Transport(Box::new(std::io::Error::new(
-                std::io::ErrorKind::UnexpectedEof,
-                "the answer broke off",
-            ))));
+            return Err(Error::broken_off());
         }
         self.conclude()
     }
@@ -285,7 +283,7 @@ impl Assembler {
         if !pending.announced && !pending.name.is_empty() {
             pending.announced = true;
             if pending.id.is_empty() {
-                pending.id = decode::minted_call_id();
+                pending.id = random::call_id();
             }
             events.push(Event::ToolStart {
                 index,
@@ -350,7 +348,7 @@ impl Assembler {
         }
         for call in std::mem::take(&mut self.calls) {
             let id = match call.id.is_empty() {
-                true => decode::minted_call_id(),
+                true => random::call_id(),
                 false => call.id,
             };
             let called = arguments(&call.arguments)
