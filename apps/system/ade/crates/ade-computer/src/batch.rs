@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use crate::{Computer, Shot};
 use rikka_tool::{Image, Media, Reply};
-use rikka_types::{Modifiers, PointerButton};
+use rikka_types::{CancelToken, Modifiers, PointerButton};
 use tokio::runtime::Handle;
 
 use crate::action::{Action, Click, Effect, Step};
@@ -82,7 +82,13 @@ impl Report {
     }
 }
 
-pub(crate) fn run(computer: &Computer, steps: &[Step], settling: Settling, seen: &Seen) -> Reply {
+pub(crate) fn run(
+    computer: &Computer,
+    steps: &[Step],
+    settling: Settling,
+    seen: &Seen,
+    given_up: &CancelToken,
+) -> Reply {
     let labels: Vec<String> = match steps {
         [step] => vec![step.name.clone()],
         steps => steps
@@ -99,18 +105,29 @@ pub(crate) fn run(computer: &Computer, steps: &[Step], settling: Settling, seen:
     let mut report = Report::default();
     let mut pending = None;
     for (index, step) in steps.iter().enumerate() {
+        if given_up.is_cancelled() {
+            break;
+        }
         if let Some(settle) = pending.take()
-            && let Some(note) = settle_screen(computer, settle, settling)
+            && let Some(note) = settle_screen(computer, settle, settling, given_up)
         {
             report.line(note);
         }
         if step.action.uses_input() {
-            Handle::current().block_on(turns.rested());
-            if turns.take_untold() {
-                report.give_way(&labels, index);
-                pending = Some(Settle::Idle);
-                break;
-            }
+            Handle::current().block_on(async {
+                tokio::select! {
+                    () = turns.rested() => {}
+                    () = given_up.cancelled() => {}
+                }
+            });
+        }
+        if given_up.is_cancelled() {
+            break;
+        }
+        if step.action.uses_input() && turns.take_untold() {
+            report.give_way(&labels, index);
+            pending = Some(Settle::Idle);
+            break;
         }
         let settle = match step.action.effect() {
             Effect::Changes => Some(Settle::Idle),
@@ -123,7 +140,7 @@ pub(crate) fn run(computer: &Computer, steps: &[Step], settling: Settling, seen:
             },
             Effect::Observes | Effect::Reports => None,
         };
-        match perform(computer, &step.action) {
+        match perform(computer, &step.action, given_up) {
             Ok(Outcome::Text(text)) => report.line(described(&labels[index], &text)),
             Ok(Outcome::Image { text, shot }) => {
                 if turns.take_untold() {
@@ -143,8 +160,8 @@ pub(crate) fn run(computer: &Computer, steps: &[Step], settling: Settling, seen:
         pending = settle;
     }
 
-    if let Some(settle) = pending {
-        if let Some(note) = settle_screen(computer, settle, settling) {
+    if let Some(settle) = pending.filter(|_| !given_up.is_cancelled()) {
+        if let Some(note) = settle_screen(computer, settle, settling, given_up) {
             report.line(note);
         }
         match computer.screenshot() {
@@ -169,7 +186,11 @@ fn described(label: &str, text: &str) -> String {
     }
 }
 
-fn perform(computer: &Computer, action: &Action) -> std::result::Result<Outcome, String> {
+fn perform(
+    computer: &Computer,
+    action: &Action,
+    given_up: &CancelToken,
+) -> std::result::Result<Outcome, String> {
     let text = |text: &str| Ok(Outcome::Text(text.to_owned()));
 
     match action {
@@ -276,7 +297,7 @@ fn perform(computer: &Computer, action: &Action) -> std::result::Result<Outcome,
             text("")
         }
         Action::Wait(duration) => {
-            std::thread::sleep(*duration);
+            let _is_given_up = given_up.wait_timeout(*duration);
             text("")
         }
         Action::Launch(command) => {
@@ -295,13 +316,19 @@ fn known_windows(computer: &Computer) -> std::result::Result<Vec<String>, String
         .collect())
 }
 
-fn settle_screen(computer: &Computer, settle: Settle, settling: Settling) -> Option<String> {
+fn settle_screen(
+    computer: &Computer,
+    settle: Settle,
+    settling: Settling,
+    given_up: &CancelToken,
+) -> Option<String> {
     let waited = match settle {
         Settle::Idle => computer.wait_idle(settling.idle),
         Settle::NewWindow { known_windows } => computer
             .wait_for_window(
                 |window| !known_windows.contains(&window.identifier),
                 settling.window,
+                given_up,
             )
             .and_then(|_| computer.wait_idle(settling.idle)),
     };

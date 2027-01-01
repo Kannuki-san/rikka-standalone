@@ -11,7 +11,7 @@ use rikka_input::Chord;
 use rikka_prompt::{Facts, Prompt};
 use rikka_sync::{Condvar, Mutex, MutexGuard};
 use rikka_tool::Function;
-use rikka_types::{Modifiers, PointerButton};
+use rikka_types::{CancelToken, Modifiers, PointerButton};
 
 use crate::bus::MachineBus;
 use crate::computer_tool;
@@ -248,8 +248,9 @@ impl Computer {
         &self,
         matches: impl Fn(&ScreenWindow) -> bool,
         timeout: Duration,
+        given_up: &CancelToken,
     ) -> Result<ScreenWindow> {
-        wait::wait_for_window(self.screen()?, &matches, timeout)
+        wait::wait_for_window(self.screen()?, &matches, timeout, given_up)
     }
 
     pub fn wait_idle(&self, timeout: Duration) -> Result<()> {

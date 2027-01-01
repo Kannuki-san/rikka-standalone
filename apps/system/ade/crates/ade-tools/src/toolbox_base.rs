@@ -2,7 +2,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use ade_web::Web;
-use rikka_agent::{Deferred, Function, Notices, Reply, ToolKitRegistry, ToolKitSet};
+use rikka_agent::{Deferred, Function, Reply, ToolKitRegistry, ToolKitSet};
 use rikka_file_edit::Files;
 use rikka_llm::{Tool, Value};
 use rikka_prompt::Facts;
@@ -42,6 +42,7 @@ pub(crate) struct ToolboxBase {
     toolkit_sets: Vec<ToolKitSet>,
     files: Arc<Files>,
     logs: Logs,
+    retained: usize,
     askpass: Option<PathBuf>,
     sandbox: Option<Sandbox>,
 }
@@ -53,6 +54,7 @@ pub(crate) struct Owned {
     pub(crate) askpass: Option<Askpass>,
     pub(crate) history: FileHistory,
     pub(crate) connected: Option<ToolKitSet>,
+    pub(crate) jobs: Jobs,
 }
 
 impl Owned {
@@ -72,6 +74,7 @@ impl Owned {
             secrets: Secrets::new(),
             history: FileHistory::default(),
             connected,
+            jobs: base.jobs(),
         }
     }
 }
@@ -83,7 +86,6 @@ pub(crate) struct ToolboxParts {
     pub(crate) toolkits: Option<ToolKitRegistry>,
     pub(crate) machine: Option<Arc<dyn Machine>>,
     pub(crate) questions: Option<Questions>,
-    pub(crate) jobs: Jobs,
 }
 
 impl ToolboxBase {
@@ -98,6 +100,7 @@ impl ToolboxBase {
         let docs = Docs::load()?;
         let facts = docs.facts();
         let logs = Logs::new(files.root(), most(docs.get(BASH)?, "kept_logs")?);
+        let retained = most(docs.get(BASH)?, "retain_bytes")?;
         Ok(ToolboxBase {
             docs,
             facts,
@@ -108,9 +111,14 @@ impl ToolboxBase {
             toolkit_sets: builder.toolkit_sets.clone(),
             files: Arc::new(files),
             logs,
+            retained,
             askpass: builder.askpass.clone(),
             sandbox: builder.sandbox.clone(),
         })
+    }
+
+    pub(crate) fn jobs(&self) -> Jobs {
+        Jobs::new(self.retained)
     }
 
     pub(crate) fn instantiate(&self, owned: Owned) -> Result<ToolboxParts> {
@@ -121,15 +129,14 @@ impl ToolboxBase {
             askpass,
             history,
             connected,
+            jobs,
         } = owned;
         let docs = &self.docs;
         let facts = &self.facts;
 
-        let bash = docs.get(BASH)?;
-        let jobs = Jobs::new(Notices::new(), most(bash, "retain_bytes")?);
         let (bash, sight) = match self.sandbox {
             Some(_) => (docs.get(SANDBOX)?, Sight::Inside),
-            None => (bash, Sight::Everywhere),
+            None => (docs.get(BASH)?, Sight::Everywhere),
         };
 
         let shell = bash::Bash {
@@ -236,7 +243,6 @@ impl ToolboxBase {
             toolkits: (!shelves.is_empty()).then(|| ToolKitRegistry::new(shelves)),
             machine,
             questions,
-            jobs,
         })
     }
 }

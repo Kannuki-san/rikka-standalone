@@ -4,6 +4,7 @@ use std::time::Duration;
 use ade_tools::{Error, Result};
 use rikka_prompt::{Facts, Prompt};
 use rikka_tool::{Function, Schema, Tool, Value};
+use rikka_types::CancelToken;
 
 use crate::computer::Computer;
 use crate::display::Display;
@@ -18,6 +19,14 @@ const STRINGS: [&str; 2] = ["text", "scroll_direction"];
 const NUMBERS: [&str; 2] = ["scroll_amount", "duration"];
 
 const SIDES: [&str; 2] = ["width", "height"];
+
+struct GiveUpOnDrop(CancelToken);
+
+impl Drop for GiveUpOnDrop {
+    fn drop(&mut self) {
+        self.0.cancel();
+    }
+}
 
 pub(crate) fn declare(computer: &Computer, prompt: &Prompt, facts: &Facts) -> Result<Function> {
     computer.name_tool(prompt.name());
@@ -51,9 +60,13 @@ pub(crate) fn declare(computer: &Computer, prompt: &Prompt, facts: &Facts) -> Re
         let seen = Arc::clone(&seen);
         async move {
             let steps = action::parse(input, limits)?;
-            tokio::task::spawn_blocking(move || batch::run(&computer, &steps, settling, &seen))
-                .await
-                .map_err(|error| format!("computer action panicked: {error}"))
+            let given_up = CancelToken::new();
+            let _guard = GiveUpOnDrop(given_up.clone());
+            tokio::task::spawn_blocking(move || {
+                batch::run(&computer, &steps, settling, &seen, &given_up)
+            })
+            .await
+            .map_err(|error| format!("computer action panicked: {error}"))
         }
     }))
 }

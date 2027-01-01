@@ -199,14 +199,13 @@ enum Stop {
 }
 
 impl Jobs {
-    #[must_use]
-    pub fn new(notices: Notices, retain: usize) -> Jobs {
+    pub(crate) fn new(retain: usize) -> Jobs {
         Jobs {
             inner: Arc::new(Inner {
                 next_id: AtomicU64::new(0),
                 jobs: Mutex::new(BTreeMap::new()),
                 changes: Mutex::default(),
-                notices,
+                notices: Notices::new(),
                 watcher: Mutex::new(None),
                 retain: retain.max(1),
             }),

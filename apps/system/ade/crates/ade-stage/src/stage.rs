@@ -33,7 +33,8 @@ impl std::fmt::Debug for Embedding {
     }
 }
 
-/// Everything one conversation's agent works on by itself: its computer, browser and apps.
+/// Everything one agent works on by itself: its computer, browser and apps. They close with the
+/// last clone.
 #[derive(Clone, Debug)]
 pub struct Stage {
     screens: Option<Screens>,
@@ -73,6 +74,16 @@ impl Stage {
             screens: None,
             apps: HostedApps::confined(installed, embedding, root.into()),
         }
+    }
+
+    fn beside(&self, apps: HostedApps) -> Arc<dyn Machine> {
+        Arc::new(Stage {
+            screens: self.browser().map(|browser| Screens {
+                computer: Computer::new(),
+                browser: browser.isolated(),
+            }),
+            apps,
+        })
     }
 
     #[must_use]
@@ -122,13 +133,11 @@ impl Machine for Stage {
     }
 
     fn isolated(&self) -> Arc<dyn Machine> {
-        Arc::new(Stage {
-            screens: self.browser().map(|browser| Screens {
-                computer: Computer::new(),
-                browser: browser.isolated(),
-            }),
-            apps: self.apps.isolated(),
-        })
+        self.beside(self.apps.isolated())
+    }
+
+    fn for_subagent(&self) -> Arc<dyn Machine> {
+        self.beside(self.apps.for_subagent())
     }
 
     fn keep_files_in(&self, history: History) {

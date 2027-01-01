@@ -6,6 +6,7 @@ mod browsing;
 mod catalogs;
 mod chat;
 mod composer;
+mod exhibition;
 mod explorer;
 mod file;
 mod git;

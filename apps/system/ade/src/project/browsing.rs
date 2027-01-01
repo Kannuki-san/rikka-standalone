@@ -15,12 +15,18 @@ const WIDEST_TITLE: f32 = 160.0;
 
 #[derive(Debug, Default)]
 pub(crate) struct Browsing {
+    turns: Turns,
     tabs: Vec<ShownTab>,
     address: TextDocument,
     addressed: Option<(u64, String)>,
 }
 
 impl Browsing {
+    pub(crate) fn open(&mut self, browser: &Browser) {
+        self.turns = browser.turns().clone();
+        self.follow(browser.tabs());
+    }
+
     pub(crate) fn is_shown(&self) -> bool {
         !self.tabs.is_empty()
     }
@@ -39,7 +45,7 @@ impl Browsing {
         }
     }
 
-    fn active(&self) -> Option<&ShownTab> {
+    pub(crate) fn active(&self) -> Option<&ShownTab> {
         self.tabs.iter().find(|tab| tab.active)
     }
 }
@@ -54,11 +60,11 @@ fn touch(event: &Event) -> Option<Touch> {
     }
 }
 
-pub(super) fn view(browsing: &Browsing, turns: &Turns) -> Element {
+pub(super) fn view(browsing: &Browsing) -> Element {
     let Some(tab) = browsing.active() else {
         return Element::empty();
     };
-    let turns = turns.clone();
+    let turns = browsing.turns.clone();
     let page = web_view(&tab.session)
         .at_least(CANVAS.0 as f32, CANVAS.1 as f32)
         .observe_input(move |event| {
@@ -185,17 +191,19 @@ fn asked(id: u64, dialog: &ShownDialog) -> Element {
 
 impl Project {
     fn browse(&mut self, work: impl FnOnce(&Browser) + Send + 'static) {
-        self.with_open_runner(|runner| {
-            if let Some(browser) = runner.browser().cloned() {
-                spawn_blocking(move || work(&browser), |(): ()| skip_view());
-            }
+        self.with_exhibition(|exhibition| {
+            exhibition.work(move |stage| {
+                if let Some(browser) = stage.browser() {
+                    work(browser);
+                }
+            });
         });
     }
 
     fn visit(&mut self, id: u64) {
         let typed = self
-            .runner()
-            .map(|runner| runner.browsing().address.text())
+            .exhibition()
+            .map(|exhibition| exhibition.browsing().address.text())
             .unwrap_or_default();
         self.browse(move |browser| browser.visit(id, &typed));
     }

@@ -22,9 +22,13 @@ const ACTIVATION_TOKEN: &str = "XDG_ACTIVATION_TOKEN";
 
 const EXIT_THREAD: &str = "ade-app-exit";
 
+const ENDED: &str = "this conversation has ended";
+
 type Watcher = Arc<dyn Fn() + Send + Sync>;
 
 type Pointer = Arc<dyn Fn(String) + Send + Sync>;
+
+type SharedHistory = Arc<Mutex<Option<History>>>;
 
 /// An app the agent has open, with the screen its windows are on.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -37,10 +41,10 @@ pub struct OpenedApp {
     pub opens_elsewhere: bool,
 }
 
-/// The apps one conversation's agent opens for itself.
+/// The apps one agent opens for itself.
 ///
 /// Their tools are on the shelf from the start; an app starts with the first call that needs
-/// it and stays until it is closed or the conversation goes.
+/// it and stays until it is closed or the last clone goes.
 #[derive(Clone)]
 pub struct HostedApps(Arc<Inner>);
 
@@ -54,7 +58,7 @@ pub(crate) struct Inner {
     open: Mutex<Open>,
     watcher: Mutex<Option<Watcher>>,
     pointer: Mutex<Option<Pointer>>,
-    history: Mutex<Option<History>>,
+    history: SharedHistory,
 }
 
 #[derive(Default)]
@@ -97,13 +101,13 @@ impl Follower {
 impl HostedApps {
     #[must_use]
     pub fn new(installed: Installed, embedding: Embedding, root: PathBuf) -> HostedApps {
-        HostedApps::with(installed, embedding, root, false)
+        HostedApps::with(installed, embedding, root, false, SharedHistory::default())
     }
 
     /// Only the apps that can be kept to `root`, and those kept to it.
     #[must_use]
     pub fn confined(installed: Installed, embedding: Embedding, root: PathBuf) -> HostedApps {
-        HostedApps::with(installed, embedding, root, true)
+        HostedApps::with(installed, embedding, root, true, SharedHistory::default())
     }
 
     fn with(
@@ -111,6 +115,7 @@ impl HostedApps {
         embedding: Embedding,
         root: PathBuf,
         is_confined: bool,
+        history: SharedHistory,
     ) -> HostedApps {
         let inner = Arc::new(Inner {
             installed: installed.clone(),
@@ -122,18 +127,28 @@ impl HostedApps {
             open: Mutex::default(),
             watcher: Mutex::default(),
             pointer: Mutex::default(),
-            history: Mutex::default(),
+            history,
         });
         installed.followed_by(Follower(Arc::downgrade(&inner)));
         HostedApps(inner)
     }
 
     pub(crate) fn isolated(&self) -> HostedApps {
+        self.beside(SharedHistory::default())
+    }
+
+    /// Apps of their own for an agent of the same conversation, whose history they keep files in.
+    pub(crate) fn for_subagent(&self) -> HostedApps {
+        self.beside(Arc::clone(&self.0.history))
+    }
+
+    fn beside(&self, history: SharedHistory) -> HostedApps {
         HostedApps::with(
             self.0.installed.clone(),
             self.0.embedding.clone(),
             self.0.root.clone(),
             self.0.is_confined,
+            history,
         )
     }
 
@@ -239,12 +254,9 @@ impl Inner {
                 let opener = opener.clone();
                 let app = opened.clone();
                 async move {
-                    match opener.upgrade() {
-                        Some(inner) => tokio::spawn(inner.reach(app))
-                            .await
-                            .map_err(|error| error.to_string())?,
-                        None => Err("this conversation has ended".to_owned()),
-                    }
+                    tokio::spawn(reach(opener, app))
+                        .await
+                        .map_err(|error| error.to_string())?
                 }
             }));
             recorded(&kit, &owner)
@@ -266,34 +278,6 @@ impl Inner {
         };
         let documents = link.documents(kit).await;
         documents.map_or_else(|_| Vec::new(), |documents| documents.files)
-    }
-
-    async fn reach(self: Arc<Inner>, app: AgentApp) -> Result<AppLink, String> {
-        let kit = app.manifest().kit().to_owned();
-        let title = app.manifest().title().to_owned();
-        let turn = Arc::clone(self.turns.lock().entry(kit.clone()).or_default());
-        let _turn = turn.lock().await;
-        if let Some(link) = self.live(&kit) {
-            return Ok(link);
-        }
-        let launching = Arc::clone(&self);
-        let (id, line) = tokio::task::spawn_blocking(move || launching.launch(&app))
-            .await
-            .map_err(|error| error.to_string())?
-            .map_err(|error| error.to_string())?;
-        let answered = match tokio::time::timeout(LAUNCH_PATIENCE, line.answered()).await {
-            Ok(Ok(link)) => Ok(link),
-            Ok(Err(reason)) => Err(format!("{title} ended before it was ready: {reason}")),
-            Err(_) => Err(format!(
-                "{title} did not open within {} seconds",
-                LAUNCH_PATIENCE.as_secs()
-            )),
-        };
-        match &answered {
-            Ok(link) => self.answered(id, &kit, link),
-            Err(_) => self.ended(id),
-        }
-        answered
     }
 
     fn live(&self, kit: &str) -> Option<AppLink> {
@@ -396,6 +380,38 @@ impl Inner {
             watcher();
         }
     }
+}
+
+/// The link to `app`, which starts first if it does not run. The apps are let go while one starts,
+/// so that it ends with them.
+async fn reach(owner: Weak<Inner>, app: AgentApp) -> Result<AppLink, String> {
+    let held = || owner.upgrade().ok_or_else(|| ENDED.to_owned());
+    let kit = app.manifest().kit().to_owned();
+    let title = app.manifest().title().to_owned();
+    let turn = Arc::clone(held()?.turns.lock().entry(kit.clone()).or_default());
+    let _turn = turn.lock().await;
+    let inner = held()?;
+    if let Some(link) = inner.live(&kit) {
+        return Ok(link);
+    }
+    let (id, line) = tokio::task::spawn_blocking(move || inner.launch(&app))
+        .await
+        .map_err(|error| error.to_string())?
+        .map_err(|error| error.to_string())?;
+    let answered = match tokio::time::timeout(LAUNCH_PATIENCE, line.answered()).await {
+        Ok(Ok(link)) => Ok(link),
+        Ok(Err(reason)) => Err(format!("{title} ended before it was ready: {reason}")),
+        Err(_) => Err(format!(
+            "{title} did not open within {} seconds",
+            LAUNCH_PATIENCE.as_secs()
+        )),
+    };
+    let inner = held()?;
+    match &answered {
+        Ok(link) => inner.answered(id, &kit, link),
+        Err(_) => inner.ended(id),
+    }
+    answered
 }
 
 async fn follow_pointing(inner: Weak<Inner>, link: AppLink, kit: String) {

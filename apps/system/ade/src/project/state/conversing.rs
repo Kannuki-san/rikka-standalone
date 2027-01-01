@@ -41,15 +41,13 @@ fn unready(error: &ade_thread::Error) -> Arc<str> {
 impl Project {
     pub(in crate::project) fn watch_agent(&mut self, job: u64) {
         self.put_away();
-        if let Some(runner) = self.runner_mut() {
-            runner.watch_agent(job);
-        }
+        let open = self.open.to_string();
+        self.turn_exhibition(&open, |runner| runner.watch_agent(job));
     }
 
     pub(in crate::project) fn watch_main(&mut self) {
-        if let Some(runner) = self.runner_mut() {
-            runner.watch_main();
-        }
+        let open = self.open.to_string();
+        self.turn_exhibition(&open, Runner::watch_main);
     }
 
     pub(crate) fn agent_said(&mut self, thread: &str) {
@@ -82,12 +80,11 @@ impl Project {
 
     pub(in crate::project) fn desk_event(&mut self, thread: &str, event: DeskEvent) {
         let working = self.is_working(thread);
-        let Some(runner) = self.runners.get_mut(thread) else {
-            skip_view();
+        let moved = event == DeskEvent::JobsMoved;
+        self.turn_exhibition(thread, |runner| runner.heard(event));
+        let Some(runner) = self.runners.get(thread) else {
             return;
         };
-        let moved = event == DeskEvent::JobsMoved;
-        runner.heard(event);
         if moved && runner.is_woken() {
             let thread = thread.to_owned();
             self.handle
@@ -169,10 +166,7 @@ impl Project {
     }
 
     pub(in crate::project) fn forward_input(&mut self, input: MachineInput) {
-        match self.runner_mut() {
-            Some(runner) => runner.queue_input(input),
-            None => skip_view(),
-        }
+        self.with_exhibition(|exhibition| exhibition.queue_input(input));
     }
 
     pub(in crate::project) fn with_runner(&mut self, thread: &str, act: impl FnOnce(&mut Runner)) {
@@ -731,7 +725,7 @@ impl Project {
             };
             self.open.set(next);
             self.uncover();
-            self.screens.leave_thread();
+            self.screens.leave();
             self.restore_draft();
             self.transcript.forget();
             self.read_history();

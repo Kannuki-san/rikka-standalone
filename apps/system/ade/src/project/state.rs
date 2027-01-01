@@ -295,7 +295,7 @@ impl Project {
         self.uncover();
     }
 
-    fn uncover(&mut self) {
+    pub(super) fn uncover(&mut self) {
         if self.screens.is_whole() {
             self.screens.stand_beside();
         }
@@ -502,7 +502,7 @@ impl Project {
         let left = self.open.to_string();
         self.open.set(id);
         self.discard_temporary(left);
-        self.screens.leave_thread();
+        self.screens.leave();
         self.restore_draft();
         self.transcript.forget();
         self.put_away();

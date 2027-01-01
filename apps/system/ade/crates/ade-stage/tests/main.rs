@@ -1,5 +1,7 @@
 use std::fs;
+use std::io::Read as _;
 use std::os::unix::fs::PermissionsExt as _;
+use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, OnceLock};
@@ -43,6 +45,7 @@ fn an_app_offers_its_tools() {
     if std::env::var_os(APP).is_none() {
         return;
     }
+    let _life = UnixStream::connect(LIFE);
     let screen = PathBuf::from(std::env::var_os("WAYLAND_DISPLAY").expect("a screen"));
     let declared = KIT.declared().expect("the kit declares its tools");
     let seat: Arc<OnceLock<ToolRegistration>> = Arc::default();
@@ -68,6 +71,9 @@ fn an_app_offers_its_tools() {
 }
 
 const WORK: &str = ".rikka/works/sketch.txt";
+
+/// A socket an app stays connected to for as long as it runs.
+const LIFE: &str = "life";
 
 /// Writes the way apps do: another file in the place of the last.
 fn put_in_place(drawn: &str) {
@@ -233,6 +239,36 @@ async fn going_back_puts_the_files_of_an_app_back() {
     assert_eq!(fs::read_to_string(&work).expect("drawn"), "a bigger cat");
     history.rewind(1).expect("back to the start");
     assert!(!work.exists());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_subagent_works_in_its_own_app_which_ends_with_it() {
+    let folder = tempfile::tempdir().expect("a folder for the app");
+    let kept = tempfile::tempdir().expect("a folder for the history");
+    let stage = stage(folder.path());
+    draw(&stage, "a cat").await;
+
+    let lives = UnixListener::bind(folder.path().join(LIFE)).expect("a socket");
+    let machine = stage.for_subagent();
+    let history = History::open(kept.path());
+    stage.keep_files_in(history.clone());
+    history.set_checkpoint(1);
+    let agents = Stage::of(&*machine).expect("a stage of its own");
+    draw(agents, "a dog").await;
+    assert_ne!(
+        agents.apps().opened()[0].embed,
+        stage.apps().opened()[0].embed
+    );
+
+    let (mut life, _) = lives.accept().expect("the agent's app runs");
+    life.set_read_timeout(Some(PATIENCE)).expect("a timeout");
+    drop(machine);
+    assert_eq!(life.read(&mut [0]).expect("the agent's app ends"), 0);
+    assert_eq!(stage.apps().opened().len(), 1, "the other app stays");
+
+    history.rewind(1).expect("one step back");
+    let work = folder.path().join(WORK);
+    assert_eq!(fs::read_to_string(&work).expect("drawn"), "a cat");
 }
 
 #[tokio::test(flavor = "multi_thread")]
