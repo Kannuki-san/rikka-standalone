@@ -1,8 +1,8 @@
 use rikka_sync::Mutex;
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
-use ade_tools::{Jobs, On, Ticket, Toolbox, Writer};
+use ade_tools::{Jobs, Machine, On, Ticket, Toolbox, Writer};
 use rikka_agent::{
     Agent, Budget, Compaction, CompactionPrompts, Error as AgentError, Event, Limit, Notice,
     Outcome,
@@ -107,9 +107,9 @@ struct TrackedWorker {
     recalled_account: Option<AccountId>,
     on: On,
     hired: Option<ConnectedModel>,
-    toolbox: Option<Arc<Toolbox>>,
+    jobs: Jobs,
+    at_work: Option<Toolbox>,
     writer: Writer,
-    running: bool,
     kept: bool,
     report: String,
     history: Option<Vec<Message>>,
@@ -124,10 +124,9 @@ impl TrackedWorker {
     }
 
     fn place_changes(&mut self) -> bool {
-        match (&self.toolbox, &mut self.transcript) {
-            (Some(toolbox), Some(transcript)) => transcript.place_changes(toolbox.jobs()),
-            _ => false,
-        }
+        self.transcript
+            .as_mut()
+            .is_some_and(|transcript| transcript.place_changes(&self.jobs))
     }
 
     fn account(&self) -> Option<AccountId> {
@@ -223,6 +222,15 @@ impl Subagents {
             .map(|transcript| transcript.snapshot(model))
     }
 
+    /// The machine a running agent works on. It closes with the run, so hold it no longer than a
+    /// single use takes.
+    #[must_use]
+    pub fn machine(&self, job: u64) -> Option<Weak<dyn Machine>> {
+        let workers = self.inner.workers.lock();
+        let machine = workers.get(&job)?.at_work.as_ref()?.machine()?;
+        Some(Arc::downgrade(machine))
+    }
+
     pub(crate) fn keep_in(&self, crew: Crew) {
         let jobs = self.inner.toolbox.jobs();
         let recalled = crew.recalled();
@@ -257,9 +265,9 @@ impl Subagents {
                     recalled_account: member.account,
                     on,
                     hired: None,
-                    toolbox: None,
+                    jobs: self.jobs_of(member.job),
+                    at_work: None,
                     writer,
-                    running: false,
                     kept: true,
                     report: member.report,
                     history: None,
@@ -329,20 +337,20 @@ impl Subagents {
         task: String,
         hired: ConnectedModel,
     ) -> MessageResult<Started> {
-        let toolbox = self.fresh_toolbox()?;
         let own = CancelToken::new();
         let on = running_on(&hired);
         let ticket = jobs.agent(&label, on.clone(), own.clone());
         let job = ticket.id();
-        self.follow_changes(job, &toolbox);
+        let own_jobs = self.jobs_of(job);
         let instructions = self.briefing(&hired);
-        let agent = match self.agent(run_context, &ticket, own, &toolbox, &hired, &instructions) {
-            Ok(agent) => agent,
-            Err(error) => {
-                ticket.abandon(&error);
-                return Err(error);
-            }
-        };
+        let (toolbox, agent) =
+            match self.equipped(run_context, &ticket, own, &own_jobs, &hired, &instructions) {
+                Ok(equipped) => equipped,
+                Err(error) => {
+                    ticket.abandon(&error);
+                    return Err(error);
+                }
+            };
 
         let kept = self.crew().is_some();
         let mut transcript = self.fresh_transcript(job);
@@ -353,9 +361,9 @@ impl Subagents {
             recalled_account: None,
             on,
             hired: Some(hired),
-            toolbox: Some(toolbox),
+            jobs: own_jobs,
+            at_work: Some(toolbox),
             writer: ticket.writer(),
-            running: true,
             kept,
             report: String::new(),
             history: None,
@@ -378,14 +386,6 @@ impl Subagents {
         hired: ConnectedModel,
     ) -> MessageResult<Started> {
         let worker = workers.get_mut(&job).expect("planned job should exist");
-        let toolbox = match &worker.toolbox {
-            Some(toolbox) => Arc::clone(toolbox),
-            None => {
-                let toolbox = self.fresh_toolbox()?;
-                self.follow_changes(job, &toolbox);
-                toolbox
-            }
-        };
         let mut transcript = match worker.transcript.take() {
             Some(transcript) => transcript,
             None => self.recalled_transcript(job)?,
@@ -402,8 +402,15 @@ impl Subagents {
                 "job {job} is no longer kept, so it cannot be run again"
             ));
         };
-        let agent = match self.agent(run_context, &ticket, own, &toolbox, &hired, &instructions) {
-            Ok(agent) => agent,
+        let (toolbox, agent) = match self.equipped(
+            run_context,
+            &ticket,
+            own,
+            &worker.jobs,
+            &hired,
+            &instructions,
+        ) {
+            Ok(equipped) => equipped,
             Err(error) => {
                 ticket.abandon(&error);
                 worker.transcript = Some(transcript);
@@ -421,9 +428,8 @@ impl Subagents {
         transcript.push_task(&task, None);
         worker.on = on;
         worker.hired = Some(hired);
-        worker.toolbox = Some(toolbox);
+        worker.at_work = Some(toolbox);
         worker.writer = ticket.writer();
-        worker.running = true;
         worker.transcript = Some(transcript);
         self.remember(job, worker, Standing::Running);
         self.run(ticket, agent, task, history);
@@ -431,21 +437,15 @@ impl Subagents {
         Ok(started)
     }
 
-    fn fresh_toolbox(&self) -> MessageResult<Arc<Toolbox>> {
-        self.inner
-            .toolbox
-            .for_subagent()
-            .map(Arc::new)
-            .map_err(|error| error.to_string())
-    }
-
-    fn follow_changes(&self, job: u64, toolbox: &Toolbox) {
+    fn jobs_of(&self, job: u64) -> Jobs {
+        let jobs = self.inner.toolbox.jobs_for_subagent();
         let inner = Arc::downgrade(&self.inner);
-        toolbox.jobs().watch(move || {
+        jobs.watch(move || {
             if let Some(inner) = inner.upgrade() {
                 Subagents { inner }.place_changes(job);
             }
         });
+        jobs
     }
 
     fn place_changes(&self, job: u64) {
@@ -473,9 +473,10 @@ impl Subagents {
                 let outcome = session.send(prompt).await;
                 match subagents.settle(job, ticket, session.history(), outcome) {
                     Some((pending, more)) => (ticket, prompt) = (pending, more),
-                    None => return,
+                    None => break,
                 }
             }
+            tokio::task::spawn_blocking(move || drop((session, subagents)));
         });
     }
 
@@ -494,11 +495,7 @@ impl Subagents {
         };
 
         if outcome.is_ok() {
-            let arrived = worker
-                .toolbox
-                .as_ref()
-                .map(|toolbox| toolbox.jobs().notices().take())
-                .unwrap_or_default();
+            let arrived = worker.jobs.notices().take();
             if !arrived.is_empty() {
                 let more = joined(&arrived);
                 if let Some(transcript) = worker.transcript.as_mut() {
@@ -513,7 +510,7 @@ impl Subagents {
 
         worker.place_changes();
         worker.history = (!worker.kept).then(|| history.to_vec());
-        worker.running = false;
+        worker.at_work = None;
         let end = ended(&outcome);
         let model = worker.model().to_owned();
         if let Some(transcript) = worker.transcript.as_mut() {
@@ -614,22 +611,27 @@ impl Subagents {
             .collect()
     }
 
-    fn agent(
+    fn equipped(
         &self,
         run_context: &RunContext,
         ticket: &Ticket,
         cancel: CancelToken,
-        toolbox: &Toolbox,
+        jobs: &Jobs,
         hired: &ConnectedModel,
         instructions: &[String],
-    ) -> MessageResult<Agent> {
+    ) -> MessageResult<(Toolbox, Agent)> {
+        let toolbox = self
+            .inner
+            .toolbox
+            .for_subagent(jobs.clone())
+            .map_err(|error| error.to_string())?;
         let writing = ticket.writer();
         let subagents = self.clone();
         let job = ticket.id();
 
-        Fitting {
+        let agent = Fitting {
             hired,
-            toolbox,
+            toolbox: &toolbox,
             key: format!("{}-{}", run_context.key, job),
             budget: self.inner.budget,
             folding: Some(self.inner.folding.clone()),
@@ -650,7 +652,8 @@ impl Subagents {
         .wait_for_notices(true)
         .cancel_token(cancel)
         .build()
-        .map_err(|error| error.to_string())
+        .map_err(|error| error.to_string())?;
+        Ok((toolbox, agent))
     }
 }
 
@@ -680,7 +683,7 @@ fn planned(
         ));
     };
 
-    if worker.running {
+    if worker.at_work.is_some() {
         if !jobs.state(job).is_some_and(|state| state.is_running()) {
             return Plan::Refused(format!(
                 "job {job} is being stopped; give it the task again once it has ended"
@@ -754,9 +757,7 @@ fn named_once(plans: &[Plan]) -> MessageResult<()> {
 
 fn sent(workers: &Workers, job: u64, task: &str) -> Started {
     let worker = workers.get(&job).expect("planned job should exist");
-    if let Some(toolbox) = &worker.toolbox {
-        toolbox.jobs().notices().post(Notice::new(message(task)));
-    }
+    worker.jobs.notices().post(Notice::new(message(task)));
     worker
         .writer
         .append_output(&carried(DispatchKind::Sent, task));

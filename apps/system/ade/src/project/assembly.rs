@@ -1,7 +1,8 @@
 use std::path::Path;
 use std::sync::Arc;
+use std::time::Duration;
 
-use ade_browser::{Browser, Engine, KIT as BROWSER};
+use ade_browser::{Engine, KIT as BROWSER};
 use ade_guide::Nearby;
 use ade_mcp::Hub;
 use ade_prompt::{AGENT, Facts, Prompt, Prompts, SKILL};
@@ -16,6 +17,8 @@ use crate::project::realm::Realm;
 use crate::setup::Setup;
 
 const ASKPASS: &str = "rikka-ade-askpass";
+
+const CLOSES_UNUSED_AFTER: Duration = Duration::from_secs(10 * 60);
 
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum AssemblyError {
@@ -93,6 +96,7 @@ fn assemble_chat(
                 .machine(Stage::confined(
                     assembly.installed.clone(),
                     assembly.embedding.clone(),
+                    CLOSES_UNUSED_AFTER,
                     root,
                 ))
                 .web(assembly.web.clone()),
@@ -131,9 +135,10 @@ fn assemble_project(
         Toolbox::builder(root)
             .granted(Catalogs::project_folders(root))
             .machine(Stage::new(
-                Browser::new(assembly.engine.clone()),
+                assembly.engine.clone(),
                 assembly.installed.clone(),
                 assembly.embedding.clone(),
+                CLOSES_UNUSED_AFTER,
                 root,
             ))
             .askpass(rikka_open::companion(ASKPASS))

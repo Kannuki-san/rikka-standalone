@@ -2,6 +2,7 @@ use std::sync::mpsc::{Receiver, SyncSender, TrySendError, sync_channel};
 use std::time::Duration;
 
 use rikka_input::Chord;
+use rikka_types::CancelToken;
 
 use crate::error::{Error, Result};
 
@@ -17,7 +18,10 @@ pub(crate) enum Command {
     Stop,
 }
 
-pub(crate) struct Queue(SyncSender<Command>);
+pub(crate) struct Queue {
+    commands: SyncSender<Command>,
+    stopping: CancelToken,
+}
 
 impl std::fmt::Debug for Queue {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -25,17 +29,29 @@ impl std::fmt::Debug for Queue {
     }
 }
 
-pub(crate) fn channel() -> (Queue, Receiver<Command>) {
-    let (sender, commands) = sync_channel(CAPACITY);
-    (Queue(sender), commands)
+pub(crate) struct Commands {
+    pub(crate) received: Receiver<Command>,
+    pub(crate) stopping: CancelToken,
+}
+
+pub(crate) fn channel() -> (Queue, Commands) {
+    let (commands, received) = sync_channel(CAPACITY);
+    let stopping = CancelToken::new();
+    let queue = Queue {
+        commands,
+        stopping: stopping.clone(),
+    };
+    (queue, Commands { received, stopping })
 }
 
 impl Queue {
     pub(crate) fn push(&self, command: Command) -> Result<()> {
-        self.0.try_send(command).map_err(|error| match error {
-            TrySendError::Full(_) => Error::QueueFull(CAPACITY),
-            TrySendError::Disconnected(_) => Error::Stopped,
-        })
+        self.commands
+            .try_send(command)
+            .map_err(|error| match error {
+                TrySendError::Full(_) => Error::QueueFull(CAPACITY),
+                TrySendError::Disconnected(_) => Error::Stopped,
+            })
     }
 
     pub(crate) fn sync(&self) -> Result<()> {
@@ -47,7 +63,8 @@ impl Queue {
 
 impl rikka_worker::Stop for Queue {
     fn stop(&self) {
-        if self.0.send(Command::Stop).is_err() {
+        self.stopping.cancel();
+        if self.commands.send(Command::Stop).is_err() {
             tracing::trace!("keyboard worker already stopped");
         }
     }

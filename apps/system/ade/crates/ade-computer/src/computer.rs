@@ -2,7 +2,7 @@ use std::any::Any;
 use std::path::PathBuf;
 use std::process::Command;
 use std::sync::{Arc, OnceLock, Weak};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use ade_tools::{Entry, Machine};
 use ade_turns::Turns;
@@ -11,7 +11,7 @@ use rikka_input::Chord;
 use rikka_prompt::{Facts, Prompt};
 use rikka_sync::{Condvar, Mutex, MutexGuard};
 use rikka_tool::Function;
-use rikka_types::{Modifiers, PointerButton};
+use rikka_types::{CancelToken, Modifiers, PointerButton};
 
 use crate::bus::MachineBus;
 use crate::computer_tool;
@@ -29,15 +29,17 @@ use crate::steward::{Duty, Steward, Stewarded};
 use crate::wait;
 use crate::watcher::{Event, Watcher};
 
-const REST: Duration = Duration::from_secs(10 * 60);
+pub(crate) const RESTED: &str =
+    "(the machine had closed with every program on it, since nobody used it for a while)";
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct Computer {
     inner: Arc<Inner>,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 struct Inner {
+    patience: Duration,
     state: Mutex<State>,
     settled: Condvar,
     watcher: Watcher,
@@ -50,6 +52,7 @@ struct State {
     power: Power,
     armed: Option<Armed>,
     boots: u64,
+    rested: bool,
 }
 
 #[derive(Debug)]
@@ -73,8 +76,7 @@ struct Running {
     stream: Option<FrameStream>,
     session: Session,
     boot: u64,
-    windows: bool,
-    used: Instant,
+    windows: Vec<String>,
 }
 
 impl State {
@@ -83,7 +85,7 @@ impl State {
             Power::On(running) => Status::open(
                 running.session.display(),
                 running.stream.is_some(),
-                running.windows,
+                !running.windows.is_empty(),
             ),
             Power::Off | Power::Starting(_) | Power::Failed(_) => Status::default(),
         }
@@ -117,9 +119,25 @@ fn stop(ended: Power, resetting: Option<Arc<MachineBus>>) {
 }
 
 impl Computer {
+    /// A machine that closes once neither the agent nor the person used it for `patience`.
     #[must_use]
-    pub fn new() -> Computer {
-        Computer::default()
+    pub fn new(patience: Duration) -> Computer {
+        Computer {
+            inner: Arc::new(Inner {
+                patience,
+                state: Mutex::default(),
+                settled: Condvar::default(),
+                watcher: Watcher::default(),
+                turns: Turns::default(),
+                tool: OnceLock::new(),
+            }),
+        }
+    }
+
+    /// Another machine that closes after the same time.
+    #[must_use]
+    pub fn isolated(&self) -> Computer {
+        Computer::new(self.inner.patience)
     }
 
     #[must_use]
@@ -248,12 +266,17 @@ impl Computer {
         &self,
         matches: impl Fn(&ScreenWindow) -> bool,
         timeout: Duration,
+        given_up: &CancelToken,
     ) -> Result<ScreenWindow> {
-        wait::wait_for_window(self.screen()?, &matches, timeout)
+        wait::wait_for_window(self.screen()?, &matches, timeout, given_up)
     }
 
     pub fn wait_idle(&self, timeout: Duration) -> Result<()> {
         wait::wait_idle(self.screen()?, &Source::FirstOutput, timeout)
+    }
+
+    pub(crate) fn take_rested(&self) -> bool {
+        std::mem::take(&mut self.inner.state.lock().rested)
     }
 
     pub(crate) fn name_tool(&self, name: &str) {
@@ -308,12 +331,13 @@ impl Computer {
     }
 
     fn news_since(&self, boots: u64) -> Option<String> {
-        let state = self.inner.state.lock();
+        let mut state = self.inner.state.lock();
         if state.boots == boots {
             return None;
         }
+        let rested = std::mem::take(&mut state.rested);
         let tool = self.inner.tool.get().map_or("", String::as_str);
-        match &state.power {
+        let news = match &state.power {
             Power::On(_) => Some(format!(
                 "(a program connected to this conversation's screen, so its machine started; \
                  check it with `{tool}` and `close` it when you are done)"
@@ -326,6 +350,12 @@ impl Computer {
                 "(this conversation's machine failed to start for a program that connected to its screen: {reason})"
             )),
             Power::Off => None,
+        };
+        match rested {
+            true => {
+                Some(news.map_or_else(|| RESTED.to_owned(), |news| format!("{RESTED}\n{news}")))
+            }
+            false => news,
         }
     }
 
@@ -333,7 +363,7 @@ impl Computer {
         let mut state = self.ready(Display::default())?;
         match &mut state.power {
             Power::On(running) => {
-                running.used = Instant::now();
+                self.inner.turns.mark_used();
                 action(&mut running.session)
             }
             Power::Off | Power::Starting(_) | Power::Failed(_) => Err(Error::Stopped),
@@ -352,6 +382,14 @@ impl Computer {
     fn with_input<T>(&self, action: impl FnOnce(&mut InputDriver) -> Result<T>) -> Result<T> {
         self.with_session(|session| action(session.input()))
     }
+}
+
+fn end(inner: &Inner, mut state: MutexGuard<'_, State>) {
+    let ended = std::mem::take(&mut state.power);
+    inner.watcher.notify(Event::Status(state.status()));
+    let resetting = state.reset_bus();
+    drop(state);
+    stop(ended, resetting);
 }
 
 fn begin(state: &mut State, display: Display) {
@@ -409,38 +447,50 @@ impl Stewarded for Stewardship {
                     .then(|| FrameStream::start(session.socket(), inner.watcher.clone())),
                 session,
                 boot,
-                windows: false,
-                used: Instant::now(),
+                windows: Vec::new(),
             })),
             Err(error) => {
                 tracing::warn!(%error, "failed to start the machine");
                 Power::Failed(error.to_string())
             }
         };
+        inner.turns.mark_used();
         inner.settled.notify_all();
         inner.watcher.notify(Event::Status(state.status()));
     }
 
-    fn observe(&self, boot: u64, windows: bool) {
+    fn observe(&self, boot: u64, windows: Vec<String>) {
         let Some(inner) = self.inner.upgrade() else {
             return;
         };
         let mut state = inner.state.lock();
+        let before = state.status();
         let Some(running) = state.running(boot) else {
             return;
         };
-        if running.windows != windows {
-            running.windows = windows;
-            running.used = Instant::now();
-            inner.watcher.notify(Event::Status(state.status()));
+        if running.windows == windows {
+            return;
+        }
+        running.windows = windows;
+        inner.turns.mark_used();
+        let status = state.status();
+        if status != before {
+            inner.watcher.notify(Event::Status(status));
         }
     }
 
-    fn rests_in(&self, boot: u64) -> Option<Duration> {
+    fn rest(&self, boot: u64) -> Option<Duration> {
         let inner = self.inner.upgrade()?;
         let mut state = inner.state.lock();
-        let running = state.running(boot).filter(|running| !running.windows)?;
-        Some(REST.saturating_sub(running.used.elapsed()))
+        state.running(boot)?;
+        let left = inner.turns.unused_in(inner.patience);
+        if !left.is_zero() {
+            return Some(left);
+        }
+        tracing::info!("the machine closes, since nobody used it for a while");
+        state.rested = true;
+        end(&inner, state);
+        None
     }
 
     fn lose(&self, boot: u64) {
@@ -448,14 +498,9 @@ impl Stewarded for Stewardship {
             return;
         };
         let mut state = inner.state.lock();
-        if state.running(boot).is_none() {
-            return;
+        if state.running(boot).is_some() {
+            end(&inner, state);
         }
-        let ended = std::mem::take(&mut state.power);
-        inner.watcher.notify(Event::Status(state.status()));
-        let resetting = state.reset_bus();
-        drop(state);
-        stop(ended, resetting);
     }
 
     fn retire(&self, reason: String) {
@@ -500,7 +545,7 @@ impl Machine for Computer {
     }
 
     fn isolated(&self) -> Arc<dyn Machine> {
-        Arc::new(Computer::new())
+        Arc::new(Computer::isolated(self))
     }
 
     fn enter(&self) -> Option<Box<dyn Entry>> {

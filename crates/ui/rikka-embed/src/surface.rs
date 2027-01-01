@@ -10,11 +10,14 @@ use crate::embed::Embed;
 use crate::order::{Order, Pane, PointerOrder, Scroll};
 use crate::shared::{Cursor, Layer};
 
+type Observer = Arc<dyn Fn(&Event) + Send + Sync>;
+
 /// The windows of an [`Embed`], filling the room the view gives them.
 #[must_use]
 #[derive(rikka_ui::Widget)]
 pub struct EmbedSurface {
     embed: Embed,
+    observer: Option<Observer>,
     #[style]
     style: Style,
 }
@@ -31,11 +34,21 @@ pub struct EmbedState {
 pub fn embed_view(embed: &Embed) -> EmbedSurface {
     EmbedSurface {
         embed: embed.clone(),
+        observer: None,
         style: Style::default(),
     }
 }
 
 impl EmbedSurface {
+    /// Tells `observer` every event the windows are given.
+    pub fn observe_input(
+        mut self,
+        observer: impl Fn(&Event) + Send + Sync + 'static,
+    ) -> EmbedSurface {
+        self.observer = Some(Arc::new(observer));
+        self
+    }
+
     fn follow(&self, state: &mut EmbedState) {
         if state.embed.as_ref() != Some(&self.embed) {
             *state = EmbedState {
@@ -217,6 +230,9 @@ impl Widget for EmbedSurface {
             shared.order(order);
         } else {
             return;
+        }
+        if let Some(observer) = &self.observer {
+            observer(event);
         }
         ctx.set_handled();
     }

@@ -96,7 +96,7 @@ impl Assistant {
     }
 
     #[must_use]
-    pub fn machine(&self) -> Option<&dyn Machine> {
+    pub fn machine(&self) -> Option<&Arc<dyn Machine>> {
         self.toolbox.machine()
     }
 

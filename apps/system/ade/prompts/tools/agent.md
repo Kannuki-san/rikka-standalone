@@ -16,6 +16,7 @@ effort = "Reasoning effort, clamped to the model's range; omit to match this con
 Starts or continues agents and returns their job IDs at once. Read each report with `{{job_tool}}` after its completion notice; never guess unread results.
 
 - New agents get the project instructions, not this conversation.
-- Agents share the project and machine: give them disjoint edit scopes. They cannot delegate or ask the person.
+- Agents share the project folder: give them disjoint edit scopes. They cannot delegate or ask the person.
+- Each agent has a screen, browser and apps of its own, which close when it reports; only the browser's sign-ins are shared. Agents can work on screens side by side, but one never sees what another has open: pass on addresses and saved files.
 - Set `model` or `effort` only when the person or project instructions ask. Both take effect when an agent starts: a running agent ignores them, a reported one resumes on them.
 - With `job`, `task` reaches a running agent at its next step or resumes an ended one with its history; use it for changed briefs and partial, empty or stopped runs. Name each job once per call.

@@ -82,6 +82,14 @@ impl Reply {
         self
     }
 
+    /// Puts `afterword` after the text of an answer, be it a reply or an error.
+    pub fn append_to(answer: Result<Reply, String>, afterword: &str) -> Result<Reply, String> {
+        match answer {
+            Ok(reply) => Ok(reply.appended(afterword)),
+            Err(error) => Err(error + afterword),
+        }
+    }
+
     #[must_use]
     pub fn map_text(mut self, map: impl FnOnce(String) -> String) -> Self {
         self.text = map(self.text);

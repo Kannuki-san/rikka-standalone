@@ -1,6 +1,4 @@
-use ade_browser::Browser;
-use ade_computer::Status;
-use ade_stage::{Handover, OpenedApp, Stage};
+use ade_stage::{Handover, OpenedApp};
 use rikka_app::prelude::*;
 use rikka_embed::embed_view;
 use rikka_input::Chord;
@@ -9,6 +7,8 @@ use rikka_widgets::{column, row, split};
 use crate::caption_button::caption_button;
 use crate::notice::notice;
 use crate::project::act::{act, given};
+use crate::project::attending::attend;
+use crate::project::exhibition::{Exhibition, ExhibitionId};
 use crate::project::outside::open_outside;
 use crate::project::runner::Runner;
 use crate::project::state::Project;
@@ -96,7 +96,7 @@ impl Screens {
         self.arrange(Extent::Beside);
     }
 
-    pub(super) fn leave_thread(&mut self) {
+    pub(super) fn leave(&mut self) {
         self.arrived = None;
         self.held_back = None;
     }
@@ -104,8 +104,8 @@ impl Screens {
 
 fn is_present(project: &Project) -> bool {
     project
-        .runner()
-        .is_some_and(|runner| !runner.exhibits().is_empty())
+        .exhibition()
+        .is_some_and(|exhibition| !exhibition.exhibits().is_empty())
 }
 
 pub(super) fn enlarged(project: &Project) -> Option<Exhibit> {
@@ -113,7 +113,7 @@ pub(super) fn enlarged(project: &Project) -> Option<Exhibit> {
         return None;
     };
     project
-        .runner()?
+        .exhibition()?
         .exhibits()
         .contains(&exhibit)
         .then_some(exhibit)
@@ -147,12 +147,11 @@ pub(super) fn beside(project: &Project, work: impl View) -> Element {
 }
 
 fn panel(project: &Project) -> Element {
-    let Some(runner) = project.runner() else {
+    let Some(exhibition) = project.exhibition() else {
         return Element::empty();
     };
-    let thread = project.open_thread();
     let arrived = project.screens().arrived;
-    let cards: Vec<Element> = runner
+    let cards: Vec<Element> = exhibition
         .exhibits()
         .iter()
         .map(|exhibit| {
@@ -160,7 +159,7 @@ fn panel(project: &Project) -> Element {
                 .reveal((arrived == Some(*exhibit)).then_some(Reveal::Start))
                 .fill_width()
                 .any()
-                .keyed((thread, *exhibit))
+                .keyed((exhibition.id(), *exhibit))
                 .transition(wipe(Wipe::Down))
         })
         .collect();
@@ -174,7 +173,7 @@ fn panel(project: &Project) -> Element {
         .padding(Space::SNUG)
         .fill_width(),
     )
-    .shows(thread)
+    .shows(exhibition.id())
     .place(&project.places().screens)
     .fill()
     .any()
@@ -182,7 +181,7 @@ fn panel(project: &Project) -> Element {
 
 fn card(project: &Project, exhibit: &Exhibit) -> Element {
     let exhibit = *exhibit;
-    let Some(runner) = project.runner() else {
+    let Some(exhibition) = project.exhibition() else {
         return Element::empty();
     };
     let widen = tool(
@@ -192,9 +191,9 @@ fn card(project: &Project, exhibit: &Exhibit) -> Element {
     );
     container(
         column! {
-            header(runner, exhibit, widen);
-            held_back(project.screens(), runner, exhibit);
-            body(runner, exhibit);
+            header(exhibition, exhibit, widen);
+            held_back(project.screens(), exhibition, exhibit);
+            body(exhibition, exhibit);
         }
         .fill_width(),
     )
@@ -206,7 +205,7 @@ fn card(project: &Project, exhibit: &Exhibit) -> Element {
 }
 
 pub(super) fn whole(project: &Project, exhibit: &Exhibit) -> Element {
-    let Some(runner) = project.runner() else {
+    let Some(exhibition) = project.exhibition() else {
         return Element::empty();
     };
     let narrow = tool(
@@ -215,10 +214,10 @@ pub(super) fn whole(project: &Project, exhibit: &Exhibit) -> Element {
         |project| project.screens_mut().stand_beside(),
     );
     column! {
-        header(runner, *exhibit, narrow);
-        held_back(project.screens(), runner, *exhibit);
+        header(exhibition, *exhibit, narrow);
+        held_back(project.screens(), exhibition, *exhibit);
         column! {
-            body(runner, *exhibit);
+            body(exhibition, *exhibit);
         }
         .justify(Justify::Center)
         .grow(1.0)
@@ -264,13 +263,13 @@ fn toggle_button(hidden: bool) -> Element {
     )
 }
 
-fn header(runner: &Runner, exhibit: Exhibit, resize: Element) -> Option<Element> {
+fn header(exhibition: &Exhibition, exhibit: Exhibit, resize: Element) -> Option<Element> {
     let (symbol, title) = match exhibit {
         Exhibit::Computer => (MaterialSymbol::COMPUTER, tr!("ade.machine.screen")),
         Exhibit::Browser => (MaterialSymbol::PUBLIC, tr!("ade.browser.title")),
         Exhibit::App(id) => (
             MaterialSymbol::WIDGETS,
-            Label::from(runner.app(id)?.title.clone()),
+            Label::from(exhibition.app(id)?.title.clone()),
         ),
     };
     let closing = match exhibit {
@@ -281,7 +280,7 @@ fn header(runner: &Runner, exhibit: Exhibit, resize: Element) -> Option<Element>
         row! {
             icon(symbol).extent(Length::px(GLYPH)).color(palette().text_muted);
             text(title).label().no_wrap().grow(1.0).min_width(0.0);
-            outside(runner, exhibit);
+            outside(exhibition, exhibit);
             resize;
             tool(MaterialSymbol::CLOSE, closing, move |project| project.close_exhibit(exhibit));
         }
@@ -295,11 +294,11 @@ fn header(runner: &Runner, exhibit: Exhibit, resize: Element) -> Option<Element>
     )
 }
 
-fn outside(runner: &Runner, exhibit: Exhibit) -> Option<Element> {
+fn outside(exhibition: &Exhibition, exhibit: Exhibit) -> Option<Element> {
     let label = match exhibit {
         Exhibit::Computer => return None,
         Exhibit::Browser => tr!("ade.browser.outside"),
-        Exhibit::App(id) if runner.app(id)?.opens_elsewhere => tr!("ade.screens.elsewhere"),
+        Exhibit::App(id) if exhibition.app(id)?.opens_elsewhere => tr!("ade.screens.elsewhere"),
         Exhibit::App(_) => tr!("ade.screens.outside"),
     };
     Some(tool(MaterialSymbol::OPEN_IN_NEW, label, move |project| {
@@ -307,18 +306,18 @@ fn outside(runner: &Runner, exhibit: Exhibit) -> Option<Element> {
     }))
 }
 
-fn held_back(screens: &Screens, runner: &Runner, exhibit: Exhibit) -> Option<Element> {
+fn held_back(screens: &Screens, exhibition: &Exhibition, exhibit: Exhibit) -> Option<Element> {
     let (id, reason) = screens.held_back.as_ref()?;
     if exhibit != Exhibit::App(*id) {
         return None;
     }
     let (message, color) = match reason {
         HeldBack::Unsaved => (
-            tr!("ade.screens.unsaved", app = &runner.app(*id)?.title),
+            tr!("ade.screens.unsaved", app = &exhibition.app(*id)?.title),
             palette().accent,
         ),
         HeldBack::Empty => (
-            tr!("ade.screens.empty", app = &runner.app(*id)?.title),
+            tr!("ade.screens.empty", app = &exhibition.app(*id)?.title),
             palette().accent,
         ),
         HeldBack::Failed(reason) => (Label::from(reason.clone()), palette().danger),
@@ -334,15 +333,19 @@ fn held_back(screens: &Screens, runner: &Runner, exhibit: Exhibit) -> Option<Ele
     )
 }
 
-fn body(runner: &Runner, exhibit: Exhibit) -> Element {
+fn body(exhibition: &Exhibition, exhibit: Exhibit) -> Element {
     match exhibit {
-        Exhibit::Computer => machine::view(runner.machine()),
-        Exhibit::Browser => runner.browser().map_or_else(Element::empty, |browser| {
-            browsing::view(runner.browsing(), browser.turns())
-        }),
-        Exhibit::App(id) => match runner.app(id) {
+        Exhibit::Computer => machine::view(exhibition.machine()),
+        Exhibit::Browser => browsing::view(exhibition.browsing()),
+        Exhibit::App(id) => match exhibition.app(id) {
             Some(app) if app.embed.windows().is_empty() => frame(opening(app)).any(),
-            Some(app) => frame(embed_view(&app.embed).fill()).any(),
+            Some(app) => {
+                let turns = app.turns.clone();
+                let windows = embed_view(&app.embed)
+                    .observe_input(move |event| attend(&turns, event))
+                    .fill();
+                frame(windows).any()
+            }
             None => Element::empty(),
         },
     }
@@ -388,6 +391,59 @@ pub(crate) fn tool_when(
 }
 
 impl Project {
+    pub(super) fn exhibition(&self) -> Option<&Exhibition> {
+        self.runner()?.exhibition()
+    }
+
+    pub(super) fn with_exhibition(&mut self, act: impl FnOnce(&mut Exhibition)) {
+        self.with_open_runner(|runner| match runner.exhibition_mut() {
+            Some(exhibition) => act(exhibition),
+            None => skip_view(),
+        });
+    }
+
+    pub(super) fn turn_exhibition(&mut self, thread: &str, turn: impl FnOnce(&mut Runner)) {
+        let left = self.exhibition().map(Exhibition::id);
+        let was_present = is_present(self);
+        self.with_runner(thread, turn);
+        if self.exhibition().map(Exhibition::id) == left {
+            return;
+        }
+        if was_present || is_present(self) {
+            motion::reshape();
+        }
+        self.uncover();
+        self.screens_mut().leave();
+    }
+
+    pub(super) fn exhibited(
+        &mut self,
+        thread: &str,
+        id: ExhibitionId,
+        follow: impl FnOnce(&mut Exhibition),
+    ) {
+        let is_open = thread == self.open_thread();
+        let mut lineup = None;
+        let mut is_over = false;
+        self.with_runner(thread, |runner| match runner.exhibition_of(id) {
+            Some(exhibition) => {
+                follow(exhibition);
+                lineup = exhibition.line_up();
+                is_over = !is_open && runner.is_idle();
+            }
+            None => skip_view(),
+        });
+        if is_over {
+            self.release_idle();
+        }
+        if let Some(lineup) = lineup
+            && self.exhibition().map(Exhibition::id) == Some(id)
+        {
+            motion::reshape();
+            self.screens_mut().follow(&lineup);
+        }
+    }
+
     pub(super) fn toggle_screens(&mut self) {
         if !is_present(self) {
             return skip_view();
@@ -401,39 +457,47 @@ impl Project {
     }
 
     fn close_exhibit(&mut self, exhibit: Exhibit) {
-        self.with_open_runner(|runner| match exhibit {
-            Exhibit::Computer => runner.close_machine(),
-            Exhibit::Browser => runner.close_browser(),
-            Exhibit::App(id) => runner.close_app(id),
-        });
+        self.with_exhibition(|exhibition| exhibition.close(exhibit));
     }
 
     fn open_outside(&mut self, exhibit: Exhibit) {
-        let Some(stage) = self.runner().and_then(Runner::stage).cloned() else {
+        let Some(exhibition) = self.exhibition() else {
             return;
         };
         match exhibit {
             Exhibit::Computer => {}
-            Exhibit::Browser => open_page(&stage),
+            Exhibit::Browser => {
+                if let Some(page) = exhibition.browsing().active() {
+                    open_outside(page.uri.clone());
+                }
+            }
             Exhibit::App(id) => {
+                let Some(apps) = exhibition.with_stage(|stage| stage.apps().clone()) else {
+                    return;
+                };
+                let exhibition = exhibition.id();
                 self.screens_mut().held_back = None;
-                let thread = self.open_thread().to_owned();
                 spawn(
                     async move {
                         let token = tokio::task::spawn_blocking(rikka_app::activation_token);
                         let token = token.await.ok().flatten();
-                        stage.apps().open_outside(id, token).await
+                        apps.open_outside(id, token).await
                     },
                     given(move |project, opened: Result<Handover, String>| {
-                        project.opened_outside(&thread, id, opened);
+                        project.opened_outside(exhibition, id, opened);
                     }),
                 );
             }
         }
     }
 
-    fn opened_outside(&mut self, thread: &str, id: u64, opened: Result<Handover, String>) {
-        if self.open_thread() != thread {
+    fn opened_outside(
+        &mut self,
+        exhibition: ExhibitionId,
+        id: u64,
+        opened: Result<Handover, String>,
+    ) {
+        if self.exhibition().map(Exhibition::id) != Some(exhibition) {
             return skip_view();
         }
         let reason = match opened {
@@ -443,38 +507,5 @@ impl Project {
             Err(reason) => HeldBack::Failed(reason),
         };
         self.screens_mut().held_back = Some((id, reason));
-    }
-
-    pub(super) fn staged(&mut self, thread: &str) {
-        self.exhibit(thread, Runner::staged);
-    }
-
-    pub(super) fn browsed(&mut self, thread: &str) {
-        self.exhibit(thread, Runner::browsed);
-    }
-
-    pub(super) fn machine_stands(&mut self, thread: &str, standing: Status) {
-        self.exhibit(thread, |runner| runner.machine_stands(standing));
-    }
-
-    fn exhibit(&mut self, thread: &str, follow: impl FnOnce(&mut Runner)) {
-        let mut lineup = None;
-        self.with_runner(thread, |runner| {
-            follow(runner);
-            lineup = runner.line_up();
-        });
-        if let Some(lineup) = lineup
-            && self.open_thread() == thread
-        {
-            motion::reshape();
-            self.screens_mut().follow(&lineup);
-        }
-    }
-}
-
-fn open_page(stage: &Stage) {
-    let tabs = stage.browser().map(Browser::tabs).unwrap_or_default();
-    if let Some(page) = tabs.into_iter().find(|tab| tab.active) {
-        open_outside(page.uri);
     }
 }

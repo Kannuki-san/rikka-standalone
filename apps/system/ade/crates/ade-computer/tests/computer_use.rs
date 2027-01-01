@@ -1,6 +1,6 @@
 use std::io::Read as _;
 use std::os::unix::net::UnixStream;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use ade_computer::Computer;
 use ade_tools::Toolbox;
@@ -8,6 +8,10 @@ use ade_tools::{BASH, COMPUTER, facts};
 use rikka_tool::json;
 
 const REFUSAL: Duration = Duration::from_secs(30);
+
+const LONGEST_WAIT: Duration = Duration::from_secs(30);
+
+const PATIENCE: Duration = Duration::from_millis(500);
 
 fn named(stem: &str) -> String {
     facts()
@@ -19,7 +23,7 @@ fn named(stem: &str) -> String {
 
 fn fitted(folder: &std::path::Path) -> Toolbox {
     Toolbox::builder(folder)
-        .machine(Computer::new())
+        .machine(Computer::new(LONGEST_WAIT))
         .build()
         .expect("tools should be declared")
 }
@@ -35,7 +39,7 @@ fn function<'a>(toolbox: &'a Toolbox, stem: &str) -> &'a rikka_tool::Function {
 
 fn computer_of(toolbox: &Toolbox) -> &Computer {
     let machine = toolbox.machine().expect("the toolbox has its machine");
-    Computer::of(machine).expect("the machine is a computer")
+    Computer::of(&**machine).expect("the machine is a computer")
 }
 
 #[tokio::test]
@@ -87,6 +91,22 @@ async fn a_connection_the_machine_cannot_serve_is_refused() {
         "{}",
         refused.text()
     );
+}
+
+#[test]
+fn a_batch_given_up_ends_at_once() {
+    let folder = tempfile::tempdir().expect("temp dir should be created");
+    let toolbox = fitted(folder.path());
+    let waiting = function(&toolbox, COMPUTER).call(json!({
+        "actions": [{ "action": "wait", "duration": LONGEST_WAIT.as_secs() }]
+    }));
+
+    let begun = Instant::now();
+    let runtime = tokio::runtime::Runtime::new().expect("a runtime should start");
+    let given_up = runtime.block_on(async { tokio::time::timeout(PATIENCE, waiting).await });
+    assert!(given_up.is_err(), "the batch still waits");
+    drop(runtime);
+    assert!(begun.elapsed() < LONGEST_WAIT);
 }
 
 #[tokio::test]

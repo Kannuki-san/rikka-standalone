@@ -2,14 +2,15 @@ use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::{ErrorKind, Read, Seek};
 use std::path::{Path, PathBuf};
-use std::sync::Weak;
+use std::sync::{Arc, Weak};
 
 use ade_works::Works;
 use rikka_file_edit::{History, Snapshot};
 use rikka_fs::Stamp;
-use rikka_tool::{Answer, Function, Handler, Progress, ToolKit, Value};
+use rikka_tool::{Answer, Function, Handler, Progress, Reply, ToolKit, Value};
 
 use crate::hosted::Inner;
+use crate::usage::Usage;
 
 /// The largest file kept as it was. A finished film can be exported again.
 const LARGEST: u64 = 256 << 20;
@@ -20,14 +21,16 @@ struct Recorded {
     function: Function,
     kit: String,
     owner: Weak<Inner>,
+    usage: Arc<Usage>,
 }
 
-pub(crate) fn recorded(kit: &ToolKit, owner: &Weak<Inner>) -> ToolKit {
+pub(crate) fn recorded(kit: &ToolKit, owner: &Weak<Inner>, usage: &Arc<Usage>) -> ToolKit {
     let functions = kit.functions().iter().map(|function| {
         let recorded = Recorded {
             function: function.clone(),
             kit: kit.name().to_owned(),
             owner: owner.clone(),
+            usage: Arc::clone(usage),
         };
         let tool = function.tool().clone();
         match function.is_lasting() {
@@ -48,28 +51,40 @@ impl Handler for Recorded {
 
     fn call_reporting(&self, input: Value, progress: Progress) -> Answer {
         let (function, owner, kit) = (self.function.clone(), self.owner.clone(), self.kit.clone());
+        let usage = Arc::clone(&self.usage);
         Box::pin(async move {
-            let Some(inner) = owner.upgrade() else {
-                return function.call_reporting(input, progress).await;
-            };
-            let Some(history) = inner.history() else {
-                drop(inner);
-                return function.call_reporting(input, progress).await;
-            };
-            let mut named: Vec<PathBuf> = named(&input).into_iter().collect();
-            named.extend(inner.documents(&kit).await);
-            let works = Works::of(inner.root());
-            drop(inner);
-            let earlier =
-                tokio::task::spawn_blocking(move || Earlier::look(works, named, history)).await;
-            let answer = function.call_reporting(input, progress).await;
-            let recording = tokio::task::spawn_blocking(move || drop(earlier));
-            if let Err(error) = recording.await {
-                tracing::warn!(%error, "what an app changed is not in the history");
-            }
-            answer
+            usage
+                .attend(&kit, recording(&function, &owner, &kit, input, progress))
+                .await
         })
     }
+}
+
+async fn recording(
+    function: &Function,
+    owner: &Weak<Inner>,
+    kit: &str,
+    input: Value,
+    progress: Progress,
+) -> Result<Reply, String> {
+    let Some(inner) = owner.upgrade() else {
+        return function.call_reporting(input, progress).await;
+    };
+    let Some(history) = inner.history() else {
+        drop(inner);
+        return function.call_reporting(input, progress).await;
+    };
+    let mut named: Vec<PathBuf> = named(&input).into_iter().collect();
+    named.extend(inner.documents(kit).await);
+    let works = Works::of(inner.root());
+    drop(inner);
+    let earlier = tokio::task::spawn_blocking(move || Earlier::look(works, named, history)).await;
+    let answer = function.call_reporting(input, progress).await;
+    let recorded = tokio::task::spawn_blocking(move || drop(earlier));
+    if let Err(error) = recorded.await {
+        tracing::warn!(%error, "what an app changed is not in the history");
+    }
+    answer
 }
 
 /// The file a call names as its target.

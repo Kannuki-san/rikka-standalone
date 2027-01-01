@@ -3,7 +3,7 @@ use ade_mcp::ToolCall;
 use ade_prompt::{AGENT, SKILL};
 use ade_scope::strings::{collapse_whitespace, first_line};
 use ade_thread::Call;
-use ade_tools::{ASK, TOOL_SEARCH, ToolAction};
+use ade_tools::{ASK, CLOSE_APP, TOOL_SEARCH, ToolAction};
 use rikka_assist::{Apps, UsedTool};
 use rikka_format::{truncate, truncate_start};
 use rikka_llm::Value;
@@ -83,6 +83,9 @@ fn symbol(deed: &ToolAction<'_>) -> MaterialSymbol {
     match deed {
         ToolAction::Tool { stem: AGENT, .. } => MaterialSymbol::HUB,
         ToolAction::Tool { stem: SKILL, .. } => MaterialSymbol::MENU_BOOK,
+        ToolAction::Tool {
+            stem: CLOSE_APP, ..
+        } => MaterialSymbol::WIDGETS,
         other => ade_chat::symbol(other),
     }
 }
@@ -107,6 +110,16 @@ fn gist(deed: &ToolAction<'_>) -> Option<String> {
         ToolAction::Inspect { look, .. } => look.subject().map(shorten),
         ToolAction::Search { query } => Some(shorten(query)),
         ToolAction::Tool { stem: AGENT, input } => labelled(input),
+        ToolAction::Tool {
+            stem: CLOSE_APP,
+            input,
+        } => listed(
+            input
+                .get("apps")?
+                .as_array()?
+                .iter()
+                .filter_map(Value::as_str),
+        ),
         ToolAction::Tool { stem: SKILL, input } => Some(shorten(string_field(input, "skill"))),
         ToolAction::Fetch { url } => Some(shorten(url)),
         ToolAction::Job { action, id } => Some(match id {
@@ -123,16 +136,17 @@ fn gist(deed: &ToolAction<'_>) -> Option<String> {
 }
 
 fn labelled(input: &Value) -> Option<String> {
-    let labels: Vec<&str> = input
-        .get("tasks")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(|task| task.get("label").and_then(Value::as_str))
-        .filter(|label| !label.trim().is_empty())
-        .collect();
+    let tasks = input.get("tasks")?.as_array()?;
+    listed(
+        tasks
+            .iter()
+            .filter_map(|task| task.get("label").and_then(Value::as_str)),
+    )
+}
 
-    (!labels.is_empty()).then(|| shorten(&labels.join(", ")))
+fn listed<'a>(names: impl Iterator<Item = &'a str>) -> Option<String> {
+    let names: Vec<&str> = names.filter(|name| !name.trim().is_empty()).collect();
+    (!names.is_empty()).then(|| shorten(&names.join(", ")))
 }
 
 fn string_field<'a>(input: &'a Value, key: &str) -> &'a str {

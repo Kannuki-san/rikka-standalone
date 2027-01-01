@@ -1,16 +1,19 @@
 use std::any::Any;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 
-use ade_browser::Browser;
+use ade_browser::{Browser, Engine};
 use ade_computer::Computer;
 use ade_tools::{Entry, Machine};
+use ade_turns::Kept;
 use rikka_embed::{Embed, EmbedBuilder};
 use rikka_file_edit::History;
 use rikka_prompt::{Facts, Prompt};
 use rikka_tool::{Function, ToolKitSet};
 
-use crate::hosted::HostedApps;
+use crate::closing;
+use crate::hosted::{HostedApps, Hosting};
 use crate::installed::Installed;
 
 /// Makes the screens the agent's apps open on.
@@ -33,7 +36,8 @@ impl std::fmt::Debug for Embedding {
     }
 }
 
-/// Everything one conversation's agent works on by itself: its computer, browser and apps.
+/// Everything one agent works on by itself: its computer, browser and apps. Each closes once
+/// neither the agent nor the person used it for a while, and all of them with the last clone.
 #[derive(Clone, Debug)]
 pub struct Stage {
     screens: Option<Screens>,
@@ -47,32 +51,67 @@ struct Screens {
     browser: Browser,
 }
 
+impl Screens {
+    fn isolated(&self) -> Screens {
+        Screens {
+            computer: self.computer.isolated(),
+            browser: self.browser.isolated(),
+        }
+    }
+}
+
 impl Stage {
-    /// A stage whose apps run in `root`, the folder the conversation works in.
+    /// A stage whose apps run in `root`, the folder the conversation works in. What goes unused for
+    /// `patience` closes.
     #[must_use]
     pub fn new(
-        browser: Browser,
+        engine: Engine,
         installed: Installed,
         embedding: Embedding,
+        patience: Duration,
         root: impl Into<PathBuf>,
     ) -> Stage {
         Stage {
             screens: Some(Screens {
-                computer: Computer::new(),
-                browser,
+                computer: Computer::new(patience),
+                browser: Browser::new(engine, patience),
             }),
-            apps: HostedApps::new(installed, embedding, root.into()),
+            apps: HostedApps::new(Hosting {
+                installed,
+                embedding,
+                patience,
+                root: root.into(),
+                is_confined: false,
+            }),
         }
     }
 
     /// A stage for a conversation that may touch nothing but `root`: no computer or browser, and
     /// only the apps that keep to a folder.
     #[must_use]
-    pub fn confined(installed: Installed, embedding: Embedding, root: impl Into<PathBuf>) -> Stage {
+    pub fn confined(
+        installed: Installed,
+        embedding: Embedding,
+        patience: Duration,
+        root: impl Into<PathBuf>,
+    ) -> Stage {
         Stage {
             screens: None,
-            apps: HostedApps::confined(installed, embedding, root.into()),
+            apps: HostedApps::new(Hosting {
+                installed,
+                embedding,
+                patience,
+                root: root.into(),
+                is_confined: true,
+            }),
         }
+    }
+
+    fn beside(&self, apps: HostedApps) -> Arc<dyn Machine> {
+        Arc::new(Stage {
+            screens: self.screens.as_ref().map(Screens::isolated),
+            apps,
+        })
     }
 
     #[must_use]
@@ -96,6 +135,18 @@ impl Stage {
         &self.apps
     }
 
+    /// Counts everything as used until what this returns is dropped.
+    #[must_use]
+    pub fn keep_open(&self) -> Vec<Kept> {
+        let screens = self
+            .screens
+            .iter()
+            .flat_map(|screens| [screens.computer.turns(), screens.browser.turns()]);
+        let mut kept = self.apps.keep_open();
+        kept.extend(screens.map(ade_turns::Turns::keep));
+        kept
+    }
+
     #[must_use]
     pub fn is_open(&self) -> bool {
         let is_open = |screens: &Screens| {
@@ -113,6 +164,10 @@ impl Machine for Stage {
         }
     }
 
+    fn closing_tool(&self, prompt: &Prompt, facts: &Facts) -> ade_tools::Result<Option<Function>> {
+        closing::declare(self, prompt, facts).map(Some)
+    }
+
     fn toolkit_sets(&self) -> Vec<ToolKitSet> {
         let browser = self.browser().map(|browser| browser.shelf().clone());
         browser
@@ -122,13 +177,11 @@ impl Machine for Stage {
     }
 
     fn isolated(&self) -> Arc<dyn Machine> {
-        Arc::new(Stage {
-            screens: self.browser().map(|browser| Screens {
-                computer: Computer::new(),
-                browser: browser.isolated(),
-            }),
-            apps: self.apps.isolated(),
-        })
+        self.beside(self.apps.isolated())
+    }
+
+    fn for_subagent(&self) -> Arc<dyn Machine> {
+        self.beside(self.apps.for_subagent())
     }
 
     fn keep_files_in(&self, history: History) {

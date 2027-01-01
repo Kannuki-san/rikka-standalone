@@ -1,28 +1,23 @@
 use rikka_sync::Mutex;
-use std::collections::VecDeque;
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
-use ade_browser::Browser;
 use ade_chat::{AskForm, QuestionQueue};
-use ade_computer::{Computer, Event};
-use ade_stage::{OpenedApp, Stage};
+use ade_stage::Stage;
 use ade_thread::{
     Answer, Ask, Assistant, Desk, DeskEvent, Job, Notice, QueuedAsk, Replies, Reply, RunOutcome,
     Store, Subagent, Thread,
 };
+use ade_turns::Kept;
 use rikka_agent::ToolKit;
 use rikka_app::prelude::*;
 use rikka_assist::{App, Connection};
 use rikka_llm_accounts::{ConnectedModel, Llm};
-use rikka_types::Modifiers;
 
-use crate::project::act::given;
-use crate::project::browsing::Browsing;
+use crate::project::act::dispose;
+use crate::project::exhibition::{Exhibition, ExhibitionId};
 use crate::project::handle::ProjectHandle;
-use crate::project::machine::Machine;
-use crate::project::machine_input::MachineInput;
-use crate::project::screens::{Exhibit, Lineup};
 use crate::project::state::Project;
 
 pub(crate) struct Runner {
@@ -31,18 +26,15 @@ pub(crate) struct Runner {
     hired: Option<ConnectedModel>,
     desk: Desk,
     connection: Connection,
-    machine: Tracked<Machine>,
-    apps: Tracked<Vec<OpenedApp>>,
-    browsing: Tracked<Browsing>,
-    exhibits: Tracked<Vec<Exhibit>>,
+    main: Exhibition,
+    agents: Tracked<BTreeMap<u64, Exhibition>>,
     asks: Tracked<QuestionQueue>,
     running: Tracked<bool>,
     busy: Tracked<bool>,
     waiting: Tracked<Vec<QueuedAsk>>,
     jobs: Tracked<Vec<Job>>,
     asked: Vec<u64>,
-    pending_input: VecDeque<MachineInput>,
-    driving: bool,
+    kept_to_answer: Vec<Kept>,
     watching: Arc<Mutex<Option<u64>>>,
     shown: Tracked<Option<u64>>,
     shown_filled: Tracked<u64>,
@@ -73,24 +65,22 @@ impl Runner {
             let id = id.clone();
             notify.say(move |project| project.desk_event(&id, event));
         });
+        let main = Exhibition::new(desk.thread().id());
         let mut runner = Runner {
             root: PathBuf::new(),
             built: 0,
             hired: None,
             desk,
             connection,
-            machine: Tracked::default(),
-            apps: Tracked::default(),
-            browsing: Tracked::default(),
-            exhibits: Tracked::default(),
+            main,
+            agents: Tracked::default(),
             asks: Tracked::default(),
             running: Tracked::new(false),
             busy: Tracked::new(false),
             waiting: Tracked::default(),
             jobs: Tracked::default(),
             asked: Vec::new(),
-            pending_input: VecDeque::new(),
-            driving: false,
+            kept_to_answer: Vec::new(),
             watching: Arc::default(),
             shown: Tracked::new(None),
             shown_filled: Tracked::new(0),
@@ -109,9 +99,9 @@ impl Runner {
         self.root = root;
         self.built = built;
         let previous = self.desk.equip(assistant);
-        self.pending_input.clear();
         self.mirror_desk();
         self.watch();
+        self.exhibit_agents();
         previous
     }
 
@@ -139,86 +129,28 @@ impl Runner {
         self.desk.keep_in(store);
     }
 
-    pub(crate) fn machine(&self) -> &Machine {
-        &self.machine
-    }
-
-    pub(crate) fn app(&self, id: u64) -> Option<&OpenedApp> {
-        self.apps.iter().find(|app| app.id == id)
-    }
-
-    pub(crate) fn exhibits(&self) -> &[Exhibit] {
-        &self.exhibits
-    }
-
-    pub(crate) fn line_up(&mut self) -> Option<Lineup> {
-        let present: Vec<Exhibit> = self
-            .apps
-            .iter()
-            .map(|app| Exhibit::App(app.id))
-            .chain(self.browsing.is_shown().then_some(Exhibit::Browser))
-            .chain(self.machine.is_shown().then_some(Exhibit::Computer))
-            .collect();
-        let mut exhibits = self.exhibits.to_vec();
-        exhibits.retain(|exhibit| present.contains(exhibit));
-        let kept = exhibits.len();
-        for exhibit in present {
-            if !exhibits.contains(&exhibit) {
-                exhibits.push(exhibit);
-            }
-        }
-        if *self.exhibits == exhibits {
-            return None;
-        }
-        let newest = exhibits[kept..].last().copied();
-        *self.exhibits = exhibits.clone();
-        Some(Lineup { exhibits, newest })
-    }
-
-    pub(crate) fn browser(&self) -> Option<&Browser> {
-        self.stage().and_then(Stage::browser)
-    }
-
-    pub(crate) fn browsing(&self) -> &Browsing {
-        &self.browsing
-    }
-
-    pub(crate) fn browsed(&mut self) {
-        match self.browser().map(Browser::tabs) {
-            Some(tabs) if self.browsing.shows(&tabs) => skip_view(),
-            Some(tabs) => self.browsing.follow(tabs),
-            None => {}
+    pub(crate) fn exhibition(&self) -> Option<&Exhibition> {
+        match self.watching() {
+            Some(job) => self.agents.get(&job),
+            None => Some(&self.main),
         }
     }
 
-    pub(crate) fn close_browser(&self) {
-        if let Some(browser) = self.browser().cloned() {
-            spawn_blocking(move || browser.close_all(), |(): ()| skip_view());
+    pub(crate) fn exhibition_mut(&mut self) -> Option<&mut Exhibition> {
+        match self.watching() {
+            Some(job) => self.agents.nested_mut().get_mut(&job),
+            None => Some(&mut self.main),
         }
     }
 
-    pub(crate) fn staged(&mut self) {
-        if let Some(opened) = self.stage().map(|stage| stage.apps().opened()) {
-            *self.apps = opened;
-        }
-    }
-
-    pub(crate) fn close_app(&self, id: u64) {
-        let Some(apps) = self.stage().map(|stage| stage.apps().clone()) else {
-            return;
-        };
-        spawn_blocking(move || apps.close(id), |(): ()| skip_view());
+    pub(crate) fn exhibition_of(&mut self, id: ExhibitionId) -> Option<&mut Exhibition> {
+        std::iter::once(&mut self.main)
+            .chain(self.agents.nested_mut().values_mut())
+            .find(|exhibition| exhibition.id() == id)
     }
 
     pub(crate) fn assistant(&self) -> Option<&Assistant> {
         self.desk.assistant()
-    }
-
-    pub(crate) fn close_machine(&self) {
-        let Some(computer) = self.computer().cloned() else {
-            return;
-        };
-        spawn_blocking(move || computer.close(), |_closed: bool| skip_view());
     }
 
     pub(crate) fn is_running(&self) -> bool {
@@ -244,6 +176,33 @@ impl Runner {
     fn show(&mut self, job: Option<u64>) {
         *self.watching.lock() = job;
         self.shown.set(job);
+        self.exhibit_agents();
+    }
+
+    fn exhibit_agents(&mut self) {
+        let crew = self.desk.assistant().and_then(Assistant::subagents);
+        let machine = |job: u64| crew.and_then(|crew| crew.machine(job));
+        let ended: Vec<u64> = self
+            .agents
+            .iter()
+            .filter(|(job, exhibition)| {
+                !machine(**job).is_some_and(|machine| exhibition.shows(&machine))
+            })
+            .map(|(job, _)| *job)
+            .collect();
+        for job in ended {
+            self.agents.remove(&job);
+        }
+
+        let Some(job) = self.watching().filter(|job| !self.agents.contains_key(job)) else {
+            return;
+        };
+        if let Some(machine) = machine(job).as_ref().and_then(Weak::upgrade) {
+            let mut exhibition = Exhibition::new(self.desk.thread().id());
+            exhibition.follow(&machine, &self.handle);
+            dispose(machine);
+            self.agents.insert(job, exhibition);
+        }
     }
 
     pub(crate) fn is_shown_running(&self) -> bool {
@@ -278,6 +237,7 @@ impl Runner {
     pub(crate) fn heard(&mut self, event: DeskEvent) {
         self.desk.heard(event);
         self.mirror_desk();
+        self.exhibit_agents();
     }
 
     pub(crate) fn connect(&mut self, llm: &Llm) -> rikka_llm_accounts::Result<ConnectedModel> {
@@ -453,7 +413,7 @@ impl Runner {
     }
 
     pub(crate) fn is_idle(&self) -> bool {
-        self.desk.is_idle() && !self.driving && self.stage().is_none_or(|stage| !stage.is_open())
+        self.desk.is_idle() && !self.main.is_busy()
     }
 
     pub(crate) fn stop(&mut self) -> Vec<Ask> {
@@ -525,11 +485,6 @@ impl Runner {
         }
     }
 
-    pub(crate) fn queue_input(&mut self, input: MachineInput) {
-        self.pending_input.push_back(input);
-        self.driving();
-    }
-
     fn mirror_desk(&mut self) {
         self.running.set(self.desk.is_answering());
         self.waiting.set(self.desk.queued().to_vec());
@@ -558,52 +513,32 @@ impl Runner {
             .collect();
         if asked != self.asked {
             self.asks.track(self.desk.questions());
+            self.kept_to_answer = match asked.is_empty() {
+                true => Vec::new(),
+                false => self.keep_open(),
+            };
             self.asked = asked;
         }
     }
 
-    pub(crate) fn stage(&self) -> Option<&Stage> {
-        self.desk.assistant()?.machine().and_then(Stage::of)
-    }
-
-    fn computer(&self) -> Option<&Computer> {
-        self.stage().and_then(Stage::computer)
-    }
-
-    pub(crate) fn machine_stands(&mut self, standing: ade_computer::Status) {
-        self.machine.stands(standing);
-    }
-
-    fn drove(&mut self) {
-        self.driving = false;
-        self.driving();
-    }
-
-    fn driving(&mut self) {
-        if self.driving || self.pending_input.is_empty() {
-            skip_view();
-            return;
-        }
-
-        let Some(computer) = self.computer().cloned() else {
-            self.pending_input.clear();
-            skip_view();
-            return;
+    fn keep_open(&self) -> Vec<Kept> {
+        let mut kept = self.main.with_stage(Stage::keep_open).unwrap_or_default();
+        let Some(crew) = self.desk.assistant().and_then(Assistant::subagents) else {
+            return kept;
         };
-        self.driving = true;
-        let pending_input: Vec<MachineInput> = self.pending_input.drain(..).collect();
-        let thread = self.desk.thread().id().to_owned();
-        spawn_blocking(
-            move || {
-                for input in &pending_input {
-                    apply_input(&computer, input);
-                }
-            },
-            given(move |project, (): ()| project.with_runner(&thread, Runner::drove)),
-        );
+        let agents = self.jobs.iter().filter_map(|job| crew.machine(job.id()));
+        for machine in agents.filter_map(|machine| machine.upgrade()) {
+            kept.extend(
+                Stage::of(&*machine)
+                    .map(Stage::keep_open)
+                    .unwrap_or_default(),
+            );
+            dispose(machine);
+        }
+        kept
     }
 
-    fn watch(&self) {
+    fn watch(&mut self) {
         let Some(assistant) = self.desk.assistant() else {
             return;
         };
@@ -621,81 +556,17 @@ impl Runner {
             });
         }
 
-        let notify = self.handle.clone();
-        let canvas = self.machine.canvas();
-        let Some(stage) = self.stage() else {
+        let Some(machine) = assistant.machine() else {
             return;
         };
-        let staging = notify.clone();
-        let staged = thread.clone();
-        stage.apps().watch(move || {
-            let thread = staged.clone();
-            staging.say(move |project| project.staged(&thread));
-        });
-        let pointing = notify.clone();
-        let pointed = thread.clone();
-        stage.apps().watch_pointing(move |place| {
-            let thread = pointed.clone();
-            pointing.say(move |project| project.pointed_at(&thread, &place));
-        });
-        let (Some(browser), Some(computer)) = (stage.browser(), stage.computer()) else {
-            return;
-        };
-        let browsing = notify.clone();
-        let browsed = thread.clone();
-        browser.watch(move || {
-            let thread = browsed.clone();
-            browsing.say(move |project| project.browsed(&thread));
-        });
-        computer.watch(move |screen| {
-            let thread = thread.clone();
-            match screen {
-                Event::Frame(frame) => {
-                    if canvas.show(frame) {
-                        notify.say(move |project| {
-                            project.with_runner(&thread, |runner| runner.machine.light());
-                        });
-                    }
-                }
-                Event::Status(standing) => notify.say(move |project| {
-                    project.machine_stands(&thread, standing);
-                }),
-                Event::Disconnected => {
-                    notify.say(move |project| {
-                        project.with_runner(&thread, |runner| runner.machine.lost())
-                    });
-                }
-            }
-        });
-    }
-}
-
-fn apply_input(computer: &Computer, input: &MachineInput) {
-    match input.touch() {
-        Some(touch) => computer.turns().person(touch),
-        None if computer.turns().is_agents() => return,
-        None => {}
-    }
-    let done = match input {
-        MachineInput::PointerMove(x, y) => computer.move_to(*x, *y),
-        MachineInput::PointerPress {
-            button,
-            at,
-            modifiers,
-        } => computer
-            .hold_modifiers(*modifiers)
-            .and_then(|()| computer.press(*button, Some(*at))),
-        MachineInput::PointerRelease { button, at } => computer
-            .release(*button, Some(*at))
-            .and_then(|()| computer.hold_modifiers(Modifiers::NONE)),
-        MachineInput::Scroll { at, across, down } => {
-            computer.scroll(*across, *down, Modifiers::NONE, Some(*at))
+        self.main.follow(machine, &self.handle);
+        if let Some(stage) = Stage::of(&**machine) {
+            let notify = self.handle.clone();
+            stage.apps().watch_pointing(move |place| {
+                let thread = thread.clone();
+                notify.say(move |project| project.pointed_at(&thread, &place));
+            });
         }
-        MachineInput::Key(chord) => computer.key(*chord),
-        MachineInput::Text(text) => computer.type_text(text),
-    };
-    if let Err(error) = done {
-        tracing::debug!(%error, "computer action failed");
     }
 }
 

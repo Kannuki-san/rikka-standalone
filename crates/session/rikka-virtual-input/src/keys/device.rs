@@ -1,10 +1,10 @@
 use std::fs::File;
 use std::io::Write as _;
 use std::os::fd::AsFd as _;
-use std::sync::mpsc::Receiver;
 use std::time::Duration;
 
 use rikka_input::Chord;
+use rikka_types::CancelToken;
 use rikka_wayland::{Clock, EventLoop, Host};
 use rikka_wayland_client::zwp_virtual_keyboard_manager_v1::ZwpVirtualKeyboardManagerV1;
 use rikka_wayland_client::zwp_virtual_keyboard_v1::ZwpVirtualKeyboardV1;
@@ -12,7 +12,7 @@ use rustix::fs::{MemfdFlags, memfd_create};
 
 use crate::error::{Error, Result};
 use crate::keymap;
-use crate::keys::queue::Command;
+use crate::keys::queue::{Command, Commands};
 use crate::seat::SeatHandle;
 
 const KEYMAP_FORMAT_XKB_V1: u32 = 1;
@@ -52,10 +52,10 @@ impl Device {
         })
     }
 
-    pub(super) fn run(&mut self, commands: &Receiver<Command>) {
-        while let Ok(command) = commands.recv() {
+    pub(super) fn run(&mut self, commands: &Commands) {
+        while let Ok(command) = commands.received.recv() {
             let result = match command {
-                Command::Press { chord, hold } => self.press(chord, hold),
+                Command::Press { chord, hold } => self.press(chord, hold, &commands.stopping),
                 Command::Keymap(keymap) => self.upload(keymap).and_then(|()| self.settle()),
                 Command::Modifiers { depressed, locked } => {
                     self.set_modifiers(ModifierMasks { depressed, locked })
@@ -147,7 +147,7 @@ impl Device {
         self.settle()
     }
 
-    fn press(&mut self, chord: Chord, hold: Duration) -> Result<()> {
+    fn press(&mut self, chord: Chord, hold: Duration, stopping: &CancelToken) -> Result<()> {
         let (keymap, code) = keymap::for_chord(chord)?;
         self.upload(keymap)?;
         let modifiers: Vec<u32> = keymap::modifier_codes(chord.modifiers())
@@ -160,7 +160,7 @@ impl Device {
         self.key(code, true)?;
         self.settle()?;
 
-        std::thread::sleep(hold);
+        let _is_stopping = stopping.wait_timeout(hold);
 
         self.key(code, false)?;
         for modifier in modifiers.iter().rev() {

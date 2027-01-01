@@ -58,20 +58,30 @@ impl Toolbox {
                 askpass: previous.askpass.clone(),
                 history: FileHistory::default(),
                 connected: Some(connected),
+                jobs: self.base.jobs(),
             },
         )
     }
 
-    pub fn for_subagent(&self) -> Result<Toolbox> {
+    /// Jobs of their own for an agent, which outlast the toolbox of each of its runs.
+    #[must_use]
+    pub fn jobs_for_subagent(&self) -> Jobs {
+        self.base.jobs()
+    }
+
+    /// The tools of one run of an agent this conversation starts. Its machine closes with the last
+    /// of them, while `jobs` carry on into the agent's next run.
+    pub fn for_subagent(&self, jobs: Jobs) -> Result<Toolbox> {
         Toolbox::new(
             Arc::clone(&self.base),
             Owned {
                 questions: None,
-                machine: self.machine.clone(),
+                machine: self.machine.as_ref().map(|machine| machine.for_subagent()),
                 secrets: self.secrets.clone(),
                 askpass: self.askpass.clone(),
                 history: self.history.clone(),
                 connected: None,
+                jobs,
             },
         )
     }
@@ -119,8 +129,8 @@ impl Toolbox {
     }
 
     #[must_use]
-    pub fn machine(&self) -> Option<&dyn Machine> {
-        self.machine.as_deref()
+    pub fn machine(&self) -> Option<&Arc<dyn Machine>> {
+        self.machine.as_ref()
     }
 
     #[must_use]
@@ -133,6 +143,7 @@ impl Toolbox {
         let connected = owned.connected.clone();
         let secrets = owned.secrets.clone();
         let askpass = owned.askpass.clone();
+        let jobs = owned.jobs.clone();
         let parts = base.instantiate(owned)?;
         Ok(Toolbox {
             functions: parts.functions,
@@ -144,7 +155,7 @@ impl Toolbox {
             questions: parts.questions,
             secrets,
             askpass,
-            jobs: parts.jobs,
+            jobs,
             history,
             base,
         })
