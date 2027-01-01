@@ -10,6 +10,8 @@ const QUERY: u32 = u32::MAX;
 
 const ROOT: u32 = 0;
 
+const INVOKER: &str = "SUDO_UID";
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Owner {
     uid: u32,
@@ -46,6 +48,10 @@ impl Owner {
             .gid(self.gid)
             .env("HOME", account.home);
         Ok(())
+    }
+
+    pub(crate) fn run_as_root_for(self, command: &mut Command) {
+        command.env(INVOKER, self.uid.to_string());
     }
 }
 

@@ -1,3 +1,4 @@
+use std::os::unix::fs::MetadataExt as _;
 use std::path::Path;
 
 use nixctl_task::{Ending, Site, execute};
@@ -155,6 +156,20 @@ fn new_modules_are_shown_to_nix_in_a_git_repository_until_the_apply_fails() {
             assert!(!names(Module::System), "it was there before: {run}");
         }
     }
+}
+
+#[test]
+fn rebuild_lets_git_trust_the_owner_of_the_flake() {
+    let folder = tempfile::tempdir().expect("it makes a folder");
+    let site = site(folder.path(), "workstation");
+    script(&site.programs, "nixos-rebuild", "echo \"$SUDO_UID\"");
+    let mut heard = Heard::default();
+
+    let ending = execute(change(Action::Switch), &site, &mut heard);
+
+    assert!(matches!(ending, Ending::Done { .. }), "{ending:?}");
+    let owner = std::fs::metadata(&site.flake).expect("it exists").uid();
+    assert_eq!(heard.lines, [owner.to_string()]);
 }
 
 #[test]

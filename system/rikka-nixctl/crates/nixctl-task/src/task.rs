@@ -10,6 +10,7 @@ use crate::command::{self, Stream};
 use crate::directory::Directory;
 use crate::error::{Error, Result};
 use crate::kept_file::KeptFile;
+use crate::owner::Owner;
 use crate::repository::NewFiles;
 use crate::site::Site;
 use crate::sources;
@@ -147,7 +148,11 @@ fn rollback(generation: u32, site: &Site, report: &mut dyn Report) -> Ending {
 
 fn rebuild(action: Action, site: &Site, report: &mut dyn Report) -> Result<()> {
     let flake = site.flake.display().to_string();
-    let target = match configuration(site, report)? {
+    let owner = Owner::of(&site.flake).map_err(|source| Error::Read {
+        path: flake.clone(),
+        source,
+    })?;
+    let target = match configuration(owner, site, report)? {
         Some(name) => format!("{flake}#{name}"),
         None => flake,
     };
@@ -157,16 +162,18 @@ fn rebuild(action: Action, site: &Site, report: &mut dyn Report) -> Result<()> {
         .arg("--no-reexec")
         .args(LOG_FORMAT);
     sources::trust_caches(&mut command, site)?;
+    owner.run_as_root_for(&mut command);
     run_reported(command, report)
 }
 
-fn configuration(site: &Site, report: &mut dyn Report) -> Result<Option<String>> {
+fn configuration(owner: Owner, site: &Site, report: &mut dyn Report) -> Result<Option<String>> {
     let mut command = program(site, "nix");
     command
         .args(["eval", "--raw"])
         .arg(format!("{}#nixosConfigurations", site.flake.display()))
         .args(["--apply", CONFIGURATION_NAMES])
         .args(LOG_FORMAT);
+    owner.run_as(&mut command)?;
     let mut names = Vec::new();
     let status = command::run(command, &mut |stream, line| match stream {
         Stream::Stdout => names.push(line.to_owned()),
