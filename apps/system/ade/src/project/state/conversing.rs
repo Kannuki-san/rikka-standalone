@@ -9,7 +9,6 @@ use rikka_llm_accounts::{AccountId, Selection};
 
 use crate::labels;
 use crate::project::act::{dispose, given_with_setup};
-use crate::project::agent_folder;
 use crate::project::attaching;
 use crate::project::catalogs::Catalogs;
 use crate::project::chat::AdeChat;
@@ -628,18 +627,9 @@ impl Project {
                     self.request_title(thread);
                 }
                 self.release_idle();
-                self.sync_agent_folder();
                 self.settle();
             }
         }
-    }
-
-    fn sync_agent_folder(&self) {
-        if self.realm == Realm::Chat {
-            return;
-        }
-        let root = self.root.clone();
-        spawn_blocking(move || agent_folder::sync(&root), |(): ()| skip_view());
     }
 
     fn wake(&mut self, thread: &str) {
