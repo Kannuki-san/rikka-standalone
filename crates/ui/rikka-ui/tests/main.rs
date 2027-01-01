@@ -2,6 +2,7 @@ mod blink;
 mod commands;
 mod components;
 mod diff_paint;
+mod drag_ends;
 mod edge_scroll;
 mod fetch;
 mod hit_testing;

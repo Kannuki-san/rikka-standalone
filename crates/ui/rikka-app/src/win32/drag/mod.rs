@@ -12,6 +12,7 @@ use std::time::Instant;
 use rikka_clipboard_core::Offer;
 use rikka_types::{DragAction, DragActions, Point};
 use rikka_ui::{Accept, Delivery, DragEnd, DragOffer, DragStart, DragWindow, Event};
+use rikka_ui_host::carried;
 use windows::Win32::Foundation::{DRAGDROP_S_DROP, HWND, POINT, RECT};
 use windows::Win32::Graphics::Gdi::{ClientToScreen, ScreenToClient};
 use windows::Win32::System::Com::IDataObject;
@@ -23,7 +24,6 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::HRESULT;
 
-use crate::carried;
 use crate::tasks::WindowId;
 use crate::win32::drag::data::DataObject;
 use crate::win32::drag::ghost::Ghost;
@@ -212,7 +212,9 @@ impl Dragging {
     }
 
     pub(crate) fn paint_ghost(&mut self, hosting: &mut Hosting) -> Option<Instant> {
-        carried::paint(self.active.as_mut()?.ghost.as_mut()?, hosting)
+        carried::paint(self.active.as_mut()?.ghost.as_mut()?, move || {
+            hosting.renderer()
+        })
     }
 
     pub(crate) fn release(&mut self) {
@@ -355,6 +357,7 @@ impl Dragging {
             actions,
             icon,
             moves_windows,
+            ..
         } = start;
         let ghost = match hosting.renderer() {
             Some(mut renderer) => match Ghost::new(&mut renderer, icon, scale) {

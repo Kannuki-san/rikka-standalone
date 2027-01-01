@@ -17,7 +17,7 @@ use crate::instance::Policy;
 use crate::lifecycle::{self, Lifetime};
 use crate::tasks::{LoopEvent, LoopProxy, LoopSink, WindowId};
 use crate::wayland::client::Client;
-use crate::wayland::drag::Dragging;
+use crate::wayland::dragging::Dragging;
 use crate::wayland::hosting::{self, Hosting, Reached, Windows};
 use crate::wayland::open;
 use crate::wayland::session::Session;
@@ -109,6 +109,7 @@ impl Runner {
         queue.roundtrip(self).map_err(rikka_wayland::Error::from)?;
         self.client.host.set_serials(self.client.seats.serials());
         self.session = Session::open(&self.client.host, &self.proxy, &self.app_name);
+        self.dragging = Dragging::open(&self.client.host, self.proxy.clone());
         window::accept_window_requests();
         lifecycle::install(&self.proxy);
         self.open_pending()?;
@@ -240,7 +241,7 @@ impl Runner {
         }
     }
 
-    fn dragging(&mut self, act: impl FnOnce(&mut Dragging, &mut Windows<'_>)) {
+    fn dragging<R>(&mut self, act: impl FnOnce(&mut Dragging, &mut Windows<'_>) -> R) -> R {
         let Self {
             hosting,
             session,
@@ -249,13 +250,14 @@ impl Runner {
             ..
         } = self;
         let mut closing = Vec::new();
-        act(
+        let outcome = act(
             dragging,
             &mut Windows::new(hosting, session, client, &mut closing),
         );
         for id in closing {
             self.close(id);
         }
+        outcome
     }
 
     fn service(&mut self, id: WindowId) {
@@ -389,7 +391,7 @@ impl Runner {
         if let Some(hosted) = self.hosting.get(&id) {
             hosted.state.alive.close();
         }
-        self.dragging.window_gone(&self.session, id);
+        self.dragging.window_gone(id);
         drop(self.hosting.remove(&id));
     }
 
@@ -436,7 +438,7 @@ impl Runner {
                 hosted.state.settle_unchanged();
             }
         }
-        let carried = self.dragging.paint_ghost(&mut self.hosting);
+        let carried = self.dragging(Dragging::paint_ghost);
         self.windows(|windows| windows.service_all());
         self.follow_seats();
         self.settle_lifetime();
@@ -594,7 +596,7 @@ impl Runner {
             && self.dragging.is_active()
         {
             if matches!(event, Event::KeyPressed { .. }) {
-                self.dragging.cancel(&self.session);
+                self.dragging.cancel();
             }
             return;
         }

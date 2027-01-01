@@ -414,11 +414,7 @@ impl EditorCanvas {
             return;
         }
         ctx.set_handled();
-        let offset = delta.offset();
-        let along = match offset.y.abs() >= offset.x.abs() {
-            true => offset.y,
-            false => offset.x,
-        };
+        let along = delta.along();
         let travel = match source {
             ScrollSource::Wheel => along.signum() * WHEEL,
             ScrollSource::Continuous(_) => along,

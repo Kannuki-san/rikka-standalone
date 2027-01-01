@@ -16,3 +16,4 @@ pub use rikka_input::{ScrollPhase, ScrollSource};
 pub use velocity::Velocity;
 
 pub(crate) use ctx::{CaptureRequest, DispatchShared, FocusRequest, RawEventCtx};
+pub(crate) use drag::DragOrigin;

@@ -6,7 +6,10 @@ use rikka_input::Command;
 use rikka_types::{CursorShape, Key, Point, PointerButton, Size, Stylus};
 use smallvec::SmallVec;
 
-use crate::input::{CaptureRequest, DispatchShared, Event, FocusRequest, RawEventCtx};
+use crate::input::{
+    CaptureRequest, DispatchShared, DragEnd, DragOrigin, Event, FocusRequest, RawEventCtx,
+    clear_drag_payload,
+};
 use crate::runtime::handle::Marks;
 use crate::runtime::latch::ScrollStep;
 use crate::runtime::layout::{Layouts, Node};
@@ -161,12 +164,15 @@ impl UiTree {
                 self.deliver_to(target, event, shared);
             }
             Event::DragTaken | Event::DragWithin(_) => {
-                let origin = self.drag_origin;
+                let origin = self.drag_origin.as_ref().map(DragOrigin::node);
                 self.deliver_to(origin, event, shared);
             }
-            Event::DragEnded(_) => {
+            Event::DragEnded(end) => {
                 let origin = self.drag_origin.take();
-                self.deliver_to(origin, event, shared);
+                self.deliver_to(origin.as_ref().map(DragOrigin::node), event, shared);
+                if let Some(origin) = origin {
+                    origin.end(shared.root, *end);
+                }
             }
             Event::DragReclaimed => self.broadcast(event, shared),
             Event::Command(command) => {
@@ -359,6 +365,15 @@ impl UiTree {
     }
 
     fn collect(&mut self, shared: &mut Shared<'_>) {
+        if let Some((origin, drag)) = shared.drag_start.take() {
+            match self.drag_origin.is_some() {
+                true => self.refuse_drag(origin, shared),
+                false => {
+                    self.drag_origin = Some(origin);
+                    self.drag_start = Some(drag);
+                }
+            }
+        }
         if shared.repaint || self.tips.unsettled() {
             self.needs_frame = true;
         }
@@ -366,13 +381,16 @@ impl UiTree {
             self.wants_view = true;
         }
         self.requests.append(&mut shared.requests);
-        if let Some((origin, drag)) = shared.drag_start.take() {
-            self.drag_origin = Some(origin);
-            self.drag_start = Some(drag);
-        }
         if let Some(window) = shared.drag_window.take() {
             self.drag_window = Some(window);
         }
+    }
+
+    fn refuse_drag(&mut self, origin: DragOrigin, shared: &mut Shared<'_>) {
+        let aborted = Event::DragEnded(DragEnd::Aborted);
+        self.deliver_to(Some(origin.node()), &aborted, shared);
+        origin.end(shared.root, DragEnd::Aborted);
+        clear_drag_payload();
     }
 
     fn settle_drag_target(&mut self, shared: &mut Shared<'_>) {

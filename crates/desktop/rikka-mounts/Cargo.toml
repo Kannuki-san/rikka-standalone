@@ -4,6 +4,9 @@ version.workspace = true
 edition.workspace = true
 autotests = false
 
+[package.metadata.rikka]
+platforms = ["linux"]
+
 [lints]
 workspace = true
 
@@ -14,3 +17,8 @@ doctest = false
 [[test]]
 name = "main"
 path = "tests/main.rs"
+
+[dependencies]
+rikka-worker.workspace = true
+rustix.workspace = true
+tracing.workspace = true

@@ -9,3 +9,4 @@ mod search;
 mod seeking;
 mod segmented;
 mod shortcuts;
+mod stepping;

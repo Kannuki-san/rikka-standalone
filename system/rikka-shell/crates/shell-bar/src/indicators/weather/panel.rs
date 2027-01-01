@@ -6,12 +6,15 @@ use rikka_ui::{
     Align, Element, Inset, Label, Length, MaterialSymbol, Space, Styled, TextAlign, TextStyled,
     View, motion, palette, text, tr,
 };
-use rikka_weather::{ATTRIBUTION, Day, Hour, Place, Report, State, TemperatureUnit};
+use rikka_weather::{ATTRIBUTION, Day, Place, Report, State, TemperatureUnit};
 use rikka_widgets::{ControlSize, button, column, column_of, container, icon, row, row_of};
 use shell_feeds::marks::span;
-use shell_feeds::{Feeds, NameLength, TemperatureRange, degrees, describe, sky, symbol, weekday};
+use shell_feeds::{
+    Feeds, NameLength, TemperatureRange, degrees, describe, high_low, sky, symbol, weekday,
+};
 
 use crate::dropdown_panel::ROW_INSET;
+use crate::hourly::hourly;
 use crate::indicators::Shelf;
 use crate::indicators::parts::{entry, heading, rule};
 
@@ -22,7 +25,6 @@ const NOW: f32 = 30.0;
 const REFRESH: f32 = 16.0;
 const CHIP: f32 = 13.0;
 const HOURS: usize = 6;
-const HOUR_SKY: f32 = 20.0;
 const DAYS: usize = 5;
 const DAY_SKY: f32 = 18.0;
 const DAY_NAME: f32 = 44.0;
@@ -130,7 +132,7 @@ fn body(report: &Report, unit: TemperatureUnit) -> Element {
     column! {
         now(report, unit);
         chips(report);
-        hours(report, unit);
+        hourly(report, unit, HOURS).padding(Inset::xy(ROW_INSET, Space::HAIR));
         rule();
         days(report, unit);
         container(
@@ -168,11 +170,7 @@ fn now(report: &Report, unit: TemperatureUnit) -> impl View {
         .grow(1.0);
         column! {
             today.map(|today| {
-                let range = tr!(
-                    "shell.island.high-low",
-                    high = degrees(today.high, unit).as_str(),
-                    low = degrees(today.low, unit).as_str(),
-                );
+                let range = high_low(today, unit);
                 motion::roll(range.to_string(), text(range).caption().no_wrap())
             });
             now.feels_like.map(|feels| {
@@ -221,42 +219,6 @@ fn chips(report: &Report) -> impl View {
     .gap(Space::NORMAL)
     .align_items(Align::Center)
     .padding(Inset::xy(ROW_INSET, 0.0))
-}
-
-fn hours(report: &Report, unit: TemperatureUnit) -> impl View {
-    let coming: Vec<&Hour> = report
-        .hours_from(SystemTime::now())
-        .iter()
-        .take(HOURS)
-        .collect();
-    row_of(coming.into_iter().enumerate().map(|(index, hour)| {
-        let when = match index {
-            0 => tr!("shell.indicators.weather.now"),
-            _ => tr!(
-                "shell.indicators.weather.hour",
-                hour = report.local(hour.at).hour(),
-            ),
-        };
-        let shown = degrees(hour.temperature, unit);
-        column! {
-            motion::roll(
-                when.to_string(),
-                text(when).caption().muted().align(TextAlign::Center).no_wrap().fill_width(),
-            );
-            sky(symbol(hour.condition, hour.daytime), HOUR_SKY);
-            motion::roll(
-                shown.clone(),
-                text(shown).caption().medium().align(TextAlign::Center).no_wrap().fill_width(),
-            );
-        }
-        .gap(LINE)
-        .align_items(Align::Center)
-        .grow(1.0)
-        .min_width(0.0)
-        .build()
-    }))
-    .fill_width()
-    .padding(Inset::xy(ROW_INSET, Space::HAIR))
 }
 
 fn days(report: &Report, unit: TemperatureUnit) -> impl View {

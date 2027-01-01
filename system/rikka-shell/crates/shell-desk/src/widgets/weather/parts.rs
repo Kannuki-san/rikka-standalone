@@ -5,7 +5,7 @@ use rikka_ui::{
 };
 use rikka_weather::{ATTRIBUTION, Day, Now, Report, Temperature, TemperatureUnit};
 use rikka_widgets::{icon, row, row_of};
-use shell_feeds::{degrees, describe, sky, symbol};
+use shell_feeds::{degrees, describe, high_low, sky, symbol};
 
 use crate::widgets::kit::{Eyebrow, counted, eyebrow, figures, rolled};
 
@@ -86,22 +86,14 @@ impl WeatherView<'_> {
     }
 
     pub(crate) fn range(&self) -> Option<Element> {
-        let today = self.today()?;
-        Some(rolled(
-            tr!(
-                "shell.desk.widget.weather.high-low",
-                high = self.degrees(today.high).as_str(),
-                low = self.degrees(today.low).as_str(),
-            ),
-            |range| {
-                range
-                    .caption()
-                    .muted()
-                    .align(TextAlign::Center)
-                    .no_wrap()
-                    .fill_width()
-            },
-        ))
+        Some(rolled(high_low(self.today()?, self.unit), |range| {
+            range
+                .caption()
+                .muted()
+                .align(TextAlign::Center)
+                .no_wrap()
+                .fill_width()
+        }))
     }
 
     pub(crate) fn details(&self, air: Option<Element>) -> Element {

@@ -1,8 +1,10 @@
-mod idle;
+mod highlight;
 mod media;
 mod opened;
 mod peek;
 mod rows;
+mod stash;
+mod today;
 
 use rikka_types::Point;
 use rikka_ui::{Element, Length, Styled, View, motion};
@@ -12,7 +14,6 @@ use crate::island::cover_transition::CoverTarget;
 use crate::island::live::Live;
 use crate::island::state::Island;
 
-const OPEN: f32 = 360.0;
 const PEEK: f32 = 320.0;
 const SIDE: f32 = 14.0;
 const NEAR: f32 = 18.0;
@@ -36,12 +37,18 @@ pub(crate) fn details(island: &Island, live_activities: &[Live]) -> Option<Detai
     let edge = dock.edge();
     let (showing, width, (content, cover_target)) = match island.peek() {
         Some(activity_event) => (Showing::Peek, PEEK, peek::view(activity_event, island)),
-        None if island.is_open() => (Showing::Open, OPEN, opened::view(island, live_activities)),
+        None if island.is_open() => (
+            Showing::Open,
+            opened::width(island),
+            opened::view(island, live_activities),
+        ),
         None => return None,
     };
     let padding = edge.inset(NEAR, FAR, SIDE, SIDE);
+    let page = island.page();
     let card = container(motion::through((SHOWING, showing), content))
         .padding(padding)
+        .on_motion(move |island: &mut Island| island.moved_within(page))
         .width(Length::px(width))
         .build();
     Some(Details {

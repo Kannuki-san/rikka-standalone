@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 
 use crate::mount::Mount;
 
-const MOUNTINFO: &str = "/proc/self/mountinfo";
+pub(crate) const MOUNTINFO: &str = "/proc/self/mountinfo";
 
 #[must_use]
 pub fn mounts() -> Vec<Mount> {
@@ -16,8 +16,14 @@ pub fn mounts() -> Vec<Mount> {
 
 #[must_use]
 pub fn containing(path: &Path) -> Option<Mount> {
-    mounts()
-        .into_iter()
+    containing_among(&mounts(), path).cloned()
+}
+
+/// Like [`containing`], for many paths against one reading of the mounts.
+#[must_use]
+pub fn containing_among<'m>(mounts: &'m [Mount], path: &Path) -> Option<&'m Mount> {
+    mounts
+        .iter()
         .filter(|mount| path.starts_with(&mount.at))
         .max_by_key(|mount| mount.at.components().count())
 }

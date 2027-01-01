@@ -1,6 +1,10 @@
+use rikka_drag::{DragHost, Origin};
 use rikka_present::Presenter;
-use rikka_ui::{Event, WindowRef};
+use rikka_renderer::Renderer;
+use rikka_sync::MutexGuard;
+use rikka_ui::{Ui, WindowRef};
 use rikka_ui_host::Embedder;
+use rikka_wayland::Host;
 use rikka_wayland_client::wl_surface::WlSurface;
 
 use crate::tasks::WindowId;
@@ -54,20 +58,6 @@ impl<'a> Windows<'a> {
             client,
             closing,
         }
-    }
-
-    pub(crate) fn drawing_on(&self, surface: &WlSurface) -> Option<WindowId> {
-        self.hosting
-            .iter()
-            .find(|(_, hosted)| hosted.state.toplevel.surface() == surface)
-            .map(|(id, _)| *id)
-    }
-
-    pub(crate) fn dispatch_event(&mut self, id: WindowId, event: Event) {
-        if let Some(hosted) = self.hosting.get_mut(&id) {
-            hosted.ui.handle_event(event);
-        }
-        self.service(id);
     }
 
     pub(crate) fn closes(&self, id: WindowId) -> bool {
@@ -193,5 +183,36 @@ impl<'a> Windows<'a> {
                 raised.state.toplevel.surface(),
             );
         }
+    }
+}
+
+impl DragHost for Windows<'_> {
+    type Key = WindowId;
+
+    fn wayland(&self) -> &Host {
+        &self.client.host
+    }
+
+    fn drawing_on(&self, surface: &WlSurface) -> Option<WindowId> {
+        window_of(self.hosting, surface)
+    }
+
+    fn origin(&self, id: WindowId) -> Option<Origin> {
+        self.hosting.get(&id).map(|hosted| Origin {
+            surface: hosted.state.toplevel.surface().clone(),
+            scale: hosted.state.scale().factor(),
+        })
+    }
+
+    fn ui(&mut self, id: WindowId) -> Option<&mut Ui> {
+        self.hosting.get_mut(&id).map(|hosted| &mut hosted.ui)
+    }
+
+    fn renderer(&mut self) -> Option<MutexGuard<'_, Renderer>> {
+        self.hosting.renderer()
+    }
+
+    fn settle(&mut self, id: WindowId) {
+        self.service(id);
     }
 }

@@ -11,7 +11,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use smallvec::SmallVec;
 
 use crate::ambient::ThemeHandle;
-use crate::input::{Accept, DragStart, DragWindow};
+use crate::input::{Accept, DragOrigin, DragStart, DragWindow};
 use crate::motion::Clock;
 use crate::picture::SourceKey;
 use crate::picture::TextureResolver;
@@ -76,7 +76,7 @@ pub(crate) struct UiTree {
     build_descents: Descents,
     pub(crate) requests: Vec<WindowRequest>,
     pub(crate) drag_start: Option<DragStart>,
-    pub(crate) drag_origin: Option<u64>,
+    pub(crate) drag_origin: Option<DragOrigin>,
     pub(crate) drag_target: Option<u64>,
     pub(crate) drag_accept: Option<Accept>,
     pub(crate) drag_window: Option<DragWindow>,

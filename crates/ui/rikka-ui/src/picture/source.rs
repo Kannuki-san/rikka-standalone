@@ -63,6 +63,7 @@ impl ImageDocument {
 #[derive(Clone, Debug)]
 pub struct Reduced {
     document: ImageDocument,
+    stamp: Option<u64>,
     longest: u32,
 }
 
@@ -160,12 +161,17 @@ impl ImageSource {
     /// pictures of any size shown small; other sources stay as they are.
     #[must_use]
     pub fn no_larger_than(self, longest: u32) -> ImageSource {
-        let document = match self {
-            ImageSource::Path(path) => ImageDocument::Path(path),
-            ImageSource::Bytes(bytes) => ImageDocument::Bytes(bytes),
+        let (document, stamp) = match self {
+            ImageSource::Path(path) => (ImageDocument::Path(path), None),
+            ImageSource::Stamped(file) => (ImageDocument::Path(file.path), Some(file.stamp)),
+            ImageSource::Bytes(bytes) => (ImageDocument::Bytes(bytes), None),
             settled => return settled,
         };
-        ImageSource::Reduced(Reduced { document, longest })
+        ImageSource::Reduced(Reduced {
+            document,
+            stamp,
+            longest,
+        })
     }
 
     #[must_use]
@@ -222,6 +228,7 @@ impl ImageSource {
             ImageSource::Bytes(bytes) => SourceKey::Bytes(BufferKey::from_buffer(bytes)),
             ImageSource::Reduced(reduced) => SourceKey::Reduced {
                 document: reduced.document.key(),
+                stamp: reduced.stamp,
                 longest: reduced.longest,
             },
             ImageSource::Rgba {
@@ -310,6 +317,7 @@ pub enum SourceKey {
     Bytes(BufferKey),
     Reduced {
         document: DocumentKey,
+        stamp: Option<u64>,
         longest: u32,
     },
     Rgba {

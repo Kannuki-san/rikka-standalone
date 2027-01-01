@@ -5,6 +5,7 @@ use shell_feeds::{Daemons, Feeds, ScreenRecording};
 use shell_kit::Presence;
 use shell_kit::taskbar::TaskbarLayout;
 use shell_notifications::{History, Quiet};
+use shell_stash::Stash;
 
 use crate::indicators::{Shelf, Usage};
 use crate::status::Percentage;
@@ -21,6 +22,7 @@ pub(crate) struct Shared {
     pub(crate) quiet: Quiet,
     pub(crate) history: History,
     pub(crate) recording: ScreenRecording,
+    pub(crate) stash: Stash,
     pub(crate) taskbar_layout: TaskbarLayout,
     pub(crate) shelf: Shelf,
     pub(crate) usage: Usage,

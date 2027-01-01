@@ -341,8 +341,6 @@ title = "天気"
 loading = "天気を取得中…"
 unavailable = "天気を取得できません"
 feels-like = "体感 {temperature}"
-now = "現在"
-hour = "{hour}時"
 today = "今日"
 places = "地点"
 unset = "地点が設定されていません"
@@ -380,6 +378,19 @@ stop = "停止"
 charging = "充電中"
 until-full = "{charge} · 満充電まで {time}"
 high-low = "最高 {high} · 最低 {low}"
+now = "現在"
+hour = "{hour}時"
+
+[shell.island.page]
+media = "メディア"
+today = "今日"
+stash = "一時保管"
+
+[shell.island.stash]
+count = "{count}個"
+clear = "すべて取り除く"
+refused = "保管できませんでした"
+unnamed = "画像"
 
 [shell.island.profile]
 power-saver = "省電力"
@@ -487,9 +498,6 @@ loading = "天気を取得中…"
 unset = "地点を選んでください"
 unset-where = "設定 › 天気"
 unavailable = "天気を取得できません"
-high-low = "最高 {high} · 最低 {low}"
-now = "現在"
-hour = "{hour}時"
 feels = "{condition} · 体感 {feels}"
 air-index = "AQI {index} · {quality}"
 

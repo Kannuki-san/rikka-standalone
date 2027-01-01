@@ -46,6 +46,7 @@ rikka-clipboard.workspace = true
 rikka-dialog.workspace = true
 rikka-dirs.workspace = true
 rikka-file-admin.workspace = true
+rikka-file-icon.workspace = true
 rikka-file-operations.workspace = true
 rikka-format.workspace = true
 rikka-i18n.workspace = true

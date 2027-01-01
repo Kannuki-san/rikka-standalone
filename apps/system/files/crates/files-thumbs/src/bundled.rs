@@ -1,8 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use files_core::Family;
-use rikka_mime::MimeType;
+use rikka_mime::{Family, MimeType};
 use rikka_open::{find, is_executable};
 
 const PROGRAM: &str = "rikka-video-thumbnailer";

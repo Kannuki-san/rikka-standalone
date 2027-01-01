@@ -1,6 +1,7 @@
 mod blocks;
 mod control;
 mod controls;
+mod drag_stack;
 mod dragging;
 mod dsl;
 mod fade_in;
@@ -12,6 +13,7 @@ mod swap;
 mod text;
 
 pub use control::ControlSize;
+pub use drag_stack::{DragArt, drag_stack};
 pub use dragging::drag_chip;
 
 pub use blocks::animated_position::{AnimatedPosition, animated_position};
@@ -42,6 +44,7 @@ pub use blocks::sheet::{
 pub use blocks::shortcuts::{Shortcuts, shortcuts};
 pub use blocks::spacer::{Spacer, spacer};
 pub use blocks::status_page::{StatusPage, status_page};
+pub use blocks::stepping::{Stepping, stepping};
 
 pub use controls::button::{Button, ButtonVariant, button};
 pub use controls::checkbox::{CheckState, Checkbox, checkbox};

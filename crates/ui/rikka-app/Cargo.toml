@@ -32,6 +32,7 @@ tracing.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 rikka-blur.workspace = true
+rikka-drag.workspace = true
 rikka-present.workspace = true
 rikka-seam.workspace = true
 rikka-seat.workspace = true

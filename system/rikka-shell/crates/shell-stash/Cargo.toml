@@ -1,0 +1,44 @@
+[package]
+name = "shell-stash"
+version.workspace = true
+edition.workspace = true
+autotests = false
+
+[package.metadata.rikka]
+visibility = ["system/rikka-shell/**"]
+platforms = ["linux"]
+
+[lints]
+workspace = true
+
+[lib]
+test = false
+doctest = false
+
+[[test]]
+name = "main"
+path = "tests/main.rs"
+
+[dependencies]
+futures-util.workspace = true
+rikka-dirs.workspace = true
+rikka-format.workspace = true
+rikka-fs.workspace = true
+rikka-image.workspace = true
+rikka-mime.workspace = true
+rikka-mounts.workspace = true
+rikka-open.workspace = true
+rikka-sync.workspace = true
+rikka-thumbnails.workspace = true
+rikka-trash.workspace = true
+rikka-types.workspace = true
+rikka-ui.workspace = true
+rikka-watch.workspace = true
+rikka-worker.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+shell-kit.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

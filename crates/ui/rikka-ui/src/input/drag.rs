@@ -1,12 +1,14 @@
 use std::any::Any;
 use std::cell::RefCell;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use rikka_clipboard_core::{Offer, URI_LIST, text_mime, uri_list};
 use rikka_theme::Theme;
 use rikka_types::{DragAction, DragActions, Point, Size};
 
-use crate::view::Element;
+use crate::task::{Action, IntoHandler};
+use crate::view::{Chain, Element, Scoped, State, StateAccess, is_gone};
 
 pub const DRAG_SLOP: f32 = 5.0;
 
@@ -15,6 +17,7 @@ pub struct DragStart {
     pub actions: DragActions,
     pub icon: DragIcon,
     pub moves_windows: bool,
+    pub(crate) on_end: Action<(DragEnd,)>,
 }
 
 impl DragStart {
@@ -25,6 +28,7 @@ impl DragStart {
             actions: DragActions::COPY,
             icon,
             moves_windows: false,
+            on_end: Action::default(),
         }
     }
 
@@ -38,6 +42,41 @@ impl DragStart {
     pub fn moves_windows(mut self, moves_windows: bool) -> Self {
         self.moves_windows = moves_windows;
         self
+    }
+
+    /// Runs `on_end` once the drag is over, even if the widget that started it is gone by then.
+    #[must_use]
+    pub fn on_end<Marker>(mut self, on_end: impl IntoHandler<(DragEnd,), (), Marker>) -> Self {
+        self.on_end = Action::new(on_end);
+        self
+    }
+}
+
+pub(crate) struct DragOrigin {
+    node: u64,
+    on_end: Action<(DragEnd,)>,
+    chain: Vec<Rc<Scoped>>,
+}
+
+impl DragOrigin {
+    pub(crate) fn new(node: u64, on_end: Action<(DragEnd,)>, chain: &Chain) -> DragOrigin {
+        DragOrigin {
+            node,
+            on_end,
+            chain: chain.to_vec(),
+        }
+    }
+
+    pub(crate) fn node(&self) -> u64 {
+        self.node
+    }
+
+    pub(crate) fn end(self, root: &mut dyn State, end: DragEnd) {
+        if !self.on_end.is_set() || is_gone(root, &self.chain) {
+            return;
+        }
+        self.on_end
+            .call(&mut StateAccess::new(root, &self.chain), (end,));
     }
 }
 

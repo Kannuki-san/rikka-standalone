@@ -41,6 +41,7 @@ impl Bar {
         let island = Island::new(
             shared.feeds.clone(),
             shared.recording.clone(),
+            shared.stash.clone(),
             placement.name.clone(),
             Dock::new(shape, placement.size),
         );

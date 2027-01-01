@@ -1,7 +1,7 @@
+use rikka_mime::Family;
 use serde::{Deserialize, Serialize};
 
 use crate::entry::Entry;
-use crate::family::Family;
 use crate::sort::{SortKey, Sorting};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]

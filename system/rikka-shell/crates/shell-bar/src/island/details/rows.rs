@@ -25,7 +25,7 @@ pub(crate) fn row(live: &Live, island: &Island) -> Element {
 
 fn describe(live: &Live, island: &Island) -> Element {
     match live {
-        Live::Media(_) => Element::empty(),
+        Live::Media(_) | Live::Stash { .. } => Element::empty(),
         Live::Recording(_) => line(
             MaterialSymbol::FIBER_MANUAL_RECORD,
             Tone::Danger,

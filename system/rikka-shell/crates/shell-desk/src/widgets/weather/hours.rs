@@ -1,9 +1,7 @@
-use std::time::SystemTime;
-
-use rikka_ui::{Align, Element, Space, Styled, TextAlign, TextStyled, View, tr};
+use rikka_ui::{Align, Element, Label, Space, Styled, TextAlign, TextStyled, View};
 use rikka_weather::Hour;
 use rikka_widgets::{column, column_of, row_of};
-use shell_feeds::{sky, symbol};
+use shell_feeds::{coming_hours, sky, symbol};
 
 use crate::widgets::kit::rolled;
 use crate::widgets::weather::parts::{SMALL_TEXT, WeatherView, chance, wet};
@@ -12,22 +10,10 @@ const SKY: f32 = 20.0;
 
 #[must_use]
 pub(crate) fn hours(forecast_view: &WeatherView<'_>, shown: usize) -> Element {
-    let report = forecast_view.report;
-    let coming: Vec<&Hour> = report
-        .hours_from(SystemTime::now())
-        .iter()
-        .take(shown)
-        .collect();
-    let heads = coming.iter().enumerate().map(|(index, hour)| {
-        let when = match index {
-            0 => tr!("shell.desk.widget.weather.now"),
-            _ => tr!(
-                "shell.desk.widget.weather.hour",
-                hour = report.local(hour.at).hour(),
-            ),
-        };
+    let coming: Vec<(Label, &Hour)> = coming_hours(forecast_view.report, shown).collect();
+    let heads = coming.iter().map(|(when, hour)| {
         column! {
-            rolled(when, |when| {
+            rolled(when.clone(), |when| {
                 when.tabular()
                     .text_size(SMALL_TEXT)
                     .semibold()
@@ -54,9 +40,9 @@ pub(crate) fn hours(forecast_view: &WeatherView<'_>, shown: usize) -> Element {
     });
     let chances = coming
         .iter()
-        .any(|hour| wet(hour.precipitation_chance).is_some())
+        .any(|(_, hour)| wet(hour.precipitation_chance).is_some())
         .then(|| {
-            row_of(coming.iter().map(|hour| {
+            row_of(coming.iter().map(|(_, hour)| {
                 chance(hour.precipitation_chance)
                     .align(TextAlign::Center)
                     .grow(1.0)

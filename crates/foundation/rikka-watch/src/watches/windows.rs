@@ -110,6 +110,18 @@ impl Watches {
         Ok(())
     }
 
+    /// Like [`Watches::watch`], but a missing `path` is watched once it is there.
+    pub fn await_path(&mut self, path: &Path, reach: Reach) -> Result<()> {
+        match self.watch(path, reach) {
+            Err(Error::NotFound(_)) => {
+                self.lost.insert(path.to_path_buf(), reach);
+                self.settle(&mut Vec::new());
+                Ok(())
+            }
+            settled => settled,
+        }
+    }
+
     pub fn unwatch(&mut self, path: &Path) {
         self.lost.remove(path);
         self.spots.remove(path);

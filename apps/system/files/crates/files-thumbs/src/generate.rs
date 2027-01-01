@@ -1,9 +1,9 @@
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-use files_core::{Family, Location};
+use files_core::Location;
 use rikka_image::{ColorScheme, Image};
-use rikka_mime::MimeType;
+use rikka_mime::{Family, MimeType};
 use rikka_thumbnails::{Cache, Size};
 
 use crate::external::Thumbnailers;

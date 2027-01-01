@@ -1,4 +1,5 @@
 mod cache;
+pub mod carried;
 mod embedder;
 mod housekeeping;
 mod offscreens;

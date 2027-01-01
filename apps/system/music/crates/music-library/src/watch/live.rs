@@ -4,6 +4,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
+use rikka_mounts::MountWatcher;
 use rikka_watch::{ChangeKind, Event, Reach, Watcher};
 use rikka_worker::{Stop, Worker};
 
@@ -12,7 +13,6 @@ use crate::error::{Error, Result};
 use crate::folders;
 use crate::paths;
 use crate::scan::{RootState, Scanner, Shared, is_audio, outermost};
-use crate::watch::mounts::Mounts;
 
 const THREAD: &str = "rikka-music-watch";
 const QUIET: Duration = Duration::from_millis(1500);
@@ -36,7 +36,7 @@ impl Stop for Signals {
 
 #[derive(Debug)]
 pub(crate) struct Live {
-    _mounts: Mounts,
+    _mounts: MountWatcher,
     worker: Worker<Signals>,
 }
 
@@ -64,9 +64,10 @@ impl Live {
             Ok::<_, Infallible>(move || follower.follow(&inbox))
         })
         .map_err(|error| Error::Open(format!("{THREAD}: {error}")))?;
-        let mounts = Mounts::start(move || {
+        let mounts = MountWatcher::start(move || {
             let _ = mounted.send(Signal::Roots);
-        })?;
+        })
+        .map_err(|error| Error::Open(format!("mounts: {error}")))?;
         Ok(Live {
             _mounts: mounts,
             worker,

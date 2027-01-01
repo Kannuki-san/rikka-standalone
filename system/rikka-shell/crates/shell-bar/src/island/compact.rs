@@ -71,8 +71,8 @@ impl Middle {
     fn of(lead: Option<&Live>) -> Middle {
         match lead {
             Some(Live::Media(_)) => Middle::Title,
+            Some(Live::Stash { .. }) | None => Middle::Date,
             Some(_) => Middle::Time,
-            None => Middle::Date,
         }
     }
 }
@@ -195,14 +195,7 @@ fn middle(island: &Island, lead: Option<&Live>, axis: Axis) -> Option<Element> {
                 .max_width(Length::px(TITLE))
                 .build(),
         ),
-        (Some(_), Axis::Horizontal) => Some(
-            text(clock.time())
-                .label()
-                .no_wrap()
-                .odometer(Counting::Up)
-                .build(),
-        ),
-        (None, Axis::Horizontal) => Some(
+        (Some(Live::Stash { .. }) | None, Axis::Horizontal) => Some(
             row! {
                 text(clock.date()).label().no_wrap();
                 text(clock.time()).label().no_wrap().odometer(Counting::Up);
@@ -210,6 +203,13 @@ fn middle(island: &Island, lead: Option<&Live>, axis: Axis) -> Option<Element> {
             .gap(Space::SNUG)
             .align_items(Align::Center)
             .build(),
+        ),
+        (Some(_), Axis::Horizontal) => Some(
+            text(clock.time())
+                .label()
+                .no_wrap()
+                .odometer(Counting::Up)
+                .build(),
         ),
     }
 }
@@ -225,6 +225,7 @@ fn leading(live: &Live) -> Element {
         ),
         Live::LowBattery { .. } => mark(MaterialSymbol::BATTERY_ALERT, palette.danger),
         Live::Charging { .. } => mark(MaterialSymbol::BOLT, palette.success),
+        Live::Stash { .. } => mark(MaterialSymbol::INVENTORY_2, palette.accent),
     }
 }
 
@@ -237,9 +238,13 @@ fn trailing(live: &Live, island: &Island, tap: Option<Tap>, axis: Axis) -> Optio
                 .build(),
         ),
         (Live::Sensor { sensor, .. }, _) => Some(mark(sensor_symbol(*sensor), palette.text_muted)),
-        (Live::Recording(_) | Live::LowBattery { .. } | Live::Charging { .. }, Axis::Vertical) => {
-            None
-        }
+        (
+            Live::Recording(_)
+            | Live::LowBattery { .. }
+            | Live::Charging { .. }
+            | Live::Stash { .. },
+            Axis::Vertical,
+        ) => None,
         (Live::Recording(_), Axis::Horizontal) => Some(
             text(format_duration(island.elapsed()))
                 .label()
@@ -257,6 +262,14 @@ fn trailing(live: &Live, island: &Island, tap: Option<Tap>, axis: Axis) -> Optio
         (Live::Charging { charge, .. }, Axis::Horizontal) => {
             Some(text(percent(*charge)).label().no_wrap().build())
         }
+        (Live::Stash { count }, Axis::Horizontal) => Some(
+            text(count.to_string())
+                .label()
+                .color(palette.accent)
+                .no_wrap()
+                .odometer(Counting::Value(*count as f64))
+                .build(),
+        ),
     }
 }
 
@@ -271,6 +284,7 @@ fn live_bubble(live: &Live) -> Element {
         ),
         Live::LowBattery { .. } => mark(MaterialSymbol::BATTERY_ALERT, palette.danger),
         Live::Charging { .. } => mark(MaterialSymbol::BOLT, palette.success),
+        Live::Stash { .. } => mark(MaterialSymbol::INVENTORY_2, palette.accent),
     }
 }
 

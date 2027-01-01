@@ -16,6 +16,7 @@ doctest = false
 
 [dependencies]
 rikka-blur.workspace = true
+rikka-drag.workspace = true
 rikka-gpu.workspace = true
 rikka-present.workspace = true
 rikka-renderer.workspace = true

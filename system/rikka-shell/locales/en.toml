@@ -341,8 +341,6 @@ title = "Weather"
 loading = "Loading weather…"
 unavailable = "Weather unavailable"
 feels-like = "Feels like {temperature}"
-now = "Now"
-hour = "{hour}"
 today = "Today"
 places = "Places"
 unset = "No place set"
@@ -380,6 +378,19 @@ stop = "Stop"
 charging = "Charging"
 until-full = "{charge} · {time} until full"
 high-low = "H {high} · L {low}"
+now = "Now"
+hour = "{hour}"
+
+[shell.island.page]
+media = "Media"
+today = "Today"
+stash = "Stash"
+
+[shell.island.stash]
+count = "{count, plural, one {# item} other {# items}}"
+clear = "Remove all"
+refused = "Couldn't be stashed"
+unnamed = "Picture"
 
 [shell.island.profile]
 power-saver = "Power saver"
@@ -487,9 +498,6 @@ loading = "Loading weather…"
 unset = "Choose a place"
 unset-where = "Settings › Weather"
 unavailable = "Weather unavailable"
-high-low = "H {high} · L {low}"
-now = "Now"
-hour = "{hour}"
 feels = "{condition} · feels {feels}"
 air-index = "AQI {index} · {quality}"
 

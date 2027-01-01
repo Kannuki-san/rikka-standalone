@@ -55,7 +55,7 @@ pub(crate) enum LoopEvent {
     #[cfg(unix)]
     Language,
     #[cfg(unix)]
-    Drag(Box<crate::wayland::data_device::DragEvent>),
+    Drag(Box<rikka_drag::DragEvent>),
     #[cfg(unix)]
     Presented(rikka_wayland::PresentationFeedback),
 }

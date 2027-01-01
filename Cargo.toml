@@ -347,6 +347,7 @@ rikka-dialog = { path = "crates/desktop/rikka-dialog" }
 rikka-dirs = { path = "crates/foundation/rikka-dirs" }
 rikka-dmabuf-convert = { path = "crates/media/rikka-dmabuf-convert" }
 rikka-dmabuf-placement = { path = "crates/graphics/rikka-dmabuf-placement" }
+rikka-drag = { path = "crates/ui/rikka-drag" }
 rikka-effects = { path = "crates/graphics/rikka-effects" }
 rikka-effects-forms = { path = "crates/ui/rikka-effects-forms" }
 rikka-embed = { path = "crates/ui/rikka-embed" }
@@ -364,6 +365,7 @@ rikka-file-admin = { path = "crates/desktop/rikka-file-admin" }
 rikka-file-admin-protocol = { path = "crates/desktop/rikka-file-admin-protocol" }
 rikka-file-edit = { path = "crates/foundation/rikka-file-edit" }
 rikka-file-format = { path = "crates/foundation/rikka-file-format" }
+rikka-file-icon = { path = "crates/ui/rikka-file-icon" }
 rikka-file-kind = { path = "crates/media/rikka-file-kind" }
 rikka-file-operations = { path = "crates/desktop/rikka-file-operations" }
 rikka-file-view = { path = "crates/ui/rikka-file-view" }
@@ -707,6 +709,7 @@ shaders-theme-wallpaper = { path = "crates/ui/rikka-theme-wallpaper/shaders" }
 shell-activity = { path = "system/rikka-shell/crates/shell-activity" }
 shell-apps = { path = "system/rikka-shell/crates/shell-apps" }
 shell-bar = { path = "system/rikka-shell/crates/shell-bar" }
+shell-calendar = { path = "system/rikka-shell/crates/shell-calendar" }
 shell-capture = { path = "system/rikka-shell/crates/shell-capture" }
 shell-clipboard = { path = "system/rikka-shell/crates/shell-clipboard" }
 shell-color-picker = { path = "system/rikka-shell/crates/shell-color-picker" }
@@ -726,6 +729,7 @@ shell-overview = { path = "system/rikka-shell/crates/shell-overview" }
 shell-polkit = { path = "system/rikka-shell/crates/shell-polkit" }
 shell-power-saving = { path = "system/rikka-shell/crates/shell-power-saving" }
 shell-runtime = { path = "system/rikka-shell/crates/shell-runtime" }
+shell-stash = { path = "system/rikka-shell/crates/shell-stash" }
 shell-switcher = { path = "system/rikka-shell/crates/shell-switcher" }
 shell-system-update = { path = "system/rikka-shell/crates/shell-system-update" }
 shell-trim = { path = "system/rikka-shell/crates/shell-trim" }

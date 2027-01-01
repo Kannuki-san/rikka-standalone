@@ -1,5 +1,7 @@
+use std::time::SystemTime;
+
 use rikka_ui::{Element, Label, Length, MaterialSymbol, View, palette, tr};
-use rikka_weather::{Condition, Day, Temperature, TemperatureUnit};
+use rikka_weather::{Condition, Day, Hour, Report, Temperature, TemperatureUnit};
 use rikka_widgets::icon;
 
 const NARROWEST: f32 = 1.0;
@@ -81,6 +83,30 @@ pub fn describe(condition: Condition) -> Label {
         Condition::Unknown => "unknown",
     };
     tr!(&format!("shell.island.weather.{label}"))
+}
+
+pub fn coming_hours(report: &Report, count: usize) -> impl Iterator<Item = (Label, &Hour)> {
+    report
+        .hours_from(SystemTime::now())
+        .iter()
+        .take(count)
+        .enumerate()
+        .map(|(index, hour)| {
+            let when = match index {
+                0 => tr!("shell.island.now"),
+                _ => tr!("shell.island.hour", hour = report.local(hour.at).hour()),
+            };
+            (when, hour)
+        })
+}
+
+#[must_use]
+pub fn high_low(day: &Day, unit: TemperatureUnit) -> Label {
+    tr!(
+        "shell.island.high-low",
+        high = degrees(day.high, unit).as_str(),
+        low = degrees(day.low, unit).as_str(),
+    )
 }
 
 #[must_use]
