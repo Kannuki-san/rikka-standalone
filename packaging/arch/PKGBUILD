@@ -1,0 +1,64 @@
+# EXPERIMENTAL: syntax checked only; no successful builds claimed.
+pkgname=rikka-nt-experimental
+pkgver=0.1.0.r20270101.g493cfef
+pkgrel=1
+pkgdesc='Experimental standalone Rikka NT compatibility runtime for Arch Linux'
+arch=('x86_64')
+url='https://github.com/project-rikka/rikka'
+# Provisional SPDX choice: verify file-specific notices before redistribution.
+license=('GPL-3.0-only')
+depends=('glibc' 'gcc-libs' 'alsa-lib' 'fontconfig' 'libdrm' 'mesa'
+         'libglvnd' 'libinput' 'opus' 'libx11' 'libxkbcommon' 'pam'
+         'libpipewire' 'seatd' 'systemd-libs' 'wayland' 'zxing-cpp'
+         'ffmpeg' 'shader-slang' 'vulkan-icd-loader' 'dbus')
+makedepends=('git' 'rustup' 'clang' 'pkgconf' 'cmake' 'ninja' 'wayland-protocols')
+optdepends=('vulkan-radeon: AMD RADV Vulkan driver'
+            'vulkan-intel: Intel Vulkan driver'
+            'vulkan-tools: Vulkan diagnostics'
+            'wayland-utils: Wayland diagnostics'
+            'pipewire: desktop audio and multimedia server')
+# Preserve the special ring0 binary; avoid makepkg injecting an extra LTO profile.
+options=('!strip' '!lto')
+_commit=493cfef80ef90607ce63737c1224afacf973d353
+_toolchain=nightly-2026-12-14
+source=("rikka::git+https://github.com/project-rikka/rikka.git#commit=$_commit")
+sha256sums=('SKIP')
+
+prepare() {
+  cd "$srcdir/rikka"
+  test "$(git rev-parse HEAD)" = "$_commit"
+  # Toolchain must have been installed by the user first.
+  rustup run "$_toolchain" rustc --version
+  export CARGO_HOME="$srcdir/cargo-home"
+  cargo +"$_toolchain" fetch --locked
+}
+
+build() {
+  cd "$srcdir/rikka"
+  export CARGO_HOME="$srcdir/cargo-home"
+  export CARGO_TARGET_DIR="$srcdir/target"
+  export RIKKA_SLANGC=/usr/bin/slangc
+  test -x "$RIKKA_SLANGC"
+  # Do not add a host linker or target override to the ring0 linker invocation.
+  unset RUSTFLAGS CARGO_ENCODED_RUSTFLAGS
+  cargo +"$_toolchain" build --release --locked --offline -p rikka-nt-ring0
+  cargo +"$_toolchain" build --release --locked --offline -p rikka-nt
+}
+
+check() {
+  local bin="$srcdir/target/release"
+  readelf -h "$bin/rikka-nt"
+  readelf -h "$bin/rikka-nt-ring0"
+  if readelf -lW "$bin/rikka-nt-ring0" | grep -q 'INTERP'; then
+    echo 'Unexpected interpreter in ring0 ELF' >&2
+    return 1
+  fi
+  readelf -dW "$bin/rikka-nt"
+  # dlopen dependencies are not covered by this check.
+}
+
+package() {
+  install -Dm755 "$srcdir/target/release/rikka-nt" "$pkgdir/usr/bin/rikka-nt"
+  install -Dm755 "$srcdir/target/release/rikka-nt-ring0" "$pkgdir/usr/lib/rikka/nt/rikka-nt-ring0"
+  install -Dm644 "$srcdir/rikka/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}
