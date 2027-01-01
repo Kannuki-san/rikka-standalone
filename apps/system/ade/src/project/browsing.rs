@@ -1,10 +1,11 @@
 use ade_browser::{Browser, ShownDialog, ShownTab, Steering};
-use ade_turns::{Touch, Turns};
+use ade_turns::Turns;
 use rikka_app::prelude::*;
 use rikka_web::web_view;
 use rikka_widgets::{column, row};
 
 use crate::project::act::act;
+use crate::project::attending::attend;
 use crate::project::screens::{CANVAS, frame, tool, tool_when};
 use crate::project::state::Project;
 
@@ -50,16 +51,6 @@ impl Browsing {
     }
 }
 
-fn touch(event: &Event) -> Option<Touch> {
-    match event {
-        Event::PointerPressed { button, .. } => Some(Touch::Pressed(*button)),
-        Event::PointerReleased { button, .. } => Some(Touch::Released(*button)),
-        Event::PointerCancelled => Some(Touch::LetGo),
-        Event::Scroll { .. } | Event::KeyPressed { .. } | Event::Commit(_) => Some(Touch::Used),
-        _ => None,
-    }
-}
-
 pub(super) fn view(browsing: &Browsing) -> Element {
     let Some(tab) = browsing.active() else {
         return Element::empty();
@@ -67,11 +58,7 @@ pub(super) fn view(browsing: &Browsing) -> Element {
     let turns = browsing.turns.clone();
     let page = web_view(&tab.session)
         .at_least(CANVAS.0 as f32, CANVAS.1 as f32)
-        .observe_input(move |event| {
-            if let Some(touch) = touch(event) {
-                turns.person(touch);
-            }
-        })
+        .observe_input(move |event| attend(&turns, event))
         .fill();
     column! {
         if browsing.tabs.len() > 1 {

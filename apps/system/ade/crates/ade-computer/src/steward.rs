@@ -26,9 +26,9 @@ pub(crate) trait Stewarded: Send + 'static {
 
     fn booted(&self, boot: u64, started: Result<Session>);
 
-    fn observe(&self, boot: u64, windows: bool);
+    fn observe(&self, boot: u64, windows: Vec<String>);
 
-    fn rests_in(&self, boot: u64) -> Option<Duration>;
+    fn rest(&self, boot: u64) -> Option<Duration>;
 
     fn lose(&self, boot: u64);
 
@@ -110,15 +110,13 @@ fn run(sockets: &Sockets, bus: &MachineBus, wake: &EventFd, stewarded: &impl Ste
                 let Some(Watched { screen, .. }) = watched.as_mut() else {
                     continue;
                 };
-                stewarded.observe(boot, !screen.windows().is_empty());
-                let rest = stewarded.rests_in(boot);
-                if rest == Some(Duration::ZERO) {
-                    tracing::info!("the machine closes, since nothing used it for a while");
+                let windows = screen.windows().into_iter();
+                stewarded.observe(boot, windows.map(|window| window.identifier).collect());
+                let Some(left) = stewarded.rest(boot) else {
                     watched = None;
-                    stewarded.lose(boot);
                     continue;
-                }
-                let turned = screen.dispatch_with(|fd| wake.wait_readable(fd, rest));
+                };
+                let turned = screen.dispatch_with(|fd| wake.wait_readable(fd, left));
                 wake.drain();
                 if let Err(error) = turned {
                     tracing::debug!(%error, "the machine's screen closed");

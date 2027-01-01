@@ -13,6 +13,11 @@ pub trait Machine: Any + Debug + Send + Sync {
     /// The tool that works the machine, unless the agent only gets what runs on it.
     fn tool(&self, prompt: &Prompt, facts: &Facts) -> Result<Option<Function>>;
 
+    /// The tool that closes the apps the agent opened, if the machine has any to open.
+    fn closing_tool(&self, _prompt: &Prompt, _facts: &Facts) -> Result<Option<Function>> {
+        Ok(None)
+    }
+
     fn toolkit_sets(&self) -> Vec<ToolKitSet> {
         Vec::new()
     }

@@ -1,6 +1,6 @@
 use std::ops::{Deref, DerefMut};
 use std::sync::Arc;
-use std::sync::mpsc::{self, Receiver};
+use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::{Duration, Instant};
 
 use rikka_embed::{Embed, EmbedBuilder, embed_view};
@@ -29,16 +29,23 @@ const PATIENCE: Duration = Duration::from_secs(5);
 struct Shown {
     #[untracked]
     embed: Embed,
+    #[untracked]
+    observed: Sender<Event>,
 }
 
 fn shown(shown: &Shown) -> Element {
-    Element::new(embed_view(&shown.embed).fill())
+    let observed = shown.observed.clone();
+    let view = embed_view(&shown.embed).observe_input(move |event| {
+        let _ = observed.send(event.clone());
+    });
+    Element::new(view.fill())
 }
 
 pub(crate) struct Pane {
     ui: TypedUi<Shown>,
     embed: Embed,
     changes: Receiver<()>,
+    pub(crate) observed: Receiver<Event>,
 }
 
 impl Pane {
@@ -59,9 +66,11 @@ impl Pane {
         embed.observe(move || {
             let _ = changed.send(());
         });
+        let (observes, observed) = mpsc::channel();
         let mut ui = TypedUi::new(
             Shown {
                 embed: embed.clone(),
+                observed: observes,
             },
             shown,
             Theme::dark(),
@@ -69,7 +78,12 @@ impl Pane {
         ui.wakes_with(Arc::new(|| {}));
         ui.set_viewport(Size::new(width, height), 1.0);
         ui.render(Rendering::new(&mut Scene::new()).with_time(Instant::now()));
-        Pane { ui, embed, changes }
+        Pane {
+            ui,
+            embed,
+            changes,
+            observed,
+        }
     }
 
     pub(crate) fn embed(&self) -> &Embed {

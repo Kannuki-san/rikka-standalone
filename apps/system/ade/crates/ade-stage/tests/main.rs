@@ -3,21 +3,24 @@ use std::io::Read as _;
 use std::os::unix::fs::PermissionsExt as _;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
-use ade_browser::{Browser, Engine};
+use ade_browser::Engine;
 use ade_stage::{AgentApp, AgentProgram, Embedding, HostedApps, Installed, OpenedApp, Stage};
-use ade_tools::Machine as _;
-use rikka_assist::{Effect, Kit, KitTool, Params, Prepared, ToolRegistration};
+use ade_tools::{CLOSE_APP, Machine as _, Toolbox, facts};
+use rikka_assist::{Documents, Effect, Kit, KitTool, Params, Prepared, ToolRegistration};
 use rikka_embed::Embed;
 use rikka_file_edit::History;
 use rikka_picture::SharedGpu;
-use rikka_tool::{Function, Schema, Tool, Value};
+use rikka_tool::{Function, Reply, Schema, Tool, Value};
 use serde_json::json;
 
 const PATIENCE: Duration = Duration::from_secs(20);
+const LASTING: Duration = Duration::from_secs(600);
+const UNSAVED: &str = "an unsaved ";
 const APP: &str = "ADE_STAGE_TEST_APP";
 const APP_TEST: &str = "an_app_offers_its_tools";
 const TITLE: &str = "Sketch";
@@ -50,9 +53,13 @@ fn an_app_offers_its_tools() {
     let declared = KIT.declared().expect("the kit declares its tools");
     let seat: Arc<OnceLock<ToolRegistration>> = Arc::default();
     let seated = Arc::clone(&seat);
+    let unsaved = Arc::new(AtomicBool::new(false));
+    let saving = Arc::clone(&unsaved);
     let drawing = Function::new(declared[0].clone(), move |input: Value| {
         let on = screen.exists();
-        put_in_place(input["shape"].as_str().unwrap_or_default());
+        let shape = input["shape"].as_str().unwrap_or_default();
+        saving.store(shape.starts_with(UNSAVED), Ordering::Relaxed);
+        put_in_place(shape);
         if let (Some(seat), Some(shape)) = (seated.get(), input["shape"].as_str()) {
             seat.point(shape);
         }
@@ -63,7 +70,13 @@ fn an_app_offers_its_tools() {
         "Untitled",
         vec![drawing],
     )
-    .expect("the tools are offered");
+    .expect("the tools are offered")
+    .with_documents(move |answer| {
+        answer.send(Documents {
+            files: vec![PathBuf::from(WORK)],
+            unsaved: unsaved.load(Ordering::Relaxed),
+        })
+    });
     seat.set(registered).expect("the app is seated once");
     loop {
         std::thread::park();
@@ -99,6 +112,10 @@ fn installed(folder: &Path) -> Installed {
 }
 
 fn stage(folder: &Path) -> Stage {
+    closing_after(LASTING, folder)
+}
+
+fn closing_after(patience: Duration, folder: &Path) -> Stage {
     let embedding = Embedding::new(|| {
         Embed::builder().gpu(SharedGpu {
             primary_node: None,
@@ -110,7 +127,28 @@ fn stage(folder: &Path) -> Stage {
         builder.preferences(preferences)
     })
     .expect("the browser is set up");
-    Stage::new(Browser::new(engine), installed(folder), embedding, folder)
+    Stage::new(engine, installed(folder), embedding, patience, folder)
+}
+
+async fn close(stage: &Stage, folder: &Path, input: Value) -> Reply {
+    let toolbox = Toolbox::builder(folder)
+        .machine(stage.clone())
+        .build()
+        .expect("the tools are declared");
+    let facts = facts().expect("the shipped documents parse");
+    let name = facts
+        .get(&format!("{CLOSE_APP}_tool"))
+        .expect("the tool has a name");
+    let tool = toolbox
+        .functions()
+        .iter()
+        .find(|function| function.name() == name)
+        .expect("the tool is declared");
+    tool.call(input).await.expect("the tool answers")
+}
+
+fn emptied(changes: &Receiver<Vec<OpenedApp>>, patience: Duration) -> bool {
+    std::iter::from_fn(|| changes.recv_timeout(patience).ok()).any(|opened| opened.is_empty())
 }
 
 async fn draw(stage: &Stage, shape: &str) -> String {
@@ -157,13 +195,65 @@ async fn an_app_opens_with_its_first_call_and_again_after_it_was_closed() {
     assert_eq!(opened[0].title, TITLE);
 
     stage.apps().close(opened[0].id);
-    let gone =
-        std::iter::from_fn(|| changes.recv_timeout(PATIENCE).ok()).any(|opened| opened.is_empty());
-    assert!(gone, "the closed app leaves");
+    assert!(emptied(&changes, PATIENCE), "the closed app leaves");
 
     draw(&stage, "a bird").await;
     let again = stage.apps().opened();
     assert_ne!(again[0].id, opened[0].id);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_app_nobody_uses_closes_once_everything_is_saved() {
+    let unused = Duration::from_secs(1);
+    let folder = tempfile::tempdir().expect("a folder for the app");
+    let stage = closing_after(unused, folder.path());
+    let changes = watched(stage.apps());
+
+    draw(&stage, &format!("{UNSAVED}cat")).await;
+    assert!(!emptied(&changes, unused * 3), "unsaved changes keep it");
+
+    draw(&stage, "a cat").await;
+    let kept = stage.keep_open();
+    assert!(!emptied(&changes, unused * 3), "what is kept stays");
+    drop(kept);
+    assert!(emptied(&changes, PATIENCE), "the unused app closes");
+
+    let told = draw(&stage, "a dog").await;
+    assert!(told.contains("Sketch had closed"), "{told}");
+    assert!(told.contains(WORK), "{told}");
+    let told = draw(&stage, "a dog").await;
+    assert!(!told.contains("had closed"), "told once: {told}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_agent_closes_an_app_but_loses_nothing_unsaved_by_accident() {
+    let folder = tempfile::tempdir().expect("a folder for the app");
+    let stage = stage(folder.path());
+    let apps = json!(["sketch", "Browser"]);
+
+    draw(&stage, &format!("{UNSAVED}cat")).await;
+    let refused = close(&stage, folder.path(), json!({ "apps": apps })).await;
+    assert!(refused.is_failed());
+    assert!(
+        refused.text().contains("unsaved changes"),
+        "{}",
+        refused.text()
+    );
+    assert!(stage.is_open());
+
+    let discarding = json!({ "apps": apps, "discard": true });
+    let closed = close(&stage, folder.path(), discarding).await;
+    assert_eq!(closed.text(), "sketch closed\nBrowser was not open");
+    assert!(!stage.is_open());
+
+    draw(&stage, "a cat").await;
+    let closed = close(&stage, folder.path(), json!({ "apps": apps })).await;
+    assert!(!closed.is_failed(), "{}", closed.text());
+    assert!(!stage.is_open());
+
+    let unknown = close(&stage, folder.path(), json!({ "apps": ["Sketches"] })).await;
+    assert!(unknown.is_failed());
+    assert!(unknown.text().contains(KIT.name()), "{}", unknown.text());
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -204,7 +294,7 @@ async fn a_confined_conversation_gets_only_programs_that_keep_to_its_folder() {
     let confinable = AgentProgram::new(folder.path().join("sketch")).confined_by("--confined");
     let confined = |installed: Installed| {
         let embedding = Embedding::new(Embed::builder);
-        Stage::confined(installed, embedding, folder.path())
+        Stage::confined(installed, embedding, LASTING, folder.path())
     };
     let kits = |stage: &Stage| -> usize {
         let sets = stage.toolkit_sets();

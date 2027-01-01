@@ -11,6 +11,7 @@ inputs = [
     "apps/system/ade/prompts/deferred.md",
     "apps/system/ade/prompts/tools/ask.md",
     "apps/system/ade/prompts/tools/bash.md",
+    "apps/system/ade/prompts/tools/close_app.md",
     "apps/system/ade/prompts/tools/computer.md",
     "apps/system/ade/prompts/tools/edit.md",
     "apps/system/ade/prompts/tools/image_search.md",

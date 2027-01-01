@@ -10,8 +10,8 @@ use rikka_sync::Mutex;
 
 use crate::askpass::Askpass;
 use crate::docs::{
-    ASK, BASH, COMPUTER, DEFERRED, Docs, EDIT, IMAGE_SEARCH, JOB, SANDBOX, SECRET, TOOL_SEARCH,
-    TOOL_SEARCH_SERVERS, VIEW, WEB_FETCH, WEB_SEARCH, WRITE,
+    ASK, BASH, CLOSE_APP, COMPUTER, DEFERRED, Docs, EDIT, IMAGE_SEARCH, JOB, SANDBOX, SECRET,
+    TOOL_SEARCH, TOOL_SEARCH_SERVERS, VIEW, WEB_FETCH, WEB_SEARCH, WRITE,
 };
 use crate::error::{Error, Result};
 use crate::file_access::FileAccess;
@@ -157,6 +157,7 @@ impl ToolboxBase {
         ];
         if let Some(machine) = &machine {
             functions.extend(machine.tool(docs.get(COMPUTER)?, facts)?);
+            functions.extend(machine.closing_tool(docs.get(CLOSE_APP)?, facts)?);
         }
         let access = Arc::new(FileAccess {
             files: Arc::clone(&self.files),

@@ -60,6 +60,8 @@ fn serve(mut stream: TcpStream, port: u16) {
 
 const LINGER: Duration = Duration::from_millis(200);
 
+const PATIENCE: Duration = Duration::from_secs(600);
+
 struct Agent {
     browser: Browser,
     tokio: tokio::runtime::Runtime,
@@ -67,10 +69,10 @@ struct Agent {
 
 impl Agent {
     fn new() -> Agent {
-        Agent::keeping(None)
+        Agent::keeping(None, PATIENCE)
     }
 
-    fn keeping(folder: Option<PathBuf>) -> Agent {
+    fn keeping(folder: Option<PathBuf>, patience: Duration) -> Agent {
         let engine = Engine::new(folder, None, LINGER, |builder, preferences| {
             builder.preferences(preferences).gpu(SharedGpu {
                 primary_node: None,
@@ -80,7 +82,7 @@ impl Agent {
         })
         .expect("the engine is set up");
         Agent {
-            browser: Browser::new(engine),
+            browser: Browser::new(engine, patience),
             tokio: tokio::runtime::Runtime::new().expect("a runtime"),
         }
     }
@@ -266,6 +268,40 @@ fn conversations_have_their_own_tabs() {
     assert!(other.tabs().is_empty());
 }
 
+#[test]
+fn tabs_nobody_uses_close_and_the_agent_hears_of_it() {
+    let patience = Duration::from_secs(2);
+    let agent = Agent::keeping(None, patience);
+    let url = format!("http://127.0.0.1:{}/other", served());
+    let (changed, changes) = std::sync::mpsc::channel();
+    agent.browser.watch(move || {
+        let _ = changed.send(());
+    });
+
+    agent.call("Open", json!({ "url": url }));
+    agent.run("await sleep(3)");
+    assert_eq!(agent.browser.tabs().len(), 1, "a running script is a use");
+
+    let kept = agent.browser.turns().keep();
+    std::thread::sleep(patience * 2);
+    assert_eq!(agent.browser.tabs().len(), 1, "what is kept stays");
+    drop(kept);
+    let used = Instant::now();
+    while !agent.browser.tabs().is_empty() {
+        changes
+            .recv_timeout(Duration::from_secs(20))
+            .expect("the unused tab closes");
+    }
+    assert!(used.elapsed() >= patience);
+
+    let refused = agent.refused("Look", json!({}));
+    assert!(refused.contains("no page is open"), "{refused}");
+    assert!(refused.contains(&url), "{refused}");
+    agent.call("Open", json!({ "url": url }));
+    assert!(agent.browser.put_away());
+    assert!(!agent.browser.put_away());
+}
+
 fn engine_of(profile: &Path) -> OwnedFd {
     let lock = std::fs::read_link(profile.join("SingletonLock")).expect("the profile is in use");
     let pid = lock
@@ -284,7 +320,7 @@ fn has_quit(engine: &OwnedFd, patience: Duration) -> bool {
 #[test]
 fn the_engine_quits_after_the_last_page_and_comes_back_with_its_profile() {
     let profile = tempfile::tempdir().expect("a profile folder");
-    let agent = Agent::keeping(Some(profile.path().to_owned()));
+    let agent = Agent::keeping(Some(profile.path().to_owned()), PATIENCE);
     let url = format!("http://127.0.0.1:{}", served());
 
     agent.call("Open", json!({ "url": url }));

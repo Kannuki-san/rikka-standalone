@@ -14,7 +14,7 @@ use super::Project;
 const RECENT_WORKTREES: usize = 3;
 
 impl Project {
-    pub(super) fn release_idle(&mut self) {
+    pub(in crate::project) fn release_idle(&mut self) {
         self.release_threads();
         self.release_workspaces();
     }

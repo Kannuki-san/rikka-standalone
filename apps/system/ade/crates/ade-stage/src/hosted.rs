@@ -4,17 +4,20 @@ use std::process::Command;
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
+use ade_turns::{Kept, Turns};
 use rikka_assist::{AppLink, HostLine, Opening};
 use rikka_embed::Embed;
 use rikka_file_edit::History;
 use rikka_sync::Mutex;
 use rikka_tool::ToolKitSet;
+use tokio::task::AbortHandle;
 
 use crate::error::{Error, Result};
 use crate::installed::{AgentApp, Installed};
 use crate::process::Process;
 use crate::recorded::recorded;
 use crate::stage::Embedding;
+use crate::usage::Usage;
 
 const LAUNCH_PATIENCE: Duration = Duration::from_secs(60);
 
@@ -37,6 +40,8 @@ pub struct OpenedApp {
     pub kit: String,
     pub title: String,
     pub embed: Embed,
+    /// Who is using it. It closes once nobody does for long enough.
+    pub turns: Turns,
     /// Its files open in another app, since people do not open this one themselves.
     pub opens_elsewhere: bool,
 }
@@ -44,17 +49,24 @@ pub struct OpenedApp {
 /// The apps one agent opens for itself.
 ///
 /// Their tools are on the shelf from the start; an app starts with the first call that needs
-/// it and stays until it is closed or the last clone goes.
+/// it and stays until it is closed, nobody used it for long enough or the last clone goes.
+/// Unsaved changes keep it open.
 #[derive(Clone)]
 pub struct HostedApps(Arc<Inner>);
 
+#[derive(Clone)]
+pub(crate) struct Hosting {
+    pub(crate) installed: Installed,
+    pub(crate) embedding: Embedding,
+    pub(crate) patience: Duration,
+    pub(crate) root: PathBuf,
+    pub(crate) is_confined: bool,
+}
+
 pub(crate) struct Inner {
-    installed: Installed,
-    embedding: Embedding,
-    root: PathBuf,
-    is_confined: bool,
+    hosting: Hosting,
     shelf: ToolKitSet,
-    turns: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
+    usages: Mutex<HashMap<String, Arc<Usage>>>,
     open: Mutex<Open>,
     watcher: Mutex<Option<Watcher>>,
     pointer: Mutex<Option<Pointer>>,
@@ -72,6 +84,15 @@ struct Running {
     shown: OpenedApp,
     link: Option<AppLink>,
     app: AgentApp,
+    resting: Option<Resting>,
+}
+
+struct Resting(AbortHandle);
+
+impl Drop for Resting {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
 }
 
 /// What came of opening an app's work outside.
@@ -99,31 +120,16 @@ impl Follower {
 }
 
 impl HostedApps {
-    #[must_use]
-    pub fn new(installed: Installed, embedding: Embedding, root: PathBuf) -> HostedApps {
-        HostedApps::with(installed, embedding, root, false, SharedHistory::default())
+    pub(crate) fn new(hosting: Hosting) -> HostedApps {
+        HostedApps::with(hosting, SharedHistory::default())
     }
 
-    /// Only the apps that can be kept to `root`, and those kept to it.
-    #[must_use]
-    pub fn confined(installed: Installed, embedding: Embedding, root: PathBuf) -> HostedApps {
-        HostedApps::with(installed, embedding, root, true, SharedHistory::default())
-    }
-
-    fn with(
-        installed: Installed,
-        embedding: Embedding,
-        root: PathBuf,
-        is_confined: bool,
-        history: SharedHistory,
-    ) -> HostedApps {
+    fn with(hosting: Hosting, history: SharedHistory) -> HostedApps {
+        let installed = hosting.installed.clone();
         let inner = Arc::new(Inner {
-            installed: installed.clone(),
-            embedding,
-            root,
-            is_confined,
+            hosting,
             shelf: ToolKitSet::new(),
-            turns: Mutex::default(),
+            usages: Mutex::default(),
             open: Mutex::default(),
             watcher: Mutex::default(),
             pointer: Mutex::default(),
@@ -134,22 +140,12 @@ impl HostedApps {
     }
 
     pub(crate) fn isolated(&self) -> HostedApps {
-        self.beside(SharedHistory::default())
+        HostedApps::new(self.0.hosting.clone())
     }
 
     /// Apps of their own for an agent of the same conversation, whose history they keep files in.
     pub(crate) fn for_subagent(&self) -> HostedApps {
-        self.beside(Arc::clone(&self.0.history))
-    }
-
-    fn beside(&self, history: SharedHistory) -> HostedApps {
-        HostedApps::with(
-            self.0.installed.clone(),
-            self.0.embedding.clone(),
-            self.0.root.clone(),
-            self.0.is_confined,
-            history,
-        )
+        HostedApps::with(self.0.hosting.clone(), Arc::clone(&self.0.history))
     }
 
     pub(crate) fn shelf(&self) -> &ToolKitSet {
@@ -215,6 +211,35 @@ impl HostedApps {
         Ok(Handover::Opened)
     }
 
+    pub(crate) async fn put_away(&self, kit: &str, discard: bool) -> Result<bool, String> {
+        let found = {
+            let open = self.0.open.lock();
+            open.apps
+                .iter()
+                .find(|running| running.shown.kit.eq_ignore_ascii_case(kit))
+                .map(|running| {
+                    let shown = &running.shown;
+                    (shown.id, shown.kit.clone(), running.link.clone())
+                })
+        };
+        let Some((id, kit, link)) = found else {
+            return Ok(false);
+        };
+        if !discard && let Some(link) = link.filter(|link| !link.is_closed()) {
+            saved(&link, &kit, &self.0.usage(&kit).turns).await?;
+        }
+        let inner = Arc::clone(&self.0);
+        tokio::task::spawn_blocking(move || inner.ended(id))
+            .await
+            .map_err(|error| error.to_string())?;
+        Ok(true)
+    }
+
+    pub(crate) fn keep_open(&self) -> Vec<Kept> {
+        let usages = self.0.usages.lock();
+        usages.values().map(|usage| usage.turns.keep()).collect()
+    }
+
     /// Closes an app's windows as the person would, so that it can still ask to save; an app
     /// without a window ends at once.
     pub fn close(&self, id: u64) {
@@ -242,10 +267,12 @@ impl std::fmt::Debug for HostedApps {
 
 impl Inner {
     fn restock(inner: &Arc<Inner>, apps: &[AgentApp]) {
-        let apps = apps.iter().filter_map(|app| match inner.is_confined {
-            true => app.confined(),
-            false => Some(app.clone()),
-        });
+        let apps = apps
+            .iter()
+            .filter_map(|app| match inner.hosting.is_confined {
+                true => app.confined(),
+                false => Some(app.clone()),
+            });
         inner.shelf.replace(apps.map(|app| {
             let opener = Arc::downgrade(inner);
             let opened = app.clone();
@@ -259,12 +286,16 @@ impl Inner {
                         .map_err(|error| error.to_string())?
                 }
             }));
-            recorded(&kit, &owner)
+            recorded(&kit, &owner, &inner.usage(kit.name()))
         }));
     }
 
+    fn usage(&self, kit: &str) -> Arc<Usage> {
+        Arc::clone(self.usages.lock().entry(kit.to_owned()).or_default())
+    }
+
     pub(crate) fn root(&self) -> &Path {
-        &self.root
+        &self.hosting.root
     }
 
     pub(crate) fn history(&self) -> Option<History> {
@@ -291,7 +322,7 @@ impl Inner {
     }
 
     fn launch(self: &Arc<Inner>, app: &AgentApp) -> Result<(u64, HostLine)> {
-        let embed = self.embedding.start()?;
+        let embed = self.hosting.embedding.start()?;
         let observing = Arc::downgrade(self);
         embed.observe(move || {
             if let Some(inner) = observing.upgrade() {
@@ -303,7 +334,8 @@ impl Inner {
             source,
         };
         let (process, mut child, line) =
-            Process::start(app.program(), &embed, &self.root).map_err(failed)?;
+            Process::start(app.program(), &embed, &self.hosting.root).map_err(failed)?;
+        let turns = self.usage(app.manifest().kit()).turns.clone();
         let (id, replaced) = {
             let mut open = self.open.lock();
             open.last += 1;
@@ -318,11 +350,13 @@ impl Inner {
                     kit: app.manifest().kit().to_owned(),
                     title: app.manifest().title().to_owned(),
                     embed,
+                    turns,
                     opens_elsewhere: app.is_only_for_agents(),
                 },
                 link: None,
                 _process: process,
                 app: app.clone(),
+                resting: None,
             });
             (id, replaced)
         };
@@ -352,12 +386,40 @@ impl Inner {
             .find(|running| running.shown.id == id)
         {
             running.link = Some(link.clone());
+            let resting = tokio::spawn(rest_unused(
+                Arc::downgrade(self),
+                id,
+                link.clone(),
+                kit.to_owned(),
+            ));
+            running.resting = Some(Resting(resting.abort_handle()));
         }
         tokio::spawn(follow_pointing(
             Arc::downgrade(self),
             link.clone(),
             kit.to_owned(),
         ));
+    }
+
+    fn rest(&self, id: u64, usage: &Usage, files: Vec<PathBuf>) -> bool {
+        let gone = {
+            let mut open = self.open.lock();
+            let Some(at) = open.apps.iter().position(|running| running.shown.id == id) else {
+                return true;
+            };
+            if !usage.turns.unused_in(self.hosting.patience).is_zero() {
+                return false;
+            }
+            usage.rested(files);
+            open.apps.remove(at)
+        };
+        tracing::info!(
+            app = gone.shown.kit,
+            "an app closes, since nobody used it for a while"
+        );
+        drop(gone);
+        self.changed();
+        true
     }
 
     fn ended(&self, id: u64) {
@@ -388,8 +450,8 @@ async fn reach(owner: Weak<Inner>, app: AgentApp) -> Result<AppLink, String> {
     let held = || owner.upgrade().ok_or_else(|| ENDED.to_owned());
     let kit = app.manifest().kit().to_owned();
     let title = app.manifest().title().to_owned();
-    let turn = Arc::clone(held()?.turns.lock().entry(kit.clone()).or_default());
-    let _turn = turn.lock().await;
+    let usage = held()?.usage(&kit);
+    let _starting = usage.starting.lock().await;
     let inner = held()?;
     if let Some(link) = inner.live(&kit) {
         return Ok(link);
@@ -409,9 +471,69 @@ async fn reach(owner: Weak<Inner>, app: AgentApp) -> Result<AppLink, String> {
     let inner = held()?;
     match &answered {
         Ok(link) => inner.answered(id, &kit, link),
-        Err(_) => inner.ended(id),
+        Err(_) => tokio::task::spawn_blocking(move || inner.ended(id))
+            .await
+            .map_err(|error| error.to_string())?,
     }
     answered
+}
+
+async fn saved(link: &AppLink, kit: &str, turns: &Turns) -> Result<(), String> {
+    loop {
+        let uses = turns.uses();
+        let documents = link.documents(kit).await.map_err(|reason| {
+            format!(
+                "stays open, since it does not tell whether everything is saved ({reason}); \
+                 `discard` closes it"
+            )
+        })?;
+        if documents.unsaved {
+            return Err(
+                "stays open, since it has unsaved changes; save them, or `discard` them".to_owned(),
+            );
+        }
+        if !uses.has_any() {
+            return Ok(());
+        }
+    }
+}
+
+async fn rest_unused(owner: Weak<Inner>, id: u64, link: AppLink, kit: String) {
+    let Some((usage, patience)) = owner
+        .upgrade()
+        .map(|inner| (inner.usage(&kit), inner.hosting.patience))
+    else {
+        return;
+    };
+    loop {
+        usage.turns.unused_for(patience).await;
+        let mut uses = usage.turns.uses();
+        if !usage.turns.unused_in(patience).is_zero() {
+            continue;
+        }
+        let files = match link.documents(&kit).await {
+            Ok(documents) if !documents.unsaved => documents.files,
+            unsaved => {
+                if let Err(error) = unsaved {
+                    tracing::warn!(
+                        error,
+                        kit,
+                        "an unused app stays open, since it may hold changes"
+                    );
+                }
+                uses.next().await;
+                continue;
+            }
+        };
+        let Some(inner) = owner.upgrade() else {
+            return;
+        };
+        let usage = Arc::clone(&usage);
+        let resting = tokio::task::spawn_blocking(move || inner.rest(id, &usage, files));
+        if resting.await.unwrap_or(true) {
+            return;
+        }
+    }
 }
 
 async fn follow_pointing(inner: Weak<Inner>, link: AppLink, kit: String) {

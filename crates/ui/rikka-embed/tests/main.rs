@@ -40,6 +40,16 @@ fn a_program_fills_the_view_and_hears_the_person() {
     program.until("the click and the key arrive", |received| {
         received.buttons == [(BTN_LEFT, (120.0, 45.0))] && received.keys == [KEY_A]
     });
+    let observed: Vec<Event> = pane.observed.try_iter().collect();
+    for (what, is_it) in [
+        (
+            "the click",
+            (|event| matches!(event, Event::PointerPressed { .. })) as fn(&Event) -> bool,
+        ),
+        ("the key", |event| matches!(event, Event::KeyPressed { .. })),
+    ] {
+        assert!(observed.iter().any(is_it), "{what} is observed");
+    }
 
     window.close();
     program.roundtrip();

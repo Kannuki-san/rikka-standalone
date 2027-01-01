@@ -7,6 +7,7 @@ use rikka_widgets::{column, row, split};
 use crate::caption_button::caption_button;
 use crate::notice::notice;
 use crate::project::act::{act, given};
+use crate::project::attending::attend;
 use crate::project::exhibition::{Exhibition, ExhibitionId};
 use crate::project::outside::open_outside;
 use crate::project::runner::Runner;
@@ -338,7 +339,13 @@ fn body(exhibition: &Exhibition, exhibit: Exhibit) -> Element {
         Exhibit::Browser => browsing::view(exhibition.browsing()),
         Exhibit::App(id) => match exhibition.app(id) {
             Some(app) if app.embed.windows().is_empty() => frame(opening(app)).any(),
-            Some(app) => frame(embed_view(&app.embed).fill()).any(),
+            Some(app) => {
+                let turns = app.turns.clone();
+                let windows = embed_view(&app.embed)
+                    .observe_input(move |event| attend(&turns, event))
+                    .fill();
+                frame(windows).any()
+            }
             None => Element::empty(),
         },
     }
@@ -415,14 +422,20 @@ impl Project {
         id: ExhibitionId,
         follow: impl FnOnce(&mut Exhibition),
     ) {
+        let is_open = thread == self.open_thread();
         let mut lineup = None;
+        let mut is_over = false;
         self.with_runner(thread, |runner| match runner.exhibition_of(id) {
             Some(exhibition) => {
                 follow(exhibition);
                 lineup = exhibition.line_up();
+                is_over = !is_open && runner.is_idle();
             }
             None => skip_view(),
         });
+        if is_over {
+            self.release_idle();
+        }
         if let Some(lineup) = lineup
             && self.exhibition().map(Exhibition::id) == Some(id)
         {

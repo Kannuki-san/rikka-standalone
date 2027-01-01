@@ -8,6 +8,7 @@ use crate::naming::Naming;
 
 pub const ASK: &str = "ask";
 pub const BASH: &str = "bash";
+pub const CLOSE_APP: &str = "close_app";
 pub const COMPUTER: &str = "computer";
 pub(crate) const DEFERRED: &str = "deferred";
 pub const EDIT: &str = "edit";
@@ -24,9 +25,13 @@ pub const WRITE: &str = "write";
 
 const UNLISTED: [&str; 3] = [DEFERRED, SANDBOX, TOOL_SEARCH_SERVERS];
 
-const DOCUMENTS: [(&str, &str); 15] = [
+const DOCUMENTS: [(&str, &str); 16] = [
     (ASK, include_str!("../../../prompts/tools/ask.md")),
     (BASH, include_str!("../../../prompts/tools/bash.md")),
+    (
+        CLOSE_APP,
+        include_str!("../../../prompts/tools/close_app.md"),
+    ),
     (COMPUTER, include_str!("../../../prompts/tools/computer.md")),
     (DEFERRED, include_str!("../../../prompts/deferred.md")),
     (EDIT, include_str!("../../../prompts/tools/edit.md")),

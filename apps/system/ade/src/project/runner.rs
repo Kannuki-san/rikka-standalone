@@ -9,6 +9,7 @@ use ade_thread::{
     Answer, Ask, Assistant, Desk, DeskEvent, Job, Notice, QueuedAsk, Replies, Reply, RunOutcome,
     Store, Subagent, Thread,
 };
+use ade_turns::Kept;
 use rikka_agent::ToolKit;
 use rikka_app::prelude::*;
 use rikka_assist::{App, Connection};
@@ -33,6 +34,7 @@ pub(crate) struct Runner {
     waiting: Tracked<Vec<QueuedAsk>>,
     jobs: Tracked<Vec<Job>>,
     asked: Vec<u64>,
+    kept_to_answer: Vec<Kept>,
     watching: Arc<Mutex<Option<u64>>>,
     shown: Tracked<Option<u64>>,
     shown_filled: Tracked<u64>,
@@ -78,6 +80,7 @@ impl Runner {
             waiting: Tracked::default(),
             jobs: Tracked::default(),
             asked: Vec::new(),
+            kept_to_answer: Vec::new(),
             watching: Arc::default(),
             shown: Tracked::new(None),
             shown_filled: Tracked::new(0),
@@ -510,8 +513,29 @@ impl Runner {
             .collect();
         if asked != self.asked {
             self.asks.track(self.desk.questions());
+            self.kept_to_answer = match asked.is_empty() {
+                true => Vec::new(),
+                false => self.keep_open(),
+            };
             self.asked = asked;
         }
+    }
+
+    fn keep_open(&self) -> Vec<Kept> {
+        let mut kept = self.main.with_stage(Stage::keep_open).unwrap_or_default();
+        let Some(crew) = self.desk.assistant().and_then(Assistant::subagents) else {
+            return kept;
+        };
+        let agents = self.jobs.iter().filter_map(|job| crew.machine(job.id()));
+        for machine in agents.filter_map(|machine| machine.upgrade()) {
+            kept.extend(
+                Stage::of(&*machine)
+                    .map(Stage::keep_open)
+                    .unwrap_or_default(),
+            );
+            dispose(machine);
+        }
+        kept
     }
 
     fn watch(&mut self) {

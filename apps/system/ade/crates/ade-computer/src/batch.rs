@@ -7,6 +7,7 @@ use rikka_types::{CancelToken, Modifiers, PointerButton};
 use tokio::runtime::Handle;
 
 use crate::action::{Action, Click, Effect, Step};
+use crate::computer::RESTED;
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Settling {
@@ -103,6 +104,9 @@ pub(crate) fn run(
     let previous_call = seen.take();
     let mut screen = None;
     let mut report = Report::default();
+    if computer.take_rested() {
+        report.line(RESTED.to_owned());
+    }
     let mut pending = None;
     for (index, step) in steps.iter().enumerate() {
         if given_up.is_cancelled() {

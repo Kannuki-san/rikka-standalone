@@ -23,7 +23,7 @@ fn named(stem: &str) -> String {
 
 fn fitted(folder: &std::path::Path) -> Toolbox {
     Toolbox::builder(folder)
-        .machine(Computer::new())
+        .machine(Computer::new(LONGEST_WAIT))
         .build()
         .expect("tools should be declared")
 }

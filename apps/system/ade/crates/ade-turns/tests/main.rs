@@ -30,6 +30,47 @@ fn the_agent_waits_for_the_persons_hands_to_rest() {
 }
 
 #[test]
+fn a_screen_goes_unused_only_after_every_use_ended() {
+    const SPAN: Duration = Duration::from_millis(200);
+    const USE: Duration = Duration::from_millis(300);
+
+    type Use = fn(&Turns) -> Box<dyn std::any::Any>;
+    let uses: [(&str, Use); 4] = [
+        ("the agent works", |turns| Box::new(turns.at_work())),
+        ("something keeps it", |turns| Box::new(turns.keep())),
+        ("the person touches it", |turns| {
+            turns.person(Touch::Used);
+            Box::new(())
+        }),
+        ("the pointer moves", |turns| {
+            turns.mark_used();
+            Box::new(())
+        }),
+    ];
+    for (what, begin) in uses {
+        alone(async {
+            let turns = Turns::default();
+            let using = async {
+                sleep(SPAN / 2).await;
+                let held = begin(&turns);
+                if !held.is::<()>() {
+                    sleep(USE).await;
+                }
+                drop(held);
+                Instant::now()
+            };
+            let unused = async {
+                turns.unused_for(SPAN).await;
+                Instant::now()
+            };
+            let (used, closed) = tokio::join!(using, unused);
+            assert!(closed >= used + SPAN, "{what}");
+            assert!(turns.unused_in(SPAN).is_zero(), "{what}");
+        });
+    }
+}
+
+#[test]
 fn a_held_button_keeps_the_turn() {
     alone(async {
         let turns = Turns::default();
