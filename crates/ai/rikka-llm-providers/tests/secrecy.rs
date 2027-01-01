@@ -17,6 +17,7 @@ fn account_debug_hides_tokens() {
         "refresh_token": SECRET,
         "api_key": SECRET,
         "key": SECRET,
+        "project_id": "projects/42",
         "token_endpoint": "https://auth.example.com/oauth/token",
         "email": "somebody@example.com",
     });

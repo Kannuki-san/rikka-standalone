@@ -1,4 +1,6 @@
-use rikka_net::StatusCode;
+use std::time::Duration;
+
+use rikka_net::{StatusCode, Url};
 use serde::{Deserialize, Deserializer};
 use serde_json::Value;
 
@@ -6,6 +8,9 @@ use crate::error::Error;
 
 const ERROR_OBJECT: &str = "error";
 const PROTON_BLOCKED: &str = "2028";
+const GOOGLE_ERROR_INFO: &str = "type.googleapis.com/google.rpc.ErrorInfo";
+const GOOGLE_RETRY_INFO: &str = "type.googleapis.com/google.rpc.RetryInfo";
+const GOOGLE_VERIFIER: &str = "accounts.google.com";
 
 #[derive(Debug, Deserialize)]
 #[serde(untagged)]
@@ -91,6 +96,33 @@ impl Body {
             .unwrap_or_default()
             .to_owned()
     }
+
+    fn google_detail(&self, kind: &str) -> Option<&Value> {
+        self.details
+            .as_array()?
+            .iter()
+            .find(|detail| detail.get("@type").and_then(Value::as_str) == Some(kind))
+    }
+
+    fn google_retry_delay(&self) -> Option<Duration> {
+        let delay = self.google_detail(GOOGLE_RETRY_INFO)?.get("retryDelay")?;
+        let seconds = delay.as_str()?.strip_suffix('s')?.parse().ok()?;
+        Duration::try_from_secs_f64(seconds).ok()
+    }
+
+    fn google_refusal(&self, retry_after: Option<Duration>) -> Option<Error> {
+        let info = self.google_detail(GOOGLE_ERROR_INFO)?;
+        match info.get("reason").and_then(Value::as_str)? {
+            "VALIDATION_REQUIRED" => info
+                .pointer("/metadata/validation_url")
+                .and_then(Value::as_str)
+                .and_then(google_verification),
+            "QUOTA_EXHAUSTED" | "INSUFFICIENT_G1_CREDITS_BALANCE" => Some(Error::QuotaExceeded),
+            "RATE_LIMIT_EXCEEDED" => Some(Error::RateLimited { retry_after }),
+            "MODEL_CAPACITY_EXHAUSTED" => Some(Error::Overloaded),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -165,8 +197,17 @@ pub(crate) fn streamed(chunk: &Value) -> Option<Error> {
         .unwrap_or_default();
     Some(match is_overflow(&body) {
         true => Error::ContextOverflow,
-        false => Error::Rejected(describe(&body)),
+        false => body
+            .google_refusal(body.google_retry_delay())
+            .unwrap_or_else(|| Error::Rejected(describe(&body))),
     })
+}
+
+pub fn google_verification(page: &str) -> Option<Error> {
+    Url::parse(page)
+        .ok()
+        .filter(|page| page.scheme() == "https" && page.host_str() == Some(GOOGLE_VERIFIER))
+        .map(|page| Error::Unverified { url: page.into() })
 }
 
 pub fn translate(error: rikka_net::Error) -> Error {
@@ -208,8 +249,10 @@ impl From<rikka_oauth::Error> for Error {
 }
 
 fn read(error: &rikka_net::Error) -> Body {
-    let rikka_net::Error::Status(status) = error else {
-        return Body::default();
+    let status = match error {
+        rikka_net::Error::Status(status) => status,
+        rikka_net::Error::RetriesExhausted { source, .. } => return read(source),
+        _ => return Body::default(),
     };
 
     status
@@ -229,7 +272,7 @@ fn is_overflow(body: &Body) -> bool {
 
 const OVERFLOW_KINDS: [&str; 2] = ["context_length_exceeded", "exceed_context_size_error"];
 
-fn from_status(status: StatusCode, retry_after: Option<std::time::Duration>, body: &Body) -> Error {
+fn from_status(status: StatusCode, retry_after: Option<Duration>, body: &Body) -> Error {
     if OVERFLOW_KINDS.contains(&body.code.as_str()) || OVERFLOW_KINDS.contains(&body.kind.as_str())
     {
         return Error::ContextOverflow;
@@ -240,8 +283,15 @@ fn from_status(status: StatusCode, retry_after: Option<std::time::Duration>, bod
     if body.code == "model_not_found" {
         return Error::UnknownModel(describe(body));
     }
+    let retry_after = body.google_retry_delay().or(retry_after);
+    if let Some(refusal) = body.google_refusal(retry_after) {
+        return refusal;
+    }
 
     match status {
+        StatusCode::FORBIDDEN if body.google_detail(GOOGLE_ERROR_INFO).is_some() => {
+            Error::Rejected(describe(body))
+        }
         StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => Error::Unauthorized,
         StatusCode::NOT_FOUND => Error::UnknownModel(describe(body)),
         StatusCode::PAYMENT_REQUIRED => Error::QuotaExceeded,
@@ -263,6 +313,7 @@ fn is_too_long(body: &Body) -> bool {
         || message.contains("context length of only")
         || message.contains("maximum context length")
         || message.contains("exceeds the available context size")
+        || message.contains("exceeds the maximum number of tokens allowed")
         || message.contains("context window")
 }
 

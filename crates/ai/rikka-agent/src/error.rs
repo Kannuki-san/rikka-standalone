@@ -35,6 +35,10 @@ impl From<rikka_llm::Error> for Error {
 
 impl From<&Error> for Trouble {
     fn from(error: &Error) -> Trouble {
-        Trouble::new(error.to_string())
+        let trouble = Trouble::new(error.to_string());
+        match error {
+            Error::Model(model) => trouble.caused_by(model),
+            _ => trouble,
+        }
     }
 }

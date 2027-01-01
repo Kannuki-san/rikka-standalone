@@ -15,6 +15,7 @@ mod reading;
 mod readings;
 mod roster;
 mod selection;
+mod verification;
 
 pub use account::Account;
 pub use account_id::AccountId;
@@ -33,5 +34,6 @@ pub use rikka_llm_providers::{
 };
 pub use roster::ModelRoster;
 pub use selection::Selection;
+pub use verification::{open_verification, verification_label};
 
 pub static CATALOGS: &[(&str, &str)] = rikka_i18n::catalogs!();

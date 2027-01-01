@@ -54,6 +54,7 @@ endpoint = "兼容 OpenAI 或 Anthropic 的服务器"
 [llm-settings.hint]
 claude-code = "Claude 订阅"
 codex = "ChatGPT 订阅"
+antigravity = "Google 账号"
 lumo = "Proton 账号（使用 Lumo 聊天额度）"
 openrouter = "OpenRouter 账号或 API 密钥"
 

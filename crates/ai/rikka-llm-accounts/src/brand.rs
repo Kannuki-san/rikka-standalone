@@ -4,6 +4,7 @@ use url::Url;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Brand {
     Anthropic,
+    Antigravity,
     Aws,
     Claude,
     Cloudflare,
@@ -61,6 +62,7 @@ impl Brand {
     pub fn of_backend(backend: Backend) -> Option<Brand> {
         match backend.id() {
             "anthropic" => Some(Brand::Anthropic),
+            "antigravity" => Some(Brand::Antigravity),
             "claude-code" => Some(Brand::Claude),
             "codex" => Some(Brand::OpenAi),
             "lumo" => Some(Brand::Proton),

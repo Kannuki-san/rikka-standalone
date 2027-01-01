@@ -13,8 +13,6 @@ use crate::tool_use::ToolUse;
 use crate::transport::{arguments, count_of, text_of, unless_cut_short};
 use rikka_tool::Usage;
 
-const CALL_ID_BYTES: usize = 12;
-
 pub(crate) fn response(body: &Value, dialect: CompletionsDialect) -> Result<Response> {
     let choice = body
         .get("choices")
@@ -63,13 +61,6 @@ pub(crate) fn arguments_of(function: &Value) -> String {
     }
 }
 
-pub(crate) fn minted_call_id() -> String {
-    format!(
-        "call_{}",
-        rikka_types::hex::encode(random::bytes::<CALL_ID_BYTES>())
-    )
-}
-
 fn collect(
     message: &Value,
     dialect: CompletionsDialect,
@@ -111,7 +102,7 @@ fn tool_call(call: &Value) -> Result<ToolUse> {
     let function = call.get("function").unwrap_or(&Value::Null);
 
     let id = match text_of(call, "id") {
-        "" => minted_call_id(),
+        "" => random::call_id(),
         id => id.to_owned(),
     };
     Ok(ToolUse::new(

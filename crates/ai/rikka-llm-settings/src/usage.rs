@@ -1,11 +1,11 @@
 use crate::prelude::*;
-use rikka_llm::{Trouble, Window};
+use rikka_llm::Window;
 use rikka_llm_accounts::{Account, AccountId, Reading, Readings, UsageQuery, UsageReport};
 use rikka_usage_bar::usage_bar;
 use rikka_widgets::{column, row};
 
 use crate::llm_settings::LlmSettings;
-use crate::notice::notice;
+use crate::notice::{notice, warning};
 use crate::rows::{asking, muted};
 
 const TROUBLE: &str = "llm-settings.usage.trouble";
@@ -56,7 +56,9 @@ pub(crate) fn view(usage: &Usage, account: &Account) -> Option<Element> {
     Some(
         column! {
             heading();
-            reading.and_then(Reading::error).map(trouble);
+            reading.and_then(Reading::error).map(|trouble| {
+                notice(TROUBLE, warning(trouble.reason().to_owned(), trouble))
+            });
             for (at, window) in windows.iter().enumerate() {
                 motion::unfold((BAR, at), usage_bar(window));
             }
@@ -71,13 +73,6 @@ pub(crate) fn view(usage: &Usage, account: &Account) -> Option<Element> {
         .gap(Space::NORMAL)
         .fill_width()
         .build(),
-    )
-}
-
-fn trouble(trouble: &Trouble) -> Element {
-    notice(
-        TROUBLE,
-        banner(trouble.reason().to_owned()).tint(palette().warning),
     )
 }
 

@@ -164,7 +164,7 @@ pub fn llm_settings(settings: &LlmSettings) -> impl View {
             });
             settings.accounts
                 .error()
-                .map(|message| notice(ACCOUNTS_ERROR, banner(message).tint(palette().warning)));
+                .map(|failed| notice(ACCOUNTS_ERROR, failed));
             page;
     }
     .gap(Space::ROOMY)
